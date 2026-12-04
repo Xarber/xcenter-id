@@ -62,3 +62,5 @@ The developer can limit backups to approved collection names or exact `collectio
 ## Encryption and ADP
 
 Production app data uses server-managed encryption. The protected-storage compatibility setting is a declaration. Production ADP and third-party protected-storage APIs are unavailable. Keep using standard records and files and follow [Encryption and ADP](https://id.xcenter.it/docs/encryption) for pilot status.
+
+Record list and get results include a lowercase SHA-256 `sha256` for the stored UTF-8 JSON payload. Use IDs for lookup, revisions for concurrency, and hashes for content comparison. Files hash bytes, and backups hash captured manifests. Keep integrations on the supported OAuth and app data surfaces. Mail uses separate credentialed IMAP/SMTP, and global storage defaults require an administrator dashboard session.

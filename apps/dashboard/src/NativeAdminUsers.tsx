@@ -14,7 +14,7 @@ import {accountHost,nativeRequest} from './native-account';
 import type {ManagedAccount} from './support-model';
 
 type Colors=DashboardTheme;
-type User=ManagedAccount&{developerVerified?:boolean;admin:boolean;rootAdmin:boolean;verified:boolean;externalMailLimits?:{daily:number|null;monthly:number|null};name:string;devices:number;passkeys:number;apps:{client:string;label:string;icon?:string|null;verified?:boolean}[]};
+type User=ManagedAccount&{storageOverride?:boolean;developerVerified?:boolean;admin:boolean;rootAdmin:boolean;verified:boolean;externalMailLimits?:{daily:number|null;monthly:number|null};name:string;devices:number;passkeys:number;apps:{client:string;label:string;icon?:string|null;verified?:boolean}[]};
 type App={icon?:string|null;verified:boolean;id:string;name:string;status:string;restricted:boolean;callback?:string;callbacks?:string[];callbackApproved?:boolean;local?:boolean};
 function Avatar({user,token,colors}:{user:ManagedAccount;token:string;colors:Colors}){
   const [failed,setFailed]=useState(false);
@@ -112,6 +112,7 @@ export default function NativeAdminUsers({token,colors,onDetail,requested}:{toke
         </View>
         {capacity!==null&&<View style={{gap:10}}><TextInput accessibilityLabel="Storage capacity" keyboardType="decimal-pad" value={capacity} onChangeText={setCapacity} style={input}/>
           <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['B','KB','MB','GB','TB'].map((label,i)=> <View key={label}>{icon((unit===i?'Selected ':'')+label,'server-outline',()=>setUnit(i))}</View>)}</View>
+          {user.storageOverride&&icon('Reset to default storage limit','refresh-outline',()=>run(async()=>{await api('admin/storage',{username:user.username,reset:true});setCapacity(null);} ))}
           {icon('Save capacity','checkmark',()=>run(async()=>{await api('admin/storage',{username:user.username,capacity:Number(capacity)*1024**unit});setCapacity(null);} ))}{icon('Cancel capacity','close',()=>setCapacity(null))}</View>}
         {mailLimits&&<View style={{gap:10}}><Text style={{color:colors.muted}}>Blank means no individual limit. The shared free-plan limit remains.</Text>
           <TextInput accessibilityLabel="External emails per day" keyboardType="number-pad" value={mailLimits.daily} onChangeText={daily=>setMailLimits({...mailLimits,daily})} style={input}/>

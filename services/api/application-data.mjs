@@ -1,3 +1,4 @@
+import {openStorageDefaults,standardStorage,validDefaultScope,validStorageCapacity} from './storage-defaults.mjs';
 import {normalizeSnapshotSelection,openAppSnapshots} from './app-snapshots.mjs';
 import {appFileRoute, openApplicationFiles, serviceOwner} from './application-files.mjs';
 import {validateSharing,writeSharing} from './application-sharing.mjs';
@@ -34,7 +35,24 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
     CREATE TABLE IF NOT EXISTS app_file_visibility(client TEXT PRIMARY KEY) STRICT;
     CREATE TABLE IF NOT EXISTS app_data_grants(owner TEXT NOT NULL,source TEXT NOT NULL,destination TEXT NOT NULL,collection TEXT NOT NULL,
       PRIMARY KEY(owner,source,destination,collection)) STRICT;`);
+  if(!db.prepare('PRAGMA table_info(app_storage)').all().some(column=>column.name==='capacity_override')){
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      db.exec('ALTER TABLE app_storage ADD COLUMN capacity_override INTEGER NOT NULL DEFAULT 0');
+      const setOverride=db.prepare('UPDATE app_storage SET capacity_override=1 WHERE client=?');
+      for(const row of db.prepare('SELECT client,capacity FROM app_storage').all()){
+        if(row.capacity!==standardStorage||accounts.wasAppCapacityEdited?.(row.client))setOverride.run(row.client);
+      }
+      db.exec('COMMIT');
+    }catch(error){db.exec('ROLLBACK');throw error;}
+  }
+  db.exec('CREATE TABLE IF NOT EXISTS app_storage_resets(client TEXT PRIMARY KEY,since INTEGER NOT NULL) STRICT');
+  const storageDefaults=openStorageDefaults(db);
   const setting=client=>db.prepare('SELECT * FROM app_storage WHERE client=?').get(client);
+  const capacity=client=>{
+    const row=setting(client);
+    return row?.capacity_override?row.capacity:storageDefaults.at(db.prepare('SELECT since FROM app_storage_resets WHERE client=?').get(client)?.since??registry.storageCreated?.(client));
+  };
   const registered=client=>registry.has(client)&&accounts.available(registry.brand(client)?.owner);
   const verified=client=>registered(client)&&!!registry.brand(client)?.verified;
   const serviceUsage=db.prepare("SELECT coalesce(sum(bytes),0) AS used,count(*) AS records FROM app_records WHERE client=? AND owner='~app'");
@@ -54,7 +72,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
     return Number(space.bavail)*Number(space.bsize)>=256*1024**2;
   };
   const binary=openApplicationFiles({db,key,hasDiskRoom,remaining:(owner,client)=>owner===serviceOwner
-    ?(setting(client)?.capacity??10485760)-usage(client).used
+    ?capacity(client)-usage(client).used
     :(accounts.storageCapacity?.(owner)??10485760)-accountBytes(owner)-otherUsage(owner)});
   const snapshots=openAppSnapshots(db,{editable:binary.editable});
   const remainingBackup=owner=>(accounts.storageCapacity?.(owner)??10485760)-accountBytes(owner)-otherUsage(owner);
@@ -104,14 +122,16 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
     if(id){
       const row=db.prepare('SELECT * FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?').get(client,owner,collection,id);
       if(!row)fail(404,'Record unavailable.');
-      if(url.searchParams.get('edit')==='1')return answer(200,{revision:row.revision,data:decode(row).data});
+      const value=decode(row);
+      if(url.searchParams.get('metadata')==='1')return answer(200,{id:row.id,revision:row.revision,bytes:row.bytes,sha256:value.sha256});
+      if(url.searchParams.get('edit')==='1')return answer(200,{revision:row.revision,data:value.data,sha256:value.sha256});
       return res.writeHead(200,{'Content-Type':'application/json','Content-Disposition':'attachment; filename="'+id+'.json"',
-        'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(JSON.stringify(decode(row).data,null,2));
+        'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(JSON.stringify(value.data,null,2));
     }
     const cursor=url.searchParams.get('cursor')??'';
     if(cursor&&!/^[A-Za-z0-9_-]{1,120}$/.test(cursor))fail(422,'Invalid cursor.');
     const rows=db.prepare('SELECT id,bytes FROM app_records WHERE client=? AND owner=? AND collection=? AND id>? ORDER BY id LIMIT 101').all(client,owner,collection,cursor);
-    return answer(200,{records:rows.slice(0,100),nextCursor:rows.length>100?rows[99].id:null});
+    return answer(200,{records:rows.slice(0,100).map(row=>({id:row.id,bytes:row.bytes,sha256:decode(row).sha256})),nextCursor:rows.length>100?rows[99].id:null});
   }
   const sharing=client=>({shared:JSON.parse(setting(client)?.shared??'[]'),requests:JSON.parse(setting(client)?.requests??'[]')});
   const prepareSharing=(client,input)=>validateSharing(input,{
@@ -125,7 +145,8 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
   function decode(row){
     const encrypted=Buffer.from(row.envelope),cipher=createDecipheriv('aes-256-gcm',key,encrypted.subarray(0,12));
     cipher.setAAD(aad(row));cipher.setAuthTag(encrypted.subarray(12,28));
-    return {id:row.id,revision:row.revision,public:!!row.public,data:JSON.parse(Buffer.concat([cipher.update(encrypted.subarray(28)),cipher.final()]))};
+    const raw=Buffer.concat([cipher.update(encrypted.subarray(28)),cipher.final()]);
+    return {id:row.id,revision:row.revision,public:!!row.public,data:JSON.parse(raw),sha256:hash(raw)};
   }
   async function body(req){
     if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']??''))fail(415,'JSON required.');
@@ -211,6 +232,15 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
       const answer=(code,data)=>res.writeHead(code,{...responseHeaders,'Content-Type':'application/json'}).end(JSON.stringify(data));
       try{
         if(req.method==='OPTIONS')return answer(204,{});
+        if(url.pathname==='/account/admin/service-storage-defaults'){
+          if(accounts.adminStatus(req,req.method!=='GET')!==200)fail(403,'Confirm administrator access.');
+          if(req.method==='GET')return answer(200,{capacity:storageDefaults.current()});
+          if(req.method!=='POST'||!accounts.allowsMutation(req))fail(403,'Invalid storage settings request.');
+          const input=await body(req);
+          if(!validStorageCapacity(input.capacity)||!validDefaultScope(input.scope))fail(422,'Choose a valid capacity and who receives it.');
+          storageDefaults.set(input.capacity,input.scope);
+          return answer(200,{capacity:storageDefaults.current()});
+        }
         const backup=(url.pathname.startsWith('/account/app-backups/')||/^\/v1\/apps\/[^/]+\/backups(?:\/|$)/.test(url.pathname))&&snapshotRoute.exec(url.pathname);
         if(backup){
           const [,mode,client,id,action]=backup;
@@ -331,7 +361,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
           const serviceEnabled=verified(client);
           const unsecure=!!registry.brand(client)?.local;
           db.prepare('INSERT OR IGNORE INTO app_storage(client) VALUES(?)').run(client);
-          if(req.method==='GET')return answer(200,{name:registry.brand(client)?.name??'App storage',icon:registry.brand(client)?.iconUrl??registry.brand(client)?.icon??null,...usage(client),capacity:setting(client).capacity,hasKey:!!setting(client).secret,verified:serviceEnabled,unsecure,
+          if(req.method==='GET')return answer(200,{name:registry.brand(client)?.name??'App storage',icon:registry.brand(client)?.iconUrl??registry.brand(client)?.icon??null,...usage(client),capacity:capacity(client),storageOverride:!!setting(client).capacity_override,hasKey:!!setting(client).secret,verified:serviceEnabled,unsecure,
             ...sharing(client),backupPolicy:snapshots.policy(client)?{...snapshots.policy(client),selection:JSON.parse(snapshots.policy(client).selection)}:null,canSetBackupPolicy:!!owned,protectedStorageSupport:registry.supportsProtectedStorage(client),canSetProtectedStorageSupport:!!owned&&!unsecure,sources:this.sharingSources(client,session.owner),showInFiles:!!visible.get(client),canShowInFiles:!!(owned&&serviceEnabled),canBrowseService:!!(owned&&serviceEnabled)});
           if(req.method!=='POST'||!accounts.allowsMutation(req)||!accounts.recentlyConfirmed(req))fail(403,'Confirm your identity before changing app storage.');
           const input=await body(req);
@@ -365,10 +395,16 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
             return answer(200,{secret});
           }
           if(input.action==='revoke-key')db.prepare('UPDATE app_storage SET secret=NULL WHERE client=?').run(client);
-          else if(input.action==='capacity'){
+          else if(input.action==='capacity'||input.action==='reset-capacity'){
             if(!admin)fail(403,'Only administrators can change app capacity.');
-            if(!Number.isSafeInteger(input.capacity)||input.capacity<1024**2||input.capacity>100*1024**4||input.capacity<usage(client).used)fail(422,'Choose a capacity above current usage, from 1 MB to 100 TB.');
-            db.prepare('UPDATE app_storage SET capacity=? WHERE client=?').run(input.capacity,client);
+            if(input.action==='reset-capacity'){
+              db.prepare('INSERT OR REPLACE INTO app_storage_resets VALUES(?,?)').run(client,Date.now());
+              db.prepare('UPDATE app_storage SET capacity_override=0 WHERE client=?').run(client);
+            }
+            else{
+              if(!validStorageCapacity(input.capacity)||input.capacity<usage(client).used)fail(422,'Choose a capacity above current usage, from 1 MB to 100 TB.');
+              db.prepare('UPDATE app_storage SET capacity=?,capacity_override=1 WHERE client=?').run(input.capacity,client);
+            }
           }else if(input.action==='sharing'){
             let plan;
             try{plan=prepareSharing(client,{...input,requests:input.requests??[]});}catch(error){fail(422,error.message);}
@@ -460,7 +496,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
           if((current?.revision??0)!==(previous?.revision??0))fail(409,'Record changed.');
           const delta=charged-(previous?.bytes??0);
           if(row.owner==='~app'){
-            if(delta>0&&usage(client).used+delta>(setting(client)?.capacity??10485760))fail(409,'App storage quota exceeded.');
+            if(delta>0&&usage(client).used+delta>capacity(client))fail(409,'App storage quota exceeded.');
           }else if(delta>0&&accountBytes(row.owner)+otherUsage(row.owner)+delta>(accounts.storageCapacity?.(row.owner)??10485760)){
             fail(409,'Account storage quota exceeded.');
           }
@@ -469,7 +505,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
           for(const reader of readerOwners)db.prepare('INSERT INTO app_readers VALUES(?,?,?,?,?)').run(...params,id,reader);
           db.exec('COMMIT');
         }catch(error){db.exec('ROLLBACK');throw error;}
-        return answer(200,{id,revision:row.revision,public:!!row.public});
+        return answer(200,{id,revision:row.revision,public:!!row.public,sha256:hash(raw)});
       }catch(error){return answer(error.status??500,{error:error.status?error.message:'Application data unavailable.'});}
     },
     close(){db.close();},

@@ -792,3 +792,12 @@ The documentation review compared the live developer guide, language-switchable 
 **Source evidence.** 64 API and 22 dashboard checks, Expo web export, TypeScript and structural UADS validation passed. SDK source and documentation updated at `146c4fd`.
 
 **Production.** `a227d2c` is live. AUTHN-186 passed isolated API behavior, migration and restore checks. AUTHN-187 passed live Chrome checks. The [native preview](https://github.com/Xarber/xcenter-id/actions/runs/45987159108) has started. Installed backup details and clipboard verification remain pending. See the [cutover record](operations/XCENTER_ID_PRODUCTION.md#27-november-snapshot-fingerprints-and-documentation).
+
+### Mail clients, storage defaults and sign-in choices
+
+- **AUTHN-188 — Implemented.** Add standard IMAP folder discovery, flags, organization, search and sorting. Verify the protocol over TLS and record installed-client gaps.
+- **AUTHN-189 — Implemented.** Add account and service storage defaults with explicit application scope and a per-entry reset. Retain historical manual settings, including values equal to the old default.
+- **AUTHN-190 — Implemented.** Require explicit email-code delivery, support disabling it, reject self-delivery, and target username-specific passkeys.
+- **AUTHN-191 — Implemented.** Expose SHA-256 on record responses, confirm existing file coverage and update SDK types and feature documentation.
+
+The full SDK coverage request spans additional first-party and platform capabilities. The batch updates the shared record and component contracts and adds Node mail transport configuration. Administrative storage and mailbox operations keep their separate authentication. Full SDK parity and installed Spark testing remain to verify.

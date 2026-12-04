@@ -1,5 +1,5 @@
 // The pilot stores only ciphertext. The account credential cannot decrypt or approve device keys.
-import {createPublicKey,randomBytes,verify} from 'node:crypto';
+import {createHash,createPublicKey,randomBytes,verify} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 
 const identifier=/^[A-Za-z0-9_-]{1,100}$/;
@@ -171,7 +171,7 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
     object(owner,namespace,id){
       if(!namespaceAllowed(owner,namespace)||typeof id!=='string'||!identifier.test(id))return null;
       const row=query('SELECT revision,envelope FROM protected_objects WHERE owner=? AND namespace=? AND id=?').get(owner,namespace,id);
-      return row?{revision:row.revision,envelope:JSON.parse(row.envelope)}:null;
+      return row?{revision:row.revision,envelope:JSON.parse(row.envelope),sha256:createHash('sha256').update(row.envelope).digest('hex')}:null;
     },
     usage:owner=>usage.get(owner).bytes,
     removeOwner:owner=>query('DELETE FROM protected_vaults WHERE owner=?').run(owner),

@@ -22,6 +22,8 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
   db.exec(`
     PRAGMA busy_timeout = 3000;
     CREATE TABLE IF NOT EXISTS mail_items(uid INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE NOT NULL,folder TEXT NOT NULL DEFAULT 'INBOX',flags TEXT NOT NULL DEFAULT '[]') STRICT;
+    CREATE TABLE IF NOT EXISTS mail_folders(owner TEXT NOT NULL,name TEXT NOT NULL,PRIMARY KEY(owner,name)) STRICT;
+    CREATE TABLE IF NOT EXISTS mail_subscriptions(owner TEXT NOT NULL,name TEXT NOT NULL,subscribed INTEGER NOT NULL,PRIMARY KEY(owner,name)) STRICT;
     CREATE TABLE IF NOT EXISTS mail_metadata(name TEXT PRIMARY KEY,value INTEGER NOT NULL) STRICT;
     INSERT OR IGNORE INTO mail_metadata VALUES('uidvalidity',CAST(strftime('%s','now') AS INTEGER));
     CREATE TABLE IF NOT EXISTS inbox_trust(id TEXT PRIMARY KEY,verified INTEGER NOT NULL,admin INTEGER NOT NULL) STRICT;
@@ -81,7 +83,7 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
   }
 
   function context(id,owner) { return Buffer.from(JSON.stringify(['authnjs.mail.v1',id,owner])); }
-  function deliver(owner,content,trust) {
+  function deliver(owner,content,trust,received=Date.now()) {
     const used = count.get(owner);
     if (used.bytes + content.length > 64 * 1024 * 1024 || used.messages >= 1000) return null;
     const id = randomUUID();
@@ -89,7 +91,7 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
     const cipher = createCipheriv('aes-256-gcm',key,nonce);
     cipher.setAAD(context(id,owner));
     const ciphertext = Buffer.concat([cipher.update(content),cipher.final()]);
-    add.run(id,owner,Date.now(),content.length,Buffer.concat([nonce,cipher.getAuthTag(),ciphertext]));
+    add.run(id,owner,received,content.length,Buffer.concat([nonce,cipher.getAuthTag(),ciphertext]));
     if(trust?.verified||trust?.admin)db.prepare('INSERT INTO inbox_trust VALUES(?,?,?)').run(id,Number(!!trust.verified),Number(!!trust.admin));
     db.prepare('INSERT INTO mail_items(id) VALUES(?)').run(id);
     return id;
@@ -117,6 +119,8 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
       db.exec('BEGIN IMMEDIATE');
       try{
         db.prepare('DELETE FROM mail_items WHERE id IN (SELECT id FROM inbox WHERE owner=?)').run(owner);
+        db.prepare('DELETE FROM mail_folders WHERE owner=?').run(owner);
+        db.prepare('DELETE FROM mail_subscriptions WHERE owner=?').run(owner);
         db.prepare('DELETE FROM inbox_trust WHERE id IN (SELECT id FROM inbox WHERE owner=?)').run(owner);
         db.prepare('DELETE FROM support_replies WHERE request IN (SELECT id FROM support_requests WHERE owner=?)').run(owner);
         db.prepare('DELETE FROM support_requests WHERE owner=?').run(owner);
@@ -294,8 +298,38 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
     imapNext:()=>Number(db.prepare("SELECT seq FROM sqlite_sequence WHERE name='mail_items'").get()?.seq??0)+1,
     imapList:(owner,folder)=>db.prepare('SELECT m.uid,m.flags,i.id,i.received,i.size FROM mail_items m JOIN inbox i ON i.id=m.id WHERE i.owner=? AND m.folder=? ORDER BY m.uid LIMIT 1000').all(owner,folder).map(row=>({...row,flags:JSON.parse(row.flags)})),
     imapFlags(owner,id,flags){return db.prepare('UPDATE mail_items SET flags=? WHERE id=? AND id IN(SELECT id FROM inbox WHERE owner=?)').run(JSON.stringify(flags),id,owner).changes===1;},
-    imapMove(owner,id,folder){return transaction(()=>{const row=db.prepare('SELECT m.flags FROM mail_items m JOIN inbox i ON i.id=m.id WHERE i.owner=? AND i.id=?').get(owner,id);if(!row)return false;db.prepare('DELETE FROM mail_items WHERE id=?').run(id);db.prepare('INSERT INTO mail_items(id,folder,flags) VALUES(?,?,?)').run(id,folder,row.flags);return true;});},
-    imapAppend(owner,folder,raw){return transaction(()=>{const id=deliver(owner,raw);if(!id)return false;db.prepare('UPDATE mail_items SET folder=? WHERE id=?').run(folder,id);return id;});},
+    imapFolders:owner=>db.prepare('SELECT name FROM mail_folders WHERE owner=? ORDER BY name').all(owner).map(row=>row.name),
+    imapCreate(owner,name){
+      return db.prepare('INSERT OR IGNORE INTO mail_folders SELECT ?,? WHERE (SELECT count(*) FROM mail_folders WHERE owner=?)<100').run(owner,name,owner).changes===1;
+    },
+    imapFolderChange(owner,name,next){
+      return transaction(()=>{
+        const matches=db.prepare("SELECT name FROM mail_folders WHERE owner=? AND (name=? OR substr(name,1,length(?)+1)=?||'/')").all(owner,name,name,name);
+        if(matches.length!==1||matches[0].name!==name)return false;
+        if(!next&&db.prepare('SELECT 1 FROM mail_items m JOIN inbox i ON i.id=m.id WHERE i.owner=? AND m.folder=?').get(owner,name))return false;
+        if(next){
+          if(!db.prepare('UPDATE OR IGNORE mail_folders SET name=? WHERE owner=? AND name=?').run(next,owner,name).changes)return false;
+          db.prepare('UPDATE mail_items SET folder=? WHERE folder=? AND id IN(SELECT id FROM inbox WHERE owner=?)').run(next,name,owner);
+          db.prepare('UPDATE OR REPLACE mail_subscriptions SET name=? WHERE owner=? AND name=?').run(next,owner,name);
+        }else db.prepare('DELETE FROM mail_folders WHERE owner=? AND name=?').run(owner,name);
+        return true;
+      });
+    },
+    imapSubscription(owner,name,enabled){
+      db.prepare('INSERT OR REPLACE INTO mail_subscriptions VALUES(?,?,?)').run(owner,name,Number(enabled));
+    },
+    imapSubscriptions:owner=>Object.fromEntries(db.prepare('SELECT name,subscribed FROM mail_subscriptions WHERE owner=?').all(owner).map(row=>[row.name,!!row.subscribed])),
+    imapMove(owner,id,folder){return transaction(()=>{
+      const row=db.prepare('SELECT m.flags FROM mail_items m JOIN inbox i ON i.id=m.id WHERE i.owner=? AND i.id=?').get(owner,id);
+      if(!row)return false;
+      db.prepare('DELETE FROM mail_items WHERE id=?').run(id);
+      return Number(db.prepare('INSERT INTO mail_items(id,folder,flags) VALUES(?,?,?)').run(id,folder,row.flags).lastInsertRowid);
+    });},
+    imapAppend(owner,folder,raw,flags=[],received,source){return transaction(()=>{
+      const trust=source?db.prepare('SELECT verified,admin FROM inbox_trust WHERE id=? AND id IN(SELECT id FROM inbox WHERE owner=?)').get(source,owner):null;
+      const id=deliver(owner,raw,trust,received);if(!id)return false;
+      return db.prepare('UPDATE mail_items SET folder=?,flags=? WHERE id=? RETURNING uid').get(folder,JSON.stringify(flags),id).uid;
+    });},
     close() { accounts.close(); db.close(); },
   };
 }

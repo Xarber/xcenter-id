@@ -23,7 +23,7 @@ export function AdminAvatar({username,hasPicture}:{username:string;hasPicture?:b
     <img width={44} height={44} alt="" src={'/account/admin/accounts/'+username+'/avatar'} onError={()=>setFailed(true)}/>:
     <UserRound size={24} aria-hidden="true"/>}</span>;
 }
-type Details=ManagedAccount&{developerVerified?:boolean;externalMailLimits?:{daily:number|null;monthly:number|null;usedToday:number;usedMonth:number};admin:boolean;rootAdmin:boolean;verified:boolean;name:string;created:number;devices:number;passkeys:number;apps:{client:string;label:string;icon?:string|null;verified?:boolean}[]};
+type Details=ManagedAccount&{storageOverride?:boolean;developerVerified?:boolean;externalMailLimits?:{daily:number|null;monthly:number|null;usedToday:number;usedMonth:number};admin:boolean;rootAdmin:boolean;verified:boolean;name:string;created:number;devices:number;passkeys:number;apps:{client:string;label:string;icon?:string|null;verified?:boolean}[]};
 type Registered=ReviewedRegistration&{icon?:string|null;verified:boolean;id:string;name:string;status:string;restricted:boolean;callback:string};
 const loadAccounts=(path:string,signal:AbortSignal)=>api(path,undefined,'GET',signal);
 
@@ -100,6 +100,7 @@ export function AdminAccounts(){
           {action==='warn'&&<label>Warning<textarea required maxLength={3000} value={text} onChange={event=>setText(event.target.value)}/></label>}
           {action==='mail-limits'&&<><p>External email only. Leave a limit blank to remove it for this user. The service free-plan ceiling remains.</p><label>Emails per day<input type="number" min={0} max={1000000} value={mailDaily} onChange={e=>setMailDaily(e.target.value)}/></label><label>Emails per month<input type="number" min={0} max={1000000} value={mailMonthly} onChange={e=>setMailMonthly(e.target.value)}/></label></>}
           {action==='admin'&&<p>{user.admin?'Remove administrator access from':'Grant administrator access to'} @{user.username}? Administrators can manage accounts, apps and support.</p>}
+          {action==='capacity'&&user.storageOverride&&<button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>run(()=>mutate('admin/storage',{username:user.username,reset:true}))}>Reset to default storage limit</button>}
           {action==='capacity'&&<div className="xc-actions"><label>Storage capacity<input type="number" min={0.001} max={100*1024**4} step="any" required value={capacity} onChange={event=>setCapacity(event.target.value)}/></label><label>Unit<select aria-label="Unit" value={unit} onChange={event=>setUnit(Number(event.target.value))}>{['B','KB','MB','GB','TB'].map((u,i)=><option key={u} value={i}>{u}</option>)}</select></label></div>}
           <div className="xc-actions"><IconAction type="submit" label="Confirm action" disabled={busy||action==='delete'&&confirmation!==user.username}><Check size={20}/></IconAction>
             <IconAction label="Cancel action" disabled={busy} onClick={()=>setAction('')}><X size={20}/></IconAction></div>

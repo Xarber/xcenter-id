@@ -1,10 +1,14 @@
 import {createServer} from 'node:tls';
 import {simpleParser} from 'mailparser';
-const folders=['INBOX','Sent','Trash','Archive'];
+import {mailFlags,searchMail,sequenceContains,systemFlags} from './imap-search.mjs';
+const special={INBOX:'',Sent:'Sent',Trash:'Trash',Archive:'Archive',Drafts:'Drafts',Junk:'Junk'};
 const quote=value=>value==null?'NIL':'"'+String(value).replace(/[\r\n\0]/g,' ').replace(/["\\]/g,'\\$&')+'"';
-const flags=new Set(['\\Seen','\\Answered','\\Flagged','\\Deleted','\\Draft']);
 const tokens=line=>[...line.matchAll(/"((?:\\.|[^"\\])*)"|([^\s]+)/g)].map(m=>m[1]!==undefined?m[1].replace(/\\(.)/g,'$1'):m[2]);
-function selected(set,number,max){return set.split(',').some(range=>{const [a,b=a]=range.split(':').map(v=>v==='*'?max:Number(v));return Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&number>=Math.min(a,b)&&number<=Math.max(a,b);});}
+const validFolder=name=>typeof name==='string'&&name.length<=120&&/^[a-z0-9 &+_.-]+(?:\/[a-z0-9 &+_.-]+)*$/i.test(name);
+const canonical=name=>Object.keys(special).find(value=>value.toLowerCase()===name?.toLowerCase())??name;
+function folderPattern(text){
+  return new RegExp('^'+[...text].map(char=>char==='*'?'.*':char==='%'?'[^/]*':char.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('')+'$','i');
+}
 function mime(raw,depth=0){
  const index=raw.indexOf('\r\n\r\n'),header=index<0?raw:raw.subarray(0,index+4),body=index<0?Buffer.alloc(0):raw.subarray(index+4);
  const text=header.toString('latin1').replace(/\r\n[ \t]+/g,' ');const get=name=>new RegExp('^'+name+':([^\\r\\n]*)','im').exec(text)?.[1].trim();
@@ -36,7 +40,18 @@ export function createImapServer({tls,credentials,store}){
   send('* OK X-Center ID mail ready');
   const valid=()=>identity&&credentials.valid(identity.owner,identity.id);
   const rows=()=>store.imapList(identity.owner,folder);
-  function expunge(){const current=rows();let removed=0;for(let index=0;index<current.length;index++)if(current[index].flags.includes('\\Deleted')){store.remove(identity.owner,current[index].id);send('* '+(index+1-removed++)+' EXPUNGE');}snapshot=rows();}
+  function expunge(range){const current=rows();let removed=0;for(let index=0;index<current.length;index++)if(current[index].flags.includes('\\Deleted')&&(!range||sequenceContains(range,current[index].uid,current.at(-1)?.uid??0))){store.remove(identity.owner,current[index].id);send('* '+(index+1-removed++)+' EXPUNGE');}snapshot=rows();}
+  function updates(){
+   const current=rows(),byUid=new Map(current.map(row=>[row.uid,row]));
+   let removed=0;
+   for(const [index,row] of snapshot.entries())if(!byUid.has(row.uid))send('* '+(index+1-removed++)+' EXPUNGE');
+   if(current.length!==snapshot.length-removed)send('* '+current.length+' EXISTS');
+   const previous=new Map(snapshot.map(row=>[row.uid,row.flags.join(' ')]));
+   for(const [index,row] of current.entries()){
+    if(previous.has(row.uid)&&previous.get(row.uid)!==row.flags.join(' '))send('* '+(index+1)+' FETCH (UID '+row.uid+' FLAGS ('+row.flags.join(' ')+'))');
+   }
+   snapshot=current;
+  }
   async function command(line){
    const authenticate=(tag,username,password)=>{
     folder=null;identity=credentials.authenticate(username,password,socket.remoteAddress);
@@ -61,9 +76,9 @@ export function createImapServer({tls,credentials,store}){
    if(idle){if(line.toUpperCase()==='DONE'){clearInterval(idle.timer);send(idle.tag+' OK IDLE completed');idle=null;return;}socket.end('* BYE Expected DONE\r\n');return;}
    const match=/^([A-Za-z0-9._-]{1,50})\s+(\S+)(?:\s+(.*))?$/.exec(line);if(!match)return socket.end('* BYE Malformed command\r\n');
    const [,tag,rawCommand,rest='']=match;let cmd=rawCommand.toUpperCase(),args=rest,uid=false;
-   if(cmd==='UID'){const n=/^(\S+)\s*(.*)$/.exec(args);if(!n)return send(tag+' BAD Invalid UID command');cmd=n[1].toUpperCase();args=n[2];uid=true;}
+   if(cmd==='UID'){const n=/^(\S+)\s*(.*)$/.exec(args);if(!n)return send(tag+' BAD Invalid UID command');cmd=n[1].toUpperCase();args=n[2];uid=true;if(!['FETCH','STORE','COPY','MOVE','SEARCH','SORT','EXPUNGE'].includes(cmd))return send(tag+' BAD Unsupported UID command');}
    const done=(result='OK',detail=cmd+' completed')=>send(tag+' '+result+' '+detail);
-   if(cmd==='CAPABILITY'){send('* CAPABILITY IMAP4rev1 AUTH=PLAIN AUTH=LOGIN SASL-IR IDLE ID MOVE NAMESPACE');return done();}
+   if(cmd==='CAPABILITY'){send('* CAPABILITY IMAP4rev1 AUTH=PLAIN AUTH=LOGIN SASL-IR IDLE ID MOVE NAMESPACE SPECIAL-USE UIDPLUS SORT UNSELECT');return done();}
    if(cmd==='ID'){send('* ID ("name" "X-Center ID Mail")');return done();}
    if(cmd==='LOGOUT'){send('* BYE Signed out');done();return socket.end();}
    if(cmd==='LOGIN'){
@@ -89,30 +104,97 @@ export function createImapServer({tls,credentials,store}){
     authenticate(tag,fields[1],fields[2]);return;
    }
    if(!valid()){identity=null;return done('NO','Authenticate with a mail-client credential');}
-   if(cmd==='NOOP'||cmd==='CHECK')return done();
+   if(cmd==='NOOP'||cmd==='CHECK'){if(folder)updates();return done();}
    if(cmd==='NAMESPACE'){send('* NAMESPACE (("" "/")) NIL NIL');return done();}
-   if(cmd==='LIST'||cmd==='LSUB'){for(const name of folders)send('* '+cmd+' (\\HasNoChildren'+(name==='Sent'?' \\Sent':name==='Trash'?' \\Trash':'')+') "/" '+quote(name));return done();}
-   if(cmd==='CREATE'||cmd==='SUBSCRIBE'||cmd==='UNSUBSCRIBE'){return folders.includes(tokens(args)[0])?done():done('NO','Only the standard folders are available');}
-   if(cmd==='STATUS'){const name=tokens(args)[0];if(!folders.includes(name))return done('NO','Unknown folder');const items=store.imapList(identity.owner,name);send('* STATUS '+quote(name)+' (MESSAGES '+items.length+' UNSEEN '+items.filter(r=>!r.flags.includes('\\Seen')).length+' UIDNEXT '+store.imapNext()+' UIDVALIDITY '+store.imapValidity()+')');return done();}
-   if(cmd==='SELECT'||cmd==='EXAMINE'){folder=tokens(args)[0];if(!folders.includes(folder)){folder=null;return done('NO','Unknown folder');}readOnly=cmd==='EXAMINE';snapshot=rows();send('* FLAGS (\\Seen \\Answered \\Flagged \\Deleted \\Draft)');send('* '+snapshot.length+' EXISTS');send('* 0 RECENT');send('* OK [UIDVALIDITY '+store.imapValidity()+'] Stable UIDs');send('* OK [UIDNEXT '+store.imapNext()+'] Next UID');return done('OK',readOnly?'[READ-ONLY] Selected':'[READ-WRITE] Selected');}
+   const folders=[...Object.keys(special),...store.imapFolders(identity.owner)];
+   if(cmd==='LIST'||cmd==='LSUB'){
+    const list=/^\s*\(SPECIAL-USE\)\s*/i.test(args),[reference='',pattern='']=tokens(args.replace(/^\s*\(SPECIAL-USE\)\s*/i,''));
+    if(!pattern){send('* '+cmd+' (\\Noselect) "/" ""');return done();}
+    const matching=folderPattern(reference+pattern),subs=cmd==='LSUB'?store.imapSubscriptions(identity.owner):null;
+    for(const name of folders){
+      if(!matching.test(name)||list&&!(Object.hasOwn(special,name)&&special[name])||subs&&!(subs[name]??Object.hasOwn(special,name)))continue;
+      const attributes=[folders.some(child=>child.startsWith(name+'/'))?'\\HasChildren':'\\HasNoChildren'];
+      if(Object.hasOwn(special,name)&&special[name])attributes.push('\\'+special[name]);
+      send('* '+cmd+' ('+attributes.join(' ')+') "/" '+quote(name));
+    }return done();
+   }
+   if(['CREATE','DELETE','RENAME','SUBSCRIBE','UNSUBSCRIBE'].includes(cmd)){
+    const [name,next]=tokens(args).map(canonical);
+    if(!validFolder(name))return done('BAD','Invalid folder name');
+    if(cmd==='CREATE')return !folders.includes(name)&&store.imapCreate(identity.owner,name)?done():done('NO','Folder already exists or limit reached');
+    if(!folders.includes(name))return done('NO','Unknown folder');
+    if(cmd==='SUBSCRIBE'||cmd==='UNSUBSCRIBE'){store.imapSubscription(identity.owner,name,cmd==='SUBSCRIBE');return done();}
+    if(Object.hasOwn(special,name)||cmd==='RENAME'&&(!validFolder(next)||folders.includes(next)))return done('NO','Folder cannot be changed');
+    if(folder===name)return done('NO','Unselect this folder first');
+    return store.imapFolderChange(identity.owner,name,next)?done():done('NO','Folder is not empty or has children');
+   }
+   if(cmd==='STATUS'){
+    const name=canonical(tokens(args)[0]);if(!folders.includes(name))return done('NO','Unknown folder');
+    const requested=/\(([^()]+)\)\s*$/.exec(args)?.[1].toUpperCase().split(/\s+/);
+    const items=store.imapList(identity.owner,name),status={
+      MESSAGES:items.length,RECENT:0,UNSEEN:items.filter(row=>!row.flags.includes('\\Seen')).length,
+      UIDNEXT:store.imapNext(),UIDVALIDITY:store.imapValidity(),
+    };
+    if(!requested?.every(key=>Object.hasOwn(status,key)))return done('BAD','Unsupported status item');
+    send('* STATUS '+quote(name)+' ('+requested.map(key=>key+' '+status[key]).join(' ')+')');return done();
+   }
+   if(cmd==='SELECT'||cmd==='EXAMINE'){folder=canonical(tokens(args)[0]);if(!folders.includes(folder)){folder=null;return done('NO','Unknown folder');}readOnly=cmd==='EXAMINE';snapshot=rows();send('* FLAGS ('+systemFlags.join(' ')+')');if(!readOnly)send('* OK [PERMANENTFLAGS ('+systemFlags.join(' ')+' \\*)] Flags saved');send('* '+snapshot.length+' EXISTS');send('* 0 RECENT');send('* OK [UIDVALIDITY '+store.imapValidity()+'] Stable UIDs');send('* OK [UIDNEXT '+store.imapNext()+'] Next UID');return done('OK',readOnly?'[READ-ONLY] Selected':'[READ-WRITE] Selected');}
    if(cmd==='APPEND'){
-    const length=/\{(\d+)\}$/.exec(args),target=tokens(args)[0];if(!folders.includes(target)||!length||Number(length[1])>512*1024)return done('NO','APPEND requires a standard folder and a literal up to 512 KB');
-    append={tag,folder:target,length:Number(length[1])};send('+ Send message');return;
+    const length=/\{(\d+)\}$/.exec(args),target=canonical(tokens(args)[0]);if(!folders.includes(target)||!length||Number(length[1])>512*1024)return done('NO','APPEND requires a standard folder and a literal up to 512 KB');
+    const options=args.slice(0,length.index),flagList=/\(([^)]*)\)/.exec(options),date=/"(\d{1,2}-[a-z]{3}-\d{4} \d\d:\d\d:\d\d [+-]\d{4})"/i.exec(options);
+    const received=date?Date.parse(date[1]):undefined;
+    if(date&&!Number.isFinite(received))return done('BAD','Invalid internal date');
+    append={tag,folder:target,length:Number(length[1]),flags:mailFlags(tokens(flagList?.[1]??'')).slice(0,64),received};send('+ Send message');return;
    }
    if(!folder)return done('NO','Select a mailbox first');
-   if(cmd==='IDLE'){idle={tag,timer:setInterval(()=>{if(!valid()){clearInterval(idle.timer);idle=null;socket.end('* BYE Access revoked\r\n');return;}const current=rows();if(current.length!==snapshot.length){send('* '+current.length+' EXISTS');snapshot=current;}},5000)};send('+ Waiting for mailbox updates');return;}
+   if(cmd==='IDLE'){idle={tag,timer:setInterval(()=>{if(!valid()){clearInterval(idle.timer);idle=null;socket.end('* BYE Access revoked\r\n');return;}updates();},5000)};send('+ Waiting for mailbox updates');return;}
    if(cmd==='CLOSE'||cmd==='UNSELECT'){if(cmd==='CLOSE'&&!readOnly)expunge();folder=null;return done();}
-   if(cmd==='EXPUNGE'){if(readOnly)return done('NO','Read-only mailbox');expunge();return done();}
+   if(cmd==='EXPUNGE'){if(readOnly)return done('NO','Read-only mailbox');if(uid&&!/^[0-9*:,]+$/.test(args))return done('BAD','Invalid UID set');expunge(uid?args:undefined);return done();}
    const current=rows(),maximum=uid?(current.at(-1)?.uid??0):current.length;
-   if(cmd==='SEARCH'){let found=current;if(/UNSEEN/i.test(args))found=found.filter(r=>!r.flags.includes('\\Seen'));else if(!/^(?:CHARSET UTF-8 )?ALL$/i.test(args))return done('NO','Supported searches: ALL and UNSEEN');send('* SEARCH '+found.map(r=>uid?r.uid:current.indexOf(r)+1).join(' '));return done();}
+   if(cmd==='SEARCH'||cmd==='SORT'){
+    let criteria=args,sort;
+    if(cmd==='SORT'){
+      const input=/^\(([^()]+)\)\s+(UTF-8|US-ASCII)\s+(.+)$/i.exec(args);
+      if(!input)return done('BAD','Invalid sorting arguments');
+      const keys=input[1].toUpperCase().match(/(?:REVERSE\s+)?\w+/g)??[];
+      sort=keys.map(value=>({key:value.replace(/^REVERSE\s+/,''),reverse:value.startsWith('REVERSE')}));
+      if(sort.some(({key})=>!['ARRIVAL','CC','DATE','FROM','SIZE','SUBJECT','TO'].includes(key)))return done('BAD','Unknown sort key');
+      criteria=input[3];
+    }else if(/^CHARSET /i.test(criteria)){
+      if(!/^CHARSET (UTF-8|US-ASCII) /i.test(criteria))return done('NO','[BADCHARSET (UTF-8 US-ASCII)] Unsupported encoding');
+      criteria=criteria.replace(/^CHARSET \S+ /i,'');
+    }
+    let found;
+    try{found=await searchMail(current,criteria,id=>store.retrieve(identity.owner,id),uid,sort);}
+    catch{return done('BAD','Unsupported search arguments');}
+    if(!valid())return done('NO','Access revoked');
+    send('* '+cmd+' '+found.join(' '));return done();
+   }
    const set=/^([0-9*:,]+)\s+(.*)$/.exec(args);if(!set||set[1].length>4096)return done('BAD','Invalid sequence set');
-   const selectedRows=current.filter((row,index)=>selected(set[1],uid?row.uid:index+1,maximum));
+   const selectedRows=current.filter((row,index)=>sequenceContains(set[1],uid?row.uid:index+1,maximum));
    if(['STORE','MOVE','COPY'].includes(cmd)){
     if(readOnly)return done('NO','Read-only mailbox');
-    let moved=0;for(const row of selectedRows){
-     if(cmd==='STORE'){const list=[...set[2].matchAll(/\\[A-Za-z]+/g)].map(m=>m[0]).filter(f=>flags.has(f));const operator=/^([+-]?)FLAGS/i.exec(set[2])?.[1];if(operator===undefined)return done('BAD','Invalid flags');const updated=operator==='+'?[...new Set([...row.flags,...list])]:operator==='-'?row.flags.filter(f=>!list.includes(f)):list;store.imapFlags(identity.owner,row.id,updated);if(!/\.SILENT/i.test(set[2]))send('* '+(current.indexOf(row)+1)+' FETCH (UID '+row.uid+' FLAGS ('+updated.join(' ')+'))');}
-     else {const target=tokens(set[2])[0];if(!folders.includes(target))return done('NO','Unknown folder');if(cmd==='COPY'){if(!store.imapAppend(identity.owner,target,store.retrieve(identity.owner,row.id)))return done('NO','Mailbox full');}else{store.imapMove(identity.owner,row.id,target);send('* '+(current.indexOf(row)+1-moved++)+' EXPUNGE');}}
-    }return done();
+    const stored=/^([+-]?)FLAGS(\.SILENT)?\s+(?:\(([^()]*)\)|([^()\s]+))$/i.exec(set[2]);
+    const target=canonical(tokens(set[2])[0]);
+    if(cmd==='STORE'&&!stored)return done('BAD','Invalid flags');
+    if(cmd!=='STORE'&&!folders.includes(target))return done('NO','Unknown folder');
+    const changed=[],originals=[];
+    for(const row of selectedRows){
+     if(cmd==='STORE'){
+      const list=mailFlags(tokens(stored[3]??stored[4])),operator=stored[1];
+      const updated=operator==='+'?[...new Set([...row.flags,...list])]:operator==='-'?row.flags.filter(f=>!list.includes(f)):list;
+      if(updated.length>64)return done('NO','Too many flags on this message');
+      store.imapFlags(identity.owner,row.id,updated);
+      if(!stored[2])send('* '+(current.indexOf(row)+1)+' FETCH (UID '+row.uid+' FLAGS ('+updated.join(' ')+'))');
+     }else{
+      const changedUid=cmd==='COPY'?store.imapAppend(identity.owner,target,store.retrieve(identity.owner,row.id),row.flags,row.received,row.id):store.imapMove(identity.owner,row.id,target);
+      if(!changedUid)return done('NO','Mailbox full or message unavailable');
+      if(cmd==='MOVE')send('* '+(current.indexOf(row)+1-changed.length)+' EXPUNGE');
+      changed.push(changedUid);originals.push(row.uid);
+     }
+    }
+    if(cmd==='MOVE'||cmd==='STORE')snapshot=rows();
+    return done('OK',(changed.length?'[COPYUID '+store.imapValidity()+' '+originals.join(',')+' '+changed.join(',')+'] ':'')+cmd+' completed');
    }
    if(cmd!=='FETCH')return done('BAD','Unsupported command');
    set[2]=set[2].replace(/^FAST$/i,'(FLAGS INTERNALDATE RFC822.SIZE)').replace(/^ALL$/i,'(FLAGS INTERNALDATE RFC822.SIZE ENVELOPE)').replace(/^FULL$/i,'(FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE)');
@@ -123,18 +205,22 @@ export function createImapServer({tls,credentials,store}){
     if(/RFC822\.SIZE/i.test(set[2]))fields.push('RFC822.SIZE '+raw.length);
     if(/INTERNALDATE/i.test(set[2]))fields.push('INTERNALDATE '+quote(new Date(row.received).toUTCString().replace(/^[A-Za-z]+, (\d{2}) ([A-Za-z]+) (\d{4}) (.*) GMT$/,'$1-$2-$3 $4 +0000')));
     if(/BODYSTRUCTURE/i.test(set[2]))fields.push('BODYSTRUCTURE '+tree.structure);
+    if(/(?:^|[ (])BODY(?=[ )]|$)/i.test(set[2]))fields.push('BODY '+tree.structure);
     if(/\bENVELOPE\b/i.test(set[2])){const p=await simpleParser(raw,{skipImageLinks:true,skipTextToHtml:true,skipHtmlToText:true});const address=value=>value?.value?.length?'('+value.value.map(a=>'('+quote(a.name)+' NIL '+quote(a.address?.split('@')[0])+' '+quote(a.address?.split('@')[1])+')').join(' ')+')':'NIL';fields.push('ENVELOPE ('+[quote(p.date?.toUTCString()),quote(p.subject),address(p.from),address(p.sender??p.from),address(p.replyTo??p.from),address(p.to),address(p.cc),address(p.bcc),quote(p.inReplyTo),quote(p.messageId)].join(' ')+')');}
     const bodies=[...set[2].matchAll(/BODY(?:\.PEEK)?\[([^\]]*)\](?:<(\d+)\.(\d+)>)?/gi)];
-    if(/RFC822(?:\.HEADER|\.TEXT)?\b/i.test(set[2])&&!/RFC822\.SIZE/i.test(set[2]))bodies.push({0:'BODY.PEEK[]',1:/RFC822\.HEADER/i.test(set[2])?'HEADER':/RFC822\.TEXT/i.test(set[2])?'TEXT':''});
+    for(const legacy of set[2].matchAll(/(?:^|[ (])(RFC822(?:\.HEADER|\.TEXT)?)(?=[ )]|$)/gi)){
+      const name=legacy[1].toUpperCase();
+      bodies.push({0:name==='RFC822.HEADER'?'BODY.PEEK[]':'BODY[]',1:name==='RFC822.HEADER'?'HEADER':name==='RFC822.TEXT'?'TEXT':'',label:name});
+    }
     if(!valid())return done('NO','Access revoked');
     socket.write('* '+(current.indexOf(row)+1)+' FETCH ('+fields.join(' '));
-    for(const part of bodies){let bytes=section(tree,part[1].toUpperCase());if(part[2]!==undefined)bytes=bytes.subarray(Number(part[2]),Number(part[2])+Math.min(Number(part[3]),512*1024));socket.write(' BODY['+part[1]+']'+(part[2]!==undefined?'<'+part[2]+'>':'')+' {'+bytes.length+'}\r\n');socket.write(bytes);if(!readOnly&&!/PEEK/i.test(part[0]))store.imapFlags(identity.owner,row.id,[...new Set([...row.flags,'\\Seen'])]);}
+    for(const part of bodies){let bytes=section(tree,part[1].toUpperCase());if(part[2]!==undefined)bytes=bytes.subarray(Number(part[2]),Number(part[2])+Math.min(Number(part[3]),512*1024));socket.write(' '+(part.label??'BODY['+part[1]+']')+(part[2]!==undefined?'<'+part[2]+'>':'')+' {'+bytes.length+'}\r\n');socket.write(bytes);if(!readOnly&&!/PEEK/i.test(part[0]))store.imapFlags(identity.owner,row.id,[...new Set([...row.flags,'\\Seen'])]);}
     send(')');
    }done();
   }
   async function consume(){
    while(buffer.length){
-    if(append){if(buffer.length<append.length+2)return;const raw=buffer.subarray(0,append.length);buffer=buffer.subarray(append.length+2);const request=append;append=null;send(request.tag+' '+(valid()&&store.imapAppend(identity.owner,request.folder,raw)?'OK APPEND completed':'NO APPEND failed'));continue;}
+    if(append){if(buffer.length<append.length+2)return;const raw=buffer.subarray(0,append.length);buffer=buffer.subarray(append.length+2);const request=append;append=null;const uid=valid()&&store.imapAppend(identity.owner,request.folder,raw,request.flags,request.received);send(request.tag+' '+(uid?'OK [APPENDUID '+store.imapValidity()+' '+uid+'] APPEND completed':'NO APPEND failed'));continue;}
     const at=buffer.indexOf('\r\n');if(at<0){if(buffer.length>16384)socket.end('* BYE Command too large\r\n');return;}
     const line=buffer.subarray(0,at).toString('utf8');buffer=buffer.subarray(at+2);if(line.length>16384){socket.end('* BYE Command too large\r\n');return;}await command(line);
    }

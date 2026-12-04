@@ -1,3 +1,4 @@
+import {openStorageDefaults,validDefaultScope,validStorageCapacity} from './storage-defaults.mjs';
 import {approvalTarget} from './account-approval.mjs';
 import {openMailCredentials} from './mail-credentials.mjs';
 import { openInboundVerification } from './inbound-verification.mjs';
@@ -21,7 +22,6 @@ const digest = (value) => createHash('sha256').update(value).digest('hex');
 const now = () => Date.now();
 const sessionAge = 12 * 60 * 60 * 1000;
 const recentAge = 5 * 60 * 1000;
-const standardStorage=10*1024**2;
 
 class AccountError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -61,7 +61,7 @@ async function body(req, limit=65536) {
   throw new AccountError(400, 'Invalid request.');
 }
 
-export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null }) {
+export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null }) {
   const url = new URL(origin);
   if (url.origin !== origin || url.protocol !== 'https:') throw new Error('Set the exact HTTPS account origin');
   const rpID = url.hostname;
@@ -129,6 +129,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const mailCredentials=openMailCredentials(database);
   const inbound=openInboundVerification(database,{enabled:inboundVerification});
   const native = openNativeSession(db);
+  db.exec('CREATE TABLE IF NOT EXISTS email_signin_disabled(owner TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE) STRICT');
+  const emailCodeEnabled=owner=>!q('SELECT 1 FROM email_signin_disabled WHERE owner=?').get(owner);
   const emailSignIn=openEmailSignIn(db,{send:sendVerification,secret:profileKey??randomBytes(32)});
   const verification = openEmailVerification(db,{ send:sendVerification, origin });
   const adminIds = new Set((process.env.AUTHNJS_ADMIN_ACCOUNT_IDS ?? '').split(',').map(item=>item.trim()).filter(Boolean));
@@ -141,8 +143,11 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     const brand=appBrand(app.client);
     return {...app,label:brand?.name??app.label,icon:brand?.iconUrl??brand?.icon??null,verified:!!brand?.verified,description:brand?.description??''};
   };
-  const storageCapacity=owner=>q('SELECT bytes FROM account_storage_caps WHERE owner=?').get(owner)?.bytes??standardStorage;
-  const account = q('SELECT name FROM accounts WHERE id=?');
+  db.exec('CREATE TABLE IF NOT EXISTS account_storage_resets(owner TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,since INTEGER NOT NULL) STRICT');
+  const storageDefaults=openStorageDefaults(db);
+  const storageOverride=owner=>q('SELECT bytes FROM account_storage_caps WHERE owner=?').get(owner);
+  const storageCapacity=owner=>storageOverride(owner)?.bytes??storageDefaults.at(q('SELECT since FROM account_storage_resets WHERE owner=?').get(owner)?.since??account.get(owner)?.created);
+  const account = q('SELECT name,created FROM accounts WHERE id=?');
   const readProfile = q('SELECT username,given_name AS givenName,surname,age_range AS ageRange FROM identity_profiles WHERE owner=?');
   if (profileKey && profileKey.length !== 32) throw new Error('Invalid profile encryption key');
   const profileContext = (owner, username) => Buffer.from(JSON.stringify(['authnjs.profile.v1',owner,username]));
@@ -217,6 +222,11 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const keys = q('SELECT id,label,created,transports FROM passkeys WHERE owner=? ORDER BY created,id');
   const key = q('SELECT * FROM passkeys WHERE id=?');
   const emails = q('SELECT address,verified FROM verified_emails WHERE owner=? ORDER BY verified');
+  const eligibleCodeEmail=owner=>emailSignIn.enabled&&emailCodeEnabled(owner)&&emails.all(owner).find(({address})=>{
+    const normalized=address.toLowerCase();
+    return normalized!==profile(owner)?.username+'@mail.xcenter.it'&&resolveMailRecipient(normalized)!==owner&&
+      !q('SELECT 1 FROM mailbox_aliases WHERE local=? AND owner=?').get(normalized.endsWith('@mail.xcenter.it')?normalized.split('@')[0]:'',owner);
+  })?.address;
   const lookupSession = q(`SELECT * FROM account_sessions WHERE hash=? AND expires>?
     AND owner NOT IN (SELECT owner FROM account_restrictions)`);
   const lookupPreservedSession=q(`SELECT * FROM account_sessions WHERE hash=? AND expires>? AND
@@ -306,7 +316,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     q(`INSERT INTO account_restrictions VALUES(?,'deleted') ON CONFLICT(owner) DO UPDATE SET status='deleted'`).run(owner);
     q('INSERT OR IGNORE INTO retired_usernames VALUES(?)').run(username);
     for(const table of ['passkeys','account_sessions','email_signins','connected_apps','app_link_grants','app_disconnects','account_entitlements',
-      'account_activity','account_storage_caps','mail_credentials','account_email_addresses','inbound_verification_results','account_flags','identity_profiles',
+      'account_activity','account_storage_caps','account_storage_resets','email_signin_disabled','mail_credentials','account_email_addresses','inbound_verification_results','account_flags','identity_profiles',
       'signup_usernames','verified_emails','email_verifications','username_change_requests','inbound_verifications','inbound_verification_rates']){
       q('DELETE FROM '+table+' WHERE owner=?').run(owner);
     }
@@ -398,6 +408,16 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
 
   async function route(req, res, pathname) {
     const active = session(req);
+    if(pathname==='/account/admin/storage-defaults'){
+      requireCondition(isAdmin(active),403,'Administrator access is required.');
+      if(req.method==='GET')return {capacity:storageDefaults.current()};
+      requireCondition(req.method==='POST'&&allowsMutation(req),403,'Invalid storage settings request.');
+      recent(active);
+      const input=await body(req);
+      requireCondition(validStorageCapacity(input.capacity)&&validDefaultScope(input.scope),422,'Choose a valid capacity and who receives it.');
+      storageDefaults.set(input.capacity,input.scope,now());
+      return {capacity:storageDefaults.current()};
+    }
     if(req.method==='GET'&&pathname==='/account/session/access'){requireCondition(active,401,'Sign in first.');return {confirmed:confirmed(active)};}
     if(req.method==='GET'&&pathname==='/account/admin/access'){
       requireCondition(isAdmin(active),403,'Administrator access is required.');
@@ -432,6 +452,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         pendingUsername: saved ? undefined : reservedUsername.get(active.owner,now())?.username,
         passkeys: keys.all(active.owner).map(({ id, label, created }) => ({ id, label, created })),
         emails: [...emails.all(active.owner),...inbound.addresses(active.owner)],
+        emailCodeEnabled:emailCodeEnabled(active.owner),
         canSendMail: !!outboundMail,
         canReceiveMail,
         externalMail,
@@ -521,7 +542,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       return Buffer.from(picture,'base64');
     }
     requireCondition(req.method === 'POST', 405, 'Method unavailable.');
-    if (pathname === '/account/login/username' || pathname === '/account/login/code') {
+    if (['/account/login/username','/account/login/request-code','/account/login/code'].includes(pathname)) {
       requireCondition(req.headers.origin===origin||nativeRequest(req),403,'Invalid origin.');
       limitChallenges();
       const input=await body(req);
@@ -529,21 +550,21 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       if(active)requireCondition(session(req),401,'Sign in first.');
       const nativeChannel=nativeRequest(req);
       const channel=nativeChannel?'native':active?'web-add:'+active.hash:'web';
-      if(pathname.endsWith('/username')){
+      if(!pathname.endsWith('/code')){
         const username=typeof input.username==='string'?input.username.trim().toLowerCase():'';
         requireCondition(isUsername(username),422,'Enter a valid X-Center username.');
         const owner=usernameOwner.get(username)?.owner;
         requireCondition(owner&&(available(owner)||restriction.get(owner)?.status==='locked'),404,'No available X-Center ID uses this username.');
         if(!nativeChannel)checkBrowserCapacity(req,owner);
-        if(restriction.get(owner)?.status==='locked')return {method:'passkey'};
-        const email=emails.all(owner)[0]?.address;
-        if(!email||!emailSignIn.enabled)return {method:'passkey'};
+        const email=available(owner)&&eligibleCodeEmail(owner);
+        if(pathname.endsWith('/username'))return {method:'passkey',canEmail:!!email};
+        requireCondition(email,403,'Email codes are unavailable for this account. Use a passkey.');
         const result=await emailSignIn.start(owner,email,channel);
         if(result.error)throw new AccountError(result.status,result.error);
         return result;
       }
       const owner=emailSignIn.finish(input.ticket,input.code,channel);
-      requireCondition(owner,401,'The code is incorrect or expired.');
+      requireCondition(owner&&available(owner)&&eligibleCodeEmail(owner),401,'The code is incorrect or expired.');
       const timestamp=now();
       const value=login(req,res,owner,nativeChannel?{created:timestamp,expires:timestamp+sessionAge}:undefined);
       return nativeChannel?{token:value}:{ok:true};
@@ -703,11 +724,27 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       updateVisibility(active.owner,input.fields);
       return {ok:true};
     }
+    if(pathname==='/account/security/email-codes'){
+      recent(active);
+      requireCondition(typeof input.enabled==='boolean',422,'Choose whether to allow email codes.');
+      if(input.enabled)q('DELETE FROM email_signin_disabled WHERE owner=?').run(active.owner);
+      else{
+        q('INSERT OR IGNORE INTO email_signin_disabled VALUES(?)').run(active.owner);
+        q('UPDATE email_signins SET expires=0 WHERE owner=?').run(active.owner);
+      }
+      return {enabled:input.enabled};
+    }
     if(pathname==='/account/admin/storage'){
       requireCondition(isAdmin(active),403,'Administrator access is required.');
       recent(active);
       const selected=usernameOwner.get(typeof input.username==='string'?input.username:'');
-      requireCondition(selected&&Number.isSafeInteger(input.capacity)&&input.capacity>=1024**2&&input.capacity<=1024**4*100,422,'Enter an account and a capacity from 1 MB to 100 TB.');
+      requireCondition(selected,404,'Account unavailable.');
+      if(input.reset===true){
+        q('INSERT OR REPLACE INTO account_storage_resets VALUES(?,?)').run(selected.owner,now());
+        q('DELETE FROM account_storage_caps WHERE owner=?').run(selected.owner);
+        return {ok:true,capacity:storageCapacity(selected.owner)};
+      }
+      requireCondition(validStorageCapacity(input.capacity),422,'Choose a capacity from 1 MB to 100 TB.');
       q(`INSERT INTO account_storage_caps VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET bytes=excluded.bytes`).run(selected.owner,input.capacity);
       return {ok:true,capacity:input.capacity};
     }
@@ -827,11 +864,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
             requireCondition(nativeTarget,403,'This confirmation expired. Open it again from the X-Center ID app.');
           }else requireCondition(active,401,'Sign in first.');
         }
-        const owner=nativeTarget?.owner??active?.owner;
-        const options = await generateAuthenticationOptions({ rpID, userVerification: 'required',
-          ...(action==='reauth'?{allowCredentials:keys.all(owner).map(({id,transports})=>({id,transports:JSON.parse(transports)}))}:{}) });
         const username = typeof input.username === 'string' ? input.username.trim().toLowerCase() : '';
         requireCondition(!username || isUsername(username),422,'Enter a valid X-Center username.');
+        const owner=action==='reauth'?nativeTarget?.owner??active?.owner:username?usernameOwner.get(username)?.owner:undefined;
+        if(action==='login'&&username)requireCondition(owner&&(available(owner)||restriction.get(owner)?.status==='locked'),401,'Could not sign in with this passkey and username.');
+        const allowed=owner?keys.all(owner).map(({id,transports})=>({id,transports:JSON.parse(transports)})):null;
+        if(allowed&&!allowed.length)throw new AccountError(401,'This account has no available passkey.');
+        const options = await generateAuthenticationOptions({rpID,userVerification:'required',...(allowed?{allowCredentials:allowed}:{})});
         prepare(res, { action, username, expected:options.challenge, sessionHash:active?.hash,
           ...(nativeTarget?{target:nativeTarget.hash,request:input.request}:{}) },action==='login'&&input.autofill===true);
         return options;
@@ -962,7 +1001,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       if(!owner)return null;
       const person=profile(owner);
       return {owner,username,hasPicture:!!person?.picture,name:person?.givenName+' '+person?.surname,
-        locked:restriction.get(owner)?.status==='locked',protected:isAdmin({owner}),...badges(owner),rootAdmin:adminIds.has(owner),capacity:storageCapacity(owner),
+        locked:restriction.get(owner)?.status==='locked',protected:isAdmin({owner}),...badges(owner),rootAdmin:adminIds.has(owner),capacity:storageCapacity(owner),storageOverride:!!storageOverride(owner),
         externalMailLimits:outboundMail?.limits?.view(owner)??null,
         premium:q('SELECT premium_mail FROM account_entitlements WHERE owner=?').get(owner)?.premium_mail===1,
         created:q('SELECT created FROM accounts WHERE id=?').get(owner).created,
@@ -1051,6 +1090,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       return result;
     },
     publicProfileAvatar(username){const owner=usernameOwner.get(username)?.owner;if(!owner||!available(owner))return null;const fields=JSON.parse(q('SELECT public_fields FROM account_flags WHERE owner=?').get(owner)?.public_fields??'[]');return fields.includes('picture')?profile(owner)?.picture??null:null;},
+    wasAppCapacityEdited:client=>!!q("SELECT 1 FROM account_admin_events WHERE target=? AND action='app-storage-capacity' LIMIT 1").get(client),
     auditAdmin(req,target,action) {
       const active=session(req);
       requireCondition(isAdmin(active)&&confirmed(active),403,'Confirm administrator access.');

@@ -1,3 +1,4 @@
+import AdminStorageDefaults from './AdminStorageDefaults.web';
 import AdminSearch from './AdminSearch.web';
 import ListPages from './ListPages.web';
 import {useListPage} from './list-page';
@@ -476,6 +477,7 @@ function AdminContent() {
     <AdminAccounts/>
     <AdminUsernameChanges refreshAccounts={refresh}/>
     <AdminSupport/>
+    <AdminStorageDefaults/>
     <AdminStorageVolumes/>
     <section className="xc-card xc-pad"><div className="xc-row-head"><BadgeCheck size={21}/><h2>Developer verification</h2></div>
       {developers.length===0&&<p className="xc-empty">No developer reviews.</p>}

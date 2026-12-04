@@ -108,13 +108,14 @@ type SignInAction='signup'|'passkey'|'username-passkey'|'username'|'code';
 
 function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,create,onAutofill,continuation,adding,previousAccounts,onError}:{
   signup:boolean;pending:SignInAction|null;notice:string;authenticate:(username?:string)=>void;
-  beginUsername:(username:string)=>Promise<{method:string;ticket?:string}|undefined>;
+  beginUsername:(username:string,sendEmail?:boolean)=>Promise<{method:string;ticket?:string;canEmail?:boolean}|undefined>;
   submitCode:(ticket:string,code:string)=>void;create:(username:string)=>void;onAutofill:()=>void;continuation:string|null;adding:boolean;previousAccounts:BrowserAccount[];onError:(message:string)=>void;
 }){
-  const [username,setUsername]=useState('');
+  const [username,setUsername]=useState(new URLSearchParams(window.location.search).get('username')??'');
   const [ticket,setTicket]=useState('');
   const [code,setCode]=useState('');
-  const [offerPasskey,setOfferPasskey]=useState(false);
+  const [offerPasskey,setOfferPasskey]=useState(()=>/^[A-Za-z0-9._-]{3,24}$/.test(username));
+  const [offerEmail,setOfferEmail]=useState(false);
   const [qr,setQr]=useState(new URLSearchParams(window.location.search).get('qr')==='1');
   const [app,setApp]=useState<SignInApp|null>(null);
   const appPath=continuation?.startsWith('/interaction/')?continuation:null;
@@ -135,7 +136,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,cre
   const choose=previousAccounts.length>0&&!adding&&!signup&&(!continuation||!!appPath);
   const autofill=useRef<AbortController|null>(null);
   const completedAutofill=useEffectEvent(onAutofill);
-  const autofillAvailable=!signup&&!choose&&!qr&&!ticket&&!busy;
+  const autofillAvailable=!signup&&!choose&&!qr&&!ticket&&!busy&&!offerPasskey;
   useEffect(()=>{
     if(!autofillAvailable||!window.PublicKeyCredential?.parseRequestOptionsFromJSON)return;
     const request=new AbortController();
@@ -206,13 +207,17 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,cre
             if(offerPasskey){authenticate(username);return;}
             void beginUsername(username).then(result=>{
               if(result?.ticket)setTicket(result.ticket);
-              else if(result?.method==='passkey')setOfferPasskey(true);
+              else if(result?.method==='passkey'){setOfferPasskey(true);setOfferEmail(!!result.canEmail);}
             });
           }}>
             <label>X-Center username<input autoComplete="username webauthn" name="username" spellCheck={false}
-              value={username} onChange={event=>{setUsername(event.target.value);setOfferPasskey(false);}} placeholder="Your username" required/></label>
-            {offerPasskey&&<p>Use a passkey to sign in to this account.</p>}
+              value={username} onChange={event=>{setUsername(event.target.value);setOfferPasskey(false);setOfferEmail(false);}} placeholder="Your username" required/></label>
+            {offerPasskey&&<p>Choose how to sign in to this account.</p>}
             <button className="xc-button xc-primary xc-full" disabled={busy || !username.trim()}>{pending==='username'?'Checking username…':pending==='username-passkey'?'Waiting for your passkey…':offerPasskey?'Use passkey':'Continue'} <ArrowRight size={17}/></button>
+            {offerPasskey&&offerEmail&&<button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>{
+              autofill.current?.abort();
+              void beginUsername(username,true).then(result=>{if(result?.ticket){setTicket(result.ticket);setCode('');}});
+            }}>Email me a verification code</button>}
           </form>}
           <div className="xc-divider"><span>or</span></div>
           <button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>{autofill.current?.abort();authenticate();}}>
@@ -250,6 +255,11 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
   return <section className="xc-card xc-pad">
     <div className="xc-row-head"><span className="xc-symbol xc-mint"><Fingerprint size={22}/></span><div>
       <h2>Passkeys</h2><p>Use a device passkey or physical security key to sign in.</p></div></div>
+    <label className="xc-list-row"><span><strong>Email sign-in codes</strong><small>Use an eligible verified email as a sign-in option.</small></span>
+      <input type="checkbox" role="switch" checked={account.emailCodeEnabled!==false} disabled={busy} onChange={event=>{
+        const enabled=event.currentTarget.checked;
+        void act(async()=>{if(!(await api('session/access')).confirmed)await confirmIdentity();await api('security/email-codes',{enabled});await update();setStatus('Sign-in preference saved.');});
+      }}/></label>
     {account.passkeys.map(key=><div className="xc-list-row" key={key.id}>
       <div className="xc-row-head"><KeyRound size={19}/><strong>{key.label}</strong></div>
       <div className="xc-actions">
@@ -393,9 +403,9 @@ export default function WebApp(){
     }).catch(error=>setNotice(error?.name==='NotAllowedError'?'The passkey request was canceled. Try again when ready.':error?.message??'Sign-in could not be completed.'))
       .finally(()=>setSignInAction(null));
   }
-  async function beginUsername(username:string){
+  async function beginUsername(username:string,sendEmail=false){
     setSignInAction('username');setNotice('');
-    try {return await api('login/username',{username,addAccount:adding});}
+    try {return await api(sendEmail?'login/request-code':'login/username',{username,addAccount:adding});}
     catch(error){setNotice(error instanceof Error?error.message:'Could not find this account.');}
     finally{setSignInAction(null);}
   }

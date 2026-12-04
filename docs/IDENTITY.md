@@ -105,3 +105,10 @@ The first-party account manager sends its native session token to the review end
 ## Passkey autofill
 
 Compatible browsers suggest saved X-Center ID passkeys in the username field via WebAuthn conditional mediation. Choosing a passkey uses the same verification and continuation as explicit sign-in. The browser controls the suggestions and user verification. Browsers without the feature can use the passkey button. Switching sign-in methods cancels conditional mediation. Autofill and explicit passkey challenges use separate short-lived cookies.
+
+
+## Username sign-in and email codes
+
+The username check returns whether email is available without sending a message. The account holder chooses a passkey or explicitly requests a code. A username-specific passkey request limits the browser to credential IDs registered to that account. The separate passkey autofill flow can still choose any available saved account.
+
+Sign-in & security has an Email sign-in codes switch. Disabling it invalidates a pending code and leaves passkey sign-in available. The issuer uses an eligible verified address and excludes the account's own X-Center inbox and aliases. An independently controlled and verified X-Center mailbox can be eligible. The API uses POST `/account/login/username` to discover choices, POST `/account/login/request-code` to send and POST `/account/login/code` to verify. These are first-party sign-in routes. Apps use hosted OpenID Connect.

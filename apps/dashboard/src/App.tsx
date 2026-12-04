@@ -201,11 +201,11 @@ function NativeAccount() {
     catch(error){setError(error instanceof Error?error.message:'Could not switch accounts.');}
     finally{setPending(false);}
   }
-  async function signIn(signUp=false,adding=false,qr=false){
+  async function signIn(signUp=false,adding=false,qr=false,username?:string){
     if(pending||storedRef.current.length>=3)return;
     setPending(true);setError('');
     try {
-      const value=await nativePasskeySession(signUp,adding,qr);
+      const value=await nativePasskeySession(signUp,adding,qr,username);
       if(value)await useSession(value);
     } catch(failure){
       setError(failure instanceof Error?failure.message:'Could not sign in.');
@@ -322,6 +322,8 @@ function NativeAccount() {
           </View>:<>
           <Image source={require('../public/authnjs-192.png')} style={styles.signInLogo} accessibilityLabel="X-Center ID"/>
           <AccountEntry transparent={false} onSignIn={()=>{setPendingAction('passkey');void signIn();}} onCreateAccount={()=>{setPendingAction('signup');void signIn(true);}} pending={pending} pendingAction={pendingAction} error={error}
+            onUsernamePasskey={username=>{setPendingAction('passkey');void signIn(false,false,false,username);}}
+            onEmailRequest={username=>nativeRequest('login/request-code',undefined,{username})}
             onUsernameSubmit={async username=>{setEntryBusy(true);try{return await nativeRequest('login/username',undefined,{username});}finally{setEntryBusy(false);}}}
             onCodeSubmit={async(ticket,code)=>{setEntryBusy(true);try{const session=await nativeRequest('login/code',undefined,{ticket,code});await useSession(session.token);}finally{setEntryBusy(false);}}}/>
           {action('Sign in on another device','qr-code-outline',()=>void signIn(false,false,true))}

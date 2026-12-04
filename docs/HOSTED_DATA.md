@@ -12,6 +12,8 @@ All active registered apps can use private, user-owned storage with `app_data`, 
 
 ## Record API
 
+Record reads and list entries include `sha256`, the lowercase SHA-256 of the UTF-8 JSON bytes stored for the record's data. The hash excludes the ID, revision and visibility or sharing flags. Object field order and array order follow the stored JSON. Normal reads, public and delegated reads, and container record metadata use the same digest. The file hash instead covers the uploaded bytes. Use IDs for lookup and revisions for optimistic concurrency.
+
 - `GET /v1/apps/:client/data/:collection` lists the caller's records and records explicitly shared with that caller in the same app.
 - `GET /v1/apps/:client/data/:collection/:id` reads one authorized record.
 - `PUT` on a record requires JSON `{data, public, readers?}`. `public` is mandatory; it never defaults to public. `readers` is an optional list of at most 50 recipient usernames, all of whom must already have linked this app.

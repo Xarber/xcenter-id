@@ -58,7 +58,8 @@ export default function ApplicationStorage({id,admin=false}:{id:string;admin?:bo
  {state.canShowInFiles&&<label>Show this app’s record container in Files<input type="checkbox" role="switch" checked={state.showInFiles} disabled={busy}
    onChange={event=>act({action:'file-visibility',enabled:event.currentTarget.checked})}/><small>You can manage records in your own linked account. Browseable files appear in account Files independently.</small></label>}
  {fromAdmin&&state.verified&&<><label>App storage capacity<input type="number" step="any" min={0.001} value={capacity} onChange={e=>setCapacity(e.target.value)}/></label><label>Unit<select aria-label="Unit" value={unit} onChange={e=>setUnit(Number(e.target.value))}>{['B','KB','MB','GB','TB'].map((u,i)=><option key={u} value={i}>{u}</option>)}</select></label>
- <button className="xc-button xc-primary" disabled={busy} onClick={()=>act({action:'capacity',capacity:Number(capacity)*1024**unit})}>Save app capacity</button></>}
+ <button className="xc-button xc-primary" disabled={busy} onClick={()=>act({action:'capacity',capacity:Number(capacity)*1024**unit})} >Save app capacity</button>
+ <button className="xc-button xc-secondary" disabled={busy} onClick={()=>act({action:'reset-capacity'})}>Reset to default storage limit</button></>}
  {state.verified&&<><h3>Private backend credential</h3><p>Keep this credential on your backend. Never bundle it in a mobile app or website. Native apps use each user's OAuth access token.</p>
  <button className="xc-button xc-secondary" disabled={busy} onClick={async()=>{if(await confirmAction('Create a new backend key? The previous key will stop working.'))act({action:'rotate-key'});}}>{state.hasKey?'Replace backend key':'Create backend key'}</button>
  {state.hasKey&&<button className="xc-button xc-secondary" disabled={busy} onClick={()=>act({action:'revoke-key'})}>Revoke backend key</button>}

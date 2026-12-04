@@ -32,6 +32,8 @@ test('only a recently authenticated administrator can change a quota',async()=>{
   const change=(value,token)=>fetch(base+'/account/admin/storage',{method:'POST',headers:{
     origin,'content-type':'application/json',cookie:'__Host-authnjs='+token,
   },body:JSON.stringify({username:'fixture',capacity:value})});
+  const defaults=(capacity,scope,token='admin-session')=>fetch(base+'/account/admin/storage-defaults',{method:'POST',
+    headers:{origin,'content-type':'application/json',cookie:'__Host-authnjs='+token},body:JSON.stringify({capacity,scope})});
   try{
     assert.equal(service.storageCapacity('owner'),10*1024**2);
     assert.equal((await change(3*1024**2,'member-session')).status,403);
@@ -39,6 +41,22 @@ test('only a recently authenticated administrator can change a quota',async()=>{
     assert.equal((await change(10,'admin-session')).status,422);
     assert.equal((await change(3*1024**2,'admin-session')).status,200);
     assert.equal(service.storageCapacity('owner'),3*1024**2);
+    const mb=1024**2;
+    assert.equal((await change(10*mb,'admin-session')).status,200);
+    assert.equal((await defaults(20*mb,'inherited','member-session')).status,403);
+    assert.equal((await defaults(20*mb,'new')).status,200);
+    assert.equal(service.storageCapacity('admin-account'),10*mb);
+    db.prepare('INSERT INTO accounts VALUES (?,?,?)').run('new-owner','New user',Date.now());
+    assert.equal(service.storageCapacity('new-owner'),20*mb);
+    assert.equal((await defaults(30*mb,'inherited')).status,200);
+    assert.equal(service.storageCapacity('admin-account'),30*mb);
+    assert.equal(service.storageCapacity('new-owner'),30*mb);
+    assert.equal(service.storageCapacity('owner'),10*mb);
+    const reset=await fetch(base+'/account/admin/storage',{method:'POST',headers:{origin,'content-type':'application/json',
+      cookie:'__Host-authnjs=admin-session'},body:JSON.stringify({username:'fixture',reset:true})});
+    assert.equal(reset.status,200);
+    assert.equal(service.storageCapacity('owner'),30*mb);
+
   }finally{
     await new Promise(resolve=>server.close(resolve));db.close();
     rmSync(dir,{recursive:true,force:true});
@@ -312,10 +330,10 @@ test('explicit add-account intent permits passkey and email login while preservi
   const dir=mkdtempSync(join(tmpdir(),'authnjs-add-account-'));
   const database=join(dir,'accounts.sqlite');
   const origin='https://id.example.test';
-  const codes=[];
-  const service=createAccounts({database,origin,sendVerification:async({code})=>codes.push(code)});
+  const codes=[],destinations=[];
+  const service=createAccounts({database,origin,sendVerification:async({address,code})=>{destinations.push(address);codes.push(code);}});
   const db=new DatabaseSync(database);
-  db.exec("INSERT INTO accounts VALUES ('one','First',0),('two','Second',0); INSERT INTO identity_profiles VALUES ('one','firstuser','First','User','adult'),('two','seconduser','Second','User','adult'); INSERT INTO verified_emails VALUES ('two','second@example.test',1);");
+  db.exec("INSERT INTO accounts VALUES ('one','First',0),('two','Second',0); INSERT INTO identity_profiles VALUES ('one','firstuser','First','User','adult'),('two','seconduser','Second','User','adult'); INSERT INTO verified_emails VALUES ('two','seconduser@mail.xcenter.it',0),('two','second@example.test',1); INSERT INTO passkeys VALUES ('c2Vjb25k','two','Test key',X'00',0,'[]',0);");
   const now=Date.now(),first='x'.repeat(43),otherBrowser='y'.repeat(43);
   const store=db.prepare('INSERT INTO account_sessions VALUES (?,?,?,?)');
   for(const value of [first,otherBrowser])store.run(createHash('sha256').update(value).digest('hex'),'one',now,now+600_000);
@@ -326,7 +344,9 @@ test('explicit add-account intent permits passkey and email login while preservi
     headers:{cookie:'__Host-authnjs='+session,origin,'content-type':'application/json','x-authnjs-request':'account-consent'}});
   try{
     assert.equal((await post('login/options',{username:'seconduser'})).status,409);
-    assert.equal((await post('login/options',{username:'seconduser',addAccount:true})).status,200);
+    const options=await post('login/options',{username:'seconduser',addAccount:true});
+    assert.equal(options.status,200);
+    assert.deepEqual((await options.json()).allowCredentials.map(key=>key.id),['c2Vjb25k']);
     const enrollment=await post('signup/options',{username:'thirduser',addAccount:true});
     assert.equal(enrollment.status,200);
     const signup=await enrollment.json();
@@ -335,7 +355,10 @@ test('explicit add-account intent permits passkey and email login while preservi
     assert.equal((await post('login/username',{username:'seconduser'})).status,409);
     const started=await post('login/username',{username:'seconduser',addAccount:true});
     assert.equal(started.status,200);
-    const {ticket}=await started.json();
+    assert.deepEqual(await started.json(),{method:'passkey',canEmail:true});
+    assert.deepEqual(codes,[]);
+    const {ticket}=await (await post('login/request-code',{username:'seconduser',addAccount:true})).json();
+    assert.deepEqual(destinations,['second@example.test']);
     assert.ok(codes[0]);
     assert.equal((await post('login/code',{ticket,code:codes[0],addAccount:true},otherBrowser)).status,401);
     const completed=await post('login/code',{ticket,code:codes[0],addAccount:true});
@@ -344,6 +367,10 @@ test('explicit add-account intent permits passkey and email login while preservi
     const active=completed.headers.getSetCookie().find(value=>value.startsWith('__Host-authnjs=')).split(';')[0];
     const me=await (await fetch(base+'me',{headers:{cookie:active}})).json();
     assert.equal(me.account.profile.username,'seconduser');
+    const activeToken=active.split('=')[1];
+    assert.equal((await post('security/email-codes',{enabled:false},activeToken)).status,200);
+    assert.deepEqual(await (await post('login/username',{username:'seconduser',addAccount:true})).json(),{method:'passkey',canEmail:false});
+    assert.equal((await post('login/request-code',{username:'seconduser',addAccount:true})).status,403);
   }finally{await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true});}
 });
 

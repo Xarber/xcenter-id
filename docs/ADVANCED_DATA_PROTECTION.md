@@ -54,3 +54,5 @@ Pilot routes under /account/protected-vault are available only when AUTHNJS_SAND
 The pilot gives direct testing of the cryptographic and API boundaries. An account-manager interface with device-safe native key persistence, a verified recovery ceremony for reinstall and lost devices, revocation and key rotation, web session lock and approval notifications, and the SDK broker and verified migration workflow are still required before production opt-in.
 
 The pilot supports signed device revocation. Another enrolled device confirms with a short-lived challenge, and the server removes outstanding requests tied to the revoked signer. This stops new approvals and protected writes by that signer. Key rotation and re-encryption are still required to deny access to new versions after a revoked device has retained a key. The sandbox is paused and no ADP mode is active in production.
+
+Pilot object responses include a SHA-256 fingerprint of the stored encrypted envelope. Plaintext fingerprints remain inside client-controlled protected data.

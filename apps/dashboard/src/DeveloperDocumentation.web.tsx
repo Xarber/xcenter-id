@@ -66,6 +66,12 @@ If-Match: "0"
   <p>Enable private access in the app’s management page to restrict sign-in to an allowlist. Developers can add users by username or accept access requests. This controls who can sign in. Users still choose their data permissions.</p>
   <p>Verified apps can opt in to PeerJS signaling. Peers in one registration can only discover and connect to peers in that registration. Discovery is opt-in per peer. <a href="/docs/sdk/stock-peerjs">PeerJS connection reference</a></p>
  </section>
+ <section className="xc-card xc-pad xc-stack" id="mail-and-storage"><h2>Mail and storage administration</h2>
+  <p>Use an independent mail-client password for IMAP and SMTP. Spark and other clients can discover Archive, Drafts, Junk, Sent and Trash. The Node SDK provides TLS connection options for standard mail libraries.</p>
+  <a href="https://github.com/Xarber/xcenter-id-sdk/blob/testing/docs/MAIL_CLIENTS.md">Mail client integration</a>
+  <p>Administrators can change account and app service storage defaults together with the set of accounts or apps affected. Custom limits stay in effect until reset.</p>
+  <a href="https://github.com/Xarber/xcenter-id/blob/testing/docs/STORAGE_DEFAULTS.md">Storage administration API</a>
+ </section>
  <section className="xc-card xc-pad xc-stack" id="account-controls"><h2>Account activity and trusted apps</h2>
   <p>Account holders can review sign-ins, app links and permission changes under Sign-in &amp; security → View activity. From Apps, they can also sign out across connected apps. That revokes X-Center ID credentials while preserving links and permissions. A product’s independent session follows its own checks.</p>
   <p>Only registered apps designated as trusted by an administrator can request account management access. Users grant those scopes independently and can revoke them. <a href="/docs/sdk/account-overview">Account component reference</a></p>

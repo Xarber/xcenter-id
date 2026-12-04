@@ -36,8 +36,11 @@ export function openRegistry(path) {
   if(!db.prepare('PRAGMA table_info(app_peer_policy)').all().some(column=>column.name==='generation')){
     db.exec('ALTER TABLE app_peer_policy ADD COLUMN generation INTEGER NOT NULL DEFAULT 1');
   }
+  if(!db.prepare('PRAGMA table_info(clients)').all().some(column=>column.name==='created')){
+    db.exec('ALTER TABLE clients ADD COLUMN created INTEGER NOT NULL DEFAULT 0');
+  }
   const trustedApp=db.prepare('SELECT 1 FROM app_administration_trust WHERE id=?');
-  const add = db.prepare("INSERT INTO clients (id, developer, name, callback) SELECT ?, ?, ?, ? WHERE (SELECT count(*) FROM clients WHERE developer = ? AND status <> 'revoked') < 30");
+  const add = db.prepare("INSERT INTO clients (id, developer, name, callback, created) SELECT ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM clients WHERE developer = ? AND status <> 'revoked') < 30");
   const list = db.prepare(`SELECT c.id,c.name,c.callback,c.client,c.status,b.developer_name AS developerName,b.icon,p.description,p.repository,p.callbacks,p.verified,EXISTS(SELECT 1 FROM client_native n WHERE n.id=c.id) AS native FROM clients c
     LEFT JOIN client_brand b ON b.id=c.id LEFT JOIN app_profiles p ON p.id=c.id WHERE c.developer=? ORDER BY c.name,c.id`);
   const lookup = db.prepare('SELECT c.*,p.description,p.repository,p.callbacks,p.verified,EXISTS(SELECT 1 FROM client_native n WHERE n.id=c.id) AS native FROM clients c LEFT JOIN app_profiles p ON p.id=c.id WHERE c.id=? AND c.developer=?');
@@ -178,6 +181,7 @@ export function openRegistry(path) {
       return this.peerPolicy(app.client);
     },
     registration:id=>db.prepare('SELECT c.id,c.client,c.developer,c.status,p.verified FROM clients c LEFT JOIN app_profiles p ON p.id=c.id WHERE c.id=?').get(id),
+    storageCreated:client=>db.prepare('SELECT created FROM clients WHERE client=?').get(client)?.created??0,
     clientForId:id=>db.prepare('SELECT client FROM clients WHERE id=?').get(id)?.client,
     icon:id=>db.prepare(`SELECT b.icon FROM client_brand b JOIN clients c USING(id) WHERE c.id=? AND c.status='active' AND c.id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1)`).get(id)?.icon,
     brand: (client) => db.prepare(`SELECT c.id,c.developer AS owner,c.name,coalesce(nullif(d.name,''),b.developer_name) AS developerName,
@@ -332,7 +336,7 @@ export function openRegistry(path) {
       const id = randomUUID();
       db.exec('BEGIN IMMEDIATE');
       try {
-        if(!add.run(id,developer,name,callback,developer).changes){db.exec('COMMIT');return null;}
+        if(!add.run(id,developer,name,callback,Date.now(),developer).changes){db.exec('COMMIT');return null;}
         if(brand)setBrand.run(id,brand.developerName,brand.icon);
         if(profile)writeAppProfile.run(id,profile.description,profile.repository,JSON.stringify(profile.callbacks));
         if(native)db.prepare('INSERT INTO client_native VALUES(?)').run(id);

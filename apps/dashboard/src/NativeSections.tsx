@@ -1,3 +1,4 @@
+import AdminStorageDefaults from './AdminStorageDefaults';
 import AppBackups from './AppBackups';
 import AccountActivity from './AccountActivity';
 import AdminSearch from './AdminSearch';
@@ -29,7 +30,7 @@ import { accountGreeting, accountShortcuts, accountStatus } from './account-over
 import BirthdayPicker from './BirthdayPicker';
 import type { MailMessage, PrivateAddress } from './mail-message';
 import { pickDocumentAsync, pickDocumentsAsync, pickProfilePhoto, shareDownload, type ProfilePhotoSource } from './native-files';
-import { ActionSheetIOS, AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActionSheetIOS, AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -365,7 +366,11 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           ()=>run(()=>mutate('devices/revoke',{id:device.id}),'Device signed out.')))))}<ListPages state={devicePage} label="Devices" colors={colors}/></>;
       break;
     case 'security':
-      content=<>{account.passkeys.map(key=>row(key.id,key.label,'Added '+date(key.created),<View style={styles.actions}>
+      content=<><View style={{flexDirection:'row',alignItems:'center',gap:10}}><Text style={{flex:1,color:colors.ink}}>Email sign-in codes</Text>
+        <Switch accessibilityLabel="Email sign-in codes" value={account.emailCodeEnabled!==false} onValueChange={enabled=>run(async()=>{
+          if(!(await api('session/access')).confirmed&&!await nativeReauthenticate(token))return;
+          await mutate('security/email-codes',{enabled});
+        })}/></View>{account.passkeys.map(key=>row(key.id,key.label,'Added '+date(key.created),<View style={styles.actions}>
         {button('Rename',()=>{setSelectedKey(key.id);setKeyName(key.label);})}
         {account.passkeys.length>1&&button('Remove',()=>confirm('Remove this passkey?','It will no longer unlock your X-Center ID.',
           ()=>run(()=>mutate('passkey/remove',{id:key.id}),'Passkey removed.')))}
@@ -635,6 +640,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             setAdminTarget({username:item.username,app:category==='apps'?item.id:undefined});setAdminDetail('account');
           }
         }}/>}
+        {!adminDetail&&!request&&!adminSection&&<AdminStorageDefaults token={token} colors={colors}/>}
         {adminSection&&button('All Administration',()=>setAdminSection(undefined))}
         {adminDetail!=='storage'&&!request&&!adminSection&&<NativeAdminUsers token={token} colors={colors} requested={adminTarget}
           onDetail={open=>{if(!open)setAdminTarget(undefined);setAdminDetail(open?'account':null);}}/>}

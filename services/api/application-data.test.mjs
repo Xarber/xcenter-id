@@ -41,7 +41,7 @@ test('verified app databases isolate users and services, encrypt records and gat
   assert.deepEqual((await (await request('/public/apps/a/data/posts')).json()).records,[]);
   assert.equal((await request('/v1/apps/a/data/posts/one',{token:'a'.repeat(25),method:'PUT',body:{data:{text:'changed'},public:true},revision:'"0"'})).status,409);
   assert.equal((await request('/v1/apps/a/data/posts/one',{token:'a'.repeat(25),method:'PUT',body:{data:{text:'published'},public:true},revision:'"1"'})).status,200);
-  const pub=await (await request('/public/apps/a/data/posts')).json();assert.equal(pub.records[0].data.text,'published');assert.equal(pub.records[0].id.includes('user1'),false);
+  const pub=await (await request('/public/apps/a/data/posts')).json();assert.equal(pub.records[0].sha256,createHash('sha256').update('{"text":"published"}').digest('hex'));assert.equal(pub.records[0].data.text,'published');assert.equal(pub.records[0].id.includes('user1'),false);
   assert.equal((await request('/public/apps/a/data/posts/'+pub.records[0].id)).status,200);
   const chat=await request('/v1/apps/a/data/messages/private_1',{token:'a'.repeat(25),method:'PUT',revision:'"0"',body:{data:{text:'Only Bob can read this'},public:false,readers:['bob']}});assert.equal(chat.status,200);
   const shared=await (await request('/v1/apps/a/data/messages',{token:'c'.repeat(25)})).json();assert.equal(shared.records[0].shared,true);assert.equal(shared.records[0].data.text,'Only Bob can read this');
@@ -72,6 +72,21 @@ test('verified app databases isolate users and services, encrypt records and gat
   assert.equal(database.records,1);
   assert.ok(database.used<data.accountUsage('user1'));
   assert.equal((await manage(0,{action:'capacity',capacity:1024**3})).status,403);
+  const defaults='/account/admin/service-storage-defaults',app='/account/app-storage/'+registrations[0].id;
+  const admin={cookie:'admin',origin:'https://id.example.test'};
+  const mb=1024**2;
+  const capacity=async path=>(await (await request(path,admin)).json()).capacity;
+  assert.equal((await request(app,{...admin,method:'POST',body:{action:'capacity',capacity:10*mb}})).status,200);
+  assert.equal((await request(defaults,{...admin,method:'POST',body:{capacity:20*mb,scope:'new'}})).status,200);
+  assert.equal(await capacity('/account/app-storage/'+registrations[1].id),10*mb);
+  const added=registry.submit('developer','Later','https://later.example.test/callback');registry.approve(added.id,'later');
+  assert.equal(await capacity('/account/app-storage/'+added.id),20*mb);
+  assert.equal((await request(defaults,{...admin,method:'POST',body:{capacity:30*mb,scope:'inherited'}})).status,200);
+  assert.equal(await capacity('/account/app-storage/'+added.id),30*mb);
+  assert.equal(await capacity(app),10*mb);
+  assert.equal((await request(app,{...admin,method:'POST',body:{action:'reset-capacity'}})).status,200);
+  assert.equal(await capacity(app),30*mb);
+
   assert.equal((await request('/account/file-containers/a',{cookie:'user'})).status,404);
   assert.equal((await manage(0,{action:'file-visibility',enabled:true})).status,200);
   assert.equal(data.containers('user1').find(item=>item.client==='a').showInFiles,true);
@@ -90,7 +105,7 @@ test('verified app databases isolate users and services, encrypt records and gat
   assert.equal((await container('/posts/service')).status,404);
   assert.equal(data.containers('developer').find(item=>item.client==='a').canManage,true);
   assert.deepEqual((await (await container()).json()).collections,[{collection:'posts',records:1,bytes:1024+Buffer.byteLength(JSON.stringify({private:true}))}]);
-  assert.deepEqual(await (await container('/posts/one?edit=1')).json(),{revision:1,data:{private:true}});
+  assert.deepEqual(await (await container('/posts/one?edit=1')).json(),{revision:1,data:{private:true},sha256:createHash('sha256').update('{"private":true}').digest('hex')});
   assert.deepEqual(await (await container('/posts/one')).json(),{private:true});
   assert.equal((await container('/posts/one',{...details,method:'DELETE',body:{revision:1}})).status,200);
   assert.equal((await container('/posts/one')).status,404);

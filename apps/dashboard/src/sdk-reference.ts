@@ -1,4 +1,4 @@
-export const sdkSource = 'https://github.com/Xarber/xcenter-id-sdk/tree/146c4fd9d49f18f8a15b114dcffe78e49038d7c7';
+export const sdkSource = 'https://github.com/Xarber/xcenter-id-sdk/tree/aa2e5128357d533c8d1205881b259e92055c24ef';
 
 export const groups = {
   setup: 'Setup & configuration',
@@ -51,8 +51,8 @@ const serverFields = [
 const tokens = '{\n  "tokens": {"access_token":"<redacted>","token_type":"Bearer","expires_in":600},\n  "identity": {"sub":"pairwise-subject","name":"Jamie Chen","preferred_username":"jamie"}\n}';
 const configOutput = '{"clientId":"your-client-id","redirectUri":"https://app.example.com/callback","scopes":["openid","app_data"]}';
 const configCode = 'import {publicConfig} from "@xcenter-id/client";\n\nconst config = publicConfig({\n  clientId: "your-client-id",\n  redirectUri: "https://app.example.com/callback",\n  scopes: ["openid", "app_data"],\n});';
-const record = '{"id":"first_note","revision":1,"public":false,"data":{"title":"First note"}}';
-const publicRecord = '{"id":"opaque-public-id","revision":1,"public":true,"data":{"title":"Published note"}}';
+const record = '{"id":"first_note","revision":1,"public":false,"data":{"title":"First note"},"sha256":"df4468465ab94a3ffbb51efdcb185cfe1a3fa401bc6fe44f97620abd56ff32db"}';
+const publicRecord = '{"id":"opaque-public-id","revision":1,"public":true,"data":{"title":"Published note"},"sha256":"101b8ff481f7605fa3f7b594bc011911269bfff24ed5267b6d6e77d90e99641c"}';
 const page = (item: string) => '{"records":[' + item + '],"nextCursor":null}';
 const ok = '{"ok":true}';
 const mockId = '9dbbdc61-08a6-4c49-9df8-51cf596871cd';
@@ -303,7 +303,9 @@ const components: Reference[] = [
   {group:'components',id:'account-entry',title:'Render a custom entry screen',signature:'<AccountEntry {...options} />',description:'An Expo entry component for teams providing their own session adapter. Product integrations normally open the X-Center ID system browser for sign-in and registration. The username and code hooks require an authorized adapter for those flows.',
     flow:['Entry screen action','Call host authentication handler','Update the UI from host state'],
     args:[['onSignIn?, onCreateAccount?','() => void','Open the host’s sign-in or enrollment path.'],
-      ['onUsernameSubmit?','(username) => Promise<method | undefined>','Returns {method:"email",ticket} or {method:"passkey"} for an authorized adapter.'],
+      ['onUsernameSubmit?','(username) => Promise<method | undefined>','Looks up sign-in methods. Return {method:"passkey",canEmail} for an explicit choice, or {method:"email",ticket} for legacy adapters.'],
+      ['onUsernamePasskey?','(username) => void','Starts a passkey prompt for the selected username.'],
+      ['onEmailRequest?','(username) => Promise<{ticket}>','Requests an email code only when the user chooses the email option.'],
       ['onCodeSubmit?','(ticket, code) => Promise<void>','Handles a pending code challenge from the adapter.'],
       ['pending?, pendingAction?','boolean, passkey | signup','Busy state and selected action. pending defaults to false.'],
       ['transparent?','boolean','Uses a transparent component surface. Defaults to true.'],

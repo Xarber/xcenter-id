@@ -21,6 +21,8 @@ X-Center ID is a passkey-first identity and consent service with an Expo account
 - [Friends and file sharing](FRIENDS.md) covers invitations, grants and revocation.
 - [Support and moderation](SUPPORT.md) covers administrator actions, feedback and external intake.
 - [Mail delivery](MAIL.md) records SMTP, verification and address reservations.
+- [Storage defaults](STORAGE_DEFAULTS.md) explains inherited quotas, manual overrides and administrator endpoints.
+
 - [Branding](BRANDING.md) describes the original identity-card icon.
 - [Active tasks](ACTIVE_TASKS.md) records current work and pending verification.
 - [Publication review](reports/REPOSITORY_PUBLICATION_2026-11-19.md) records the historical cleanup, artifact audit and visibility status.

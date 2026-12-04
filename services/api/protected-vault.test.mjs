@@ -34,7 +34,9 @@ test('pilot stores opaque ciphertext and gates app data and web approval on curr
   assert.equal(service.putObject(owner,object),true);
   assert.equal(service.putObject(owner,object),false);
   const copy=service.object(owner,object.namespace,object.id);
-  assert.deepEqual(copy,{revision:1,envelope});
+  assert.equal(copy.revision,1);
+  assert.deepEqual(copy.envelope,envelope);
+  assert.match(copy.sha256,/^[a-f0-9]{64}$/);
   assert.equal(service.object('other',object.namespace,object.id),null);
   const receiver=await createHandoffKey();
   const session='browser-session';
