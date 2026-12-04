@@ -313,3 +313,5 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-auth-qr-code{text-align:center;font-variant-numeric:tabular-nums;letter-spacing:.24em;font-size:1.25rem;font-weight:750}
 .xc-auth-card .xc-auth-qr form:empty{display:none}
 .xc-auth-qr .xc-button+.xc-button{margin-top:8px}
+
+.xc-security-setting-copy{display:flex;flex-direction:column;gap:6px;min-width:0}.xc-security-setting-copy small{color:var(--muted);line-height:1.45}

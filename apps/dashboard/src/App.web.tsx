@@ -255,7 +255,7 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
   return <section className="xc-card xc-pad">
     <div className="xc-row-head"><span className="xc-symbol xc-mint"><Fingerprint size={22}/></span><div>
       <h2>Passkeys</h2><p>Use a device passkey or physical security key to sign in.</p></div></div>
-    <label className="xc-list-row"><span><strong>Email sign-in codes</strong><small>Use an eligible verified email as a sign-in option.</small></span>
+    <label className="xc-list-row"><span className="xc-security-setting-copy"><strong>Email sign-in codes</strong><small>Use an eligible verified email as a sign-in option.</small></span>
       <input type="checkbox" role="switch" checked={account.emailCodeEnabled!==false} disabled={busy} onChange={event=>{
         const enabled=event.currentTarget.checked;
         void act(async()=>{if(!(await api('session/access')).confirmed)await confirmIdentity();await api('security/email-codes',{enabled});await update();setStatus('Sign-in preference saved.');});
