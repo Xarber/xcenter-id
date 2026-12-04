@@ -1,4 +1,159 @@
 {
+  "0.22.0": {
+    "revision": "dddcd77ca436772251a0ff72df66be0beb46700c",
+    "commits": [
+      {
+        "id": "6be04fe1f51c93b053419b7a29e84ad5dc75a44b",
+        "title": "chore(release): prepare file metadata update for 0.21.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "3bcafaf6814ef29259a2badf77c3ffc0fd6c4777",
+        "title": "docs(release): record file metadata production verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "e147522904cfbfdd4ec22d40cae16b823e6dfd91",
+        "title": "fix(files): align app file action icons",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "d9e073063d30ee4bf8ecb29c87933b3ba65f9ff3",
+        "title": "docs(release): record file icon alignment verification",
+        "detail": "Changed areas: docs/operations."
+      },
+      {
+        "id": "baffa4ace1a1539b4ab470e73a3664ada7244481",
+        "title": "feat(identity): approve app authorization across devices",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/APP_SNAPSHOTS.md, docs/IDENTITY.md, docs/INDEX.md and 1 more."
+      },
+      {
+        "id": "591eb9d7ed02b7a12f6ac8d370d6455bacb90f9b",
+        "title": "feat(account): add activity and permission history",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api."
+      },
+      {
+        "id": "9b84a82ba7fb4a721b35087f4913b169a7dd7d09",
+        "title": "feat(identity): end connected app sessions centrally",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api."
+      },
+      {
+        "id": "04e54394fb47b3aaf522ee3804eced9958089dc0",
+        "title": "feat(backups): add incremental and partial app snapshots",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/APP_SNAPSHOTS.md, docs/INDEX.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "6618fca630697b7683ff48d1dc2820e23905886d",
+        "title": "docs(testing): record snapshot and identity verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "22f9cb6035e744816f2432c38e083a2261d00be0",
+        "title": "feat(developer): isolate sandbox issuer and declare protected storage support",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/DEVELOPER_SANDBOX.md, docs/INDEX.md, services/api."
+      },
+      {
+        "id": "149f61e7cfab9540f0b672b844f05084c28cf6c5",
+        "title": "test(identity): verify authorization on the sandbox issuer",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "b5f8071c56477306b07ad2bd6e3841960ca4795f",
+        "title": "docs(security): define the first protected vault implementation boundary",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md."
+      },
+      {
+        "id": "b12b22be5471ab2109cc04758b08612711181b6b",
+        "title": "docs(queue): checkpoint sandbox and data protection work",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "19dca3372f8c0daad3413db4aac0fbb1bac11b7b",
+        "title": "feat(security): add client-side vault recovery and approval primitives",
+        "detail": "Changed areas: packages/protected-storage."
+      },
+      {
+        "id": "25a924fb85fac0959d66afed67e649d8600f770b",
+        "title": "feat(security): add isolated encrypted vault and device trust tests",
+        "detail": "Changed areas: .github/workflows, packages/protected-storage, services/api."
+      },
+      {
+        "id": "a4e2e6dd5045ab33baa9e52a5f08abd652d70c3e",
+        "title": "feat(security): gate encrypted vault routes to the sandbox pilot",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "efaddecb588bf17ccca6dea88e7a61d0ef5c8b13",
+        "title": "feat(security): derive recoverable collection keys for the sandbox vault",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/DEVELOPER_SANDBOX.md, docs/operations, packages/protected-storage, services/api."
+      },
+      {
+        "id": "8ee2a379f9ec11c13e8b991a1673a291c03c2871",
+        "title": "feat(identity): make QR approval optional and pause developer sandbox",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/DEVELOPER_SANDBOX.md, docs/IDENTITY.md, packages/protected-storage and 1 more."
+      },
+      {
+        "id": "4a71ef0d30dbd085ac593390e876c67889ff4751",
+        "title": "docs(release): record QR and sandbox rollout verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "84dd8987f7207b284e40f2b13e6a71166001a111",
+        "title": "feat(identity): integrate QR approval into the sign-in screen",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api."
+      },
+      {
+        "id": "8b9d250b220b2374b0939a080f67aa1641e386b7",
+        "title": "fix(identity): render QR images as standalone SVG",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "8ceccfc328bfee7946ff9165fa56a4ccaaca3255",
+        "title": "docs(release): record inline QR production validation",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "d09ca9314967c11b69c1d02b8e7248bc5c0e6047",
+        "title": "feat(identity): add native approval review and passkey autofill",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api."
+      },
+      {
+        "id": "e93aa4f7fc9d4951196b3c0ba45bad232b09fd3f",
+        "title": "docs(release): record native approval and autofill deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "a227d2c12dd1a2552e71853fe11b7fd8aafc65a0",
+        "title": "feat(backups): expose snapshot fingerprints and document encryption",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/API.md, docs/APP_SNAPSHOTS.md, docs/AUTHNJS_REDEVELOPMENT_PLAN.md and 8 more."
+      },
+      {
+        "id": "ace3f9117b683a8476ff945adff6efc8a47284ef",
+        "title": "docs(release): record snapshot fingerprint rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "cb1c952093e066a15061c824e9565a8a8bf9addf",
+        "title": "feat(account): expand IMAP support, storage defaults and sign-in choices",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/API.md, docs/HOSTED_DATA.md, docs/IDENTITY.md and 6 more."
+      },
+      {
+        "id": "a87610b1c821bfd6f288ee2423137a6c4bbc38f1",
+        "title": "fix(release): align Expo dependencies and harden mail folder matching",
+        "detail": "Changed areas: apps/dashboard, services/api."
+      },
+      {
+        "id": "0f2a122dd3a27b8d6415c12006b2f24880917069",
+        "title": "fix(ui): space email sign-in setting description",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "dddcd77ca436772251a0ff72df66be0beb46700c",
+        "title": "feat(mail): build an integrated dashboard mailbox",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/MAIL.md, services/api."
+      }
+    ]
+  },
   "0.21.0": {
     "revision": "7af31bb5dd8bd0c68ef029abf7036bb9af846942",
     "commits": [

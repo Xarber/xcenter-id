@@ -3,6 +3,31 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 0.22.0 · 2026-12-04
+
+Web rollout
+
+### Mail, rebuilt
+
+- **A complete mailbox inside the dashboard**. Open Inbox, Sent, Drafts, Archive, Junk, Trash or All mail. Create and rename custom folders or delete empty ones. The folder bar scrolls horizontally on phones.
+- **Find and organize messages faster**. Search by sender, recipient, subject or message text. Filter unread, read, flagged or attachment mail, sort by date, subject, sender or size, and page through the results.
+- **Keep folders and flags in sync with mail clients**. Dashboard changes use the same folders and read and flagged states as connected IMAP clients.
+- **Manage messages from the list or reader**. Flag a message, mark it read or unread, archive it or move it to a folder. Select multiple messages to apply an action together.
+- **Review, restore or delete mail**. Preview the sender, subject and message in the list. Opening an email marks it read. In the reader, see verified and administrator sender badges, download attachments or save the original email. Move mail to Trash, restore it, or confirm permanent deletion.
+- **Write, reply and forward**. Use the in-dashboard composer with quoted replies, forwarding, bold and italic formatting, and one attachment up to 256 KB. Save a draft and finish it later. Messages sent from the dashboard appear in Sent.
+- **Manage private addresses and connect mail apps**. Create a Hide My Email address or open connection settings from Mail. IMAP clients can discover standard folders, synchronize flags and use search, sorting, move and copy.
+- **Choose how you sign in**. Choose a passkey or an email code after entering your username. Supported browsers can offer passkeys in the username field. You can turn email sign-in codes off in Sign-in & Security.
+- **Approve sign-in from another device**. Request a QR code from sign-in or app authorization, then approve it on a signed-in device. The native app can review the request in Devices.
+- **Review account activity and end app sessions**. See account activity and permission history. End connected app sessions centrally without asking each app to add its own sign-out integration.
+- **Create incremental app backups**. Snapshot selected collections or files from apps that opt in. Unchanged data can be shared across snapshots, and every backup has a stable ID and a fingerprint.
+- **Identify matching records and manage storage defaults**. File and record metadata includes a SHA-256 hash. Administrators can set default account and app-service storage while preserving manually assigned limits.
+
+### Fixes & Improvements
+
+- Aligned the Replace action with Rename and Delete in app storage.
+- Added spacing between Email sign-in codes and its explanation.
+- Documented hosted encryption and the inactive Advanced Data Protection pilot, and removed the app-specific Saved Places examples from the public SDK guide.
+
 ## 0.21.0 · 2026-11-26
 
 Development
