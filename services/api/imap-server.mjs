@@ -6,8 +6,22 @@ const quote=value=>value==null?'NIL':'"'+String(value).replace(/[\r\n\0]/g,' ').
 const tokens=line=>[...line.matchAll(/"((?:\\.|[^"\\])*)"|([^\s]+)/g)].map(m=>m[1]!==undefined?m[1].replace(/\\(.)/g,'$1'):m[2]);
 const validFolder=name=>typeof name==='string'&&name.length<=120&&/^[a-z0-9 &+_.-]+(?:\/[a-z0-9 &+_.-]+)*$/i.test(name);
 const canonical=name=>Object.keys(special).find(value=>value.toLowerCase()===name?.toLowerCase())??name;
-function folderPattern(text){
-  return new RegExp('^'+[...text].map(char=>char==='*'?'.*':char==='%'?'[^/]*':char.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('')+'$','i');
+function folderPattern(pattern,name){
+  // Match IMAP wildcards with bounded dynamic programming instead of regexp backtracking.
+  const text=name.toLowerCase();
+  let previous=new Uint8Array(text.length+1);
+  previous[0]=1;
+  for(const char of pattern.toLowerCase()){
+    const next=new Uint8Array(text.length+1);
+    if(char==='*'||char==='%'){
+      next[0]=previous[0];
+      for(let i=1;i<next.length;i++)next[i]=previous[i]||(next[i-1]&&(char==='*'||text[i-1]!=='/'));
+    }else{
+      for(let i=1;i<next.length;i++)next[i]=previous[i-1]&&text[i-1]===char;
+    }
+    previous=next;
+  }
+  return !!previous[text.length];
 }
 function mime(raw,depth=0){
  const index=raw.indexOf('\r\n\r\n'),header=index<0?raw:raw.subarray(0,index+4),body=index<0?Buffer.alloc(0):raw.subarray(index+4);
@@ -110,9 +124,10 @@ export function createImapServer({tls,credentials,store}){
    if(cmd==='LIST'||cmd==='LSUB'){
     const list=/^\s*\(SPECIAL-USE\)\s*/i.test(args),[reference='',pattern='']=tokens(args.replace(/^\s*\(SPECIAL-USE\)\s*/i,''));
     if(!pattern){send('* '+cmd+' (\\Noselect) "/" ""');return done();}
-    const matching=folderPattern(reference+pattern),subs=cmd==='LSUB'?store.imapSubscriptions(identity.owner):null;
+    if(reference.length+pattern.length>240)return done('BAD','Folder pattern too long');
+    const subs=cmd==='LSUB'?store.imapSubscriptions(identity.owner):null;
     for(const name of folders){
-      if(!matching.test(name)||list&&!(Object.hasOwn(special,name)&&special[name])||subs&&!(subs[name]??Object.hasOwn(special,name)))continue;
+      if(!folderPattern(reference+pattern,name)||list&&!(Object.hasOwn(special,name)&&special[name])||subs&&!(subs[name]??Object.hasOwn(special,name)))continue;
       const attributes=[folders.some(child=>child.startsWith(name+'/'))?'\\HasChildren':'\\HasNoChildren'];
       if(Object.hasOwn(special,name)&&special[name])attributes.push('\\'+special[name]);
       send('* '+cmd+' ('+attributes.join(' ')+') "/" '+quote(name));

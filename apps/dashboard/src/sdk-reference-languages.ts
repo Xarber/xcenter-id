@@ -762,3 +762,16 @@ native['app-backup-management-url']={
   dart:snippet('Uri.replace(pathSegments:)', [appIDArg],
     "final url = issuer.replace(pathSegments: ['apps', clientId, 'backups']);"),
 };
+
+
+native['mail-client-options']={
+  swift:snippet('TLS mail connection settings',[
+    argument('username','String','Mailbox username'),argument('password','String','Password generated in Mail app access'),
+  ], 'let host = "mail.xcenter.it"\nlet imapPort = 993\nlet smtpPort = 465\nlet implicitTLS = true',undefined,'Pass these settings and the mailbox credentials to your Swift IMAP and SMTP library. Require valid TLS certificates.'),
+  kotlin:snippet('TLS mail connection settings',[
+    argument('username','String','Mailbox username'),argument('password','String','Password generated in Mail app access'),
+  ], 'val host = "mail.xcenter.it"\nval imapPort = 993\nval smtpPort = 465\nval implicitTls = true',undefined,'Use these settings with a JVM or Android mail library and require valid TLS certificates.'),
+  dart:snippet('TLS mail connection settings',[
+    argument('username','String','Mailbox username'),argument('password','String','Password generated in Mail app access'),
+  ], "const host = 'mail.xcenter.it';\nconst imapPort = 993;\nconst smtpPort = 465;\nconst implicitTls = true;",undefined,'Use these settings with a Dart mail library and require valid TLS certificates.'),
+};

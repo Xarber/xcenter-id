@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 const idPattern = /^[0-9a-f-]{36}$/;
@@ -65,7 +65,7 @@ export function createFriendRecordRoutes({accounts,records}) {
       }
       const list=records.list(owner);
       function present(entry,peer) {
-        return {id:entry.id,source:entry.source,value:entry.value,username:accounts.username(peer)};
+        return {id:entry.id,source:entry.source,value:entry.value,sha256:createHash('sha256').update(JSON.stringify(entry.value)).digest('hex'),username:accounts.username(peer)};
       }
       return send(res,200,{sources:records.sources(owner),incoming:list.incoming.map(item=>present(item,item.owner)),
         outgoing:list.outgoing.map(item=>present(item,item.recipient))});

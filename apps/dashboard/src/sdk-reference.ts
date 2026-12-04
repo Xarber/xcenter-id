@@ -221,10 +221,10 @@ for(const namespace of ['user','service','shared','public'] as const){
     const example=put?'const result = await '+method+'('+input+', {\n  data: {title: "First note"}, public: false,\n}, {revision: 0});'
       : 'const result = await '+method+'('+input+(remove?', {revision: current.revision}':'')+');';
     const readOutput=isPublic?publicRecord:record;
-    const output=list?page(readOutput):put?'{"id":"first_note","revision":1,"public":false}':remove?ok:readOutput;
+    const output=list?page(readOutput):put?JSON.stringify({id:'first_note',revision:1,public:false,sha256:JSON.parse(record).sha256}):remove?ok:readOutput;
     const actionText={
-      list:'Read up to 100 records. Continue by passing nextCursor, then stop when it is null.',
-      get:'Read one record with its data, visibility and revision. An unavailable record can return 404.',
+      list:'Read up to 100 records, each with a SHA-256 of the stored JSON payload. Continue by passing nextCursor, then stop when it is null.',
+      get:'Read one record with its data, visibility, revision and SHA-256 of the stored JSON payload. An unavailable record can return 404.',
       put:'Set data and explicit visibility. Create with revision 0. For an existing record, read its revision before updating. Resolve conflicts before retrying.',
       delete:'Permanently removes the record after checking its revision. Read the current revision before deleting.',
     }[action];
@@ -595,4 +595,13 @@ const appBackup:Reference[]=[
     example:'const reviewUrl = user.appBackups.managementURL();',output:'https://id.xcenter.it/apps/CLIENT_ID/backups',related:'request-app-backup-restore'},
 ];
 
-export const reference: readonly Reference[] = [...setup,...identity,...profile,...data,...files,...components,...advanced,...accountAndTransport,...containerFiles,...appBackup];
+const mailTransport:Reference={
+  group:'advanced',id:'mail-client-options',title:'Configure IMAP and SMTP',signature:'mailClientOptions({username, password})',
+  description:'Connect a mail client to X-Center ID using a separate generated mailbox credential. Create this credential in Settings → Mail app access. The Node SDK returns TLS connection options. Native and other backend platforms use the same values with their standard mail libraries. OAuth user tokens and database keys are unrelated to mail credentials.',
+  access:'Independent mailbox password',flow:['Mailbox-specific credential','Configure encrypted mail transport','Read or send mail'],
+  args:[['username','string','The primary X-Center mailbox username.'],['password','string','The generated mail-client password. Store securely.']],
+  example:'import {mailClientOptions} from "@xcenter-id/server";\nconst {imap, smtp} = mailClientOptions({username, password});',
+  output:'{"imap":{"host":"mail.xcenter.it","port":993,"secure":true,"auth":{"user":"member","pass":"<redacted>"}},"smtp":{"host":"mail.xcenter.it","port":465,"secure":true,"auth":{"user":"member","pass":"<redacted>"}}}',
+  variants:'Use the separate IMAP and SMTP connection settings with a mail library. Server-side code keeps the password in protected storage.',related:'account-overview-api',
+};
+export const reference: readonly Reference[] = [...setup,...identity,...profile,...data,...files,...components,...advanced,...accountAndTransport,...containerFiles,...appBackup,mailTransport];

@@ -68,7 +68,7 @@ If-Match: "0"
  </section>
  <section className="xc-card xc-pad xc-stack" id="mail-and-storage"><h2>Mail and storage administration</h2>
   <p>Use an independent mail-client password for IMAP and SMTP. Spark and other clients can discover Archive, Drafts, Junk, Sent and Trash. The Node SDK provides TLS connection options for standard mail libraries.</p>
-  <a href="https://github.com/Xarber/xcenter-id-sdk/blob/testing/docs/MAIL_CLIENTS.md">Mail client integration</a>
+  <a href="/docs/sdk/mail-client-options">Mail client integration</a>
   <p>Administrators can change account and app service storage defaults together with the set of accounts or apps affected. Custom limits stay in effect until reset.</p>
   <a href="https://github.com/Xarber/xcenter-id/blob/testing/docs/STORAGE_DEFAULTS.md">Storage administration API</a>
  </section>
