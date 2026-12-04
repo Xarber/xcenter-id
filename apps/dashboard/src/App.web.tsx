@@ -29,7 +29,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import DeveloperPortal from './DeveloperPortal';
-import { AdminPage, ConnectedApps, DevicesPage, FilesPage, MailPage } from './AccountSections.web';
+import MailPage from './MailPage.web';
+import { AdminPage, ConnectedApps, DevicesPage, FilesPage } from './AccountSections.web';
 import PermissionsPage from './PermissionsPage.web';
 import ProfilePage from './ProfilePage.web';
 import { api, type Account } from './web-account';
@@ -505,7 +506,7 @@ export default function WebApp(){
   else if(page==='friends')content=<FriendsPage/>;
   else if(page==='files'||page==='storage')content=<FilesPage key={page} summary={page==='storage'}/>;
   else if(page==='mail-clients')content=<MailClients username={account.profile?.username}/>;
-  else if(page==='mail')content=<MailPage account={account}/>;
+  else if(page==='mail')content=<MailPage key={account.id} account={account}/>;
   else if(page==='security')content=<><Security account={account} update={load} addPasskey={()=>passkey('add')}/><AccountActivity key={account.profile?.username}/></>;
   else if(page==='support')content=<SupportPage/>;
   else if(page==='admin')content=account.admin?<AdminPage/>:<section className="xc-card xc-pad">Administrator access is required.</section>;

@@ -4,7 +4,7 @@ import nodemailer from 'nodemailer';
 
 const recipientPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/i;
 
-export function createOutboundMail(config,{limits,deliverLocal,allowSender,senderName}={}) {
+export function createOutboundMail(config,{limits,deliverLocal,allowSender,senderName,saveSent}={}) {
   if (!config?.userSubmission && !config?.localDelivery) return null;
   const domain = config.mailboxDomain ?? 'mail.xcenter.it';
   if(!['mail.xcenter.it','xcenter.it'].includes(domain)||!config.inboundDomains?.includes(domain)){
@@ -57,14 +57,23 @@ export function createOutboundMail(config,{limits,deliverLocal,allowSender,sende
       if (rate.count >= 12 || total >= 30) return {status:429,error:'Mail sending limit reached.'};
       rate.count++;
       total++;
+      const message={from:fromHeader,to:recipient,subject,...content};
+      const deliverDirectly=!external&&deliverLocal;
+      let raw;
       try {
-        if(!external&&deliverLocal){
+        if(deliverDirectly||saveSent){
           const composer=nodemailer.createTransport({streamTransport:true,buffer:true,disableFileAccess:true,disableUrlAccess:true});
-          const raw=await composer.sendMail({from:fromHeader,to:recipient,subject,...content});
-          if(!deliverLocal(recipient,raw.message,from))throw new Error('Local mailbox unavailable');
-        }else await client.sendMail({from:fromHeader,to:recipient,subject,...content,envelope:{from,to:[recipient]}});
-        return {ok:true};
+          raw=(await composer.sendMail(message)).message;
+        }
+        if(deliverDirectly){
+          if(!deliverLocal(recipient,raw,from))throw new Error('Local mailbox unavailable');
+        }else await client.sendMail({...(raw?{raw}:message),envelope:{from,to:[recipient]}});
       } catch { return {status:503,error:'The mail provider did not accept the message.'}; }
+      if(!saveSent)return {ok:true};
+      const draftId=typeof input.draftId==='string'&&/^[0-9a-f-]{36}$/.test(input.draftId)?input.draftId:undefined;
+      let sentCopy=false;
+      try{sentCopy=!!saveSent(owner,raw,draftId);}catch{/* Delivery has already succeeded. */}
+      return {ok:true,sentCopy};
     },
   };
 }

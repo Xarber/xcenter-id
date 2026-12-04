@@ -104,8 +104,6 @@ body{overflow-y:auto}
 .xc-callback-row label{flex:1;min-width:0;display:grid;gap:5px}
 .xc-main code{overflow-wrap:anywhere}
 .xc-admin-search{display:grid;gap:5px;margin:12px 0}
-.xc-mail-compose-action{position:fixed;z-index:4;right:max(24px,env(safe-area-inset-right,0px));bottom:max(24px,env(safe-area-inset-bottom,0px))}
-.xc-mail-compose-action .xc-button{box-shadow:0 8px 24px #17265338}
 .xc-compose-dialog{width:min(92vw,560px);max-height:calc(100dvh - 32px);overflow:auto;margin:auto;padding:22px;
   border:1px solid var(--line);border-radius:20px;color:var(--ink);background:var(--surface)}
 .xc-compose-dialog::backdrop{background:#10152275}
@@ -141,15 +139,12 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-list-row>div,.xc-row-head>div{min-width:0;overflow-wrap:anywhere}
 .xc-list-row>.xc-actions{flex-wrap:wrap}
 .xc-docs pre{max-width:100%;min-width:0;overflow:auto;padding:1rem;border-radius:12px;background:var(--paper)}
-.xc-mail-preview{min-width:0;display:grid;gap:.2rem;flex:1;text-align:left;color:inherit;text-decoration:none}
-.xc-mail-preview p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 :is(.xc-intro,.xc-compose-dialog)[open]{transition:opacity 200ms cubic-bezier(.23,1,.32,1),transform 200ms cubic-bezier(.23,1,.32,1)}
 @starting-style{:is(.xc-intro,.xc-compose-dialog)[open]{opacity:0;transform:scale(.97)}}
 @media(prefers-reduced-motion:reduce){:is(.xc-intro,.xc-compose-dialog)[open]{transition:none}}
 
 .xc-compose-tools{display:flex;align-items:center;gap:.5rem}
 .xc-compose-tools button{width:44px;padding:0;justify-content:center}
-.xc-mail-preview>span,.xc-mail-preview>small{color:var(--muted)}
 .xc-list-row>.xc-avatar{flex:none}
 .xc-button:active:not(:disabled){transform:scale(.97)}
 @media(prefers-reduced-motion:reduce){.xc-button:active:not(:disabled){transform:none}}
@@ -198,7 +193,6 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-release-entry li svg{flex:none;color:var(--blue)}
 .xc-release-entry h4{margin-bottom:6px}
 
-@media(max-width:900px){.xc-mail-compose-action{bottom:calc(72px + env(safe-area-inset-bottom,0px))}}
 
 .xc-file-toolbar{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-top:.75rem}
 .xc-file-table{inline-size:100%;border-collapse:collapse;font-size:.88rem}
@@ -315,3 +309,58 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-auth-qr .xc-button+.xc-button{margin-top:8px}
 
 .xc-security-setting-copy{display:flex;flex-direction:column;gap:6px;min-width:0}.xc-security-setting-copy small{color:var(--muted);line-height:1.45}
+
+.xc-mailbox{display:grid;gap:16px;min-width:0}
+.xc-mail-top,.xc-mail-pane-title,.xc-mail-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.xc-mail-top{flex-wrap:wrap}
+.xc-mail-identity{min-width:0;overflow-wrap:anywhere}
+.xc-mail-pane-title h3{margin:0}
+.xc-mail-layout{display:grid;grid-template-columns:minmax(125px,175px) minmax(0,1fr);gap:18px}
+.xc-mail-folders{display:flex;flex-direction:column;gap:4px;padding-right:12px;border-right:1px solid var(--line);min-width:0}
+.xc-mail-folder{display:flex;align-items:center;gap:9px;min-height:44px;width:100%;padding:7px 10px;color:inherit;background:transparent;border:1px solid transparent;border-radius:10px;font:inherit;text-align:left;cursor:pointer}
+.xc-mail-folder span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.xc-mail-folder svg,.xc-mail-folder small{flex:none}
+.xc-mail-folder small{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+.xc-mail-folder[aria-current]{background:color-mix(in srgb,currentColor 8%,transparent);border-color:var(--line);font-weight:650}
+.xc-mail-list-pane,.xc-mail-envelope{min-width:0}
+.xc-mail-pane-title{min-height:44px}
+.xc-mail-pane-title h3,.xc-mail-envelope{overflow-wrap:anywhere}
+.xc-mail-pane-title .xc-actions{flex-wrap:wrap;justify-content:flex-end}
+.xc-mail-search{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;margin:10px 0}
+.xc-mail-search :is(input,select),.xc-mail-reader-actions select,.xc-mail-selection select{min-width:0;min-height:44px}
+.xc-mail-search input{width:100%;box-sizing:border-box}
+.xc-mail-selection{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;border-bottom:1px solid var(--line);min-height:44px}
+.xc-mail-selection label{display:flex;align-items:center;gap:8px;cursor:pointer}
+.xc-mailbox input[type=checkbox]{width:17px;height:17px;min-height:0;margin:0;padding:0;appearance:auto}
+.xc-mail-list{margin:0;padding:0;list-style:none}
+.xc-mail-row{display:flex;align-items:center;gap:10px;min-width:0;padding-left:4px;border-bottom:1px solid var(--line)}
+.xc-mail-open{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;flex:1;min-width:0;padding:12px 5px;color:inherit;background:transparent;border:0;text-align:left;font:inherit;cursor:pointer}
+.xc-mail-folder:focus-visible,.xc-mail-open:focus-visible{outline:2px solid currentColor;outline-offset:-2px;border-radius:8px}
+.xc-mail-open .xc-avatar{width:34px;height:34px}
+.xc-mail-lines,.xc-mail-indicators{display:grid;gap:3px;min-width:0}
+.xc-mail-address,.xc-mail-subject,.xc-mail-snippet{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xc-mail-address svg{vertical-align:middle;margin-left:5px}
+.xc-mail-address,.xc-mail-snippet,.xc-mail-indicators{color:var(--muted);font-size:.875rem}
+.xc-mail-unread .xc-mail-subject{font-weight:700}
+.xc-mail-dot{display:inline-block;width:7px;height:7px;margin:0 6px 2px 0;background:#3f88e4;border-radius:50%}
+.xc-mail-indicators{text-align:right;align-self:start;white-space:nowrap}
+.xc-mail-indicators>span{display:flex;justify-content:flex-end;gap:5px}
+.xc-mail-pagination{margin-top:12px;font-size:.875rem}
+.xc-mail-reader{min-width:0}
+.xc-mail-reader-actions,.xc-mail-envelope{padding-bottom:12px;border-bottom:1px solid var(--line)}
+.xc-mail-envelope h3,.xc-mail-envelope p{margin:0}
+.xc-mail-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+@media(hover:hover){.xc-mail-open:hover,.xc-mail-folder:hover{background:color-mix(in srgb,currentColor 6%,transparent);border-radius:8px}}
+@media(max-width:800px){
+ .xc-mail-layout{grid-template-columns:minmax(0,1fr);gap:10px}
+ .xc-mail-folders{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:0 0 6px}
+ .xc-mail-folder{width:auto;white-space:nowrap;flex-shrink:0;max-width:180px}
+}
+@media(max-width:500px){
+ .xc-mail-search{grid-template-columns:minmax(0,1fr) auto}
+ .xc-mail-search[role=search]{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) 44px}
+ .xc-mail-search[role=search] input{grid-column:1/3}
+ .xc-mail-search[role=search] select:last-of-type{grid-column:2/4}
+ .xc-mail-open{grid-template-columns:minmax(0,1fr) auto}
+ .xc-mail-open .xc-avatar{display:none}
+}

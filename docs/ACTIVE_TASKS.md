@@ -801,3 +801,9 @@ The documentation review compared the live developer guide, language-switchable 
 - **AUTHN-191 — Implemented.** Expose SHA-256 on record responses, confirm existing file coverage and update SDK types and feature documentation.
 
 The full SDK coverage request spans additional first-party and platform capabilities. The batch updates the shared record and component contracts and adds Node mail transport configuration. Administrative storage and mailbox operations keep their separate authentication. Full SDK parity and installed Spark testing remain to verify.
+
+### Dashboard mailbox workspace
+
+- **AUTHN-192 — Verified in isolated web and API tests.** Responsive mailbox workspace, folders, archive and Trash, flag/read, filters, paged search and sorting, drafts and Sent. See [mail behavior and limits](MAIL.md#web-mailbox). All 65 API and 22 dashboard tests, TypeScript, structural UADS validation and Expo web export passed. Chrome at 390 and 1280 px exercised search and filters, reader and flags, archive, reply, draft/resume, fixture delivery and Sent, permanent deletion and custom folder creation. Production cutover and smoke checks follow. Native retains its existing inbox. Installed Spark behavior and real external sending from the new composer remain unverified.
+
+- **AUTHN-188–191 deployment checkpoint.** Release-source checks [47335230217](https://github.com/Xarber/xcenter-id/actions/runs/47335230217) passed. All four [native preview jobs](https://github.com/Xarber/xcenter-id/actions/runs/47335292869) passed for `a87610b`. Installed-device verification remains pending. Live `0f2a122` includes the email-code settings spacing verified in Chrome at 390 and 1280 px. Mail clients serve `a87610b`; public TLS IMAP and submission handshakes passed. SDK changes through `aa2e512` were pushed to its testing branch and passed 18 checks.
