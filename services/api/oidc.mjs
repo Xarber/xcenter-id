@@ -85,6 +85,15 @@ function page(content, consent = false) {
     label{display:flex;gap:.7em;align-items:baseline;padding:.5em 0;overflow-wrap:anywhere}input{accent-color:var(--action)}
     button,.action{display:inline-block;font:inherit;font-weight:700;padding:.6em 1em;margin:.45rem .4rem 0 0;border-radius:.65rem;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer}
     button[value=approve],.action{background:var(--action);color:#fff;text-decoration:none;border-color:transparent}
+    button:disabled{opacity:.55;cursor:default}
+    .email-banner{display:flex;align-items:flex-start;gap:.7rem;margin:1rem 0;padding:.85rem;border:1px solid var(--border);border-radius:.85rem;background:var(--soft)}
+    .email-banner[data-blocked]{border-color:var(--action)}
+    .email-banner svg{width:1.15rem;height:1.15rem;flex:none;color:var(--action)}.email-banner>svg{margin-top:.2rem}
+    .email-banner h2{margin:0;font-size:1rem}.email-banner p{margin:.35rem 0 0;font-size:.875rem}
+    .email-requirements{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.5rem}
+    .email-requirements span{padding:.15rem .5rem;border-radius:.45rem;background:var(--card);font-size:.8rem}
+    .email-banner .profile-action{display:inline-flex;align-items:center;gap:.45rem;margin-top:.65rem;min-height:44px;background:var(--card);border-color:var(--border);color:var(--text);font-size:.875rem}
+    .email-banner .profile-action:hover{border-color:var(--action)}
     .permission-confirmation{max-width:min(25rem,calc(100% - 2rem));border:1px solid var(--border);border-radius:1.45rem;padding:1.35rem;background:var(--card);color:var(--text);box-shadow:0 20px 60px #060b1755}
     .permission-confirmation::backdrop{background:#060b1780}
     .permission-confirmation .warning-icon{display:grid;place-items:center;width:2.5rem;height:2.5rem;border-radius:.75rem;background:var(--soft);color:var(--action);font-weight:800}
@@ -108,6 +117,7 @@ const iconPaths={
   user:'M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2 M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   age:'M4 7h16v13H4z M4 11h16 M8 4v5m8-5v5',
   mail:'M3 5h18v14H3z m0 1 9 7 9-7',
+  external:'M13 5h6v6m0-6-9 9m9-1v6H5V5h6',
   records:'M3 4h18v16H3z M7 8h10m-10 4h10m-10 4h6',
   folder:'M3 7h7l2 2h9v11H3z',
   photo:'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M15 8h2',
@@ -470,8 +480,8 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const emailPolicy=appEmailPolicy(brand);
     const emailRules=emailPolicy.map(key=>emailRestrictionLabels[key]);
     const requiredEmail=requiresEmail(brand);
-    const addEmailMessage='Add and verify an eligible email in your X-Center ID profile. Then return to the app and restart authorization.';
-    const addEmailLink='<a href="'+escape(issuer)+'/profile" target="_blank" rel="noopener noreferrer">Open X-Center ID profile</a>';
+    const addEmailMessage='Add and verify an eligible address, then restart authorization from the app.';
+    const addEmailLink='<a href="'+escape(issuer)+'/profile" target="_blank" rel="noopener noreferrer" class="action profile-action" aria-label="Open X-Center ID profile in a new tab">Open X-Center ID profile'+glyph('external')+'</a>';
     const requiredAge=!!brand?.requiresAgeRange;
     const choose=!native&&new URL(req.url,issuer).searchParams.get('choose')==='account';
     const chooser=path+'?choose=account';
@@ -588,6 +598,11 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const chooseEmail=scopes.has('email')&&(!linked||requiredEmail&&!sharedEmail);
     const hasEmailChoice=!!(sharedEmail||offerPrimary||offerMasked||selectableEmails.length);
     const emailUnavailable=requiredEmail&&(!scopes.has('email')||!sharedEmail&&!hasEmailChoice);
+    const needsEmailSelection=requiredEmail&&chooseEmail&&!emailUnavailable;
+    const emailBanner=requiredEmail?`<section class="email-banner"${emailUnavailable?' data-blocked':''}>
+      ${glyph('mail')}<div><h2>${emailUnavailable?'No eligible email address':'Email required by this app'}</h2>
+      ${emailRules.length?`<div class="email-requirements">${emailRules.map(rule=>'<span>'+escape(rule)+'</span>').join('')}</div>`:''}
+      ${emailUnavailable?`<p>${escape(addEmailMessage)}</p>${addEmailLink}`:''}</div></section>`:'';
     const showAge=scopes.has('age_range')&&(missing.has('age_range')||!existingGrant||explicitConsent||requiredAge&&!existingScopes.has('age_range'));
     const appData=scopes.has('app_data');
     const ownsStorage=appData;
@@ -633,7 +648,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
         return render(res,'<h1>The signed-in account changed</h1><p>Start again from the app.</p>',409);
       }
       if(emailUnavailable)return native?native.respond({error:addEmailMessage},409):
-        render(res,'<h1>Email permission unavailable</h1><p>'+escape(addEmailMessage)+'</p>'+addEmailLink,409);
+        render(res,'<h1>Email permission unavailable</h1>'+emailBanner,409,callbackOrigin,true);
       const selected=chooseEmail?input.get('email'):null;
       if(requiredEmail&&chooseEmail&&(!selected||selected==='current'&&!sharedEmail))return render(res,'<h1>Choose an email address</h1><p>This app requires this info to work. Go back to choose an address, or cancel the request.</p>',400);
       if(selected&&!['current','primary','masked','premium'].includes(selected)&&!selectableEmails.some(item=>item.address===selected)||
@@ -764,19 +779,19 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       return `<section class="source-permissions">${title}${access}</section>`;
     }).join('');
     const needsConfirmation=sensitiveScopes.filter(scope=>scopes.has(scope)&&!previouslyAllowed(scope));
-    const confirmationNonce=needsConfirmation.length?randomBytes(18).toString('base64'):'';
+    const scriptNonce=needsConfirmation.length||needsEmailSelection?randomBytes(18).toString('base64'):'';
     function permissionRow(scope,icon,[label,description]){
       if(!scopes.has(scope))return fixed(icon,label,description);
       const sensitive=needsConfirmation.includes(scope);
       return `<li><label class="permission-toggle">${glyph(icon)}<span>${label}<small>${description}</small></span><input type="checkbox" role="switch" name="permission" value="${scope}" aria-label="${label}"${previouslyAllowed(scope)?' checked':''}${sensitive?' data-confirm-permission':''}></label></li>
         ${sensitive?`<li id="confirm-${scope}"><label><input type="checkbox" name="confirm-permission" value="${scope}">Confirm access to ${label.toLowerCase()}.</label></li>`:''}`;
     }
-    const confirmationDialog=confirmationNonce?`<dialog class="permission-confirmation" aria-labelledby="permission-confirm-title" aria-describedby="permission-confirm-description">
+    const confirmationDialog=needsConfirmation.length?`<dialog class="permission-confirmation" aria-labelledby="permission-confirm-title" aria-describedby="permission-confirm-description">
         <span class="warning-icon" aria-hidden="true">!</span><h2 id="permission-confirm-title"></h2>
         <p id="permission-confirm-description"></p>
         <button type="button" data-cancel autofocus>Cancel</button><button type="button" data-allow>Allow access</button>
       </dialog>
-      <script nonce="${confirmationNonce}">
+      <script nonce="${scriptNonce}">
         const dialog = document.querySelector('.permission-confirmation');
         if (typeof dialog.showModal === 'function') {
           for (const toggle of document.querySelectorAll('[data-confirm-permission]')) {
@@ -800,6 +815,16 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
           dialog.querySelector('[data-cancel]').onclick = () => dialog.close();
         }
       </script>`:'';
+    const emailSelectionScript=needsEmailSelection?`<script nonce="${scriptNonce}">
+      {
+        const form = document.querySelector('[data-email-selection]');
+        const approve = form.querySelector('button[value="approve"]');
+        const update = () => { approve.disabled = !form.querySelector('input[name="email"]:checked'); };
+        form.addEventListener('change', update);
+        window.addEventListener('pageshow', update);
+        update();
+      }
+    </script>`:'';
     return render(res,`<div class="connection" aria-hidden="true">
       <span class="avatar">${person.hasPicture?'<img alt="" src="/account/avatar">':glyph('user')}</span>${glyph('link')}
       <span class="avatar">${brand?.icon?`<img alt="" src="${escape(brand.iconUrl??'data:image/png;base64,'+brand.icon)}">`:visual?glyph(visual):escape(title.slice(0,2).toUpperCase())}</span></div>
@@ -818,7 +843,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
           ${accountPicker}${badgeRow(personBadges)}
         </section>
       </div>
-      <form method="post">${remote?`<input type="hidden" name="review_proof" value="${reviewProof}"><ul class="permission-list"><li><label class="permission-toggle">${glyph('id')}<span>Also sign in on the original device<small>Keep this X-Center ID on the device that started the request. Leave off to sign in to the app only.</small></span><input type="checkbox" role="switch" name="save_account" value="yes"></label></li></ul>`:''}<h2>Permissions</h2>
+      <form method="post"${needsEmailSelection?' data-email-selection':''}>${remote?`<input type="hidden" name="review_proof" value="${reviewProof}"><ul class="permission-list"><li><label class="permission-toggle">${glyph('id')}<span>Also sign in on the original device<small>Keep this X-Center ID on the device that started the request. Leave off to sign in to the app only.</small></span><input type="checkbox" role="switch" name="save_account" value="yes"></label></li></ul>`:''}<h2>Permissions</h2>
       <ul class="permission-list">
         ${fixed('id','Account ID, name, username and profile photo',requiredNote)}
         ${showAge&&!requiredAge?`<li><label class="permission-toggle">${glyph('age')}<span>Age range</span><input aria-label="Age range" type="checkbox" role="switch" name="permission" value="age_range"${existingScopes.has('age_range')?' checked':''}></label></li>`:''}
@@ -833,16 +858,15 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       ${appData&&brand?.local?'<p role="alert">Granting data access shares records with an unsecure app.</p><label><input type="checkbox" name="confirm-unsecure" value="yes">I understand the risk of granting this app access.</label>':''}
       ${sourceSections}
       <p>You can review app access in X-Center ID.</p>
-      ${emailRules.length?`<section><h2>Email required by this app</h2><ul>${emailRules.map(rule=>'<li>'+escape(rule)+'</li>').join('')}</ul></section>`:''}
-      ${emailUnavailable?`<p role="alert">This app requires an eligible email address. ${escape(addEmailMessage)}</p>${addEmailLink}`:''}
-      ${chooseEmail ? `<fieldset><legend>Email address to share</legend>
-      ${requiredEmail?`<p>${requiredNote}</p>`:`<label><input type="radio" name="email" value=""${sharedEmail?'':' checked'}>Do not share an email address</label>`}
+      ${emailBanner}
+      ${chooseEmail&&!emailUnavailable ? `<fieldset><legend>Email address to share</legend>
+      ${requiredEmail?'':`<label><input type="radio" name="email" value=""${sharedEmail?'':' checked'}>Do not share an email address</label>`}
       ${sharedEmail?`<label><input type="radio" name="email" value="current" checked>Keep sharing ${escape(sharedEmail)}</label>`:''}
-      ${offerPrimary?`<label><input type="radio" name="email" value="primary">X-Center ID · ${escape(person.username)}@mail.xcenter.it</label>`:''}
-      ${offerMasked ? '<label><input type="radio" name="email" value="masked">Hide my email</label>' : ''}
-      ${selectableEmails.map(({address}) => `<label><input type="radio" name="email" value="${escape(address)}">${escape(address)}</label>`).join('')}
+      ${offerPrimary?`<label><input type="radio" name="email" value="primary"${needsEmailSelection?' required':''}>X-Center ID · ${escape(person.username)}@mail.xcenter.it</label>`:''}
+      ${offerMasked?`<label><input type="radio" name="email" value="masked"${needsEmailSelection?' required':''}>Hide My Email</label>`:''}
+      ${selectableEmails.map(({address}) => `<label><input type="radio" name="email" value="${escape(address)}"${needsEmailSelection?' required':''}>${escape(address)}</label>`).join('')}
       </fieldset>` : ''}
-      <button name="action" value="approve"${(emailUnavailable||requiredEmail&&chooseEmail&&!hasEmailChoice)?' disabled':''}>${incremental?(missing.size||explicitConsent?'Authorize selected permissions':'Authorize sign-in'):'Link app'}</button><button name="action" value="deny">Cancel</button></form>${confirmationDialog}`,200,callbackOrigin,true,confirmationNonce);
+      <button name="action" value="approve"${emailUnavailable?' disabled':''}>${incremental?(missing.size||explicitConsent?'Authorize selected permissions':'Authorize sign-in'):'Link app'}</button><button name="action" value="deny" formnovalidate>Cancel</button></form>${confirmationDialog}${emailSelectionScript}`,200,callbackOrigin,true,scriptNonce);
   }
 
   async function activeGrant(access) {

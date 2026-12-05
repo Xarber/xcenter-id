@@ -74,21 +74,29 @@ export default function DeviceApprovalReview({review,colors,busy,error,decide}:{
       {source.linked?source.permissions.map(item=>row(item,data.has(item.key!),value=>setData(previous=>change(previous,item.key!,value)))) :
         <Text style={sub}>Access declined. Link this app to your account first.</Text>}
     </View>)}
-    {!!review.emailChoices?.length&&<View style={card}><Text accessibilityRole="header" style={label}>Email address to share</Text>
+    {review.emailRequired&&<View style={{...card,flexDirection:'row',borderColor:review.blocked?colors.accent:colors.line}}>
+      <Ionicons name="mail-outline" size={20} color={colors.accent}/>
+      <View style={{flex:1,gap:6}}>
+        <Text accessibilityRole="header" style={label}>{review.blocked?'No eligible email address':'Email required by this app'}</Text>
+        {!!review.emailRules?.length&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
+          {review.emailRules.map(rule=><Text key={rule} style={{...sub,fontSize:13,paddingHorizontal:7,paddingVertical:3,borderWidth:1,borderColor:colors.line,borderRadius:6}}>{rule}</Text>)}
+        </View>}
+        {review.blocked&&<>
+          <Text style={sub}>Add and verify an eligible address, then restart authorization from the app.</Text>
+          <Pressable accessibilityRole="link" onPress={()=>void Linking.openURL(accountHost+'/profile').catch(()=>{})}
+            style={({pressed})=>({alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:6,minHeight:44,
+              borderColor:colors.line,borderWidth:1,borderRadius:8,paddingHorizontal:9,opacity:pressed?0.7:1})}>
+            <Text style={{color:colors.accent,fontWeight:'700',flexShrink:1}}>Open X-Center ID profile</Text>
+            <Ionicons name="open-outline" color={colors.accent} size={16}/>
+          </Pressable>
+        </>}
+      </View>
+    </View>}
+    {!review.blocked&&!!review.emailChoices?.length&&<View style={card}><Text accessibilityRole="header" style={label}>Email address to share</Text>
       {review.emailChoices.map(choice=><Pressable key={choice.value} accessibilityRole="radio" accessibilityState={{checked:email===choice.value,disabled:busy}}
         disabled={busy} onPress={()=>setEmail(choice.value)} style={{minHeight:44,flexDirection:'row',gap:8,alignItems:'center'}}>
         <Ionicons name={email===choice.value?'radio-button-on':'radio-button-off'} size={19} color={colors.accent}/><Text style={{...label,flex:1}}>{choice.label}</Text>
       </Pressable>)}
-    </View>}
-    {!!review.emailRules?.length&&<View style={card}><Text accessibilityRole="header" style={label}>Email required by this app</Text>
-      {review.emailRules.map(rule=><Text key={rule} style={sub}>{rule}</Text>)}
-    </View>}
-    {review.blocked&&<View style={card}>
-      <Text accessibilityRole="alert" style={label}>This app requires an eligible verified email address.</Text>
-      <Text style={sub}>Add and verify an eligible email in your profile, then restart authorization from the app.</Text>
-      <Pressable accessibilityRole="link" onPress={()=>void Linking.openURL(accountHost+'/profile').catch(()=>{})}>
-        <Text style={{color:colors.accent,fontWeight:'700',paddingVertical:12}}>Open X-Center ID profile</Text>
-      </Pressable>
     </View>}
     {review.unsecureConfirmation&&row({label:'Allow data access for this unverified host',enabled:false},unsecure,setUnsecure)}
     {review.saveAccount&&row({label:'Also sign in on the original device',description:'Save this X-Center ID on the device that started the request.',enabled:false},save,setSave)}

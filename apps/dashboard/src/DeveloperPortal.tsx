@@ -249,9 +249,15 @@ export default function DeveloperPortal({ back,token,colors }: { back: () => voi
         {permissionApp===app.id?<View style={{gap:10}}>
           <Text accessibilityRole="header" style={{color:ink,fontWeight:'700'}}>Permissions</Text>
           <Text style={{color:ink}}>The app must request the scopes you mark as required.</Text>
-          {([['email','Require a verified email address'],['age_range','Require age range']] as const).map(([key,label])=><View key={key} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12}}>
-            <Text style={{color:ink,flex:1}}>{label}</Text><Switch accessibilityLabel={label} value={requirements[key]} disabled={saving} onValueChange={value=>setRequirements({...requirements,[key]:value})}/>
-          </View>)}
+          {([['email','Require users to share an email address'],['age_range','Require age range']] as const).map(([key,label])=>{
+            const restrictedEmail=key==='email'&&app.status==='active'&&app.verified&&appEmailRestrictions.some(([restriction])=>requirements[restriction]);
+            return <View key={key} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12}}>
+              <View style={{flex:1,gap:3}}><Text style={{color:ink}}>{label}</Text>
+                {key==='email'&&<Text style={{color:colors?.muted??ink}}>{restrictedEmail?'Your eligibility restrictions already require email sharing.':'Leave off to let users continue without sharing an email address.'}</Text>}
+              </View>
+              <Switch accessibilityLabel={label} value={requirements[key]||!!restrictedEmail} disabled={saving||restrictedEmail} onValueChange={value=>setRequirements({...requirements,[key]:value})}/>
+            </View>;
+          })}
           {app.status==='active'&&app.verified&&<View style={{gap:10}}>
             <Text accessibilityRole="header" style={{color:ink,fontWeight:'700'}}>Email address eligibility</Text>
             <Text style={{color:ink}}>Enabling any restriction makes email sharing required.</Text>

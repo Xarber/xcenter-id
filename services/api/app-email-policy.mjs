@@ -18,7 +18,7 @@ export function permitsAppEmail(policy,kind,active=true){
 }
 
 export const emailRestrictionLabels={
-  deny_removed_email:'The address must stay verified and active in your profile.',
-  deny_xcenter_email:'X-Center ID mailbox addresses aren’t accepted.',
-  deny_hide_my_email:'Hide My Email addresses aren’t accepted.',
+  deny_removed_email:'Must stay verified and active',
+  deny_xcenter_email:'X-Center ID mailboxes excluded',
+  deny_hide_my_email:'Hide My Email excluded',
 };

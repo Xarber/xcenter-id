@@ -190,16 +190,26 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
       identity.emails=[{address:'mailbox@mail.xcenter.it',verified:1},{address:'masked@hme.xcenter.it',verified:2}];
       const first=await authorizeDevice(school,'openid email offline_access');
       const unavailable=await first.stage.text();
-      assert.match(unavailable,/Email required by this app/);
+      assert.match(unavailable,/class="email-banner" data-blocked/);
+      assert.match(unavailable,/No eligible email address/);
       assert.match(unavailable,/href="https:\/\/id.example.test\/profile" target="_blank"/);
+      assert.match(unavailable,/class="action profile-action"/);
+      assert.doesNotMatch(unavailable,/name="email" type="radio"|type="radio" name="email"/);
       assert.match(unavailable,/value="approve" disabled/);
       assert.equal((await http(first.stage.url,{browser:true,form:{action:'approve',email:'mailbox@mail.xcenter.it'}})).status,409);
 
       const issue=async address=>{
         const {stage,device}=await authorizeDevice(school,'openid email offline_access');
         const html=await stage.text();
+        assert.match(html,/class="email-banner"/);
+        assert.match(html,/Email required by this app/);
+        assert.match(html,/data-email-selection/);
+        const nonce=stage.headers.get('content-security-policy').match(/'nonce-([^']+)'/)?.[1];
+        assert.ok(nonce&&html.includes('<script nonce="'+nonce+'">'));
+        assert.match(html,/type="radio" name="email" value="[^"]+" required>/);
         assert.match(html,new RegExp('value="'+address+'"'));
         assert.doesNotMatch(html,/value="mailbox@mail.xcenter.it"|value="masked@hme.xcenter.it"/);
+        assert.equal((await http(stage.url,{browser:true,form:{action:'approve'}})).status,400);
         assert.equal((await http(stage.url,{browser:true,form:{action:'approve',email:'primary'}})).status,422);
         const done=await http(stage.url,{browser:true,form:{action:'approve',email:address,permission:'offline_access'}});
         assert.equal(done.status,303,await done.clone().text());

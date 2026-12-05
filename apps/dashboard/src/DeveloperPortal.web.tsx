@@ -132,6 +132,7 @@ export default function DeveloperPortal({back}:{back:()=>void}){
   </div>;
 
   const existing=selection==='create'?null:selection;
+  const restrictedEmail=existing?.status==='active'&&existing.verified&&appEmailRestrictions.some(([key])=>requirements[key]);
   if(existing&&showConfiguration)return <AppConfiguration key={existing.id} id={existing.id} back={()=>{
     setShowConfiguration(false);
     void load().then(items=>{const app=items.find(item=>item.id===existing.id);if(app)edit(app);}).catch(error=>setNotice(error.message));
@@ -186,7 +187,9 @@ export default function DeveloperPortal({back}:{back:()=>void}){
       <fieldset className="xc-callbacks xc-claim-settings">
         <legend>Permissions</legend>
         <p>Require only the profile information this app needs to work. The app must request these scopes during sign-in.</p>
-        <label><input type="checkbox" checked={requirements.email} onChange={event=>setRequirements({...requirements,email:event.target.checked})}/> Require a verified email address</label>
+        <label><input type="checkbox" checked={requirements.email||!!restrictedEmail} disabled={restrictedEmail} aria-describedby="require-email-help"
+          onChange={event=>setRequirements({...requirements,email:event.target.checked})}/> Require users to share an email address</label>
+        <p id="require-email-help">{restrictedEmail?'Your eligibility restrictions already require email sharing.':'Leave off to let users continue without sharing an email address.'}</p>
         <label><input type="checkbox" checked={requirements.age_range} onChange={event=>setRequirements({...requirements,age_range:event.target.checked})}/> Require age range</label>
         {existing.status==='active'&&existing.verified&&<fieldset className="xc-callbacks">
           <legend>Email address eligibility</legend>
