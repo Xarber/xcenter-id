@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.23.1",
+    "date": "2026-12-05",
+    "revision": "da2b7645268ebebb76e0ee864418df0355f713c2",
+    "title": "Email sign-in improvements",
+    "status": "Development",
+    "features": [
+      [
+        "mail",
+        "Choose email sign-in methods separately",
+        "Receiving codes and sending sign-in emails have independent opt-in settings and share the selected verified address."
+      ],
+      [
+        "key",
+        "Continue sign-in automatically",
+        "The only available method starts automatically. Multiple methods have their own selection screen, and incoming requests complete after email approval."
+      ]
+    ],
+    "fixes": [
+      "Accept strongly authenticated DKIM mail from domains without a published DMARC policy."
+    ]
+  },
+  {
     "version": "0.23.0",
     "date": "2026-12-05",
     "revision": "886d68e7a7541282c5f4f7d0f5bdb0f01af9068e",

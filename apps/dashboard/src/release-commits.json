@@ -1,4 +1,29 @@
 {
+  "0.23.1": {
+    "revision": "da2b7645268ebebb76e0ee864418df0355f713c2",
+    "commits": [
+      {
+        "id": "37a5aeb64662565d99fe2ad148f2b54f7893be3f",
+        "title": "docs(release): anchor email sign-in notes to migration fix",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "2e3393bbfa4a9ee23300479b5d96cefa90f60614",
+        "title": "test(identity): verify local authenticated email approval",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "c63a30bfe6ef0f997a59853855d4f9a0d65bc39f",
+        "title": "docs(identity): record email sign-in deployment and verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "da2b7645268ebebb76e0ee864418df0355f713c2",
+        "title": "fix(identity): separate email methods and automatically complete sign-in",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/SECURITY.md, packages/expo, services/api."
+      }
+    ]
+  },
   "0.23.0": {
     "revision": "886d68e7a7541282c5f4f7d0f5bdb0f01af9068e",
     "commits": [

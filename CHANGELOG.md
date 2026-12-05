@@ -3,6 +3,19 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 0.23.1 · 2026-12-05
+
+Development
+
+### Email sign-in improvements
+
+- **Choose email sign-in methods separately**. Receiving codes and sending sign-in emails have independent opt-in settings and share the selected verified address.
+- **Continue sign-in automatically**. The only available method starts automatically. Multiple methods have their own selection screen, and incoming requests complete after email approval.
+
+### Fixes & Improvements
+
+- Accept strongly authenticated DKIM mail from domains without a published DMARC policy.
+
 ## 0.23.0 · 2026-12-05
 
 Development
