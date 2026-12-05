@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.24.1",
+    "date": "2026-12-05",
+    "revision": "6c6b5a704bcdb0c1402362bf4779ab8eb245a4eb",
+    "title": "Clearer email consent",
+    "status": "Development",
+    "features": [],
+    "fixes": [
+      "Choose a required email before approving app access. Hide My Email always requires an explicit selection.",
+      "See email eligibility in a compact notice and open your profile directly if no address qualifies.",
+      "Developer Apps clarifies when sharing an email is mandatory."
+    ]
+  },
+  {
     "version": "0.24.0",
     "date": "2026-12-05",
     "revision": "56f2ad87700a0e94b2eee5939542e88450cd31ee",

@@ -3,6 +3,19 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 0.24.1 · 2026-12-05
+
+Development
+
+### Clearer email consent
+
+
+### Fixes & Improvements
+
+- Choose a required email before approving app access. Hide My Email always requires an explicit selection.
+- See email eligibility in a compact notice and open your profile directly if no address qualifies.
+- Developer Apps clarifies when sharing an email is mandatory.
+
 ## 0.24.0 · 2026-12-05
 
 Development
