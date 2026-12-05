@@ -36,8 +36,10 @@ export default function IncomingEmail({updated,addresses}:{updated:()=>Promise<v
   useEffect(()=>{void check().catch(error=>setStatus(error.message));},[]);
   useEffect(()=>{
     if(!info?.pending&&!info?.outgoing)return;
-    const timer=setInterval(()=>void check().catch(()=>{}),15000);
-    return ()=>clearInterval(timer);
+    const refresh=()=>void check().catch(()=>{});
+    const timer=setInterval(refresh,5000);
+    window.addEventListener('focus',refresh);
+    return ()=>{clearInterval(timer);window.removeEventListener('focus',refresh);};
   },[info?.pending?.address,info?.outgoing?.address,draft]);
   if(!info?.enabled&&!info?.canSendLink&&!status&&!addresses.length)return null;
   return <section className="xc-card xc-pad xc-stack">

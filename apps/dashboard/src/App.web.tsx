@@ -238,10 +238,14 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
             <a className="xc-button xc-primary xc-full" href={incoming.mailto}><Mail size={18}/> Open email</a>
             <p role="status">{expired?'Request expired.':'Waiting for your email… Sign-in will finish automatically.'}</p>
             <button className="xc-button xc-secondary" disabled={busy} onClick={resetEmail}>Choose another method</button>
-          </div>:ticket?<form onSubmit={event=>{event.preventDefault();submitCode(ticket,code);}}>
+          </div>:ticket?<form onSubmit={event=>{event.preventDefault();if(!busy&&!expired&&code.length===6)submitCode(ticket,code);}}>
             <label htmlFor="signin-code">Email sign-in code</label>
             <input id="signin-code" name="one-time-code" type="text" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} pattern="[0-9]{6}"
-              autoFocus value={code} onChange={event=>setCode(event.target.value.replace(/\D/g,'').slice(0,6))} required/>
+              autoFocus value={code} onChange={event=>{
+                const next=event.target.value.replace(/\D/g,'').slice(0,6);
+                setCode(next);
+                if(!busy&&!expired&&next.length===6&&next!==code)submitCode(ticket,next);
+              }} required/>
             <p>Check your selected verified email. The six-digit code expires in five minutes or after three incorrect attempts.</p>
             <button className="xc-button xc-primary xc-full" disabled={busy||expired||code.length!==6}>{pending==='code'?'Verifying…':'Verify code'} <ArrowRight size={17}/></button>
             <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={resetEmail}>Choose another method</button>
@@ -268,7 +272,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
               value={username} onChange={event=>setUsername(event.target.value)} placeholder="Your username" required/></label>
             <button className="xc-button xc-primary xc-full" disabled={busy||!username.trim()}>{pending==='username'?'Checking username…':'Continue'} <ArrowRight size={17}/></button>
           </form>}
-          {offerPasskey&&!ticket?<button className="xc-button xc-secondary" disabled={busy} onClick={returnToUsername}><ArrowLeft size={17}/> Back</button>:null}
+          {offerPasskey&&!ticket&&!incoming?<button className="xc-button xc-secondary xc-signin-method-back" disabled={busy} onClick={returnToUsername}><ArrowLeft size={17}/> Back</button>:null}
           {!offerPasskey&&!ticket&&<><div className="xc-divider"><span>or</span></div>
           <button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>{autofill.current?.abort();authenticate();}}>
             <Fingerprint size={19}/>{pending==='passkey'?'Waiting for your passkey…':'Sign in with a passkey'}
@@ -438,8 +442,22 @@ export default function WebApp(){
   const nativeReturn=/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}$/;
   const continuation=/^\/friends#invite=(?:[A-Za-z2-9]{10}|[A-Za-z0-9_-]{32})$/.test(next)||/^\/profile\/(?:visibility|username|developer)$/.test(next)||/^\/reauth\?request=[A-Za-z0-9_-]{43}$/.test(next)||/^\/interaction\/[A-Za-z0-9_-]{10,160}$/.test(next)||/^\/(?:app-approval|account-approval)\/[A-Za-z0-9_-]{43}$/.test(next)||/^\/apps\/[A-Za-z0-9_-]{1,100}\/backups$/.test(next)||nativeReturn.test(next)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(next)||/^\/mail\/[0-9a-f-]{36}$/.test(next)?next:null;
   const emailToken=new URLSearchParams(window.location.hash.slice(1)).get('verify-email');
+  const emailConfirmation=useRef<string|null>(null);
+  const codeSubmission=useRef(false);
   const authDestination=emailToken?'/profile'+window.location.hash:continuation??'/dashboard';
   async function load(){const result=await api('me');setAccount(result.account);setLocked(!!result.locked);setEmailLock(!!result.emailLocked);}
+  useEffect(()=>{
+    if(path!=='profile'||!emailToken||!account||locked||adding)return;
+    const request=(account.id??account.profile?.username??'')+':'+emailToken;
+    if(emailConfirmation.current===request)return;
+    emailConfirmation.current=request;
+    setNotice('Verifying email address…');
+    void api('email/confirm',{token:emailToken}).then(async()=>{
+      window.history.replaceState(window.history.state,'','/profile');
+      setNotice('Email verified.');
+      await load();
+    }).catch(error=>setNotice(error.message));
+  },[path,emailToken,account,locked,adding]);
   useEffect(()=>{
     void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
     void load().catch(()=>{setNotice('The account service is temporarily unavailable.');setAccount(null);});
@@ -486,9 +504,11 @@ export default function WebApp(){
     return true;
   }
   function submitCode(ticket:string,code:string){
+    if(codeSubmission.current)return;
+    codeSubmission.current=true;
     setSignInAction('code');setNotice('');
     void api('login/code',{ticket,code,addAccount:adding}).then(()=>window.location.replace(authDestination))
-      .catch(error=>setNotice(error.message)).finally(()=>setSignInAction(null));
+      .catch(error=>setNotice(error.message)).finally(()=>{codeSubmission.current=false;setSignInAction(null);});
   }
   const startupPanels=<>{intro&&<Intro close={dismissIntro}/>}
     {!intro&&!signInAction&&releaseRows.length>0&&<ReleaseNotes rows={releaseRows} close={acknowledge} openFull={()=>{
@@ -570,10 +590,6 @@ export default function WebApp(){
   if(backupRoute)content=<section className="xc-card"><AppBackups key={backupRoute} client={backupRoute}/></section>;
   else if(storageRoute)content=<ApplicationStorage id={storageRoute} admin={account.admin}/>;
   else if(page==='profile')content=<>
-    {emailToken&&<section className="xc-card xc-pad"><h2>Verify your email</h2>
-      <button type="button" className="xc-button xc-primary" onClick={()=>void api('email/confirm',{token:emailToken}).then(async()=>{
-        window.history.replaceState(null,'','/profile');await load();setNotice('Email verified.');
-      }).catch(error=>setNotice(error.message))}>Confirm this email address</button></section>}
     <ProfilePage account={account} update={load} section={profileSection}/>
   </>;
   else if(page==='permissions')content=<PermissionsPage client={permissionClient}/>;

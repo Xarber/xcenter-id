@@ -1,7 +1,7 @@
 import {useDialog} from './dialog-model';
 import {hasPendingDelivery,verificationStatus,type VerificationAddress,type VerificationStatus} from './email-verification-status';
 import {useEffect,useState} from 'react';
-import {Linking,Pressable,Text,TextInput,View} from 'react-native';
+import {AppState,Linking,Pressable,Text,TextInput,View} from 'react-native';
 import {nativeRequest,nativeReauthenticate} from './native-account';
 
 export default function IncomingEmail({token,updated,addresses,colors}:{token:string;updated:()=>Promise<void>;addresses:VerificationAddress[];colors:{ink:string;accent:string;muted:string;soft:string}}){
@@ -35,8 +35,10 @@ export default function IncomingEmail({token,updated,addresses,colors}:{token:st
   useEffect(()=>{void check().catch(error=>setStatus(error.message));},[token]);
   useEffect(()=>{
     if(!info?.pending&&!info?.outgoing)return;
-    const timer=setInterval(()=>void check().catch(()=>{}),15000);
-    return ()=>clearInterval(timer);
+    const refresh=()=>void check().catch(()=>{});
+    const timer=setInterval(()=>{if(AppState.currentState==='active')refresh();},5000);
+    const listener=AppState.addEventListener('change',state=>{if(state==='active')refresh();});
+    return ()=>{clearInterval(timer);listener.remove();};
   },[info?.pending?.address,info?.outgoing?.address,draft,token]);
   function action(label:string,work:()=>Promise<void>){
     return <Pressable accessibilityRole="button" disabled={busy} style={{minHeight:44,padding:12,borderRadius:10,backgroundColor:colors.soft}}

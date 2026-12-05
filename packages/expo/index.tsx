@@ -48,11 +48,14 @@ export function AccountEntry({ onSignIn, onCreateAccount,onUsernameSubmit,onUser
   const [active,setActive]=useState<'username'|'code'|null>(null);
   const [failure,setFailure]=useState('');
   const busy=pending||active!==null;
-  async function submit(){
+  const submitting=useRef(false);
+  async function submit(value=code){
+    if(submitting.current||busy||ticket&&(expired||!/^\d{6}$/.test(value)))return;
+    submitting.current=true;
     setFailure('');
     setActive(ticket?'code':'username');
     try {
-      if(ticket)await onCodeSubmit?.(ticket,code);
+      if(ticket)await onCodeSubmit?.(ticket,value);
       else {
         const result=await onUsernameSubmit?.(username);
         if(result?.method==='email'){setTicket(result.ticket);setCode('');}
@@ -67,7 +70,7 @@ export function AccountEntry({ onSignIn, onCreateAccount,onUsernameSubmit,onUser
         }
       }
     }catch(error){setFailure(error instanceof Error?error.message:'Could not sign in.');}
-    finally{setActive(null);}
+    finally{submitting.current=false;setActive(null);}
   }
   async function sendEmail(){
     if(!onEmailRequest)return;
@@ -127,7 +130,11 @@ export function AccountEntry({ onSignIn, onCreateAccount,onUsernameSubmit,onUser
           <Text accessibilityRole="text" style={{color:muted}}>{expired?'Request expired.':'Waiting for your email… Sign-in will finish automatically.'}</Text>
         </>:<>
         <Text style={{color:muted}}>{ticket?'Enter the code sent to your selected verified email. It expires in five minutes or after three incorrect attempts.':needsPasskey?'@'+username:'Enter your X-Center username.'}</Text>
-        {ticket?<TextInput accessibilityLabel="Email sign-in code" value={code} onChangeText={value=>setCode(value.replace(/\D/g,'').slice(0,6))}
+        {ticket?<TextInput accessibilityLabel="Email sign-in code" value={code} onChangeText={value=>{
+          const next=value.replace(/\D/g,'').slice(0,6);
+          setCode(next);
+          if(next!==code&&next.length===6)void submit(next);
+        }}
           {...(Platform.OS==='ios'?{textContentType:'oneTimeCode' as const}:{autoComplete:'one-time-code' as const})}
           keyboardType="number-pad" autoFocus editable={!busy&&!expired} style={[styles.input,{color:ink,borderColor:muted}]}/>
           :needsPasskey?null:<TextInput accessibilityLabel="X-Center username" value={username} onChangeText={value=>{setUsername(value);setNeedsPasskey(false);setCanEmail(false);setCanIncoming(false);setEmailLocked(false);}}
@@ -137,7 +144,7 @@ export function AccountEntry({ onSignIn, onCreateAccount,onUsernameSubmit,onUser
         {needsPasskey&&!ticket&&canEmail&&onEmailRequest&&button('Email me a verification code',()=>void sendEmail())}
         {needsPasskey&&!ticket&&canIncoming&&onIncomingRequest&&onIncomingCheck&&button('Send an email to sign in',()=>void sendIncoming())}
         </>}
-        {ticket&&button('Choose another method',resetEmail)}{needsPasskey&&!ticket&&button('Back',back)}
+        {ticket&&button('Choose another method',resetEmail)}{needsPasskey&&!ticket&&<View style={{marginTop:4}}>{button('Back',back)}</View>}
         {expired&&<Text accessibilityRole="alert" style={{color:ink}}>This request expired. Choose another method or request a new code.</Text>}
         {emailLocked&&<Text accessibilityRole="alert" style={{color:ink}}>Email sign-in is locked. Use a passkey to unlock the account or contact support.</Text>}
         {(ticket||emailLocked||failure)&&button('Contact support',()=>void Linking.openURL('mailto:support@id.xcenter.it').catch(()=>setFailure('Could not open your email app.')))}

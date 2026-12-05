@@ -200,12 +200,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     if(selection?.premium||selection?.alias||selection?.privateAddress){
       return permitsAppEmail(policy,'masked')?mail?.aliases(owner).find(item=>item.active&&item.client===selection.client&&(!selection.privateAddress||item.address===selection.privateAddress))?.address:undefined;
     }
-    const verified=eligibleEmails(person,policy).find(({address})=>address===selection?.email);
-    if(!verified||!policy.length||verified.verified===undefined)return verified?.address;
-    if(selection.verifiedAt!==undefined)return selection.verifiedAt===verified.verified?verified.address:undefined;
-    // Older grants have no verification version. An address verified after their creation needs consent again.
-    const grant=await grantStorage.find(grantId);
-    return grant&&verified.verified<(grant.iat+1)*1000?verified.address:undefined;
+    return eligibleEmails(person,policy).find(({address})=>address===selection?.email)?.address;
   }
   const scopeClaims = {
     openid: ['sub','name','given_name','family_name','preferred_username','picture','xcenter_verified','xcenter_admin'],
@@ -369,8 +364,13 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       if (!person) return undefined;
       const brand=client?registry?.brand(client):undefined;
       const email=await grantedEmail(owner,person,source?.grantId,brand);
-      if(source?.grantId&&appEmailPolicy(brand).length&&(!email||
-        !(source.scope??'').split(' ').includes('email')))return undefined;
+      if(source?.grantId&&requiresEmail(brand)&&(!email||
+        !(source.scope??'').split(' ').includes('email'))){
+        const error=ctx.oidc.entities.RefreshToken===source||ctx.oidc.route==='token'
+          ?new errors.InvalidGrant():new errors.InvalidToken();
+        error.error_description='email_reauthorization_required';
+        throw error;
+      }
       if(source&&ctx.oidc.entities.RefreshToken===source){
         const grant=ctx.oidc.entities.Grant;
         const renewed=new Set(grant.getOIDCScopeFiltered(ctx.oidc.params.scope?ctx.oidc.requestParamOIDCScopes:source.scopes).split(' '));
@@ -695,7 +695,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
         approveScopes(grant, allowed);
         if(denied.length)grant.rejectOIDCScope(denied);
         const grantId = await grant.save();
-        if (email && selected!=='current') await selections.upsert(grantId,premium||alias ? { privateAddress:email, client:client.client_id } : primary?{primary:true,address:email}:{email,verifiedAt:selectableEmails.find(item=>item.address===email)?.verified});
+        if (email && selected!=='current') await selections.upsert(grantId,premium||alias ? { privateAddress:email, client:client.client_id } : primary?{primary:true,address:email}:{email});
         else if(sharedEmail&&linked!==grantId) {
           const selection=await selections.find(linked);
           if(selection)await selections.upsert(grantId,selection);
@@ -872,7 +872,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
   async function activeGrant(access) {
     if(!canUse(access.accountId,access.clientId)||!accounts.grantAllowed(access.accountId,access.clientId,access.grantId))return null;
     const brand=registry?.brand(access.clientId);
-    if(appEmailPolicy(brand).length&&(!access.scope?.split(' ').includes('email')||
+    if(requiresEmail(brand)&&(!access.scope?.split(' ').includes('email')||
       !await grantedEmail(access.accountId,accounts.identity(access.accountId),access.grantId,brand)))return null;
     return provider.Grant.find(access.grantId);
   }

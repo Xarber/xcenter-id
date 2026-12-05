@@ -124,3 +124,7 @@ The browser uses the existing signed-in account routes. Folder-aware `GET /accou
 The native Mail tab uses the folder-aware API and the same encrypted mailbox as web and IMAP. The folder picker lists unread counts, system folders and custom folders. Search, filter, sort, pagination, selection and bulk actions operate on the active folder. Opening a message marks it read. The reader supports flag/read state, moving to Archive, Trash or another folder, restoring mail and confirmed permanent Trash deletion. Reply and Forward open the native composer. Save and reopen drafts with an existing supported attachment, and check Sent after successful delivery. Richer external drafts can be resumed in an external mail client. Hide My Email, attachment downloads and connection settings remain accessible.
 
 The native client uses the existing authenticated native request adapter. The shared types live in `apps/dashboard/src/mail-message.ts`. Native behavior awaits installed-device testing; the production mailbox server and web deployment already support these operations.
+
+### Automatic email confirmation
+
+Opening an email verification link completes confirmation once its owning account is signed in. Prepared verification messages are checked in the background while the profile shows an active request and immediately when returning from the mail client. Six-digit email sign-in codes submit when the sixth digit is entered or autofilled. Issuing a code alone does not establish mailbox ownership.
