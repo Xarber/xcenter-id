@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { openBrowserAsync } from 'expo-web-browser';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { AccessibilityInfo, ActivityIndicator, AppState, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
+import { Tabs } from 'react-native-screens';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AccountEntry } from '@authnjs/expo';
 import { sample } from './sample';
@@ -25,12 +26,30 @@ import type {Account} from './web-account';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
 const pages = [
-  ['dashboard','Overview','person-circle-outline'],['profile','Profile','id-card-outline'],
+  ['dashboard','Home','home-outline'],['profile','Profile','id-card-outline'],
   ['devices','Devices','phone-portrait-outline'],['device-signin','Device sign-in','qr-code-outline'],['security','Sign-in & security','key-outline'],
   ['apps','Apps','apps-outline'],['permissions','Permissions','shield-checkmark-outline'],
   ['storage','Data usage','server-outline'],['files','Files','folder-open-outline'],['friends','Friends','people-outline'],['mail','Mail','mail-outline'],
-  ['mail-clients','Mail clients','mail-open-outline'],['settings','Settings','settings-outline'],['support','Support','help-circle-outline'],['admin','Admin','shield-outline'],['developer','Developer apps','code-slash-outline'],
+  ['mail-clients','Mail clients','mail-open-outline'],['settings','Settings','settings-outline'],['support','Support','help-circle-outline'],['admin','Administration','shield-outline'],['developer','Developer apps','code-slash-outline'],
 ] as const satisfies ReadonlyArray<readonly [string,string,Icon]>;
+const primaryTabs = [
+  ['dashboard', 'house', require('../assets/native-tabs/home-outline.png')],
+  ['devices', 'iphone', require('../assets/native-tabs/phone-portrait-outline.png')],
+  ['apps', 'square.grid.2x2', require('../assets/native-tabs/apps-outline.png')],
+  ['files', 'folder', require('../assets/native-tabs/folder-open-outline.png')],
+  ['mail', 'envelope', require('../assets/native-tabs/mail-outline.png')],
+] as const;
+type PrimaryTab = (typeof primaryTabs)[number][0];
+const sidebarPages = [
+  'dashboard', 'devices', 'apps', 'files', 'mail',
+  'profile', 'security', 'permissions', 'storage', 'friends', 'settings', 'admin',
+] as const;
+const navigationLabel=(id:string,label:string)=>accountMessage(id==='dashboard'?'home':id,label);
+const pageById = Object.fromEntries(pages.map(page => [page[0], page])) as Record<(typeof pages)[number][0], (typeof pages)[number]>;
+function isPrimaryTab(id: string): id is PrimaryTab {
+  return primaryTabs.some(([key]) => key === id);
+}
+
 const copy:Record<string,string> = {
   dashboard:'Review your passkeys, profile, and connected apps.', profile:'Edit your photo, name, birthday, and email.',
   'device-signin':'Use a QR code or enter the code shown on your other device.',
@@ -62,6 +81,8 @@ function NativeAccount() {
   const dark=preferences.theme==='dark'||preferences.theme==='system'&&systemTheme==='dark';
   const colors=dashboardThemes[dark?'dark':'light'];
   const [tab,setTab]=useState<(typeof pages)[number]>(pages[0]);
+  const [lastPrimaryTab, setLastPrimaryTab] = useState<PrimaryTab>('dashboard');
+  const nativeTabProvenance = useRef(0);
   const [token,setToken]=useState<string|null>(null);
   const [account,setAccount]=useState<Account|null>(null);
   const [locked,setLocked]=useState(false);
@@ -101,7 +122,7 @@ function NativeAccount() {
   },[]);
   useEffect(()=>{
     const update=(url:string)=>{
-      const version=/^authnjs-dashboard:\/\/(?:\/)?changelog\/(\d+\.\d+\.\d+)$/.exec(url)?.[1];
+      const version=/^authnjs-dashboard:\/\/(?:\/)?changelog\/((?:authnjs-)?\d+\.\d+\.\d+)$/.exec(url)?.[1];
       if(version&&releaseByVersion(version))setIncomingVersion(version);
     };
     void Linking.getInitialURL().then(value=>{if(value)update(value);}).catch(()=>{});
@@ -273,41 +294,9 @@ function NativeAccount() {
       </View>
     </ScrollView>
   </SafeAreaView>;
-  return <SafeAreaView style={[styles.screen,{backgroundColor:signedOut?'#101c36':colors.background}]}>
-    <StatusBar barStyle={signedOut||dark?'light-content':'dark-content'}/>
-    {signedOut&&<SignInSky animate={!reducedMotion&&foreground}/>}
-    <View style={styles.header}>
-      {token&&account&&<Pressable accessibilityLabel="Open page sidebar" accessibilityRole="button" onPress={()=>setSidebar(true)} style={{padding:10}}><Ionicons name="menu-outline" size={26} color={colors.accent}/></Pressable>}
-      <Ionicons name="id-card-outline" color={signedOut?'#a9c6ff':colors.accent} size={28}/>
-      <Text style={[styles.brand,{color:signedOut?'#f5f8ff':colors.ink}]}>X-Center ID</Text>
-    </View>
-    {token&&account&&<Modal visible={sidebar} transparent animationType={reducedMotion?'none':'fade'} onRequestClose={()=>setSidebar(false)}>
-      <SafeAreaView style={{flex:1,flexDirection:'row',backgroundColor:'#0006'}}>
-        <View style={{width:280,maxWidth:'85%',backgroundColor:colors.panel,padding:14}}>
-          {action('Close sidebar','close-outline',()=>setSidebar(false))}
-          <ScrollView>{pages.filter(page=>page[0]!=='admin'||account.admin).map(page=><Pressable key={page[0]} accessibilityRole="button"
-            onPress={()=>{setTab(page);setSidebar(false);setSampleMode(false);}}
-            style={{minHeight:48,flexDirection:'row',gap:12,alignItems:'center',paddingHorizontal:12,borderRadius:10,backgroundColor:tab[0]===page[0]?colors.soft:colors.panel}}>
-            <Ionicons name={page[2]} size={21} color={colors.accent}/><Text style={{color:colors.ink}}>{accountMessage(page[0],page[1])}</Text>
-          </Pressable>)}</ScrollView>
-          {switching&&<View style={[styles.card,{backgroundColor:colors.soft}]}>{accountRows(stored.filter(entry=>entry.token!==token))}</View>}
-          <View style={{flexDirection:'row',alignItems:'center',gap:8,borderTopWidth:1,borderColor:colors.line}}>
-            <Pressable accessibilityRole="button" accessibilityState={{expanded:switching}} onPress={()=>setSwitching(!switching)}
-              style={{minHeight:48,flex:1,flexDirection:'row',alignItems:'center',gap:8}}>
-              {account.profile?.hasPicture?<Image source={{uri:accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}}
-                style={{width:30,height:30,borderRadius:15}}/>:<Ionicons name="person-circle-outline" size={30} color={colors.accent}/>}
-              <Text numberOfLines={1} style={{color:colors.ink,flex:1}}>@{account.profile?.username??'Account'}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Sign out" onPress={()=>void signOut()} style={{padding:12}}>
-              <Ionicons name="log-out-outline" size={22} color={colors.accent}/>
-            </Pressable>
-          </View>
-        </View><Pressable style={{flex:1}} accessibilityLabel="Close sidebar" onPress={()=>setSidebar(false)}/>
-      </SafeAreaView>
-    </Modal>}
-    <ReleaseNotes mode={releaseNotes} rows={releaseRows} colors={colors} developer={developer}
-      close={()=>openRelease(null)} open={openRelease} back={releaseBack?()=>{setReleaseNotes(releaseBack);setReleaseBack(null);}:()=>openRelease(null)}/>
-    <ScrollView contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled">
+  const showTabs=!!(token && account && !locked);
+  const selectedTab=isPrimaryTab(tab[0])?tab[0]:lastPrimaryTab;
+  const renderBody=()=> <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled">
         {loading?<ActivityIndicator accessibilityLabel="Opening account"/>:locked&&token?
           <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
             <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>Account locked</Text>
@@ -389,15 +378,66 @@ function NativeAccount() {
           expired={()=>void load(token).catch(()=>setError('Could not check your account.'))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
           navigate={id=>{const next=pages.find(page=>page[0]===id);if(next)setTab(next);}}/>}
         {error&&!signedOut&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{error}</Text>}</>}
-    </ScrollView>
-    {token&&account&&<View accessibilityRole="tablist" style={{flexDirection:'row',borderTopWidth:1,borderColor:colors.line,backgroundColor:colors.panel,paddingVertical:8}}>
-      {(['dashboard','apps','settings',...(account.admin?['admin']:[])]).map(id=>{const page=pages.find(page=>page[0]===id)!;
-        const selected=id==='dashboard'?!['apps','permissions','developer','settings','support','mail-clients','admin'].includes(tab[0]):id==='apps'?['apps','permissions','developer'].includes(tab[0]):id==='settings'?['settings','support','mail-clients'].includes(tab[0]):tab[0]==='admin';
-        return <Pressable key={id} accessibilityRole="tab" accessibilityState={{selected}} onPress={()=>{setTab(page);setSampleMode(false);}}
-          style={{flex:1,alignItems:'center',justifyContent:'center',minHeight:52,gap:3,backgroundColor:selected?colors.soft:colors.panel,borderRadius:12}}>
-          <Ionicons name={page[2]} size={23} color={selected?colors.accent:colors.muted}/><Text style={{color:selected?colors.accent:colors.muted,fontSize:12}}>{id==='dashboard'?'Account':accountMessage(id,page[1])}</Text>
-        </Pressable>;})}
-    </View>}
+  </ScrollView>;
+  return <SafeAreaView edges={showTabs?['top','left','right']:undefined} style={[styles.screen,{backgroundColor:signedOut?'#101c36':colors.background}]}>
+    <StatusBar barStyle={signedOut||dark?'light-content':'dark-content'}/>
+    {signedOut&&<SignInSky animate={!reducedMotion&&foreground}/>}
+    <View style={styles.header}>
+      {token&&account&&<Pressable accessibilityLabel="Open page sidebar" accessibilityRole="button" onPress={()=>setSidebar(true)} style={{padding:10}}><Ionicons name="menu-outline" size={26} color={colors.accent}/></Pressable>}
+      <Ionicons name="id-card-outline" color={signedOut?'#a9c6ff':colors.accent} size={28}/>
+      <Text style={[styles.brand,{color:signedOut?'#f5f8ff':colors.ink}]}>X-Center ID</Text>
+    </View>
+    {token&&account&&<Modal visible={sidebar} transparent animationType={reducedMotion?'none':'fade'} onRequestClose={()=>setSidebar(false)}>
+      <SafeAreaView style={{flex:1,flexDirection:'row',backgroundColor:'#0006'}}>
+        <View style={{width:280,maxWidth:'85%',backgroundColor:colors.panel,padding:14}}>
+          {action('Close sidebar','close-outline',()=>setSidebar(false))}
+          <ScrollView>{sidebarPages.filter(id=>id!=='admin'||account.admin).map(id=>pageById[id]).map(page=><Pressable key={page[0]} accessibilityRole="button" accessibilityState={{selected:tab[0]===page[0]}}
+            onPress={()=>{setTab(page);setSidebar(false);setSampleMode(false);}}
+            style={{minHeight:48,flexDirection:'row',gap:12,alignItems:'center',paddingHorizontal:12,borderRadius:10,backgroundColor:tab[0]===page[0]?colors.soft:colors.panel}}>
+            <Ionicons name={page[2]} size={21} color={colors.accent}/><Text style={{color:colors.ink}}>{navigationLabel(page[0],page[1])}</Text>
+          </Pressable>)}</ScrollView>
+          {switching&&<View style={[styles.card,{backgroundColor:colors.soft}]}>{accountRows(stored.filter(entry=>entry.token!==token))}</View>}
+          <View style={{flexDirection:'row',alignItems:'center',gap:8,borderTopWidth:1,borderColor:colors.line}}>
+            <Pressable accessibilityRole="button" accessibilityState={{expanded:switching}} onPress={()=>setSwitching(!switching)}
+              style={{minHeight:48,flex:1,flexDirection:'row',alignItems:'center',gap:8}}>
+              {account.profile?.hasPicture?<Image source={{uri:accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}}
+                style={{width:30,height:30,borderRadius:15}}/>:<Ionicons name="person-circle-outline" size={30} color={colors.accent}/>}
+              <Text numberOfLines={1} style={{color:colors.ink,flex:1}}>@{account.profile?.username??'Account'}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Sign out" onPress={()=>void signOut()} style={{padding:12}}>
+              <Ionicons name="log-out-outline" size={22} color={colors.accent}/>
+            </Pressable>
+          </View>
+        </View><Pressable style={{flex:1}} accessibilityLabel="Close sidebar" onPress={()=>setSidebar(false)}/>
+      </SafeAreaView>
+    </Modal>}
+    <ReleaseNotes mode={releaseNotes} rows={releaseRows} colors={colors} developer={developer}
+      close={()=>openRelease(null)} open={openRelease} back={releaseBack?()=>{setReleaseNotes(releaseBack);setReleaseBack(null);}:()=>openRelease(null)}/>
+    {showTabs ? <Tabs.Host
+      colorScheme={dark?'dark':'light'}
+      nativeContainerStyle={{backgroundColor:colors.background}}
+      ios={{tabBarTintColor:colors.accent,tabBarMinimizeBehavior:'never'}}
+      navStateRequest={{selectedScreenKey:selectedTab,baseProvenance:nativeTabProvenance.current}}
+      onTabSelected={({nativeEvent})=>{
+        const {selectedScreenKey,provenance,actionOrigin}=nativeEvent;
+        nativeTabProvenance.current=provenance;
+        if(!isPrimaryTab(selectedScreenKey))return;
+        setLastPrimaryTab(selectedScreenKey);
+        if(actionOrigin==='user'){
+          setTab(pageById[selectedScreenKey]);
+          setSampleMode(false);
+        }
+      }}
+    >{primaryTabs.map(([id, symbol, icon])=><Tabs.Screen key={id} screenKey={id}
+      title={navigationLabel(id,pageById[id][1])}
+      style={{backgroundColor:colors.background}}
+      ios={{icon:{type:'sfSymbol',name:symbol}}}
+      android={{icon:{type:'imageSource',imageSource:icon},standardAppearance:{
+        tabBarBackgroundColor:colors.panel,tabBarItemLabelVisibilityMode:'labeled',
+        normal:{tabBarItemIconColor:colors.muted,tabBarItemTitleFontColor:colors.muted},
+        selected:{tabBarItemIconColor:colors.accent,tabBarItemTitleFontColor:colors.accent},
+      }}}
+    >{selectedTab===id?renderBody():null}</Tabs.Screen>)}</Tabs.Host>:renderBody()}
   </SafeAreaView>;
 }
 
@@ -413,8 +453,6 @@ const styles=StyleSheet.create({
   header:{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:20,paddingVertical:15},
   brand:{fontSize:22,fontWeight:'800',letterSpacing:-.7},
   preferenceChoices:{flexDirection:'row',flexWrap:'wrap',gap:6},
-  tabs:{gap:7,paddingHorizontal:14,paddingVertical:8},
-  tab:{paddingHorizontal:13,paddingVertical:11,borderRadius:13,minHeight:48,gap:7,flexDirection:'row',alignItems:'center'},
   content:{width:'100%',maxWidth:720,alignSelf:'center',paddingHorizontal:18,paddingVertical:26,gap:14},
   title:{fontSize:31,fontWeight:'800',letterSpacing:-.9},
   card:{gap:12,padding:17,borderRadius:20},
