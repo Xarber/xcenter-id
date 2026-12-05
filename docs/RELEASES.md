@@ -55,3 +55,7 @@ The [SDK quality matrix](https://github.com/Xarber/xcenter-id-sdk/actions/runs/4
 ## 26 November 0.21.0 file metadata update
 
 Web and API revision `6be04fe` are live. The release includes file digests, one-file metadata and editable app files. Public SDK source revision `19da834` is on testing, beta and main. See [production verification and recovery](operations/XCENTER_ID_PRODUCTION.md#26-november-file-metadata-rollout) and the [content hash contract](APP_CONTAINER_FILES.md#file-metadata-and-content-hashes).
+
+## 5 December 0.22.0 native mailbox preview
+
+Native Mail uses the integrated mailbox API, matching the already deployed web folder, search, filter, draft, Sent and organization features. The [native preview workflow](https://github.com/Xarber/xcenter-id/actions/runs/47503082020) and [source quality workflow](https://github.com/Xarber/xcenter-id/actions/runs/47503084961) were submitted for `82ac8e4`. All four native jobs are intended to produce preview artifacts. Local TypeScript, 22 dashboard and 65 API tests, Expo dependency alignment and validation passed. The existing preview at `a87610b` predates this UI. Installed native interaction and refreshed device captures remain pending.
