@@ -423,17 +423,17 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           ()=>run(()=>mutate('devices/revoke',{id:device.id}),'Device signed out.')))))}<ListPages state={devicePage} label="Devices" colors={colors}/></>;
       break;
     case 'security':{
-      const saveEmailPreference=(enabled:boolean,address?:string)=>run(async()=>{
+      const saveEmailPreference=(enabled:boolean,address?:string,method:'code'|'incoming'='code')=>run(async()=>{
         if(!(await api('session/access')).confirmed&&!await nativeReauthenticate(token))return;
-        await mutate('security/email-codes',{enabled,address});
+        await mutate('security/email-codes',{enabled,address,method});
       },'Sign-in preference saved.');
-      const pickSignInEmail=()=>showDialog('Choose your sign-in email','Only this verified address will be used for either email sign-in method. Three requests per day and five incorrect attempts before account lock.',[
-        ...(account.emailCodeAddresses??[]).map(address=>({text:address,onPress:()=>saveEmailPreference(true,address)})),{text:'Cancel',style:'cancel'},
+      const pickSignInEmail=(method:'code'|'incoming')=>showDialog('Choose your sign-in email','Both email sign-in methods use the same verified address.',[
+        ...(account.emailCodeAddresses??[]).map(address=>({text:address,onPress:()=>saveEmailPreference(true,address,method)})),{text:'Cancel',style:'cancel'},
       ]);
-      content=<><View style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={{flex:1,gap:6}}><Text style={{color:colors.ink,fontWeight:'700'}}>Email sign-in codes</Text>{paragraph('Use a selected verified email. Off by default.')}</View>
-        <Switch accessibilityLabel="Email sign-in codes" disabled={busy||!account.emailCodeAddresses?.length} value={account.emailCodeEnabled===true} onValueChange={enabled=>enabled?pickSignInEmail():saveEmailPreference(false)}/></View>
+      content=<>{([{method:'code',title:'Email sign-in codes',description:'Receive a six-digit code.',enabled:account.emailCodeEnabled},{method:'incoming',title:'Send email to sign in',description:'Authorize by sending a prepared message.',enabled:account.emailIncomingEnabled}] as const).map(option=><View key={option.method} style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={{flex:1,gap:6}}><Text style={{color:colors.ink,fontWeight:'700'}}>{option.title}</Text>{paragraph(option.description+' Off by default.')}</View>
+        <Switch accessibilityLabel={option.title} disabled={busy||!account.emailCodeAddresses?.length} value={!!option.enabled} onValueChange={enabled=>enabled&&!account.emailCodeAddress?pickSignInEmail(option.method):saveEmailPreference(enabled,account.emailCodeAddress??undefined,option.method)}/></View>)}
         {!account.emailCodeAddresses?.length&&paragraph('Add and verify an eligible email address in your profile first.')}
-        {account.emailCodeEnabled&&<View style={[styles.row,{borderColor:colors.line}]}>{paragraph('Sign-in email: '+account.emailCodeAddress)}{button('Change email',pickSignInEmail)}</View>}
+        {(account.emailCodeEnabled||account.emailIncomingEnabled)&&<View style={[styles.row,{borderColor:colors.line}]}>{paragraph('Sign-in email: '+account.emailCodeAddress)}{button('Change email',()=>pickSignInEmail(account.emailCodeEnabled?'code':'incoming'))}</View>}
         {account.passkeys.map(key=>row(key.id,key.label,'Added '+date(key.created),<View style={styles.actions}>
         {button('Rename',()=>{setSelectedKey(key.id);setKeyName(key.label);})}
         {account.passkeys.length>1&&button('Remove',()=>confirm('Remove this passkey?','It will no longer unlock your X-Center ID.',

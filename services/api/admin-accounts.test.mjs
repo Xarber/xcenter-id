@@ -331,7 +331,7 @@ test('explicit add-account intent permits passkey and email login while preservi
   const database=join(dir,'accounts.sqlite');
   const origin='https://id.example.test';
   const codes=[],destinations=[];
-  const service=createAccounts({database,origin,sendVerification:async({address,code})=>{destinations.push(address);codes.push(code);}});
+  const service=createAccounts({database,origin,inboundVerification:true,sendVerification:async({address,code})=>{destinations.push(address);codes.push(code);}});
   const db=new DatabaseSync(database);
   db.exec("INSERT INTO accounts VALUES ('one','First',0),('two','Second',0); INSERT INTO identity_profiles VALUES ('one','firstuser','First','User','adult'),('two','seconduser','Second','User','adult'); INSERT INTO verified_emails VALUES ('two','seconduser@mail.xcenter.it',0),('two','second@example.test',1),('two','chosen@example.test',2); INSERT INTO passkeys VALUES ('c2Vjb25k','two','Test key',X'00',0,'[]',0);");
   const now=Date.now(),first='x'.repeat(43),otherBrowser='y'.repeat(43),second='z'.repeat(43);
@@ -364,6 +364,14 @@ test('explicit add-account intent permits passkey and email login while preservi
     assert.equal((await post('security/email-codes',{enabled:true,address:'seconduser@mail.xcenter.it'},second)).status,422);
     assert.equal((await post('security/email-codes',{enabled:true,address:'chosen@example.test'},second)).status,200);
     assert.deepEqual(await (await post('login/username',{username:'seconduser',addAccount:true})).json(),{method:'passkey',canEmail:true,canIncoming:false});
+    assert.equal((await post('security/email-codes',{enabled:true,method:'incoming'},second)).status,200);
+    assert.deepEqual(await (await post('login/username',{username:'seconduser',addAccount:true})).json(),{method:'passkey',canEmail:true,canIncoming:true});
+    assert.equal((await post('security/email-codes',{enabled:false,method:'incoming'},second)).status,200);
+    const preference=(await (await fetch(base+'me',{headers:{cookie:'__Host-authnjs='+second}})).json()).account;
+    assert.equal(preference.emailCodeEnabled,true);
+    assert.equal(preference.emailIncomingEnabled,false);
+    assert.equal(preference.emailCodeAddress,'chosen@example.test');
+
     assert.deepEqual(codes,[]);
     const {ticket}=await (await post('login/request-code',{username:'seconduser',addAccount:true})).json();
     assert.deepEqual(destinations,['chosen@example.test']);

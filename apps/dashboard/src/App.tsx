@@ -327,10 +327,10 @@ function NativeAccount() {
             onUsernamePasskey={username=>{setPendingAction('passkey');void signIn(false,false,false,username);}}
             onEmailRequest={username=>nativeRequest('login/request-code',undefined,{username})}
             onIncomingRequest={username=>nativeRequest('login/incoming',undefined,{username})}
-            onIncomingCheck={async ticket=>{setEntryBusy(true);try{const result=await nativeRequest('login/incoming/check',undefined,{ticket});if(result.pending)return false;await useSession(result.token);return true;}finally{setEntryBusy(false);}}}
+            onIncomingCheck={async(ticket,signal)=>{const result=await nativeRequest('login/incoming/check',undefined,{ticket},'POST',signal);if(result.pending||signal?.aborted)return false;await useSession(result.token);return true;}}
             onUsernameSubmit={async username=>{setEntryBusy(true);try{return await nativeRequest('login/username',undefined,{username});}finally{setEntryBusy(false);}}}
-            onCodeSubmit={async(ticket,code)=>{setEntryBusy(true);try{const session=await nativeRequest('login/code',undefined,{ticket,code});await useSession(session.token);}finally{setEntryBusy(false);}}}/>
-          {action('Sign in on another device','qr-code-outline',()=>void signIn(false,false,true))}
+            onCodeSubmit={async(ticket,code)=>{setEntryBusy(true);try{const session=await nativeRequest('login/code',undefined,{ticket,code});await useSession(session.token);}finally{setEntryBusy(false);}}}>
+          {action('Sign in on another device','qr-code-outline',()=>void signIn(false,false,true))}</AccountEntry>
           </>}
           </View>:
           <><Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage(tab[0],tab[1])}</Text>

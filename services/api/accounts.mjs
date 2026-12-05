@@ -131,7 +131,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const native = openNativeSession(db);
   db.exec('CREATE TABLE IF NOT EXISTS email_signin_disabled(owner TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE) STRICT');
   const emailSignIn=openEmailSignIn(db,{send:sendVerification,incoming:inboundVerification,secret:profileKey??randomBytes(32),
-    eligible:(owner,address)=>available(owner)&&eligibleCodeAddress(owner,address)&&emailSignIn.selected(owner)===address,
+    eligible:(owner,address,method)=>available(owner)&&eligibleCodeAddress(owner,address)&&emailSignIn.selected(owner)===address&&emailSignIn.methodEnabled(owner,method),
     onLock:owner=>{
       q("INSERT OR IGNORE INTO account_restrictions VALUES(?,'locked')").run(owner);
       recordActivity(owner,'email-signin-lock');
@@ -252,6 +252,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   let deviceCodeWindow = 0;
   let windowStart = 0;
   let attempts = 0;
+  let emailCheckWindow=0,emailChecks=0;
 
   function nativeRequest(req) {
     return !req.headers.origin && !req.headers.cookie && req.headers['x-authnjs-native']==='account-manager';
@@ -466,7 +467,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         pendingUsername: saved ? undefined : reservedUsername.get(active.owner,now())?.username,
         passkeys: keys.all(active.owner).map(({ id, label, created }) => ({ id, label, created })),
         emails: [...emails.all(active.owner),...inbound.addresses(active.owner)],
-        emailCodeEnabled:!!eligibleCodeEmail(active.owner),
+        emailCodeEnabled:!!eligibleCodeEmail(active.owner)&&emailSignIn.methodEnabled(active.owner,'code'),
+        emailIncomingEnabled:!!eligibleCodeEmail(active.owner)&&emailSignIn.methodEnabled(active.owner,'incoming'),
         emailCodeAddress:eligibleCodeEmail(active.owner)??null,
         emailCodeAddresses:eligibleCodeEmails(active.owner),
         canSendMail: !!outboundMail,
@@ -560,7 +562,11 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     requireCondition(req.method === 'POST', 405, 'Method unavailable.');
     if (['/account/login/username','/account/login/request-code','/account/login/code','/account/login/incoming','/account/login/incoming/check'].includes(pathname)) {
       requireCondition(req.headers.origin===origin||nativeRequest(req),403,'Invalid origin.');
-      limitChallenges();
+      if(pathname.endsWith('/check')){
+        const minute=Math.floor(now()/60_000);
+        if(minute!==emailCheckWindow){emailCheckWindow=minute;emailChecks=0;}
+        requireCondition(++emailChecks<=1800,429,'Too many sign-in checks. Try again shortly.');
+      }else limitChallenges();
       const input=await body(req);
       allowNewSignIn(req,active,input);
       if(active)requireCondition(session(req),401,'Sign in first.');
@@ -573,8 +579,11 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         requireCondition(owner&&(available(owner)||restriction.get(owner)?.status==='locked'),404,'No available X-Center ID uses this username.');
         if(!nativeChannel)checkBrowserCapacity(req,owner);
         const email=available(owner)&&eligibleCodeEmail(owner);
-        if(pathname.endsWith('/username'))return {method:'passkey',canEmail:!!email&&emailSignIn.outgoing,canIncoming:!!email&&emailSignIn.incoming,...(emailSignIn.isLocked(owner)?{emailLocked:true}:{})};
-        requireCondition(email,403,'Email codes are unavailable for this account. Use a passkey.');
+        const canRequest=!!email&&emailSignIn.canRequest(owner);
+        const canEmail=canRequest&&emailSignIn.outgoing&&emailSignIn.methodEnabled(owner,'code');
+        const canIncoming=canRequest&&emailSignIn.incoming&&emailSignIn.methodEnabled(owner,'incoming');
+        if(pathname.endsWith('/username'))return {method:'passkey',canEmail,canIncoming,...(!keys.all(owner).length?{canPasskey:false}:{}),...(emailSignIn.isLocked(owner)?{emailLocked:true}:{})};
+        requireCondition(email&&emailSignIn.methodEnabled(owner,pathname.endsWith('/incoming')?'incoming':'code'),403,'This email sign-in method is unavailable. Use a passkey.');
         const result=await emailSignIn.start(owner,email,channel,pathname.endsWith('/incoming')?'incoming':'code');
         if(result.error)throw new AccountError(result.status,result.error);
         return result;
@@ -748,8 +757,10 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       recent(active);
       requireCondition(typeof input.enabled==='boolean',422,'Choose whether to allow email codes.');
       const address=typeof input.address==='string'?input.address.trim().toLowerCase():emailSignIn.selected(active.owner);
-      requireCondition(!input.enabled||emailSignIn.enabled&&eligibleCodeAddress(active.owner,address),422,'Select an eligible verified email address.');
-      emailSignIn.configure(active.owner,input.enabled?address:null);
+      const method=input.method??'code';
+      requireCondition(['code','incoming'].includes(method),422,'Choose a supported sign-in method.');
+      requireCondition(!input.enabled||(method==='code'?emailSignIn.outgoing:emailSignIn.incoming)&&eligibleCodeAddress(active.owner,address),422,'Select an eligible verified email address.');
+      emailSignIn.configure(active.owner,address,method,input.enabled);
       return {enabled:input.enabled,address:input.enabled?address:null};
     }
     if(pathname==='/account/admin/storage'){

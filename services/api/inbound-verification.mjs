@@ -72,7 +72,7 @@ export function openInboundVerification(database,{enabled=false,resolver}={}){
     },
     async receive(raw,{ip,helo,sender}){
       if(!enabled||raw.length>64*1024)return false;
-      const parsed=await simpleParser(raw,{skipHtmlToText:true,skipTextToHtml:true,skipImageLinks:true});
+      const parsed=await simpleParser(raw,{skipHtmlToText:false,skipTextToHtml:true,skipImageLinks:true});
       if(parsed.headerLines.filter(header=>header.key==='dkim-signature').length>8)return false;
       if(parsed.headerLines.filter(header=>header.key==='from').length!==1||
         parsed.from?.value.length!==1)return false;
@@ -90,7 +90,13 @@ export function openInboundVerification(database,{enabled=false,resolver}={}){
         signature.signingDomain?.toLowerCase()===domain&&['rsa-sha256','ed25519-sha256'].includes(signature.algo)&&
         signature.canonBodyLength===signature.canonBodyLengthTotal&&
         ['from','subject'].every(field=>signature.signingHeaders?.keys?.split(':').map(key=>key.trim().toLowerCase()).includes(field)));
-      if(result.dmarc?.status?.result!=='pass'||!signed)return false;
+      // Exact-domain, full-message DKIM remains mandatory. Domains without a DMARC policy
+      // (including some iCloud custom domains) can have an authentic signature and DMARC=none.
+      const dmarc=result.dmarc?.status?.result;
+      if(!signed||!['pass','none'].includes(dmarc)){
+        if(signIn)console.info('email_signin_delivery_rejected',!signed?'dkim':'dmarc');
+        return false;
+      }
       if(signIn)return approveIncomingSignIn(db,code,from);
       db.exec('BEGIN IMMEDIATE');
       try{
