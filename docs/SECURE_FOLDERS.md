@@ -1,0 +1,23 @@
+# Secure folders
+
+## Threat model and release gate
+
+Folder locks add a server-enforced authorization boundary within personal Files. Protect each folder and its descendants from other account sessions, delegated file tokens, and stale friend shares. Direct links, directory lookups, metadata, upload completion, moves, and recursive deletion must all enforce the same boundary. A user who deliberately moves an item out of a secured subtree makes it an ordinary file again. Already downloaded files cannot be recalled.
+
+Use an independent user-verified WebAuthn credential for each passkey folder, with its own enrollment identity and a separate credential store from account sign-in. PIN folders store a salted, server-peppered scrypt verifier and enforce a persistent retry delay. Hidden phrases are account-scoped keyed lookups, and reveal only a way to open the existing lock. Hide detection should not reveal a nested folder through a locked ancestor. Folder unlocks are short-lived and scoped to the signed-in browser session. File encryption at rest continues to use the service key. The lock does not provide end-to-end encryption or protect against a compromised server.
+
+Compatibility is a security boundary. Do not let an older file server that ignores the folder lock tables read a database where these locks can be created. Before enabling the feature in production, update every API process that serves the production file database, or block its file routes. Retain only a folder-aware rollback with lock enforcement still active. Verify isolated account-session and delegated-token paths before a production rollout.
+
+## Use and behavior
+
+In Files, select **New folder**, enter its name, turn on the lock beside the creation controls, and choose a PIN or folder passkey in the dialog. PINs use 6–12 digits. A folder passkey has its own credential ID, user handle, and label of the form `<username>-sf<folder ID>`. It cannot sign in to the account. Unlocks last 15 minutes of inactivity per browser session and are extended by activity inside the folder. Nested ordinary folders inherit protection and can share that unlock. A nested secure folder has its own lock.
+
+Inside the secure folder, use the crossed-eye control to set a passphrase of 8–160 characters. Type that phrase in **New folder** to reveal the folder in its parent. The browser cancels the draft when the phrase matches, and opening the revealed folder still requires its PIN or passkey if locked. The phrase is case-sensitive and trimmed. Multiple hidden folders can use different phrases. Hidden content contributes to **Other** storage and is excluded from the visible sizes of its ancestor folders.
+
+The native dashboard shows the folder icon and a warning before opening the website. Hidden folders must be revealed again in a separate browser session. Delegated file APIs never receive the folder or its descendants, even when the owner’s dashboard is unlocked. Moving a file into a protected subtree revokes any existing friend share to it.
+
+Deleting a secure folder deletes its server-side credential in the same transaction. The web dashboard signals compatible password managers to remove that credential. Some managers retain an entry until it is removed manually. There is no folder passkey or PIN reset. Keep the PIN or authenticator before storing the only copy of a file.
+
+## Verification
+
+Run the account-files suite for session isolation, recursive mutations, direct metadata and file access, hidden accounting, PIN retry cooldown, delegated uploads, and share revocation. Exercise browser enrollment and assertion with a virtual authenticator, including the credential label and deletion. A virtual authenticator does not validate physical FIDO keys or password-manager cleanup on installed devices.

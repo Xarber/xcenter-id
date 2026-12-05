@@ -4,6 +4,7 @@ import ListPages from './ListPages.web';
 import {useListPage} from './list-page';
 import CallbackApproval,{type ReviewedRegistration} from './CallbackApproval.web';
 import {useConfirmDialog} from './dialog-model';
+import SecureFolderDialog,{removeFolderPasskeys,type FolderProtection} from './SecureFolderDialog.web';
 import {useFileTransfers} from './file-transfers';
 import {destinationLabels,type FolderDestination} from './file-destinations';
 import AppFileContainer from './AppFileContainer.web';
@@ -18,9 +19,9 @@ import { AdminSupport } from './Support.web';
 import { accountMessage } from './account-locale';
 import type { Friend } from './friends-model';
 import { formatBytes, storageCategories } from './storage-summary';
-import { Database, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
+import { Database, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, EyeOff, LockKeyhole, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
 import { Fragment as FileTableRows, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { api, fileAsBase64, type Account } from './web-account';
+import { AccountApiError, api, fileAsBase64, type Account } from './web-account';
 
 function notice(error:unknown) { return error instanceof Error ? error.message : 'Could not complete this action.'; }
 const date = (value:number)=>new Date(value).toLocaleDateString(undefined,{dateStyle:'medium'});
@@ -28,8 +29,8 @@ const size = (value:number)=>value>1024*1024 ? (value/(1024*1024)).toFixed(1)+' 
 
 type Session = { id:string;label:string;created:number;current:boolean };
 type StoredFile = { id:string;name:string;size:number;created:number };
-type FolderItem = {id:string;name:string;size?:number};
-type Files = { appContainers?:Container[]; files:StoredFile[]; folders:FolderItem[]; breadcrumbs:FolderItem[]; categories:Record<string,number>; used:number; total:number; limit:number };
+type FolderItem = {id:string;name:string;size?:number;secure?:boolean;hidden?:boolean};
+type Files = { appContainers?:Container[]; secureFolders?:boolean; files:StoredFile[]; folders:FolderItem[]; breadcrumbs:FolderItem[]; categories:Record<string,number>; used:number; total:number; limit:number };
 
 export function DevicesPage() {
   const [devices,setDevices]=useState<Session[]>([]);
@@ -56,17 +57,25 @@ export function DevicesPage() {
 
 export function FilesPage({ summary=false }: { summary?:boolean }) {
   const confirmAction=useConfirmDialog();
-  const [state,setState]=useState<Files|null>(null);
+  const [loaded,setLoaded]=useState<{folder:string|null;state:Files}|null>(null);
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
   const [confirm,setConfirm]=useState('');
-  const [creating,setCreating]=useState(false);
+  const createOnEntry=!summary&&new URLSearchParams(location.search).get('new')==='secure';
+  const [creating,setCreating]=useState(createOnEntry);
+  const [secureCreation,setSecureCreation]=useState(createOnEntry);
+  const [draftName,setDraftName]=useState('');
+  const [protection,setProtection]=useState<FolderProtection|null>(null);
+  const checkingName=useRef(false);
   const [renaming,setRenaming]=useState<{id:string;name:string}|null>(null);
   const [sharing,setSharing]=useState('');
   const [friends,setFriends]=useState<Friend[]>([]);
   const [query,setQuery]=useState(()=>new URLSearchParams(window.location.search));
   const container=summary?null:query.get('app');
   const folder=summary||container?null:query.get('folder');
+  const state=loaded?.folder===folder?loaded.state:null;
+  const secureHere=state?.breadcrumbs.at(-1)?.secure;
+  const insideSecure=state?.breadcrumbs.some(item=>item.secure);
   const currentFolder=useRef(folder);
   currentFolder.current=folder;
   const transfers=useFileTransfers();
@@ -79,10 +88,21 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   const folderPath=(id:string|null)=>id?'/files?folder='+encodeURIComponent(id):'/files';
   async function load(){
     const target=currentFolder.current;
-    const next=await api('files'+(target?'?folder='+encodeURIComponent(target):''));
-    if(currentFolder.current===target)setState(next);
+    try{
+      const next=await api('files'+(target?'?folder='+encodeURIComponent(target):''));
+      if(currentFolder.current===target)setLoaded({folder:target,state:next});
+    }catch(error){
+      if(currentFolder.current!==target)return;
+      setLoaded(null);
+      if(error instanceof AccountApiError&&error.status===423&&error.body?.folder&&error.body.method){
+        setProtection({kind:'unlock',folder:error.body.folder,method:error.body.method});
+        return;
+      }
+      throw error;
+    }
   }
   function goTo(target:string|null){
+    setCreating(false);setDraftName('');setSharing('');setRenaming(null);setStatus('');
     history.pushState(null,'',folderPath(target));
     setQuery(new URLSearchParams(window.location.search));
   }
@@ -93,14 +113,49 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       .catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
   }
   useEffect(()=>{
-    const sync=()=>setQuery(new URLSearchParams(window.location.search));
+    const sync=()=>{setProtection(null);setCreating(false);setDraftName('');setQuery(new URLSearchParams(window.location.search));};
     window.addEventListener('popstate',sync);
     return ()=>window.removeEventListener('popstate',sync);
   },[]);
   useEffect(()=>{void load().catch(error=>setStatus(notice(error)));},[folder]);
+  useEffect(()=>{
+    if(!creating||!state?.secureFolders||protection||draftName.trim().length<8)return;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>{
+      if(checkingName.current)return;
+      void api('files/secure/reveal',{phrase:draftName},'POST',controller.signal).then(result=>{
+        if(!controller.signal.aborted&&!checkingName.current&&result.folder)revealFolder(result.parent);
+      }).catch(()=>{});
+    },650);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[creating,protection,draftName,state?.secureFolders]);
+  function revealFolder(parent:string|null){
+    goTo(parent);
+    if(parent===currentFolder.current)void load().catch(error=>setStatus(notice(error)));
+  }
+  async function createFolder(){
+    const name=draftName.trim();
+    if(!name||checkingName.current)return;
+    checkingName.current=true;setBusy(true);setStatus('');
+    try{
+      const revealed=state?.secureFolders&&name.length>=8?await api('files/secure/reveal',{phrase:name}):{};
+      if(revealed.folder){revealFolder(revealed.parent);return;}
+      if(state?.secureFolders&&secureCreation){setProtection({kind:'create',name,parent:folder});return;}
+      await api('files/folders',{name,folder});await load();
+      setCreating(false);setDraftName('');setStatus('Folder created.');
+    }catch(error){setStatus(notice(error));}
+    finally{checkingName.current=false;setBusy(false);}
+  }
+  async function finishProtection(id?:string){
+    const kind=protection?.kind;
+    setProtection(current=>current===protection?null:current);
+    if(id){goTo(id);return;}
+    await load();
+    if(kind==='hide')setStatus('Folder hidden.');
+  }
   useEffect(()=>{if(moving)moveDialog.current?.showModal();},[moving]);
   function add(files:FileList|File[]){
-    if(!files.length)return;
+    if(!files.length||!state)return;
     setStatus('');
     transfers.add(Array.from(files,file=>({name:file.name,size:file.size,read:(offset,size)=>fileAsBase64(file.slice(offset,offset+size))})),
       folder,api,()=>void load().catch(error=>setStatus(notice(error))),error=>setStatus(notice(error)));
@@ -183,16 +238,25 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           <a href={folderPath(null)} {...folderTarget(null)} data-file-target={dropTarget==='root'||undefined} onClick={event=>{event.preventDefault();goTo(null);}} aria-current={folder?undefined:'page'}>Your files</a>
           {state?.breadcrumbs.map(item=><a key={item.id} href={folderPath(item.id)} {...folderTarget(item.id)} data-file-target={dropTarget===item.id||undefined} onClick={event=>{event.preventDefault();goTo(item.id);}} aria-current={item.id===folder?'page':undefined}>{item.name}</a>)}
         </nav>
+        {secureHere&&folder&&<button type="button" className="xc-file-icon" aria-label="Hide this folder" title="Hide this folder"
+          onClick={()=>setProtection({kind:'hide',folder})}><EyeOff size={18}/></button>}
         <label className="xc-file-icon" title="Upload files"><FileUp size={19} aria-hidden="true"/>
-          <input className="xc-sr" type="file" multiple aria-label="Upload files" disabled={busy} onChange={upload}/>
+          <input className="xc-sr" type="file" multiple aria-label="Upload files" disabled={busy||!state} onChange={upload}/>
         </label>
       </div>
       <table className="xc-file-table">
         <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col" className="xc-file-date">Added</th><th scope="col"><span className="xc-sr">Actions</span></th></tr></thead>
         <tbody>
-        <tr><td colSpan={4}>{creating?<div className="xc-file-name"><Folder size={18}/>
-          {nameField('New folder name','',name=>change(()=>api('files/folders',{name,folder}),'Folder created.'),()=>setCreating(false))}
-          </div>:<button type="button" className="xc-file-new" onClick={()=>{setCreating(true);setRenaming(null);}} disabled={busy}><FolderPlus size={18}/> New folder</button>}</td></tr>
+        {state&&<tr><td colSpan={4}>{creating?<div className="xc-file-name">{secureCreation?<LockKeyhole size={18}/>:<Folder size={18}/>}
+          <form className="xc-file-name-form" onSubmit={event=>{event.preventDefault();void createFolder();}}
+            onKeyDown={event=>{if(event.key==='Escape'){setCreating(false);setDraftName('');}}}>
+            <input autoFocus aria-label="New folder name" value={draftName} onChange={event=>setDraftName(event.target.value)} autoComplete="off" maxLength={160} required/>
+            {state.secureFolders&&<button type="button" className="xc-file-icon xc-folder-secure-toggle" aria-label="Secure folder" title="Secure folder"
+              aria-pressed={secureCreation} onClick={()=>setSecureCreation(!secureCreation)}><LockKeyhole size={17}/></button>}
+            <button type="submit" className="xc-file-icon" aria-label="Save name" disabled={busy}><Check size={17}/></button>
+            <button type="button" className="xc-file-icon" aria-label="Cancel" disabled={busy} onClick={()=>{setCreating(false);setDraftName('');}}><X size={17}/></button>
+          </form>
+          </div>:<button type="button" className="xc-file-new" onClick={()=>{setDraftName('');setSecureCreation(false);setCreating(true);setRenaming(null);}} disabled={busy}><FolderPlus size={18}/> New folder</button>}</td></tr>}
         {!folder&&state?.appContainers?.filter(app=>app.showInFiles).map(app=><tr key={app.client}>
           <td>{(app.canBrowse??app.canManage)?<a className="xc-file-name" href={'/files?app='+encodeURIComponent(app.client)}><AppIcon icon={app.icon} compact/><strong>{app.name}</strong></a>
             :<div className="xc-file-name"><AppIcon icon={app.icon} compact/><strong>{app.name}</strong></div>}</td>
@@ -202,13 +266,17 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           data-file-target={dropTarget===item.id||undefined} onDragStart={event=>startDrag(event,{...item,folder:true})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
           <td>{renaming?.id===item.id?<div className="xc-file-name"><Folder size={18}/>
             {nameField('Folder name',renaming.name,name=>change(()=>api('files/folders/'+item.id,{name},'PATCH'),'Folder renamed.'),()=>setRenaming(null))}
-          </div>:<a className="xc-file-name" href={folderPath(item.id)} onClick={event=>{event.preventDefault();goTo(item.id);}}><Folder size={18}/><strong>{item.name}</strong></a>}</td>
+          </div>:<a className="xc-file-name" href={folderPath(item.id)} onClick={event=>{event.preventDefault();goTo(item.id);}}>
+              {item.hidden?<EyeOff size={18} aria-label="Hidden secure folder"/>:item.secure?<LockKeyhole size={18} aria-label="Secure folder"/>:<Folder size={18}/>}<strong>{item.name}</strong></a>}</td>
           <td>{formatBytes(item.size??0)}</td><td className="xc-file-date">—</td><td><div className="xc-file-actions">
             <button className="xc-file-icon" aria-label={'Rename '+item.name} onClick={()=>{setCreating(false);setRenaming(item);}} disabled={busy}><Pencil size={16}/></button>
             <button type="button" className="xc-file-icon" aria-label={'Move '+item.name} disabled={busy} onClick={()=>chooseMove({...item,folder:true})}><FolderInput size={16}/></button>
             <button type="button" className="xc-file-icon" disabled={busy} onClick={async()=>{
               if(!await confirmAction('Permanently remove '+item.name+' and everything inside it?'))return;
-              change(()=>api('files/folders/'+item.id+'?recursive=1',{},'DELETE'),'Folder and contents removed.');
+              change(async()=>{
+                const result=await api('files/folders/'+item.id+'?recursive=1',{},'DELETE');
+                void removeFolderPasskeys(result.folderCredentials).catch(()=>{});
+              },'Folder and contents removed.');
             }} aria-label={'Remove folder '+item.name}><Trash2 size={16}/></button>
           </div></td>
         </tr>)}
@@ -228,11 +296,11 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
             <td>{formatBytes(file.size)}</td><td className="xc-file-date">{date(file.created)}</td>
             <td><div className="xc-file-actions">
               <button className="xc-file-icon" aria-label={'Rename '+file.name} onClick={()=>{setCreating(false);setRenaming(file);}} disabled={busy}><Pencil size={16}/></button>
-              <button type="button" className="xc-file-icon" aria-label={'Share '+file.name} disabled={busy} onClick={()=>{
+              {!insideSecure&&<button type="button" className="xc-file-icon" aria-label={'Share '+file.name} disabled={busy} onClick={()=>{
                 if(sharing===file.id){setSharing('');return;}
                 setSharing(file.id);setFriends([]);
                 void api('friends').then(result=>setFriends(result.friends)).catch(error=>setStatus(notice(error)));
-              }}><UserRound size={16}/></button>
+              }}><UserRound size={16}/></button>}
               <button type="button" className="xc-file-icon" aria-label={'Move '+file.name} disabled={busy} onClick={()=>chooseMove({...file,folder:false})}><FolderInput size={16}/></button>
               <button type="button" className="xc-file-icon" disabled={busy} onClick={()=>{
                 if(confirm!==file.id){setConfirm(file.id);return;}
@@ -250,6 +318,8 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       </table>
       {transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">This folder is empty.</div>}
     </>}
+    {protection&&<SecureFolderDialog key={protection.kind+('folder' in protection?protection.folder:'')} task={protection}
+      complete={finishProtection} cancel={()=>{const blocked=protection.kind==='unlock';setProtection(null);if(blocked)goTo(null);}}/>}
     {moving&&<dialog className="xc-intro xc-release-dialog" ref={moveDialog} aria-labelledby="move-heading" onCancel={event=>{event.preventDefault();setMoving(null);}}>
       <h2 id="move-heading">Move {moving.name}</h2>
       <form className="xc-stack" onSubmit={event=>{

@@ -61,7 +61,7 @@ async function body(req, limit=65536) {
   throw new AccountError(400, 'Invalid request.');
 }
 
-export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null }) {
+export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false }) {
   const url = new URL(origin);
   if (url.origin !== origin || url.protocol !== 'https:') throw new Error('Set the exact HTTPS account origin');
   const rpID = url.hostname;
@@ -982,6 +982,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     }).catch(() => null);
     requireCondition(result?.verified && result.registrationInfo, 400, 'Could not register this passkey.');
     const { aaguid, credential } = result.registrationInfo;
+    requireCondition(!folderCredentialUsed(credential.id),409,'Use a separate passkey for account sign-in.');
     const label = challenge.name ?? await suggestLabel({ aaguid, transports: credential.transports });
     if(action==='signup'){
       if(active)requireCondition(session(req),401,'Sign in first.');
@@ -1104,6 +1105,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       q('INSERT OR IGNORE INTO account_flags(owner) VALUES(?)').run(owner);
       q('UPDATE account_flags SET '+flag+'=? WHERE owner=?').run(Number(value),owner);
     },
+    isAccountPasskey:id=>!!key.get(id),
     recentlyConfirmed:req=>confirmed(session(req)),
     finishApprovedSignIn(req,res,{owner,source}){
       if(!available(owner)||lookupSession.get(source,now())?.owner!==owner)return false;

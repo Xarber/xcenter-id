@@ -305,3 +305,101 @@ test('delegated chunked uploads are quota-limited, resumable and bound to the in
     assert.deepEqual(Buffer.from(await (await call('GET','/'+id)).arrayBuffer()),bytes);
   }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+test('secure file trees deny delegated tokens, keep browser unlocks separate, and hide storage and shares',async t=>{
+  const sessions={
+    browser:{owner:'first',hash:'browser-hash'},
+    other:{owner:'first',hash:'other-browser-hash'},
+    native:{owner:'first',hash:'native-hash'},
+    friend:{owner:'second',hash:'friend-hash'},
+  };
+  const identity={
+    current:req=>sessions[req.headers.cookie?.split('=')[1]??(req.headers.authorization==='Bearer native'?'native':'')],
+    allowsMutation:req=>req.headers.origin===origin||req.headers.authorization==='Bearer native',
+    username:owner=>owner,
+  };
+  const friends={linked:()=> 'friendship',list:()=>[{id:'friendship',owner:'second'}]};
+  const handle=createAccountFiles({database:':memory:',key:randomBytes(32),accounts:identity,origin,friends,
+    fileAccess:async token=>token==='app-token'?{owner:'first',client:'app'}:null});
+  const server=createServer((req,res)=>void handle(req,res,new URL(req.url,origin).pathname)
+    .catch(error=>res.writeHead(500).end(error.message))).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const call=(session,path='',method='GET',body)=>fetch(base+(session==='app'?'/v1':'/account')+'/files'+path,{
+    method,headers:{'content-type':'application/json','x-authnjs-request':'account-consent',origin,
+      ...(session==='app'?{authorization:'Bearer app-token'}:session==='native'?{authorization:'Bearer native'}:{cookie:'session='+session})},
+    ...(body?{body:JSON.stringify(body)}:{}),
+  });
+  const put=async(session,path,body)=>{
+    const response=await call(session,path,'POST',body);
+    assert.equal(response.status,201,await response.clone().text());
+    return (await response.json()).id;
+  };
+  const contents=Buffer.from('protected data');
+  const pin='473920';
+  const outer=await put('browser','/folders',{name:'Projects'});
+  const vault=await put('browser','/folders',{name:'Vault',folder:outer,secure:{method:'pin',pin}});
+  assert.equal((await call('app','/folders','POST',{name:'Injected',secure:{method:'pin',pin}})).status,403);
+  const challenge=await call('browser','?folder='+vault);
+  assert.equal(challenge.status,423);
+  assert.deepEqual(await challenge.json(),{status:423,error:'Unlock the secure folder to continue.',folder:vault,method:'pin'});
+  assert.equal((await call('native','?folder='+vault)).status,423);
+  assert.equal((await call('native','/secure/unlock','POST',{folder:vault,pin})).status,403);
+  assert.equal((await call('other','/secure/unlock','POST',{folder:vault,pin:'000000'})).status,403);
+  assert.equal((await call('browser','/secure/unlock','POST',{folder:vault,pin})).status,200);
+
+  const nested=await put('browser','/folders',{name:'Receipts',folder:vault});
+  const file=await put('browser','',{name:'receipt.txt',content:contents.toString('base64'),folder:nested});
+  assert.equal(await (await call('browser','/'+file)).text(),contents.toString());
+  assert.equal((await call('browser','/'+file,'PATCH',{name:'edited.txt'})).status,200);
+  assert.equal((await call('other','/'+file+'?metadata=1')).status,404);
+  assert.equal((await call('native','/'+file)).status,404);
+  assert.equal((await call('app','?folder='+nested)).status,404);
+  assert.equal((await call('app','/'+file)).status,404);
+  assert.equal((await call('app','/'+file,'DELETE')).status,404);
+  assert.equal((await call('app','/'+file,'PATCH',{folder:null})).status,404);
+  assert.equal((await call('app','/uploads','POST',{folder:nested,name:'blocked.txt',size:10})).status,404);
+  assert.equal((await call('app','/folders/'+outer,'DELETE')).status,409);
+  assert.equal((await call('app','/folders/'+outer,'PATCH',{folder:null})).status,404);
+  const delegated=await (await call('app','?folder='+outer)).json();
+  assert.deepEqual(delegated.folders,[]);
+  assert.equal((await (await call('app')).json()).folders[0].size,0);
+
+  const publicFile=await put('browser','',{name:'old-share.txt',content:contents.toString('base64')});
+  assert.equal((await call('browser','/shared','POST',{file:publicFile,friend:'friendship'})).status,200);
+  const shares=await (await call('friend','/shared')).json();
+  assert.equal(shares.incoming.length,1);
+  assert.equal((await call('browser','/'+publicFile,'PATCH',{folder:nested})).status,200);
+  assert.equal((await call('friend','/shared/'+shares.incoming[0].id)).status,404);
+  assert.equal((await call('browser','/shared','POST',{file,friend:'friendship'})).status,404);
+  assert.deepEqual((await (await call('friend','/shared')).json()).incoming,[]);
+  const pending=await put('browser','/uploads',{folder:nested,name:'batch.txt',size:contents.length});
+  assert.equal((await call('browser','/uploads/'+pending,'PUT',{position:0,content:contents.toString('base64')})).status,200);
+  assert.equal((await call('browser','/uploads/'+pending,'POST',{})).status,201);
+  assert.equal((await call('app','/'+pending)).status,404);
+
+  const phrase='three moonlit words';
+  assert.equal((await call('browser','/secure/hide','POST',{folder:vault,phrase})).status,200);
+  assert.equal((await call('other','?folder='+vault)).status,404);
+  const top=await (await call('other')).json();
+  assert.equal(top.folders[0].size,0);
+  assert.equal(top.categories.other,3*contents.length);
+  assert.equal(top.categories.files,0);
+  assert.deepEqual(await (await call('friend','/secure/reveal','POST',{phrase})).json(),{});
+  assert.deepEqual(await (await call('other','/secure/reveal','POST',{phrase})).json(),{folder:vault,parent:outer});
+  assert.equal((await call('other','?folder='+vault)).status,423);
+  assert.equal((await call('other','/secure/unlock','POST',{folder:vault,pin})).status,200);
+  assert.equal((await call('other','?folder='+nested)).status,200);
+  const second=await put('browser','/folders',{name:'Second vault',secure:{method:'pin',pin}});
+  assert.equal((await call('browser','/secure/unlock','POST',{folder:second,pin})).status,200);
+  assert.equal((await call('browser','/secure/hide','POST',{folder:second,phrase:'my other phrase'})).status,200);
+  assert.deepEqual(await (await call('other','/secure/reveal','POST',{phrase:'my other phrase'})).json(),{folder:second,parent:null});
+  for(let attempt=0;attempt<5;attempt++){
+    assert.equal((await call('other','/secure/unlock','POST',{folder:second,pin:'999999'})).status,403);
+  }
+  assert.equal((await call('other','/secure/unlock','POST',{folder:second,pin})).status,429);
+  assert.equal((await call('other','/folders/'+vault+'?recursive=1','DELETE')).status,200);
+  assert.deepEqual(await (await call('other','/secure/reveal','POST',{phrase})).json(),{});
+  assert.equal((await call('browser','/'+file)).status,404);
+});

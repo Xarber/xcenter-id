@@ -5,6 +5,7 @@ export const storageCategories = [
   ['security','Security metadata','#278f75'],
   ['apps','App data and metadata','#bd6b29'],
   ['mail','Mail','#c2547a'],
+  ['other','Other','#77869f'],
 ] as const;
 
 export const formatBytes=formatStorage;
