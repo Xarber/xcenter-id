@@ -602,6 +602,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           {button('Your files',()=>openFolder(null))}
           {files?.breadcrumbs.map(item=><View key={item.id}>{button(item.name,()=>openFolder(item.id))}</View>)}
         </View>
+        {folder&&files?.secureFolders&&icon('Folder settings','settings-outline',()=>openSecureFiles(folder))}
         {icon('Upload files','cloud-upload-outline',()=>{setStatus('');void pickDocumentsAsync().then(selected=>{
           transfers.add(selected,folder,api,()=>void refreshFiles().catch(report),report);
         }).catch(report);})}

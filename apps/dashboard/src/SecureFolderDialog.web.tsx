@@ -1,14 +1,14 @@
 import {startAuthentication,startRegistration} from '@simplewebauthn/browser';
-import {Eye,EyeOff,KeyRound,LockKeyhole,Pencil,Settings2,Trash2} from 'lucide-react';
+import {ChevronRight,Eye,EyeOff,KeyRound,LockKeyhole,LockKeyholeOpen,Pencil,Settings2,Trash2} from 'lucide-react';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {api} from './web-account';
 
-export type FolderSetting = 'pin'|'phrase'|'name'|'delete';
+export type FolderSetting = 'method'|'regular'|'phrase'|'name'|'delete';
 
 export type FolderProtection =
   | {kind:'create';name:string;parent:string|null}
   | {kind:'unlock';folder:string;method:'pin'|'passkey'}
-  | {kind:'settings';folder:string;method:'pin'|'passkey';hidden:boolean;name:string;editing?:FolderSetting};
+  | {kind:'settings';folder:string;method?:'pin'|'passkey';hidden:boolean;name:string;editing?:FolderSetting};
 
 export default function SecureFolderDialog({task,complete,cancel}:{
   task:FolderProtection;complete:(id?:string, outcome?:'deleted')=>Promise<void>;cancel:()=>void;
@@ -21,12 +21,23 @@ export default function SecureFolderDialog({task,complete,cancel}:{
   const [feedback,setFeedback]=useState('');
   useEffect(()=>{dialog.current?.showModal();},[]);
   const selected=task.kind==='unlock'?task.method:method;
-  const title=task.kind==='create'?'Protect this folder':task.kind==='settings'?'Secure folder settings':'Unlock secure folder';
-  const pinFields=selected==='pin'&&task.kind!=='settings'||editing==='pin';
-  const confirmPin=task.kind==='create'||editing==='pin';
+  const title=task.kind==='create'?'Protect this folder':task.kind==='settings'?(task.method?'Secure folder settings':'Folder settings'):'Unlock secure folder';
+  const choosingLock=task.kind==='create'||editing==='method';
+  const pinFields=selected==='pin'&&(task.kind!=='settings'||choosingLock);
+  const confirmPin=choosingLock;
+
+  async function credentials(values:FormData|undefined,folder?:string){
+    if(selected==='pin'){
+      const pin=values?.get('pin');
+      if(pin!==values?.get('repeat'))throw new Error('The PINs don’t match.');
+      return {method:selected,pin};
+    }
+    const {options,ticket}=await api('files/secure/enroll',folder?{folder}:{});
+    return {method:'passkey',ticket,response:await startRegistration({optionsJSON:options})};
+  }
 
   async function perform(values?:FormData){
-    if(running.current)return;
+    if(running.current||choosingLock&&!selected)return;
     running.current=true;
     setBusy(true);setFeedback('');
     try{
@@ -34,9 +45,10 @@ export default function SecureFolderDialog({task,complete,cancel}:{
         const {folder}=task;
         if(!values)await api('files/secure/unhide',{folder});
         else if(editing==='phrase')await api('files/secure/hide',{folder,phrase:values.get('phrase')});
-        else if(editing==='pin'){
-          if(values.get('pin')!==values.get('repeat'))throw new Error('The PINs don’t match.');
-          await api('files/secure/pin',{folder,pin:values.get('pin')});
+        else if(editing==='method'||editing==='regular'){
+          const lock=editing==='regular'?{method:'regular'}:await credentials(values,folder);
+          const result=await api('files/secure/configure',{folder,...lock});
+          void removeFolderPasskeys(result.folderCredentials).catch(()=>{});
         }else if(editing==='name'){
           await api('files/folders/'+folder,{name:values.get('name')},'PATCH');
         }else if(editing==='delete'){
@@ -47,16 +59,8 @@ export default function SecureFolderDialog({task,complete,cancel}:{
         }else return;
         await complete();
       }else if(task.kind==='create'){
-        let secure;
-        if(selected==='pin'){
-          const pin=values?.get('pin');
-          if(pin!==values?.get('repeat'))throw new Error('The PINs don’t match.');
-          secure={method:selected,pin};
-        }else if(selected==='passkey'){
-          const {options,ticket}=await api('files/secure/enroll',{});
-          const response=await startRegistration({optionsJSON:options});
-          secure={method:selected,ticket,response};
-        }else return;
+        if(!selected)return;
+        const secure=await credentials(values);
         const {id}=await api('files/folders',{name:task.name,folder:task.parent,secure});
         await complete(id);
       }else{
@@ -82,21 +86,37 @@ export default function SecureFolderDialog({task,complete,cancel}:{
   }}>
     <div className="xc-row-head">{task.kind==='settings'?<Settings2 size={20}/>:<LockKeyhole size={20}/>}<h2>{title}</h2></div>
     <form className="xc-stack" onSubmit={submit}>
-      {task.kind==='create'&&<>
-        <p>Choose one way to unlock {task.name}. Keep your PIN or folder passkey safe. It is required to recover access to these files.</p>
+      {choosingLock&&<>
+        {task.kind==='create'&&<p>Choose one way to unlock {task.name}. Keep your PIN or folder passkey safe.</p>}
+        {task.kind==='settings'&&!task.method&&<p>Apps will lose access to this folder’s files, and existing file shares will be revoked.</p>}
         <div className="xc-actions" aria-label="Unlock method">
           <button type="button" className={'xc-button '+(method==='pin'?'xc-primary':'xc-secondary')} aria-pressed={method==='pin'} disabled={busy} onClick={()=>setMethod('pin')}><LockKeyhole size={16}/> PIN</button>
           <button type="button" className={'xc-button '+(method==='passkey'?'xc-primary':'xc-secondary')} aria-pressed={method==='passkey'} disabled={busy} onClick={()=>setMethod('passkey')}><KeyRound size={16}/> Folder passkey</button>
         </div>
       </>}
-      {task.kind==='settings'&&!editing&&<div className="xc-actions">
-        {task.hidden?<><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>void perform()}><Eye size={16}/> Unhide folder</button>
-          <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setEditing('phrase')}>Change passphrase</button></>:
-          <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setEditing('phrase')}><EyeOff size={16}/> Hide folder</button>}
-        {task.method==='pin'&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setEditing('pin')}><KeyRound size={16}/> Change PIN</button>}
-        <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setEditing('name')}><Pencil size={16}/> Rename folder</button>
-        <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setEditing('delete')}><Trash2 size={16}/> Delete folder</button>
-      </div>}
+      {task.kind==='settings'&&!editing&&<ul className="xc-secure-settings-list">
+        {task.method&&<>
+          <li><button type="button" disabled={busy} onClick={()=>task.hidden?void perform():setEditing('phrase')}>
+            {task.hidden?<Eye size={18}/>:<EyeOff size={18}/>}<span>{task.hidden?'Unhide folder':'Hide folder'}</span><ChevronRight size={16}/>
+          </button></li>
+          {task.hidden&&<li><button type="button" disabled={busy} onClick={()=>setEditing('phrase')}>
+            <KeyRound size={18}/><span>Change passphrase</span><ChevronRight size={16}/>
+          </button></li>}
+        </>}
+        <li><button type="button" disabled={busy} onClick={()=>{setMethod(null);setEditing('method');}}>
+          <LockKeyhole size={18}/><span>{task.method?'Change PIN / Passkey':'Make secure'}</span><ChevronRight size={16}/>
+        </button></li>
+        <li><button type="button" disabled={busy} onClick={()=>setEditing('name')}>
+          <Pencil size={18}/><span>Rename folder</span><ChevronRight size={16}/>
+        </button></li>
+        {task.method&&<li><button type="button" disabled={busy} onClick={()=>setEditing('regular')}>
+          <LockKeyholeOpen size={18}/><span>Make regular</span><ChevronRight size={16}/>
+        </button></li>}
+        <li><button type="button" className="xc-secure-delete" disabled={busy} onClick={()=>setEditing('delete')}>
+          <Trash2 size={18}/><span>Delete folder</span><ChevronRight size={16}/>
+        </button></li>
+      </ul>}
+      {editing==='regular'&&<p>Apps with file access can reach files outside secure folders. Secure parent folders and subfolders keep their locks.</p>}
       {task.kind==='settings'&&editing==='name'?
         <label>Folder name<input name="name" defaultValue={task.name} maxLength={160} required autoFocus/></label>:
       task.kind==='settings'&&editing==='delete'?
@@ -105,18 +125,19 @@ export default function SecureFolderDialog({task,complete,cancel}:{
         <p>Type this passphrase in the New folder name field to find this folder again. Its PIN or passkey still unlocks it.</p>
         <label>Folder passphrase<input name="phrase" type="password" autoComplete="new-password" minLength={8} maxLength={160} required autoFocus/></label>
       </>:pinFields?<>
-        <label>{editing==='pin'?'New folder PIN':'Folder PIN'}<input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4,12}" minLength={4} maxLength={12}
+        <label>{editing==='method'?'New folder PIN':'Folder PIN'}<input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4,12}" minLength={4} maxLength={12}
           aria-describedby="secure-pin-length" autoComplete={confirmPin?'new-password':'off'} required autoFocus/></label>
         <small id="secure-pin-length">Use 4–12 digits. Six or more is recommended.</small>
         {confirmPin&&<label>Repeat PIN<input name="repeat" type="password" inputMode="numeric" pattern="[0-9]{4,12}" maxLength={12} autoComplete="new-password" required/></label>}
-      </>:selected==='passkey'?<p>{task.kind==='create'?'Create a passkey just for this folder.':'Use the passkey registered for this folder.'}</p>:null}
+      </>:selected==='passkey'&&(choosingLock||task.kind==='unlock')?
+        <p>{choosingLock?'Create a passkey just for this folder.':'Use the passkey registered for this folder.'}</p>:null}
       {feedback&&<p role="alert">{feedback}</p>}
       <div className="xc-actions">
         <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={editing?()=>{setEditing(null);setFeedback('');}:cancel}>
           {editing?'Back':task.kind==='settings'?'Done':'Cancel'}
         </button>
-        {(task.kind!=='settings'||editing)&&<button className="xc-button xc-primary" disabled={busy||task.kind==='create'&&!selected}>
-          {busy?'Working…':editing==='delete'?'Permanently delete folder':task.kind==='settings'?'Save changes':task.kind==='unlock'?'Unlock folder':'Create secure folder'}
+        {(task.kind!=='settings'||editing)&&<button className="xc-button xc-primary" disabled={busy||choosingLock&&!selected}>
+          {busy?'Working…':editing==='delete'?'Permanently delete folder':editing==='regular'?'Make regular':task.kind==='settings'?'Save changes':task.kind==='unlock'?'Unlock folder':'Create secure folder'}
         </button>}
       </div>
     </form>

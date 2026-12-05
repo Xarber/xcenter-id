@@ -98,7 +98,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       setLoaded({folder:target,state:next});
       const requested=pendingSetting.current;
       const item=next.breadcrumbs.at(-1) as FolderItem|undefined;
-      if(requested&&requested.folder===target&&item?.method){
+      if(requested&&requested.folder===target&&item){
         pendingSetting.current=null;
         setProtection({kind:'settings',folder:item.id,name:item.name,method:item.method,hidden:!!item.hidden,editing:requested.editing});
       }
@@ -132,7 +132,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
     setQuery(new URLSearchParams(location.search));
   }
   function manageFolder(item:FolderItem,editing?:FolderSetting){
-    if(item.id===currentFolder.current&&item.method){
+    if(item.id===currentFolder.current){
       setProtection({kind:'settings',folder:item.id,name:item.name,method:item.method,hidden:!!item.hidden,editing});
     }else if(editing){
       pendingSetting.current={folder:item.id,editing};
@@ -288,7 +288,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           {state?.breadcrumbs.map(item=><a key={item.id} href={folderPath(item.id)} {...folderTarget(item.id)} data-file-target={dropTarget===item.id||undefined} onClick={event=>{event.preventDefault();goTo(item.id);}} aria-current={item.id===folder?'page':undefined}>{item.name}</a>)}
         </nav>
         <div className="xc-file-toolbar-actions">
-        {secureHere?.secure&&<button type="button" className="xc-file-icon" aria-label="Secure folder settings" title="Secure folder settings"
+        {secureHere&&state?.secureFolders&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
           onClick={()=>manageFolder(secureHere)}><Settings2 size={18}/></button>}
         <label className="xc-file-icon" title="Upload files"><FileUp size={19} aria-hidden="true"/>
           <input className="xc-sr" type="file" multiple aria-label="Upload files" disabled={busy||!state} onChange={upload}/>

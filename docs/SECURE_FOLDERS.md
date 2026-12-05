@@ -25,3 +25,9 @@ Run the account-files suite for session isolation, recursive mutations, direct m
 ## Rollout
 
 An account file service creates the lock table and enforces any existing locks on startup. The `.secure-folders-enabled` marker in the service state directory enables creation in the production account service. Leave it absent while staging and switching every HTTPS file route to folder-aware code. Verify that legacy dashboard and sample processes sharing the state are unreachable, then enable creation. Keep an independent folder-aware rollback with the last dashboard bundle if required. The SMTP and IMAP listeners do not serve account files. Treat the state marker as durable after enablement and preserve it in deployment configuration or backups.
+
+## Changing the lock or converting a folder
+
+Open the folder settings beside Upload in personal Files. **Change PIN / Passkey** replaces the current lock after the folder is unlocked. Register a fresh passkey or set a PIN, then unlock the folder with the new method. A replaced passkey is removed from the server and compatible browsers are asked to remove it from the credential manager. The folder ID, contents, and hidden passphrase stay the same.
+
+Open a regular personal folder and choose **Make secure** to add a lock in place. Existing file shares anywhere under that folder are revoked as part of the change, and connected apps immediately lose access to the subtree. **Make regular** removes the current folder's lock and hidden phrase after confirmation. It leaves separate locks on secure subfolders and does not restore revoked shares. Connected apps with file access can reach files that become ordinary. App containers are outside this feature. The native dashboard opens these settings on the website.

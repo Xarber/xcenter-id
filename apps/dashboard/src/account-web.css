@@ -369,3 +369,10 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-secure-dialog h2{margin:0;overflow-wrap:anywhere}
 .xc-secure-dialog form{margin-top:12px}
 .xc-file-toolbar-actions{display:flex;align-items:center;gap:.25rem;flex:none}
+.xc-secure-settings-list{list-style:none;padding:0;margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.xc-secure-settings-list li+li{border-top:1px solid var(--line)}
+.xc-secure-settings-list button{display:flex;align-items:center;gap:.65rem;width:100%;min-height:44px;padding:.7rem;border:0;background:var(--surface);color:var(--ink);font:inherit;text-align:start;cursor:pointer}
+.xc-secure-settings-list button:hover,.xc-secure-settings-list button:focus-visible{background:var(--soft)}
+.xc-secure-settings-list button span{flex:1}
+.xc-secure-settings-list button svg{flex:none}
+.xc-secure-settings-list .xc-secure-delete{color:var(--red,#cf4352)}

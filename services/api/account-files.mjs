@@ -36,7 +36,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     ) STRICT;
     CREATE INDEX IF NOT EXISTS file_shares_recipient ON user_file_shares(recipient);
   `);
-  const secure=openSecureFolders({db,key,origin,accounts});
+  const secure=openSecureFolders({db,key,origin,accounts,protectContents:(owner,folder)=>
+    clearFolderShares.run(owner,JSON.stringify(subtree.all(owner,folder,owner).map(row=>row.id)))});
   const transfers=openFileTransfers(db,key);
   const digests=openFileDigests(db,key,'user_files');
   const hasDiskRoom=()=>{
@@ -277,12 +278,12 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const lock=secure.lock(owner,row.id);
       return {...unpack(row,false),...(lock?{secure:true,method:lock.method,...(lock.hidden_key?{hidden:true}:{})}:{})};
     }
-    const secureAction=/^\/account\/files\/secure\/(enroll|reveal|unlock|options|hide|unhide|pin|leave|lock)$/.exec(path)?.[1];
+    const secureAction=/^\/account\/files\/secure\/(enroll|configure|reveal|unlock|options|hide|unhide|pin|leave|lock)$/.exec(path)?.[1];
     if(secureAction){
       if(delegated||req.method!=='POST'||!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent'){
         return json(res,403,{error:'Use the account dashboard for secure folders.'});
       }
-      if(secureAction==='enroll'&&!secureFoldersEnabled())return json(res,503,{error:'Secure folder creation is temporarily unavailable.'});
+      if(['enroll','configure'].includes(secureAction)&&!secureFoldersEnabled())return json(res,503,{error:'Secure folder creation is temporarily unavailable.'});
       try{
         const input=await readInput(req,32768);
         if(!input||typeof input!=='object'||!await stillAuthorized())return json(res,403,{error:'Sign in again.'});

@@ -7,7 +7,7 @@ const pinPattern=/^[0-9]{4,12}$/;
 const uid=/^[0-9a-f]{8}-[0-9a-f-]{27}$/;
 const problem=(status,message)=>Object.assign(new Error(message),{status});
 
-export function openSecureFolders({db,key,origin,accounts,now=Date.now}){
+export function openSecureFolders({db,key,origin,accounts,protectContents,now=Date.now}){
   const rpID=new URL(origin).hostname;
   db.exec(`CREATE TABLE IF NOT EXISTS secure_folders(
     folder TEXT PRIMARY KEY REFERENCES user_folders(id) ON DELETE CASCADE,
@@ -95,6 +95,69 @@ export function openSecureFolders({db,key,origin,accounts,now=Date.now}){
     const phrase=normalize(value);
     return phrase.length>=8&&phrase.length<=160?locator.get(owner,keyed('secure-folder-hidden',owner,phrase))?.folder:undefined;
   }
+  async function prepare(session,input,folder){
+    if(input?.method==='pin')return {id:folder??randomUUID(),method:'pin',...pinVerifier(session.owner,input.pin)};
+    if(input?.method!=='passkey')throw problem(422,'Choose PIN or passkey.');
+    const challenge=consume(session,input.ticket,'enroll',folder??null);
+    const result=await verifyRegistrationResponse({response:input.response,expectedChallenge:challenge.challenge,
+      expectedOrigin:origin,expectedRPID:rpID,requireUserVerification:true}).catch(()=>null);
+    const credential=result?.registrationInfo?.credential;
+    if(!result?.verified||!credential||challenges.get(input.ticket)!==challenge||
+      accounts.isAccountPasskey?.(credential.id)||credentials.get(credential.id)){
+      throw problem(422,'Create a separate passkey for this folder.');
+    }
+    challenges.delete(input.ticket);
+    return {id:challenge.keyFolder,method:'passkey',credential};
+  }
+  function credentialValues(entry){
+    const {method,salt=null,verifier=null,credential}=entry;
+    return [method,salt,verifier,credential?.id??null,credential?.publicKey??null,
+      credential?.counter??null,credential?JSON.stringify(credential.transports??[]):null];
+  }
+  function insert(owner,entry){
+    try{add.run(entry.id,owner,...credentialValues(entry));}
+    catch(error){if(error.code?.startsWith('ERR_SQLITE_CONSTRAINT'))throw problem(409,'This folder passkey is already registered.');throw error;}
+  }
+  function clearFolderSessions(folder){
+    for(const map of [grants,revealed])for(const key of map.keys())if(key.endsWith(':'+folder))map.delete(key);
+    for(const [ticket,value] of challenges)if(value.folder===folder)challenges.delete(ticket);
+  }
+  function configuration(req,session,folder,findTrail){
+    const ancestors=folder&&findTrail(folder);
+    if(!ancestors)throw problem(404,'Folder unavailable.');
+    const denied=access(req,session,ancestors,{disclose:true});
+    if(denied)throw problem(denied.status,denied.error);
+    return item.get(session.owner,folder);
+  }
+  async function configure(req,session,folder,input,findTrail){
+    const owner=session.owner;
+    const before=configuration(req,session,folder,findTrail);
+    if(input?.method==='regular'&&!before)throw problem(409,'This folder is already regular.');
+    const next=input?.method==='regular'?null:await prepare(session,input,folder);
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      if(accounts.current(req)?.hash!==session.hash)throw problem(403,'Sign in again.');
+      const current=configuration(req,session,folder,findTrail);
+      if(!!before!==!!current||before&&(before.method!==current.method||before.credential_id!==current.credential_id||
+        before.salt!==current.salt||before.hidden_key!==current.hidden_key))throw problem(409,'Folder settings changed. Try again.');
+      if(!next)db.prepare('DELETE FROM secure_folders WHERE owner=? AND folder=?').run(owner,folder);
+      else if(current)db.prepare(`UPDATE secure_folders SET method=?,salt=?,verifier=?,credential_id=?,public_key=?,
+        counter=?,transports=?,failures=0,cooldown=0 WHERE owner=? AND folder=?`).run(...credentialValues(next),owner,folder);
+      else{
+        insert(owner,next);
+        protectContents(owner,folder);
+      }
+      db.exec('COMMIT');
+    }catch(error){
+      db.exec('ROLLBACK');
+      if(error.code?.startsWith('ERR_SQLITE_CONSTRAINT'))throw problem(409,'This folder passkey is already registered.');
+      throw error;
+    }
+    clearFolderSessions(folder);
+    if(next&&before?.hidden_key)reveal(session,folder);
+    return {ok:true,...(before?.credential_id?{folderCredentials:[before.credential_id]}:{})};
+  }
+
   return {
     lock: (owner,id)=>item.get(owner,id),
     hasCredential:id=>!!credentials.get(id),
@@ -102,24 +165,8 @@ export function openSecureFolders({db,key,origin,accounts,now=Date.now}){
     access,
     canReveal,
     hidden,
-    async prepare(session,input){
-      if(input?.method==='pin'){
-        return {id:randomUUID(),method:'pin',...pinVerifier(session.owner,input.pin)};
-      }
-      if(input?.method!=='passkey')throw problem(422,'Choose PIN or passkey.');
-      const challenge=consume(session,input.ticket,'enroll');
-      const result=await verifyRegistrationResponse({response:input.response,expectedChallenge:challenge.challenge,
-        expectedOrigin:origin,expectedRPID:rpID,requireUserVerification:true}).catch(()=>null);
-      const credential=result?.registrationInfo?.credential;
-      if(!result?.verified||!credential||accounts.isAccountPasskey?.(credential.id))throw problem(422,'Create a separate passkey for this folder.');
-      return {id:challenge.folder,method:'passkey',credential};
-    },
-    insert(owner,entry){
-      const {id,method,salt=null,verifier=null,credential}=entry;
-      try{add.run(id,owner,method,salt,verifier,credential?.id??null,credential?.publicKey??null,
-        credential?.counter??null,credential?JSON.stringify(credential.transports??[]):null);}
-      catch(error){if(error.code?.startsWith('ERR_SQLITE_CONSTRAINT'))throw problem(409,'This folder passkey is already registered.');throw error;}
-    },
+    prepare,
+    insert,
     async handle(req,session,action,input,findTrail){
       const owner=session.owner;
       if(!session.hash)throw problem(403,'Sign in to X-Center ID.');
@@ -142,15 +189,17 @@ export function openSecureFolders({db,key,origin,accounts,now=Date.now}){
         }
         return {ok:true};
       }
-      if(action==='enroll'){
-        const folder=randomUUID();
-        const label=(accounts.username?.(owner)??'xcenter')+'-sf'+folder;
-        const options=await generateRegistrationOptions({rpID,rpName:'X-Center ID',
-          userID:Buffer.from(folder),userName:label,userDisplayName:label,
-          attestationType:'none',authenticatorSelection:{residentKey:'discouraged',userVerification:'required'}});
-        return {options,ticket:begin(session,{action,folder},options.challenge)};
-      }
       const folder=typeof input.folder==='string'&&uid.test(input.folder)&&input.folder;
+      if(action==='enroll'){
+        if(input.folder!==undefined)configuration(req,session,folder,findTrail);
+        const keyFolder=folder||randomUUID();
+        const label=(accounts.username?.(owner)??'xcenter')+'-sf'+keyFolder;
+        const options=await generateRegistrationOptions({rpID,rpName:'X-Center ID',
+          userID:Buffer.from(randomUUID()),userName:label,userDisplayName:label,
+          attestationType:'none',authenticatorSelection:{residentKey:'discouraged',userVerification:'required'}});
+        return {options,ticket:begin(session,{action,folder:folder||null,keyFolder},options.challenge)};
+      }
+      if(action==='configure')return configure(req,session,folder,input,findTrail);
       const lock=folder&&item.get(owner,folder);
       const ancestors=lock&&findTrail(folder);
       if(!ancestors||lock.hidden_key&&!canReveal(session,folder)||access(req,session,ancestors.slice(0,-1))){
@@ -170,8 +219,7 @@ export function openSecureFolders({db,key,origin,accounts,now=Date.now}){
           try{db.prepare('UPDATE secure_folders SET hidden_key=? WHERE owner=? AND folder=?').run(hiddenKey,owner,folder);}
           catch(error){if(error.code?.startsWith('ERR_SQLITE_CONSTRAINT'))throw problem(409,'Choose a different passphrase.');throw error;}
         }
-        for(const map of [grants,revealed])for(const key of map.keys())if(key.endsWith(':'+folder))map.delete(key);
-        for(const [ticket,value] of challenges)if(value.folder===folder)challenges.delete(ticket);
+        clearFolderSessions(folder);
         if(action==='hide'||action==='pin'&&lock.hidden_key)reveal(session,folder);
         grant(session,folder);
         return {ok:true};
