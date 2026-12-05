@@ -256,6 +256,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const owner=identity.owner;
     const query=new URL(req.url,origin).searchParams;
     const metadata=query.get('metadata')==='1';
+    const finderView=!delegated&&query.get('view')==='finder';
+    if(finderView&&(req.method!=='GET'||!/^\/account\/files(?:\/[0-9a-f-]{36})?$/.test(path))){
+      return json(res,404,{error:'File unavailable.'});
+    }
     async function stillAuthorized(){
       const live=delegated?await fileAccess(token,scopes):accounts.current(req);
       return live?.owner===owner&&(!delegated||live.client===identity.client);
@@ -264,7 +268,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const missing={status:404,error:'Folder unavailable.'};
     function guardFolder(folder,disclose=false,touch=false){
       const ids=destination(owner,folder??null);
-      return ids?secure.access(req,identity,ids,{touch,disclose:!delegated&&disclose}):missing;
+      if(!ids||(finderView&&ids.some(id=>secure.lock(owner,id))))return missing;
+      return secure.access(req,identity,ids,{touch,disclose:!delegated&&disclose});
     }
     function guardFile(id,disclose=false,touch=false){
       return guardFolder(folderForFile.get(id)?.folder,disclose,touch);
@@ -272,7 +277,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     function visibleFolder(row){
       const status=secure.lock(owner,row.id);
       if(!status)return true;
-      return !delegated&&(!status.hidden_key||secure.canReveal(identity,row.id));
+      return !delegated&&!finderView&&(!status.hidden_key||secure.canReveal(identity,row.id));
     }
     function folderEntry(row){
       const lock=secure.lock(owner,row.id);
@@ -372,13 +377,15 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
         const deniedAfter=guardFolder(location,true,true);
         if(deniedAfter)return json(res,deniedAfter.status,deniedAfter);
-        const sizes=new Map(folderSizes.all(owner,folder,Number(delegated),owner,Number(delegated),owner).map(row=>[row.root,row.size]));
+        const excludeProtected=Number(delegated||finderView);
+        const sizes=new Map(folderSizes.all(owner,folder,excludeProtected,owner,excludeProtected,owner).map(row=>[row.root,row.size]));
         const listing={
           files:files.filter(entry=>(folderForFile.get(entry.id)?.folder??null)===folder&&!guardFile(entry.id)),
           folders:children.all(owner,folder).filter(visibleFolder).map(row=>({...folderEntry(row),size:sizes.get(row.id)??0})),
           breadcrumbs:trailRows(owner,folder).map(folderEntry),
         };
         if(delegated)return json(res,200,listing);
+        if(finderView)return json(res,200,{finder:true,files:listing.files,folders:listing.folders});
         const stats=count.get(owner);
         const hidden=hiddenBytes.get(owner,owner,owner).bytes;
         const usageByCategory=usage(owner);

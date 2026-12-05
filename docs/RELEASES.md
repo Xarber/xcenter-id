@@ -59,3 +59,7 @@ Web and API revision `6be04fe` are live. The release includes file digests, one-
 ## 5 December 0.22.0 native mailbox preview
 
 Native Mail uses the integrated mailbox API, matching the already deployed web folder, search, filter, draft, Sent and organization features. The [native preview workflow](https://github.com/Xarber/xcenter-id/actions/runs/47503082020) and [source quality workflow](https://github.com/Xarber/xcenter-id/actions/runs/47503084961) were submitted for `82ac8e4`. All four native jobs are intended to produce preview artifacts. Local TypeScript, 22 dashboard and 65 API tests, Expo dependency alignment and validation passed. The existing preview at `a87610b` predates this UI. Installed native interaction and refreshed device captures remain pending.
+
+## 1.0.0 release candidate
+
+The dashboard uses marketing version 1.0.0 and native build number 33. Native and [desktop](DESKTOP.md) previews build from the same commit using the existing native-preview branch trigger. Desktop previews add macOS DMGs, a Windows installer, and Linux AppImage and Debian packages without publishing a stable release.

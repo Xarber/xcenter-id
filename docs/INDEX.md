@@ -1,6 +1,6 @@
 # X-Center ID
 
-X-Center ID is a passkey-first identity and consent service with an Expo account manager for web, iOS and Android. The replacement API lives in `services/api` and the account manager in `apps/dashboard`. A separate preview supports synthetic data. The [legacy review](LEGACY_REVIEW.md) documents the original AuthNJS code preserved in Git history.
+X-Center ID is a passkey-first identity and consent service with an Expo account manager for web, iOS, Android, macOS, Windows and Linux. The replacement API lives in `services/api` and the account manager in `apps/dashboard`. A separate preview supports synthetic data. The [legacy review](LEGACY_REVIEW.md) documents the original AuthNJS code preserved in Git history.
 
 - [Incremental app snapshots](APP_SNAPSHOTS.md) covers developer opt-in, snapshot scope and restore behavior.
 - [Secure folders](SECURE_FOLDERS.md) covers folder locks, hidden folders, credential handling and safe deployment.
@@ -13,6 +13,7 @@ X-Center ID is a passkey-first identity and consent service with an Expo account
 - [Dashboard development and testing](DASHBOARD.md) explains the Expo entry point, data isolation and checks.
 - [Version history](../CHANGELOG.md) records the original AuthNJS and subsequent X-Center ID milestones.
 - [Testing](TESTING.md) documents source checks, isolated browser verification and device coverage.
+- [Desktop app and Finder access](DESKTOP.md) explains desktop previews and mounting regular account files.
 - [Navigation and preferences](NAVIGATION.md) describes the sidebar, main tabs and grouped editing.
 - [Hosted application data](HOSTED_DATA.md) documents private databases, recipient sharing, public flags and quotas.
 - [Developer sandbox](DEVELOPER_SANDBOX.md) explains test credentials and the separate issuer.

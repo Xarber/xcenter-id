@@ -2,6 +2,7 @@ import {ArrowLeft, QrCode} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 
 export type SignInApp = {name:string;icon:string|null;canApproveRemotely:boolean};
+const desktop = /\bXCenterIDDesktop\//.test(navigator.userAgent);
 type Approval = {image:string;code:string;expires:number};
 
 export default function SignInQr({continuation,back}:{continuation:string|null;back:()=>void}){
@@ -50,7 +51,9 @@ export default function SignInQr({continuation,back}:{continuation:string|null;b
     <h1 ref={heading} tabIndex={-1}>Sign in on another device</h1>
     <p>Scan with X-Center ID or enter the code in Devices on a device where you’re already signed in.</p>
     {approval&&!message&&<><img className="xc-auth-qr-image" src={approval.image} width={220} height={220} alt="QR code for this sign-in request"/>
-      <p className="xc-auth-qr-code" aria-label={'Device code '+approval.code.split('').join(' ')}>{approval.code}</p></>}
+      <p className="xc-auth-qr-code" aria-label={'Device code '+approval.code.split('').join(' ')}>{approval.code}</p>
+      {desktop&&<a className="xc-button xc-secondary xc-full" href={'/device?code='+encodeURIComponent(approval.code)}
+        target="_blank" rel="noopener noreferrer">Open approval in your browser</a>}</>}
     <p role="status">{message||(approval?'Waiting for approval…':'Creating your code…')}</p>
     <form ref={finish} action={app?app+'?qr=finish':'/account-approval/finish'} method="post"/>
     {message&&<button type="button" className="xc-button xc-primary xc-full" onClick={()=>{setMessage('');setApproval(null);setAttempt(attempt+1);}}>Generate a new code</button>}

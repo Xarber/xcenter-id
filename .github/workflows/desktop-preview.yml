@@ -1,0 +1,68 @@
+name: Desktop preview builds
+on:
+  workflow_dispatch:
+  push:
+    branches: ['native-preview/**']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-preview-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  package:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {label: macOS Apple Silicon, runner: macos-26, args: '--mac dmg --arm64', artifact: mac-arm64}
+          - {label: macOS Intel, runner: macos-26, args: '--mac dmg --x64', artifact: mac-x64}
+          - {label: Windows, runner: windows-latest, args: '--win nsis --x64', artifact: windows-x64}
+          - {label: Linux, runner: ubuntu-24.04, args: '--linux AppImage deb --x64', artifact: linux-x64}
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            apps/desktop
+            apps/dashboard/public
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Package preview
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          BUILD_ARGS: ${{ matrix.args }}
+        run: npm run package -- $BUILD_ARGS
+      - name: Verify packages and write checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          shopt -s nullglob
+          packages=(*.dmg *.exe *.AppImage *.deb)
+          expected=1
+          if [[ "$RUNNER_OS" == Linux ]]; then expected=2; fi
+          test "${#packages[@]}" -eq "$expected"
+          for package in "${packages[@]}"; do test -s "$package"; done
+          if command -v shasum >/dev/null; then shasum -a 256 "${packages[@]}" > SHA256SUMS; else sha256sum "${packages[@]}" > SHA256SUMS; fi
+          printf '%s\n' "$GITHUB_SHA" > source-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X-Center-ID-desktop-${{ matrix.artifact }}-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.AppImage
+            apps/desktop/dist/*.deb
+            apps/desktop/dist/SHA256SUMS
+            apps/desktop/dist/source-commit.txt

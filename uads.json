@@ -7,12 +7,16 @@
     "profiles": [
       "web-app",
       "mobile-app",
+      "desktop-app",
       "backend-service"
     ],
     "platforms": [
       "web",
       "ios",
-      "android"
+      "android",
+      "macos",
+      "windows",
+      "linux"
     ],
     "framework": "Node.js identity and data services with an Expo SDK 58 dashboard",
     "hosting": "X-Center public HTTPS identity, private account service, and local SMTP listener"
@@ -32,6 +36,8 @@
     "mailIngress": "implemented",
     "outboundMail": "implemented",
     "nativeAccountManagement": "implemented",
+    "desktopAccountManagement": "implemented",
+    "macOSFinderReadOnly": "implemented",
     "accountStorageBreakdown": "implemented",
     "linkedAppRevocation": "implemented",
     "externalSampleOrigins": "implemented",

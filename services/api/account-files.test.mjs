@@ -373,6 +373,16 @@ test('secure file trees deny delegated tokens, keep browser unlocks separate, an
 
   const nested=await put('browser','/folders',{name:'Receipts',folder:vault});
   const file=await put('browser','',{name:'receipt.txt',content:contents.toString('base64'),folder:nested});
+  const finder=await (await call('browser','?view=finder&folder='+outer)).json();
+  assert.deepEqual(finder,{finder:true,files:[],folders:[]});
+  assert.equal((await call('browser','?view=finder&folder='+nested)).status,404);
+  assert.equal((await call('browser','/'+file+'?view=finder')).status,404);
+  assert.equal((await call('browser','/'+file+'?view=finder&metadata=1')).status,404);
+  assert.equal((await call('browser','/'+file+'?view=finder','DELETE')).status,404);
+  const regular=await put('browser','',{name:'finder-fixture.txt',content:contents.toString('base64')});
+  assert.equal(await (await call('browser','/'+regular+'?view=finder')).text(),contents.toString());
+  assert.equal((await call('friend','/'+regular+'?view=finder')).status,404);
+  assert.equal((await call('browser','/'+regular,'DELETE')).status,200);
   assert.equal(await (await call('browser','/'+file)).text(),contents.toString());
   assert.equal((await call('browser','/'+file,'PATCH',{name:'edited.txt'})).status,200);
   assert.equal((await call('other','/'+file+'?metadata=1')).status,404);
