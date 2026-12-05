@@ -3,6 +3,20 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 0.25.0 · 2026-12-05
+
+Development
+
+### Secure folders
+
+- **Protect a folder**. Unlock a secure folder with its own PIN or passkey and browse its subfolders without another prompt.
+- **Hide a secure folder**. Find it again by entering its passphrase in the New folder name field.
+
+### Fixes & Improvements
+
+- Connected apps can’t access secure files, and moving a file into a protected folder revokes its existing shares.
+- The native dashboard opens secure folders on the website after explaining the handoff.
+
 ## 0.24.2 · 2026-12-05
 
 Development

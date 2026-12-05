@@ -1,4 +1,34 @@
 {
+  "0.25.0": {
+    "revision": "370a1949d2f59e6a4480765e34bd500e394063ce",
+    "commits": [
+      {
+        "id": "e61676de3c0f32de152714f42b4c389ecfcb550c",
+        "title": "docs(release): include same-page email verification fix",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "9550349d94657ebeea33ea972086cbd0277a241c",
+        "title": "docs(release): record email recovery deployment and SDK checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "912a54319ded5c4a1805af982e41e9fbce452708",
+        "title": "fix(storage): load encrypted rows for app collection listings",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/operations, services/api."
+      },
+      {
+        "id": "c89c951315c6a15cb7376f2631c339efad4eee1a",
+        "title": "docs(ops): record collection fix and rollback limit",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "370a1949d2f59e6a4480765e34bd500e394063ce",
+        "title": "feat(files): add PIN and passkey protected folders",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/SECURE_FOLDERS.md, services/api."
+      }
+    ]
+  },
   "0.24.2": {
     "revision": "b1a7fed4288bd8d5ea736f74e4d90fe31e1b796b",
     "commits": [

@@ -1,9 +1,9 @@
-import { BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, X } from 'lucide-react';
+import { EyeOff, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import {currentRelease,releaseHistory,releaseOverview,releaseStatus,type Release} from './release-info';
 import technicalNotes from './release-commits.json';
 
-const icons={mail:Mail,people:Users,history:BookOpen,shield:ShieldCheck,key:KeyRound,storage:HardDrive};
+const icons={mail:Mail,people:Users,history:BookOpen,shield:ShieldCheck,key:KeyRound,storage:HardDrive,lock:LockKeyhole,hidden:EyeOff};
 const notes=technicalNotes as Record<string,{revision:string;commits:{id:string;title:string;detail:string}[]}>;
 
 function Rows({rows}:{rows:string[][]}){

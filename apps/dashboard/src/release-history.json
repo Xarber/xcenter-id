@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.25.0",
+    "date": "2026-12-05",
+    "revision": "370a1949d2f59e6a4480765e34bd500e394063ce",
+    "title": "Secure folders",
+    "status": "Development",
+    "features": [
+      [
+        "lock",
+        "Protect a folder",
+        "Unlock a secure folder with its own PIN or passkey and browse its subfolders without another prompt."
+      ],
+      [
+        "hidden",
+        "Hide a secure folder",
+        "Find it again by entering its passphrase in the New folder name field."
+      ]
+    ],
+    "fixes": [
+      "Connected apps can’t access secure files, and moving a file into a protected folder revokes its existing shares.",
+      "The native dashboard opens secure folders on the website after explaining the handoff."
+    ]
+  },
+  {
     "version": "0.24.2",
     "date": "2026-12-05",
     "revision": "b1a7fed4288bd8d5ea736f74e4d90fe31e1b796b",
