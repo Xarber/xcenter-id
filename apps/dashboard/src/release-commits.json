@@ -1,6 +1,6 @@
 {
   "0.22.0": {
-    "revision": "dddcd77ca436772251a0ff72df66be0beb46700c",
+    "revision": "0d8e08f56adc8bb7a51024109f5f5d8842c05a63",
     "commits": [
       {
         "id": "6be04fe1f51c93b053419b7a29e84ad5dc75a44b",
@@ -151,6 +151,41 @@
         "id": "dddcd77ca436772251a0ff72df66be0beb46700c",
         "title": "feat(mail): build an integrated dashboard mailbox",
         "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/MAIL.md, services/api."
+      },
+      {
+        "id": "f1608f49695f2e8bddac631fd683636442ca9673",
+        "title": "docs(mail): record mailbox validation and production cutover",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "7c815ed06335210f5a08506297a888500c67acff",
+        "title": "docs(release): add the 0.22.0 mailbox changelog",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, docs/RELEASES.md."
+      },
+      {
+        "id": "59bad994f1ea6ab4e6308e5efb4a8fc7bd23106d",
+        "title": "docs(release): record mailbox changelog verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "3240396ab019c127ae42f3a93bbbdc6126b481c9",
+        "title": "docs(integration): require official SDK and account overview",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INTEGRATION.md, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "de8fd1d3b0fe0a4c1e08a5cd95a4f72c8e66474e",
+        "title": "docs(integration): record public skill synchronization",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "bf7bac7856f2d402a1d0c86a621833a91c592dcd",
+        "title": "docs(integration): require complete profiles and embedded sync settings",
+        "detail": "Changed areas: docs/INTEGRATION.md, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "0d8e08f56adc8bb7a51024109f5f5d8842c05a63",
+        "title": "feat(mail): bring the integrated mailbox to native devices",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/MAIL.md."
       }
     ]
   },

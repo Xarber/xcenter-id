@@ -2,14 +2,14 @@
   {
     "version": "0.22.0",
     "date": "2026-12-04",
-    "revision": "dddcd77ca436772251a0ff72df66be0beb46700c",
+    "revision": "0d8e08f56adc8bb7a51024109f5f5d8842c05a63",
     "title": "Mail, rebuilt",
     "status": "Web rollout",
     "features": [
       [
         "mail",
         "A complete mailbox inside the dashboard",
-        "Open Inbox, Sent, Drafts, Archive, Junk, Trash or All mail. Create and rename custom folders or delete empty ones. The folder bar scrolls horizontally on phones."
+        "Open Inbox, Sent, Drafts, Archive, Junk, Trash or All mail. Create and rename custom folders or delete empty ones. The web folder bar scrolls horizontally on phones and the native preview includes a folder picker."
       ],
       [
         "mail",

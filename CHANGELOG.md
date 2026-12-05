@@ -9,7 +9,7 @@ Web rollout
 
 ### Mail, rebuilt
 
-- **A complete mailbox inside the dashboard**. Open Inbox, Sent, Drafts, Archive, Junk, Trash or All mail. Create and rename custom folders or delete empty ones. The folder bar scrolls horizontally on phones.
+- **A complete mailbox inside the dashboard**. Open Inbox, Sent, Drafts, Archive, Junk, Trash or All mail. Create and rename custom folders or delete empty ones. The web folder bar scrolls horizontally on phones and the native preview includes a folder picker.
 - **Find and organize messages faster**. Search by sender, recipient, subject or message text. Filter unread, read, flagged or attachment mail, sort by date, subject, sender or size, and page through the results.
 - **Keep folders and flags in sync with mail clients**. Dashboard changes use the same folders and read and flagged states as connected IMAP clients.
 - **Manage messages from the list or reader**. Flag a message, mark it read or unread, archive it or move it to a folder. Select multiple messages to apply an action together.
