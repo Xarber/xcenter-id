@@ -3,6 +3,15 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 0.24.0 · 2026-12-05
+
+Development
+
+### Verified app email requirements
+
+- **Choose which email addresses an app accepts**. Verified apps can require an active verified address and exclude X-Center ID mailboxes or Hide My Email in Developer Apps.
+- **Replace a shared email while keeping app access**. If an address stops qualifying, authorize again with a verified replacement. The app keeps the same account identifier and stored data.
+
 ## 0.23.1 · 2026-12-05
 
 Development

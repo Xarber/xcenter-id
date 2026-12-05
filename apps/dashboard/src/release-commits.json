@@ -1,4 +1,29 @@
 {
+  "0.24.0": {
+    "revision": "56f2ad87700a0e94b2eee5939542e88450cd31ee",
+    "commits": [
+      {
+        "id": "78c18947e6264f0d7a0310d383f24d8d9f84341e",
+        "title": "docs(release): add email sign-in improvements",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "9fa4bdc3ddefc5f897bec4873ccf771a58e35084",
+        "title": "docs(queue): checkpoint email sign-in fixes before deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "03636f3aff22ccda70778f154d498d9d99d287cc",
+        "title": "docs(release): record incoming email sign-in deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "56f2ad87700a0e94b2eee5939542e88450cd31ee",
+        "title": "feat(identity): let verified apps require eligible email addresses",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api, skills/integrate-xcenter-id."
+      }
+    ]
+  },
   "0.23.1": {
     "revision": "da2b7645268ebebb76e0ee864418df0355f713c2",
     "commits": [

@@ -1,5 +1,25 @@
 [
   {
+    "version": "0.24.0",
+    "date": "2026-12-05",
+    "revision": "56f2ad87700a0e94b2eee5939542e88450cd31ee",
+    "title": "Verified app email requirements",
+    "status": "Development",
+    "features": [
+      [
+        "mail",
+        "Choose which email addresses an app accepts",
+        "Verified apps can require an active verified address and exclude X-Center ID mailboxes or Hide My Email in Developer Apps."
+      ],
+      [
+        "key",
+        "Replace a shared email while keeping app access",
+        "If an address stops qualifying, authorize again with a verified replacement. The app keeps the same account identifier and stored data."
+      ]
+    ],
+    "fixes": []
+  },
+  {
     "version": "0.23.1",
     "date": "2026-12-05",
     "revision": "da2b7645268ebebb76e0ee864418df0355f713c2",
