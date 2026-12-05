@@ -57,6 +57,7 @@ const accounts = createAccounts({
     senderName:owner=>{const person=accounts.identity(owner);return person&&[person.givenName,person.surname].join(' ');},
     allowSender:(owner,from)=>accounts.mailboxSender(owner,from),
     saveSent:(owner,raw,draftId)=>mail?.saveSent(owner,raw,draftId),
+    receiveSignIn:(owner,from,subject,text)=>accounts.receiveLocalSignIn(owner,from,subject,text),
     deliverLocal:(recipient,raw,from)=>mail?.receive([recipient],raw,accounts.badgeForAddress(from)),
   }),
   appBrand:client=>registry.brand(client),

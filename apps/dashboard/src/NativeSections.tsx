@@ -422,12 +422,19 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         !device.current&&button('Sign out device',()=>confirm('Sign out this device?','It will need to sign in again.',
           ()=>run(()=>mutate('devices/revoke',{id:device.id}),'Device signed out.')))))}<ListPages state={devicePage} label="Devices" colors={colors}/></>;
       break;
-    case 'security':
-      content=<><View style={{flexDirection:'row',alignItems:'center',gap:10}}><Text style={{flex:1,color:colors.ink}}>Email sign-in codes</Text>
-        <Switch accessibilityLabel="Email sign-in codes" value={account.emailCodeEnabled!==false} onValueChange={enabled=>run(async()=>{
-          if(!(await api('session/access')).confirmed&&!await nativeReauthenticate(token))return;
-          await mutate('security/email-codes',{enabled});
-        })}/></View>{account.passkeys.map(key=>row(key.id,key.label,'Added '+date(key.created),<View style={styles.actions}>
+    case 'security':{
+      const saveEmailPreference=(enabled:boolean,address?:string)=>run(async()=>{
+        if(!(await api('session/access')).confirmed&&!await nativeReauthenticate(token))return;
+        await mutate('security/email-codes',{enabled,address});
+      },'Sign-in preference saved.');
+      const pickSignInEmail=()=>showDialog('Choose your sign-in email','Only this verified address will be used for either email sign-in method. Three requests per day and five incorrect attempts before account lock.',[
+        ...(account.emailCodeAddresses??[]).map(address=>({text:address,onPress:()=>saveEmailPreference(true,address)})),{text:'Cancel',style:'cancel'},
+      ]);
+      content=<><View style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={{flex:1,gap:6}}><Text style={{color:colors.ink,fontWeight:'700'}}>Email sign-in codes</Text>{paragraph('Use a selected verified email. Off by default.')}</View>
+        <Switch accessibilityLabel="Email sign-in codes" disabled={busy||!account.emailCodeAddresses?.length} value={account.emailCodeEnabled===true} onValueChange={enabled=>enabled?pickSignInEmail():saveEmailPreference(false)}/></View>
+        {!account.emailCodeAddresses?.length&&paragraph('Add and verify an eligible email address in your profile first.')}
+        {account.emailCodeEnabled&&<View style={[styles.row,{borderColor:colors.line}]}>{paragraph('Sign-in email: '+account.emailCodeAddress)}{button('Change email',pickSignInEmail)}</View>}
+        {account.passkeys.map(key=>row(key.id,key.label,'Added '+date(key.created),<View style={styles.actions}>
         {button('Rename',()=>{setSelectedKey(key.id);setKeyName(key.label);})}
         {account.passkeys.length>1&&button('Remove',()=>confirm('Remove this passkey?','It will no longer unlock your X-Center ID.',
           ()=>run(()=>mutate('passkey/remove',{id:key.id}),'Passkey removed.')))}
@@ -436,7 +443,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           await mutate('passkey/rename',{id:selectedKey,name:keyName});setSelectedKey(null);
         },'Passkey renamed.'))}</>}
         {button('Add a passkey in secure browser',passkeys)}<AccountActivity key={token} token={token} colors={colors}/></>;
-      break;
+      break;}
     case 'apps':
       if(backupClient){content=<AppBackups key={backupClient} client={backupClient} token={token} colors={colors} back={()=>setBackupClient('')}/>;break;}
       content=<>{apps.length===0&&paragraph('No linked apps yet.')}

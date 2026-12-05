@@ -107,16 +107,32 @@ function Intro({close}:{close:()=>void}){
 
 type SignInAction='signup'|'passkey'|'username-passkey'|'username'|'code';
 
-function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,create,onAutofill,continuation,adding,previousAccounts,onError}:{
+function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,checkIncoming,create,onAutofill,continuation,adding,previousAccounts,onError}:{
   signup:boolean;pending:SignInAction|null;notice:string;authenticate:(username?:string)=>void;
-  beginUsername:(username:string,sendEmail?:boolean)=>Promise<{method:string;ticket?:string;canEmail?:boolean}|undefined>;
-  submitCode:(ticket:string,code:string)=>void;create:(username:string)=>void;onAutofill:()=>void;continuation:string|null;adding:boolean;previousAccounts:BrowserAccount[];onError:(message:string)=>void;
+  beginUsername:(username:string,method?:'code'|'incoming')=>Promise<{method:string;ticket?:string;canEmail?:boolean;canIncoming?:boolean;emailLocked?:boolean;expires?:number;mailto?:string}|undefined>;
+  submitCode:(ticket:string,code:string)=>void;checkIncoming:(ticket:string)=>Promise<void>;create:(username:string)=>void;onAutofill:()=>void;continuation:string|null;adding:boolean;previousAccounts:BrowserAccount[];onError:(message:string)=>void;
 }){
   const [username,setUsername]=useState(new URLSearchParams(window.location.search).get('username')??'');
   const [ticket,setTicket]=useState('');
   const [code,setCode]=useState('');
   const [offerPasskey,setOfferPasskey]=useState(()=>/^[A-Za-z0-9._-]{3,24}$/.test(username));
   const [offerEmail,setOfferEmail]=useState(false);
+  const [offerIncoming,setOfferIncoming]=useState(false);
+  const [emailLocked,setEmailLocked]=useState(false);
+  const [incoming,setIncoming]=useState<{ticket:string;mailto:string;expires:number}|null>(null);
+  const [expires,setExpires]=useState(0);
+  const [expired,setExpired]=useState(false);
+  useEffect(()=>{setExpired(false);if(!expires)return;const timer=setTimeout(()=>setExpired(true),Math.max(0,expires-Date.now()));return ()=>clearTimeout(timer);},[expires]);
+  function resetEmail(){
+    setTicket('');setCode('');setIncoming(null);setExpires(0);
+  }
+  async function requestEmail(method:'code'|'incoming'){
+    autofill.current?.abort();
+    const result=await beginUsername(username,method);
+    if(!result?.ticket)return;
+    setTicket(result.ticket);setCode('');setExpires(result.expires??0);
+    if(method==='incoming'&&result.mailto&&result.expires)setIncoming({ticket:result.ticket,mailto:result.mailto,expires:result.expires});
+  }
   const [qr,setQr]=useState(new URLSearchParams(window.location.search).get('qr')==='1');
   const [app,setApp]=useState<SignInApp|null>(null);
   const appPath=continuation?.startsWith('/interaction/')?continuation:null;
@@ -195,37 +211,45 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,cre
             <Fingerprint size={19}/>{busy?'Waiting for your passkey…':'Choose username and create passkey'}<ArrowRight size={17}/>
           </button>
         </form> : <>
-          {ticket?<form onSubmit={event=>{event.preventDefault();submitCode(ticket,code);}}>
+          {incoming?<div className="xc-stack">
+            <h2>Send an email to sign in</h2>
+            <p>Open the prepared message and send it from the verified address selected in Sign-in & security. Leave its subject and code unchanged. The request expires in five minutes.</p>
+            <a className="xc-button xc-primary xc-full" href={incoming.mailto}><Mail size={18}/> Open email</a>
+            <button className="xc-button xc-secondary xc-full" disabled={busy||expired} onClick={()=>void checkIncoming(incoming.ticket)}>Check sign-in</button>
+            <button className="xc-button xc-secondary" disabled={busy} onClick={resetEmail}>Choose another method</button>
+          </div>:ticket?<form onSubmit={event=>{event.preventDefault();submitCode(ticket,code);}}>
             <label htmlFor="signin-code">Email sign-in code</label>
             <input id="signin-code" name="one-time-code" type="text" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} pattern="[0-9]{6}"
               autoFocus value={code} onChange={event=>setCode(event.target.value.replace(/\D/g,'').slice(0,6))} required/>
-            <p>Check your verified email for a six-digit code.</p>
-            <button className="xc-button xc-primary xc-full" disabled={busy||code.length!==6}>{pending==='code'?'Verifying…':'Verify code'} <ArrowRight size={17}/></button>
-            <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setTicket('');setCode('');}}>Use a different username</button>
+            <p>Check your selected verified email. The six-digit code expires in five minutes or after three incorrect attempts.</p>
+            <button className="xc-button xc-primary xc-full" disabled={busy||expired||code.length!==6}>{pending==='code'?'Verifying…':'Verify code'} <ArrowRight size={17}/></button>
+            <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={resetEmail}>Choose another method</button>
           </form>:<form onSubmit={event=>{
             event.preventDefault();
             autofill.current?.abort();
             if(offerPasskey){authenticate(username);return;}
             void beginUsername(username).then(result=>{
               if(result?.ticket)setTicket(result.ticket);
-              else if(result?.method==='passkey'){setOfferPasskey(true);setOfferEmail(!!result.canEmail);}
+              else if(result?.method==='passkey'){setOfferPasskey(true);setOfferEmail(!!result.canEmail);setOfferIncoming(!!result.canIncoming);setEmailLocked(!!result.emailLocked);}
             });
           }}>
             <label>X-Center username<input autoComplete="username webauthn" name="username" spellCheck={false}
-              value={username} onChange={event=>{setUsername(event.target.value);setOfferPasskey(false);setOfferEmail(false);}} placeholder="Your username" required/></label>
+              value={username} onChange={event=>{setUsername(event.target.value);setOfferPasskey(false);setOfferEmail(false);setOfferIncoming(false);setEmailLocked(false);}} placeholder="Your username" required/></label>
             {offerPasskey&&<p>Choose how to sign in to this account.</p>}
             <button className="xc-button xc-primary xc-full" disabled={busy || !username.trim()}>{pending==='username'?'Checking username…':pending==='username-passkey'?'Waiting for your passkey…':offerPasskey?'Use passkey':'Continue'} <ArrowRight size={17}/></button>
-            {offerPasskey&&offerEmail&&<button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>{
-              autofill.current?.abort();
-              void beginUsername(username,true).then(result=>{if(result?.ticket){setTicket(result.ticket);setCode('');}});
-            }}>Email me a verification code</button>}
+            {offerPasskey&&emailLocked&&<p role="alert">Email sign-in is locked. Use your passkey to unlock the account, or contact support.</p>}
+            {offerPasskey&&offerEmail&&<button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>void requestEmail('code')}>Email me a verification code</button>}
+            {offerPasskey&&offerIncoming&&<button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>void requestEmail('incoming')}>Send an email to sign in</button>}
+
           </form>}
           <div className="xc-divider"><span>or</span></div>
           <button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>{autofill.current?.abort();authenticate();}}>
             <Fingerprint size={19}/>{pending==='passkey'?'Waiting for your passkey…':'Sign in with a passkey'}
           </button>
         </>}
+        {expired&&<p role="alert">This request expired. Choose another sign-in method or request a new code.</p>}
         {notice && <p className="xc-notice" role="alert">{notice}</p>}
+        {!signup&&(ticket||emailLocked||notice)&&<a href="mailto:support@id.xcenter.it">Contact support</a>}
         <div className="xc-auth-footer">{signup?'Already have an account?':'New to X-Center?'}{' '}
           <a href={(signup?'/signin':'/signup')+suffix}>{signup?'Sign in':'Create an account'}</a></div>
         </>}
@@ -253,14 +277,30 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
     catch(error) { setStatus(error instanceof Error?error.message:'Action failed.'); }
     finally { setBusy(false); }
   }
+  const [choosingEmail,setChoosingEmail]=useState(false);
+  const [selectedEmail,setSelectedEmail]=useState('');
+  function saveEmail(enabled:boolean,address?:string){
+    return act(async()=>{
+      if(!(await api('session/access')).confirmed)await confirmIdentity();
+      await api('security/email-codes',{enabled,address});await update();setChoosingEmail(false);setStatus('Sign-in preference saved.');
+    });
+  }
   return <section className="xc-card xc-pad">
     <div className="xc-row-head"><span className="xc-symbol xc-mint"><Fingerprint size={22}/></span><div>
       <h2>Passkeys</h2><p>Use a device passkey or physical security key to sign in.</p></div></div>
-    <label className="xc-list-row"><span className="xc-security-setting-copy"><strong>Email sign-in codes</strong><small>Use an eligible verified email as a sign-in option.</small></span>
-      <input type="checkbox" role="switch" checked={account.emailCodeEnabled!==false} disabled={busy} onChange={event=>{
-        const enabled=event.currentTarget.checked;
-        void act(async()=>{if(!(await api('session/access')).confirmed)await confirmIdentity();await api('security/email-codes',{enabled});await update();setStatus('Sign-in preference saved.');});
+    <label className="xc-list-row"><span className="xc-security-setting-copy"><strong>Email sign-in codes</strong><small>Use a selected verified email as a sign-in option. Off by default.</small></span>
+      <input type="checkbox" role="switch" checked={account.emailCodeEnabled===true||choosingEmail} disabled={busy||!account.emailCodeAddresses?.length} onChange={event=>{
+        if(event.currentTarget.checked){setChoosingEmail(true);setSelectedEmail('');return;}
+        setChoosingEmail(false);
+        if(account.emailCodeEnabled)void saveEmail(false);
       }}/></label>
+    {!account.emailCodeAddresses?.length&&<p>Add and verify an eligible email address in your profile to enable email sign-in.</p>}
+    {account.emailCodeEnabled&&!choosingEmail&&<div className="xc-list-row"><div><strong>Sign-in email</strong><p>{account.emailCodeAddress}</p></div><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setChoosingEmail(true);setSelectedEmail(account.emailCodeAddress??'');}}>Change</button></div>}
+    {choosingEmail&&<form className="xc-stack" onSubmit={event=>{event.preventDefault();void saveEmail(true,selectedEmail);}}>
+      <label>Verified sign-in email<select value={selectedEmail} required onChange={event=>setSelectedEmail(event.target.value)}><option value="">Choose an email</option>{account.emailCodeAddresses?.map(address=><option key={address} value={address}>{address}</option>)}</select></label>
+      <small>Only this address can be used to receive a code or send a sign-in email. Three requests per day and five incorrect attempts before your account is locked.</small>
+      <div className="xc-actions"><button className="xc-button xc-primary" disabled={busy||!selectedEmail}>Save</button><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setChoosingEmail(false)}>Cancel</button></div>
+    </form>}
     {account.passkeys.map(key=><div className="xc-list-row" key={key.id}>
       <div className="xc-row-head"><KeyRound size={19}/><strong>{key.label}</strong></div>
       <div className="xc-actions">
@@ -316,6 +356,7 @@ export default function WebApp(){
   const [deleteText,setDeleteText]=useState<string|null>(null);
   const adding=new URLSearchParams(window.location.search).get('addAccount')==='1';
   const [locked,setLocked]=useState(false);
+  const [emailLock,setEmailLock]=useState(false);
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const [signInAction,setSignInAction]=useState<SignInAction|null>(null);
@@ -370,7 +411,7 @@ export default function WebApp(){
   const continuation=/^\/friends#invite=(?:[A-Za-z2-9]{10}|[A-Za-z0-9_-]{32})$/.test(next)||/^\/profile\/(?:visibility|username|developer)$/.test(next)||/^\/reauth\?request=[A-Za-z0-9_-]{43}$/.test(next)||/^\/interaction\/[A-Za-z0-9_-]{10,160}$/.test(next)||/^\/(?:app-approval|account-approval)\/[A-Za-z0-9_-]{43}$/.test(next)||/^\/apps\/[A-Za-z0-9_-]{1,100}\/backups$/.test(next)||nativeReturn.test(next)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(next)||/^\/mail\/[0-9a-f-]{36}$/.test(next)?next:null;
   const emailToken=new URLSearchParams(window.location.hash.slice(1)).get('verify-email');
   const authDestination=emailToken?'/profile'+window.location.hash:continuation??'/dashboard';
-  async function load(){const result=await api('me');setAccount(result.account);setLocked(!!result.locked);}
+  async function load(){const result=await api('me');setAccount(result.account);setLocked(!!result.locked);setEmailLock(!!result.emailLocked);}
   useEffect(()=>{
     void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
     void load().catch(()=>{setNotice('The account service is temporarily unavailable.');setAccount(null);});
@@ -404,10 +445,19 @@ export default function WebApp(){
     }).catch(error=>setNotice(error?.name==='NotAllowedError'?'The passkey request was canceled. Try again when ready.':error?.message??'Sign-in could not be completed.'))
       .finally(()=>setSignInAction(null));
   }
-  async function beginUsername(username:string,sendEmail=false){
+  async function beginUsername(username:string,method?:'code'|'incoming'){
     setSignInAction('username');setNotice('');
-    try {return await api(sendEmail?'login/request-code':'login/username',{username,addAccount:adding});}
+    try {return await api(method==='code'?'login/request-code':method==='incoming'?'login/incoming':'login/username',{username,addAccount:adding});}
     catch(error){setNotice(error instanceof Error?error.message:'Could not find this account.');}
+    finally{setSignInAction(null);}
+  }
+  async function checkIncoming(ticket:string){
+    setSignInAction('code');setNotice('');
+    try{
+      const result=await api('login/incoming/check',{ticket,addAccount:adding});
+      if(result.pending)setNotice('Waiting for your email. Check again after sending it.');
+      else window.location.replace(authDestination);
+    }catch(error){setNotice(error instanceof Error?error.message:'Could not check sign-in.');}
     finally{setSignInAction(null);}
   }
   function submitCode(ticket:string,code:string){
@@ -439,7 +489,7 @@ export default function WebApp(){
   if(path==='reauth'&&nativeConfirmation)return <main className="xc-setup"><Logo href="/"/><Reauthenticate request={nativeConfirmation}/></main>;
 
   if(account===undefined)return <div className="xc-loading"><Logo href="/"/><p role="status">Opening your account…</p></div>;
-  if(locked)return <main className="xc-setup"><Logo href="/"/><h1>Account locked</h1><SupportPage/>
+  if(locked)return <main className="xc-setup"><Logo href="/"/><h1>Account locked</h1>{emailLock&&<button className="xc-button xc-primary" disabled={!!signInAction} onClick={()=>login('login')}>Unlock with a passkey</button>}<SupportPage/>
     {nativeReturn.test(path==='native-session'?window.location.pathname+window.location.search:continuation??'')&&
       <button className="xc-button xc-secondary" disabled={busy} onClick={()=>{
         const target=path==='native-session'?window.location.pathname+window.location.search:continuation!;
@@ -450,7 +500,7 @@ export default function WebApp(){
     <button className="xc-button xc-secondary" onClick={()=>window.location.reload()}>Check again</button>
     <button className="xc-button xc-secondary" onClick={()=>void api('logout',{}).then(()=>window.location.assign('/signin')).catch(error=>setNotice(error.message))}>Sign out</button>
     {notice&&<p role="alert">{notice}</p>}</main>;
-  if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice}/>{startupPanels}</>;
+  if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice}/>{startupPanels}</>;
 
   if(path==='native-session'&&account.profile){
     const params=new URLSearchParams(window.location.search);

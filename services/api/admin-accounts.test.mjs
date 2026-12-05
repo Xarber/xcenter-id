@@ -333,10 +333,11 @@ test('explicit add-account intent permits passkey and email login while preservi
   const codes=[],destinations=[];
   const service=createAccounts({database,origin,sendVerification:async({address,code})=>{destinations.push(address);codes.push(code);}});
   const db=new DatabaseSync(database);
-  db.exec("INSERT INTO accounts VALUES ('one','First',0),('two','Second',0); INSERT INTO identity_profiles VALUES ('one','firstuser','First','User','adult'),('two','seconduser','Second','User','adult'); INSERT INTO verified_emails VALUES ('two','seconduser@mail.xcenter.it',0),('two','second@example.test',1); INSERT INTO passkeys VALUES ('c2Vjb25k','two','Test key',X'00',0,'[]',0);");
-  const now=Date.now(),first='x'.repeat(43),otherBrowser='y'.repeat(43);
+  db.exec("INSERT INTO accounts VALUES ('one','First',0),('two','Second',0); INSERT INTO identity_profiles VALUES ('one','firstuser','First','User','adult'),('two','seconduser','Second','User','adult'); INSERT INTO verified_emails VALUES ('two','seconduser@mail.xcenter.it',0),('two','second@example.test',1),('two','chosen@example.test',2); INSERT INTO passkeys VALUES ('c2Vjb25k','two','Test key',X'00',0,'[]',0);");
+  const now=Date.now(),first='x'.repeat(43),otherBrowser='y'.repeat(43),second='z'.repeat(43);
   const store=db.prepare('INSERT INTO account_sessions VALUES (?,?,?,?)');
   for(const value of [first,otherBrowser])store.run(createHash('sha256').update(value).digest('hex'),'one',now,now+600_000);
+  store.run(createHash('sha256').update(second).digest('hex'),'two',now,now+600_000);
   const server=createServer((req,res)=>void service.handle(req,res,req.url)).listen(0,'127.0.0.1');
   await once(server,'listening');
   const base='http://127.0.0.1:'+server.address().port+'/account/';
@@ -355,10 +356,17 @@ test('explicit add-account intent permits passkey and email login while preservi
     assert.equal((await post('login/username',{username:'seconduser'})).status,409);
     const started=await post('login/username',{username:'seconduser',addAccount:true});
     assert.equal(started.status,200);
-    assert.deepEqual(await started.json(),{method:'passkey',canEmail:true});
+    assert.deepEqual(await started.json(),{method:'passkey',canEmail:false,canIncoming:false});
+    const initial=await (await fetch(base+'me',{headers:{cookie:'__Host-authnjs='+second}})).json();
+    assert.equal(initial.account.emailCodeEnabled,false);
+    assert.deepEqual(initial.account.emailCodeAddresses,['second@example.test','chosen@example.test']);
+    assert.equal((await post('security/email-codes',{enabled:true},second)).status,422);
+    assert.equal((await post('security/email-codes',{enabled:true,address:'seconduser@mail.xcenter.it'},second)).status,422);
+    assert.equal((await post('security/email-codes',{enabled:true,address:'chosen@example.test'},second)).status,200);
+    assert.deepEqual(await (await post('login/username',{username:'seconduser',addAccount:true})).json(),{method:'passkey',canEmail:true,canIncoming:false});
     assert.deepEqual(codes,[]);
     const {ticket}=await (await post('login/request-code',{username:'seconduser',addAccount:true})).json();
-    assert.deepEqual(destinations,['second@example.test']);
+    assert.deepEqual(destinations,['chosen@example.test']);
     assert.ok(codes[0]);
     assert.equal((await post('login/code',{ticket,code:codes[0],addAccount:true},otherBrowser)).status,401);
     const completed=await post('login/code',{ticket,code:codes[0],addAccount:true});
@@ -368,8 +376,11 @@ test('explicit add-account intent permits passkey and email login while preservi
     const me=await (await fetch(base+'me',{headers:{cookie:active}})).json();
     assert.equal(me.account.profile.username,'seconduser');
     const activeToken=active.split('=')[1];
+    assert.equal(me.account.emailCodeAddress,'chosen@example.test');
+    assert.equal((await post('security/email-codes',{enabled:false},activeToken)).status,403);
+    db.prepare('INSERT INTO session_confirmations VALUES(?,?)').run(createHash('sha256').update(activeToken).digest('hex'),Date.now()+60000);
     assert.equal((await post('security/email-codes',{enabled:false},activeToken)).status,200);
-    assert.deepEqual(await (await post('login/username',{username:'seconduser',addAccount:true})).json(),{method:'passkey',canEmail:false});
+    assert.deepEqual(await (await post('login/username',{username:'seconduser',addAccount:true})).json(),{method:'passkey',canEmail:false,canIncoming:false});
     assert.equal((await post('login/request-code',{username:'seconduser',addAccount:true})).status,403);
   }finally{await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true});}
 });
@@ -460,5 +471,66 @@ test('native confirmation verifies the app account passkey independently of the 
 
     assert.equal(db.prepare('SELECT 1 AS found FROM session_confirmations WHERE hash=?').get(browserHash),undefined);
     assert.equal((await open(browserCookie)).status,403);
+  }finally{await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('email lock is account-wide and only verified passkeys or administrator recovery clear it',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'authnjs-email-lock-'));
+  const database=join(dir,'accounts.sqlite');
+  const origin='https://id.example.test';
+  const codes=[];
+  const service=createAccounts({database,origin,sendVerification:async item=>codes.push(item.code)});
+  const db=new DatabaseSync(database);
+  const timestamp=Date.now();
+  const digest=value=>createHash('sha256').update(value).digest();
+  db.exec("INSERT INTO accounts VALUES ('member','Member',0),('admin','Admin',0); INSERT INTO account_flags(owner,admin) VALUES('admin',1); INSERT INTO identity_profiles VALUES ('member','fixture','Member','User','adult'),('admin','adminfixture','Admin','User','adult'); INSERT INTO verified_emails VALUES ('member','fixture@example.net',1);");
+  const sessions=db.prepare('INSERT INTO account_sessions VALUES(?,?,?,?)');
+  const memberToken='m'.repeat(43),adminToken='a'.repeat(43);
+  sessions.run(digest(memberToken).toString('hex'),'member',timestamp,timestamp+600_000);
+  sessions.run(digest(adminToken).toString('hex'),'admin',timestamp,timestamp+600_000);
+  const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const {x,y}=publicKey.export({format:'jwk'});
+  const id=Buffer.from('email lock fixture').toString('base64url');
+  const cose=isoCBOR.encode(new Map([[1,2],[3,-7],[-1,1],[-2,Buffer.from(x,'base64url')],[-3,Buffer.from(y,'base64url')]]));
+  db.prepare('INSERT INTO passkeys VALUES(?,?,?,?,?,?,?)').run(id,'member','Fixture key',cose,0,'[]',timestamp);
+  const server=createServer((req,res)=>void service.handle(req,res,new URL(req.url,'http://localhost').pathname)).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port+'/account/';
+  const headers=token=>token?{cookie:'__Host-authnjs='+token}:{};
+  const post=(path,body,token,extra={})=>fetch(base+path,{method:'POST',body:JSON.stringify(body),headers:{origin,'Content-Type':'application/json','X-AuthNJS-Request':'account-consent',...headers(token),...extra}});
+  async function passkey(counter){
+    const opened=await post('login/options',{username:'fixture'});
+    assert.equal(opened.status,200);
+    const cookie=opened.headers.getSetCookie()[0].split(';')[0];
+    const options=await opened.json();
+    const clientData=Buffer.from(JSON.stringify({type:'webauthn.get',challenge:options.challenge,origin,crossOrigin:false}));
+    const authenticatorData=Buffer.concat([digest(new URL(origin).hostname),Buffer.from([5,0,0,0,counter])]);
+    const signature=sign('sha256',Buffer.concat([authenticatorData,digest(clientData)]),privateKey);
+    const response={id,rawId:id,type:'public-key',clientExtensionResults:{},response:{
+      clientDataJSON:clientData.toString('base64url'),authenticatorData:authenticatorData.toString('base64url'),signature:signature.toString('base64url'),userHandle:Buffer.from('member').toString('base64url'),
+    }};
+    return post('login/finish',{response},undefined,{cookie});
+  }
+  try{
+    assert.equal((await post('security/email-codes',{enabled:true,address:'fixture@example.net'},memberToken)).status,200);
+    const first=await (await post('login/request-code',{username:'fixture'})).json();
+    let bad=codes.at(-1)==='000000'?'111111':'000000';
+    for(let n=0;n<3;n++)assert.equal((await post('login/code',{ticket:first.ticket,code:bad})).status,401);
+    db.prepare('UPDATE email_signin_limits SET last_request=0 WHERE owner=?').run('member');
+    const second=await (await post('login/request-code',{username:'fixture'})).json();
+    bad=codes.at(-1)==='000000'?'111111':'000000';
+    assert.equal((await post('login/code',{ticket:second.ticket,code:bad})).status,401);
+    assert.equal((await post('login/code',{ticket:second.ticket,code:bad})).status,423);
+    assert.deepEqual(await (await fetch(base+'me',{headers:headers(memberToken)})).json(),{account:null,locked:true,emailLocked:true});
+    assert.equal((await post('login/request-code',{username:'fixture'})).status,403);
+    assert.equal((await passkey(1)).status,200);
+    assert.equal((await (await fetch(base+'me',{headers:headers(memberToken)})).json()).account.profile.username,'fixture');
+    assert.equal(db.prepare('SELECT failed FROM email_signin_limits WHERE owner=?').get('member').failed,0);
+    assert.equal(db.prepare('SELECT requests FROM email_signin_limits WHERE owner=?').get('member').requests,2);
+    assert.equal((await post('admin/account-status',{username:'fixture',action:'lock'},adminToken)).status,200);
+    assert.equal((await passkey(2)).status,200);
+    assert.deepEqual(await (await fetch(base+'me',{headers:headers(memberToken)})).json(),{account:null,locked:true});
+    assert.equal((await post('admin/account-status',{username:'fixture',action:'unlock'},adminToken)).status,200);
+    assert.equal((await (await fetch(base+'me',{headers:headers(memberToken)})).json()).account.profile.username,'fixture');
   }finally{await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true});}
 });

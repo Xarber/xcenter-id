@@ -12,6 +12,8 @@ import {createInboundServer} from './smtp-inbound.mjs';
 import {createAccounts} from './accounts.mjs';
 import {openMailSenderTrust} from './mail-sender-trust.mjs';
 import {openInboundVerification} from './inbound-verification.mjs';
+import {openEmailSignIn} from './email-signin.mjs';
+import {randomBytes} from 'node:crypto';
 
 test('inbound verification authenticates signed sender, code, full body and single use',async()=>{
   const directory=mkdtempSync(join(tmpdir(),'xcenter-inbound-'));
@@ -65,6 +67,31 @@ test('inbound verification authenticates signed sender, code, full body and sing
     assert.equal(db.prepare('SELECT owner FROM verified_emails WHERE address=?').get('sender@example.net').owner,'owner');
     assert.equal(await inbox.receive(good,peer),false);
     assert.equal(inbox.pending('owner'),null);
+    // Incoming sign-in has a distinct secret from the polling ticket and requires the selected, signed sender.
+    const login=openEmailSignIn(db,{incoming:true,secret:randomBytes(32)});
+    login.configure('owner','sender@example.net');
+    const pending=await login.start('owner','sender@example.net','web','incoming');
+    const loginDraft=new URL(pending.mailto);
+    const {message:loginRaw}=await transport.sendMail({from:'sender@example.net',to:loginDraft.pathname,subject:loginDraft.searchParams.get('subject'),text:loginDraft.searchParams.get('body')});
+    const {message:wrongSender}=await transport.sendMail({from:'other@example.net',to:loginDraft.pathname,subject:loginDraft.searchParams.get('subject'),text:loginDraft.searchParams.get('body')});
+    assert.equal(await inbox.receive(loginRaw,peer),false);
+    assert.equal(await inbox.receive(await signed(wrongSender),peer),false);
+    assert.equal(login.finishIncoming(pending.ticket,'native').status,401);
+    assert.deepEqual(login.finishIncoming(pending.ticket,'web'),{pending:true});
+    const signedLogin=await signed(loginRaw);
+    assert.equal(await inbox.receive(signedLogin,peer),true);
+    assert.equal(await inbox.receive(signedLogin,peer),false);
+    assert.equal(login.finishIncoming(loginDraft.searchParams.get('subject').split(' ').at(-1),'web').status,401);
+    assert.equal(login.finishIncoming(pending.ticket,'web').owner,'owner');
+    assert.equal(login.finishIncoming(pending.ticket,'web').status,401);
+    // Changing the enrolled address invalidates the outstanding challenge.
+    db.prepare('UPDATE email_signin_limits SET last_request=0 WHERE owner=?').run('owner');
+    const another=await login.start('owner','sender@example.net','web','incoming');
+    const anotherDraft=new URL(another.mailto);
+    const {message:anotherRaw}=await transport.sendMail({from:'sender@example.net',to:anotherDraft.pathname,subject:anotherDraft.searchParams.get('subject'),text:anotherDraft.searchParams.get('body')});
+    login.configure('owner',null);
+    assert.equal(await inbox.receive(await signed(anotherRaw),peer),false);
+    assert.equal(login.finishIncoming(another.ticket,'web').status,401);
     // A fresh signed proof may transfer a verified address; requesting a code alone cannot.
     const transfer=inbox.start('other','sender@example.net');assert.equal(transfer.ok,true);
     assert.equal(db.prepare('SELECT owner FROM verified_emails WHERE address=?').get('sender@example.net').owner,'owner');

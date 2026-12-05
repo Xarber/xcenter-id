@@ -38,9 +38,9 @@ test('email sign-in is delivery-dependent, rate-limited, channel-bound and singl
   assert.equal((await email.start('account','qa@example.test','native')).status,429);
   const {code}=sent[0];
   assert.match(code,/^\d{6}$/);
-  assert.equal(email.finish(ticket,code,'web'),null);
-  assert.equal(email.finish(ticket,code,'native'),'account');
-  assert.equal(email.finish(ticket,code,'native'),null);
+  assert.equal(email.finish(ticket,code,'web').status,401);
+  assert.equal(email.finish(ticket,code,'native').owner,'account');
+  assert.equal(email.finish(ticket,code,'native').status,401);
   assert.equal((await openEmailSignIn(db,{secret:randomBytes(32)}).start('account','qa@example.test','web')).status,503);
   db.close();
 });
@@ -86,4 +86,45 @@ test('native app approvals retain the signed-in account only for the exact revie
     assert.equal(store.browserSession(exchanged.key),null);
     assert.equal(store.exchange(ticket,()=>true),null);
   }finally{db.close();}
+});
+
+
+test('email challenges expire after three incorrect codes or five minutes and enforce the persistent daily and lifetime limits',async()=>{
+  const db=database();
+  const sent=[];
+  let now=10*86400_000;
+  const locked=[];
+  const secret=randomBytes(32);
+  const open=()=>openEmailSignIn(db,{send:async item=>sent.push(item),incoming:true,secret,now:()=>now,onLock:owner=>locked.push(owner)});
+  let service=open();
+  const first=await service.start('account','qa@example.test','web');
+  const wrong=sent[0].code==='000000'?'111111':'000000';
+  for(let n=0;n<3;n++)assert.equal(service.finish(first.ticket,wrong,'web').status,401);
+  assert.equal(service.finish(first.ticket,sent[0].code,'web').status,401);
+  assert.deepEqual(locked,[]);
+  now+=60_001;
+  service=open(); // A new server instance cannot reset the failed-attempt counter.
+  const second=await service.start('account','qa@example.test','web');
+  const miss=sent[1].code==='000000'?'111111':'000000';
+  assert.equal(service.finish(second.ticket,miss,'web').status,401);
+  assert.equal(service.finish(second.ticket,miss,'web').status,423);
+  assert.deepEqual(locked,['account']);
+  assert.equal(service.isLocked('account'),true);
+  assert.equal(service.finish(second.ticket,sent[1].code,'web').status,401);
+  now+=60_001;assert.equal((await service.start('account','qa@example.test','web','incoming')).status,423);
+  service.resetFailures('account');
+  assert.equal(service.isLocked('account'),false);
+  const third=await service.start('account','qa@example.test','web');
+  now+=5*60_000;
+  assert.equal(service.finish(third.ticket,sent[2].code,'web').status,401);
+  assert.equal((await service.start('account','qa@example.test','web','incoming')).status,429);
+  now=11*86400_000;
+  const next=await service.start('account','qa@example.test','web','incoming');
+  assert.equal(next.method,'incoming');
+  const draft=new URL(next.mailto);
+  assert.equal(draft.pathname,'verify@mail.xcenter.it');
+  assert.match(draft.searchParams.get('subject'),/^X-Center ID email sign-in [A-Za-z0-9_-]{43}$/);
+  assert.deepEqual(service.finishIncoming(next.ticket,'web'),{pending:true});
+  assert.equal(service.finishIncoming(next.ticket,'native').status,401);
+  db.close();
 });

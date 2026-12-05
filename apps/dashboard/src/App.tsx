@@ -65,6 +65,7 @@ function NativeAccount() {
   const [token,setToken]=useState<string|null>(null);
   const [account,setAccount]=useState<Account|null>(null);
   const [locked,setLocked]=useState(false);
+  const [emailLock,setEmailLock]=useState(false);
   const [loading,setLoading]=useState(true);
   const [pending,setPending]=useState(false);
   const [pendingAction,setPendingAction]=useState<'passkey'|'signup'>('passkey');
@@ -153,7 +154,7 @@ function NativeAccount() {
     if(!select&&activeRef.current!==value)return;
     if(result.locked){
       if(select)await remember(value,storedRef.current);
-      setToken(value);setAccount(null);setLocked(true);return;
+      setToken(value);setAccount(null);setLocked(true);setEmailLock(!!result.emailLocked);return;
     }
     if(!result.account){
       if(select&&activeRef.current!==value){
@@ -202,7 +203,7 @@ function NativeAccount() {
     finally{setPending(false);}
   }
   async function signIn(signUp=false,adding=false,qr=false,username?:string){
-    if(pending||storedRef.current.length>=3)return;
+    if(pending||storedRef.current.length>=3&&!locked)return;
     setPending(true);setError('');
     try {
       const value=await nativePasskeySession(signUp,adding,qr,username);
@@ -310,6 +311,7 @@ function NativeAccount() {
         {loading?<ActivityIndicator accessibilityLabel="Opening account"/>:locked&&token?
           <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
             <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>Account locked</Text>
+            {emailLock&&action('Unlock with a passkey','finger-print',()=>void signIn(false,false,false,storedRef.current.find(item=>item.token===token)?.username))}
             <NativeSupport token={token} colors={colors}/>
             {action('Check again','refresh-outline',()=>void load(token).catch(()=>setError('Could not check your account.')))}
             {action('Sign out','log-out-outline',()=>void signOut())}
@@ -324,6 +326,8 @@ function NativeAccount() {
           <AccountEntry transparent={false} onSignIn={()=>{setPendingAction('passkey');void signIn();}} onCreateAccount={()=>{setPendingAction('signup');void signIn(true);}} pending={pending} pendingAction={pendingAction} error={error}
             onUsernamePasskey={username=>{setPendingAction('passkey');void signIn(false,false,false,username);}}
             onEmailRequest={username=>nativeRequest('login/request-code',undefined,{username})}
+            onIncomingRequest={username=>nativeRequest('login/incoming',undefined,{username})}
+            onIncomingCheck={async ticket=>{setEntryBusy(true);try{const result=await nativeRequest('login/incoming/check',undefined,{ticket});if(result.pending)return false;await useSession(result.token);return true;}finally{setEntryBusy(false);}}}
             onUsernameSubmit={async username=>{setEntryBusy(true);try{return await nativeRequest('login/username',undefined,{username});}finally{setEntryBusy(false);}}}
             onCodeSubmit={async(ticket,code)=>{setEntryBusy(true);try{const session=await nativeRequest('login/code',undefined,{ticket,code});await useSession(session.token);}finally{setEntryBusy(false);}}}/>
           {action('Sign in on another device','qr-code-outline',()=>void signIn(false,false,true))}

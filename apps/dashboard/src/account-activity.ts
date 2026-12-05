@@ -1,6 +1,6 @@
 export type ActivityEvent = {
   id:number;
-  kind:'sign-in'|'linked'|'permissions'|'unlinked'|'app-sign-out';
+  kind:'sign-in'|'email-signin-lock'|'email-signin-unlock'|'linked'|'permissions'|'unlinked'|'app-sign-out';
   subject:string|null;
   created:number;
   detail:null|{added?:string[];removed?:string[];sharedData?:boolean};
@@ -8,6 +8,8 @@ export type ActivityEvent = {
 
 export const activityTitle:Record<ActivityEvent['kind'],string>={
   'sign-in':'Signed in',
+  'email-signin-lock':'Account locked after incorrect email codes',
+  'email-signin-unlock':'Account unlocked with a passkey',
   linked:'App linked',
   permissions:'App permissions changed',
   unlinked:'App unlinked',

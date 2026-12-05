@@ -5,11 +5,11 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const config=JSON.parse(readFileSync(process.env.AUTHNJS_MAIL_CONFIG)),directory=process.env.AUTHNJS_DATA_DIR;
  const database=join(directory,'accounts.sqlite'),credentials=openMailCredentials(database),limits=openMailLimits(database,config.externalLimits);
  const identity=JSON.parse(readFileSync(process.env.AUTHNJS_OIDC_CONFIG,'utf8'));
- const accounts=createAccounts({database,origin:process.env.AUTHNJS_ACCOUNT_ORIGIN,profileKey:Buffer.from(identity.profileKey,'hex')});
+ const accounts=createAccounts({database,origin:process.env.AUTHNJS_ACCOUNT_ORIGIN,profileKey:Buffer.from(identity.profileKey,'hex'),inboundVerification:!!config.inboundVerification});
  const mail=openMailStore({accountsPath:database,mailPath:join(directory,'mail.sqlite'),configuration:config,accountService:accounts});
  const outbound=createOutboundMail({...config,localDelivery:{host:process.env.AUTHNJS_LOCAL_SMTP_HOST??'172.17.0.1'}},{limits,
   senderName:owner=>{const person=accounts.identity(owner);return person&&[person.givenName,person.surname].join(' ');},
-  allowSender:(owner,from)=>accounts.mailboxSender(owner,from),deliverLocal:(recipient,raw,from)=>mail.receive([recipient],raw,accounts.badgeForAddress(from))});
+  allowSender:(owner,from)=>accounts.mailboxSender(owner,from),receiveSignIn:(owner,from,subject,text)=>accounts.receiveLocalSignIn(owner,from,subject,text),deliverLocal:(recipient,raw,from)=>mail.receive([recipient],raw,accounts.badgeForAddress(from))});
  const tls={key:readFileSync(config.tlsKeyFile),cert:readFileSync(config.tlsCertificateFile)};
  const submission=createMailSubmission({tls,credentials,accounts,outbound}),imap=createImapServer({tls,credentials,store:mail});
  for(const [server,port,service]of [[submission,2465,'submission'],[imap,2993,'imap']]){

@@ -4,7 +4,7 @@ import nodemailer from 'nodemailer';
 
 const recipientPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/i;
 
-export function createOutboundMail(config,{limits,deliverLocal,allowSender,senderName,saveSent}={}) {
+export function createOutboundMail(config,{limits,deliverLocal,allowSender,senderName,saveSent,receiveSignIn}={}) {
   if (!config?.userSubmission && !config?.localDelivery) return null;
   const domain = config.mailboxDomain ?? 'mail.xcenter.it';
   if(!['mail.xcenter.it','xcenter.it'].includes(domain)||!config.inboundDomains?.includes(domain)){
@@ -58,6 +58,7 @@ export function createOutboundMail(config,{limits,deliverLocal,allowSender,sende
       rate.count++;
       total++;
       const message={from:fromHeader,to:recipient,subject,...content};
+      const isSignIn=recipient.toLowerCase()==='verify@mail.xcenter.it'&&subject.startsWith('X-Center ID email sign-in ');
       const deliverDirectly=!external&&deliverLocal;
       let raw;
       try {
@@ -65,7 +66,10 @@ export function createOutboundMail(config,{limits,deliverLocal,allowSender,sende
           const composer=nodemailer.createTransport({streamTransport:true,buffer:true,disableFileAccess:true,disableUrlAccess:true});
           raw=(await composer.sendMail(message)).message;
         }
-        if(deliverDirectly){
+        if(isSignIn&&receiveSignIn){
+          // The sender has already been authenticated and checked against its owned mailbox identity.
+          if(!receiveSignIn(owner,from,subject,text))throw new Error('Sign-in request unavailable');
+        }else if(deliverDirectly){
           if(!deliverLocal(recipient,raw,from))throw new Error('Local mailbox unavailable');
         }else await client.sendMail({...(raw?{raw}:message),envelope:{from,to:[recipient]}});
       } catch { return {status:503,error:'The mail provider did not accept the message.'}; }
