@@ -1,6 +1,6 @@
 {
   "0.23.0": {
-    "revision": "5238c8c802d2e922570e9e4290867f01557316d5",
+    "revision": "886d68e7a7541282c5f4f7d0f5bdb0f01af9068e",
     "commits": [
       {
         "id": "82ac8e4b082376bcc02b53e0beb2b6d685e462c4",
@@ -16,6 +16,16 @@
         "id": "5238c8c802d2e922570e9e4290867f01557316d5",
         "title": "feat(identity): require selected email and enforce sign-in limits",
         "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/SECURITY.md, packages/expo, services/api."
+      },
+      {
+        "id": "750a3ccc3cd854b8eab304593d9582faa80d3730",
+        "title": "docs(release): record email sign-in controls for 0.23.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "886d68e7a7541282c5f4f7d0f5bdb0f01af9068e",
+        "title": "fix(identity): invalidate legacy email challenges during migration",
+        "detail": "Changed areas: services/api."
       }
     ]
   },
