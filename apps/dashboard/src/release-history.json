@@ -1,5 +1,33 @@
 [
   {
+    "version": "0.23.0",
+    "date": "2026-12-05",
+    "revision": "5238c8c802d2e922570e9e4290867f01557316d5",
+    "title": "Safer email sign-in",
+    "status": "Development",
+    "features": [
+      [
+        "key",
+        "Choose your sign-in email",
+        "Email sign-in is off by default. Select one verified email in Sign-in & security after confirming your identity."
+      ],
+      [
+        "mail",
+        "Send an email to sign in",
+        "Open a prepared message from the selected verified address and check sign-in on your original device."
+      ],
+      [
+        "shield",
+        "Recover from incorrect sign-in attempts",
+        "Codes expire after five minutes or three incorrect attempts. Three requests per day and five cumulative incorrect attempts protect the account; unlock with a passkey or contact support."
+      ]
+    ],
+    "fixes": [
+      "Email-authenticated sessions require a passkey before privileged account operations.",
+      "The native mailbox preview includes the integrated mail workspace."
+    ]
+  },
+  {
     "version": "0.22.0",
     "date": "2026-12-04",
     "revision": "0d8e08f56adc8bb7a51024109f5f5d8842c05a63",

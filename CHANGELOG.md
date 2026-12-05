@@ -3,6 +3,21 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 0.23.0 · 2026-12-05
+
+Development
+
+### Safer email sign-in
+
+- **Choose your sign-in email**. Email sign-in is off by default. Select one verified email in Sign-in & security after confirming your identity.
+- **Send an email to sign in**. Open a prepared message from the selected verified address and check sign-in on your original device.
+- **Recover from incorrect sign-in attempts**. Codes expire after five minutes or three incorrect attempts. Three requests per day and five cumulative incorrect attempts protect the account; unlock with a passkey or contact support.
+
+### Fixes & Improvements
+
+- Email-authenticated sessions require a passkey before privileged account operations.
+- The native mailbox preview includes the integrated mail workspace.
+
 ## 0.22.0 · 2026-12-04
 
 Web rollout

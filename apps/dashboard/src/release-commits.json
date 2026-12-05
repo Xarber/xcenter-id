@@ -1,4 +1,24 @@
 {
+  "0.23.0": {
+    "revision": "5238c8c802d2e922570e9e4290867f01557316d5",
+    "commits": [
+      {
+        "id": "82ac8e4b082376bcc02b53e0beb2b6d685e462c4",
+        "title": "docs(release): include native mailbox in 0.22 preview notes",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "f122a2bb338cd3cf5b1f9d6d8183d86ace486b7f",
+        "title": "docs(release): record native mailbox preview submission",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md."
+      },
+      {
+        "id": "5238c8c802d2e922570e9e4290867f01557316d5",
+        "title": "feat(identity): require selected email and enforce sign-in limits",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/SECURITY.md, packages/expo, services/api."
+      }
+    ]
+  },
   "0.22.0": {
     "revision": "0d8e08f56adc8bb7a51024109f5f5d8842c05a63",
     "commits": [
