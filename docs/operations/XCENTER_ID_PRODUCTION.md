@@ -311,3 +311,7 @@ Backups passed SQLite integrity checks at `/srv/xcenter/data/.xcenter-id-rollbac
 ## 5 December secure folder settings
 
 Production 0.25.1 serves `0fdbf3ac04cdd990a3c3cb541bb8a79a2391a96d` on 18882. The public bundle checksum matched the Chrome-tested export. The sample route and staged secure-file test passed. Mail listeners remain in service. The sole running web/API rollback is `a2768a5` on 18878. Both prior proxy files and validated SQLite snapshots are under `/srv/xcenter/infra/changes/pre-folder-settings-0fdbf3a` and `/srv/xcenter/data/.xcenter-id-rollbacks/pre-folder-settings-0fdbf3a.gil7Ko`, respectively. Prefer a forward fix when possible. The rollback still protects files but cannot unlock folders configured with a four- or five-digit PIN.
+
+## 5 December folder protection controls
+
+Production 0.26.0 serves `a7b253f21dd30e20726e2ed95fa65b809dd64671` on 18884. The sample route, issuer, staged secure-file test and public JavaScript checksum passed. The sole running web/API rollback is `0fdbf3a` on 18882. Its code understands the same secure-folder schema and honors the resulting locks. Both previous proxy files are under `/srv/xcenter/infra/changes/pre-folder-protection-a7b253f`. SQLite snapshots passed quick checks under `/srv/xcenter/data/.xcenter-id-rollbacks/pre-folder-protection-a7b253f.Ivqmpi`. No production account was used to verify conversion.
