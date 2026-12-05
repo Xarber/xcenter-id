@@ -291,3 +291,7 @@ Production web/API 0.24.2 serves `e61676de3c0f32de152714f42b4c389ecfcb550c` on l
 SQLite backups passed quick checks under `/srv/xcenter/data/.xcenter-id-rollbacks/pre-dashboard-e61676d.whfAcT`. To roll back, restore `/srv/xcenter/infra/changes/pre-dashboard-e61676d/id.xcenter.it.conf` and validate and reload Nginx to reach the retained 18872 process. The cutover updated only the web/API container and added no schema migration.
 
 [Provider source quality](https://github.com/Xarber/xcenter-id/actions/runs/47525887952) and [SDK quality](https://github.com/Xarber/xcenter-id-sdk/actions/runs/47525760785) passed. The SDK validation covered Swift, Android, Flutter and web. The promoted SDK source is `9b7af00`. The [provider native preview](https://github.com/Xarber/xcenter-id/actions/runs/47525888027) uses the deployed revision. Installed-device verification and applying the SDK update in other apps were outside the smoke test.
+
+## Web/API rollback retention
+
+Keep one live web/API container and at most one running web/API rollback, normally the immediate predecessor. After validating the new production revision and its predecessor, check the full active Nginx configuration before stopping the superseded rollback. An isolated staging container is removed when staging finishes. Active mail listeners and the separately routed sample apps on 18825 serve live traffic. Retain deployment files and SQLite backups under the existing backup policy.

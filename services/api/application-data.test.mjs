@@ -93,6 +93,7 @@ test('verified app databases isolate users and services, encrypt records and gat
   assert.equal(data.containers('user1').find(item=>item.client==='a').canManage,false);
   const container=(path='',extra={})=>request('/account/file-containers/a'+path,{cookie:'session',...extra});
   assert.equal((await container('',{cookie:'user'})).status,404);
+  assert.equal((await container('/posts',{cookie:'user'})).status,404);
   assert.equal((await container('/posts/one',{cookie:'user'})).status,404);
   assert.equal((await container('/posts/one?edit=1',{cookie:'user'})).status,404);
   assert.equal((await container('/posts/one?edit=1',{cookie:'admin'})).status,404);
@@ -105,6 +106,19 @@ test('verified app databases isolate users and services, encrypt records and gat
   assert.equal((await container('/posts/service')).status,404);
   assert.equal(data.containers('developer').find(item=>item.client==='a').canManage,true);
   assert.deepEqual((await (await container()).json()).collections,[{collection:'posts',records:1,bytes:1024+Buffer.byteLength(JSON.stringify({private:true}))}]);
+  const personalListing=await container('/posts');
+  assert.equal(personalListing.status,200);
+  assert.deepEqual(await personalListing.json(),{
+    records:[{id:'one',bytes:1024+Buffer.byteLength('{"private":true}'),sha256:createHash('sha256').update('{"private":true}').digest('hex')}],
+    nextCursor:null,
+  });
+  const servicePath='/account/app-storage/'+registrations[0].id+'/browse/posts';
+  const serviceListing=await request(servicePath,{cookie:'session'});
+  assert.equal(serviceListing.status,200);
+  assert.deepEqual((await serviceListing.json()).records.map(({id,sha256})=>({id,sha256})),[
+    {id:'service',sha256:createHash('sha256').update(JSON.stringify('backend only')).digest('hex')},
+  ]);
+  assert.equal((await request(servicePath,{cookie:'user'})).status,404);
   assert.deepEqual(await (await container('/posts/one?edit=1')).json(),{revision:1,data:{private:true},sha256:createHash('sha256').update('{"private":true}').digest('hex')});
   assert.deepEqual(await (await container('/posts/one')).json(),{private:true});
   assert.equal((await container('/posts/one',{...details,method:'DELETE',body:{revision:1}})).status,200);

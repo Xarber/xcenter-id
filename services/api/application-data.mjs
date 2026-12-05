@@ -130,7 +130,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
     }
     const cursor=url.searchParams.get('cursor')??'';
     if(cursor&&!/^[A-Za-z0-9_-]{1,120}$/.test(cursor))fail(422,'Invalid cursor.');
-    const rows=db.prepare('SELECT id,bytes FROM app_records WHERE client=? AND owner=? AND collection=? AND id>? ORDER BY id LIMIT 101').all(client,owner,collection,cursor);
+    const rows=db.prepare('SELECT * FROM app_records WHERE client=? AND owner=? AND collection=? AND id>? ORDER BY id LIMIT 101').all(client,owner,collection,cursor);
     return answer(200,{records:rows.slice(0,100).map(row=>({id:row.id,bytes:row.bytes,sha256:decode(row).sha256})),nextCursor:rows.length>100?rows[99].id:null});
   }
   const sharing=client=>({shared:JSON.parse(setting(client)?.shared??'[]'),requests:JSON.parse(setting(client)?.requests??'[]')});
