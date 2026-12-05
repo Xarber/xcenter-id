@@ -1,6 +1,6 @@
 {
   "0.24.2": {
-    "revision": "241c61dadc68feb51caaa8096dee0858ef394ddf",
+    "revision": "b1a7fed4288bd8d5ea736f74e4d90fe31e1b796b",
     "commits": [
       {
         "id": "3e7d984a35c60ee97a5255f156fc80994ad40ab3",
@@ -16,6 +16,16 @@
         "id": "241c61dadc68feb51caaa8096dee0858ef394ddf",
         "title": "fix(identity): recover app sessions after email eligibility changes",
         "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/MAIL.md, packages/expo, services/api and 1 more."
+      },
+      {
+        "id": "92ec9c06d3eae95f913370ceb7f6feb96b8d7c2b",
+        "title": "docs(release): record automatic confirmation and email recovery in 0.24.2",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "b1a7fed4288bd8d5ea736f74e4d90fe31e1b796b",
+        "title": "fix(mail): confirm verification links opened on the current profile",
+        "detail": "Changed areas: apps/dashboard."
       }
     ]
   },
