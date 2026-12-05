@@ -275,9 +275,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
     function folderEntry(row){
       const lock=secure.lock(owner,row.id);
-      return {...unpack(row,false),...(lock?{secure:true,...(lock.hidden_key?{hidden:true}:{})}:{})};
+      return {...unpack(row,false),...(lock?{secure:true,method:lock.method,...(lock.hidden_key?{hidden:true}:{})}:{})};
     }
-    const secureAction=/^\/account\/files\/secure\/(enroll|reveal|unlock|options|hide|lock)$/.exec(path)?.[1];
+    const secureAction=/^\/account\/files\/secure\/(enroll|reveal|unlock|options|hide|unhide|pin|leave|lock)$/.exec(path)?.[1];
     if(secureAction){
       if(delegated||req.method!=='POST'||!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent'){
         return json(res,403,{error:'Use the account dashboard for secure folders.'});

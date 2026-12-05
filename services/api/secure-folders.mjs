@@ -3,7 +3,7 @@ import {generateAuthenticationOptions,generateRegistrationOptions,verifyAuthenti
 
 const challengeLifetime=3*60_000;
 const unlockLifetime=15*60_000;
-const pinPattern=/^[0-9]{6,12}$/;
+const pinPattern=/^[0-9]{4,12}$/;
 const uid=/^[0-9a-f]{8}-[0-9a-f-]{27}$/;
 const problem=(status,message)=>Object.assign(new Error(message),{status});
 
@@ -47,9 +47,9 @@ export function openSecureFolders({db,key,origin,accounts,now=Date.now}){
   }
   function consume(session,ticket,action,folder){
     const value=typeof ticket==='string'&&challenges.get(ticket);
-    if(!value||value.hash!==session.hash||value.action!==action||value.expires<=now()||
+    if(!value||value.used||value.hash!==session.hash||value.action!==action||value.expires<=now()||
       (folder!==undefined&&value.folder!==folder))throw problem(409,'This request expired. Start again.');
-    challenges.delete(ticket);
+    value.used=true;
     return value;
   }
   function canReveal(session,folder){
@@ -75,6 +75,17 @@ export function openSecureFolders({db,key,origin,accounts,now=Date.now}){
     clean(grants);
     grants.set(bucketKey(session,folder),{expires:now()+unlockLifetime});
   }
+  function lockSession(session,folder){
+    grants.delete(bucketKey(session,folder));
+    revealed.delete(bucketKey(session,folder));
+    for(const [ticket,value] of challenges)if(value.hash===session.hash&&value.folder===folder)challenges.delete(ticket);
+  }
+  function pinVerifier(owner,pin){
+    if(typeof pin!=='string'||!pinPattern.test(pin))throw problem(422,'Use a PIN with 4–12 digits. Six or more is recommended.');
+    rateLimit(pinAttempts,owner,30,'Wait a moment before trying more folder PINs.');
+    const salt=randomBytes(16).toString('hex');
+    return {salt,verifier:derive(owner,pin,salt)};
+  }
   function reveal(session,folder){
     clean(revealed);
     revealed.set(bucketKey(session,folder),{expires:now()+unlockLifetime});
@@ -93,10 +104,7 @@ export function openSecureFolders({db,key,origin,accounts,now=Date.now}){
     hidden,
     async prepare(session,input){
       if(input?.method==='pin'){
-        if(typeof input.pin!=='string'||!pinPattern.test(input.pin))throw problem(422,'Use a PIN with 6–12 digits.');
-        rateLimit(pinAttempts,session.owner,30,'Wait a moment before trying more folder PINs.');
-        const salt=randomBytes(16).toString('hex');
-        return {id:randomUUID(),method:'pin',salt,verifier:derive(session.owner,input.pin,salt)};
+        return {id:randomUUID(),method:'pin',...pinVerifier(session.owner,input.pin)};
       }
       if(input?.method!=='passkey')throw problem(422,'Choose PIN or passkey.');
       const challenge=consume(session,input.ticket,'enroll');
@@ -126,6 +134,14 @@ export function openSecureFolders({db,key,origin,accounts,now=Date.now}){
         return {folder,parent:parents.at(-1)??null};
       }
       if(!web(req,session))throw problem(403,'Use the X-Center ID website for secure folders.');
+      if(action==='leave'){
+        const from=typeof input.from==='string'&&uid.test(input.from)?findTrail(input.from):null;
+        const target=typeof input.target==='string'&&uid.test(input.target)?findTrail(input.target):null;
+        for(const folder of from??[]){
+          if(!target?.includes(folder)&&item.get(owner,folder))lockSession(session,folder);
+        }
+        return {ok:true};
+      }
       if(action==='enroll'){
         const folder=randomUUID();
         const label=(accounts.username?.(owner)??'xcenter')+'-sf'+folder;
@@ -140,22 +156,28 @@ export function openSecureFolders({db,key,origin,accounts,now=Date.now}){
       if(!ancestors||lock.hidden_key&&!canReveal(session,folder)||access(req,session,ancestors.slice(0,-1))){
         throw problem(404,'Folder unavailable.');
       }
-      if(action==='hide'){
+      if(action==='hide'||action==='unhide'||action==='pin'){
         if(access(req,session,ancestors))throw problem(423,'Unlock the secure folder first.');
-        const phrase=normalize(input.phrase);
-        if(phrase.length<8||phrase.length>160)throw problem(422,'Use a passphrase with 8–160 characters.');
-        try{db.prepare('UPDATE secure_folders SET hidden_key=? WHERE owner=? AND folder=?')
-          .run(keyed('secure-folder-hidden',owner,phrase),owner,folder);}
-        catch(error){if(error.code?.startsWith('ERR_SQLITE_CONSTRAINT'))throw problem(409,'Choose a different passphrase.');throw error;}
-        // Hiding ends discovery and unlock access on every other browser session.
+        if(action==='pin'){
+          if(lock.method!=='pin')throw problem(422,'This folder uses a passkey.');
+          const {salt,verifier}=pinVerifier(owner,input.pin);
+          db.prepare('UPDATE secure_folders SET salt=?,verifier=?,failures=0,cooldown=0 WHERE owner=? AND folder=?')
+            .run(salt,verifier,owner,folder);
+        }else{
+          const phrase=normalize(input.phrase);
+          if(action==='hide'&&(phrase.length<8||phrase.length>160))throw problem(422,'Use a passphrase with 8–160 characters.');
+          const hiddenKey=action==='hide'?keyed('secure-folder-hidden',owner,phrase):null;
+          try{db.prepare('UPDATE secure_folders SET hidden_key=? WHERE owner=? AND folder=?').run(hiddenKey,owner,folder);}
+          catch(error){if(error.code?.startsWith('ERR_SQLITE_CONSTRAINT'))throw problem(409,'Choose a different passphrase.');throw error;}
+        }
         for(const map of [grants,revealed])for(const key of map.keys())if(key.endsWith(':'+folder))map.delete(key);
-        reveal(session,folder);
+        for(const [ticket,value] of challenges)if(value.folder===folder)challenges.delete(ticket);
+        if(action==='hide'||action==='pin'&&lock.hidden_key)reveal(session,folder);
         grant(session,folder);
         return {ok:true};
       }
       if(action==='lock'){
-        grants.delete(bucketKey(session,folder));
-        revealed.delete(bucketKey(session,folder));
+        lockSession(session,folder);
         return {ok:true};
       }
       if(action==='options'&&lock.method==='passkey'){
@@ -181,7 +203,7 @@ export function openSecureFolders({db,key,origin,accounts,now=Date.now}){
           credential:{id:lock.credential_id,publicKey:lock.public_key,counter:lock.counter,transports:JSON.parse(lock.transports)}}).catch(()=>null);
         const live=accounts.current(req);
         const latest=item.get(owner,folder), latestTrail=latest&&findTrail(folder);
-        if(!result?.verified||live?.hash!==session.hash||!latestTrail||latest.hidden_key&&!canReveal(session,folder)||
+        if(!result?.verified||challenges.get(input.ticket)!==challenge||live?.hash!==session.hash||!latestTrail||latest.hidden_key&&!canReveal(session,folder)||
           access(req,session,latestTrail.slice(0,-1))||
           !db.prepare('UPDATE secure_folders SET counter=? WHERE owner=? AND folder=? AND counter=?')
             .run(result.authenticationInfo.newCounter,owner,folder,lock.counter).changes)throw problem(403,'Could not verify the folder passkey.');

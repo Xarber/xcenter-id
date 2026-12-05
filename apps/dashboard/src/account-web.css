@@ -368,3 +368,4 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-folder-secure-toggle[aria-pressed=true]{color:var(--blue);background:var(--soft)}
 .xc-secure-dialog h2{margin:0;overflow-wrap:anywhere}
 .xc-secure-dialog form{margin-top:12px}
+.xc-file-toolbar-actions{display:flex;align-items:center;gap:.25rem;flex:none}

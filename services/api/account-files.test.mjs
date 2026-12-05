@@ -348,6 +348,8 @@ test('secure file trees deny delegated tokens, keep browser unlocks separate, an
   assert.deepEqual(await challenge.json(),{status:423,error:'Unlock the secure folder to continue.',folder:vault,method:'pin'});
   assert.equal((await call('native','?folder='+vault)).status,423);
   assert.equal((await call('native','/secure/unlock','POST',{folder:vault,pin})).status,403);
+  assert.equal((await call('browser','/folders/'+vault,'PATCH',{name:'Locked rename'})).status,404);
+  assert.equal((await call('browser','/folders/'+vault+'?recursive=1','DELETE')).status,404);
   assert.equal((await call('other','/secure/unlock','POST',{folder:vault,pin:'000000'})).status,403);
   assert.equal((await call('browser','/secure/unlock','POST',{folder:vault,pin})).status,200);
 
@@ -393,6 +395,25 @@ test('secure file trees deny delegated tokens, keep browser unlocks separate, an
   assert.equal((await call('other','?folder='+vault)).status,423);
   assert.equal((await call('other','/secure/unlock','POST',{folder:vault,pin})).status,200);
   assert.equal((await call('other','?folder='+nested)).status,200);
+  assert.equal((await call('other','/secure/leave','POST',{from:nested,target:vault})).status,200);
+  assert.equal((await call('other','?folder='+vault)).status,200);
+  assert.equal((await call('other','/secure/leave','POST',{from:vault,target:outer})).status,200);
+  assert.equal((await call('other','?folder='+vault)).status,404);
+  assert.equal((await (await call('other','?folder='+outer)).json()).folders.length,0);
+  assert.equal((await call('other','/folders/'+vault,'PATCH',{name:'Locked rename'})).status,404);
+  assert.equal((await call('other','/folders/'+vault+'?recursive=1','DELETE')).status,404);
+  assert.deepEqual(await (await call('other','/secure/reveal','POST',{phrase})).json(),{folder:vault,parent:outer});
+  assert.equal((await call('other','/secure/unlock','POST',{folder:vault,pin})).status,200);
+  assert.equal((await call('other','/secure/hide','POST',{folder:vault,phrase:'replacement discovery phrase'})).status,200);
+  assert.deepEqual(await (await call('browser','/secure/reveal','POST',{phrase})).json(),{});
+  assert.equal((await call('other','/secure/unhide','POST',{folder:vault})).status,200);
+  assert.deepEqual(await (await call('browser','/secure/reveal','POST',{phrase:'replacement discovery phrase'})).json(),{});
+  assert.equal((await call('other','/secure/pin','POST',{folder:vault,pin:'1234'})).status,200);
+  assert.equal((await call('other','/secure/leave','POST',{from:vault,target:outer})).status,200);
+  assert.equal((await call('other','?folder='+vault)).status,423);
+  assert.equal((await call('other','/secure/unlock','POST',{folder:vault,pin})).status,403);
+  assert.equal((await call('other','/secure/unlock','POST',{folder:vault,pin:'1234'})).status,200);
+  assert.equal((await call('other','/folders/'+vault,'PATCH',{name:'Updated vault'})).status,200);
   const second=await put('browser','/folders',{name:'Second vault',secure:{method:'pin',pin}});
   assert.equal((await call('browser','/secure/unlock','POST',{folder:second,pin})).status,200);
   assert.equal((await call('browser','/secure/hide','POST',{folder:second,phrase:'my other phrase'})).status,200);
