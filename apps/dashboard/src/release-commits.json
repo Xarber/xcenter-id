@@ -1,4 +1,24 @@
 {
+  "0.24.2": {
+    "revision": "241c61dadc68feb51caaa8096dee0858ef394ddf",
+    "commits": [
+      {
+        "id": "3e7d984a35c60ee97a5255f156fc80994ad40ab3",
+        "title": "docs(release): record email consent improvements in 0.24.1",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "3327e2011e5eb35f70f2d66497074499486b8582",
+        "title": "docs(release): record email consent deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "241c61dadc68feb51caaa8096dee0858ef394ddf",
+        "title": "fix(identity): recover app sessions after email eligibility changes",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/MAIL.md, packages/expo, services/api and 1 more."
+      }
+    ]
+  },
   "0.24.1": {
     "revision": "6c6b5a704bcdb0c1402362bf4779ab8eb245a4eb",
     "commits": [

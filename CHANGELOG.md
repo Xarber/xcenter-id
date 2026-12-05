@@ -3,6 +3,19 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 0.24.2 · 2026-12-05
+
+Development
+
+### Email verification and app recovery
+
+
+### Fixes & Improvements
+
+- Connected apps can recover access when the same email is verified again or the app relaxes its eligibility rules.
+- Email verification links confirm automatically after sign-in. Complete email sign-in codes submit automatically.
+- Added spacing below the sign-in methods.
+
 ## 0.24.1 · 2026-12-05
 
 Development
