@@ -136,6 +136,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       q("INSERT OR IGNORE INTO account_restrictions VALUES(?,'locked')").run(owner);
       recordActivity(owner,'email-signin-lock');
     }});
+  // Retired implementations must never use implicit email enrollment during a rollback.
+  db.exec('INSERT OR IGNORE INTO email_signin_disabled SELECT id FROM accounts');
   db.exec('CREATE TRIGGER IF NOT EXISTS email_signin_session_cleanup AFTER DELETE ON account_sessions BEGIN DELETE FROM email_signin_sessions WHERE hash=OLD.hash; END');
   const verification = openEmailVerification(db,{ send:sendVerification, origin });
   const adminIds = new Set((process.env.AUTHNJS_ADMIN_ACCOUNT_IDS ?? '').split(',').map(item=>item.trim()).filter(Boolean));
@@ -981,6 +983,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         ensureAvailable(challenge.signupUsername);
         q('DELETE FROM signup_usernames WHERE expires<=?').run(now());
         q('INSERT INTO accounts VALUES (?,?,?)').run(challenge.owner,'X-Center ID',now());
+        q('INSERT OR IGNORE INTO email_signin_disabled VALUES(?)').run(challenge.owner);
         q('INSERT INTO signup_usernames VALUES (?,?,?)').run(challenge.owner,challenge.signupUsername,now()+86400_000);
       }
       requireCondition(keys.all(challenge.owner).length < 20, 409, 'Passkey limit reached.');

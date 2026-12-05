@@ -25,7 +25,9 @@ export function openEmailSignIn(db,{send,secret,incoming=false,now=Date.now,elig
   for(const [name,definition] of [['address',"TEXT NOT NULL DEFAULT ''"],['method',"TEXT NOT NULL DEFAULT 'code'"],['proof','TEXT'],['approved','INTEGER NOT NULL DEFAULT 0']]){
     if(!columns.has(name))db.exec('ALTER TABLE email_signins ADD COLUMN '+name+' '+definition);
   }
-    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS email_signins_incoming_proof ON email_signins(proof) WHERE proof IS NOT NULL');
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS email_signins_incoming_proof ON email_signins(proof) WHERE proof IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS email_signin_request_time ON email_signin_limits(last_request);
+      UPDATE email_signins SET expires=0 WHERE address='' AND expires>0;`);
     db.exec('COMMIT');
   }catch(error){db.exec('ROLLBACK');throw error;}
   // Older challenges have no selected address. They cannot be redeemed under the new policy.
