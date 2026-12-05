@@ -1,3 +1,4 @@
+import {emailRestrictions,validClaimRequirements} from './app-email-policy.mjs';
 import {createHash} from 'node:crypto';
 import {validateApplicationProfile} from './application-profile.mjs';
 import {writeSharing} from './application-sharing.mjs';
@@ -42,7 +43,7 @@ export function appConfiguration({accounts,registry,applicationData}){
          !strings(profile.repository,200)||!Array.isArray(profile.callbacks)||profile.icon!==null&&!strings(profile.icon,46_000)){
         return answer(422,{error:'Check the profile name, icon, description, repository and callbacks.'});
       }
-      if(!objectKeys(requirements,['email','age_range'])||typeof requirements.email!=='boolean'||typeof requirements.age_range!=='boolean'){
+      if(!validClaimRequirements(requirements)||Object.keys(requirements).some(key=>!['email','age_range',...emailRestrictions].includes(key))){
         return answer(422,{error:'Set email and age range requirements to true or false.'});
       }
       if(!objectKeys(access,['private','allowRequests','readerTrust'])||typeof access.private!=='boolean'||typeof access.allowRequests!=='boolean'||
@@ -58,6 +59,8 @@ export function appConfiguration({accounts,registry,applicationData}){
       const current=lookup();
       if(!current||!allowed())return answer(403,{error:'Confirm your identity in Developer Apps first.'});
       if(fingerprint(view(current))!==revision)return answer(409,{error:'Configuration changed. Reopen the code screen and try again.'});
+      if(!registry.canSaveRequirements(owner,id,requirements))return answer(403,{error:'Email restrictions require a verified app.'});
+      if(emailRestrictions.some(key=>requirements[key])&&!same(profile,before.profile))return answer(422,{error:'Save app profile changes separately. Profile edits require reverification before enabling email restrictions.'});
       let applyStorage;
       if(!same(storage,before.storage)){
         if(!current.client||!registry.has(current.client)||!applicationData)return answer(422,{error:'Activate the registration before editing storage.'});

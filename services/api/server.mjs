@@ -1,3 +1,4 @@
+import {validClaimRequirements} from './app-email-policy.mjs';
 import { validateApplicationProfile } from './application-profile.mjs';
 import { validateApplicationBrand } from './application-brand.mjs';
 import { createServer } from 'node:http';
@@ -99,7 +100,8 @@ export function createApiHandler({ store, authenticate, apps, consoleClient, dev
           const input=await readJson(req,64_000);
           const [ ,id,kind]=brandId;
           if(kind==='permissions'){
-            if(typeof input.email!=='boolean'||typeof input.age_range!=='boolean')throw new HttpError(422,'Choose whether each permission is required.');
+            if(!validClaimRequirements(input))throw new HttpError(422,'Choose whether each permission is required.');
+            if(registry.lookup(owner,id)&&!registry.canSaveRequirements(owner,id,input))throw new HttpError(403,'Email restrictions require a verified app.');
             const requirements=registry.saveRequirements(owner,id,input);
             if(!requirements)throw new HttpError(404,'registration_unavailable');
             return json(res,200,{requirements});

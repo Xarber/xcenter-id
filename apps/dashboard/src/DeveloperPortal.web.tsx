@@ -9,7 +9,7 @@ import {api} from './web-account';
 import TrustBadges from './TrustBadges.web';
 import { ArrowLeft, Braces, ChevronRight, Database, Grid2X2, ImagePlus, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { developerApi, optionalClaims, readAppIcon, type AppRegistration } from './developer-web';
+import { developerApi, optionalClaims, appEmailRestrictions, permissionDraft, readAppIcon, type AppRegistration } from './developer-web';
 
 type Draft=Pick<AppRegistration,'name'|'description'|'repository'|'icon'|'callbacks'|'native'|'local'>;
 const blank=():Draft=>({name:'',description:'',repository:'',icon:null,callbacks:[''],native:false});
@@ -99,7 +99,7 @@ export default function DeveloperPortal({back}:{back:()=>void}){
   }).catch(error=>setNotice(error.message));},[]);
   function edit(item:AppRegistration|'create'|null){
     setSelection(item);setShowConfiguration(false);setDeleteConfirm(false);setNotice('');setSecret(null);
-    setRequirements(item&&item!=='create'?(item.requirements??optionalClaims):optionalClaims);
+    setRequirements(item&&item!=='create'?permissionDraft(item.requirements):optionalClaims);
     setDraft(item&&item!=='create'?{...item,callbacks:item.callbacks??[item.callback]}:blank());
   }
   function work(job:()=>Promise<void>){
@@ -179,7 +179,7 @@ export default function DeveloperPortal({back}:{back:()=>void}){
     {existing&&<form onSubmit={event=>{
       event.preventDefault();work(async()=>{
         const result=await developerApi('apps/'+existing.id+'/permissions',requirements,'PUT');
-        setSelection({...existing,requirements:result.requirements});setRequirements(result.requirements);
+        setSelection({...existing,requirements:result.requirements});setRequirements(permissionDraft(result.requirements));
         await load();setNotice('App permissions saved.');
       });
     }}>
@@ -188,7 +188,12 @@ export default function DeveloperPortal({back}:{back:()=>void}){
         <p>Require only the profile information this app needs to work. The app must request these scopes during sign-in.</p>
         <label><input type="checkbox" checked={requirements.email} onChange={event=>setRequirements({...requirements,email:event.target.checked})}/> Require a verified email address</label>
         <label><input type="checkbox" checked={requirements.age_range} onChange={event=>setRequirements({...requirements,age_range:event.target.checked})}/> Require age range</label>
-        <button className="xc-button xc-secondary" disabled={busy||(requirements.email===!!existing.requirements?.email&&requirements.age_range===!!existing.requirements?.age_range)}>Save permissions</button>
+        {existing.status==='active'&&existing.verified&&<fieldset className="xc-callbacks">
+          <legend>Email address eligibility</legend>
+          <p>Enabling any restriction makes email sharing required. Users see these requirements when authorizing the app.</p>
+          {appEmailRestrictions.map(([key,label])=><label key={key}><input type="checkbox" checked={!!requirements[key]} onChange={event=>setRequirements({...requirements,[key]:event.target.checked})}/> {label}</label>)}
+        </fieldset>}
+        <button className="xc-button xc-secondary" disabled={busy||(['email','age_range',...appEmailRestrictions.map(([key])=>key)] as const).every(key=>!!requirements[key]===!!existing.requirements?.[key])}>Save permissions</button>
       </fieldset>
     </form>}
     {existing?.status==='pending'&&<div className="xc-info"><strong>{existing.callbackApproved?'An administrator approved your callback URLs':existing.local?'Activate unsecure app':'Verify your callback domain'}</strong>

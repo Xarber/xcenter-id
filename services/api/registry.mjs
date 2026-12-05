@@ -1,3 +1,4 @@
+import {emailRestrictions,validClaimRequirements} from './app-email-policy.mjs';
 import {matchAdminQuery} from './admin-search.mjs';
 import { createHash,randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -21,6 +22,10 @@ export function openRegistry(path) {
     CREATE TABLE IF NOT EXISTS client_native(id TEXT PRIMARY KEY) STRICT;
     CREATE TABLE IF NOT EXISTS app_profiles(id TEXT PRIMARY KEY, description TEXT NOT NULL, repository TEXT NOT NULL, callbacks TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0) STRICT;
     CREATE TABLE IF NOT EXISTS app_callback_approvals(id TEXT PRIMARY KEY, callbacks TEXT NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS app_email_policies(
+      id TEXT PRIMARY KEY, deny_removed_email INTEGER NOT NULL, deny_xcenter_email INTEGER NOT NULL,
+      deny_hide_my_email INTEGER NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS app_requirements(id TEXT PRIMARY KEY, email INTEGER NOT NULL, age_range INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS app_local_registrations(id TEXT PRIMARY KEY) STRICT;
     CREATE TABLE IF NOT EXISTS app_reader_trust(id TEXT PRIMARY KEY,mode TEXT NOT NULL CHECK(mode IN ('any','secure','verified'))) STRICT;
@@ -58,7 +63,14 @@ export function openRegistry(path) {
   const iconPath=(id,icon)=>'/public/app-icons/'+id+'?v='+createHash('sha256').update(icon).digest('hex').slice(0,16);
   const appView=row=>row?{...row,...(row.status==='active'&&row.icon?{iconUrl:iconPath(row.id,row.icon)}:{}),description:row.description??'',repository:row.repository??'',
     callbacks:row.callbacks?JSON.parse(row.callbacks):[row.callback],verified:!!row.verified,...(row.id?{requirements:requirements(row.id),local:!!isLocal.get(row.id),callbackApproved:row.status==='pending'&&matchesReview(row.id,row.callbacks?JSON.parse(row.callbacks):[row.callback])}:{})}:undefined;
-  const requirements=id=>{const row=readRequirements.get(id);return {email:!!row?.email,age_range:!!row?.age_range};};
+  const requirements=id=>{
+    const row=readRequirements.get(id);
+    const policy=db.prepare('SELECT * FROM app_email_policies WHERE id=?').get(id);
+    return {email:!!row?.email,age_range:!!row?.age_range,
+      ...Object.fromEntries(emailRestrictions.filter(key=>policy?.[key]).map(key=>[key,true]))};
+  };
+  const verifiedPolicyAllowed=(app,input)=>!emailRestrictions.some(key=>input[key])||app.status==='active'&&
+    db.prepare('SELECT verified FROM app_profiles WHERE id=?').get(app.id)?.verified===1;
   const detailByClient=db.prepare(`SELECT c.id,c.name,c.callback,p.callbacks FROM clients c LEFT JOIN app_profiles p ON p.id=c.id
     WHERE c.client=? AND c.status='active' AND c.id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1)`);
   const removeAdministration=db.prepare('DELETE FROM app_administration_trust WHERE id=?');
@@ -78,6 +90,7 @@ export function openRegistry(path) {
     const oldBrand=db.prepare('SELECT developer_name FROM client_brand WHERE id=?').get(id);
     setBrand.run(id,oldBrand?.developer_name??'',profile.icon);
     removeAdministration.run(id);
+    db.prepare('DELETE FROM app_email_policies WHERE id=?').run(id);
     writeAppProfile.run(id,profile.description,profile.repository,JSON.stringify(profile.callbacks));
   }
   const accessByClient=db.prepare("SELECT c.id,c.developer,p.private,p.requests FROM clients c LEFT JOIN app_access_policy p ON p.id=c.id WHERE c.client=? AND c.status='active'");
@@ -188,12 +201,26 @@ export function openRegistry(path) {
       b.icon,p.description,p.repository,p.verified,EXISTS(SELECT 1 FROM app_local_registrations l WHERE l.id=c.id) AS local,d.status AS developerStatus,r.email AS requiresEmail,r.age_range AS requiresAgeRange
       FROM clients c LEFT JOIN client_brand b ON b.id=c.id LEFT JOIN app_profiles p ON p.id=c.id
       LEFT JOIN developer_profiles d ON d.owner=c.developer LEFT JOIN app_requirements r ON r.id=c.id WHERE c.client=? AND c.status='active' AND c.id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1)`).all(client)
-      .map(row=>({...row,iconUrl:row.icon?iconPath(row.id,row.icon):null}))[0],
+      .map(row=>({...row,requirements:requirements(row.id),iconUrl:row.icon?iconPath(row.id,row.icon):null}))[0],
     publicDetails: client=>appView(detailByClient.get(client)),
     developer: developerView, hasDeveloper,
+    canSaveRequirements(owner,id,input){
+      const app=lookup.get(id,owner);
+      return !!app&&validClaimRequirements(input)&&verifiedPolicyAllowed(app,input);
+    },
     saveRequirements(owner,id,input){
       const app=lookup.get(id,owner);
-      if(!app||app.status==='revoked')return null;
+      if(!app||app.status==='revoked'||!validClaimRequirements(input)||!verifiedPolicyAllowed(app,input))return null;
+      if(emailRestrictions.some(key=>input[key]!==undefined)){
+        const prior=requirements(id);
+        const settings=emailRestrictions.map(key=>Number(input[key]??!!prior[key]));
+        if(settings.some(Boolean)){
+          if(!verifiedPolicyAllowed(app,Object.fromEntries(emailRestrictions.map((key,index)=>[key,settings[index]]))))return null;
+          db.prepare(`INSERT INTO app_email_policies VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+            deny_removed_email=excluded.deny_removed_email,deny_xcenter_email=excluded.deny_xcenter_email,
+            deny_hide_my_email=excluded.deny_hide_my_email`).run(id,...settings);
+        }else db.prepare('DELETE FROM app_email_policies WHERE id=?').run(id);
+      }
       db.prepare('INSERT INTO app_requirements VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email,age_range=excluded.age_range')
         .run(id,Number(input.email),Number(input.age_range));
       return requirements(id);
@@ -225,8 +252,8 @@ export function openRegistry(path) {
       try{
         const profileChanged=['name','description','repository','icon'].some(key=>(previous[key]??null)!==profile[key])||
           JSON.stringify(previous.callbacks)!==JSON.stringify(profile.callbacks);
+        if(!this.saveRequirements(owner,id,requirements)){db.exec('ROLLBACK');return false;}
         if(profileChanged)saveProfile(owner,id,profile);
-        this.saveRequirements(owner,id,requirements);
         this.saveAccess(owner,id,{action:'settings',private:access.private,requests:access.allowRequests});
         this.setReaderTrust(owner,id,access.readerTrust);
         storageChange?.(db,'hosted_config');
@@ -312,7 +339,10 @@ export function openRegistry(path) {
       if(verified&&isLocal.get(id))return false;
       const item=db.prepare("SELECT callback FROM clients WHERE id=? AND status IN ('pending','active')").get(id);
       if(!item)return false;
-      if(!verified)db.prepare('DELETE FROM app_administration_trust WHERE id=?').run(id);
+      if(!verified){
+        db.prepare('DELETE FROM app_administration_trust WHERE id=?').run(id);
+        db.prepare('DELETE FROM app_email_policies WHERE id=?').run(id);
+      }
       db.prepare(`INSERT INTO app_profiles VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET verified=excluded.verified`)
         .run(id,'','',JSON.stringify([item.callback]),Number(verified));
       return true;
@@ -329,6 +359,7 @@ export function openRegistry(path) {
       if(!item||item.status==='revoked')return false;
       setBrand.run(id,brand.developerName,brand.icon);
       db.prepare('UPDATE app_profiles SET verified=0 WHERE id=?').run(id);
+      db.prepare('DELETE FROM app_email_policies WHERE id=?').run(id);
       removeAdministration.run(id);
       return true;
     },

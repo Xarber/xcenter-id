@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {ActivityIndicator, Image, Pressable, Switch, Text, View} from 'react-native';
+import {ActivityIndicator, Image, Linking, Pressable, Switch, Text, View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import Animated, {FadeIn, ReduceMotion} from 'react-native-reanimated';
 import {useDialog} from './dialog-model';
@@ -10,7 +10,7 @@ type Permission = {key?:string;label:string;description?:string;enabled:boolean;
 export type DeviceReview = {
   review:string;kind:'account'|'device'|'app';username:string;name:string;description?:string;
   developer?:string;host?:string;icon?:string;verified?:boolean;linked?:boolean;permissions?:Permission[];
-  emailChoices?:{value:string;label:string}[]|null;emailRequired?:boolean;sharedEmail?:string;blocked?:boolean;
+  emailChoices?:{value:string;label:string}[]|null;emailRequired?:boolean;emailRules?:string[];sharedEmail?:string;blocked?:boolean;
   saveAccount?:boolean;unsecure?:boolean;unsecureConfirmation?:boolean;
   sources?:{name:string;icon?:string;linked:boolean;permissions:Permission[]}[];
 };
@@ -80,7 +80,16 @@ export default function DeviceApprovalReview({review,colors,busy,error,decide}:{
         <Ionicons name={email===choice.value?'radio-button-on':'radio-button-off'} size={19} color={colors.accent}/><Text style={{...label,flex:1}}>{choice.label}</Text>
       </Pressable>)}
     </View>}
-    {review.blocked&&<Text accessibilityRole="alert" style={label}>This app requires a verified email address that is unavailable.</Text>}
+    {!!review.emailRules?.length&&<View style={card}><Text accessibilityRole="header" style={label}>Email required by this app</Text>
+      {review.emailRules.map(rule=><Text key={rule} style={sub}>{rule}</Text>)}
+    </View>}
+    {review.blocked&&<View style={card}>
+      <Text accessibilityRole="alert" style={label}>This app requires an eligible verified email address.</Text>
+      <Text style={sub}>Add and verify an eligible email in your profile, then restart authorization from the app.</Text>
+      <Pressable accessibilityRole="link" onPress={()=>void Linking.openURL(accountHost+'/profile').catch(()=>{})}>
+        <Text style={{color:colors.accent,fontWeight:'700',paddingVertical:12}}>Open X-Center ID profile</Text>
+      </Pressable>
+    </View>}
     {review.unsecureConfirmation&&row({label:'Allow data access for this unverified host',enabled:false},unsecure,setUnsecure)}
     {review.saveAccount&&row({label:'Also sign in on the original device',description:'Save this X-Center ID on the device that started the request.',enabled:false},save,setSave)}
     {!!error&&<Text accessibilityRole="alert" style={label}>{error}</Text>}

@@ -826,3 +826,6 @@ The full SDK coverage request spans additional first-party and platform capabili
 
 
 **Deployment continuation.** The user explicitly overrode the usage checkpoint for this deployment batch only. Production web, SMTP and IMAP now serve `78c1894`. Staging checks, live issuer/revision and inbound STARTTLS verification recipient, IMAP and SMTP submission probes passed. All three production containers reported zero restarts. [Native preview 47520416687](https://github.com/Xarber/xcenter-id/actions/runs/47520416687) and [source quality 47520419367](https://github.com/Xarber/xcenter-id/actions/runs/47520419367) submitted. Actual external email approval and installed native UI need acceptance testing.
+
+
+- **AUTHN-199 — Implemented.** Verified active apps can set three independent email restrictions in Developer Apps and versioned configuration. Consent shows requirements and blocks approval with a separate profile link when no address is eligible. Linked accounts can reauthorize with a replacement while preserving the pairwise subject and hosted data. Issuer tests in production and sandbox configurations cover verified-only editing, blocked approval, excluded addresses, refresh and API denial after removal, and successful replacement with stable identity. Integration skill copies require synchronization and deployment verification follows.

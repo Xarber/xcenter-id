@@ -1,5 +1,13 @@
 export type DeveloperIdentity={name:string;githubProfile?:string;status:'unverified'|'requested'|'verified'};
-export type ClaimRequirements={email:boolean;age_range:boolean};
+export const appEmailRestrictions=[
+  ['deny_removed_email','Require an active verified address'],
+  ['deny_xcenter_email','Exclude X-Center ID mailboxes'],
+  ['deny_hide_my_email','Exclude Hide My Email addresses'],
+] as const;
+export type ClaimRequirements={email:boolean;age_range:boolean}&Partial<Record<typeof appEmailRestrictions[number][0],boolean>>;
+export function permissionDraft(saved?:ClaimRequirements):ClaimRequirements{
+  return {...optionalClaims,...Object.fromEntries(appEmailRestrictions.map(([key])=>[key,!!saved?.[key]])),...saved};
+}
 export const optionalClaims:ClaimRequirements={email:false,age_range:false};
 export type AppRegistration={id:string;name:string;description:string;repository:string;icon:string|null;callbacks:string[];
   callback:string;callbackApproved?:boolean;native?:boolean;local?:boolean;client?:string;status:'active'|'pending'|'revoked';verified?:boolean;requirements?:ClaimRequirements};

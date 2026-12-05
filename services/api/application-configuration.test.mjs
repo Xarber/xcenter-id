@@ -53,6 +53,13 @@ test('app configuration round trips without secrets and applies authorized chang
     assert.deepEqual(await (await send('/')).json(),initial);
     const revised=structuredClone(initial);
     revised.configuration.requirements.email=true;
+    revised.configuration.requirements.deny_removed_email=true;
+    revised.configuration.requirements.deny_xcenter_email=true;
+    assert.equal(registry.verifyApp(receiver.id,false),true);
+    const unverified=await (await send('/')).json();
+    unverified.configuration.requirements.deny_hide_my_email=true;
+    assert.equal((await send('/',{method:'PUT',body:unverified})).status,403);
+    assert.equal(registry.verifyApp(receiver.id,true),true);
     revised.configuration.storage.requests=[{source:'garden-app',collection:'plants',name:'read_plants',
       label:'Read plants',description:'Show plants from your garden journal.',icon:'folder'}];
     revised.configuration.storage.showInFiles=true;

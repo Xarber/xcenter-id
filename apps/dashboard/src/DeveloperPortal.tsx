@@ -1,7 +1,7 @@
 import {dashboardThemes,type DashboardTheme} from './native-surfaces';
 import AppConfiguration from './AppConfiguration';
 import CopyButton from './CopyButton';
-import { optionalClaims, type ClaimRequirements, type DeveloperIdentity } from './developer-web';
+import { optionalClaims, appEmailRestrictions, permissionDraft, type ClaimRequirements, type DeveloperIdentity } from './developer-web';
 import TrustBadges from './TrustBadges';
 import ApplicationStorage from './ApplicationStorage';
 import { getDocumentAsync } from 'expo-document-picker';
@@ -252,9 +252,16 @@ export default function DeveloperPortal({ back,token,colors }: { back: () => voi
           {([['email','Require a verified email address'],['age_range','Require age range']] as const).map(([key,label])=><View key={key} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12}}>
             <Text style={{color:ink,flex:1}}>{label}</Text><Switch accessibilityLabel={label} value={requirements[key]} disabled={saving} onValueChange={value=>setRequirements({...requirements,[key]:value})}/>
           </View>)}
+          {app.status==='active'&&app.verified&&<View style={{gap:10}}>
+            <Text accessibilityRole="header" style={{color:ink,fontWeight:'700'}}>Email address eligibility</Text>
+            <Text style={{color:ink}}>Enabling any restriction makes email sharing required.</Text>
+            {appEmailRestrictions.map(([key,label])=><View key={key} style={{flexDirection:'row',alignItems:'center',gap:12}}>
+              <Text style={{color:ink,flex:1}}>{label}</Text><Switch accessibilityLabel={label} value={!!requirements[key]} disabled={saving} onValueChange={value=>setRequirements({...requirements,[key]:value})}/>
+            </View>)}
+          </View>}
           {action('Save permissions',()=>void savePermissions(app.id),saving)}
           {action('Cancel',()=>setPermissionApp(''),saving)}
-        </View>:action('Edit permissions',()=>{setRequirements(app.requirements??optionalClaims);setPermissionApp(app.id);},saving)}
+        </View>:action('Edit permissions',()=>{setRequirements(permissionDraft(app.requirements));setPermissionApp(app.id);},saving)}
         {token&&action('App configuration',()=>setConfiguration(app.id),saving)}
         {app.status==='active'&&action('Manage application database',()=>setStorage(app.id))}
         {action('Manage app access and credentials on the web',()=>void Linking.openURL(accountHost+'/developer?app='+app.id).catch(()=>setNotice('Could not open the developer portal.')))}

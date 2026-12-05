@@ -107,6 +107,16 @@ The first-party account manager sends its native session token to the review end
 Compatible browsers suggest saved X-Center ID passkeys in the username field via WebAuthn conditional mediation. Choosing a passkey uses the same verification and continuation as explicit sign-in. The browser controls the suggestions and user verification. Browsers without the feature can use the passkey button. Switching sign-in methods cancels conditional mediation. Autofill and explicit passkey challenges use separate short-lived cookies.
 
 
+## Verified-app email eligibility
+
+In **Developer Apps → Permissions → Email address eligibility**, verified active apps can independently require an active verified address, exclude X-Center ID mailboxes, or exclude Hide My Email addresses. Enabling any restriction makes the existing OAuth `email` scope required. Apps already requesting that scope can change the policy in the portal without editing their OAuth code. Both ordinary and premium Hide My Email addresses are covered. An active external address means it is still verified on the user's X-Center ID profile. External mailbox deliverability is outside the identity claim.
+
+Consent lists the app's requirements and offers eligible addresses. When none qualify, approval is blocked and consent opens the account profile in a separate tab. After verifying an eligible address, restart authorization from the app. A linked account can share a replacement through the normal authorization process. If its selected email stops qualifying, the issuer refuses renewal and use of that app's affected credentials. Replacement revokes the previous grant's credentials and keeps the link and app-specific `sub`. Hosted records and external application databases remain intact.
+
+External apps should match accounts by validated issuer and `sub`. After interactive authorization, fetch UserInfo and update the verified email on that existing account within a transaction. Handle email uniqueness conflicts explicitly and preserve the original user's data. An invalid refresh or rejected API token should initiate interactive authorization. The app controls its own external session and must check issuer credentials before allowing continued access that depends on the verified email.
+
+The supported configuration keys are `deny_removed_email`, `deny_xcenter_email`, and `deny_hide_my_email` under `requirements`. A verified app can save a policy without changing its registered client ID. Loss of app verification clears the extra restrictions.
+
 ## Username sign-in and email codes
 
 The username check returns whether email is available without sending a message. The account holder chooses a passkey or explicitly requests a code. A username-specific passkey request limits the browser to credential IDs registered to that account. The separate passkey autofill flow can still choose any available saved account.

@@ -1,3 +1,4 @@
+import {appEmailPolicy,emailRestrictionLabels,permitsAppEmail} from './app-email-policy.mjs';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { errors, interactionPolicy, Provider } from 'oidc-provider';
 import { openOidcStore } from './oidc-store.mjs';
@@ -172,14 +173,29 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
   }
   const clientsStorage = new StorageAdapter('Client');
   const selections = new Adapter('ClaimSelection');
-  async function grantedEmail(owner,person,grantId) {
+  const requiresEmail=brand=>!!brand?.requiresEmail||appEmailPolicy(brand).length>0;
+  const classifyEmail=address=>mail?.emailKind?.(address)??(address.endsWith('@hme.xcenter.it')?'masked':address.endsWith('@mail.xcenter.it')?'primary':'verified');
+  function eligibleEmails(person,policy){
+    return person.emails.filter(item=>item.verified!==0&&permitsAppEmail(policy,classifyEmail(item.address),
+      !policy.includes('deny_removed_email')||classifyEmail(item.address)==='verified'||!!mail?.resolveRecipient?.(item.address)));
+  }
+  async function grantedEmail(owner,person,grantId,brand) {
     if(!grantId||!person)return undefined;
+    const policy=appEmailPolicy(brand);
     const selection=await selections.find(grantId);
-    if(selection?.primary)return mail?person.username+'@mail.xcenter.it':undefined;
-    if(selection?.premium||selection?.alias||selection?.privateAddress){
-      return mail?.aliases(owner).find(item=>item.active&&item.client===selection.client&&(!selection.privateAddress||item.address===selection.privateAddress))?.address;
+    if(selection?.primary){
+      const address=person.username+'@mail.xcenter.it';
+      return mail&&permitsAppEmail(policy,'primary')&&(!policy.length||!selection.address||selection.address===address)?address:undefined;
     }
-    return person.emails.find(({address})=>address===selection?.email)?.address;
+    if(selection?.premium||selection?.alias||selection?.privateAddress){
+      return permitsAppEmail(policy,'masked')?mail?.aliases(owner).find(item=>item.active&&item.client===selection.client&&(!selection.privateAddress||item.address===selection.privateAddress))?.address:undefined;
+    }
+    const verified=eligibleEmails(person,policy).find(({address})=>address===selection?.email);
+    if(!verified||!policy.length||verified.verified===undefined)return verified?.address;
+    if(selection.verifiedAt!==undefined)return selection.verifiedAt===verified.verified?verified.address:undefined;
+    // Older grants have no verification version. An address verified after their creation needs consent again.
+    const grant=await grantStorage.find(grantId);
+    return grant&&verified.verified<(grant.iat+1)*1000?verified.address:undefined;
   }
   const scopeClaims = {
     openid: ['sub','name','given_name','family_name','preferred_username','picture','xcenter_verified','xcenter_admin'],
@@ -220,11 +236,11 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const {client,grant,session,requestParamOIDCScopes}=ctx.oidc;
     if(!canUse(session.accountId,client.clientId))return true;
     const brand=registry?.brand(client.clientId);
-    if((brand?.requiresEmail&&!requestParamOIDCScopes.has('email'))||(brand?.requiresAgeRange&&!requestParamOIDCScopes.has('age_range'))){
+    if((requiresEmail(brand)&&!requestParamOIDCScopes.has('email'))||(brand?.requiresAgeRange&&!requestParamOIDCScopes.has('age_range'))){
       throw new errors.InvalidScope('The app must request its configured required scopes.');
     }
     const granted=new Set(grant.getOIDCScope().split(' '));
-    if(brand?.requiresEmail&&(!granted.has('email')||!await grantedEmail(session.accountId,accounts.identity(session.accountId),grant.jti)))return true;
+    if(requiresEmail(brand)&&(!granted.has('email')||!await grantedEmail(session.accountId,accounts.identity(session.accountId),grant.jti,brand)))return true;
     if(brand?.requiresAgeRange&&!granted.has('age_range'))return true;
     return requestParamOIDCScopes.has('app_data')&&!granted.has('app_data');
   }));
@@ -267,7 +283,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
           const requested=new Set(String(params.scope??'').split(' '));
           if(!brand||client.clientAuthMethod!=='client_secret_basic')throw new errors.UnauthorizedClient('Device sign-in requires an active confidential registration.');
           if(!canRequestTrusted(client.clientId,requested))throw new errors.InvalidScope(trustError);
-          if(brand.requiresEmail&&!requested.has('email')||brand.requiresAgeRange&&!requested.has('age_range'))throw new errors.InvalidScope('Request the required app permissions.');
+          if(requiresEmail(brand)&&!requested.has('email')||brand.requiresAgeRange&&!requested.has('age_range'))throw new errors.InvalidScope('Request the required app permissions.');
           if(!/^[A-Za-z0-9_-]{22,128}$/.test(params.nonce??''))throw new errors.InvalidRequest('Supply a transaction nonce.');
           const minute=Math.floor(Date.now()/60_000);
           for(const [id,entry] of deviceAttempts)if(entry.minute!==minute)deviceAttempts.delete(id);
@@ -341,12 +357,14 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       if(client&&(!knownClient(client)||source&&!canUse(owner,client)||(source?.grantId&&!accounts.grantAllowed(owner,client,source.grantId))))return undefined;
       const person = accounts.identity(owner);
       if (!person) return undefined;
-      const email=await grantedEmail(owner,person,source?.grantId);
+      const brand=client?registry?.brand(client):undefined;
+      const email=await grantedEmail(owner,person,source?.grantId,brand);
+      if(source?.grantId&&appEmailPolicy(brand).length&&(!email||
+        !(source.scope??'').split(' ').includes('email')))return undefined;
       if(source&&ctx.oidc.entities.RefreshToken===source){
         const grant=ctx.oidc.entities.Grant;
-        const brand=registry?.brand(client);
         const renewed=new Set(grant.getOIDCScopeFiltered(ctx.oidc.params.scope?ctx.oidc.requestParamOIDCScopes:source.scopes).split(' '));
-        if(!renewed.has('offline_access')||(brand?.requiresEmail&&(!renewed.has('email')||!email))||
+        if(!renewed.has('offline_access')||(requiresEmail(brand)&&(!renewed.has('email')||!email))||
           (brand?.requiresAgeRange&&(!renewed.has('age_range')||!person.ageRange)))return undefined;
       }
       return {
@@ -449,7 +467,11 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const brand=registry?.brand(client.client_id);
     const scopes=new Set(String(params.scope??'').split(' '));
     const missing=new Set(prompt.details.missingOIDCScope??[]);
-    const requiredEmail=!!brand?.requiresEmail;
+    const emailPolicy=appEmailPolicy(brand);
+    const emailRules=emailPolicy.map(key=>emailRestrictionLabels[key]);
+    const requiredEmail=requiresEmail(brand);
+    const addEmailMessage='Add and verify an eligible email in your X-Center ID profile. Then return to the app and restart authorization.';
+    const addEmailLink='<a href="'+escape(issuer)+'/profile" target="_blank" rel="noopener noreferrer">Open X-Center ID profile</a>';
     const requiredAge=!!brand?.requiresAgeRange;
     const choose=!native&&new URL(req.url,issuer).searchParams.get('choose')==='account';
     const chooser=path+'?choose=account';
@@ -558,10 +580,14 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const linked=accounts.linkedGrant(active.owner,client.client_id);
     const existingGrant=linked&&await provider.Grant.find(linked);
     const existingScopes=new Set(existingGrant?.getOIDCScope().split(' '));
-    const sharedEmail=linked&&(!existingGrant||existingScopes.has('email'))?await grantedEmail(active.owner,person,linked):undefined;
+    const sharedEmail=linked&&(!existingGrant||existingScopes.has('email'))?await grantedEmail(active.owner,person,linked,brand):undefined;
     const explicitConsent=String(params.prompt??'').split(' ').includes('consent');
-    const chooseEmail=scopes.has('email')&&!linked;
-    const emailUnavailable=requiredEmail&&!chooseEmail&&!sharedEmail;
+    const selectableEmails=eligibleEmails(person,emailPolicy);
+    const offerPrimary=!!mail&&permitsAppEmail(emailPolicy,'primary');
+    const offerMasked=!!(mail?.maskedAvailable||mail?.premiumAvailable&&accounts.premiumEligible(active.owner))&&permitsAppEmail(emailPolicy,'masked');
+    const chooseEmail=scopes.has('email')&&(!linked||requiredEmail&&!sharedEmail);
+    const hasEmailChoice=!!(sharedEmail||offerPrimary||offerMasked||selectableEmails.length);
+    const emailUnavailable=requiredEmail&&(!scopes.has('email')||!sharedEmail&&!hasEmailChoice);
     const showAge=scopes.has('age_range')&&(missing.has('age_range')||!existingGrant||explicitConsent||requiredAge&&!existingScopes.has('age_range'));
     const appData=scopes.has('app_data');
     const ownsStorage=appData;
@@ -606,9 +632,13 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       if (prompt.name !== 'consent' || !delegated&&details.session?.accountId !== active.owner || activeAccount()?.owner!==active.owner || !canUse(active.owner,client.client_id)) {
         return render(res,'<h1>The signed-in account changed</h1><p>Start again from the app.</p>',409);
       }
-      if(emailUnavailable)return render(res,'<h1>Email permission unavailable</h1><p>Unlink this app from your account, then link it again to choose a verified address.</p><a href="/apps">Manage linked apps</a>',409);
+      if(emailUnavailable)return native?native.respond({error:addEmailMessage},409):
+        render(res,'<h1>Email permission unavailable</h1><p>'+escape(addEmailMessage)+'</p>'+addEmailLink,409);
       const selected=chooseEmail?input.get('email'):null;
       if(requiredEmail&&chooseEmail&&(!selected||selected==='current'&&!sharedEmail))return render(res,'<h1>Choose an email address</h1><p>This app requires this info to work. Go back to choose an address, or cancel the request.</p>',400);
+      if(selected&&!['current','primary','masked','premium'].includes(selected)&&!selectableEmails.some(item=>item.address===selected)||
+        selected==='primary'&&!offerPrimary||['masked','premium'].includes(selected)&&!offerMasked)
+        return native?native.respond({error:'Choose an eligible email address.'},422):render(res,'<h1>Choose an eligible email address</h1><p>Go back and select an address accepted by this app.</p>',422);
       const selectedPermissions=new Set(input.getAll('permission'));
       if(!canRequestTrusted(client.client_id,scopes))return render(res,'<h1>Administrative app access changed</h1>',403);
       const confirmed=new Set(input.getAll('confirm-permission'));
@@ -637,16 +667,29 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
         const ageAllowed=scopes.has('age_range')&&showAge&&(requiredAge||input.getAll('permission').includes('age_range'));
         const allowed=['openid','profile',...fileAllowed,...trustedAllowed,...(ageAllowed?['age_range']:[]),...(appData?['app_data']:[]),...(shareFriends?['friends']:[]),...(keepSession?['offline_access']:[]),...(email||scopes.has('email')&&sharedEmail&&(!existingGrant||requiredEmail)?['email']:[])];
         const denied=[...fileDenied,...requestTrusted.filter(scope=>!selectedPermissions.has(scope)),...(showAge&&!ageAllowed?['age_range']:[]),...((chooseEmail&&!email||linked&&scopes.has('email')&&!existingScopes.has('email')&&!allowed.includes('email'))?['email']:[]),...(showFriends&&!shareFriends?['friends']:[]),...(showOffline&&!keepSession?['offline_access']:[])];
-        const grant=existingGrant||new provider.Grant({accountId:active.owner,clientId:client.client_id});
+        // A replacement address must never revive tokens issued for the earlier address.
+        const replacing=!!(linked&&chooseEmail&&email&&selected!=='current');
+        let grant=existingGrant;
+        if(replacing&&existingGrant){
+          const replacement=randomBytes(32).toString('base64url');
+          if(!grantStorage.copyGrant(linked,replacement,active.owner,client.client_id))throw new Error('App grant changed');
+          grant=await provider.Grant.find(replacement);
+          if(!grant)throw new Error('App grant expired');
+        }
+        grant??=new provider.Grant({accountId:active.owner,clientId:client.client_id});
         approveScopes(grant, allowed);
         if(denied.length)grant.rejectOIDCScope(denied);
         const grantId = await grant.save();
-        if (email && selected!=='current') await selections.upsert(grantId,premium||alias ? { privateAddress:email, client:client.client_id } : primary?{primary:true}:{ email });
+        if (email && selected!=='current') await selections.upsert(grantId,premium||alias ? { privateAddress:email, client:client.client_id } : primary?{primary:true,address:email}:{email,verifiedAt:selectableEmails.find(item=>item.address===email)?.verified});
         else if(sharedEmail&&linked!==grantId) {
           const selection=await selections.find(linked);
           if(selection)await selections.upsert(grantId,selection);
         }
-        accounts.rememberApp(active.owner,client.client_id,client.client_name ?? client.client_id,grantId);
+        const superseded=accounts.rememberApp(active.owner,client.client_id,client.client_name ?? client.client_id,grantId,replacing?linked:undefined);
+        for(const id of superseded??[]){
+          await revokeGrant(id);
+          await selections.destroy(id);
+        }
         const after=grant.getOIDCScope().split(' ');
         const scopeChanged=after.length!==existingScopes.size||after.some(scope=>!existingScopes.has(scope));
         if(!linked)notify(active.owner,client.client_id,'linked',{added:after});
@@ -671,7 +714,6 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const incremental=!!existingGrant;
     const requiredNote='This app requires this info to work.';
     const activeDataPermissions=appData?(applicationData?.permissions(active.owner)??[]).filter(item=>item.destination===client.client_id&&item.enabled):[];
-    const hasEmailChoice=!!(sharedEmail||mail||person.emails.length);
     const fixed=(icon,label,note='')=>`<li><div class="permission-toggle permission-fixed">${glyph(icon)}<span>${label}${note?`<small>${note}</small>`:''}</span><span class="permission-check" role="img" aria-label="Allowed">✓</span></div></li>`;
     const sources = new Map();
     for (const item of appData ? applicationData?.requestsForOwner(active.owner,client.client_id) ?? [] : []) {
@@ -691,13 +733,13 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       if(ownsStorage)permissions.push({label:'Private app storage',description:'This app can save and access your records in its own storage.',fixed:true,enabled:true});
       const emailChoices=chooseEmail?[
         ...(!requiredEmail?[{value:'',label:'Do not share an email address'}]:[]),
-        ...(mail?[{value:'primary',label:person.username+'@mail.xcenter.it'}]:[]),
-        ...(mail?.maskedAvailable||mail?.premiumAvailable&&accounts.premiumEligible(active.owner)?[{value:'masked',label:'Hide My Email'}]:[]),
-        ...person.emails.map(({address})=>({value:address,label:address})),
+        ...(offerPrimary?[{value:'primary',label:person.username+'@mail.xcenter.it'}]:[]),
+        ...(offerMasked?[{value:'masked',label:'Hide My Email'}]:[]),
+        ...selectableEmails.map(({address})=>({value:address,label:address})),
       ]:null;
       return native.respond({kind:device?'device':'app',name:title,description:brand?.description,icon:brand?.iconUrl,
         developer:developerName,host:client.host,username:person.username,verified:!!brand?.verified,linked:incremental,
-        permissions,emailChoices,sharedEmail,emailRequired:requiredEmail,blocked:emailUnavailable||requiredEmail&&chooseEmail&&!emailChoices?.length,
+        permissions,emailChoices,sharedEmail,emailRequired:requiredEmail,emailRules,blocked:emailUnavailable||requiredEmail&&chooseEmail&&!emailChoices?.length,
         saveAccount:!!remote,unsecure:!!brand?.local,unsecureConfirmation:!!(appData&&brand?.local),
         sources:[...sources].map(([source,items])=>({
           name:registry.publicDetails(source)?.name??source,icon:registry.brand(source)?.iconUrl,linked:items[0].linked,
@@ -791,31 +833,35 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       ${appData&&brand?.local?'<p role="alert">Granting data access shares records with an unsecure app.</p><label><input type="checkbox" name="confirm-unsecure" value="yes">I understand the risk of granting this app access.</label>':''}
       ${sourceSections}
       <p>You can review app access in X-Center ID.</p>
-      ${emailUnavailable?'<p role="alert">This app needs a verified email address. Unlink it in <a href="/apps">Linked apps</a>, then link it again to choose an address.</p>':''}
+      ${emailRules.length?`<section><h2>Email required by this app</h2><ul>${emailRules.map(rule=>'<li>'+escape(rule)+'</li>').join('')}</ul></section>`:''}
+      ${emailUnavailable?`<p role="alert">This app requires an eligible email address. ${escape(addEmailMessage)}</p>${addEmailLink}`:''}
       ${chooseEmail ? `<fieldset><legend>Email address to share</legend>
-      ${requiredEmail?`<p>${requiredNote}</p>${hasEmailChoice?'':'<p>Add and verify an email in X-Center ID, then return to the app to start again.</p>'}`:`<label><input type="radio" name="email" value=""${sharedEmail?'':' checked'}>Do not share an email address</label>`}
+      ${requiredEmail?`<p>${requiredNote}</p>`:`<label><input type="radio" name="email" value=""${sharedEmail?'':' checked'}>Do not share an email address</label>`}
       ${sharedEmail?`<label><input type="radio" name="email" value="current" checked>Keep sharing ${escape(sharedEmail)}</label>`:''}
-      ${mail?`<label><input type="radio" name="email" value="primary">X-Center ID · ${escape(person.username)}@mail.xcenter.it</label>`:''}
-      ${(mail?.maskedAvailable||mail?.premiumAvailable&&accounts.premiumEligible(active.owner)) ? '<label><input type="radio" name="email" value="masked">Hide my email</label>' : ''}
-      ${person.emails.map(({address}) => `<label><input type="radio" name="email" value="${escape(address)}">${escape(address)}</label>`).join('')}
+      ${offerPrimary?`<label><input type="radio" name="email" value="primary">X-Center ID · ${escape(person.username)}@mail.xcenter.it</label>`:''}
+      ${offerMasked ? '<label><input type="radio" name="email" value="masked">Hide my email</label>' : ''}
+      ${selectableEmails.map(({address}) => `<label><input type="radio" name="email" value="${escape(address)}">${escape(address)}</label>`).join('')}
       </fieldset>` : ''}
       <button name="action" value="approve"${(emailUnavailable||requiredEmail&&chooseEmail&&!hasEmailChoice)?' disabled':''}>${incremental?(missing.size||explicitConsent?'Authorize selected permissions':'Authorize sign-in'):'Link app'}</button><button name="action" value="deny">Cancel</button></form>${confirmationDialog}`,200,callbackOrigin,true,confirmationNonce);
   }
 
   async function activeGrant(access) {
     if(!canUse(access.accountId,access.clientId)||!accounts.grantAllowed(access.accountId,access.clientId,access.grantId))return null;
+    const brand=registry?.brand(access.clientId);
+    if(appEmailPolicy(brand).length&&(!access.scope?.split(' ').includes('email')||
+      !await grantedEmail(access.accountId,accounts.identity(access.accountId),access.grantId,brand)))return null;
     return provider.Grant.find(access.grantId);
   }
 
   async function connectedPermissions(owner,client,change) {
     const linked=accounts.linkedGrant(owner,client);
-    const grant=linked&&knownClient(client)&&await activeGrant({accountId:owner,clientId:client,grantId:linked});
+    const grant=linked&&knownClient(client)&&canUse(owner,client)&&accounts.grantAllowed(owner,client,linked)&&await provider.Grant.find(linked);
     if(!grant||grant.accountId!==owner||grant.clientId!==client)return null;
     const brand=registry?.brand(client);
     const current=new Set(grant.getOIDCScope().split(' '));
     const encountered=new Set(grant.getOIDCScopeEncountered().split(' '));
-    const email=await grantedEmail(owner,accounts.identity(owner),linked);
-    const required=scope=>scope==='profile'||scope==='app_data'||scope==='email'&&!!brand?.requiresEmail||scope==='age_range'&&!!brand?.requiresAgeRange;
+    const email=await grantedEmail(owner,accounts.identity(owner),linked,brand);
+    const required=scope=>scope==='profile'||scope==='app_data'||scope==='email'&&requiresEmail(brand)||scope==='age_range'&&!!brand?.requiresAgeRange;
     if(change){
       const {scope,enabled}=change;
       if(!accountPermissions.includes(scope)||!encountered.has(scope)||required(scope)||enabled&&scope==='email'&&!email||enabled&&trustedScopes.includes(scope)&&!registry?.trustedAdministration?.(client)) return false;

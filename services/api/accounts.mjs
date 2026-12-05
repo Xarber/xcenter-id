@@ -1201,13 +1201,20 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         throw error;
       }
     },
-    rememberApp(owner,client,label,grant) {
+    rememberApp(owner,client,label,grant,replacing) {
       db.exec('BEGIN IMMEDIATE');
       try {
+        const prior=replacing?q('SELECT grant_id AS id FROM app_link_grants WHERE owner=? AND client=? ORDER BY rowid DESC').all(owner,client):[];
+        requireCondition(!replacing||prior[0]?.id===replacing,409,'App authorization changed. Start again.');
         q(`INSERT INTO connected_apps VALUES(?,?,?,?) ON CONFLICT(owner,client)
           DO UPDATE SET label=excluded.label,updated=excluded.updated`).run(owner,client,label,Date.now());
+        if(replacing){
+          q('DELETE FROM app_link_grants WHERE owner=? AND client=?').run(owner,client);
+          q('INSERT OR IGNORE INTO app_disconnects VALUES(?,?)').run(owner,client);
+        }
         q('INSERT OR IGNORE INTO app_link_grants VALUES(?,?,?)').run(owner,client,grant);
         db.exec('COMMIT');
+        return prior.map(item=>item.id);
       } catch(error) { db.exec('ROLLBACK'); throw error; }
     },
     isDisconnected(owner,client) {

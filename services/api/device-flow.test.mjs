@@ -45,7 +45,7 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
       return true;
     },
     available:()=>true, allowsMutation:req=>req.headers.origin===issuer, recentlyConfirmed:()=>true,adminStatus:()=>403,
-    rememberApp:(owner,client,_label,id)=>links.set(owner+':'+client,id), premiumEligible:()=>false,
+    rememberApp:(owner,client,_label,id,replacing)=>{links.set(owner+':'+client,id);return replacing?[replacing]:[];}, premiumEligible:()=>false,
   };
   const jwk=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({format:'jwk'});
   const applicationData=openApplicationData({path:':memory:',key:Buffer.alloc(32,7),registry,accounts,authenticate:()=>null});
@@ -92,13 +92,13 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
   await once(server,'listening');
   const cookies=new Map();
   const nonce=randomBytes(32).toString('base64url');
-  async function http(path,{form,credentials,browser=false,scan=false}={}){
+  async function http(path,{form,credentials,browser=false,scan=false,bearer}={}){
     const target=new URL(path,issuer);
     const headers={'x-forwarded-host':'id.example.test','x-forwarded-proto':'https',...(browser?{
       cookie:[...cookies].map(([name,value])=>name+'='+value).join('; '),origin:issuer,
     }:{}),...(credentials?.clientSecret?{
       authorization:'Basic '+Buffer.from(credentials.clientId+':'+credentials.clientSecret).toString('base64'),
-    }:{}),...(scan?{origin:issuer}:{})};
+    }:{}),...(scan?{origin:issuer}:{}),...(bearer?{authorization:'Bearer '+bearer}:{})};
     const response=await fetch('http://127.0.0.1:'+server.address().port+target.pathname+target.search,{
       method:form?'POST':'GET',headers,body:form?new URLSearchParams(form):undefined,redirect:'manual',
     });
@@ -177,6 +177,58 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
       for(let step=0;step<5&&stage.status===303;step++)stage=await http(stage.headers.get('location'),{browser:true});
       assert.equal(stage.status,200);
       return {stage,device};
+    }
+    {
+      const school=await register('School fixture');
+      const registration=registry.managed('developer').find(app=>app.client===school.clientId);
+      const policy={email:false,age_range:false,deny_removed_email:true,deny_xcenter_email:true,deny_hide_my_email:true};
+      assert.equal(registry.saveRequirements('developer',registration.id,policy),null);
+      assert.ok(registry.verifyApp(registration.id,true));
+      assert.equal(registry.saveRequirements('another-developer',registration.id,policy),null);
+      assert.deepEqual(registry.saveRequirements('developer',registration.id,policy),policy);
+
+      identity.emails=[{address:'mailbox@mail.xcenter.it',verified:1},{address:'masked@hme.xcenter.it',verified:2}];
+      const first=await authorizeDevice(school,'openid email offline_access');
+      const unavailable=await first.stage.text();
+      assert.match(unavailable,/Email required by this app/);
+      assert.match(unavailable,/href="https:\/\/id.example.test\/profile" target="_blank"/);
+      assert.match(unavailable,/value="approve" disabled/);
+      assert.equal((await http(first.stage.url,{browser:true,form:{action:'approve',email:'mailbox@mail.xcenter.it'}})).status,409);
+
+      const issue=async address=>{
+        const {stage,device}=await authorizeDevice(school,'openid email offline_access');
+        const html=await stage.text();
+        assert.match(html,new RegExp('value="'+address+'"'));
+        assert.doesNotMatch(html,/value="mailbox@mail.xcenter.it"|value="masked@hme.xcenter.it"/);
+        assert.equal((await http(stage.url,{browser:true,form:{action:'approve',email:'primary'}})).status,422);
+        const done=await http(stage.url,{browser:true,form:{action:'approve',email:address,permission:'offline_access'}});
+        assert.equal(done.status,303,await done.clone().text());
+        await http(done.headers.get('location'),{browser:true});
+        const response=await http('/token',{credentials:school,form:{
+          grant_type:'urn:ietf:params:oauth:grant-type:device_code',device_code:device.device_code,
+        }});
+        assert.equal(response.status,200,await response.clone().text());
+        return response.json();
+      };
+      const address='student@example.test';
+      identity.emails.push({address,verified:Date.now()});
+      const old=await issue(address);
+      const oldGrant=links.get(current.owner+':'+school.clientId);
+      const refresh=async tokens=>http('/token',{credentials:school,form:{grant_type:'refresh_token',refresh_token:tokens.refresh_token}});
+      assert.equal((await (await http('/me',{bearer:old.access_token})).json()).email,address);
+      assert.ok(await provider.delegatedAccess(old.access_token,school.clientId));
+      identity.emails=identity.emails.filter(item=>item.address!==address);
+      assert.equal(await provider.delegatedAccess(old.access_token,school.clientId),null);
+      assert.equal((await refresh(old)).status,400);
+      const replacement='new-student@example.test';
+      identity.emails.push({address:replacement,verified:Date.now()});
+      const next=await issue(replacement);
+      assert.equal((await (await http('/me',{bearer:next.access_token})).json()).email,replacement);
+      assert.equal(decodeJwt(next.id_token).sub,decodeJwt(old.id_token).sub);
+      assert.notEqual(links.get(current.owner+':'+school.clientId),oldGrant);
+      assert.equal(await provider.delegatedAccess(old.access_token,school.clientId),null);
+      assert.equal((await refresh(next)).status,200);
+      identity.emails=[];
     }
     assert.ok(registry.setAdministrationTrust(destinationRegistration.id,true));
     const requestedScopes='openid app_data files_read files_write shared_files_read account_overview account_manage';

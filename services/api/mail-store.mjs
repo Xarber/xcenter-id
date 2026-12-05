@@ -136,6 +136,13 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
       }catch(error){db.exec('ROLLBACK');throw error;}
     },
     resolveRecipient,
+    emailKind(address){
+      const [local,domain]=address.toLowerCase().split('@');
+      if(domain==='hme.xcenter.it')return 'masked';
+      if(domain!=='mail.xcenter.it')return 'verified';
+      const premium=legacyPremiumName.get(local,local)||accounts.prepare('SELECT 1 FROM mailbox_aliases WHERE local=?').get(local);
+      return premium?'masked':'primary';
+    },
     hasLegacyPremiumName:name=>!!legacyPremiumName.get(name,name),
     maskedAvailable: domains.has('hme.xcenter.it'),
     premiumAvailable: domains.has('mail.xcenter.it'),
