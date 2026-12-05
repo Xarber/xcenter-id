@@ -117,3 +117,30 @@ test('inbound verification authenticates signed sender, code, full body and sing
     }finally{await new Promise(resolve=>server.close(resolve));}
   }finally{inbox.close();disabled.close();db.close();rmSync(directory,{recursive:true,force:true});}
 });
+
+test('authenticated local mail approval verifies the sender mailbox and the selected address',async()=>{
+  const {createOutboundMail}=await import('./outbound-mail.mjs');
+  const directory=mkdtempSync(join(tmpdir(),'xcenter-local-login-'));
+  const path=join(directory,'accounts.sqlite');
+  const origin='https://id.example.test';
+  const accounts=createAccounts({database:path,origin,inboundVerification:true});
+  const db=new DatabaseSync(path);
+  try{
+    db.exec("INSERT INTO accounts VALUES('target','Target',0),('sender','Sender',0),('other','Other',0); INSERT INTO identity_profiles VALUES('target','target','Target','User','adult'),('sender','sender','Sender','User','adult'),('other','other','Other','User','adult'); INSERT INTO verified_emails VALUES('target','sender@mail.xcenter.it',1);");
+    const login=openEmailSignIn(db,{incoming:true,secret:randomBytes(32)});
+    login.configure('target','sender@mail.xcenter.it');
+    const pending=await login.start('target','sender@mail.xcenter.it','native','incoming');
+    const draft=new URL(pending.mailto);
+    const message={to:draft.pathname,subject:draft.searchParams.get('subject'),text:draft.searchParams.get('body')};
+    const outbound=createOutboundMail({inboundDomains:['mail.xcenter.it'],localDelivery:{host:'127.0.0.1'}},{
+      allowSender:(owner,from)=>accounts.mailboxSender(owner,from),
+      receiveSignIn:(owner,from,subject,text)=>accounts.receiveLocalSignIn(owner,from,subject,text)
+    });
+    assert.equal((await outbound.send('other','other',{...message,from:'sender@mail.xcenter.it'})).status,403);
+    assert.equal((await outbound.send('other','other',message)).status,503);
+    assert.deepEqual(login.finishIncoming(pending.ticket,'native'),{pending:true});
+    assert.equal((await outbound.send('sender','sender',message)).ok,true);
+    assert.equal(login.finishIncoming(pending.ticket,'native').owner,'target');
+    assert.equal((await outbound.send('sender','sender',message)).status,503);
+  }finally{db.close();rmSync(directory,{recursive:true,force:true});}
+});
