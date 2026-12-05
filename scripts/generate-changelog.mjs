@@ -19,7 +19,7 @@ const sections = releases.map((release, index) => {
   const revision = revisions[index];
   if(previous)git('merge-base','--is-ancestor',previous,revision);
   const ids = git('rev-list','--reverse',previous?previous+'..'+revision:revision).split('\n').filter(Boolean);
-  technicalNotes[release.version] = {
+  technicalNotes[release.legacy?'authnjs-'+release.version:release.version] = {
     revision,
     commits:ids.map(id=>{
       const [title,body] = git('show','-s','--format=%s%x00%b',id).split('\0');

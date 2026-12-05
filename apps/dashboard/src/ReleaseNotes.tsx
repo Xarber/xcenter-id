@@ -3,10 +3,10 @@ import * as Clipboard from 'expo-clipboard';
 import {useState} from 'react';
 import {Modal,Pressable,ScrollView,Text,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {currentRelease,releaseByVersion,releaseHistory,releaseOverview,releaseStatus} from './release-info';
+import {currentRelease,releaseByVersion,releaseHistory,releaseId,releaseOverview,releaseStatus} from './release-info';
 import technicalNotes from './release-commits.json';
 
-const icons={mail:'mail-outline',people:'people-outline',history:'book-outline',shield:'shield-checkmark-outline',key:'key-outline',storage:'server-outline',lock:'lock-closed-outline',hidden:'eye-off-outline'} as const;
+const icons={desktop:'desktop-outline',navigation:'compass-outline',mail:'mail-outline',people:'people-outline',history:'book-outline',shield:'shield-checkmark-outline',key:'key-outline',storage:'server-outline',lock:'lock-closed-outline',hidden:'eye-off-outline'} as const;
 const notes=technicalNotes as Record<string,{revision:string;commits:{id:string;title:string;detail:string}[]}>;
 
 export default function ReleaseNotes({mode,rows,colors,developer,close,open,back}:{
@@ -53,18 +53,18 @@ export default function ReleaseNotes({mode,rows,colors,developer,close,open,back
           </Pressable>
         </View>
         {latest?<>{entries(rows)}{button('Full changelog',()=>open(currentRelease.version))}{button('Done',close)}</>:
-          archive?<>{button('Back',back)}{releaseHistory.map(item=><View key={item.version} style={{gap:10,paddingTop:16,borderTopWidth:1,borderColor:colors.line}}>
+          archive?<>{button('Back',back)}{releaseHistory.map(item=><View key={releaseId(item)} style={{gap:10,paddingTop:16,borderTopWidth:1,borderColor:colors.line}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {item.title}</Text>
             <Text style={{color:colors.muted}}>{releaseStatus(item)} · {item.date}</Text>
             {entries(releaseOverview(item))}
-            {button('Full changelog for '+item.version,()=>open(item.version))}
+            {button('Full changelog for '+item.version,()=>open(releaseId(item)))}
           </View>)}</>:
           release&&<>{button('Back',back)}
             <Text style={{color:colors.muted}}>{releaseStatus(release)} · {release.date}</Text>
             {entries(release.features)}
             {release.fixes.length>0&&<><Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>Fixes &amp; Improvements</Text>
               {release.fixes.map(fix=><Text key={fix} style={{color:colors.muted}}>{fix}</Text>)}</>}
-            {developer&&button('Developer notes',()=>setTechnicalVersion(technical?null:release.version))}
+            {developer&&button('Developer notes',()=>setTechnicalVersion(technical?null:releaseId(release)))}
             {details&&<>
               <Text style={{color:colors.muted}}>Source commits, summaries and identifiers for this version.</Text>
               {copyId(details.revision)}

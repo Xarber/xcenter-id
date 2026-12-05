@@ -3,6 +3,20 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.0.0 · 2026-12-06
+
+Development
+
+### X-Center ID 1.0
+
+- **X-Center ID for desktop**. Use your account in the macOS, Windows, or Linux desktop app.
+- **Open account files in Finder**. Mount your regular account files and folders as a read-only volume on macOS.
+- **Native mobile tabs**. Open Home, Devices, Apps, Files, or Mail from the system tab bar.
+
+### Fixes & Improvements
+
+- The original X-Center website moved to legacy.xcenter.it. The domain homepage now opens X-Center ID.
+
 ## 0.26.0 · 2026-12-05
 
 Development

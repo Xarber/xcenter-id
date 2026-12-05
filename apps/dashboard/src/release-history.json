@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.0.0",
+    "date": "2026-12-06",
+    "revision": "69120489716fa0893678a7505c16a214c42ced9e",
+    "title": "X-Center ID 1.0",
+    "status": "Development",
+    "features": [
+      [
+        "desktop",
+        "X-Center ID for desktop",
+        "Use your account in the macOS, Windows, or Linux desktop app."
+      ],
+      [
+        "storage",
+        "Open account files in Finder",
+        "Mount your regular account files and folders as a read-only volume on macOS."
+      ],
+      [
+        "navigation",
+        "Native mobile tabs",
+        "Open Home, Devices, Apps, Files, or Mail from the system tab bar."
+      ]
+    ],
+    "fixes": [
+      "The original X-Center website moved to legacy.xcenter.it. The domain homepage now opens X-Center ID."
+    ]
+  },
+  {
     "version": "0.26.0",
     "date": "2026-12-05",
     "revision": "a282b01aca6c92ec1cb67f8308a174e020bce904",

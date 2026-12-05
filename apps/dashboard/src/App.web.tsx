@@ -5,7 +5,7 @@ import SignInQr, {type SignInApp} from './SignInQr.web';
 import AccountSwitcher, {type BrowserAccount} from './AccountSwitcher.web';
 import {confirmIdentity} from './Reauthenticate.web';
 import ReleaseNotes, {DeveloperRelease, FullRelease, ReleaseArchive} from './ReleaseNotes.web';
-import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,seenReleaseKey} from './release-info';
+import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,releaseId,seenReleaseKey} from './release-info';
 import TrustBadges from './TrustBadges.web';
 import {introduction} from './introduction';
 import screenshots from '../public/assets/onboarding/manifest.json';
@@ -531,7 +531,7 @@ export default function WebApp(){
       {path==='changelog'?<ReleaseArchive/>:release?<FullRelease release={release}/>:<><h1>Version unavailable</h1><a href="/changelog">Version history</a></>}
       {!!account&&dev&&release&&<section className="xc-card xc-pad">
         <button className="xc-button xc-secondary" type="button" aria-expanded={showTechnical} onClick={()=>setShowTechnical(!showTechnical)}>Developer notes</button>
-        {showTechnical&&<DeveloperRelease version={release.version}/>}
+        {showTechnical&&<DeveloperRelease version={releaseId(release)}/>}
       </section>}
     </main>;
   }

@@ -7,12 +7,12 @@ import assert from 'node:assert/strict';
 const source=await readFile(new URL('./release-info.ts',import.meta.url),'utf8');
 const releases=JSON.parse(await readFile(new URL('./release-history.json',import.meta.url),'utf8'));
 const moduleSource=stripTypeScriptTypes(source.replace(/^import .*?;\n/m,'').replace(/^export /gm,''));
-const model=runInNewContext(moduleSource+'\n({releaseByVersion,releaseOverview,releaseAnnouncement})',{releases});
+const model=runInNewContext(moduleSource+'\n({releaseByVersion,releaseId,releaseOverview,releaseAnnouncement})',{releases});
 
 test('every legacy milestone has a full version entry and three or fewer archive highlights',()=>{
-  assert.equal(new Set(releases.map(release=>release.version)).size,releases.length);
+  assert.equal(new Set(releases.map(model.releaseId)).size,releases.length);
   for(const release of releases){
-    assert.equal(model.releaseByVersion(release.version),release);
+    assert.equal(model.releaseByVersion(model.releaseId(release)),release);
     assert.ok(model.releaseOverview(release).length<=3);
     assert.ok(release.features.every(row=>row.length===3&&row.every(Boolean)));
   }

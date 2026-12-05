@@ -1,9 +1,9 @@
-import { EyeOff, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, X } from 'lucide-react';
+import { Compass, EyeOff, Monitor, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import {currentRelease,releaseHistory,releaseOverview,releaseStatus,type Release} from './release-info';
+import {currentRelease,releaseHistory,releaseId,releaseOverview,releaseStatus,type Release} from './release-info';
 import technicalNotes from './release-commits.json';
 
-const icons={mail:Mail,people:Users,history:BookOpen,shield:ShieldCheck,key:KeyRound,storage:HardDrive,lock:LockKeyhole,hidden:EyeOff};
+const icons={desktop:Monitor,navigation:Compass,mail:Mail,people:Users,history:BookOpen,shield:ShieldCheck,key:KeyRound,storage:HardDrive,lock:LockKeyhole,hidden:EyeOff};
 const notes=technicalNotes as Record<string,{revision:string;commits:{id:string;title:string;detail:string}[]}>;
 
 function Rows({rows}:{rows:string[][]}){
@@ -14,11 +14,11 @@ function Rows({rows}:{rows:string[][]}){
 }
 
 export function ReleaseArchive(){
-  return <div className="xc-stack"><h1>Version history</h1>{releaseHistory.map(release=><article className="xc-card xc-pad xc-release-entry" key={release.version}>
+  return <div className="xc-stack"><h1>Version history</h1>{releaseHistory.map(release=><article className="xc-card xc-pad xc-release-entry" key={releaseId(release)}>
     <h2>{release.version} · {release.title}</h2>
     <p>{releaseStatus(release)} · <time dateTime={release.date}>{release.date}</time></p>
     <Rows rows={releaseOverview(release)}/>
-    <a href={'/changelog/'+release.version}>Full changelog</a>
+    <a href={'/changelog/'+releaseId(release)}>Full changelog</a>
   </article>)}</div>;
 }
 

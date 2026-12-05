@@ -1,4 +1,29 @@
 {
+  "1.0.0": {
+    "revision": "69120489716fa0893678a7505c16a214c42ced9e",
+    "commits": [
+      {
+        "id": "a7b253f21dd30e20726e2ed95fa65b809dd64671",
+        "title": "docs(release): record folder protection controls in 0.26.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "348eb7eb63da6a937e15b508ea239fe98bb75c84",
+        "title": "docs(ops): record folder protection controls deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "e31a71cbd9a01ad33fc6fc06656651d6e45996ac",
+        "title": "feat(navigation): use system tabs on iOS and Android",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "69120489716fa0893678a7505c16a214c42ced9e",
+        "title": "feat(desktop): add cross-platform account manager and Finder volume",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, apps/desktop, docs/DESKTOP.md, docs/INDEX.md, docs/RELEASES.md and 2 more."
+      }
+    ]
+  },
   "0.26.0": {
     "revision": "a282b01aca6c92ec1cb67f8308a174e020bce904",
     "commits": [
@@ -1389,7 +1414,7 @@
       }
     ]
   },
-  "1.0.0": {
+  "authnjs-1.0.0": {
     "revision": "6ef10669d048f838ef7bf1bf7faa3c6aeb1ad35a",
     "commits": [
       {

@@ -7,8 +7,12 @@ export const onboardingKey='authnjs.dashboard.onboarding.v1';
 export const enteredKey='authnjs.dashboard.entered';
 export type Release=typeof currentRelease;
 
+export function releaseId(release:Release){
+  return release.legacy?'authnjs-'+release.version:release.version;
+}
+
 export function releaseByVersion(version:string){
-  return releaseHistory.find(release=>release.version===version);
+  return releaseHistory.find(release=>releaseId(release)===version);
 }
 
 export function releaseStatus(release:Release){
