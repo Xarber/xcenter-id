@@ -28,7 +28,7 @@ import { placeLabel, type Friend, type SharedFile, type FriendRecordIndex, type 
 import { Ionicons } from '@expo/vector-icons';
 import { accountGreeting, accountShortcuts, accountStatus } from './account-overview';
 import BirthdayPicker from './BirthdayPicker';
-import type { MailMessage, PrivateAddress } from './mail-message';
+import {mailboxLabel,type MailSummary,type MailDetail,type MailFolder,type MailChange,type MailboxResult,type PrivateAddress} from './mail-message';
 import { pickDocumentAsync, pickDocumentsAsync, pickProfilePhoto, shareDownload, type ProfilePhotoSource } from './native-files';
 import { ActionSheetIOS, AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -43,7 +43,6 @@ type Device = {id:string;label:string;created:number;current:boolean};
 type ConnectedApp = {client:string;label:string;icon?:string|null;verified?:boolean;description?:string};
 type Entry = {id:string;name:string;size:number};
 type Files = {appContainers?:Container[];folders:Entry[];files:Entry[];breadcrumbs:Entry[];categories:Record<string,number>;used:number;limit:number};
-type Mail = {id:string;received:number;size:number;subject?:string;from?:string;preview?:string};
 type Grant = {source:string;destination:string;expires:number};
 type SampleGrant = {source:string;destination:string;sourceName:string;app:string;shared:boolean;expires:number|null};
 type App = {client:string;name:string};
@@ -107,16 +106,29 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [published,setPublished]=useState<App[]>([]);
   const [source,setSource]=useState('');
   const [destination,setDestination]=useState('');
-  const [messages,setMessages]=useState<Mail[]>([]);
-  const [inboxCursor,setInboxCursor]=useState<string|null>(null);
+  const [messages,setMessages]=useState<MailSummary[]>([]);
+  const [mailFolders,setMailFolders]=useState<MailFolder[]>([]);
+  const [mailFolder,setMailFolder]=useState('INBOX');
+  const [mailFilter,setMailFilter]=useState('all');
+  const [mailSort,setMailSort]=useState('newest');
+  const [mailSearch,setMailSearch]=useState('');
+  const [mailQuery,setMailQuery]=useState('');
+  const [mailOffset,setMailOffset]=useState(0);
+  const [mailNext,setMailNext]=useState<number|null>(null);
+  const [mailTotal,setMailTotal]=useState(0);
+  const [mailLoading,setMailLoading]=useState(false);
+  const [mailFolderEdit,setMailFolderEdit]=useState<'create'|'rename'|null>(null);
+  const [mailFolderName,setMailFolderName]=useState('');
+  const [draftId,setDraftId]=useState('');
+  const [readerMove,setReaderMove]=useState(false);
+  const [readerDelete,setReaderDelete]=useState(false);
   const [selectingMail,setSelectingMail]=useState(false);
   const [selectedMail,setSelectedMail]=useState<string[]>([]);
   const [detailsPanel,setDetailsPanel]=useState('');
   const [editingProfile,setEditingProfile]=useState(!account.profile);
   const [premiumAliases,setPremiumAliases]=useState(false);const [aliasName,setAliasName]=useState('');const [creatingAlias,setCreatingAlias]=useState(false);
   const [aliases,setAliases]=useState<PrivateAddress[]>([]);
-  const [openMail,setOpenMail]=useState<{id:string;message:MailMessage}|null>(null);
-  const [confirmMailDeletion,setConfirmMailDeletion]=useState(false);
+  const [openMail,setOpenMail]=useState<{id:string;message:MailDetail}|null>(null);
   const [inviteMode,setInviteMode]=useState<'create'|'accept'|null>(null);
   const [friendUsername,setFriendUsername]=useState('');
   const [friendRequests,setFriendRequests]=useState<Friend[]>([]);
@@ -199,8 +211,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       setIncoming(shares.incoming);setOutgoing(shares.outgoing);
     }
     if(section==='mail'&&account.canReceiveMail){
-      const [inbox,addresses]=await Promise.all([api('inbox'),api('mail/aliases')]);
-      setMessages(inbox.messages);setInboxCursor(inbox.nextCursor??null);setAliases(addresses.aliases);setPremiumAliases(addresses.premium);
+      const addresses=await api('mail/aliases');
+      setAliases(addresses.aliases);setPremiumAliases(addresses.premium);
     }
   }
   useEffect(()=>{void load().catch(report);},[section,folder,token]);
@@ -212,6 +224,51 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     return ()=>subscription.remove();
   },[section,token]);
 
+  function mailPath(offset=mailOffset){
+    return 'inbox?'+new URLSearchParams({folder:mailFolder,filter:mailFilter,sort:mailSort,q:mailQuery,offset:String(offset)});
+  }
+  function applyMailbox(result:MailboxResult){
+    setMessages(result.messages);setMailFolders(result.folders);setMailNext(result.nextOffset);setMailTotal(result.total);
+    if(mailOffset&&mailOffset>=result.total)setMailOffset(Math.max(0,Math.floor((result.total-1)/50)*50));
+  }
+  async function refreshMail(){
+    const result:MailboxResult=await api(mailPath());
+    applyMailbox(result);
+  }
+  useEffect(()=>{
+    if(section!=='mail'||!account.canReceiveMail&&!account.canSendMail)return;
+    const request=new AbortController();
+    setMailLoading(true);setSelectedMail([]);setMessages([]);
+    void api(mailPath(),undefined,'GET',request.signal).then(result=>{
+      if(!request.signal.aborted)applyMailbox(result);
+    }).catch(error=>{if(!request.signal.aborted)report(error);})
+      .finally(()=>{if(!request.signal.aborted)setMailLoading(false);});
+    return ()=>request.abort();
+  },[section,token,mailFolder,mailFilter,mailSort,mailQuery,mailOffset,account.canReceiveMail,account.canSendMail]);
+  function selectMailFolder(name:string){
+    setMailOffset(0);setMailFolder(name);setSelectedMail([]);setMailFolderEdit(null);
+  }
+  function chooseMailOption(title:string,items:{label:string;value:string}[],select:(value:string)=>void){
+    showDialog(title,undefined,[...items.map(item=>({text:item.label,onPress:()=>select(item.value)})),{text:'Cancel',style:'cancel'}]);
+  }
+  async function changeMail(ids:string[],change:MailChange){
+    const {updated}=await api('inbox',{ids,...change},'PATCH');
+    if(!updated)throw new Error('The selected messages are unavailable.');
+    if(openMail&&ids.includes(openMail.id)){
+      if(change.action==='move'){setOpenMail(null);setReaderMove(false);setReaderDelete(false);}
+      else{
+        const flag=change.action==='read'?'\\Seen':'\\Flagged';
+        const flags=new Set(openMail.message.flags);
+        if(change.enabled)flags.add(flag);else flags.delete(flag);
+        setOpenMail({...openMail,message:{...openMail.message,flags:[...flags]}});
+      }
+    }
+    setSelectedMail([]);setSelectingMail(false);
+    await refreshMail();
+  }
+  function moveMail(ids:string[]){
+    chooseMailOption('Move to folder',mailFolders.filter(item=>item.name!=='Drafts'&&item.name!=='Sent').map(item=>({label:mailboxLabel(item.name),value:item.name})),name=>run(()=>changeMail(ids,{action:'move',folder:name})));
+  }
   function run(work:()=>Promise<unknown>,success?:string) {
     if(busy)return;
     setStatus('');
@@ -684,57 +741,132 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {adminDetail!=='account'&&!request&&adminSection!=='usernames'&&<NativeAdminInventory token={token} colors={colors} onDetail={open=>setAdminDetail(open?'storage':null)}/>}
       </>;
       break;
-    case 'mail':
+    case 'mail':{
+      const filters=[{label:'All messages',value:'all'},{label:'Unread',value:'unread'},{label:'Read',value:'read'},{label:'Flagged',value:'flagged'},{label:'Attachments',value:'attachments'}];
+      const sorts=[{label:'Newest first',value:'newest'},{label:'Oldest first',value:'oldest'},{label:'Subject',value:'subject'},{label:'Sender',value:'sender'},{label:'Size',value:'size'}];
+      const custom=!['INBOX','Archive','Sent','Drafts','Junk','Trash','*'].includes(mailFolder);
+      const permanentlyDelete=(ids:string[])=>run(async()=>{
+        const {deleted}=await api('inbox',{ids,folder:'Trash'},'DELETE');
+        if(!deleted)throw new Error('Mail is no longer in Trash.');
+        setOpenMail(null);setReaderDelete(false);setSelectedMail([]);setSelectingMail(false);await refreshMail();
+      },'Mail deleted.');
+      const deleteMail=(ids:string[])=>confirm('Delete permanently?','Permanently remove the selected email'+(ids.length===1?'':'s')+' from Trash.',()=>permanentlyDelete(ids));
+      const startCompose=(values?:{to:string;subject:string;text:string},id='',file?:{name:string;content:string},format=false,from='')=>{
+        setRecipient(values?.to??'');setSubject(values?.subject??'');setMailText(values?.text??'');setDraftId(id);
+        setSender(from);setAttachment(file);setFormatted(format);setOpenMail(null);setReaderMove(false);setReaderDelete(false);setStatus('');setCompose(true);
+      };
+      const quote=(forward:boolean)=>{
+        if(!openMail)return;
+        const mail=openMail.message,prefix=forward?'Fwd: ':'Re: ';
+        startCompose({to:forward?'':mail.address??'',subject:(mail.subject.toLowerCase().startsWith(prefix.toLowerCase())?mail.subject:prefix+mail.subject).slice(0,120),text:'\n\n'+mail.from+' wrote:\n'+mail.text.split('\n').map(line=>'> '+line).join('\n').slice(0,27000)});
+      };
       content=<>{paragraph(account.mailbox??'No mailbox has been reserved.')}
-        {paragraph(account.canReceiveMail?(messages.length?'Your inbox':accountMessage('inboxEmpty','Your inbox is empty.')):'Mailbox delivery is unavailable.')}
-        {account.canReceiveMail&&!account.externalMail&&paragraph('This inbox can receive local X-Center mail. External delivery is unavailable.')}
-        {openMail&&<MailScreen colors={colors} close={()=>{if(!busy){setOpenMail(null);setConfirmMailDeletion(false);}}}>
-          {button(accountMessage('backToInbox','Back to inbox'),()=>{setOpenMail(null);setConfirmMailDeletion(false);})}
-          {row(openMail.id,openMail.message.subject||accountMessage('noSubject','(No subject)'),openMail.message.from)}
+        {account.canReceiveMail||account.canSendMail?<><View style={styles.actions}>
+          {button(mailboxLabel(mailFolder)+' ▾',()=>chooseMailOption('Mail folders',[...mailFolders.map(item=>({value:item.name,label:mailboxLabel(item.name)+(item.unread?' · '+item.unread+' unread':'')})),{value:'*',label:'All mail'}],selectMailFolder))}
+          {account.canSendMail&&button('New email',()=>startCompose())}
+          {button('Refresh',()=>run(refreshMail))}
+        </View>
+        <View style={styles.actions}>
+          {button('New folder',()=>{setMailFolderName('');setMailFolderEdit('create');})}
+          {custom&&button('Rename folder',()=>{setMailFolderName(mailFolder);setMailFolderEdit('rename');})}
+          {custom&&mailFolders.find(item=>item.name===mailFolder)?.total===0&&button('Delete empty folder',()=>confirm('Delete empty folder?','Remove '+mailFolder+'?',()=>run(async()=>{await api('inbox/folders',{action:'delete',name:mailFolder});selectMailFolder('INBOX');})))}
+        </View>
+        {mailFolderEdit&&<>{field('Folder name',mailFolderName,setMailFolderName,{maxLength:120})}<View style={styles.actions}>
+          {button('Save folder',()=>run(async()=>{
+            const name=mailFolderName.trim();
+            await api('inbox/folders',{action:mailFolderEdit,name:mailFolderEdit==='create'?name:mailFolder,next:name});
+            selectMailFolder(name);setMailFolderEdit(null);
+          }),busy||!mailFolderName.trim())}
+          {button('Cancel',()=>setMailFolderEdit(null))}
+        </View></>}
+        {field('Search mail',mailSearch,setMailSearch,{returnKeyType:'search',maxLength:200,onSubmitEditing:()=>{setMailQuery(mailSearch.trim());setMailOffset(0);}})}
+        <View style={styles.actions}>
+          {button('Search',()=>{setMailQuery(mailSearch.trim());setMailOffset(0);})}
+          {button((filters.find(item=>item.value===mailFilter)?.label??'Filter')+' ▾',()=>chooseMailOption('Filter mail',filters,value=>{setMailFilter(value);setMailOffset(0);}))}
+          {button((sorts.find(item=>item.value===mailSort)?.label??'Sort')+' ▾',()=>chooseMailOption('Sort mail',sorts,value=>{setMailSort(value);setMailOffset(0);}))}
+        </View>
+        {openMail&&<MailScreen colors={colors} close={()=>{if(!busy)setOpenMail(null);}}>
+          {button('Back to mail',()=>setOpenMail(null))}
+          {row(openMail.id,openMail.message.subject||'(No subject)',[openMail.message.from,openMail.message.to?'To '+openMail.message.to:'',date(openMail.message.received)].filter(Boolean).join(' · '))}
           {openMail.message.badges?.verified&&paragraph('✓ Verified sender')}{openMail.message.badges?.admin&&paragraph('◆ Administrator')}
+          <View style={styles.actions}>
+            {account.canSendMail&&(openMail.message.folder==='Drafts'?button('Edit draft',()=>run(async()=>{
+              const mail=openMail.message;
+              if(mail.hasHtml&&!mail.formatted||mail.attachments.length>1||mail.attachments[0]?.size>256*1024)throw new Error('Finish this draft in your external mail client to preserve its formatting or attachments.');
+              let file;
+              if(mail.attachments[0]){
+                const item=mail.attachments[0];
+                const response=await fetch(accountHost+'/account/inbox/'+openMail.id+'/attachments/'+item.index,{credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}});
+                if(!response.ok)throw new Error('Could not load the draft attachment.');
+                const bytes=new Uint8Array(await response.arrayBuffer());
+                if(bytes.length>256*1024)throw new Error('Attachment exceeds the composer limit.');
+                let raw='';for(let start=0;start<bytes.length;start+=8192)raw+=String.fromCharCode(...bytes.subarray(start,start+8192));
+                file={name:item.name,content:btoa(raw)};
+              }
+              startCompose({to:mail.toAddress??'',subject:mail.subject,text:mail.text},openMail.id,file,mail.formatted,aliases.some(item=>item.active&&item.premium&&item.address===mail.address)?mail.address:'');
+            })): <>{button('Reply',()=>quote(false))}{button('Forward',()=>quote(true))}</>)}
+            {button(openMail.message.flags.includes('\\Flagged')?'Unflag':'Flag',()=>run(()=>changeMail([openMail.id],{action:'flagged',enabled:!openMail.message.flags.includes('\\Flagged')})))}
+            {button(openMail.message.flags.includes('\\Seen')?'Mark unread':'Mark read',()=>run(()=>changeMail([openMail.id],{action:'read',enabled:!openMail.message.flags.includes('\\Seen')})))}
+            {button(['Archive','Trash','Junk'].includes(openMail.message.folder)?'Move to Inbox':'Archive',()=>run(()=>changeMail([openMail.id],{action:'move',folder:['Archive','Trash','Junk'].includes(openMail.message.folder)?'INBOX':'Archive'})))}
+            {button('Move to…',()=>{setReaderMove(!readerMove);setReaderDelete(false);})}
+            {button(openMail.message.folder==='Trash'?'Delete permanently':'Move to Trash',()=>openMail.message.folder==='Trash'?(setReaderDelete(true),setReaderMove(false)):run(()=>changeMail([openMail.id],{action:'move',folder:'Trash'})))}
+          </View>
+          {readerMove&&<View style={[styles.row,{borderColor:colors.line}]}><Text style={{fontWeight:'700',color:colors.ink}}>Move to folder</Text>
+            {mailFolders.filter(item=>item.name!==openMail.message.folder&&item.name!=='Drafts'&&item.name!=='Sent').map(item=><View key={item.name}>{button(mailboxLabel(item.name),()=>run(()=>changeMail([openMail.id],{action:'move',folder:item.name})))}</View>)}
+            {button('Cancel',()=>setReaderMove(false))}
+          </View>}
+          {readerDelete&&<View style={[styles.row,{borderColor:colors.line}]}>{paragraph('Permanently remove this email from Trash?')}
+            <View style={styles.actions}>{button('Confirm permanent deletion',()=>permanentlyDelete([openMail.id]))}{button('Cancel',()=>setReaderDelete(false))}</View>
+          </View>}
           {paragraph(openMail.message.text)}
           {openMail.message.attachments.map(file=><View key={file.index}>
             {paragraph(file.name+' · '+formatBytes(file.size))}
             {button('Download attachment',()=>run(()=>shareDownload('inbox/'+openMail.id+'/attachments/'+file.index,'attachment-'+(file.index+1),token)))}
           </View>)}
-          {button(accountMessage('downloadEmail','Download original email'),()=>run(()=>shareDownload('inbox/'+openMail.id,'message.eml',token)))}
-          {button(confirmMailDeletion?accountMessage('confirmEmailDeletion','Confirm permanent deletion'):accountMessage('deleteEmail','Delete email'),()=>{
-            if(!confirmMailDeletion){setConfirmMailDeletion(true);return;}
-            run(async()=>{
-              await api('inbox/'+openMail.id,{},'DELETE');
-              setMessages(items=>items.filter(item=>item.id!==openMail.id));
-              setOpenMail(null);setConfirmMailDeletion(false);
-            },accountMessage('emailDeleted','Email deleted.'));
-          })}
-          {confirmMailDeletion&&button('Cancel deletion',()=>setConfirmMailDeletion(false))}
+          {button('Download original email',()=>run(()=>shareDownload('inbox/'+openMail.id,'message.eml',token)))}
           {status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}
         </MailScreen>}
-        {!!messages.length&&button(selectingMail?'Cancel selection':'Select messages',()=>{
-          setSelectingMail(!selectingMail);setSelectedMail([]);
-        })}
-        {selectingMail&&button('Delete selected ('+selectedMail.length+')',()=>{
-          const ids=[...selectedMail];
-          confirm('Permanently delete selected messages?', 'This removes '+ids.length+' selected messages from your inbox.',()=>run(async()=>{
-            await api('inbox',{ids},'DELETE');
-            const removed=new Set(ids);
-            setMessages(items=>items.filter(item=>!removed.has(item.id)));
-            setSelectedMail([]);setSelectingMail(false);
-          },'Selected messages deleted.'));
-        },busy||!selectedMail.length)}
+        {mailLoading?paragraph('Loading mail…'):!messages.length?paragraph('No messages in this view.'):null}
+        {!!messages.length&&button(selectingMail?'Cancel selection':'Select messages',()=>{setSelectingMail(!selectingMail);setSelectedMail([]);})}
+        {selectingMail&&<View style={styles.actions}>
+          {button('Select all',()=>setSelectedMail(messages.map(item=>item.id)))}
+          {button('Mark read',()=>run(()=>changeMail(selectedMail,{action:'read',enabled:true})),busy||!selectedMail.length)}
+          {button('Mark unread',()=>run(()=>changeMail(selectedMail,{action:'read',enabled:false})),busy||!selectedMail.length)}
+          {button('Flag',()=>run(()=>changeMail(selectedMail,{action:'flagged',enabled:true})),busy||!selectedMail.length)}
+          {button('Unflag',()=>run(()=>changeMail(selectedMail,{action:'flagged',enabled:false})),busy||!selectedMail.length)}
+          {button('Archive',()=>run(()=>changeMail(selectedMail,{action:'move',folder:'Archive'})),busy||!selectedMail.length)}
+          {button('Move to…',()=>moveMail(selectedMail),busy||!selectedMail.length)}
+          {button(mailFolder==='Trash'?'Delete permanently':'Move to Trash',()=>mailFolder==='Trash'?deleteMail(selectedMail):run(()=>changeMail(selectedMail,{action:'move',folder:'Trash'})),busy||!selectedMail.length)}
+        </View>}
         {messages.map(item=>{
-          const checked=selectedMail.includes(item.id);
-          return row(item.id,item.subject||'(No subject)',[item.from,item.preview,date(item.received)].filter(Boolean).join(' · '),selectingMail?
-            <Pressable accessibilityRole="checkbox" accessibilityState={{checked}} disabled={busy||(!checked&&selectedMail.length>=100)}
-              onPress={()=>setSelectedMail(previous=>checked?previous.filter(id=>id!==item.id):[...previous,item.id])}
-              style={[styles.button,{backgroundColor:colors.soft}]}>
-              <Text style={{color:colors.ink}}>{checked?'Deselect message':'Select message'}</Text>
-            </Pressable>:
-            button(accountMessage('readEmail','Read email'),()=>run(async()=>setOpenMail({id:item.id,message:await api('inbox/'+item.id+'/view')}))));
+          const checked=selectedMail.includes(item.id),unread=!item.flags.includes('\\Seen');
+          return <Pressable key={item.id} accessibilityRole={selectingMail?'checkbox':'button'} accessibilityState={selectingMail?{checked}:undefined} disabled={busy} onPress={()=>{
+            if(selectingMail){setSelectedMail(previous=>checked?previous.filter(id=>id!==item.id):[...previous,item.id]);return;}
+            run(async()=>{
+              const mail:MailDetail=await api('inbox/'+item.id+'/view');
+              setReaderMove(false);setReaderDelete(false);setOpenMail({id:item.id,message:mail});
+              if(!mail.flags.includes('\\Seen')&&mail.folder!=='Drafts'){
+                await api('inbox/'+item.id,{action:'read',enabled:true},'PATCH');
+                mail.flags=[...mail.flags,'\\Seen'];await refreshMail();
+              }
+              setOpenMail({id:item.id,message:mail});
+            });
+          }} style={[styles.finderRow,{borderColor:colors.line,minHeight:76}]}>
+            <Ionicons name={selectingMail?(checked?'checkbox':'square-outline'):'person-circle-outline'} color={colors.accent} size={22}/>
+            <View style={{flex:1,minWidth:0,gap:4}}>
+              <Text numberOfLines={1} style={{color:colors.muted}}>{['Sent','Drafts'].includes(item.folder)?item.to:item.from||'Unknown sender'}{item.badges?.verified?' ✓':''}{item.badges?.admin?' ◆':''}</Text>
+              <Text numberOfLines={1} style={{color:colors.ink,fontWeight:unread?'700':'500'}}>{unread?'• ':''}{item.subject||'(No subject)'}</Text>
+              <Text numberOfLines={2} style={{color:colors.muted}}>{item.preview}</Text>
+            </View>
+            <View style={{alignItems:'flex-end',gap:5}}><Text style={{color:colors.muted,fontSize:12}}>{date(item.received)}</Text><View style={styles.actions}>{item.flags.includes('\\Flagged')&&<Ionicons name="star" color={colors.accent} size={15}/>}
+              {item.hasAttachments&&<Ionicons name="attach" color={colors.muted} size={15}/>}</View></View>
+          </Pressable>;
         })}
-        {inboxCursor&&button(accountMessage('olderEmail','Load older email'),()=>run(async()=>{
-          const page=await api('inbox?cursor='+encodeURIComponent(inboxCursor));
-          setMessages(previous=>[...previous,...page.messages]);setInboxCursor(page.nextCursor);
-        }))}
+        {(mailOffset>0||mailNext!==null)&&<View style={styles.actions}>
+          {button('Previous',()=>setMailOffset(Math.max(0,mailOffset-50)),busy||mailLoading||!mailOffset)}
+          {paragraph((mailOffset+1)+'–'+Math.min(mailOffset+messages.length,mailTotal)+' of '+mailTotal)}
+          {button('Next',()=>setMailOffset(mailNext??mailOffset),busy||mailLoading||mailNext===null)}
+        </View>}</>:paragraph('Mailbox delivery is unavailable.')}
         {account.externalMailLimits&&paragraph('External mail: '+account.externalMailLimits.usedToday+' / '+(account.externalMailLimits.daily??'unlimited')+' today · '+account.externalMailLimits.usedMonth+' / '+(account.externalMailLimits.monthly??'unlimited')+' this month')}
         <View style={styles.actions}>
         {account.canReceiveMail&&button('Create private email address',()=>setCreatingAlias(!creatingAlias))}
@@ -750,7 +882,6 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {button('Delete address',()=>confirm('Permanently delete '+item.address+'?','Future messages to this address will be rejected.',
               ()=>run(async()=>{await api('mail/aliases/'+item.address+'?permanent=true',{},'DELETE');await load();},'Private address deleted.')))}
           </View>))}
-        {account.canSendMail&&button(accountMessage('newEmail','New email'),()=>{setStatus('');setCompose(true);})}
         {compose&&<MailScreen colors={colors} close={()=>{if(!busy)setCompose(false);}}>
           <View style={styles.composeHeader}>
             <Text accessibilityRole="header" style={[styles.overviewTitle,{color:colors.ink,flex:1}]}>{accountMessage('newEmail','New email')}</Text>
@@ -769,14 +900,22 @@ export default function NativeSections({ section,token,account,colors,reload,exp
               const file=await pickDocumentAsync(256*1024);
               if(file)setAttachment(file);
             }))}
-          {button(accountMessage('sendEmail','Send email'),()=>run(async()=>{
-            await api('mail/send',{from:sender||undefined,to:recipient,subject,text:mailText,formatted,attachment});
-            setRecipient('');setSubject('');setMailText('');setFormatted(false);setAttachment(undefined);
-            setCompose(false);
-          },'Mail accepted for delivery.'),busy||!recipient.trim()||!subject.trim()||!mailText.trim())}
+          {button('Save draft',()=>run(async()=>{
+            const {id}=await api('inbox/drafts',{id:draftId||undefined,from:sender||undefined,to:recipient,subject,text:mailText,formatted,attachment});
+            setDraftId(id);setCompose(false);selectMailFolder('Drafts');setMailSearch('');setMailQuery('');setMailFilter('all');if(mailFolder==='Drafts')await refreshMail();
+          },'Draft saved.'))}
+          {button(accountMessage('sendEmail','Send email'),()=>{
+            if(busy)return;
+            setBusy(true);setStatus('');
+            void api('mail/send',{from:sender||undefined,to:recipient,subject,text:mailText,formatted,attachment,draftId:draftId||undefined}).then(result=>{
+              setRecipient('');setSubject('');setMailText('');setFormatted(false);setAttachment(undefined);setDraftId('');setCompose(false);
+              setStatus(result.sentCopy===false?'Message sent. The Sent copy could not be saved.':'Mail accepted for delivery.');
+              void refreshMail().catch(()=>setStatus('Mail accepted for delivery. Refresh the mailbox to see it.'));
+            }).catch(report).finally(()=>setBusy(false));
+          },busy||!recipient.trim()||!subject.trim()||!mailText.trim())}
           {status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}
         </MailScreen>}
-      </>;
+      </>;break;}
   }
   const statusMessage=status&&!compose&&!openMail?<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>:null;
   if(section==='dashboard'||section==='admin')return <View style={styles.sectionStack}>{content}{statusMessage}</View>;

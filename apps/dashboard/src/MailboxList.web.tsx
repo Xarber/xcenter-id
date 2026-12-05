@@ -1,10 +1,8 @@
 import {useState,type FormEvent} from 'react';
 import {Archive,BadgeCheck,FileText,Folder,Inbox,Mail,Paperclip,RefreshCw,Search,Send,ShieldAlert,ShieldCheck,Star,Trash2,UserRound} from 'lucide-react';
 
-export type MailFolder={name:string;total:number;unread:number};
-export type MailSummary={id:string;folder:string;flags:string[];received:number;size:number;subject:string;from:string;to:string;preview:string;hasAttachments:boolean;badges?:{verified:boolean;admin:boolean}};
-export type MailboxResult={messages:MailSummary[];total:number;nextOffset:number|null;folders:MailFolder[]};
-export type MailChange={action:'move';folder:string}|{action:'read'|'flagged';enabled:boolean};
+import type {MailChange,MailSummary,MailboxResult} from './mail-message';
+export type {MailFolder,MailSummary,MailboxResult,MailChange} from './mail-message';
 const builtIn={INBOX:['Inbox',Inbox],Archive:['Archive',Archive],Sent:['Sent',Send],Drafts:['Drafts',FileText],Junk:['Junk',ShieldAlert],Trash:['Trash',Trash2],'*':['All mail',Mail]} as const;
 export const folderLabel=(name:string)=>Object.hasOwn(builtIn,name)?builtIn[name as keyof typeof builtIn][0]:name;
 const date=(value:number)=>new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric'});
