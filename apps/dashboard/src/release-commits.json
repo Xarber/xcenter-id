@@ -1,4 +1,24 @@
 {
+  "0.26.0": {
+    "revision": "a282b01aca6c92ec1cb67f8308a174e020bce904",
+    "commits": [
+      {
+        "id": "0fdbf3ac04cdd990a3c3cb541bb8a79a2391a96d",
+        "title": "docs(release): record secure folder settings in 0.25.1",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "56c5d5703b23f039f1dcfc0de3b7bf9ab781ac40",
+        "title": "docs(ops): record secure folder settings deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "a282b01aca6c92ec1cb67f8308a174e020bce904",
+        "title": "feat(files): switch and remove personal folder locks",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/SECURE_FOLDERS.md, services/api."
+      }
+    ]
+  },
   "0.25.1": {
     "revision": "c38df3b91a88f6cdc8ea320c473984ed4dd2ce2b",
     "commits": [

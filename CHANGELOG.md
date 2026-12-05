@@ -3,6 +3,19 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 0.26.0 · 2026-12-05
+
+Development
+
+### Change folder protection
+
+- **Change a folder lock**. Switch an unlocked secure folder between a PIN and a dedicated passkey.
+- **Make a folder secure or regular**. Keep files in place while adding or removing protection from a personal folder.
+
+### Fixes & Improvements
+
+- Folder settings use a list menu. Secure subfolders keep their own locks when a parent becomes regular.
+
 ## 0.25.1 · 2026-12-05
 
 Development

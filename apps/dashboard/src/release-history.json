@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.26.0",
+    "date": "2026-12-05",
+    "revision": "a282b01aca6c92ec1cb67f8308a174e020bce904",
+    "title": "Change folder protection",
+    "status": "Development",
+    "features": [
+      [
+        "lock",
+        "Change a folder lock",
+        "Switch an unlocked secure folder between a PIN and a dedicated passkey."
+      ],
+      [
+        "storage",
+        "Make a folder secure or regular",
+        "Keep files in place while adding or removing protection from a personal folder."
+      ]
+    ],
+    "fixes": [
+      "Folder settings use a list menu. Secure subfolders keep their own locks when a parent becomes regular."
+    ]
+  },
+  {
     "version": "0.25.1",
     "date": "2026-12-05",
     "revision": "c38df3b91a88f6cdc8ea320c473984ed4dd2ce2b",
