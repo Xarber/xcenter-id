@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.25.1",
+    "date": "2026-12-05",
+    "revision": "c38df3b91a88f6cdc8ea320c473984ed4dd2ce2b",
+    "title": "Secure folder settings",
+    "status": "Development",
+    "features": [],
+    "fixes": [
+      "Secure folders relock when leaving their folder tree, and hidden folders disappear again.",
+      "Secure folder settings open beside Upload and provide controls to hide, unhide, change the passphrase or PIN, rename and delete.",
+      "Folder PINs accept 4–12 digits. Rename and Delete require a folder unlock."
+    ]
+  },
+  {
     "version": "0.25.0",
     "date": "2026-12-05",
     "revision": "370a1949d2f59e6a4480765e34bd500e394063ce",

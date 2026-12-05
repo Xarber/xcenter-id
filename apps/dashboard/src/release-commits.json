@@ -1,4 +1,29 @@
 {
+  "0.25.1": {
+    "revision": "c38df3b91a88f6cdc8ea320c473984ed4dd2ce2b",
+    "commits": [
+      {
+        "id": "572aec1cb03c29d9d711f49d5521419744b10601",
+        "title": "docs(release): record secure folders in 0.25.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "a2768a543eb987c0652a71c3dd3399b75850b300",
+        "title": "fix(storage): gate secure folder creation during production cutover",
+        "detail": "Changed areas: docs/SECURE_FOLDERS.md, services/api."
+      },
+      {
+        "id": "7c27d101a504a54c572ff7a422a93beda5581fa5",
+        "title": "docs(ops): record secure folder rollout and native build",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "c38df3b91a88f6cdc8ea320c473984ed4dd2ce2b",
+        "title": "fix(files): relock secure folders on exit and add settings",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/SECURE_FOLDERS.md, services/api."
+      }
+    ]
+  },
   "0.25.0": {
     "revision": "370a1949d2f59e6a4480765e34bd500e394063ce",
     "commits": [

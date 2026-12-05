@@ -3,6 +3,19 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 0.25.1 · 2026-12-05
+
+Development
+
+### Secure folder settings
+
+
+### Fixes & Improvements
+
+- Secure folders relock when leaving their folder tree, and hidden folders disappear again.
+- Secure folder settings open beside Upload and provide controls to hide, unhide, change the passphrase or PIN, rename and delete.
+- Folder PINs accept 4–12 digits. Rename and Delete require a folder unlock.
+
 ## 0.25.0 · 2026-12-05
 
 Development
