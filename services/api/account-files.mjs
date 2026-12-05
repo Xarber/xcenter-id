@@ -12,7 +12,7 @@ import {openSecureFolders} from './secure-folders.mjs';
 const fileLimit = 2 * 1024 * 1024;
 const storageLimit = 10 * 1024 * 1024;
 const fileId = /^[0-9a-f]{8}-[0-9a-f-]{27}$/;
-export function createAccountFiles({ database, key, accounts, origin, friends, usage = () => ({}), appContainers = () => [], fileAccess }) {
+export function createAccountFiles({ database, key, accounts, origin, friends, usage = () => ({}), appContainers = () => [], fileAccess, secureFoldersEnabled=()=>true }) {
   if (!key || key.length !== 32) return null;
   const db = new DatabaseSync(database);
   db.exec(`PRAGMA busy_timeout = 3000; PRAGMA foreign_keys = ON;
@@ -282,6 +282,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(delegated||req.method!=='POST'||!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent'){
         return json(res,403,{error:'Use the account dashboard for secure folders.'});
       }
+      if(secureAction==='enroll'&&!secureFoldersEnabled())return json(res,503,{error:'Secure folder creation is temporarily unavailable.'});
       try{
         const input=await readInput(req,32768);
         if(!input||typeof input!=='object'||!await stillAuthorized())return json(res,403,{error:'Sign in again.'});
@@ -381,7 +382,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const hidden=hiddenBytes.get(owner,owner,owner).bytes;
         const usageByCategory=usage(owner);
         const categories={files:stats.bytes-hidden,...usageByCategory,other:(usageByCategory.other??0)+hidden};
-        return json(res,200,{...listing,categories,secureFolders:true,appContainers:appContainers(owner),
+        return json(res,200,{...listing,categories,secureFolders:secureFoldersEnabled(),appContainers:appContainers(owner),
           used:Object.values(categories).reduce((total,value)=>total+value,0),total:stats.total,limit:capacity});
       }
       if(!delegated&&path==='/account/files/destinations')return json(res,200,{folders:directory.all(owner)
@@ -475,6 +476,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     let protection;
     if(foldersRoute&&input.secure!==undefined){
       if(delegated||!secure.web(req,identity))return json(res,403,{error:'Create the secure folder in the X-Center ID website.'});
+      if(!secureFoldersEnabled())return json(res,503,{error:'Secure folder creation is temporarily unavailable.'});
       try{protection=await secure.prepare(identity,input.secure);}
       catch(error){if(!error.status)throw error;return json(res,error.status,{error:error.message});}
       if(!await stillAuthorized()||guardFolder(folder,false,true))return json(res,403,{error:'Folder access changed. Try again.'});
@@ -482,7 +484,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     db.exec('BEGIN IMMEDIATE');
     try{
       const breadcrumbs=destination(owner,folder);
-      if(!breadcrumbs||guardFolder(folder)||foldersRoute&&secure.hidden(owner,name)){db.exec('ROLLBACK');return json(res,404,{error:'Folder unavailable.'});}
+      if(!breadcrumbs||guardFolder(folder)||!delegated&&foldersRoute&&secure.hidden(owner,name)){db.exec('ROLLBACK');return json(res,404,{error:'Folder unavailable.'});}
       const next=protection?.id??randomUUID();
       if(foldersRoute){
         if(breadcrumbs.length>=8||folderCount.get(owner).total>=100){

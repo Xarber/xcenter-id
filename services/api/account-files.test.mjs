@@ -319,7 +319,9 @@ test('secure file trees deny delegated tokens, keep browser unlocks separate, an
     username:owner=>owner,
   };
   const friends={linked:()=> 'friendship',list:()=>[{id:'friendship',owner:'second'}]};
+  let canCreate=true;
   const handle=createAccountFiles({database:':memory:',key:randomBytes(32),accounts:identity,origin,friends,
+    secureFoldersEnabled:()=>canCreate,
     fileAccess:async token=>token==='app-token'?{owner:'first',client:'app'}:null});
   const server=createServer((req,res)=>void handle(req,res,new URL(req.url,origin).pathname)
     .catch(error=>res.writeHead(500).end(error.message))).listen(0,'127.0.0.1');
@@ -399,6 +401,10 @@ test('secure file trees deny delegated tokens, keep browser unlocks separate, an
     assert.equal((await call('other','/secure/unlock','POST',{folder:second,pin:'999999'})).status,403);
   }
   assert.equal((await call('other','/secure/unlock','POST',{folder:second,pin})).status,429);
+  canCreate=false;
+  assert.equal((await call('browser','/folders','POST',{name:'Disabled',secure:{method:'pin',pin}})).status,503);
+  assert.equal((await call('app','/'+file)).status,404);
+  assert.equal((await call('other','?folder='+nested)).status,200);
   assert.equal((await call('other','/folders/'+vault+'?recursive=1','DELETE')).status,200);
   assert.deepEqual(await (await call('other','/secure/reveal','POST',{phrase})).json(),{});
   assert.equal((await call('browser','/'+file)).status,404);

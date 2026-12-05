@@ -25,7 +25,7 @@ import { createAdminAppRoutes } from './admin-apps.mjs';
 import { hkdfSync } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
 import { createServer } from 'node:http';
-import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createAccountFiles } from './account-files.mjs';
 import { createOutboundMail } from './outbound-mail.mjs';
@@ -94,6 +94,7 @@ const otherStorage=(owner,includeHosted=true)=>{
 };
 const accountFiles = configuration ? createAccountFiles({
   usage:otherStorage,friends,appContainers:owner=>applicationData?.containers(owner)??[],
+  secureFoldersEnabled:()=>existsSync(join(state,'.secure-folders-enabled')),
   fileAccess:(token,scopes)=>provider?.fileAccess(token,scopes),
   database:join(state,'user-files.sqlite'),accounts,origin,
   key:Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','authnjs.files.v1',32)),

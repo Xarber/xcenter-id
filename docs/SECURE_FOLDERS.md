@@ -21,3 +21,7 @@ Deleting a secure folder deletes its server-side credential in the same transact
 ## Verification
 
 Run the account-files suite for session isolation, recursive mutations, direct metadata and file access, hidden accounting, PIN retry cooldown, delegated uploads, and share revocation. Exercise browser enrollment and assertion with a virtual authenticator, including the credential label and deletion. A virtual authenticator does not validate physical FIDO keys or password-manager cleanup on installed devices.
+
+## Rollout
+
+An account file service creates the lock table and enforces any existing locks on startup. The `.secure-folders-enabled` marker in the service state directory enables creation in the production account service. Leave it absent while staging and switching every HTTPS file route to folder-aware code. Verify that legacy dashboard and sample processes sharing the state are unreachable, then enable creation. Keep an independent folder-aware rollback with the last dashboard bundle if required. The SMTP and IMAP listeners do not serve account files. Treat the state marker as durable after enablement and preserve it in deployment configuration or backups.
