@@ -295,3 +295,9 @@ SQLite backups passed quick checks under `/srv/xcenter/data/.xcenter-id-rollback
 ## Web/API rollback retention
 
 Keep one live web/API container and at most one running web/API rollback, normally the immediate predecessor. After validating the new production revision and its predecessor, check the full active Nginx configuration before stopping the superseded rollback. An isolated staging container is removed when staging finishes. Active mail listeners and the separately routed sample apps on 18825 serve live traffic. Retain deployment files and SQLite backups under the existing backup policy.
+
+## 5 December app collection listings
+
+Production web/API runs `912a54319ded5c4a1805af982e41e9fbce452708` on 18876 with the existing 0.24.2 dashboard bundle. Before the fix a populated collection returned 500 when the hash code tried to read an encrypted payload absent from the query result. The isolated suite passed all 68 API tests. The deployed container passed the owner-only account and service listing regression with synthetic in-memory data. Public revision and issuer checks passed.
+
+The sole running web/API rollback is `e61676d` on 18874. Its revision was checked separately after the deployment script initially compared it with the new revision. Both older web rollbacks, `e13979d` and `3e7d984`, were stopped after checking Nginx routing. The mail listeners and separately routed sample app process remained active. No account data or backups were deleted. The saved Nginx configuration is `/srv/xcenter/infra/changes/pre-dashboard-912a543/id.xcenter.it.conf` and SQLite snapshots passed quick checks under `/srv/xcenter/data/.xcenter-id-rollbacks/pre-dashboard-912a543.bVo8Hp`. [GitHub source checks](https://github.com/Xarber/xcenter-id/actions/runs/47548379923) target the deployed revision.
