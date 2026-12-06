@@ -345,3 +345,7 @@ Production serves web 1.3.5 at revision `c6bba5216845aa1ae4201763b2b65e6feca6e87
 The web and account API serve `f88a909d6fe14bffe9153acbc7926bbef040b7ee` on loopback 18898. Staging on 18899 used isolated SQLite copies. All 27 account-file, admin-account and application-data checks passed, including native folder session isolation and one-use credential cleanup. Public issuer discovery, the public revision and web JavaScript SHA-256, anonymous file denial, and the cleanup page route were verified after Nginx reload. Mail is served by its separate processes.
 
 The sole running rollback is `c6bba52` on 18896. Previous ID and consent-test proxy configuration is under `/srv/xcenter/infra/changes/pre-finder-passkey-1.4.0-f88a909`. To roll back, restore both saved proxy files, validate Nginx and reload it. The pre-cutover SQLite snapshots passed quick checks and are stored under `/srv/xcenter/data/.xcenter-id-rollbacks/pre-finder-passkey-1.4.0-f88a909.twpL3S`. Production credentials were not used for the browser test.
+
+### Shared 1.4.0 changelog
+
+Revision `30f9f35532877a628a169355766efb05adb03ebe` serves the shared 1.4.0 changelog on 18900. Chrome verified the live changelog and credential cleanup route. Staging passed all 27 focused API tests. The sole running rollback is `f88a909` on 18898. The pre-cutover proxy configurations and validated SQLite snapshots are under `/srv/xcenter/infra/changes/pre-shared-version-1.4.0-30f9f35` and `/srv/xcenter/data/.xcenter-id-rollbacks/pre-shared-version-1.4.0-30f9f35.1ywnnR`, respectively.
