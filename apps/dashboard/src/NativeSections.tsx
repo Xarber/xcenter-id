@@ -57,7 +57,8 @@ type Props = {
   reload:()=>Promise<void>;
   expired:()=>void;
   passkeys:()=>void;
-  navigate:(id:NativeSection)=>void;
+  permissionClient:string;
+  navigate:(id:NativeSection,client?:string)=>void;
 };
 
 const message = (error:unknown)=>error instanceof Error?error.message:'Could not complete the request.';
@@ -80,7 +81,7 @@ function MailScreen({colors,close,children}:{colors:Theme;close:()=>void;childre
   </Modal>;
 }
 
-export default function NativeSections({ section,token,account,colors,reload,expired,passkeys,navigate }:Props) {
+export default function NativeSections({ section,token,account,colors,reload,expired,passkeys,navigate,permissionClient }:Props) {
   const showDialog=useDialog();
   const [supportSubject,setSupportSubject]=useState('');
   const [supportText,setSupportText]=useState('');
@@ -99,8 +100,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [request,setRequest]=useState<{id:string;message:SupportMessage}|null>(null);
   const [devices,setDevices]=useState<Device[]>([]);
   const [backupClient,setBackupClient]=useState('');
-  const [permissionClient,setPermissionClient]=useState('');
   const [apps,setApps]=useState<ConnectedApp[]>([]);
+  const [appsReady,setAppsReady]=useState(false);
   const [grants,setGrants]=useState<Grant[]>([]);
   const [sampleGrants,setSampleGrants]=useState<SampleGrant[]>([]);
   const [published,setPublished]=useState<App[]>([]);
@@ -227,7 +228,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     if(section==='apps')setApps((await api('connected-apps')).apps);
     if(section==='permissions'){
       const [active,registered,linked]=await Promise.all([api('data-grants'),api('apps'),api('connected-apps')]);
-      setApps(linked.apps);
+      setApps(linked.apps);setAppsReady(true);
       setGrants(active.grants.filter((entry:Grant & {dataset:string})=>entry.dataset==='saved-place.v1'));
       setSampleGrants([]);
       setPublished(registered.apps);
@@ -479,7 +480,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {apps.slice(appsPage.start,appsPage.end).map(app=><View key={app.client} style={{gap:10,borderBottomWidth:1,borderColor:colors.soft,paddingVertical:12}}><View style={{flexDirection:'row',gap:12,alignItems:'center'}}>
           <AppIcon key={app.icon} icon={app.icon} color={colors.accent}/>
           <View style={{flexShrink:1,gap:4}}><Text style={{color:colors.ink,fontWeight:'700'}}>{app.label}</Text><TrustBadges kind="app" verified={app.verified} color={colors.ink}/></View></View>
-          {button('Manage permissions',()=>{setPermissionClient(app.client);navigate('permissions');})}
+          {button('Manage permissions',()=>navigate('permissions',app.client))}
           {button('Backups',()=>setBackupClient(app.client))}
           {button('Unlink app',()=>confirm('Unlink '+app.label+'?','This ends the app’s access and permanently deletes the copies it saved in your X-Center ID account.',()=>run(()=>mutate('connected-apps/unlink',{client:app.client}),'App unlinked.')))}</View>)}
         {!!apps.length&&button('Sign out of connected apps',()=>confirm('Sign out of all connected apps?',
@@ -496,8 +497,11 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       break;
     case 'permissions': {
       const selected=apps.find(app=>app.client===permissionClient);
+      if(permissionClient&&!selected){
+        content=<>{button('All linked apps',()=>navigate('permissions'))}{paragraph(appsReady?'This app is no longer linked.':'Loading app permissions…')}</>;break;
+      }
       if(selected){
-        content=<>{button('All linked apps',()=>setPermissionClient(''))}
+        content=<>{button('All linked apps',()=>navigate('permissions'))}
           <View style={styles.actions}><AppIcon icon={selected.icon} color={colors.accent}/>
             <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{selected.label}</Text></View>
           <LinkedAppPermissions key={selected.client} client={selected.client} token={token} colors={colors}/>
@@ -510,7 +514,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         break;
       }
       content=<>{!apps.length&&paragraph('No linked apps.')}
-        {apps.map(app=><Pressable key={app.client} accessibilityRole="button" onPress={()=>setPermissionClient(app.client)}
+        {apps.map(app=><Pressable key={app.client} accessibilityRole="button" onPress={()=>navigate('permissions',app.client)}
           style={{paddingVertical:12,gap:12,flexDirection:'row',alignItems:'center',borderBottomWidth:1,borderColor:colors.line}}>
           <AppIcon icon={app.icon} color={colors.accent}/>
           <View style={{flex:1,gap:4}}><Text style={{color:colors.ink,fontWeight:'700'}}>{app.label}</Text>

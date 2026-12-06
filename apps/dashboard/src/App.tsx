@@ -23,6 +23,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AccountEntry } from '@authnjs/expo';
 import { sample } from './sample';
 import NativeSections, { type NativeSection } from './NativeSections';
+import {isPrimaryTab,primaryTabFor,nativeRoute,type NativeRoute} from './native-navigation';
 import { AccountRequestError, accountHost, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
 import type {Account} from './web-account';
 
@@ -41,16 +42,13 @@ const primaryTabs = [
   ['files', 'folder', require('../assets/native-tabs/folder-open-outline.png')],
   ['mail', 'envelope', require('../assets/native-tabs/mail-outline.png')],
 ] as const;
-type PrimaryTab = (typeof primaryTabs)[number][0];
 const sidebarPages = [
   'dashboard', 'devices', 'apps', 'files', 'mail',
   'profile', 'security', 'permissions', 'storage', 'friends', 'settings', 'admin',
 ] as const;
 const navigationLabel=(id:string,label:string)=>accountMessage(id==='dashboard'?'home':id,label);
 const pageById = Object.fromEntries(pages.map(page => [page[0], page])) as Record<(typeof pages)[number][0], (typeof pages)[number]>;
-function isPrimaryTab(id: string): id is PrimaryTab {
-  return primaryTabs.some(([key]) => key === id);
-}
+
 
 const copy:Record<string,string> = {
   dashboard:'Review your passkeys, profile, and connected apps.', profile:'Edit your photo, name, birthday, and email.',
@@ -93,8 +91,9 @@ function NativeAccount() {
   function preference(value:typeof preferences){setAccountLanguage(value.language);setPreferences(value);void AsyncStorage.setItem(preferencesKey,JSON.stringify(value));}
   const dark=preferences.theme==='dark'||preferences.theme==='system'&&systemTheme==='dark';
   const colors=dashboardThemes[dark?'dark':'light'];
-  const [tab,setTab]=useState<(typeof pages)[number]>(pages[0]);
-  const [lastPrimaryTab, setLastPrimaryTab] = useState<PrimaryTab>('dashboard');
+  const [route,setRoute]=useState<NativeRoute<(typeof pages)[number][0]>>(()=>nativeRoute('dashboard'));
+  const tab=pageById[route.page];
+  const setTab=(page:(typeof pages)[number],client?:string)=>setRoute(nativeRoute(page[0],client));
   const nativeTabProvenance = useRef(0);
   const [token,setToken]=useState<string|null>(null);
   const [account,setAccount]=useState<Account|null>(null);
@@ -309,7 +308,7 @@ function NativeAccount() {
     </ScrollView>
   </SafeAreaView>;
   const showTabs=!!(token && account && !locked);
-  const selectedTab=isPrimaryTab(tab[0])?tab[0]:lastPrimaryTab;
+  const selectedTab=primaryTabFor(tab[0]);
   const renderBody=()=> <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled">
         {loading?<ActivityIndicator accessibilityLabel="Opening account"/>:locked&&token?
           <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
@@ -390,7 +389,7 @@ function NativeAccount() {
           </View>}
         </View>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
           expired={()=>void load(token).catch(()=>setError('Could not check your account.'))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
-          navigate={id=>{const next=pages.find(page=>page[0]===id);if(next)setTab(next);}}/>}
+          permissionClient={route.permissionClient} navigate={(id,client)=>{const next=pages.find(page=>page[0]===id);if(next)setTab(next,client);}}/>}
         {error&&!signedOut&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{error}</Text>}</>}
   </ScrollView>;
   const screen=<SafeAreaView edges={showTabs?['top','left','right']:undefined}
@@ -416,7 +415,6 @@ function NativeAccount() {
         const {selectedScreenKey,provenance,actionOrigin}=nativeEvent;
         nativeTabProvenance.current=provenance;
         if(!isPrimaryTab(selectedScreenKey))return;
-        setLastPrimaryTab(selectedScreenKey);
         if(actionOrigin==='user'){
           setTab(pageById[selectedScreenKey]);
           setSampleMode(false);
