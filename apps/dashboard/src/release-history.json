@@ -1,5 +1,59 @@
 [
   {
+    "version": "1.3.0",
+    "date": "2026-12-06",
+    "revision": "70082bef427409c207cc9e06e7e03a96e3e75112",
+    "title": "Native detail screens and secure folders",
+    "status": "Development",
+    "nativeOnly": true,
+    "features": [
+      [
+        "navigation",
+        "Native Back across account screens",
+        "Developer and admin pages, messages, profile settings, and device sign-in review now open on the native navigation stack."
+      ],
+      [
+        "security",
+        "Secure folders in the native app",
+        "Create or unlock folders with a PIN. Passkey approval uses the trusted browser and returns you to the folder."
+      ],
+      [
+        "storage",
+        "Compact file actions",
+        "Long-press a file on a narrow screen to open its actions."
+      ]
+    ],
+    "fixes": [
+      "Revoked passkeys are sent to compatible password managers for cleanup."
+    ]
+  },
+  {
+    "version": "1.4.0",
+    "date": "2026-12-06",
+    "revision": "888c61ce8a1bba4c2fd871733f17dfa1de4bfd18",
+    "title": "Finder folder icons and passkey cleanup",
+    "status": "Development",
+    "webOnly": true,
+    "features": [
+      [
+        "storage",
+        "Folder icons in Finder",
+        "Mounted app folders use their app icon. Secure and revealed hidden folders have distinct icons."
+      ],
+      [
+        "settings",
+        "Finder integration switch",
+        "Turn off Finder integration to eject the mounted accounts and stop automatic reconnection."
+      ],
+      [
+        "security",
+        "Passkey cleanup",
+        "X-Center ID asks compatible password managers to remove revoked sign-in and folder passkeys."
+      ]
+    ],
+    "fixes": []
+  },
+  {
     "version": "1.2.1",
     "date": "2026-12-06",
     "revision": "b93f3dd6a63c7fc51f13786ee2f46244ab6df508",

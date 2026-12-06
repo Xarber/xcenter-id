@@ -11,12 +11,12 @@ const releaseModel=OS=>runInNewContext(moduleSource+'\n({currentRelease,releaseB
 const model=releaseModel('web');
 
 test('web-only updates do not change the native app release or show a native announcement',()=>{
-  assert.equal(model.currentRelease.version,'1.3.5');
+  assert.equal(model.currentRelease.version,'1.4.0');
   for(const platform of ['ios','android']){
     const native=releaseModel(platform);
-    assert.equal(native.currentRelease.version,'1.2.1');
-    assert.equal(native.releaseByVersion('1.3.5'),undefined);
-    assert.equal(native.releaseAnnouncement('1.2.1').length,0);
+    assert.equal(native.currentRelease.version,'1.3.0');
+    assert.equal(native.releaseByVersion('1.4.0'),undefined);
+    assert.equal(native.releaseAnnouncement('1.3.0').length,0);
   }
 });
 

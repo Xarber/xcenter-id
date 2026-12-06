@@ -1,4 +1,109 @@
 {
+  "1.3.0": {
+    "revision": "70082bef427409c207cc9e06e7e03a96e3e75112",
+    "commits": [
+      {
+        "id": "90371b37cbe3dac84494702b8ebc692ac7b0b9ab",
+        "title": "docs(queue): preserve continuation and release gates",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "2df9cbbec89085fbd624dd589ced7594ee623808",
+        "title": "docs(queue): checkpoint five-hour usage limit",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "f6a557e676260db44844210bf3a9b5356444e698",
+        "title": "docs(queue): record weekly usage checkpoint",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "70082bef427409c207cc9e06e7e03a96e3e75112",
+        "title": "feat(native): push account detail screens onto platform navigation",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
+  "1.4.0": {
+    "revision": "888c61ce8a1bba4c2fd871733f17dfa1de4bfd18",
+    "commits": [
+      {
+        "id": "c6bba5216845aa1ae4201763b2b65e6feca6e872",
+        "title": "docs(release): align web and desktop at 1.3.5",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, docs/DESKTOP.md."
+      },
+      {
+        "id": "7155cd8d10352f7326b11e569f4e782df8bc16d7",
+        "title": "docs(release): record web sidebar rollout and native preview",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "17c8abf63a91fde1a8792fbaa0f87c55326ae8ac",
+        "title": "docs(release): checkpoint desktop and native navigation verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "ae0e322a074fde7986658b7c12ff4756b2ab3525",
+        "title": "docs(queue): prioritize Finder folder icons and connection preference",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "707efcb2636e807ee65e0ef644f54715125376de",
+        "title": "docs(queue): extend native stack navigation to all subpages",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "fdf4ab651993eeff88fbba7a5b240d7de7fee0cc",
+        "title": "docs(queue): record native macOS filesystem proposal",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "90730283a66249be589a611233b1094fdaf5c8ed",
+        "title": "docs(queue): clarify native secure folder unlocking",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "140b5c5e3405604ff5e640d7455b806062a17cf7",
+        "title": "docs(queue): save compact native file actions",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "70b6caca684fc4cc73b2b15e978235964027a7a0",
+        "title": "feat(finder): project actual folder icons and allow disabling mounts",
+        "detail": "Changed areas: apps/desktop, docs/DESKTOP.md, docs/FILE_PROVIDER.md."
+      },
+      {
+        "id": "a166c21cfd5745850c819839866fc9bd5a8b88bf",
+        "title": "feat(security): unlock native secure folders and signal revoked passkeys",
+        "detail": "Changed areas: apps/dashboard, docs/SECURE_FOLDERS.md, services/api."
+      },
+      {
+        "id": "329b83d16c11017085dcbe2acda21bda5a69dcfe",
+        "title": "docs(queue): record folder icon proof and passkey cleanup evidence",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "b0ac845c2b68503f9ce5e90ba66325380abdf451",
+        "title": "fix(passkeys): cover reauthentication and test password manager signals",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "02082b0424e241675769782402c738a3ceb12fa7",
+        "title": "test(finder): verify secure and hidden folder icons on actual mounts",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "d7b76686f0a31892b1a4bd0b80fc8c0187cb4ec6",
+        "title": "docs(verification): record credential and protected icon test results",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/DESKTOP.md."
+      },
+      {
+        "id": "888c61ce8a1bba4c2fd871733f17dfa1de4bfd18",
+        "title": "test(passkeys): verify Finder deletion cleanup handoff",
+        "detail": "Changed areas: apps/desktop."
+      }
+    ]
+  },
   "1.2.1": {
     "revision": "b93f3dd6a63c7fc51f13786ee2f46244ab6df508",
     "commits": [

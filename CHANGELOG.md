@@ -3,6 +3,30 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.3.0 · 2026-12-06
+
+Development
+
+### Native detail screens and secure folders
+
+- **Native Back across account screens**. Developer and admin pages, messages, profile settings, and device sign-in review now open on the native navigation stack.
+- **Secure folders in the native app**. Create or unlock folders with a PIN. Passkey approval uses the trusted browser and returns you to the folder.
+- **Compact file actions**. Long-press a file on a narrow screen to open its actions.
+
+### Fixes & Improvements
+
+- Revoked passkeys are sent to compatible password managers for cleanup.
+
+## 1.4.0 · 2026-12-06
+
+Development
+
+### Finder folder icons and passkey cleanup
+
+- **Folder icons in Finder**. Mounted app folders use their app icon. Secure and revealed hidden folders have distinct icons.
+- **Finder integration switch**. Turn off Finder integration to eject the mounted accounts and stop automatic reconnection.
+- **Passkey cleanup**. X-Center ID asks compatible password managers to remove revoked sign-in and folder passkeys.
+
 ## 1.2.1 · 2026-12-06
 
 Development
