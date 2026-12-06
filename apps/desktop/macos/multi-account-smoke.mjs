@@ -37,8 +37,12 @@ const send=async(address,options)=>{
   if(path==='/account/me')return response({account:profile(owner,role)});
   if(path==='/account/avatar'||path.startsWith('/public/app-icons/'))return new Response(png);
   if(path==='/account/files/finder')return response({token:'fixture-'+owner,ok:true});
-  if(path==='/account/files')return response({folders:[],files:[{id,name:'Owner.txt',size:owner.length}],
+  if(path==='/account/files'&&!url.search)return response({folders:[
+    {id:'cccccccc-cccc-4ccc-accc-cccccccccccc',name:'Vault',secure:true,method:'pin'},
+    ...(role?[{id:'dddddddd-dddd-4ddd-addd-dddddddddddd',name:'Revealed',secure:true,hidden:true,method:'pin'}]:[])
+  ],files:[{id,name:'Owner.txt',size:owner.length}],
     appContainers:[{name:'Fixture App',client,showInFiles:true,canBrowse:true,canManage:role,icon:'/public/app-icons/fixture?v=123'}]});
+  if(path==='/account/files'&&url.searchParams.has('folder'))return new Response(JSON.stringify({error:'Locked'}),{status:423});
   if(path==='/account/files/'+id)return new Response(owner);
   if(path==='/account/app-files/'+client)return response({files:[],nextCursor:null});
   if(path.startsWith('/account/file-containers/'+client)){
@@ -84,7 +88,15 @@ try{
     const [local,a,b]=stdout.trim().split('\n');
     assert.equal(a,local,'The actual mounted folder must render the registered icon');
     assert.equal(b,local,'Both account volumes must render the registered icon');
-    console.log('Verified actual Finder app folder icons on both account volumes.');
+    const lockLocal=join(expected,'lock'),hiddenLocal=join(expected,'hidden');
+    await mkdir(lockLocal);await mkdir(hiddenLocal);
+    await nativeFinderIcon({destination:lockLocal,kind:'folder',fallback:'secure'});
+    await nativeFinderIcon({destination:hiddenLocal,kind:'folder',fallback:'hidden'});
+    const {stdout:secureIcons}=await run('/usr/bin/swift',['-e',script,lockLocal,join(volumeA,'Vault'),hiddenLocal,join(volumeA,'Revealed')]);
+    const [localLock,mountedLock,localHidden,mountedHidden]=secureIcons.trim().split('\n');
+    assert.equal(localLock,mountedLock);assert.equal(localHidden,mountedHidden);assert.notEqual(localLock,localHidden);
+    assert.ok(!(await readdir(volumeB)).includes('Revealed'));
+    console.log('Verified actual Finder app, secure and revealed-hidden folder icons on isolated account volumes.');
   }finally{await rm(expected,{recursive:true,force:true});}
   const record=join(volumeA,'Fixture App','posts','one.json');
   assert.deepEqual(JSON.parse(await readFile(record,'utf8')),{hello:'world'});
