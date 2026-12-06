@@ -78,6 +78,27 @@
       "category": "Utility",
       "syncDesktopName": true,
       "maintainer": "X-Center <support@id.xcenter.it>"
+    },
+    "dmg": {
+      "background": "macos/dmg-background.png",
+      "window": {
+        "width": 600,
+        "height": 400
+      },
+      "iconSize": 96,
+      "contents": [
+        {
+          "x": 160,
+          "y": 209,
+          "type": "file"
+        },
+        {
+          "x": 440,
+          "y": 209,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
     }
   }
 }

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400">
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#101c36"/><stop offset="1" stop-color="#243b78"/>
+    </linearGradient>
+    <radialGradient id="glow"><stop stop-color="#587de0" stop-opacity=".42"/><stop offset="1" stop-color="#587de0" stop-opacity="0"/></radialGradient>
+  </defs>
+  <g id="background-layer"><rect width="600" height="400" fill="url(#background)"/><ellipse cx="300" cy="220" rx="300" ry="175" fill="url(#glow)"/></g>
+  <g id="brand" fill="#fff" font-family="Arial, Helvetica, sans-serif" text-anchor="middle">
+    <text x="300" y="57" font-size="25" font-weight="700">X-Center ID</text>
+    <text x="300" y="83" font-size="13" fill="#dbe6ff">Your identity, on your Mac.</text>
+  </g>
+  <g id="install-arrow" fill="none" stroke="#dbe6ff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3">
+    <path d="M266 209h68m-13-13 13 13-13 13"/>
+  </g>
+  <g id="instructions" fill="#dbe6ff" font-family="Arial, Helvetica, sans-serif" text-anchor="middle">
+    <text x="300" y="333" font-size="15">Drag X-Center ID into Applications to install.</text>
+  </g>
+</svg>
