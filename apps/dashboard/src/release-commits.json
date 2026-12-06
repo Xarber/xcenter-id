@@ -1,4 +1,69 @@
 {
+  "1.1.0": {
+    "revision": "47062b9e9d4e55b965f3993f6b48d01329284cba",
+    "commits": [
+      {
+        "id": "c400fdaead5bff8f36cd1b11a386cccd64a25a33",
+        "title": "docs(release): record X-Center ID 1.0.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, docs/XCENTER_ID.md, scripts/generate-changelog.mjs, services/api."
+      },
+      {
+        "id": "5268cc0a9f39282be2627c1491250728f130e925",
+        "title": "fix(desktop): provide required Linux package metadata",
+        "detail": "Changed areas: .github/workflows, apps/desktop."
+      },
+      {
+        "id": "2ec0f4fb102606e00264c84bcefc7fccdc990c30",
+        "title": "docs(ops): record 1.0.0 deployment and desktop packages",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/operations, docs/reports."
+      },
+      {
+        "id": "fcd6c97fd77af28a3d3dc99d748fe6efaf057bd6",
+        "title": "fix(desktop): sign in with passkeys in the system browser",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, services/api."
+      },
+      {
+        "id": "7ce827a358fb3dca4c5a32bfdd109305bd46b498",
+        "title": "docs(ops): record desktop passkey rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "60743c9d1e29616c8a7c4ec3460c8743fc8c0d7a",
+        "title": "fix(desktop): seal macOS preview bundles",
+        "detail": "Changed areas: .github/workflows, apps/desktop, docs/DESKTOP.md."
+      },
+      {
+        "id": "33f736f14dff09ac9183b761f4dd48f35c1c9327",
+        "title": "fix(ci): locate macOS Intel output for signature validation",
+        "detail": "Changed areas: .github/workflows."
+      },
+      {
+        "id": "64440d9471c4c93bfbbb545a1b6de817800ada36",
+        "title": "docs(ops): record desktop reinstall and rebuild",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "dcd8bf874fa11103140101798dbc53e3208c4fbd",
+        "title": "docs(ops): confirm desktop rebuild results",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "157312656a5b272e05d2b7d116a008b4259cbec5",
+        "title": "feat(navigation): use a global native drawer",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/NAVIGATION.md."
+      },
+      {
+        "id": "98aba5616fd1b3e95ba0c12686cc711b2891f378",
+        "title": "docs(ops): checkpoint drawer and Finder work",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "47062b9e9d4e55b965f3993f6b48d01329284cba",
+        "title": "feat(desktop): mount writable account storage with secure folder approval",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/SECURE_FOLDERS.md and 2 more."
+      }
+    ]
+  },
   "1.0.0": {
     "revision": "69120489716fa0893678a7505c16a214c42ced9e",
     "commits": [

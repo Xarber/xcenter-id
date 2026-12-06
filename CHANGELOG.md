@@ -3,6 +3,20 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.1.0 · 2026-12-06
+
+Development
+
+### Finder and navigation
+
+- **Read and write in Finder**. Mount account files on macOS and create, replace, rename or delete them.
+- **Protected folders in Finder**. Reveal hidden folders and confirm secure folder access with a PIN or passkey.
+- **Slide-out mobile sidebar**. Open the full-height sidebar from any tab, with swipe and outside-tap dismissal.
+
+### Fixes & Improvements
+
+- Desktop passkey sign-in uses the system browser, and the macOS mount uses the native NetFS interface.
+
 ## 1.0.0 · 2026-12-06
 
 Development

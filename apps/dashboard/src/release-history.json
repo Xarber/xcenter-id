@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.1.0",
+    "date": "2026-12-06",
+    "revision": "47062b9e9d4e55b965f3993f6b48d01329284cba",
+    "title": "Finder and navigation",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Read and write in Finder",
+        "Mount account files on macOS and create, replace, rename or delete them."
+      ],
+      [
+        "lock",
+        "Protected folders in Finder",
+        "Reveal hidden folders and confirm secure folder access with a PIN or passkey."
+      ],
+      [
+        "navigation",
+        "Slide-out mobile sidebar",
+        "Open the full-height sidebar from any tab, with swipe and outside-tap dismissal."
+      ]
+    ],
+    "fixes": [
+      "Desktop passkey sign-in uses the system browser, and the macOS mount uses the native NetFS interface."
+    ]
+  },
+  {
     "version": "1.0.0",
     "date": "2026-12-06",
     "revision": "69120489716fa0893678a7505c16a214c42ced9e",
