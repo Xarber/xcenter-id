@@ -357,3 +357,7 @@ API revision `f34513056fa1cc340b04cd49fac39025a5e423d7` serves on 18902 with the
 ### 6 December — 1.5.0 photo libraries and account access
 
 Live revision `b3c0662f8319cb44e1446e369c6a9266fcc68c22` on 18904; prior `f345130` retained as sole rollback on 18902. The first stage failed before cutover because the read-only release tree lacked the empty node_modules mountpoint; creating it restored staging. The corrected stage passed 31 focused tests, Nginx validation, public issuer/revision and anonymous thumbnail denial (401). Chrome rendered the 1.5.0 changelog and confirmed the management reauthentication screen has no account chooser. Configuration receipt `/srv/xcenter/infra/changes/pre-1.5.0-b3c0662`; verified SQLite backup `/srv/xcenter/data/.xcenter-id-rollbacks/pre-1.5.0-b3c0662.NpnOau`.
+
+### 6 December — 1.5.1 photo-first viewer
+
+Live revision `bcb1aead542668e4098261f96dd9b7acba01f3da` on 18906. Staging passed 31 tests on 18907 and Nginx validation succeeded; public revision matched. Sole rollback b3c0662 on 18904; f345130 stopped. Pre-cutover configuration receipt `/srv/xcenter/infra/changes/pre-1.5.1-bcb1aea`; SQLite snapshots `/srv/xcenter/data/.xcenter-id-rollbacks/pre-1.5.1-bcb1aea.ue2wcf`. Mail services unchanged.
