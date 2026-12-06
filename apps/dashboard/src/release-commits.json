@@ -1,4 +1,84 @@
 {
+  "1.2.1": {
+    "revision": "b93f3dd6a63c7fc51f13786ee2f46244ab6df508",
+    "commits": [
+      {
+        "id": "ac5d4dc88f16a92843e5f31e34ca8dfb13208ee6",
+        "title": "fix(mobile): push file folders onto a native navigation stack",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "b93f3dd6a63c7fc51f13786ee2f46244ab6df508",
+        "title": "fix(mobile): add a back stack for app storage collections",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
+  "1.3.5": {
+    "revision": "8a3e43fbd9411775bf204f7b0b94b15ec0b6fa6f",
+    "commits": [
+      {
+        "id": "2484e3bec6f757e4cc65b96a1d8a007e820b8672",
+        "title": "docs(release): capture verified loading surfaces and finalize notes",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/reports."
+      },
+      {
+        "id": "210618da06cae348d762eae952c7add9f648ceac",
+        "title": "fix(desktop): coalesce Finder listings and retry safe reads",
+        "detail": "Changed areas: apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/FILE_PROVIDER.md, docs/INDEX.md."
+      },
+      {
+        "id": "84d283b9a7f7b3af07543ad0df56628de83aa577",
+        "title": "docs(ops): record installed account volumes and migration queue",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations, docs/reports."
+      },
+      {
+        "id": "25d5a96abd8491e4c446848add1a937d822d4929",
+        "title": "docs(queue): checkpoint native File Provider migration",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "f766f7a090390d1b4e6505e901b5e4e51087d459",
+        "title": "feat(desktop): implement File Provider bridge and retire Finder aliases",
+        "detail": "Changed areas: .github/workflows, apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/FILE_PROVIDER.md, docs/RELEASES.md and 1 more."
+      },
+      {
+        "id": "b43bce597182f5f021c076eea4d0631f4ddac71c",
+        "title": "docs(desktop): record preview and Finder signing evidence",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "becdc4c3f571faab8e1ebc1c6e4e4d7fcafecefa",
+        "title": "fix(desktop): remove manual shortcut for mounted WebDAV volumes",
+        "detail": "Changed areas: apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/RELEASES.md."
+      },
+      {
+        "id": "9e267cf90a3ba388a375ef05a430009a323f3b81",
+        "title": "docs(desktop): record verified alias-free Finder preview",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/FILE_PROVIDER.md."
+      },
+      {
+        "id": "dbcf0fd910161f54d0dfa608c898d647d3cdf410",
+        "title": "fix(desktop): keep the Mac app running from keyboard quit",
+        "detail": "Changed areas: apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/RELEASES.md."
+      },
+      {
+        "id": "0be5e6676b45177ec203ebd0c6a216523008fdbd",
+        "title": "docs(desktop): record verified Mac keyboard shortcuts",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "47101dfad2a2cecf644387af46c9155e65718293",
+        "title": "fix(desktop): restore native window shortcuts and trackpad gestures",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "8a3e43fbd9411775bf204f7b0b94b15ec0b6fa6f",
+        "title": "fix(web): keep the sidebar account visible above its scroll boundary",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
   "1.2.0": {
     "revision": "a6ff9b6c3de79104e170d46f7d243c8f318dced9",
     "commits": [

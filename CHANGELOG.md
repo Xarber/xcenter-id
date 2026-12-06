@@ -3,6 +3,31 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.2.1 · 2026-12-06
+
+Development
+
+### Native folder navigation
+
+- **Swipe back from folders**. Personal folders, app folders and collections open on a native navigation stack.
+
+### Fixes & Improvements
+
+- Returning to a parent preserves its browsing context.
+
+## 1.3.5 · 2026-12-06
+
+Development
+
+### Sidebar and desktop navigation
+
+- **Account always visible**. The sidebar keeps your account and sign-out controls at the bottom while the navigation links scroll.
+
+### Fixes & Improvements
+
+- The Mac app supports Command–W, history shortcuts, supported trackpad swipes, and pinch to zoom.
+- Web and desktop use the same release version.
+
 ## 1.2.0 · 2026-12-06
 
 Development

@@ -1,7 +1,8 @@
 import releases from './release-history.json';
+import {Platform} from 'react-native';
 
-export const releaseHistory=releases;
-export const currentRelease=releases[0];
+export const releaseHistory=releases.filter(release=>Platform.OS==='web'?!release.nativeOnly:!release.webOnly);
+export const currentRelease=releaseHistory[0];
 export const seenReleaseKey='authnjs.dashboard.lastRelease';
 export const onboardingKey='authnjs.dashboard.onboarding.v1';
 export const enteredKey='authnjs.dashboard.entered';
@@ -31,7 +32,7 @@ export function releaseAnnouncement(previous:string|null){
   if(previous===currentRelease.version)return [];
   const previousIndex=releaseHistory.findIndex(release=>release.version===previous);
   if(previousIndex<1)return releaseOverview(currentRelease);
-  const releases=releaseHistory.slice(0,previousIndex);
-  const features=releases.flatMap(release=>release.features);
+  const unseen=releaseHistory.slice(0,previousIndex);
+  const features=unseen.flatMap(release=>release.features);
   return features.length ? features.slice(0,3) : releaseOverview(currentRelease);
 }

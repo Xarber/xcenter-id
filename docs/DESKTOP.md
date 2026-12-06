@@ -55,3 +55,7 @@ Run `node apps/desktop/macos/multi-account-smoke.mjs` after compiling both nativ
 ### Finder enumeration reliability (desktop 1.3.1)
 
 Live 1.3.0 enumeration reproduced EINVAL errors and intermittent empty folders. Finder duplicates parent lookups and the issuer has an 8 requests/second per-IP limit with a burst of 50. Request pressure is a credible contributor, not yet confirmed by live status logs (access logging is disabled). Version 1.3.1 coalesces concurrent listings, retains successful metadata for at most 1.2 seconds, invalidates on mutations, verifies local saved-session membership even before a cached request, and retries only safe read/ping requests on 429. Failures are not cached or turned into empty account listings. The server rate limits are unchanged. The Apple Silicon package from preview run 47629750498 was installed on the Mac after verifying its checksum and source revision 84d283b. Five consecutive live read-only scans returned three app folders, 15 collections, and 22 record entries each time with zero errors. Follow-up [native File Provider migration](FILE_PROVIDER.md) supersedes the shortcut layout once registration is validated.
+
+### Window and trackpad shortcuts
+
+Use **⌘W** to close the focused window and **⌘M** to minimize it. **⌘[** and **⌘]** move through dashboard history. The trackpad can pinch to zoom and swipe through dashboard history when macOS sends the horizontal page swipe. The installed package and the hosted web dashboard use the same marketing version starting with 1.3.5.
