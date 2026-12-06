@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "description": "X-Center ID account manager for desktop",
+  "homepage": "https://id.xcenter.it/",
+  "desktopName": "xcenter-id-desktop.desktop",
   "author": "X-Center",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -25,6 +27,6 @@
     "artifactName": "X-Center-ID-${version}-${os}-${arch}.${ext}",
     "mac": {"category": "public.app-category.utilities", "target": "dmg"},
     "win": {"target": "nsis"},
-    "linux": {"target": ["AppImage", "deb"], "category": "Utility", "maintainer": "X-Center <support@id.xcenter.it>"}
+    "linux": {"target": ["AppImage", "deb"], "category": "Utility", "syncDesktopName": true, "maintainer": "X-Center <support@id.xcenter.it>"}
   }
 }

@@ -2,7 +2,7 @@ name: Desktop preview builds
 on:
   workflow_dispatch:
   push:
-    branches: ['native-preview/**']
+    branches: ['native-preview/**', 'desktop-preview/**']
 permissions:
   contents: read
 concurrency:
