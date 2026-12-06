@@ -1,0 +1,64 @@
+"""Capture actual exported dashboard with isolated photo and account fixtures."""
+import subprocess
+import json
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs
+from playwright.sync_api import sync_playwright, expect
+
+
+assets=Path(sys.argv[1])
+output=Path(sys.argv[2])
+output.mkdir(parents=True,exist_ok=True)
+folder='12345678-1234-1234-1234-123456789012'
+account={'id':'fixture','profile':{'username':'fixture','givenName':'Sample','surname':'Account','hasPicture':False},'passkeys':[],'emails':[]}
+accounts=[{'slot':0,'current':True,'username':'fixture','givenName':'Sample','surname':'Account','hasPicture':False},
+          {'slot':1,'current':False,'username':'second','givenName':'Second','surname':'Account','hasPicture':False}]
+photos=json.loads(subprocess.check_output(['node','--input-type=module','-e',"""
+import {createRequire} from 'node:module'; const sharp=createRequire(import.meta.url)('./services/api/node_modules/sharp');
+const colors=[['#8ba7d2','#425777','#e1c694'],['#d4a481','#925e57','#ffe6a6'],['#688c77','#304d42','#e3e9cd']];
+const photos=await Promise.all(colors.map(async ([sky,hill,sun])=>
+  (await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="220" height="140"><rect width="220" height="140" fill="'+sky+'"/><circle cx="160" cy="34" r="20" fill="'+sun+'"/><path d="M0 104L48 45L104 99L147 61L220 112V140H0Z" fill="'+hill+'"/><path d="M0 120L56 88L112 118L184 93L220 122V140H0Z" fill="'+sun+'" opacity=".6"/></svg>')).jpeg().toBuffer()).toString('base64')));
+console.log(JSON.stringify(photos));
+"""],text=True))
+entries=[{'id':f'12345678-1234-1234-1234-12345678901{i}','name':f'Photo {i+1}.jpg','size':3200,'created':1760000000000} for i in range(3)]
+native='/native-session?challenge='+'x'*43+'&state='+'y'*43
+def handle(route):
+    url=urlsplit(route.request.url)
+    if url.hostname!='id.example.test':return route.abort()
+    if url.path.startswith('/account/'):
+        if url.path=='/account/me':data={'account':account}
+        elif url.path=='/account/switcher':data={'accounts':accounts}
+        elif url.path=='/account/files':
+            data={'files':entries if parse_qs(url.query).get('folder') else [],'folders':[],'breadcrumbs':[{'id':folder,'name':'Photo library','kind':'photos'}] if parse_qs(url.query).get('folder') else [],'categories':{},'used':9600,'total':3,'limit':1000000,'secureFolders':True}
+        elif url.path.startswith('/account/files/') and url.query=='preview=1':data={'preview':photos[int(url.path[-1])]}
+        else:data={}
+        return route.fulfill(json=data)
+    file=assets/url.path.lstrip('/')
+    return route.fulfill(path=file if file.is_file() else assets/'index.html')
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+    for kind,width,height in [('desktop',1280,800),('mobile',390,844)]:
+        context=browser.new_context(viewport={'width':width,'height':height},service_workers='block')
+        context.add_init_script("localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');localStorage.setItem('authnjs.dashboard.lastRelease','1.5.0');")
+        context.route('**/*',handle)
+        page=context.new_page()
+        page.goto('https://id.example.test/files?folder='+folder)
+        expect(page.locator('.xc-photo-preview img')).to_have_count(3)
+        assert page.locator('input[type=file]').get_attribute('accept')=='image/*'
+        assert not page.get_by_role('button',name='New folder',exact=True).count()
+        page.screenshot(path=output/f'{kind}-photo-library.png',animations='disabled')
+        page.goto('https://id.example.test/signin?addAccount=1&returnTo=%2Fsettings')
+        expect(page.get_by_role('button',name='Cancel adding account')).to_be_visible()
+        page.get_by_role('button',name='Cancel adding account').click()
+        expect(page).to_have_url('https://id.example.test/settings')
+        page.goto('https://id.example.test'+native)
+        expect(page.get_by_role('link',name='Add another account')).to_be_visible()
+        expect(page.get_by_text('@second',exact=True)).to_be_visible()
+        page.get_by_role('link',name='Add another account').click()
+        expect(page.get_by_role('button',name='Cancel adding account')).to_be_visible()
+        page.get_by_role('button',name='Cancel adding account').click()
+        expect(page).to_have_url('https://id.example.test'+native)
+        print(f'{kind}: gallery, multi-image picker, cancel to Settings and native approval continuation passed')
+        context.close()
+    browser.close()
