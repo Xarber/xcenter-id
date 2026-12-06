@@ -29,6 +29,7 @@ function setMenu() {
   }));
   if (mac) items.push({type: 'separator'},
     {label: 'Mount Files in Finder', click: () => void finder.mount().catch(showFinderError)},
+    {label: 'Lock Finder folders', click: () => void finder.lock().catch(showFinderError)},
     {label: 'Disconnect Finder', click: () => void finder.disconnect().catch(showFinderError)});
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{role: 'appMenu'}] : []),
@@ -73,7 +74,7 @@ function createWindow(accountSession) {
   window.once('ready-to-show', () => window?.show());
   window.on('closed', () => {
     window = undefined;
-    if (finder) void finder.disconnect().catch(() => undefined);
+    if (finder) void finder.disconnect(true).catch(() => undefined);
   });
   showPage();
 }
@@ -88,7 +89,20 @@ else {
     const accountSession = session.fromPartition('persist:xcenter-id');
     accountSession.setPermissionCheckHandler(() => false);
     accountSession.setPermissionRequestHandler((_contents, _permission, finish) => finish(false));
-    if (mac) finder = createFinderIntegration(accountSession, path => shell.openPath(path));
+    if (mac) finder = createFinderIntegration(accountSession, path => shell.openPath(path), {
+      showApproval:async ({ticket,method})=>{
+        const url=issuer+'/files#finder-approval='+ticket;
+        if(method==='passkey'){await shell.openExternal(url);return;}
+        const approval=new BrowserWindow({title:'Unlock folder',width:520,height:500,parent:window,modal:true,
+          webPreferences:{session:accountSession,sandbox:true,contextIsolation:true,nodeIntegration:false}});
+        approval.webContents.on('will-navigate',event=>{if(!desktopNavigation(event.url))event.preventDefault();});
+        approval.webContents.on('will-redirect',event=>{if(event.isMainFrame&&!desktopNavigation(event.url))event.preventDefault();});
+        approval.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+        await approval.loadURL(url);
+        return ()=>{if(!approval.isDestroyed())approval.close();};
+      },
+      notifyReveal:()=>dialog.showMessageBox(window,{type:'info',message:'Hidden folder revealed',detail:'Refresh or reopen the folder in Finder, then open the revealed folder to unlock it.',buttons:['OK']}),
+    });
     setMenu();
     createWindow(accountSession);
     app.on('activate', () => { if (!window) createWindow(accountSession); });
@@ -99,6 +113,6 @@ else {
     if (!finder || quitting) return;
     event.preventDefault();
     quitting = true;
-    void finder.disconnect().catch(() => undefined).finally(() => app.quit());
+    void finder.disconnect(true).catch(() => undefined).finally(() => app.quit());
   });
 }

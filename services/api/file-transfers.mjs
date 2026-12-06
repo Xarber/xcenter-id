@@ -19,6 +19,9 @@ export function openFileTransfers(db,key) {
   if(!db.prepare("PRAGMA table_info(file_transfers)").all().some(column=>column.name==='client')){
     db.exec('ALTER TABLE file_transfers ADD COLUMN client TEXT');
   }
+  if(!db.prepare("PRAGMA table_info(file_transfers)").all().some(column=>column.name==='binding_id')){
+    db.exec('ALTER TABLE file_transfers ADD COLUMN binding_id TEXT');
+  }
   const begin=db.prepare('INSERT INTO file_transfers(id,owner,folder,updated,size,metadata,client) VALUES(?,?,?,?,?,?,?)');
   const byId=db.prepare('SELECT * FROM file_transfers WHERE owner=? AND id=?');
   const pending=db.prepare('SELECT total(max(1,size)) AS bytes FROM file_transfers WHERE owner=? AND committed=0 AND updated>=?');
@@ -31,7 +34,7 @@ export function openFileTransfers(db,key) {
   const remove=db.prepare('DELETE FROM file_transfers WHERE owner=? AND id=?');
   const removeOwner=db.prepare('DELETE FROM file_transfers WHERE owner=?');
   function binding(row,position) {
-    return Buffer.from(JSON.stringify(['authnjs.file.chunk.v1',row.owner,row.id,row.size,position]));
+    return Buffer.from(JSON.stringify(['authnjs.file.chunk.v1',row.owner,row.binding_id??row.id,row.size,position]));
   }
   function encrypt(row,position,bytes) {
     const nonce=randomBytes(12);
@@ -51,6 +54,15 @@ export function openFileTransfers(db,key) {
   }
   return {
     begin,byId,complete,cancel,remove,removeOwner,
+    bind:db.prepare('UPDATE file_transfers SET binding_id=? WHERE id=?'),
+    replace(row,target,metadata){
+      if(row.binding_id!==target)throw new Error('Replacement binding mismatch.');
+      remove.run(row.owner,target);
+      db.prepare(`INSERT INTO file_transfers(id,owner,folder,updated,size,received,metadata,committed,client,binding_id)
+        VALUES(?,?,?,?,?,?,?,1,?,NULL)`).run(target,row.owner,row.folder,row.updated,row.size,row.received,metadata,row.client);
+      db.prepare('INSERT INTO file_transfer_chunks SELECT ?,position,content FROM file_transfer_chunks WHERE id=?').run(target,row.id);
+      remove.run(row.owner,row.id);
+    },
     isExpired:row=>!row.committed&&row.updated<Date.now()-uploadIdleMs,
     purge:()=>purge.run(Date.now()-uploadIdleMs),
     reserved:owner=>pending.get(owner,Date.now()-uploadIdleMs).bytes,
@@ -60,7 +72,11 @@ export function openFileTransfers(db,key) {
       advance.run(position+bytes.length,Date.now(),row.id);
     },
     *read(row){
-      for(let position=0;position<row.size;position+=uploadChunkSize)yield decrypt(row,position);
+      for(let position=0;position<row.size;position+=uploadChunkSize){
+        const current=byId.get(row.owner,row.id);
+        if(!current||!Buffer.from(current.metadata).equals(Buffer.from(row.metadata)))throw new Error('File changed while reading.');
+        yield decrypt(row,position);
+      }
     },
   };
 }

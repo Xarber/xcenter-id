@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { statfsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -8,6 +8,7 @@ import {fileName as nameOf, readFileInput as readInput, fileDownloadHeaders} fro
 import {appendTransferChunk, openFileTransfers,uploadChunkSize } from './file-transfers.mjs';
 import {openFileDigests} from './file-digests.mjs';
 import {openSecureFolders} from './secure-folders.mjs';
+import {createFinderAccess} from './finder-access.mjs';
 
 const fileLimit = 2 * 1024 * 1024;
 const storageLimit = 10 * 1024 * 1024;
@@ -150,9 +151,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(!row)return null;
     const transfer=transfers.byId.get(owner,id);
     const getCurrent=()=>select.get(owner,id);
-    const sha256=await digests.get(row,()=>transfer?.committed?transfers.read(transfer):[unpack(row,true).data],getCurrent);
+    const sameContent=()=>{const current=getCurrent();return current&&current.size===row.size&&Buffer.from(current.envelope).equals(Buffer.from(row.envelope));};
+    const sha256=await digests.get(row,()=>transfer?.committed?transfers.read(transfer):[unpack(row,true).data],sameContent);
     const current=getCurrent();
-    return current&&sha256?{...unpack(current,false),sha256}:null;
+    return current&&sha256&&sameContent()?{...unpack(current,false),sha256}:null;
   }
 
   async function describeShares(shares,direction){
@@ -194,7 +196,14 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   function destination(owner,folder){
     return folder===null?[]:typeof folder==='string'&&fileId.test(folder)?ancestry(owner,folder):null;
   }
-  async function upload(req,res,owner,id,client,authorized,folderAccess,fileAccess){
+  const finder=createFinderAccess({secure,accounts,trail:ancestry,folderName:(owner,id)=>unpack(folderById.get(owner,id),false).name});
+  const revision=row=>createHash('sha256').update(row.envelope).update(JSON.stringify(row.parent??folderForFile.get(row.id)?.folder??null)).digest('hex');
+  function matching(owner,folder,name,except,mount){
+    const folded=name.normalize('NFC').toLowerCase();
+    return [...children.all(owner,folder),...forFolder.all(owner,folder).map(({id})=>select.get(owner,id))]
+      .find(row=>row.id!==except&&(!secure.lock(owner,row.id)?.hidden_key||secure.canReveal(mount.identity,row.id))&&unpack(row,false).name.normalize('NFC').toLowerCase()===folded);
+  }
+  async function upload(req,res,owner,id,client,authorized,folderAccess,fileAccess,mount){
     if(id&&['GET','DELETE'].includes(req.method)){
       const row=transfers.byId.get(owner,id);
       if(!row||row.client!==client||transfers.isExpired(row)||
@@ -220,8 +229,17 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(folderAccess(folder))return [404,{error:'Folder unavailable.'}];
         if(Math.max(1,size)>remaining(owner))return [409,{error:'Account storage is full.'}];
         if(!hasDiskRoom())return [503,{error:'File storage is temporarily unavailable.'}];
+        if(mount){
+          const existing=matching(owner,folder,name,null,mount);
+          if(existing){
+            const target=select.get(owner,existing.id);
+            if(!target||fileAccess(target.id)||input.replace!==target.id||input.revision!==revision(target))
+              return [409,{error:'File changed or already exists.'}];
+          }else if(input.replace)return [409,{error:'File changed or was removed.'}];
+        }
         const next=randomUUID();
         transfers.begin.run(next,owner,folder,Date.now(),size,pack(owner,next,name,Buffer.alloc(0),size),client);
+        if(mount&&input.replace)transfers.bind.run(input.replace,next);
         return [201,{id:next,chunkSize:uploadChunkSize}];
       }
       const row=id&&transfers.byId.get(owner,id);
@@ -233,6 +251,21 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(count.get(owner).bytes+transfers.reserved(owner)+Object.values(usage(owner)).reduce((sum,value)=>sum+value,0)>
           (accounts.storageCapacity?.(owner)??storageLimit)){
           return [409,{error:'Account storage is full.'}];
+        }
+        if(mount){
+          const name=unpack({...row,envelope:row.metadata},false).name;
+          const existing=matching(owner,row.folder??null,name,id,mount);
+          if(existing){
+            const target=select.get(owner,existing.id);
+            if(!target||fileAccess(target.id)||input.replace!==target.id||input.revision!==revision(target))
+              return [409,{error:'File changed or already exists.'}];
+            if(row.binding_id!==target.id)return [409,{error:'Replacement changed.'}];
+            const metadata=pack(owner,target.id,name,Buffer.alloc(0),row.size);
+            transfers.replace(row,target.id,metadata);
+            digests.remove(target.id);
+            db.prepare('UPDATE user_files SET size=?,envelope=? WHERE owner=? AND id=?').run(row.size,metadata,owner,target.id);
+            return [200,{id:target.id}];
+          }else if(input.replace||row.binding_id)return [409,{error:'File changed or was removed.'}];
         }
         insert.run(id,owner,Date.now(),row.size,row.metadata);
         if(row.folder)linkFile.run(id,row.folder);
@@ -257,19 +290,28 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const query=new URL(req.url,origin).searchParams;
     const metadata=query.get('metadata')==='1';
     const finderView=!delegated&&query.get('view')==='finder';
+    const mount=!delegated&&finder.get(req,identity);
+    if(req.headers['x-xid-finder-mount']&&!mount)return json(res,403,{error:'Finder connection expired.'});
+    if(path==='/account/files/finder'){
+      if(req.method!=='POST'||!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent')return json(res,403,{error:'Invalid Finder request.'});
+      try{return json(res,200,await finder.handle(req,identity,await readInput(req,32768)));}
+      catch(error){if(!error.status)throw error;return json(res,error.status,{error:error.message});}
+    }
+    if(mount&&!/^\/account\/files(?:\/folders(?:\/[0-9a-f-]{36})?|\/uploads(?:\/[0-9a-f-]{36})?|\/[0-9a-f-]{36})?$/.test(path))return json(res,404,{error:'File unavailable.'});
+    const folderSession=mount?mount.identity:identity;
     if(finderView&&(req.method!=='GET'||!/^\/account\/files(?:\/[0-9a-f-]{36})?$/.test(path))){
       return json(res,404,{error:'File unavailable.'});
     }
     async function stillAuthorized(){
       const live=delegated?await fileAccess(token,scopes):accounts.current(req);
-      return live?.owner===owner&&(!delegated||live.client===identity.client);
+      return live?.owner===owner&&(!delegated||live.client===identity.client)&&(!mount||finder.live(mount)&&live.hash===identity.hash);
     }
     if(delegated)path='/account'+path.slice('/v1'.length);
     const missing={status:404,error:'Folder unavailable.'};
     function guardFolder(folder,disclose=false,touch=false){
       const ids=destination(owner,folder??null);
       if(!ids||(finderView&&ids.some(id=>secure.lock(owner,id))))return missing;
-      return secure.access(req,identity,ids,{touch,disclose:!delegated&&disclose});
+      return secure.access(req,folderSession,ids,{touch:touch&&!mount,disclose:!delegated&&disclose});
     }
     function guardFile(id,disclose=false,touch=false){
       return guardFolder(folderForFile.get(id)?.folder,disclose,touch);
@@ -277,7 +319,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     function visibleFolder(row){
       const status=secure.lock(owner,row.id);
       if(!status)return true;
-      return !delegated&&!finderView&&(!status.hidden_key||secure.canReveal(identity,row.id));
+      return !delegated&&!finderView&&(!status.hidden_key||secure.canReveal(folderSession,row.id));
     }
     function folderEntry(row){
       const lock=secure.lock(owner,row.id);
@@ -301,13 +343,13 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(uploadRoute){
       if(!delegated&&req.method!=='GET'&&(!(accounts.allowsMutation?.(req)??req.headers.origin===origin)||
         req.headers['x-authnjs-request']!=='account-consent'))return json(res,403,{error:'Only the account manager can change your files.'});
-      const client=delegated?identity.client:null;
+      const client=delegated?identity.client:mount?'finder-'+mount.key:null;
       if(delegated&&!client)return json(res,403,{error:'Application unavailable.'});
       const authorized=async()=>{
         const live=delegated?await fileAccess(token,['files_write']):accounts.current(req);
-        return live?.owner===owner&&(!delegated||live.client===client);
+        return live?.owner===owner&&(!delegated||live.client===client)&&(!mount||finder.live(mount)&&live.hash===identity.hash);
       };
-      return upload(req,res,owner,uploadRoute[1],client,authorized,folder=>guardFolder(folder,false,true),id=>guardFile(id,false,true));
+      return upload(req,res,owner,uploadRoute[1],client,authorized,folder=>guardFolder(folder,false,true),id=>guardFile(id,false,true),mount);
     }
     if (friends && (path==='/account/files/shared'||shareId)) {
       if (req.method==='GET'&&!shareId) {
@@ -372,20 +414,20 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const files=[];
         for(const {id} of forFolder.all(owner,folder)){
           const entry=await describe(owner,id);
-          if(entry)files.push(entry);
+          if(entry)files.push(mount?{...entry,revision:revision(select.get(owner,id))}:entry);
         }
         if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
         const deniedAfter=guardFolder(location,true,true);
         if(deniedAfter)return json(res,deniedAfter.status,deniedAfter);
-        const excludeProtected=Number(delegated||finderView);
+        const excludeProtected=Number(delegated||finderView||!!mount);
         const sizes=new Map(folderSizes.all(owner,folder,excludeProtected,owner,excludeProtected,owner).map(row=>[row.root,row.size]));
         const listing={
           files:files.filter(entry=>(folderForFile.get(entry.id)?.folder??null)===folder&&!guardFile(entry.id)),
-          folders:children.all(owner,folder).filter(visibleFolder).map(row=>({...folderEntry(row),size:sizes.get(row.id)??0})),
+          folders:children.all(owner,folder).filter(visibleFolder).map(row=>({...folderEntry(row),size:sizes.get(row.id)??0,...(mount?{revision:revision(row)}:{})})),
           breadcrumbs:trailRows(owner,folder).map(folderEntry),
         };
         if(delegated)return json(res,200,listing);
-        if(finderView)return json(res,200,{finder:true,files:listing.files,folders:listing.folders});
+        if(finderView||mount)return json(res,200,{finder:true,files:listing.files,folders:listing.folders});
         const stats=count.get(owner);
         const hidden=hiddenBytes.get(owner,owner,owner).bytes;
         const usageByCategory=usage(owner);
@@ -409,7 +451,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const recursive=!delegated&&new URL(req.url,origin).searchParams.get('recursive')==='1';
       let folderCredentials=[];
       const result=transaction(()=>{
-        if(!folderById.get(owner,id)||guardFolder(id,false,true))return 404;
+        const target=folderById.get(owner,id);
+        if(!target||guardFolder(id,false,true))return 404;
+        if(mount&&(req.headers['if-match']!==revision(target)||!finder.authorizeMutation(mount,req,id,'delete',undefined)))return 409;
         if(!recursive&&(children.get(owner,id)||fileTotal.get(id)))return 409;
         const folders=recursive?subtree.all(owner,id,owner).map(row=>row.id):[id];
         if(folders.some(folder=>guardFolder(folder)))return 404;
@@ -426,7 +470,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
     if(req.method==='DELETE'&&individual){
       const deleted=transaction(()=>{
-        if(guardFile(id,false,true)||remove.run(owner,id).changes!==1)return false;
+        if(guardFile(id,false,true)||mount&&(!select.get(owner,id)||revision(select.get(owner,id))!==req.headers['if-match'])||remove.run(owner,id).changes!==1)return false;
         transfers.remove.run(owner,id);
         return true;
       });
@@ -448,6 +492,20 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       return transaction(()=>{
         const row=folderItem?folderById.get(owner,id):select.get(owner,id);
         if(!row||(folderItem?guardFolder(id,false,true):guardFile(id,false,true)))return json(res,404,{error:'File or folder unavailable.'});
+        if(mount){
+          const targetFolder=moving?input.folder:folderItem?row.parent:folderForFile.get(id)?.folder??null;
+          const targetName=name??unpack(row,false).name;
+          if(req.headers['if-match']!==revision(row))return json(res,409,{error:'File changed. Refresh Finder.'});
+          if(folderItem&&!finder.authorizeMutation(mount,req,id,'rename',JSON.stringify([targetFolder,targetName])))return json(res,403,{error:'Confirm the folder operation.'});
+          const conflict=matching(owner,targetFolder,targetName,id,mount);
+          if(conflict){
+            const existing=select.get(owner,conflict.id);
+            if(folderItem||!existing||guardFile(existing.id)||input.replace!==existing.id||input.revision!==revision(existing))
+              return json(res,409,{error:'File or folder already exists.'});
+            // Defer replacement until the move has passed its remaining checks.
+          }else if(input.replace)return json(res,409,{error:'Destination changed.'});
+        }
+
         if(moving){
           const trail=destination(owner,input.folder);
           if(!trail||guardFolder(input.folder,false,true))return json(res,404,{error:'Folder unavailable.'});
@@ -462,6 +520,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
             moveFolder.run(input.folder,owner,id);
           }else{
             if(becomesProtected)clearFileShares.run(owner,id);
+            if(mount&&input.replace){remove.run(owner,input.replace);transfers.remove.run(owner,input.replace);}
             unlinkFile.run(id);
             if(input.folder)linkFile.run(id,input.folder);
           }
@@ -492,7 +551,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     db.exec('BEGIN IMMEDIATE');
     try{
       const breadcrumbs=destination(owner,folder);
-      if(!breadcrumbs||guardFolder(folder)||!delegated&&foldersRoute&&secure.hidden(owner,name)){db.exec('ROLLBACK');return json(res,404,{error:'Folder unavailable.'});}
+      if(!breadcrumbs||guardFolder(folder)||!delegated&&foldersRoute&&secure.hidden(owner,name)||mount&&matching(owner,folder,name,null,mount)){db.exec('ROLLBACK');return json(res,404,{error:'Folder unavailable.'});}
       const next=protection?.id??randomUUID();
       if(foldersRoute){
         if(breadcrumbs.length>=8||folderCount.get(owner).total>=100){

@@ -54,3 +54,34 @@ test('Finder accepts only authenticated local reads and conceals protected folde
   assert.equal(await content.text(), 'amp');
   assert.equal((await get('/File%20%26%20photo.txt', 'HEAD')).headers.get('content-length'), '6');
 });
+
+test('writable Finder volume enforces lock token and destination boundaries',async t=>{
+  const file={id:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',name:'File.txt',size:4,revision:'fixture-revision'};
+  const mutations=[];
+  const server=createServer(finderHandler({
+    password:'fixture', mountPath:'/X-Center-ID', list:async()=>({folders:[],files:[file]}),
+    download:async()=>new Response('test'),
+    write:{
+      async put(folder,name,entry,size,stream){let body='';for await(const chunk of stream)body+=chunk;
+        mutations.push({name,entry:entry.id,size,body});},
+      async move(entry,parent,name){mutations.push({id:entry.id,name});},
+    },
+  })).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/X-Center-ID/';
+  const auth='Basic '+Buffer.from('xcenter:fixture').toString('base64');
+  const call=(method,headers={},body)=>fetch(base+'File.txt',{method,headers:{authorization:auth,...headers},body});
+  assert.equal((await call('OPTIONS')).headers.get('dav'),'1, 2');
+  const lock=await call('LOCK',{Depth:'0'});
+  assert.equal(lock.status,200);
+  const token=lock.headers.get('lock-token');
+  assert.equal((await call('PUT',{},'new')).status,423);
+  assert.equal((await call('PUT',{If:'('+token+')','If-Match':'"wrong"'},'new')).status,412);
+  assert.equal((await call('PUT',{If:'('+token+')','If-Match':'"fixture-revision"'},'new')).status,204);
+  assert.deepEqual(mutations,[{name:'File.txt',entry:file.id,size:3,body:'new'}]);
+  assert.equal((await call('MOVE',{If:'('+token+')',Destination:'https://example.test/File.txt'})).status,502);
+  assert.equal((await call('UNLOCK',{'Lock-Token':token})).status,204);
+  assert.equal((await call('MOVE',{Destination:base+'Renamed.txt'})).status,201);
+  assert.deepEqual(mutations.at(-1),{id:file.id,name:'Renamed.txt'});
+});

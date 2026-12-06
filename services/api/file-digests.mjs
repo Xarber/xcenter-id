@@ -24,6 +24,7 @@ export function openFileDigests(db,key,parent) {
         if(!isCurrent())return null;
       }
     }
+    if(!isCurrent())return null;
     const digest=hash.digest();
     const nonce=randomBytes(12);
     const cipher=createCipheriv('aes-256-gcm',key,nonce);
@@ -48,11 +49,12 @@ export function openFileDigests(db,key,parent) {
         decipher.setAuthTag(envelope.subarray(12,28));
         return Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString('hex');
       }
-      if(pending.has(row.id))return pending.get(row.id);
+      const pendingKey=row.id+':'+createHash('sha256').update(row.envelope??row.metadata??Buffer.alloc(0)).digest('hex');
+      if(pending.has(pendingKey))return pending.get(pendingKey);
       const result=calculate(row,chunks,isCurrent);
-      pending.set(row.id,result);
+      pending.set(pendingKey,result);
       try{return await result;}
-      finally{pending.delete(row.id);}
+      finally{pending.delete(pendingKey);}
     },
   };
 }

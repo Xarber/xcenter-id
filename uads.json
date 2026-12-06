@@ -38,6 +38,8 @@
     "nativeAccountManagement": "implemented",
     "desktopAccountManagement": "implemented",
     "macOSFinderReadOnly": "implemented",
+    "macOSFinderReadWrite": "implemented",
+    "macOSFinderSecureFolderApproval": "implemented",
     "accountStorageBreakdown": "implemented",
     "linkedAppRevocation": "implemented",
     "externalSampleOrigins": "implemented",

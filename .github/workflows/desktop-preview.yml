@@ -38,6 +38,14 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci
       - run: npm test
+      - name: Compile native macOS mount helper
+        if: runner.os == 'macOS'
+        env:
+          BUILD_ARGS: ${{ matrix.args }}
+        run: |
+          arch=arm64
+          if [[ "$BUILD_ARGS" == *--x64* ]]; then arch=x86_64; fi
+          clang -arch "$arch" -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount
       - name: Package preview
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'

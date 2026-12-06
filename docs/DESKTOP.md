@@ -12,21 +12,22 @@ The [desktop preview workflow](https://github.com/Xarber/xcenter-id/actions/work
 
 For local development, run `npm ci`, `npm test`, and `npm start` from `apps/desktop`. The app uses a private, persistent browser profile with a sandboxed renderer, no Node bridge, and a top-level navigation restriction to the production issuer. Pop-up links open in the system browser.
 
-## Mount regular account files on macOS
+## Mount account files on macOS
 
-Sign into the desktop app and choose **Go → Mount Files in Finder**. Finder opens a read-only network volume with your regular personal files and folders. Use the dashboard to upload, rename, move or delete files. Secure and hidden folders, shared files, and app containers are excluded. Eject the volume in Finder or choose **Go → Disconnect Finder**. Closing the app window or switching accounts closes the connection.
+Sign into X-Center ID and choose **Go → Mount Files in Finder**. The volume appears as **X-Center-ID** in Finder under Locations. The app must remain running. Open, copy, create, rename, move and delete your personal files and folders. Ordinary writes and replacements use the account quota and encrypted chunk transfers. A replacement keeps the original file ID, updates its hash, and rejects a stale revision. A temporary replacement upload requires spare quota while the old content remains available.
 
-The desktop process opens an authenticated WebDAV listener on IPv4 loopback only. It hands Finder an ephemeral credential through standard input, checks the active desktop session on each upstream request, and only requests the read-only account file view. The issuer enforces normal account authorization and excludes secure descendants even when the desktop dashboard has unlocked a secure folder. The volume is streamed from the server and requires connectivity. macOS may cache file content while the volume is mounted.
+The native NetFS helper mounts a loopback-only authenticated WebDAV volume without AppleScript authentication dialogs. Mount credentials are ephemeral and supplied over standard input. The app checks the active session on each request. Eject the volume or select **Go → Disconnect Finder** before quitting. Choose Mount again if it was ejected. A new mount checks for abandoned X-Center-ID volumes. macOS can store metadata sidecars alongside normal files.
+
+### Secure and hidden folders
+
+Opening a PIN-protected folder in Finder prompts in an X-Center ID desktop window. A passkey-protected folder opens the website in the default browser. Use the same account. Confirm with the folder's own credential. A new mount has no web-dashboard folder grants. Moving or deleting a secure folder requires fresh approval for that exact operation. When the request takes longer than Finder's wait, complete the confirmation and retry the operation.
+
+To reveal a hidden folder, enter its passphrase as a new folder name in its parent. The server checks the hidden index, reveals the existing folder for this mount, and refuses to create the passphrase as a stored folder name. If Finder first creates an empty unnamed folder and then renames it, the temporary folder is removed when the reveal succeeds. Refresh the directory and open the revealed folder by its real name. Finder may show a name-conflict message because the requested new folder was deliberately not created.
+
+**Go → Lock Finder folders** disconnects and remounts the volume to discard Finder's cache. Closing the app, signing out, changing accounts or the first secure approval's 15-minute expiration disconnects the volume. Finder makes background metadata and directory requests, so the app cannot reliably detect when a person navigates away from a folder. Until remount, the operating system can cache data from an unlocked folder. Local programs running as the signed-in macOS user can open files on an authorized mounted volume. Third-party X-Center ID app tokens remain unable to access secure folders. Shared files and app containers are outside this mount.
+
+The WebDAV adapter implements the subset exercised by macOS (directory listing, ranges, exclusive depth-zero locks, create, upload, move and delete), with optimistic server-side revision checks and atomic file replacement. It does not implement server-side WebDAV COPY or arbitrary WebDAV property editing. Copy using the ordinary filesystem read/write path. A remote account or media failure returns an error instead of an empty directory. See the [WebDAV standard](https://www.rfc-editor.org/rfc/rfc4918.html).
 
 ## Verification
 
-A synthetic volume was mounted on macOS and read through the operating system. Automated checks cover same-origin navigation, read-only WebDAV requests, local authentication, partial file reads, and server-side exclusion of protected descendants. Live account mounting and Windows and Linux desktop runtime checks require target-device verification.
-
-## Planned Finder writes and secure folders
-
-The active mount remains read-only. Implement ordinary read/write access before extending the mount to secure folders.
-
-- Implement and test WebDAV write locking, destination preconditions, directory creation, file writes, replacement, move/rename and deletion on a real macOS mount. Reuse account quota checks and resumable uploads. Validate Finder's temporary-file saves, interrupted writes and concurrent dashboard edits. [WebDAV standard](https://www.rfc-editor.org/rfc/rfc4918.html)
-- Give the first-party mount a separate account- and mount-bound authorization context. Keep secure folders out of lists until explicitly revealed and bind unlock approval to the mount, operation and folder. Recheck access server-side when listing, downloading, renaming or deleting. Keep the existing rules for third-party apps.
-- Treat creation with the exact hidden-folder passphrase as a reveal request. Match against the protected folder in the requested parent and avoid exposing its name or passphrase in logs. Deny automatic background unlocks during Finder discovery or indexing.
-- Send passkey prompts to the X-Center ID website and PIN prompts to the X-Center ID desktop app. Retry an open after approval. Require fresh confirmation for a secure-folder rename or deletion and bind the chosen destination or destructive action to that confirmation. Invalidate mount approvals on disconnect, account switch or expiration.
+Run `npm test` in `apps/desktop` and `npm test` in `services/api`. On a Mac with the existing command-line tools, run `npm --prefix apps/desktop run prepare:mac` and `node apps/desktop/macos/finder-smoke.mjs` from the repository root. The smoke test mounts an isolated in-memory account, performs real macOS filesystem writes and a secure-folder unlock, rename, deletion and hidden reveal, and ejects its synthetic volume. A separate Chrome virtual authenticator verified passkey approval in a different browser session. A real user credential is required for live account validation.

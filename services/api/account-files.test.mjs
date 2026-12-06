@@ -458,3 +458,86 @@ test('secure file trees deny delegated tokens, keep browser unlocks separate, an
   assert.deepEqual(await (await call('other','/secure/reveal','POST',{phrase})).json(),{});
   assert.equal((await call('browser','/'+file)).status,404);
 });
+
+test('Finder mounts isolate folder approvals and require fresh approval for secure folder mutations',async t=>{
+  const identities={desktop:{owner:'owner',hash:'desktop'},browser:{owner:'owner',hash:'browser'},other:{owner:'other',hash:'other'}};
+  let sourceActive=true;
+  const accounts={current:req=>identities[req.headers.cookie?.split('=')[1]],allowsMutation:req=>req.headers.origin===origin,
+    sessionActive:(owner,hash)=>sourceActive&&identities[hash]?.owner===owner,username:()=> 'fixture'};
+  const handler=createAccountFiles({database:':memory:',key:randomBytes(32),accounts,origin});
+  const server=createServer((req,res)=>void handler(req,res,new URL(req.url,origin).pathname)).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const url='http://127.0.0.1:'+server.address().port+'/account/files';
+  async function call(path,method='GET',body,session='desktop',headers={}){
+    return fetch(url+path,{method,headers:{cookie:'session='+session,origin,'x-authnjs-request':'account-consent','content-type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body)});
+  }
+  const control=(action,body={},session='desktop',headers={})=>call('/finder','POST',{action,...body},session,headers);
+  const {id:folder}=await (await call('/folders','POST',{name:'Vault',secure:{method:'pin',pin:'123456'}})).json();
+  assert.equal((await call('/secure/unlock','POST',{folder,pin:'123456'})).status,200);
+  const {id:file}=await (await call('','POST',{folder,name:'private.txt',content:'c2VjcmV0'})).json();
+  assert.equal((await call('/secure/hide','POST',{folder,phrase:'secret fixture phrase'})).status,200);
+  const {token}=await (await control('start')).json();
+  const mount={'x-xid-finder-mount':token};
+  const list=(path='',headers=mount,session='desktop')=>call(path,'GET',undefined,session,headers);
+  assert.deepEqual((await (await list()).json()).folders,[]);
+  assert.equal((await list('?folder='+folder)).status,404);
+  assert.equal((await list('/'+file)).status,404);
+  assert.equal((await list('',mount,'browser')).status,403);
+  assert.deepEqual(await (await control('reveal',{phrase:'wrong phrase'},'desktop',mount)).json(),{});
+  assert.deepEqual(await (await control('reveal',{phrase:'secret fixture phrase',parent:folder},'desktop',mount)).json(),{});
+  assert.equal((await (await control('reveal',{phrase:'secret fixture phrase'},'desktop',mount)).json()).folder,folder);
+  const entry=(await (await list()).json()).folders[0];
+  assert.equal(entry.id,folder);
+  assert.equal((await list('?folder='+folder)).status,423);
+  const {ticket}=await (await control('request',{folder,operation:'open'},'desktop',mount)).json();
+  assert.equal((await control('info',{ticket},'other')).status,404);
+  assert.equal((await control('confirm',{ticket,pin:'123456'},'browser')).status,403);
+  assert.equal((await control('confirm',{ticket,pin:'000000'})).status,403);
+  assert.equal((await control('confirm',{ticket,pin:'123456'})).status,200);
+  assert.deepEqual(await (await control('status',{ticket},'desktop',mount)).json(),{approved:true});
+  assert.equal(await (await list('/'+file)).text(),'secret');
+  assert.equal((await call('/folders/'+folder,'PATCH',{name:'Renamed',folder:null},'desktop',{...mount,'if-match':entry.revision})).status,403);
+  const rename=await (await control('request',{folder,operation:'rename',destination:JSON.stringify([null,'Renamed'])},'desktop',mount)).json();
+  assert.equal((await control('confirm',{ticket:rename.ticket,pin:'123456'})).status,200);
+  const confirmed={...mount,'if-match':entry.revision,'x-xid-finder-confirmation':rename.ticket};
+  assert.equal((await call('/folders/'+folder,'PATCH',{name:'Something else',folder:null},'desktop',confirmed)).status,403);
+  assert.equal((await call('/folders/'+folder,'PATCH',{name:'Renamed',folder:null},'desktop',confirmed)).status,200);
+  assert.equal((await call('/folders/'+folder,'DELETE',undefined,'desktop',confirmed)).status,409);
+  const old=await list('?folder='+folder);
+  assert.equal(old.status,200);
+  assert.equal((await control('lock',{},'desktop',mount)).status,200);
+  assert.deepEqual((await (await list()).json()).folders,[]);
+  assert.equal((await list('/'+file)).status,404);
+  sourceActive=false;
+  assert.equal((await list()).status,403);
+});
+
+test('Finder replacement is atomic, preserves identity and rejects stale revisions',async t=>{
+  const accounts={current:req=>req.headers.cookie?{owner:'owner',hash:'session'}:null,allowsMutation:req=>req.headers.origin===origin};
+  const handler=createAccountFiles({database:':memory:',key:randomBytes(32),accounts,origin});
+  const server=createServer((req,res)=>void handler(req,res,new URL(req.url,origin).pathname)).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/account/files';
+  const call=(path,method='GET',body,mount)=>fetch(base+path,{method,headers:{cookie:'fixture=account',origin,'x-authnjs-request':'account-consent','content-type':'application/json',...(mount?{'x-xid-finder-mount':mount}:{})},body:body===undefined?undefined:JSON.stringify(body)});
+  const start=()=>call('/finder','POST',{action:'start'}).then(r=>r.json()).then(r=>r.token);
+  const first=await start(),second=await start();
+  const {id}=await (await call('','POST',{name:'same.txt',content:'b2xk'})).json();
+  const listed=(await (await call('','GET',undefined,first)).json()).files[0];
+  const begin=async mount=>{
+    const res=await call('/uploads','POST',{name:'same.txt',size:3,replace:id,revision:listed.revision},mount);
+    assert.equal(res.status,201);return (await res.json()).id;
+  };
+  const a=await begin(first),b=await begin(second);
+  assert.equal((await call('/uploads/'+a,'PUT',{position:0,content:'bmV3'},first)).status,200);
+  assert.equal((await call('/uploads/'+b,'PUT',{position:0,content:'YmFk'},second)).status,200);
+  assert.equal(await (await call('/'+id)).text(),'old');
+  assert.equal((await call('/uploads/'+a,'POST',{replace:id,revision:listed.revision},first)).status,200);
+  assert.equal((await call('/uploads/'+b,'POST',{replace:id,revision:listed.revision},second)).status,409);
+  const after=(await (await call('','GET',undefined,first)).json()).files;
+  assert.equal(after.length,1);
+  assert.equal(after[0].id,id);
+  assert.equal(after[0].sha256,createHash('sha256').update('new').digest('hex'));
+  assert.equal(await (await call('/'+id)).text(),'new');
+});

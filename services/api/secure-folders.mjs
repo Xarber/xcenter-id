@@ -164,6 +164,10 @@ export function openSecureFolders({db,key,origin,accounts,protectContents,now=Da
     web,
     access,
     canReveal,
+    endScope(session){
+      for(const map of [grants,revealed])for(const key of map.keys())if(key.startsWith(session.hash+':'))map.delete(key);
+      for(const [ticket,value] of challenges)if(value.hash===session.hash)challenges.delete(ticket);
+    },
     hidden,
     prepare,
     insert,
@@ -176,7 +180,7 @@ export function openSecureFolders({db,key,origin,accounts,protectContents,now=Da
         rateLimit(discovery,owner,90,'Wait a moment before trying more folder names.');
         const folder=hidden(owner,phrase);
         const parents=folder&&findTrail(folder)?.slice(0,-1);
-        if(!parents||access(req,session,parents))return {};
+        if(!parents||access(req,session,parents)||Object.hasOwn(input,"parent")&&(parents.at(-1)??null)!==input.parent)return {};
         reveal(session,folder);
         return {folder,parent:parents.at(-1)??null};
       }
@@ -251,7 +255,7 @@ export function openSecureFolders({db,key,origin,accounts,protectContents,now=Da
           credential:{id:lock.credential_id,publicKey:lock.public_key,counter:lock.counter,transports:JSON.parse(lock.transports)}}).catch(()=>null);
         const live=accounts.current(req);
         const latest=item.get(owner,folder), latestTrail=latest&&findTrail(folder);
-        if(!result?.verified||challenges.get(input.ticket)!==challenge||live?.hash!==session.hash||!latestTrail||latest.hidden_key&&!canReveal(session,folder)||
+        if(!result?.verified||challenges.get(input.ticket)!==challenge||live?.hash!==(session.sourceHash??session.hash)||!latestTrail||latest.method!=='passkey'||latest.credential_id!==lock.credential_id||latest.hidden_key&&!canReveal(session,folder)||
           access(req,session,latestTrail.slice(0,-1))||
           !db.prepare('UPDATE secure_folders SET counter=? WHERE owner=? AND folder=? AND counter=?')
             .run(result.authenticationInfo.newCounter,owner,folder,lock.counter).changes)throw problem(403,'Could not verify the folder passkey.');
