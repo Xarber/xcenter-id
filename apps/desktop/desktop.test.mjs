@@ -270,7 +270,8 @@ test('folder icon sidecars are read-only, respect visibility, and never shadow r
   assert.equal(await (await call('/._Collision')).text(),'real');
   assert.equal((await call('/._Hidden')).status,404);
   assert.equal((await call('/._App','PUT',{},'bad')).status,403);
-  assert.equal((await call('/._App','DELETE')).status,403);
+  assert.equal((await call('/._App','DELETE')).status,204);
+  assert.equal((await call('/App/._Icon%0D','DELETE')).status,204);
   assert.equal((await call('/App/._Icon%0D','PUT',{},'bad')).status,404);
   assert.equal((await call('/._Collision','MOVE',{Destination:base+'/._App'})).status,403);
   assert.equal(committed,0);

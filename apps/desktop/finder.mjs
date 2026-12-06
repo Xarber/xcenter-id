@@ -137,7 +137,7 @@ export function finderHandler({password, list, download, write, protectedFolders
     if (!methods.split(', ').includes(request.method)) return send(405, {Allow: methods});
     let path;
     try {
-      path=mountRelative(request.url,!!iconMetadata&&['GET','HEAD','PROPFIND'].includes(request.method));
+      path=mountRelative(request.url,!!iconMetadata&&['GET','HEAD','PROPFIND','DELETE'].includes(request.method));
     } catch {
       return send(404);
     }
@@ -190,7 +190,12 @@ export function finderHandler({password, list, download, write, protectedFolders
         try{
         const {entry,parent}=await locate(path);
         const name=path.at(-1), key=keyFor(path);
-        if(!name||entry?.metadata)return send(403);
+        if(!name)return send(403);
+        if(entry?.metadata){
+          // Finder may remove synthetic icon sidecars before removing a directory.
+          // Acknowledge the virtual operation without touching user data.
+          return send(request.method==='DELETE'?204:403);
+        }
         if(request.method==='LOCK'){
           request.resume();
           if(request.headers.depth!=='0'&&request.headers.depth!==undefined)return send(403);

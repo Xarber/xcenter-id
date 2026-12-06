@@ -253,7 +253,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
           return {id};
         }
         if(recordId(folder))throw forbidden();
-        if(await reveal(folder,name,signal))throw problem(409,'Hidden folder revealed. Refresh Finder.');
+        if(await reveal(folder,name,signal))return {revealed:true};
         const result=await json('/folders',{method:'POST',body:{name,folder:folder??null},signal});
         createdFolders.add(result.id);
         return result;
@@ -323,14 +323,14 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
           if(entry.directory||!entry.editable||target||!containerId(entry.id)||containerId(entry.id)[1]!==containerId(folder)?.[1])throw forbidden();
           await appJson(appPath(entry.id),{method:'PUT',body:{name},signal});return;
         }
-        if(entry.directory&&!target&&await reveal(folder,name,signal)){
-          if(createdFolders.has(entry.id)){
-            await mutate(entry,'delete',null,undefined,null,signal);
-            createdFolders.delete(entry.id);
-          }
-          throw problem(409,'Hidden folder revealed. Refresh Finder.');
+        if(entry.directory&&!entry.secure&&!target&&createdFolders.has(entry.id)&&await reveal(folder,name,signal)){
+          // The server atomically rejects nonempty or revision-changed folders.
+          await mutate(entry,'delete',null,undefined,null,signal,false);
+          createdFolders.delete(entry.id);
+          return {revealed:true};
         }
         await mutate(entry,'rename',folder,name,target,signal);
+        createdFolders.delete(entry.id);
       },
     },
     async ping(){return manage('ping',{},AbortSignal.timeout(5000));},
