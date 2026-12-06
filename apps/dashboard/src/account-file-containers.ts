@@ -41,9 +41,9 @@ export function useContainerFiles(path:string,enabled:boolean,request:(path:stri
 
 type Folder = { collections: Collection[]; records: RecordEntry[]; nextCursor: string | null };
 
-export function useAppFileContainer(root: string, enabled:boolean, request: (path: string) => Promise<Partial<Folder>>) {
+export function useAppFileContainer(root: string, enabled:boolean, request: (path: string) => Promise<Partial<Folder>>, initialCollection = '') {
   const [revision,refresh] = useState(0);
-  const [collection, setCollection] = useState('');
+  const [collection, setCollection] = useState(initialCollection);
   const [folder, setFolder] = useState<Folder>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);

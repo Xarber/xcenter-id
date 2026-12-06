@@ -7,7 +7,7 @@ import type {AppFileContainer as Container} from './account-file-containers';
 import {useFileTransfers} from './file-transfers';
 import {pushFileScreen} from './native-navigation';
 
-type Route = {key:string;title:string;folder:string|null;app?:Container};
+type Route = {key:string;title:string;folder:string|null;app?:Container;collection?:string};
 const root:Route = {key:'files',title:'Your files',folder:null};
 
 export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'|'fileNavigation'>){
@@ -33,7 +33,8 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
       headerConfig={{title:screen.title,backgroundColor:props.colors.panel,color:props.colors.accent,titleColor:props.colors.ink}}
       contentStyle={{backgroundColor:props.colors.background}}>
       <ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:18,gap:12}}>
-        {screen.app?<AppFileContainer app={screen.app} token={props.token} colors={props.colors}/>:
+        {screen.app?<AppFileContainer app={screen.app} token={props.token} colors={props.colors} initialCollection={screen.collection}
+          openCollection={collection=>setScreens(items=>pushFileScreen(items,{...screen,key:JSON.stringify(['collection',screen.app!.client,collection]),title:collection,collection}))}/> :
           <NativeSections {...props} section="files" fileNavigation={{
             folder:screen.folder,transfers,
             openFolder:(folder,name)=>setScreens(items=>pushFileScreen(items,folder?{key:'folder:'+folder,title:name??'Folder',folder}:root)),

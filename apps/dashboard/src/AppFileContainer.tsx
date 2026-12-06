@@ -10,14 +10,15 @@ import { pickDocumentsAsync, shareDownload } from './native-files';
 import type { DashboardTheme } from './native-surfaces';
 import { formatBytes } from './storage-summary';
 
-export default function AppFileContainer({ app, token, colors, back, service }: {
+export default function AppFileContainer({ app, token, colors, back, service, initialCollection, openCollection }: {
   app: Container; token: string; colors: Pick<DashboardTheme,'ink'|'muted'|'accent'|'soft'|'danger'|'panel'|'line'>; back?: () => void; service?:string;
+  initialCollection?:string; openCollection?:(name:string)=>void;
 }) {
   const showDialog=useDialog();
   const request = useCallback((path: string, data?:object, method?:string, signal?:AbortSignal) => nativeRequest(path, token, data, method, signal), [token]);
   const root=service?'app-storage/'+service+'/browse':'file-containers/'+encodeURIComponent(app.client);
   const filePath=service?'app-storage/'+service+'/files':'app-files/'+encodeURIComponent(app.client);
-  const { collection, setCollection, folder, loading, error, more, path, refresh } = useAppFileContainer(root, !!(service||app.canManage), request);
+  const { collection, setCollection, folder, loading, error, more, path, refresh } = useAppFileContainer(root, !!(service||app.canManage), request, initialCollection);
   const {page:files,failure,moreFiles,reload}=useContainerFiles(filePath,!collection,request);
   const edits=useAppFileEdits(filePath,request,reload);
   const editor=useAppRecordEditor(app.client,request,refresh);
@@ -34,7 +35,7 @@ export default function AppFileContainer({ app, token, colors, back, service }: 
     {back&&<Pressable accessibilityRole="button" onPress={back} style={{minHeight:44,justifyContent:'center'}}>
       <Text style={{color:colors.accent}}>{service?'Back to storage':'Back to your files'}</Text>
     </Pressable>}
-    {collection && action('Back to '+app.name,()=>setCollection(''),'arrow-back')}
+    {collection&&!openCollection&&action('Back to '+app.name,()=>setCollection(''),'arrow-back')}
     <View style={{flexDirection:'row',alignItems:'center',gap:10}}>
       <AppIcon icon={app.icon} color={colors.accent}/>
       <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18,color:colors.ink,flex:1}}>{collection || app.name}</Text>
@@ -67,7 +68,7 @@ export default function AppFileContainer({ app, token, colors, back, service }: 
     <View style={fileRow}><Text accessibilityRole="header" style={{flex:1,color:colors.muted}}>Name</Text>
       <Text accessibilityRole="header" style={{color:colors.muted}}>Size</Text></View>
     {folder?.collections.map(item=><View style={fileRow} key={item.collection}><View style={{flex:1}}>
-      {action(item.collection,()=>setCollection(item.collection),'folder-outline')}</View>
+      {action(item.collection,()=> (openCollection??setCollection)(item.collection),'folder-outline')}</View>
       <Text style={{color:colors.muted}}>{formatBytes(item.bytes)}</Text>
     </View>)}
     {folder?.records.map(record=><View key={record.id} style={fileRow}>
