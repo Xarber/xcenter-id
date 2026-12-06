@@ -325,3 +325,9 @@ Online SQLite snapshots passed quick checks under `/srv/xcenter/data/.xcenter-id
 ### Desktop passkey handoff
 
 The 1.0.0 hosted dashboard and API now serve revision `fcd6c97` on port 18888. The change works with the existing Electron binaries. The packaged Apple Silicon app generated the long-form approval URL and invoked the system-browser navigation handler against production. The full two-session approval and desktop sign-in passed in isolation with a virtual passkey. Restore the before-configurations in `/srv/xcenter/infra/changes/pre-desktop-passkey-fcd6c97` to return to the sole running rollback `c400fda` on 18886. [Source quality run](https://github.com/Xarber/xcenter-id/actions/runs/47586607350).
+
+### Finder and global mobile navigation (1.1.0)
+
+Production serves `d2de8ca` on port 18892. The Finder update initially deployed `cf103be`; an extra server-side nested-folder check was staged and deployed before replacing the sole rollback. The existing WebDAV read-only view is retained for older clients. The additive transfer binding column is used only while uploading replacements; finalized chunks retain their original stable file ID and existing encryption context. This allows the retained 1.0.0 process to read committed files without a migration reversal.
+
+Online SQLite backups passed quick checks under `/srv/xcenter/data/.xcenter-id-rollbacks/pre-finder-1.1-d2de8ca.QQTNY9`. The sole running rollback is `fcd6c97` on port 18888. Restore its saved ID and sample proxy configurations from `/srv/xcenter/infra/changes/pre-finder-1.1-cf103be` and validate/reload Nginx if needed. The intervening `cf103be` container was stopped because it lacks the nested approval check. SMTP and IMAP are independent. See the [verification report](../reports/compliance/2026-12-06-finder-navigation-1.1.0.md).
