@@ -70,3 +70,11 @@ export function pushFileScreen<Screen extends {key:string}>(stack:Screen[], scre
   const existing=stack.findIndex(item=>item.key===screen.key);
   return existing<0?[...stack,screen]:stack.slice(0,existing+1);
 }
+
+
+/** Anchor secondary sidebar screens at the corresponding primary tab. */
+export function sidebarNativeRoutes<Page extends string>(page:Page,root:Page,client?:string):NativeRoute<Page>[] {
+  const target=nativeRoute(page,client);
+  const anchor=nativeRoute(root);
+  return nativeRouteKey(anchor)===nativeRouteKey(target)?[anchor]:[anchor,target];
+}

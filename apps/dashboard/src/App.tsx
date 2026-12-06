@@ -25,7 +25,7 @@ import { sample } from './sample';
 import NativeFileStack from './NativeFileStack';
 import NativeSections, { type NativeSection } from './NativeSections';
 import AppBackups from './AppBackups';
-import {isPrimaryTab,primaryTabFor,nativeRoute,nativeRouteKey,pushNativeRoute,dismissNativeRoute,nativeDetailTitles,type NativeDetail,type NativeRoute} from './native-navigation';
+import {isPrimaryTab,primaryTabFor,nativeRoute,nativeRouteKey,sidebarNativeRoutes,pushNativeRoute,dismissNativeRoute,nativeDetailTitles,type NativeDetail,type NativeRoute} from './native-navigation';
 import { AccountRequestError, accountHost, cleanupNativePasskeys, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
 import type {Account} from './web-account';
 
@@ -98,7 +98,7 @@ function NativeAccount() {
   const [routes,setRoutes]=useState<DashboardRoute[]>(()=>[nativeRoute('dashboard')]);
   const route=routes[routes.length-1];
   const tab=pageById[route.page];
-  const setTab=(page:(typeof pages)[number],client?:string)=>setRoutes([nativeRoute(page[0],client)]);
+  const setTab=(page:(typeof pages)[number],client?:string)=>setRoutes(sidebarNativeRoutes(page[0],primaryTabFor(page[0]),client));
   const pushTab=(page:(typeof pages)[number],client?:string)=>{
     if(isPrimaryTab(page[0])&&!(page[0]==='apps'&&client)){setTab(page,client);return;}
     pushRoute(nativeRoute(page[0],client));

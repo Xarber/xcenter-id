@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {primaryTabFor,nativeRoute,primaryTabIds,pushFileScreen,nativeRouteKey,pushNativeRoute,dismissNativeRoute} from './native-navigation.ts';
+import {primaryTabFor,nativeRoute,primaryTabIds,pushFileScreen,nativeRouteKey,sidebarNativeRoutes,pushNativeRoute,dismissNativeRoute} from './native-navigation.ts';
 
 test('sidebar routes select Home or Apps without changing the displayed section',()=>{
   for(const page of primaryTabIds)assert.equal(primaryTabFor(page),page);
@@ -45,4 +45,14 @@ test('route IDs distinguish storage collections and administrative ownership',()
   assert.notEqual(nativeRouteKey(folder),nativeRouteKey({...folder,detail:{...folder.detail,collection:'second'}}));
   assert.notEqual(nativeRouteKey(folder),nativeRouteKey({...folder,detail:{...folder.detail,admin:true}}));
   assert.doesNotMatch(nativeRouteKey({...route,detail:{kind:'device-review',review:{review:'private-ticket'}}}),/private-ticket/);
+});
+
+test('sidebar pushes secondary pages above their real tab root',()=>{
+  for(const page of ['profile','security','storage','friends','settings','admin','permissions']){
+    const stack=sidebarNativeRoutes(page,primaryTabFor(page));
+    assert.equal(stack.length,2);
+    assert.equal(stack[0].page,page==='permissions'?'apps':'dashboard');
+    assert.deepEqual(dismissNativeRoute(stack,nativeRouteKey(stack[1])),[stack[0]]);
+  }
+  for(const page of primaryTabIds)assert.deepEqual(sidebarNativeRoutes(page,page),[nativeRoute(page)]);
 });
