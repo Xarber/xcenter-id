@@ -275,3 +275,29 @@ test('folder icon sidecars are read-only, respect visibility, and never shadow r
   assert.equal((await call('/._Collision','MOVE',{Destination:base+'/._App'})).status,403);
   assert.equal(committed,0);
 });
+
+test('Finder sends the password manager cleanup receipt only after a completed secure-folder deletion',async()=>{
+  const {openFinderClient}=await import('./finder-client.mjs');
+  const id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',receipt='r'.repeat(43);
+  let allow=false;
+  const notified=[];
+  const client=await openFinderClient(async(path,options={})=>{
+    if(path==='/account/files/finder'){
+      if(options.body.action==='start')return Response.json({token:'mount'});
+      if(options.body.action==='request')return Response.json({ticket:'approval',method:'passkey'});
+      if(options.body.action==='status')return Response.json({approved:true});
+      return Response.json({ok:true});
+    }
+    assert.equal(path,'/account/files/folders/'+id+'?recursive=1');
+    assert.equal(options.confirmation,'approval');
+    if(!allow)throw Object.assign(new Error('Denied'),{status:403});
+    return Response.json({ok:true,credentialCleanup:receipt});
+  },{showApproval:async()=>{},onCredentialsRemoved:received=>notified.push(received)});
+  const item={id,directory:true,secure:true,revision:'fixture'};
+  await assert.rejects(client.write.remove(item),/Denied/);
+  assert.deepEqual(notified,[]);
+  allow=true;
+  await client.write.remove(item);
+  assert.deepEqual(notified,[receipt]);
+  await client.close();
+});
