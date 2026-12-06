@@ -54,7 +54,7 @@ jobs:
           test "${#packages[@]}" -eq "$expected"
           for package in "${packages[@]}"; do test -s "$package"; done
           if [[ "$RUNNER_OS" == macOS ]]; then
-            bundles=(mac-*/*.app)
+            bundles=(mac*/*.app)
             test "${#bundles[@]}" -eq 1
             codesign --verify --deep --strict "${bundles[0]}"
           fi
