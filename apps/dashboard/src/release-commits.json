@@ -1,6 +1,6 @@
 {
   "1.2.0": {
-    "revision": "2443694360247c14cb91b0807db12b15ad7c9e40",
+    "revision": "a6ff9b6c3de79104e170d46f7d243c8f318dced9",
     "commits": [
       {
         "id": "cf103be97bd0bcc2eb493e554856d4e479ee42b9",
@@ -46,6 +46,16 @@
         "id": "2443694360247c14cb91b0807db12b15ad7c9e40",
         "title": "fix(web): retain account shell and render loading skeletons",
         "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+        "title": "docs(release): prepare account volumes and navigation 1.2.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/DESKTOP.md, docs/NAVIGATION.md and 2 more."
+      },
+      {
+        "id": "a6ff9b6c3de79104e170d46f7d243c8f318dced9",
+        "title": "fix(desktop): bound record export and protect shortcut cleanup",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/APP_CONTAINER_FILES.md, docs/DESKTOP.md, services/api."
       }
     ]
   },

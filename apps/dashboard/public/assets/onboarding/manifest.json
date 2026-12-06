@@ -1,8 +1,17 @@
 {
-  "version": "0.16.0",
-  "sourceRevision": "b703d05f6a2efe008533bb3700f158a191ea17b1",
-  "capturedOn": "2026-11-24",
+  "version": "1.2.0",
+  "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+  "capturedOn": "2026-12-06",
   "screenshots": [
+    {
+      "file": "desktop-navigation-loading.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "navigation-loading",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium with delayed isolated identity fixture"
+    },
     {
       "file": "desktop-overview.png",
       "platform": "web",
@@ -56,6 +65,15 @@
       "width": 1280,
       "height": 800,
       "environment": "Chromium with isolated fixture"
+    },
+    {
+      "file": "mobile-navigation-loading.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "navigation-loading",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium with delayed isolated identity fixture"
     },
     {
       "file": "mobile-overview.png",
