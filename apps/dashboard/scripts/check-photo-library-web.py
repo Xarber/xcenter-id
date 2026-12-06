@@ -40,7 +40,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
     for kind,width,height in [('desktop',1280,800),('mobile',390,844)]:
         context=browser.new_context(viewport={'width':width,'height':height},service_workers='block')
-        context.add_init_script("localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');localStorage.setItem('authnjs.dashboard.lastRelease','1.5.0');")
+        context.add_init_script("localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');localStorage.setItem('authnjs.dashboard.lastRelease','1.5.1');")
         context.route('**/*',handle)
         page=context.new_page()
         page.goto('https://id.example.test/files?folder='+folder)

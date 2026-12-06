@@ -3,6 +3,14 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.5.1 · 2026-12-06
+
+Development
+
+### Photo-first gallery and preview
+
+- **Photo-first library**. Browse a compact grid and open protected photo previews without downloading the original.
+
 ## 1.5.0 · 2026-12-06
 
 Development
