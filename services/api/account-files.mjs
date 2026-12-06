@@ -456,6 +456,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(mount&&(req.headers['if-match']!==revision(target)||!finder.authorizeMutation(mount,req,id,'delete',undefined)))return 409;
         if(!recursive&&(children.get(owner,id)||fileTotal.get(id)))return 409;
         const folders=recursive?subtree.all(owner,id,owner).map(row=>row.id):[id];
+        if(mount&&folders.some(folder=>folder!==id&&secure.lock(owner,folder)))return 409;
         if(folders.some(folder=>guardFolder(folder)))return 404;
         if(!delegated)folderCredentials=folders.map(folder=>secure.lock(owner,folder)?.credential_id).filter(Boolean);
         if(recursive){
@@ -515,6 +516,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           const becomesProtected=trail.some(folder=>secure.lock(owner,folder));
           if(folderItem){
             const folders=subtree.all(owner,id,owner).map(row=>row.id);
+            if(mount&&(row.parent??null)!==input.folder&&folders.some(folder=>folder!==id&&secure.lock(owner,folder)))
+              return json(res,409,{error:'Move protected subfolders individually.'});
             if(folders.some(folder=>guardFolder(folder)))return json(res,404,{error:'Folder unavailable.'});
             if(becomesProtected)clearFolderShares.run(owner,JSON.stringify(folders));
             moveFolder.run(input.folder,owner,id);

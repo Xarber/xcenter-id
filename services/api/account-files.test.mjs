@@ -541,3 +541,24 @@ test('Finder replacement is atomic, preserves identity and rejects stale revisio
   assert.equal(after[0].sha256,createHash('sha256').update('new').digest('hex'));
   assert.equal(await (await call('/'+id)).text(),'new');
 });
+
+test('Finder cannot recursively remove or move a regular parent containing separately locked folders',async t=>{
+  const accounts={current:req=>req.headers.cookie?{owner:'owner',hash:'session'}:null,allowsMutation:req=>req.headers.origin===origin,username:()=> 'fixture'};
+  const handler=createAccountFiles({database:':memory:',key:randomBytes(32),accounts,origin});
+  const server=createServer((req,res)=>void handler(req,res,new URL(req.url,origin).pathname)).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/account/files';
+  const call=(path,method='GET',body,headers={})=>fetch(base+path,{method,headers:{cookie:'fixture=account',origin,'x-authnjs-request':'account-consent','content-type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body)});
+  const mkdir=(name,folder,secure)=>call('/folders','POST',{name,folder,secure}).then(r=>r.json()).then(r=>r.id);
+  const parent=await mkdir('Ordinary',null),destination=await mkdir('Destination',null);
+  const child=await mkdir('Vault',parent,{method:'pin',pin:'123456'});
+  const {token}=await (await call('/finder','POST',{action:'start'})).json();
+  const mount={'x-xid-finder-mount':token};
+  const {ticket}=await (await call('/finder','POST',{action:'request',folder:child,operation:'open'},mount)).json();
+  assert.equal((await call('/finder','POST',{action:'confirm',ticket,pin:'123456'})).status,200);
+  const entry=(await (await call('','GET',undefined,mount)).json()).folders.find(row=>row.id===parent);
+  assert.equal((await call('/folders/'+parent+'?recursive=1','DELETE',undefined,{...mount,'if-match':entry.revision})).status,409);
+  assert.equal((await call('/folders/'+parent,'PATCH',{folder:destination,name:'Ordinary'}, {...mount,'if-match':entry.revision})).status,409);
+  assert.equal((await call('?folder='+child,'GET',undefined,mount)).status,200);
+});
