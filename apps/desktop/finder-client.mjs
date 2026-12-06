@@ -199,7 +199,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
       // A locked directory remains enumerable as an empty directory. An
       // interactive listing starts the existing authorization flow in parallel.
       if(prompt)void waitForApproval(error.body.folder,'open',undefined).catch(()=>{});
-      return {folders:[],files:[]};
+      return {folders:[],files:[],locked:true};
     }
   }
   function entryPath(entry){return (entry.directory?'/folders/':'/')+entry.id;}

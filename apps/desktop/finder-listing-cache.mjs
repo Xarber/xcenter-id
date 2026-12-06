@@ -16,7 +16,7 @@ export function createListingCache(list,{ttl=1200,timeout=20000,now=Date.now}={}
     const joined=!!task;
     if(!task){
       task=Promise.resolve().then(()=>list(id,AbortSignal.timeout(timeout),prompt)).then(value=>{
-        if(generation===current){
+        if(generation===current&&!value.locked){
           if(cached.size>=128)cached.delete(cached.keys().next().value);
           cached.set(key,{until:now()+ttl,value});
         }
@@ -33,6 +33,7 @@ export function createListingCache(list,{ttl=1200,timeout=20000,now=Date.now}={}
       throw error;
     }
     if(signal?.aborted)throw signal.reason;
+    if(joined&&prompt&&result.locked)return getInteractive(id,signal);
     return result;
   }
   async function getInteractive(id,signal){
@@ -40,7 +41,7 @@ export function createListingCache(list,{ttl=1200,timeout=20000,now=Date.now}={}
     let task=pending.get(taskKey);
     if(!task){
       task=Promise.resolve().then(()=>list(id,AbortSignal.timeout(timeout),true)).then(value=>{
-        if(generation===current)cached.set(key,{until:now()+ttl,value});
+        if(generation===current&&!value.locked)cached.set(key,{until:now()+ttl,value});
         return value;
       }).finally(()=>pending.delete(taskKey));
       pending.set(taskKey,task);
