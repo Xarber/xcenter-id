@@ -2,6 +2,7 @@ import {startAuthentication,startRegistration} from '@simplewebauthn/browser';
 import {ChevronRight,Eye,EyeOff,KeyRound,LockKeyhole,LockKeyholeOpen,Pencil,Settings2,Trash2} from 'lucide-react';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {api} from './web-account';
+import {signalRevokedCredentials} from './passkey-signals';
 
 export type FolderSetting = 'method'|'regular'|'phrase'|'name'|'delete';
 
@@ -152,7 +153,5 @@ export async function removeFolderPasskeys(ids:readonly string[]=[],receipt?:str
     window.open('/passkey-cleanup#'+receipt,'_blank','noopener');
     return true;
   }
-  if(!manager?.signalUnknownCredential)return false;
-  const results=await Promise.allSettled(ids.map(credentialId=>manager.signalUnknownCredential({rpId:location.hostname,credentialId})));
-  return results.every(result=>result.status==='fulfilled');
+  return signalRevokedCredentials(manager,location.hostname,ids);
 }

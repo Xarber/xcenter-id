@@ -1,11 +1,16 @@
 import {useState} from 'react';
 import {startAuthentication} from '@simplewebauthn/browser';
-import {api} from './web-account';
+import {api,AccountApiError} from './web-account';
+import {signalRevokedCredentials} from './passkey-signals';
 
 export async function confirmIdentity(request?:string){
   const optionsJSON=await api('reauth/options',{request});
   const response=await startAuthentication({optionsJSON});
-  return api('reauth/finish',{response});
+  try{return await api('reauth/finish',{response});}
+  catch(error){
+    if(error instanceof AccountApiError&&error.body?.code==='credential_removed')await signalRevokedCredentials(window.PublicKeyCredential,location.hostname,[response.id]);
+    throw error;
+  }
 }
 
 export default function Reauthenticate({complete,request}:{complete?:()=>void;request?:string}){

@@ -5,17 +5,14 @@ import AccountActivity from './AccountActivity.web';
 import FinderApproval from './FinderApproval.web';
 import PasskeyCleanup from './PasskeyCleanup.web';
 import {removeFolderPasskeys} from './SecureFolderDialog.web';
+import {signalAcceptedLoginCredentials} from './passkey-signals';
 // Only reconcile the login credential user handle after successful passkey
 // authentication. Folder credentials have their own independent user handles.
 async function reconcileLoginPasskeys(authenticatedId:string){
   if(!window.PublicKeyCredential?.signalAllAcceptedCredentials)return;
   try{
     const {account}=await api('me');
-    if(!account?.id||!account.passkeys?.some((key:{id:string})=>key.id===authenticatedId))return;
-    const userId=btoa(account.id).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
-    await PublicKeyCredential.signalAllAcceptedCredentials({
-      rpId:location.hostname,userId,allAcceptedCredentialIds:account.passkeys.map((key:{id:string})=>key.id),
-    });
+    await signalAcceptedLoginCredentials(PublicKeyCredential,location.hostname,account,authenticatedId);
   }catch{/* Password manager support is optional; sign-in has already succeeded. */}
 }
 
