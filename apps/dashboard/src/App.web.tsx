@@ -1,7 +1,7 @@
 import AppBackups from './AppBackups.web';
 import AccountActivity from './AccountActivity.web';
 import {developerModeKey,useDeveloperPanel} from './developer-panel';
-import SignInQr, {type SignInApp} from './SignInQr.web';
+import SignInQr, {isDesktopDashboard,type SignInApp} from './SignInQr.web';
 import AccountSwitcher, {type BrowserAccount} from './AccountSwitcher.web';
 import {confirmIdentity} from './Reauthenticate.web';
 import ReleaseNotes, {DeveloperRelease, FullRelease, ReleaseArchive} from './ReleaseNotes.web';
@@ -154,6 +154,13 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
     setTicket(result.ticket);setCode('');setExpires(result.expires??0);
     if(method==='incoming'&&result.mailto&&result.expires)setIncoming({ticket:result.ticket,mailto:result.mailto,expires:result.expires});
   }
+  const [browserSignIn,setBrowserSignIn]=useState<{username?:string;signup?:boolean}|null>(null);
+  const browserPasskeys=isDesktopDashboard&&(!continuation||continuation.startsWith('/files'));
+  function usePasskey(value?:string){
+    autofill.current?.abort();
+    if(browserPasskeys)setBrowserSignIn({username:value});
+    else authenticate(value);
+  }
   const [qr,setQr]=useState(new URLSearchParams(window.location.search).get('qr')==='1');
   const [app,setApp]=useState<SignInApp|null>(null);
   const appPath=continuation?.startsWith('/interaction/')?continuation:null;
@@ -174,7 +181,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
   const choose=previousAccounts.length>0&&!adding&&!signup&&(!continuation||!!appPath);
   const autofill=useRef<AbortController|null>(null);
   const completedAutofill=useEffectEvent(onAutofill);
-  const autofillAvailable=!signup&&!choose&&!qr&&!ticket&&!busy&&!offerPasskey;
+  const autofillAvailable=!isDesktopDashboard&&!signup&&!choose&&!qr&&!ticket&&!busy&&!offerPasskey;
   useEffect(()=>{
     if(!autofillAvailable||!window.PublicKeyCredential?.parseRequestOptionsFromJSON)return;
     const request=new AbortController();
@@ -220,12 +227,12 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
           <span className="xc-symbol xc-lavender">{app.icon?<img src={app.icon} alt=""/>:<Grid2X2 size={18}/>}</span>
           <span>Signing into <strong>{app.name}</strong></span>
         </div>}
-        {qr&&canUseQr&&!signup?<SignInQr continuation={continuation} back={()=>setQr(false)}/>:<>
+        {browserSignIn?<SignInQr key="browser" continuation={continuation} browser={browserSignIn} back={()=>setBrowserSignIn(null)}/>:qr&&canUseQr&&!signup?<SignInQr key="qr" continuation={continuation} back={()=>setQr(false)}/>:<>
         <span className="xc-symbol xc-lavender">{signup?<IdCard size={24}/>:<Fingerprint size={24}/>}</span>
         {choose?<><h1>Select an account</h1><AccountSwitcher entries={previousAccounts} add={previousAccounts.length<3?'/signin?'+new URLSearchParams({...Object.fromEntries(query),addAccount:'1'}):undefined} destination={continuation??undefined} onError={onError}/></>:<>
         <h1>{signup?'Create your X-Center ID':'Sign in to X-Center ID'}</h1>
         {(signup||!offerPasskey&&!ticket)&&<p>{signup?'Choose your username, then save a passkey for it.':'Use your username or sign in directly with a passkey.'}</p>}
-        {signup ? <form onSubmit={event=>{event.preventDefault();create(username);}}>
+        {signup ? <form onSubmit={event=>{event.preventDefault();if(browserPasskeys)setBrowserSignIn({username,signup:true});else create(username);}}>
           <label>X-Center username<input name="username" autoComplete="username" spellCheck={false}
             pattern={String.raw`[A-Za-z0-9._\-]{3,24}`} maxLength={24} required value={username} onChange={event=>setUsername(event.target.value)}/></label>
           <button type="submit" className="xc-button xc-primary xc-full" disabled={busy||!username.trim()}>
@@ -252,7 +259,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
           </form>:offerPasskey?<div className="xc-stack">
             <h2>{Number(canPasskey)+Number(offerEmail)+Number(offerIncoming)>1?'Choose how to sign in':'Sign in'}</h2><p>@{username}</p>
             {emailLocked&&<p role="alert">Email sign-in is locked. Use your passkey to unlock the account, or contact support.</p>}
-            {canPasskey&&<button className="xc-button xc-primary xc-full" disabled={busy} onClick={()=>authenticate(username)}><Fingerprint size={18}/> {pending==='username-passkey'?'Waiting for your passkey…':'Use passkey'}</button>}
+            {canPasskey&&<button className="xc-button xc-primary xc-full" disabled={busy} onClick={()=>usePasskey(username)}><Fingerprint size={18}/> {pending==='username-passkey'?'Waiting for your passkey…':'Use passkey'}</button>}
             {offerEmail&&<button className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>void requestEmail('code')}>Email me a verification code</button>}
             {offerIncoming&&<button className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>void requestEmail('incoming')}>Send an email to sign in</button>}
           </div>:<form onSubmit={event=>{
@@ -263,18 +270,18 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
                 const passkey=result.canPasskey!==false,email=!!result.canEmail,incoming=!!result.canIncoming;
                 setOfferPasskey(true);setCanPasskey(passkey);setOfferEmail(email);setOfferIncoming(incoming);setEmailLocked(!!result.emailLocked);
                 if(Number(passkey)+Number(email)+Number(incoming)===1){
-                  if(passkey)authenticate(username);else void requestEmail(email?'code':'incoming');
+                  if(passkey)usePasskey(username);else void requestEmail(email?'code':'incoming');
                 }
               }
             });
           }}>
-            <label>X-Center username<input autoComplete="username webauthn" name="username" spellCheck={false}
+            <label>X-Center username<input autoComplete={isDesktopDashboard?"username":"username webauthn"} name="username" spellCheck={false}
               value={username} onChange={event=>setUsername(event.target.value)} placeholder="Your username" required/></label>
             <button className="xc-button xc-primary xc-full" disabled={busy||!username.trim()}>{pending==='username'?'Checking username…':'Continue'} <ArrowRight size={17}/></button>
           </form>}
           {offerPasskey&&!ticket&&!incoming?<button className="xc-button xc-secondary xc-signin-method-back" disabled={busy} onClick={returnToUsername}><ArrowLeft size={17}/> Back</button>:null}
           {!offerPasskey&&!ticket&&<><div className="xc-divider"><span>or</span></div>
-          <button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>{autofill.current?.abort();authenticate();}}>
+          <button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>usePasskey()}>
             <Fingerprint size={19}/>{pending==='passkey'?'Waiting for your passkey…':'Sign in with a passkey'}
           </button></>}
         </>}
@@ -389,6 +396,7 @@ export default function WebApp(){
   const adding=new URLSearchParams(window.location.search).get('addAccount')==='1';
   const [locked,setLocked]=useState(false);
   const [emailLock,setEmailLock]=useState(false);
+  const [unlockInBrowser,setUnlockInBrowser]=useState(false);
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const [signInAction,setSignInAction]=useState<SignInAction|null>(null);
@@ -542,7 +550,10 @@ export default function WebApp(){
   if(path==='reauth'&&nativeConfirmation)return <main className="xc-setup"><Logo href="/"/><Reauthenticate request={nativeConfirmation}/></main>;
 
   if(account===undefined)return <div className="xc-loading"><Logo href="/"/><p role="status">Opening your account…</p></div>;
-  if(locked)return <main className="xc-setup"><Logo href="/"/><h1>Account locked</h1>{emailLock&&<button className="xc-button xc-primary" disabled={!!signInAction} onClick={()=>login('login')}>Unlock with a passkey</button>}<SupportPage/>
+  if(locked)return <main className="xc-setup"><Logo href="/"/><h1>Account locked</h1>
+    {emailLock&&(unlockInBrowser?<SignInQr continuation={null} browser={{username:browserAccounts.find(entry=>entry.current)?.username}}
+      back={()=>setUnlockInBrowser(false)}/>:<button className="xc-button xc-primary" disabled={!!signInAction}
+      onClick={()=>isDesktopDashboard?setUnlockInBrowser(true):login('login')}>Unlock with a passkey</button>)}<SupportPage/>
     {nativeReturn.test(path==='native-session'?window.location.pathname+window.location.search:continuation??'')&&
       <button className="xc-button xc-secondary" disabled={busy} onClick={()=>{
         const target=path==='native-session'?window.location.pathname+window.location.search:continuation!;

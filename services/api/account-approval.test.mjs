@@ -55,3 +55,50 @@ test('account QR waits for explicit approval and saves only to the originating b
   assert.equal(done.headers.get('location'),'authnjs-dashboard://device-review');
 
 });
+
+test('desktop browser approval binds a named account, supports signup and redeems once in the desktop session',async t=>{
+  const origin='https://id.example.test';
+  const approvals=createAppApprovals();
+  const accounts={
+    current:req=>['member','other'].includes(req.headers.authorization)?{owner:req.headers.authorization,hash:req.headers.authorization}:null,
+    username:owner=>owner,
+    deviceBrowserSession:()=>null,
+    finishApprovedSignIn(_req,res,result){
+      assert.deepEqual(result,{owner:'member',source:'member'});
+      res.setHeader('Set-Cookie','desktop_account=fixture; Secure; HttpOnly');
+      return true;
+    },
+  };
+  const {handle,codePath}=createAccountApprovalRoute({origin,approvals,accounts});
+  const server=createServer((req,res)=>void handle(req,res,new URL(req.url,origin))).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const call=(path,options)=>fetch(base+path,{redirect:'manual',...options});
+  const started=await call('/account-approval/start?browser=1&username=MEMBER&continue=%2Ffiles',{method:'POST',headers:{origin}});
+  const cookie=started.headers.get('set-cookie').split(';')[0];
+  const result=await started.json();
+  assert.deepEqual(Object.keys(result).sort(),['expires','path']);
+  assert.match(result.path,/^\/account-approval\/[a-zA-Z0-9_-]{43}$/);
+  assert.equal(codePath(approvals.forScan(result.path.split('/').pop()).code),null);
+  const redirect='/signin?'+new URLSearchParams({continue:result.path,username:'member'});
+  assert.equal((await call(result.path)).headers.get('location'),redirect);
+  assert.equal((await call(result.path,{headers:{authorization:'other'}})).headers.get('location'),redirect+'&addAccount=1');
+  const review=await (await call(result.path,{headers:{authorization:'member'}})).text();
+  assert.match(review,/Continue as <strong>@member<\/strong>/);
+  const proof=review.match(/name="proof" value="([^"]+)"/)[1];
+  assert.equal((await call(result.path,{method:'POST',headers:{origin,authorization:'member'},body:'action=approve&proof=invalid'})).status,409);
+  assert.equal((await call(result.path,{method:'POST',headers:{origin,authorization:'member'},body:new URLSearchParams({action:'approve',proof})})).status,200);
+  assert.equal((await call('/account-approval/finish',{method:'POST',headers:{origin}})).status,400);
+  const finished=await call('/account-approval/finish',{method:'POST',headers:{origin,cookie}});
+  assert.equal(finished.headers.get('location'),'/files');
+  assert.match(finished.headers.get('set-cookie'),/desktop_account=fixture/);
+  assert.equal((await call('/account-approval/finish',{method:'POST',headers:{origin,cookie}})).status,400);
+
+  const signup=await call('/account-approval/start?browser=1&signup=1&username=member',{method:'POST',headers:{origin}});
+  const signupPath=(await signup.json()).path;
+  const continuation=new URL(signupPath,origin).pathname;
+  const signupRedirect='/signup?'+new URLSearchParams({continue:continuation,username:'member'});
+  assert.equal((await call(signupPath)).headers.get('location'),signupRedirect);
+  assert.equal((await call(signupPath,{headers:{authorization:'other'}})).headers.get('location'),signupRedirect+'&addAccount=1');
+});

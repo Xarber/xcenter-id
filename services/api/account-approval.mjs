@@ -6,6 +6,7 @@ export const accountApprovalPath=/^\/account-approval\/([A-Za-z0-9_-]{43})$/;
 export const approvalTarget=path=>/^\/(?:account-approval|app-approval)\/[A-Za-z0-9_-]{43}$/.test(path);
 const cookieName='__Host-xid-account-approval';
 const nativeReturn=/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}$/;
+const desktopDestination=/^\/files(?:\?(?:folder=[0-9a-f-]{36}(?:&new=secure)?|new=secure))?$/;
 const browserId=value=>createHash('sha256').update(value).digest('base64url');
 const page=(res,status,content)=>html(res,content,status,'',true);
 
@@ -23,10 +24,18 @@ export function createAccountApprovalRoute({approvals,accounts,origin}){
       if(!entry?.account||entry.result)return ended();
       const native=accounts.deviceBrowserSession(req,path);
       const active=native||session(req);
-      if(!active)return res.writeHead(303,{Location:'/signin?continue='+encodeURIComponent(path),'Cache-Control':'no-store'}).end();
+      const handle=entry.desktop&&active?accounts.username(active.owner):null;
+      const differentAccount=entry.desktopUsername&&handle!==entry.desktopUsername;
+      if(!active||differentAccount||(entry.desktopSignup&&url.searchParams.has('create'))){
+        const params=new URLSearchParams({continue:path});
+        if(entry.desktopUsername)params.set('username',entry.desktopUsername);
+        if(active)params.set('addAccount','1');
+        return res.writeHead(303,{Location:(entry.desktopSignup?'/signup':'/signin')+'?'+params,'Cache-Control':'no-store'}).end();
+      }
       const proof=browserId(entry.key+':'+active.hash);
-      if(req.method==='GET')return page(res,200,`<h1>Sign in to X-Center ID on another device?</h1>
-        <p>This adds your account to the device that started the request. Continue only if you started it.</p>
+      if(req.method==='GET')return page(res,200,`<h1>${entry.desktop?'Sign in to the X-Center ID desktop app?':'Sign in to X-Center ID on another device?'}</h1>
+        <p>${entry.desktop?'Approve from this browser to finish signing in to the desktop app. Continue only if you started the request.':'This adds your account to the device that started the request. Continue only if you started it.'}</p>
+        ${entry.desktop&&/^[a-z0-9._-]{3,24}$/.test(handle??'')?`<p>Continue as <strong>@${handle}</strong>.</p>`:''}
         <form method="post"><input type="hidden" name="proof" value="${proof}">
         <p><button name="action" value="approve" type="submit">Approve sign-in</button><button name="action" value="cancel" type="submit">Cancel</button></p></form>`);
       if(req.method!=='POST'||req.headers.origin!==origin)return page(res,403,'<h1>Could not verify the request</h1>');
@@ -42,7 +51,7 @@ export function createAccountApprovalRoute({approvals,accounts,origin}){
       if(input.get('action')!=='approve')return page(res,422,'<h1>Choose how to proceed</h1>');
       entry.result={owner:active.owner,source:active.hash};
       if(native)return returnToNativeReview(res);
-      return page(res,200,'<h1>Sign-in approved</h1><p>Return to the device where you started.</p><a class="action" href="/devices">Done</a>');
+      return page(res,200,'<h1>Sign-in approved</h1><p>'+ (entry.desktop?'Return to the X-Center ID desktop app.':'Return to the device where you started.')+'</p><a class="action" href="/devices">Done</a>');
     }
     if(path==='/account-approval/status'&&req.method==='GET'){
       const state=own?.result?.denied?'denied':own?.result?'ready':own?'waiting':'expired';
@@ -68,9 +77,14 @@ export function createAccountApprovalRoute({approvals,accounts,origin}){
     const entry=approvals.start({uid:'browser:'+browserId(secret),exp:Date.now()/1000+180});
     if(!entry)return approvalJson(res,{error:'Try again in a moment.'},429);
     entry.account=true;
-    entry.destination=nativeReturn.test(destination)?destination:'/dashboard';
+    entry.desktop=url.searchParams.get('browser')==='1';
+    entry.desktopSignup=entry.desktop&&url.searchParams.get('signup')==='1';
+    const username=url.searchParams.get('username')??'';
+    if(entry.desktop&&/^[a-z0-9._-]{3,24}$/i.test(username))entry.desktopUsername=username.toLowerCase();
+    entry.destination=nativeReturn.test(destination)||(entry.desktop&&desktopDestination.test(destination))?destination:'/dashboard';
     res.setHeader('Set-Cookie',cookieName+'='+secret+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=180');
+    if(entry.desktop)return approvalJson(res,{path:devicePath(entry)+(entry.desktopSignup?'?create=1':''),expires:entry.expires});
     return approvalJson(res,approvalDetails(origin,'/account-approval/',entry));
   }
-  return {handle,codePath:code=>{const entry=approvals.forCode(code);return entry&&!entry.result?devicePath(entry):null;}};
+  return {handle,codePath:code=>{const entry=approvals.forCode(code);return entry&&!entry.result&&!entry.desktop?devicePath(entry):null;}};
 }
