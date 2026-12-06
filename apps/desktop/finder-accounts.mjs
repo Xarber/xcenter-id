@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {setTimeout as delay} from 'node:timers/promises';
 import {issuer} from './navigation.mjs';
 
 export const sessionName='__Host-authnjs';
@@ -32,7 +33,16 @@ export function createFinderAccounts(session,send=fetch){
         ...(revision?{'If-Match':revision}:{}),...(confirmation?{'X-XID-Finder-Confirmation':confirmation}:{}),
         ...(method!=='GET'?{Origin:issuer,'X-AuthNJS-Request':'account-consent'}:{}),
         ...(body!==undefined?{'Content-Type':'application/json'}:{})};
-      const response=await send(url.href,{redirect:'error',signal:signal??AbortSignal.timeout(15000),method,headers,body:body===undefined?undefined:JSON.stringify(body)});
+      const deadline=signal??AbortSignal.timeout(15000);
+      const retryable=method==='GET'||path==='/account/files/finder'&&body?.action==='ping';
+      let response;
+      for(let attempt=0;;attempt++){
+        if(!close&&!(await tokens()).includes(cookie))throw problem(401,'Account signed out.');
+        response=await send(url.href,{redirect:'error',signal:deadline,method,headers,body:body===undefined?undefined:JSON.stringify(body)});
+        if(response.status!==429||!retryable||attempt>=2)break;
+        await response.body?.cancel().catch(()=>{});
+        await delay(350*(2**attempt),undefined,{signal:deadline});
+      }
       if(!response.ok){
         const detail=await response.json().catch(()=>null);
         throw problem(response.status,detail?.error||'Account files unavailable',detail);

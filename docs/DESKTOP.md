@@ -49,3 +49,7 @@ Run `npm test` in `apps/desktop` and `npm test` in `services/api`. On a Mac with
 Run `node apps/desktop/macos/app-containers-smoke.mjs` after compiling both macOS helpers to verify native mounted app file access and the actual alias custom-icon flag.
 
 Run `node apps/desktop/macos/multi-account-smoke.mjs` after compiling both native helpers. It uses two independent synthetic accounts, mounts them with their names, checks account and app isolation, real JSON creation/edit/delete and native custom icon flags, tests switch and sign-out, and ejects only its fixture volumes.
+
+### Finder enumeration reliability (desktop 1.3.1 candidate)
+
+Live 1.3.0 enumeration reproduced EINVAL errors and intermittent empty folders. Finder duplicates parent lookups and the issuer has an 8 requests/second per-IP limit with a burst of 50. Request pressure is a credible contributor, not yet confirmed by live status logs (access logging is disabled). The candidate coalesces concurrent listings, retains successful metadata for at most 1.2 seconds, invalidates on mutations, verifies local saved-session membership even before a cached request, and retries only safe read/ping requests on 429. Failures are not cached or turned into empty account listings. The server rate limits are unchanged. Live packaged verification is required. Follow-up [native File Provider migration](FILE_PROVIDER.md) supersedes the shortcut layout.

@@ -11,6 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {createFinderAccounts,sessionName,switcherName} from './finder-accounts.mjs';
 import {createFinderService} from './finder-service.mjs';
+import {createListingCache} from './finder-listing-cache.mjs';
 import {validEntryId} from './finder-entries.mjs';
 import {openFinderClient} from './finder-client.mjs';
 
@@ -93,9 +94,10 @@ function decodePath(value) {
   return path;
 }
 
-export function finderHandler({password, list, download, write, protectedFolders=false, mountPath=''}) {
+export function finderHandler({password, list, download, write, protectedFolders=false, mountPath='',isAuthorized=()=>true}) {
   const methods=write?writeMethods:readMethods;
   const locks=new Map();
+  const lookup=createListingCache(list);
   const keyFor=path=>mountPath+'/'+path.map(encodeURIComponent).join('/');
   function mountRelative(raw){
     if(mountPath&&raw!==mountPath&&!raw.startsWith(mountPath+'/'))throw new Error('Invalid mount path.');
@@ -130,6 +132,7 @@ export function finderHandler({password, list, download, write, protectedFolders
     if (authorization.length !== expected.length || !timingSafeEqual(authorization, expected)) {
       return send(401, {'WWW-Authenticate': 'Basic realm="X-Center ID Files"'});
     }
+    if(!await Promise.resolve(isAuthorized()).catch(()=>false))return send(401);
     if (request.method === 'OPTIONS') return send(200, {DAV: write?'1, 2':'1', Allow: methods, 'MS-Author-Via': 'DAV'});
     if (!methods.split(', ').includes(request.method)) return send(405, {Allow: methods});
     let path;
@@ -146,7 +149,7 @@ export function finderHandler({password, list, download, write, protectedFolders
         for(const name of parts){
           if(!entry?.directory)return {};
           parent=entry;
-          const children=await list(entry.id,controller.signal);
+          const children=await lookup.get(entry.id,controller.signal);
           entry=directoryEntries(children,protectedFolders).find(child=>child.name===name);
         }
         return {entry,parent};
@@ -154,6 +157,9 @@ export function finderHandler({password, list, download, write, protectedFolders
       const changing=!['HEAD','GET','PROPFIND'].includes(request.method);
       if(changing)return await serialized(async()=>{
         if(controller.signal.aborted)return;
+        const mutating=['MKCOL','PUT','MOVE','DELETE'].includes(request.method);
+        if(mutating)lookup.invalidate();
+        try{
         const {entry,parent}=await locate(path);
         const name=path.at(-1), key=keyFor(path);
         if(!name)return send(403);
@@ -221,6 +227,7 @@ export function finderHandler({password, list, download, write, protectedFolders
         }
         if(request.method==='PROPPATCH')return send(403);
         return send(405);
+        }finally{if(mutating)lookup.invalidate();}
       });
       const {entry}=await locate(path);
       if(!entry)return send(404);
@@ -228,7 +235,7 @@ export function finderHandler({password, list, download, write, protectedFolders
         request.resume();
         const depth = request.headers.depth;
         if (depth !== '0' && depth !== '1') return send(403);
-        const children = depth === '1' && entry.directory ? directoryEntries(await list(entry.id,controller.signal,true),protectedFolders) : [];
+        const children = depth === '1' && entry.directory ? directoryEntries(await lookup.get(entry.id,controller.signal,true),protectedFolders) : [];
         const xml = '<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">' +
           propertyRow(entry, path,lockAt(path),mountPath) + children.map(child => propertyRow(child, [...path, child.name],lockAt([...path,child.name]),mountPath)).join('') + '</D:multistatus>';
         return send(207, {'Content-Type': 'application/xml; charset=utf-8'}, xml);
@@ -248,7 +255,11 @@ export function finderHandler({password, list, download, write, protectedFolders
       await pipeline(range ? ranged(source, range) : source, response);
     } catch (error) {
       if (response.headersSent || response.destroyed) response.destroy();
-      else send(error.status || 503);
+      else {
+        const status=error.status||503;
+        if(status===429||status>=500)console.warn('Finder request unavailable',request.method,status);
+        send(status);
+      }
     }
   };
 }
@@ -286,6 +297,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
   }
   function mounted(current,output){return !!current.volume&&output.includes(' on '+current.volume+' (webdav,');}
   async function dispose(current,force=true){
+    current.retired=true;
     if(active.get(current.id)===current)active.delete(current.id);
     clearTimeout(current.approvalTimer);
     await current.client.close();
@@ -334,7 +346,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
     });
     try{await client.list(undefined,AbortSignal.timeout(15000));}
     catch(error){await client.close();throw error;}
-    const server=createServer(finderHandler({password,list:client.list,download:client.download,write:client.write,protectedFolders:true,mountPath}));
+    const server=createServer(finderHandler({password,list:client.list,download:client.download,write:client.write,protectedFolders:true,mountPath,isAuthorized:async()=>!current?.retired&&(await accountStore.tokens()).includes(account.cookie)}));
     current={...account,client,server};
     active.set(account.id,current);
     try{

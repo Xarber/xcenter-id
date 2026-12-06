@@ -101,7 +101,7 @@ try{
   assert.equal(await readFile(join(volumeB,'Owner.txt'),'utf8'),beta);
   saved=[cookie('__Host-authnjs',tokenB)];
   cookies.emit('changed',null,saved[0]);
-  for(let attempt=0;attempt<30&&activeMounts!==1;attempt++)await delay(250);
+  for(let attempt=0;attempt<64&&activeMounts!==1;attempt++)await delay(250);
   assert.equal(activeMounts,1);
   assert.ok(!(await run('/sbin/mount',[])).stdout.includes(' on '+volumeA+' (webdav,'));
   assert.equal(await readFile(join(volumeB,'Owner.txt'),'utf8'),beta);

@@ -15,24 +15,44 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
   const staging=new Map();
   const appPath=id=>'/account/app-files/'+containerId(id)[1]+(containerId(id)[2]?'/'+containerId(id)[2]:'');
   const forbidden=()=>problem(403,'App containers can only change existing editable files.');
+  let pingTask,pingUntil=0;
+  async function confirmMount(){
+    if(closed)throw problem(401,'Finder disconnected.');
+    if(pingUntil>Date.now())return;
+    if(!pingTask)pingTask=manage('ping',{},AbortSignal.timeout(8000))
+      .then(()=>{pingUntil=Date.now()+800;}).finally(()=>{pingTask=null;});
+    await pingTask;
+  }
+  let containerCache,containerUntil=0,containerTask;
   const appJson=async(path,options={})=>{
-    await manage('ping',{},options.signal);
+    await confirmMount();
     return call(path,options).then(r=>r.json());
   };
   async function containers(signal,listing){
     if(closed)throw problem(401,'Finder disconnected.');
-    const result=listing??await json('',{signal});
-    const apps=result.appContainers??(await request('/account/files',{signal}).then(r=>r.json())).appContainers;
-    return (apps??[]).filter(app=>app.showInFiles&&/^[A-Za-z0-9_-]{1,100}$/.test(app.client))
+    if(!listing&&containerCache&&containerUntil>Date.now())return containerCache;
+    if(!listing){
+      if(!containerTask)containerTask=json('',{signal:AbortSignal.timeout(15000)}).then(result=>containers(undefined,result)).finally(()=>{containerTask=null;});
+      return containerTask;
+    }
+    const apps=listing.appContainers??(await request('/account/files',{signal}).then(r=>r.json())).appContainers;
+    const entries=(apps??[]).filter(app=>app.showInFiles&&/^[A-Za-z0-9_-]{1,100}$/.test(app.client))
       .map(app=>({id:'app:'+app.client,name:String(app.name??'App storage').replace(/[\/\\:\x00-\x1f]/g,'_').replace(/^\.+/,'_')||'App storage',appContainer:true,icon:app.icon,size:app.visibleBytes??0,readable:app.canBrowse,manageable:app.canManage===true}));
+    containerCache=entries;containerUntil=Date.now()+800;return entries;
   }
-  async function appListing(id,signal){
+  async function appListing(id,signal,retry=true){
     const app=(await containers(signal)).find(app=>app.id===id);
     if(!app)throw problem(404,'App folder unavailable.');
     const files=[],folders=[];
     if(app.manageable){
       const client=containerId(id)[1];
-      const {collections}=await appJson(recordsBase(client),{signal});
+      let collections;
+      try{({collections}=await appJson(recordsBase(client),{signal}));}
+      catch(error){
+        if(!retry||![403,404].includes(error.status))throw error;
+        containerUntil=0;
+        return appListing(id,signal,false);
+      }
       const seen=new Set();
       for(const collection of collections){
         if(!collectionName.test(collection.collection))continue;
@@ -56,7 +76,8 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
     }
     return {folders,files,app};
   }
-  async function requireManage(client,signal){
+  async function requireManage(client,signal,fresh=true){
+    if(fresh)containerUntil=0;
     const app=(await containers(signal)).find(entry=>entry.id==='app:'+client);
     if(!app?.manageable)throw forbidden();
     return app;
@@ -64,11 +85,13 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
   async function collectionListing(id,signal){
     const match=recordId(id);
     if(!match||match[1]!=='collection'||match[4])throw problem(404,'Collection unavailable.');
-    await requireManage(match[2],signal);
+    await requireManage(match[2],signal,false);
     const files=[];
     let cursor=null;
     do{
-      const result=await appJson(recordPath(id)+'?finder=1'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{signal});
+      let result;
+      try{result=await appJson(recordPath(id)+'?finder=1'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{signal});}
+      catch(error){if([403,404].includes(error.status))containerUntil=0;throw error;}
       for(const row of result.records){
         if(!recordFilename.test(row.id+'.json')||!Number.isSafeInteger(row.contentBytes)||row.contentBytes<0||!Number.isSafeInteger(row.revision))throw problem(503,'Record metadata unavailable.');
         files.push({id:'record:'+match[2]+':'+match[3]+':'+row.id,name:row.id+'.json',size:row.contentBytes,revision:String(row.revision),sha256:row.sha256,editable:true});

@@ -203,3 +203,44 @@ test('desktop preferences retain only supported booleans',async()=>{
   assert.deepEqual(parseDesktopPreferences(null),{runInBackground:true});
   assert.deepEqual(parseDesktopPreferences({runInBackground:false,extra:'anything'}),{runInBackground:false});
 });
+
+test('Finder listing bursts coalesce and failed or stale listings are never cached',async()=>{
+  const {createListingCache}=await import('./finder-listing-cache.mjs');
+  let requests=0,clock=0,release;
+  const cache=createListingCache(async()=>{
+    requests++;await new Promise(resolve=>{release=resolve;});return {folders:[],files:[{id:requests}]};
+  },{now:()=>clock});
+  const first=new AbortController();
+  const abandoned=cache.get(undefined,first.signal);
+  const joined=Array.from({length:25},()=>cache.get(undefined));
+  await Promise.resolve();
+  first.abort(new Error('Finder disconnected this request'));
+  release();
+  await assert.rejects(abandoned,/disconnected/);
+  const results=await Promise.all(joined);
+  assert.equal(requests,1);
+  assert.equal(results[0].files[0].id,1);
+  assert.equal((await cache.get(undefined)).files[0].id,1);
+  cache.invalidate();
+  const after=cache.get(undefined);await Promise.resolve();release();
+  assert.equal((await after).files[0].id,2);
+  let failures=0;
+  const errors=createListingCache(async()=>{failures++;throw Object.assign(new Error('Busy'),{status:429});});
+  await assert.rejects(errors.get('folder'),{status:429});
+  await assert.rejects(errors.get('folder'),{status:429});
+  assert.equal(failures,2);
+});
+test('read retry handles rate limits without retrying mutations',async()=>{
+  const {createFinderAccounts}=await import('./finder-accounts.mjs');
+  const cookie='A'.repeat(43);
+  let calls=0;
+  const store=createFinderAccounts({cookies:{get:async()=>[{name:'__Host-authnjs',value:cookie,domain:'id.xcenter.it',path:'/',secure:true,httpOnly:true}]}},
+    async()=>{calls++;return new Response(calls===1?'busy':'{}',{status:calls===1?429:200});});
+  assert.equal((await store.requestFor(cookie)('/account/files')).status,200);
+  assert.equal(calls,2);
+  let writes=0;
+  const mutations=createFinderAccounts({cookies:{get:async()=>[{name:'__Host-authnjs',value:cookie,domain:'id.xcenter.it',path:'/',secure:true,httpOnly:true}]}},
+    async()=>{writes++;return new Response('',{status:429});});
+  await assert.rejects(mutations.requestFor(cookie)('/account/files',{method:'POST',body:{name:'test'}}),{status:429});
+  assert.equal(writes,1);
+});

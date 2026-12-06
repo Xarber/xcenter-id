@@ -13,6 +13,7 @@ X-Center ID is a passkey-first identity and consent service with an Expo account
 - [Dashboard development and testing](DASHBOARD.md) explains the Expo entry point, data isolation and checks.
 - [Version history](../CHANGELOG.md) records the original AuthNJS and subsequent X-Center ID milestones.
 - [Testing](TESTING.md) documents source checks, isolated browser verification and device coverage.
+- [Native File Provider migration](FILE_PROVIDER.md) documents the requested true macOS cloud domain, signing and secure-folder constraints.
 - [Desktop app and Finder access](DESKTOP.md) explains desktop previews and mounting regular account files.
 - [Navigation and preferences](NAVIGATION.md) describes the sidebar, main tabs and grouped editing.
 - [Hosted application data](HOSTED_DATA.md) documents private databases, recipient sharing, public flags and quotas.
