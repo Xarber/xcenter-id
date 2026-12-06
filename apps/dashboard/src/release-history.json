@@ -1,5 +1,34 @@
 [
   {
+    "version": "1.4.0",
+    "date": "2026-12-06",
+    "revision": "f88a909d6fe14bffe9153acbc7926bbef040b7ee",
+    "title": "Native navigation, secure folders and Finder",
+    "status": "Development",
+    "features": [
+      [
+        "navigation",
+        "Native Back across account screens",
+        "Developer and admin pages, messages, profile settings, and device sign-in review now open on the native navigation stack."
+      ],
+      [
+        "lock",
+        "Secure folders on mobile",
+        "Create or unlock folders with a PIN. Passkey approval uses the trusted browser and returns you to the folder."
+      ],
+      [
+        "storage",
+        "Folder icons in Finder",
+        "Mounted app folders use their app icon. Secure and revealed hidden folders have distinct icons."
+      ]
+    ],
+    "fixes": [
+      "Use Desktop Settings to pause Finder integration and eject account volumes.",
+      "Long-press a file on a narrow mobile screen to open its actions.",
+      "X-Center ID signals compatible password managers to remove revoked sign-in and folder passkeys."
+    ]
+  },
+  {
     "version": "1.3.0",
     "date": "2026-12-06",
     "revision": "70082bef427409c207cc9e06e7e03a96e3e75112",
@@ -26,32 +55,6 @@
     "fixes": [
       "Revoked passkeys are sent to compatible password managers for cleanup."
     ]
-  },
-  {
-    "version": "1.4.0",
-    "date": "2026-12-06",
-    "revision": "888c61ce8a1bba4c2fd871733f17dfa1de4bfd18",
-    "title": "Finder folder icons and passkey cleanup",
-    "status": "Development",
-    "webOnly": true,
-    "features": [
-      [
-        "storage",
-        "Folder icons in Finder",
-        "Mounted app folders use their app icon. Secure and revealed hidden folders have distinct icons."
-      ],
-      [
-        "settings",
-        "Finder integration switch",
-        "Turn off Finder integration to eject the mounted accounts and stop automatic reconnection."
-      ],
-      [
-        "security",
-        "Passkey cleanup",
-        "X-Center ID asks compatible password managers to remove revoked sign-in and folder passkeys."
-      ]
-    ],
-    "fixes": []
   },
   {
     "version": "1.2.1",

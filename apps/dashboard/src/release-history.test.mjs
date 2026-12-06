@@ -10,14 +10,31 @@ const moduleSource=stripTypeScriptTypes(source.replace(/^import .*?;\n/gm,'').re
 const releaseModel=OS=>runInNewContext(moduleSource+'\n({currentRelease,releaseByVersion,releaseId,releaseOverview,releaseAnnouncement})',{releases,Platform:{OS}});
 const model=releaseModel('web');
 
-test('web-only updates do not change the native app release or show a native announcement',()=>{
-  assert.equal(model.currentRelease.version,'1.4.0');
-  for(const platform of ['ios','android']){
-    const native=releaseModel(platform);
-    assert.equal(native.currentRelease.version,'1.3.0');
-    assert.equal(native.releaseByVersion('1.4.0'),undefined);
-    assert.equal(native.releaseAnnouncement('1.3.0').length,0);
+const json=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
+
+test('web, iOS, Android and desktop use the same release version',async()=>{
+  const [{expo},dashboard,dashboardLock,desktop,desktopLock]=await Promise.all([
+    json('../app.json'),
+    json('../package.json'),
+    json('../package-lock.json'),
+    json('../../desktop/package.json'),
+    json('../../desktop/package-lock.json'),
+  ]);
+  const {version}=model.currentRelease;
+  for(const config of [expo,dashboard,dashboardLock,dashboardLock.packages[''],desktop,desktopLock,desktopLock.packages['']]){
+    assert.equal(config.version,version);
   }
+  assert.equal(Number(expo.ios.buildNumber),expo.android.versionCode);
+  for(const platform of ['ios','android']){
+    assert.equal(releaseModel(platform).currentRelease.version,version);
+    assert.equal(releaseModel(platform).releaseAnnouncement(version).length,0);
+  }
+});
+
+test('historical platform-only entries stay in the appropriate changelog',()=>{
+  assert.equal(model.releaseByVersion('1.3.0'),undefined);
+  assert.equal(releaseModel('ios').releaseByVersion('1.3.0')?.nativeOnly,true);
+  assert.equal(releaseModel('android').releaseByVersion('1.3.5'),undefined);
 });
 
 test('every legacy milestone has a full version entry and three or fewer archive highlights',()=>{

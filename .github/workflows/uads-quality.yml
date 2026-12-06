@@ -21,6 +21,8 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /apps/dashboard/
+            /apps/desktop/package.json
+            /apps/desktop/package-lock.json
             /packages/expo/
             /docs/
             /config/
