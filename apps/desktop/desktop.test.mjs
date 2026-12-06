@@ -200,8 +200,8 @@ test('developer record folders are scoped, paginated and revision-safe',async()=
 
 test('desktop preferences retain only supported booleans',async()=>{
   const {parseDesktopPreferences}=await import('./desktop-preferences.mjs');
-  assert.deepEqual(parseDesktopPreferences(null),{runInBackground:true});
-  assert.deepEqual(parseDesktopPreferences({runInBackground:false,extra:'anything'}),{runInBackground:false});
+  assert.deepEqual(parseDesktopPreferences(null),{runInBackground:true,finderEnabled:true});
+  assert.deepEqual(parseDesktopPreferences({runInBackground:false,finderEnabled:false,extra:'anything'}),{runInBackground:false,finderEnabled:false});
 });
 
 test('Finder listing bursts coalesce and failed or stale listings are never cached',async()=>{
@@ -243,4 +243,35 @@ test('read retry handles rate limits without retrying mutations',async()=>{
     async()=>{writes++;return new Response('',{status:429});});
   await assert.rejects(mutations.requestFor(cookie)('/account/files',{method:'POST',body:{name:'test'}}),{status:429});
   assert.equal(writes,1);
+});
+
+test('folder icon sidecars are read-only, respect visibility, and never shadow real account files',async t=>{
+  const app={id:'app:xid-test',name:'App',appContainer:true};
+  const hidden={id:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',name:'Hidden',secure:true,hidden:true};
+  const collision={id:'app:xid-collision',name:'Collision',appContainer:true};
+  const realFile={id:'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',name:'._Collision',size:4};
+  let committed=0;
+  const server=createServer(finderHandler({
+    password:'fixture',
+    list:async id=>id?{folders:[],files:[]}:{folders:[app,hidden,collision],files:[realFile]},
+    download:async()=>new Response('real'),
+    iconMetadata:async item=>item.appContainer?{folder:Buffer.from('meta'),resource:Buffer.from('icon')}:null,
+    write:{put:async()=>{committed++;},move:async()=>{committed++;},remove:async()=>{committed++;}},
+  })).listen(0,'127.0.0.1');
+  await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const auth='Basic '+Buffer.from('xcenter:fixture').toString('base64');
+  const call=(path,method='GET',headers={},body)=>fetch(base+path,{method,headers:{authorization:auth,...headers},body});
+  const root=await (await call('/','PROPFIND',{Depth:'1'})).text();
+  assert.match(root,/._App/);assert.doesNotMatch(root,/Hidden/);
+  assert.equal(await (await call('/._App')).text(),'meta');
+  assert.equal(await (await call('/App/._Icon%0D')).text(),'icon');
+  assert.equal((await call('/App/Icon%0D')).headers.get('content-length'),'0');
+  assert.equal(await (await call('/._Collision')).text(),'real');
+  assert.equal((await call('/._Hidden')).status,404);
+  assert.equal((await call('/._App','PUT',{},'bad')).status,403);
+  assert.equal((await call('/._App','DELETE')).status,403);
+  assert.equal((await call('/App/._Icon%0D','PUT',{},'bad')).status,404);
+  assert.equal((await call('/._Collision','MOVE',{Destination:base+'/._App'})).status,403);
+  assert.equal(committed,0);
 });

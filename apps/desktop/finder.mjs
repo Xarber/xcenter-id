@@ -13,6 +13,7 @@ import {createFinderAccounts,sessionName,switcherName} from './finder-accounts.m
 import {createListingCache} from './finder-listing-cache.mjs';
 import {validEntryId} from './finder-entries.mjs';
 import {openFinderClient} from './finder-client.mjs';
+import {createFinderIconMetadata} from './finder-icons.mjs';
 
 const run = promisify(execFile);
 const readMethods = 'OPTIONS, PROPFIND, HEAD, GET';
@@ -86,21 +87,21 @@ function lockXml(lock) {
     '</D:href></D:locktoken><D:lockroot><D:href>' + escape(lock.path) + '</D:href></D:lockroot></D:activelock>';
 }
 
-function decodePath(value) {
+function decodePath(value,metadata=false) {
   if (!value.startsWith('/') || value.includes('?')) throw new Error('Invalid file path');
   const path = value.split('/').filter(Boolean).map(decodeURIComponent);
-  if (path.length > 9 || path.some(name => /[\/\\\x00-\x1f]/u.test(name) || name === '.' || name === '..')) throw new Error('Invalid file path');
+  if (path.length > 9 || path.some((name,index) => metadata&&index===path.length-1&&['Icon\r','._Icon\r'].includes(name)?false:/[\/\\\x00-\x1f]/u.test(name) || name === '.' || name === '..')) throw new Error('Invalid file path');
   return path;
 }
 
-export function finderHandler({password, list, download, write, protectedFolders=false, mountPath='',isAuthorized=()=>true}) {
+export function finderHandler({password, list, download, write, protectedFolders=false, mountPath='',isAuthorized=()=>true,iconMetadata}) {
   const methods=write?writeMethods:readMethods;
   const locks=new Map();
   const lookup=createListingCache(list);
   const keyFor=path=>mountPath+'/'+path.map(encodeURIComponent).join('/');
-  function mountRelative(raw){
+  function mountRelative(raw,metadata=false){
     if(mountPath&&raw!==mountPath&&!raw.startsWith(mountPath+'/'))throw new Error('Invalid mount path.');
-    return decodePath(raw.slice(mountPath.length)||'/');
+    return decodePath(raw.slice(mountPath.length)||'/',metadata);
   }
   function lockAt(path){
     const key=keyFor(path), lock=locks.get(key);
@@ -136,20 +137,48 @@ export function finderHandler({password, list, download, write, protectedFolders
     if (!methods.split(', ').includes(request.method)) return send(405, {Allow: methods});
     let path;
     try {
-      path=mountRelative(request.url);
+      path=mountRelative(request.url,!!iconMetadata&&['GET','HEAD','PROPFIND'].includes(request.method));
     } catch {
       return send(404);
     }
     const controller = new AbortController();
     response.once('close', () => controller.abort());
     try {
+      const synthetic=(name,data)=>({name,size:data.length,metadata:data,directory:false});
+      async function iconChildren(entry){
+        const icon=entry.directory&&iconMetadata?await iconMetadata(entry):null;
+        return icon?[synthetic('Icon\r',Buffer.alloc(0)),synthetic('._Icon\r',icon.resource)]:[];
+      }
+      async function actualChildren(entry,refresh=false){
+        return directoryEntries(await lookup.get(entry.id,controller.signal,refresh),protectedFolders);
+      }
+      async function listedChildren(entry){
+        const actual=await actualChildren(entry,true);
+        if(!iconMetadata)return actual;
+        const names=new Set(actual.map(child=>child.name.normalize('NFC').toLowerCase()));
+        const result=[...actual];
+        for(const child of actual){
+          if(!child.directory||names.has(('._'+child.name).normalize('NFC').toLowerCase()))continue;
+          const icon=await iconMetadata(child);
+          if(icon)result.push(synthetic('._'+child.name,icon.folder));
+        }
+        return [...result,...await iconChildren(entry)];
+      }
       async function locate(parts) {
         let entry=root, parent=null;
         for(const name of parts){
           if(!entry?.directory)return {};
           parent=entry;
-          const children=await lookup.get(entry.id,controller.signal);
-          entry=directoryEntries(children,protectedFolders).find(child=>child.name===name);
+          if(iconMetadata&&['Icon\r','._Icon\r'].includes(name)){
+            entry=(await iconChildren(entry)).find(child=>child.name===name);continue;
+          }
+          const children=await actualChildren(entry);
+          entry=children.find(child=>child.name===name);
+          if(!entry&&iconMetadata&&name.startsWith('._')&&!children.some(child=>child.name.normalize('NFC').toLowerCase()===name.normalize('NFC').toLowerCase())){
+            const folder=children.find(child=>child.directory&&child.name===name.slice(2));
+            const icon=folder?await iconMetadata(folder):null;
+            if(icon)entry=synthetic(name,icon.folder);
+          }
         }
         return {entry,parent};
       }
@@ -161,7 +190,7 @@ export function finderHandler({password, list, download, write, protectedFolders
         try{
         const {entry,parent}=await locate(path);
         const name=path.at(-1), key=keyFor(path);
-        if(!name)return send(403);
+        if(!name||entry?.metadata)return send(403);
         if(request.method==='LOCK'){
           request.resume();
           if(request.headers.depth!=='0'&&request.headers.depth!==undefined)return send(403);
@@ -218,6 +247,7 @@ export function finderHandler({password, list, download, write, protectedFolders
           }catch{return send(400);}
           if(!destination.length||!permitted(request,destination))return send(423);
           const target=await locate(destination);
+          if(target.entry?.metadata)return send(403);
           if(!target.parent)return send(409);
           if(target.entry&&request.headers.overwrite==='F')return send(412);
           if(target.entry?.id===entry.id)return send(204);
@@ -234,7 +264,7 @@ export function finderHandler({password, list, download, write, protectedFolders
         request.resume();
         const depth = request.headers.depth;
         if (depth !== '0' && depth !== '1') return send(403);
-        const children = depth === '1' && entry.directory ? directoryEntries(await lookup.get(entry.id,controller.signal,true),protectedFolders) : [];
+        const children = depth === '1' && entry.directory ? await listedChildren(entry) : [];
         const xml = '<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">' +
           propertyRow(entry, path,lockAt(path),mountPath) + children.map(child => propertyRow(child, [...path, child.name],lockAt([...path,child.name]),mountPath)).join('') + '</D:multistatus>';
         return send(207, {'Content-Type': 'application/xml; charset=utf-8'}, xml);
@@ -248,6 +278,7 @@ export function finderHandler({password, list, download, write, protectedFolders
         headers['Content-Range'] = 'bytes ' + range.start + '-' + range.end + '/' + entry.size;
       }
       if (request.method === 'HEAD') return send(range ? 206 : 200, headers);
+      if(entry.metadata)return send(range?206:200,headers,range?entry.metadata.subarray(range.start,range.end+1):entry.metadata);
       const upstream = await download(entry.id, controller.signal,entry);
       const source = Readable.fromWeb(upstream.body);
       response.writeHead(range ? 206 : 200, {'Cache-Control': 'no-store', ...headers});
@@ -282,10 +313,10 @@ export async function mountFinderVolume(url, password, helper=process.resourcesP
 }
 
 // One independently authorized loopback server and mount grant per saved account.
-export function createFinderIntegration(session, openPath, {showApproval,notifyReveal,send=fetch,onError=()=>{},onMounts=()=>{}}={}){
+export function createFinderIntegration(session, openPath, {showApproval,notifyReveal,onCredentialsRemoved,send=fetch,onError=()=>{},onMounts=()=>{}}={}){
   const accountStore=createFinderAccounts(session,send);
   const active=new Map(),ejected=new Set();
-  let pending=Promise.resolve(),stopped=false,started=false,debounce,healthTimer;
+  let pending=Promise.resolve(),stopped=false,enabled=true,started=false,debounce,healthTimer;
   function queue(task){
     const work=pending.then(task);pending=work.catch(()=>{});return work;
   }
@@ -332,6 +363,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
     const client=await openFinderClient(account.request,{
       showApproval:approval=>showApproval({...approval,account}),
       notifyReveal:()=>notifyReveal?.(account),
+      onCredentialsRemoved,
       onApproved:()=>{
         if(current&&!current.approvalTimer){
           current.approvalTimer=setTimeout(()=>void queue(async()=>{
@@ -343,7 +375,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
     });
     try{await client.list(undefined,AbortSignal.timeout(15000));}
     catch(error){await client.close();throw error;}
-    const server=createServer(finderHandler({password,list:client.list,download:client.download,write:client.write,protectedFolders:true,mountPath,isAuthorized:async()=>!current?.retired&&(await accountStore.tokens()).includes(account.cookie)}));
+    const server=createServer(finderHandler({password,list:client.list,download:client.download,write:client.write,protectedFolders:true,mountPath,iconMetadata:createFinderIconMetadata(account.request),isAuthorized:async()=>!current?.retired&&(await accountStore.tokens()).includes(account.cookie)}));
     current={...account,client,server};
     active.set(account.id,current);
     try{
@@ -356,7 +388,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
     }catch(error){await dispose(current);throw error;}
   }
   async function reconcile({remountEjected=false}={}){
-    if(stopped)return;
+    if(stopped||!enabled)return;
     if(!started){await clearDeadMounts();started=true;}
     const saved=await accountStore.tokens();
     for(const current of [...active.values()]){
@@ -375,7 +407,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
     }
     if(remountEjected)ejected.clear();
     for(const account of accounts){
-      if(stopped)break;
+      if(stopped||!enabled)break;
       if(active.has(account.id)||ejected.has(account.id))continue;
       try{await createMount(account);}
       catch(error){onError(new Error('Could not connect an account volume. '+(error.status===401?'Sign in again.':'Try reopening X-Center ID.')));}
@@ -385,7 +417,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
     return active.size;
   }
   function schedule(){
-    if(stopped)return;
+    if(stopped||!enabled)return;
     clearTimeout(debounce);
     debounce=setTimeout(()=>void queue(()=>reconcile()).catch(onError),400);
   }
@@ -394,9 +426,33 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
   }
   session.cookies.on('changed',cookiesChanged);
   function start(){
-    if(stopped)return Promise.resolve();
+    if(stopped||!enabled)return Promise.resolve();
     if(!healthTimer)healthTimer=setInterval(()=>void queue(()=>reconcile()).catch(onError),30000);
     return queue(()=>reconcile());
+  }
+  async function setEnabled(value){
+    if(stopped)return;
+    enabled=value;
+    clearTimeout(debounce);
+    if(value){ejected.clear();return start();}
+    clearInterval(healthTimer);
+    healthTimer=undefined;
+    return queue(async()=>{
+      try{
+        for(const current of [...active.values()]){
+          // Give macOS a chance to flush pending writes while the server
+          // and its account grant are still available.
+          if(current.volume&&mounted(current,await mounts())){
+            await run('/usr/sbin/diskutil',['unmount',current.volume],{timeout:15000});
+          }
+          await dispose(current,false);
+        }
+      }catch{
+        enabled=true;
+        void start().catch(onError);
+        throw new Error('Close open account files in Finder and try again.');
+      }
+    });
   }
   async function openFiles(){
     await queue(()=>reconcile({remountEjected:true}));
@@ -418,5 +474,5 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
       for(const current of [...active.values()])await dispose(current);
     });
   }
-  return {start,openFiles,lock,disconnect};
+  return {start,openFiles,lock,disconnect,setEnabled};
 }

@@ -4,7 +4,7 @@ import {containerId,recordId,stageId,recordFilename,collectionName,recordsBase,r
 
 const problem=(status,message,body)=>Object.assign(new Error(message),{status,body});
 
-export async function openFinderClient(request,{showApproval,notifyReveal,onApproved,allowReveal=true}){
+export async function openFinderClient(request,{showApproval,notifyReveal,onApproved,onCredentialsRemoved,allowReveal=true}){
   const control=(action,body={},signal)=>request('/account/files/finder',{method:'POST',body:{action,...body},signal}).then(r=>r.json());
   const {token}=await control('start');
   let closed=false;
@@ -206,7 +206,8 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
       operation==='rename'?JSON.stringify([folder??null,name]):undefined,signal):undefined;
     const options={method:operation==='delete'?'DELETE':'PATCH',signal,revision:entry.revision,confirmation,
       ...(operation==='rename'?{body:{folder:folder??null,name,...(target?{replace:target.id,revision:target.revision}:{})}}:{})};
-    await json(entryPath(entry)+(recursive?'?recursive=1':''),options);
+    const result=await json(entryPath(entry)+(recursive?'?recursive=1':''),options);
+    if(result.credentialCleanup)void Promise.resolve(onCredentialsRemoved?.(result.credentialCleanup)).catch(()=>{});
   }
   async function reveal(folder,name,signal){
     if(!allowReveal||name.length<8||name.length>160)return false;

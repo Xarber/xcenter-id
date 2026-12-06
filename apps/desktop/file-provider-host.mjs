@@ -42,6 +42,7 @@ export function createProviderHost(session,{control,openPath,onMounts,onError=()
   // Retain a removal request after an OS error until Finder confirms it.
   const removals = new Set();
   let stopped = false;
+  let enabled = true;
   let timer;
   let debounce;
   let pending = Promise.resolve();
@@ -61,7 +62,7 @@ export function createProviderHost(session,{control,openPath,onMounts,onError=()
   }
 
   async function reconcile() {
-    if (stopped) return;
+    if (stopped || !enabled) return;
     const {saved,accounts,unavailable,temporary} = await identities.discover();
     for (const entry of [...domains.values()]) {
       const current = accounts.find(account => account.id === entry.account.id);
@@ -138,13 +139,28 @@ export function createProviderHost(session,{control,openPath,onMounts,onError=()
   }
 
   function cookiesChanged(_event,cookie) {
-    if (stopped || cookie.domain !== new URL(issuer).hostname || ![sessionName,switcherName].includes(cookie.name)) return;
+    if (stopped || !enabled || cookie.domain !== new URL(issuer).hostname || ![sessionName,switcherName].includes(cookie.name)) return;
     clearTimeout(debounce);
     debounce = setTimeout(() => void queue(reconcile).catch(onError),400);
   }
   session.cookies.on('changed',cookiesChanged);
 
   return {
+    async setEnabled(value) {
+      if (stopped) return;
+      enabled = value;
+      clearTimeout(debounce);
+      if (value) {
+        timer ??= setInterval(() => void queue(reconcile).catch(onError),60_000);
+        return queue(reconcile);
+      }
+      clearInterval(timer);
+      timer = undefined;
+      return queue(async () => {
+        for (const entry of [...domains.values()]) await close(entry,'remove');
+        onMounts?.(0);
+      });
+    },
     start() {
       timer ??= setInterval(() => void queue(reconcile).catch(onError),60_000);
       return queue(reconcile);

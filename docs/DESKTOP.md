@@ -59,3 +59,12 @@ Live 1.3.0 enumeration reproduced EINVAL errors and intermittent empty folders. 
 ### Window and trackpad shortcuts
 
 Use **⌘W** to close the focused window and **⌘M** to minimize it. **⌘[** and **⌘]** move through dashboard history. The trackpad can pinch to zoom and swipe through dashboard history when macOS sends the horizontal page swipe. The installed package and the hosted web dashboard use the same marketing version starting with 1.3.5.
+
+
+## Finder integration and direct folder metadata (next preview)
+
+Desktop Settings now has a persistent **Finder integration** switch. Turning it off gracefully ejects all account volumes before revoking their grants, stops automatic reconciliation and cookie-triggered mounts, and preserves the dashboard. If macOS refuses to eject an in-use volume, the preference remains enabled and asks the user to close files. Turning it on reconciles all currently saved accounts. Signed File Provider domains use their separate domain lifecycle when available.
+
+Real mounted app-container folders now use a local, read-only AppleDouble projection of the registered icon rather than an alias or Favorites shortcut. The macOS helper generates FinderInfo and resource-fork metadata on a private disposable directory with AppKit/copyfile; the local authenticated WebDAV server serves the metadata sidecars only for currently visible real folders. Secure and revealed hidden folders request lock and eye-off system symbols, respectively. Metadata is not stored as cloud content, does not consume account quota, cannot be edited via the mount, and never overrides a real account file with a colliding sidecar name. Generated icons use a bounded per-mount memory cache. The helper cannot expose names of undisclosed hidden folders. Ordinary account files continue to stream remotely.
+
+On the development Mac, an isolated two-account mount using the actual updated helper and DAV server produced AppKit-rendered icon PNG hashes identical to the local branded-folder fixture on both mounted folders, while independent account reads, developer record edits, sign-out, and disable/re-enable passed. The installed desktop package and user account are unchanged pending the next validated preview. Secure/hidden visual icons still require installed verification.

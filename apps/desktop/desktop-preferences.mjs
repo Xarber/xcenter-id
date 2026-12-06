@@ -3,7 +3,10 @@ import {randomUUID} from 'node:crypto';
 import {readFile,writeFile,rename,unlink} from 'node:fs/promises';
 
 export function parseDesktopPreferences(value){
-  return {runInBackground:typeof value?.runInBackground==='boolean'?value.runInBackground:true};
+  return {
+    runInBackground:typeof value?.runInBackground==='boolean'?value.runInBackground:true,
+    finderEnabled:typeof value?.finderEnabled==='boolean'?value.finderEnabled:true,
+  };
 }
 export async function readDesktopPreferences(path){
   try{return parseDesktopPreferences(JSON.parse(await readFile(path,'utf8')));}

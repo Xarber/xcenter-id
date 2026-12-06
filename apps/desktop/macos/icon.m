@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #import <AppKit/AppKit.h>
+#import <copyfile.h>
 
 int main(void) {
     @autoreleasepool {
@@ -24,10 +25,19 @@ int main(void) {
             if (data.length <= 2*1024*1024) image = [[NSImage alloc] initWithData:data];
             if (image.size.width > 4096 || image.size.height > 4096) image = nil;
         }
-        if (!image && [request[@"fallback"] isEqual:@"person"]) {
-            image = [NSImage imageWithSystemSymbolName:@"person.crop.circle.fill" accessibilityDescription:@"Account"];
+        if (!image) {
+            NSDictionary *symbols = @{@"person":@"person.crop.circle.fill",@"app":@"app.fill",@"secure":@"lock.fill",@"hidden":@"eye.slash.fill"};
+            NSString *symbol = symbols[request[@"fallback"] ?: @""];
+            if (symbol) image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:@"Folder"];
         }
         if (image && ![NSWorkspace.sharedWorkspace setIcon:image forFile:destination options:0]) return 1;
+        if ([request[@"metadata"] boolValue]) {
+            NSString *sidecar = [destination stringByAppendingString:@".metadata"];
+            NSString *icon = [destination stringByAppendingPathComponent:@"Icon\r"];
+            NSString *resource = [destination stringByAppendingString:@".resource"];
+            if (!image || copyfile(destination.fileSystemRepresentation, sidecar.fileSystemRepresentation, NULL, COPYFILE_PACK|COPYFILE_METADATA) ||
+                copyfile(icon.fileSystemRepresentation, resource.fileSystemRepresentation, NULL, COPYFILE_PACK|COPYFILE_METADATA)) return 1;
+        }
         return 0;
     }
 }

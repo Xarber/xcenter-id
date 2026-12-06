@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {EventEmitter} from 'node:events';
 import {randomBytes} from 'node:crypto';
-import {readFile,readdir,writeFile,mkdir,unlink,rename} from 'node:fs/promises';
+import {readFile,readdir,writeFile,mkdir,unlink,rename,mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {nativeFinderIcon} from '../finder-icons.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -65,8 +67,25 @@ try{
   assert.equal(openLocation,volumeA);assert.equal(activeMounts,2);
   assert.equal(await readFile(join(volumeA,'Owner.txt'),'utf8'),alpha);
   assert.equal(await readFile(join(volumeB,'Owner.txt'),'utf8'),beta);
-  assert.deepEqual((await readdir(join(volumeA,'Fixture App'))).filter(n=>!n.startsWith('.')),['posts']);
-  assert.deepEqual((await readdir(join(volumeB,'Fixture App'))).filter(n=>!n.startsWith('.')),[]);
+  assert.deepEqual((await readdir(join(volumeA,'Fixture App'))).filter(n=>!n.startsWith('.')&&n!=='Icon\r'),['posts']);
+  assert.deepEqual((await readdir(join(volumeB,'Fixture App'))).filter(n=>!n.startsWith('.')&&n!=='Icon\r'),[]);
+  const expected=await mkdtemp(join(tmpdir(),'xid-branded-proof-'));
+  try{
+    await nativeFinderIcon({destination:expected,kind:'folder',icon:png.toString('base64')});
+    const script=`import AppKit
+    import CryptoKit
+    for path in CommandLine.arguments.dropFirst(){
+      var rect=NSRect(x:0,y:0,width:128,height:128)
+      guard let cg=NSWorkspace.shared.icon(forFile:path).cgImage(forProposedRect:&rect,context:nil,hints:nil),
+      let bytes=NSBitmapImageRep(cgImage:cg).representation(using:.png,properties:[:]) else {exit(1)}
+      print(SHA256.hash(data:bytes))
+    }`;
+    const {stdout}=await run('/usr/bin/swift',['-e',script,expected,join(volumeA,'Fixture App'),join(volumeB,'Fixture App')]);
+    const [local,a,b]=stdout.trim().split('\n');
+    assert.equal(a,local,'The actual mounted folder must render the registered icon');
+    assert.equal(b,local,'Both account volumes must render the registered icon');
+    console.log('Verified actual Finder app folder icons on both account volumes.');
+  }finally{await rm(expected,{recursive:true,force:true});}
   const record=join(volumeA,'Fixture App','posts','one.json');
   assert.deepEqual(JSON.parse(await readFile(record,'utf8')),{hello:'world'});
   await writeFile(record,JSON.stringify({hello:'updated'}));
@@ -93,7 +112,18 @@ try{
   cookies.emit('changed',null,saved[0]);
   for(let attempt=0;attempt<64&&activeMounts!==1;attempt++)await delay(250);
   assert.equal(activeMounts,1);
+  for(let attempt=0;attempt<64&&(await run('/sbin/mount',[])).stdout.includes(' on '+volumeA+' (webdav,');attempt++)await delay(250);
   assert.ok(!(await run('/sbin/mount',[])).stdout.includes(' on '+volumeA+' (webdav,'));
+  assert.equal(await readFile(join(volumeB,'Owner.txt'),'utf8'),beta);
+  // Turning Finder access off must unmount all accounts and remain off
+  // even if the browser session cookies change.
+  await integration.setEnabled(false);
+  assert.equal(activeMounts,0);
+  assert.ok(!(await run('/sbin/mount',[])).stdout.includes(' on '+volumeB+' (webdav,'));
+  cookies.emit('changed',null,saved[0]);await delay(750);
+  assert.equal(activeMounts,0);
+  await integration.setEnabled(true);
+  assert.equal(activeMounts,1);
   assert.equal(await readFile(join(volumeB,'Owner.txt'),'utf8'),beta);
   assert.deepEqual(results,[]);
   await integration.disconnect();closed=true;

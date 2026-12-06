@@ -39,11 +39,11 @@ function updateTray(){
   tray.setToolTip('X-Center ID — '+finderStatus);
   tray.setContextMenu(Menu.buildFromTemplate([
     {label:'Open X-Center ID',click:showWindow},
-    ...(cloudFinder?[
+    ...(preferences.finderEnabled&&cloudFinder?[
       {label:'Files in Finder',click:()=>void cloudFinder.openFiles().catch(showFinderError)},
       {label:'Protected folders in Finder',click:()=>void finder.openFiles().catch(showFinderError)},
     ]:[]),
-    {label:'Lock protected folders',click:()=>void finder.lock().catch(showFinderError)},
+    {label:'Lock protected folders',enabled:preferences.finderEnabled,click:()=>void finder.lock().catch(showFinderError)},
     {type:'separator'},{label:'Desktop settings…',click:showDesktopSettings},
     {type:'separator'},{label:'Quit X-Center ID Completely',click:()=>app.quit()},
   ]));
@@ -51,7 +51,7 @@ function updateTray(){
 function showDesktopSettings(){
   if(!mac||quitting)return;
   if(settingsWindow&&!settingsWindow.isDestroyed()){settingsWindow.show();settingsWindow.focus();return;}
-  settingsWindow=new BrowserWindow({title:'Desktop settings',width:500,height:385,minWidth:420,minHeight:355,
+  settingsWindow=new BrowserWindow({title:'Desktop settings',width:500,height:470,minWidth:420,minHeight:355,
     resizable:true,show:false,parent:window?.isVisible()?window:undefined,
     webPreferences:{session:session.fromPartition('xid-desktop-settings'),sandbox:true,contextIsolation:true,nodeIntegration:false,
       preload:fileURLToPath(new URL('./desktop-settings-preload.cjs',import.meta.url))}});
@@ -75,9 +75,29 @@ function configureSettings(){
   ipcMain.handle('xid-desktop-settings:get',event=>{validateSettingsSender(event);return settingsModel();});
   ipcMain.handle('xid-desktop-settings:set',async(event,input)=>{
     validateSettingsSender(event);
-    if(!input||typeof input!=='object'||Object.keys(input).some(key=>!['runInBackground','openAtLogin'].includes(key)||typeof input[key]!=='boolean'))throw new Error('Invalid settings.');
+    if(!input||typeof input!=='object'||Object.keys(input).some(key=>!['runInBackground','openAtLogin','finderEnabled'].includes(key)||typeof input[key]!=='boolean'))throw new Error('Invalid settings.');
+    if(typeof input.finderEnabled==='boolean'&&input.finderEnabled!==preferences.finderEnabled){
+      const previous=preferences;
+      const next={...preferences,finderEnabled:input.finderEnabled};
+      try{
+        if(input.finderEnabled){
+          await (cloudFinder??finder).setEnabled(true);
+        }else{
+          await finder.setEnabled(false);
+          await cloudFinder?.setEnabled(false);
+        }
+        await saveDesktopPreferences(preferencesPath,next);
+        preferences=next;
+      }catch(error){
+        await finder.setEnabled(previous.finderEnabled&&!cloudFinder).catch(()=>{});
+        await cloudFinder?.setEnabled(previous.finderEnabled).catch(()=>{});
+        throw error;
+      }
+      if(!preferences.finderEnabled)finderStatus='Finder integration is off';
+      updateTray();setMenu();
+    }
     if(typeof input.runInBackground==='boolean'){
-      const next={runInBackground:input.runInBackground};
+      const next={...preferences,runInBackground:input.runInBackground};
       await saveDesktopPreferences(preferencesPath,next);preferences=next;
       setMenu();
       // A disabled background preference takes effect when the main window closes.
@@ -124,11 +144,11 @@ function setMenu() {
     {label:'Back',accelerator:'Command+[',click:(_item,target)=>navigateHistory(target,'back')},
     {label:'Forward',accelerator:'Command+]',click:(_item,target)=>navigateHistory(target,'forward')},
     {type:'separator'},
-    ...(cloudFinder?[
+    ...(preferences.finderEnabled&&cloudFinder?[
       {label:'Files in Finder',click:()=>void cloudFinder.openFiles().catch(showFinderError)},
       {label:'Protected folders in Finder',click:()=>void finder.openFiles().catch(showFinderError)},
     ]:[]),
-    {label:'Lock Finder folders',click:()=>void finder.lock().catch(showFinderError)},
+    {label:'Lock Finder folders',enabled:preferences.finderEnabled,click:()=>void finder.lock().catch(showFinderError)},
     {label:'Desktop settings…',click:showDesktopSettings});
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{label:app.name,submenu:[
@@ -232,6 +252,7 @@ else {
       };
       await removeFinderShortcuts(join(app.getPath('userData'),'Finder Locations','X-Center ID')).catch(()=>{});
       finder = createFinderIntegration(accountSession, openFinderPath, {
+      onCredentialsRemoved:receipt=>/^[A-Za-z0-9_-]{43}$/.test(receipt)?shell.openExternal(issuer+'/passkey-cleanup#'+receipt):undefined,
       onError:()=>{finderStatus='Account files temporarily unavailable';updateTray();},
       onMounts:count=>{finderStatus=count?count+' WebDAV '+(count===1?'volume':'volumes')+' connected':'No WebDAV volumes connected';updateTray();},
       showApproval:async ({ticket,method,account})=>{
@@ -276,7 +297,15 @@ else {
         } catch { finderStatus='Finder cloud service unavailable'; }
       }
       updateTray();
-      void (cloudFinder??finder).start().catch(()=>{finderStatus='Account files temporarily unavailable';updateTray();});
+      if(preferences.finderEnabled){
+        if(cloudFinder)await finder.setEnabled(false);
+        void (cloudFinder??finder).start().catch(()=>{finderStatus='Account files temporarily unavailable';updateTray();});
+      }else{
+        await finder.setEnabled(false);
+        await cloudFinder?.setEnabled(false);
+        finderStatus='Finder integration is off';
+        updateTray();
+      }
     }
     setMenu();
     const hidden=mac&&preferences.runInBackground&&app.getLoginItemSettings().wasOpenedAtLogin;

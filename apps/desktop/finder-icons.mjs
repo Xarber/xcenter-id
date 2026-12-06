@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Native Finder aliases live only for the current mount; cloud data is never copied.
 import {spawn} from 'node:child_process';
-import {mkdtemp,mkdir,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -18,13 +18,13 @@ export async function loadIcon(request,icon){
   }else if(icon.length<Math.ceil(limit/3)*4&&/^[A-Za-z0-9+/]+={0,2}$/.test(icon))png=Buffer.from(icon,'base64');
   return png?.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))?png.toString('base64'):null;
 }
-export async function nativeFinderIcon({target,destination,icon,kind='alias',fallback,clear=false}){
+export async function nativeFinderIcon({target,destination,icon,kind='alias',fallback,clear=false,metadata=false}){
   return new Promise((resolve,reject)=>{
     const child=spawn(helper,[],{stdio:['pipe','ignore','ignore']});
     const timer=setTimeout(()=>child.kill(),15000);
     child.on('error',reject);
     child.on('close',code=>{clearTimeout(timer);if(code===0)resolve();else reject(new Error('Could not create a Finder shortcut.'));});
-    child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify({target,destination,icon,kind,fallback,clear}));
+    child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify({target,destination,icon,kind,fallback,clear,metadata}));
   });
 }
 export function createFinderShortcuts(request){
@@ -49,5 +49,33 @@ export function createFinderShortcuts(request){
       return work;
     },
     async close(){closed=true;await pending;if(directory)await rm(directory,{recursive:true,force:true});}
+  };
+}
+
+// Generate genuine AppleDouble metadata using macOS itself. This contains
+// only a generated icon; account files and secure folder names never touch disk.
+export function createFinderIconMetadata(request){
+  const cache=new Map();
+  return async entry=>{
+    const fallback=entry.hidden?'hidden':entry.secure?'secure':entry.appContainer?'app':null;
+    if(!fallback)return null;
+    const key=entry.appContainer&&entry.icon?entry.icon:fallback;
+    if(!cache.has(key)){
+      if(cache.size>=32)cache.delete(cache.keys().next().value);
+      const work=(async()=>{
+        const temporary=await mkdtemp(join(tmpdir(),'xid-icon-meta-'));
+        try{
+          const destination=join(temporary,'folder');
+          await mkdir(destination,{mode:0o700});
+          const icon=entry.appContainer?await loadIcon(request,entry.icon).catch(()=>null):null;
+          await nativeFinderIcon({destination,icon,kind:'folder',fallback,metadata:true});
+          const [folder,resource]=await Promise.all([readFile(destination+'.metadata'),readFile(destination+'.resource')]);
+          if(folder.length>4096||resource.length>2*1024*1024)return null;
+          return {folder,resource};
+        }finally{await rm(temporary,{recursive:true,force:true});}
+      })().catch(()=>{cache.delete(key);return null;});
+      cache.set(key,work);
+    }
+    return cache.get(key);
   };
 }
