@@ -85,3 +85,7 @@ Dashboard 1.2.0 uses native build 35. Desktop has the independently versioned 1.
 
 - Command–Q leaves X-Center ID running in the menu bar while background mode is enabled. Choose Quit X-Center ID Completely to disconnect.
 - Command–comma opens Desktop Settings, which now shows the installed desktop version separately from the dashboard release.
+
+### Web and desktop 1.3.5 and native 1.2.1 previews
+
+Web 1.3.5 is deployed. The [desktop preview](https://github.com/Xarber/xcenter-id/actions/runs/47633994488) and [native preview](https://github.com/Xarber/xcenter-id/actions/runs/47633994545) build from `c6bba52`. The native release separates personal folders, app folders and collections into native push screens, with an independent release entry. The web and desktop share version 1.3.5. Physical trackpad and mobile gesture verification are separate from CI.
