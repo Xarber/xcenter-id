@@ -4,7 +4,7 @@ import {containerId,recordId,stageId,recordFilename,collectionName,recordsBase,r
 
 const problem=(status,message,body)=>Object.assign(new Error(message),{status,body});
 
-export async function openFinderClient(request,{showApproval,notifyReveal,onApproved}){
+export async function openFinderClient(request,{showApproval,notifyReveal,onApproved,allowReveal=true}){
   const control=(action,body={},signal)=>request('/account/files/finder',{method:'POST',body:{action,...body},signal}).then(r=>r.json());
   const {token}=await control('start');
   let closed=false;
@@ -152,6 +152,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
     }
     await saveRecord(id,entry,bytes,signal);
     pendingCollections.delete(folder);
+    return {id};
   }
 
   async function call(path,options={}){
@@ -208,7 +209,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
     await json(entryPath(entry)+(recursive?'?recursive=1':''),options);
   }
   async function reveal(folder,name,signal){
-    if(name.length<8||name.length>160)return false;
+    if(!allowReveal||name.length<8||name.length>160)return false;
     const found=await manage('reveal',{phrase:name,parent:folder??null},signal);
     if(!found.folder)return false;
     void Promise.resolve(notifyReveal?.()).catch(()=>{});
@@ -246,13 +247,15 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
           await requireManage(client,signal);
           if(!collectionName.test(name))throw problem(422,'Use letters, digits, hyphens or underscores for collection names.');
           if(pendingCollections.size>=100)throw problem(507,'Save records in the existing new collections first.');
-          pendingCollections.add('collection:'+client+':'+name);
-          return;
+          const id='collection:'+client+':'+name;
+          pendingCollections.add(id);
+          return {id};
         }
         if(recordId(folder))throw forbidden();
         if(await reveal(folder,name,signal))throw problem(409,'Hidden folder revealed. Refresh Finder.');
         const result=await json('/folders',{method:'POST',body:{name,folder:folder??null},signal});
         createdFolders.add(result.id);
+        return result;
       },
       async put(folder,name,entry,size,stream,signal){
         if(recordId(folder))return putRecord(folder,name,entry,size,stream,signal);
@@ -279,7 +282,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
           }
           if(buffer.length)await append(buffer);
           if(position!==size)throw problem(400,'File upload was interrupted.');
-          await upload('/uploads/'+transfer.id,{method:'POST',body:app?{}:entry?{replace,revision:entry.revision}:{},signal});
+          return await upload('/uploads/'+transfer.id,{method:'POST',body:app?{}:entry?{replace,revision:entry.revision}:{},signal});
         }catch(error){
           if(transfer)await upload('/uploads/'+transfer.id,{method:'DELETE',signal:AbortSignal.timeout(3000)}).catch(()=>{});
           throw error;

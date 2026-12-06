@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {EventEmitter} from 'node:events';
 import {randomBytes} from 'node:crypto';
-import {readFile,readdir,writeFile,mkdir,unlink,rename,mkdtemp,rm,chmod,stat} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {readFile,readdir,writeFile,mkdir,unlink,rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -19,7 +18,6 @@ const cookie=(name,value)=>({name,value,domain:'id.xcenter.it',path:'/',secure:t
 const cookies=new EventEmitter();
 let saved=[cookie('__Host-authnjs',tokenA),cookie('__Host-authnjs-switcher',tokenB)];
 cookies.get=async()=>saved;
-const rootDir=await mkdtemp(join(tmpdir(),'xid-multi-test-')),root=join(rootDir,'X-Center ID');
 const png=await readFile(new URL('../../dashboard/public/authnjs-512.png',import.meta.url));
 const id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
 const client='xid-app';
@@ -58,13 +56,13 @@ const send=async(address,options)=>{
   return new Response('',{status:404});
 };
 const integration=createFinderIntegration({cookies},async path=>{openLocation=path;return '';},{
-  serviceRoot:root,brandIcon:png.toString('base64'),send,showApproval:async()=>{},onError:error=>results.push(error.message),onMounts:count=>{activeMounts=count;}
+  send,showApproval:async()=>{},onError:error=>results.push(error.message),onMounts:count=>{activeMounts=count;}
 });
 const volumeA='/Volumes/'+alpha,volumeB='/Volumes/'+beta;
 let closed=false;
 try{
   await integration.start();await integration.openFiles();
-  assert.equal(openLocation,root);assert.equal(activeMounts,2);
+  assert.equal(openLocation,volumeA);assert.equal(activeMounts,2);
   assert.equal(await readFile(join(volumeA,'Owner.txt'),'utf8'),alpha);
   assert.equal(await readFile(join(volumeB,'Owner.txt'),'utf8'),beta);
   assert.deepEqual((await readdir(join(volumeA,'Fixture App'))).filter(n=>!n.startsWith('.')),['posts']);
@@ -82,21 +80,13 @@ try{
   await writeFile(added,JSON.stringify({new:true}));
   assert.deepEqual(recordData.get('new_records/new').data,{new:true});
   await unlink(added);assert.equal(recordData.has('new_records/new'),false);
-  const rootInfo=await run('/usr/bin/xattr',['-px','com.apple.FinderInfo',root]).then(result=>result.stdout.replace(/\s/g,''));
-  assert.ok(parseInt(rootInfo.slice(16,20),16)&0x0400,'Service icon flag absent');
-  for(const label of [alpha,beta]){
-    const group=join(root,label);
-    assert.ok((await readdir(group)).includes('Fixture App'));
-    for(const target of [group,join(group,'Fixture App'),join(group,'Account files')]){
-      const finderInfo=await run('/usr/bin/xattr',['-px','com.apple.FinderInfo',target]).then(result=>result.stdout.replace(/\s/g,''));
-      assert.ok(parseInt(finderInfo.slice(16,20),16)&0x0400,'Custom icon flag absent');
-    }
-    assert.equal((await stat(group)).mode&0o777,0o500);
-  }
+  assert.ok(!(await readdir(volumeA)).includes('Account files'));
   // Account selection reorders cookies, but both mounts stay authorized.
   saved=[cookie('__Host-authnjs',tokenB),cookie('__Host-authnjs-switcher',tokenA)];
   cookies.emit('changed',null,saved[0]);await delay(750);
   assert.equal(activeMounts,2);
+  await integration.openFiles();
+  assert.equal(openLocation,volumeB);
   assert.equal(await readFile(join(volumeA,'Owner.txt'),'utf8'),alpha);
   assert.equal(await readFile(join(volumeB,'Owner.txt'),'utf8'),beta);
   saved=[cookie('__Host-authnjs',tokenB)];
@@ -108,9 +98,7 @@ try{
   assert.deepEqual(results,[]);
   await integration.disconnect();closed=true;
   assert.equal(activeMounts,0);
-  console.log('Verified two real named macOS volumes, independent account access, developer JSON read/write, native account/app icons, switch and sign-out.');
+  console.log('Verified two real named macOS volumes, independent account access, developer JSON read/write, direct active account opening, switch and sign-out.');
 }finally{
   if(!closed)await integration.disconnect().catch(()=>{});
-  await chmod(root,0o700).catch(()=>{});
-  await rm(rootDir,{recursive:true,force:true}).catch(()=>{});
 }

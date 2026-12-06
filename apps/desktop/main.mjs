@@ -1,6 +1,6 @@
 import {app, BrowserWindow, dialog, Menu, session, shell, Tray, nativeImage, ipcMain} from 'electron';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {readFile} from 'node:fs/promises';
+import {readFile,access} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {readDesktopPreferences,saveDesktopPreferences} from './desktop-preferences.mjs';
@@ -8,12 +8,14 @@ import {sessionName} from './finder-accounts.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {destinations, desktopNavigation, externalNavigation, issuer} from './navigation.mjs';
+import {removeFinderShortcuts} from './finder-service.mjs';
 import {createFinderIntegration} from './finder.mjs';
+import {createProviderHost,nativeProviderControl} from './file-provider-host.mjs';
 
 const offlinePage = fileURLToPath(new URL('./offline.html', import.meta.url));
 const mac = process.platform === 'darwin';
 let window;
-let finder,accountSession,tray,settingsWindow,preferencesPath;
+let finder,cloudFinder,accountSession,tray,settingsWindow,preferencesPath;
 let preferences={runInBackground:true},finderStatus='Connecting account files…',quitting=false;
 const settingsPage=fileURLToPath(new URL('./desktop-settings.html',import.meta.url));
 const settingsURL=pathToFileURL(settingsPage).href;
@@ -32,7 +34,8 @@ function updateTray(){
   tray.setToolTip('X-Center ID — '+finderStatus);
   tray.setContextMenu(Menu.buildFromTemplate([
     {label:'Open X-Center ID',click:showWindow},
-    {label:'Files in Finder',click:()=>void finder.openFiles().catch(showFinderError)},
+    {label:'Files in Finder',click:()=>void (cloudFinder??finder).openFiles().catch(showFinderError)},
+    ...(cloudFinder?[{label:'Protected folders in Finder',click:()=>void finder.openFiles().catch(showFinderError)}]:[]),
     {label:'Lock protected folders',click:()=>void finder.lock().catch(showFinderError)},
     {type:'separator'},{label:'Desktop settings…',click:showDesktopSettings},
     {type:'separator'},{label:'Quit X-Center ID',click:()=>app.quit()},
@@ -103,7 +106,8 @@ function setMenu() {
     label, accelerator: 'CommandOrControl+' + (index + 1), click: () => showPage(path),
   }));
   if (mac) items.push({type: 'separator'},
-    {label:'Files in Finder',click:()=>void finder.openFiles().catch(showFinderError)},
+    {label:'Files in Finder',click:()=>void (cloudFinder??finder).openFiles().catch(showFinderError)},
+    ...(cloudFinder?[{label:'Protected folders in Finder',click:()=>void finder.openFiles().catch(showFinderError)}]:[]),
     {label:'Lock Finder folders',click:()=>void finder.lock().catch(showFinderError)},
     {label:'Desktop settings…',click:showDesktopSettings});
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -178,13 +182,14 @@ else {
       tray=new Tray(nativeImage.createFromBuffer(brand).resize({width:18,height:18}));
       tray.on('click',()=>updateTray());
       configureSettings();
-      finder = createFinderIntegration(accountSession, async path => {
+      const openFinderPath = async path => {
       // LaunchServices may synchronously query the mounted filesystem. Run it
       // outside Electron's main process so the WebDAV server can answer.
       try{await promisify(execFile)('/usr/bin/open',[path],{timeout:15000});return '';}
       catch{return 'Finder could not open the mounted volume.';}
-    }, {
-      serviceRoot:join(app.getPath('userData'),'Finder Locations','X-Center ID'),brandIcon:brand.toString('base64'),
+      };
+      await removeFinderShortcuts(join(app.getPath('userData'),'Finder Locations','X-Center ID')).catch(()=>{});
+      finder = createFinderIntegration(accountSession, openFinderPath, {
       onError:()=>{finderStatus='Account files temporarily unavailable';updateTray();},
       onMounts:count=>{finderStatus=count?count+' account '+(count===1?'volume':'volumes')+' connected':'No account volumes connected';updateTray();},
       showApproval:async ({ticket,method,account})=>{
@@ -206,8 +211,30 @@ else {
       },
       notifyReveal:()=>{const options={type:'info',message:'Hidden folder revealed',detail:'Refresh or reopen the folder in Finder, then open the revealed folder to unlock it.',buttons:['OK']};return window?.isVisible()?dialog.showMessageBox(window,options):dialog.showMessageBox(options);},
       });
+      // Presence of the bundled native pair is controlled by the signed macOS
+      // distribution. Standard previews keep their existing WebDAV behavior.
+      const supportBinary=join(process.resourcesPath,'..','MacOS','xid-file-provider-control');
+      const extension=join(process.resourcesPath,'..','PlugIns','XIDFileProvider.appex');
+      const available=await Promise.all([access(supportBinary),access(extension)]).then(()=>true).catch(()=>false);
+      if(available){
+        try {
+          const codesign=promisify(execFile);
+          const hostBundle=join(process.resourcesPath,'..','..');
+          const {stderr}=await codesign('/usr/bin/codesign',['--display','--verbose=4',hostBundle],{timeout:5000});
+          const team=/^TeamIdentifier=([A-Z0-9]{10})$/m.exec(stderr)?.[1];
+          if(!team)throw new Error('The Finder extension needs a team-signed desktop app.');
+          const requirement='anchor apple generic and certificate leaf[subject.OU] = "'+team+'"';
+          await Promise.all([hostBundle,supportBinary,extension].map(path=>codesign('/usr/bin/codesign',
+            ['--verify','--strict','-R',requirement,path],{timeout:5000})));
+          cloudFinder=createProviderHost(accountSession,{
+            control:nativeProviderControl(supportBinary), openPath:openFinderPath,
+            onMounts:count=>{finderStatus=count+' Finder account locations connected';updateTray();},
+            onError:()=>{finderStatus='Finder cloud service unavailable';updateTray();},
+          });
+        } catch { finderStatus='Finder cloud service unavailable'; }
+      }
       updateTray();
-      void finder.start().catch(()=>{finderStatus='Account files temporarily unavailable';updateTray();});
+      void (cloudFinder??finder).start().catch(()=>{finderStatus='Account files temporarily unavailable';updateTray();});
     }
     setMenu();
     const hidden=mac&&preferences.runInBackground&&app.getLoginItemSettings().wasOpenedAtLogin;
@@ -220,6 +247,6 @@ else {
     if (!finder || quitting) return;
     event.preventDefault();
     quitting = true;
-    void finder.disconnect().catch(() => undefined).finally(() => app.quit());
+    void Promise.allSettled([finder.disconnect(),cloudFinder?.disconnect()]).finally(() => app.quit());
   });
 }

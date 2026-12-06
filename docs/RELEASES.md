@@ -71,3 +71,8 @@ The independently versioned desktop preview adds the visible app containers to t
 ### Dashboard 1.2.0 and desktop preview 1.3.0 (6 December 2026)
 
 Dashboard 1.2.0 uses native build 35. Desktop has the independently versioned 1.3.0 preview because the earlier 1.2.0 desktop artifact already provided app containers. This batch adds automatic per-account macOS mounts, grouped native branded shortcuts, background and login-item settings, developer-authorized Finder JSON record editing, web shell loading skeletons, and mobile navigation fixes. A signed and provisioned File Provider domain is not part of this ad hoc desktop preview. The [desktop guide](DESKTOP.md) documents the limitations and actual access path.
+
+### Desktop preview 1.3.2
+
+- **Finder navigation** now opens the selected account's mounted volume directly. The old Favorites shortcut tree is retired and its generated aliases are cleaned up on upgrade.
+- The independent Apple File Provider components compile in the macOS matrix. Activation still requires a tested team-signed package.

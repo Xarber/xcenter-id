@@ -10,7 +10,6 @@ import {issuer} from './navigation.mjs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {createFinderAccounts,sessionName,switcherName} from './finder-accounts.mjs';
-import {createFinderService} from './finder-service.mjs';
 import {createListingCache} from './finder-listing-cache.mjs';
 import {validEntryId} from './finder-entries.mjs';
 import {openFinderClient} from './finder-client.mjs';
@@ -283,12 +282,10 @@ export async function mountFinderVolume(url, password, helper=process.resourcesP
 }
 
 // One independently authorized loopback server and mount grant per saved account.
-export function createFinderIntegration(session, openPath, {showApproval,notifyReveal,serviceRoot,brandIcon,send=fetch,onError=()=>{},onMounts=()=>{}}={}){
+export function createFinderIntegration(session, openPath, {showApproval,notifyReveal,send=fetch,onError=()=>{},onMounts=()=>{}}={}){
   const accountStore=createFinderAccounts(session,send);
   const active=new Map(),ejected=new Set();
-  const service=createFinderService({root:serviceRoot,brandIcon});
-  let pending=Promise.resolve(),stopped=false,started=false,debounce,healthTimer,firstGroup=true;
-  let groupWork=Promise.resolve();
+  let pending=Promise.resolve(),stopped=false,started=false,debounce,healthTimer;
   function queue(task){
     const work=pending.then(task);pending=work.catch(()=>{});return work;
   }
@@ -339,7 +336,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
         if(current&&!current.approvalTimer){
           current.approvalTimer=setTimeout(()=>void queue(async()=>{
             if(active.get(current.id)!==current)return;
-            await dispose(current);await reconcile({forceGroup:true});
+            await dispose(current);await reconcile();
           }).catch(onError),15*60_000);
         }
       }
@@ -358,45 +355,30 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
       onMounts(active.size);
     }catch(error){await dispose(current);throw error;}
   }
-  function refreshGroup(force){
-    const currents=[...active.values()].filter(current=>current.volume);
-    groupWork=service.refresh(currents,current=>directoryEntriesAsync(current),{force});
-    groupWork.catch(()=>{if(!stopped)onError(new Error('Could not refresh Finder shortcuts.'));});
-    return groupWork;
-  }
-  async function directoryEntriesAsync(current){
-    return directoryEntries(await current.client.list(undefined,AbortSignal.timeout(15000)),true);
-  }
-  async function reconcile({forceGroup=false,remountEjected=false}={}){
+  async function reconcile({remountEjected=false}={}){
     if(stopped)return;
     if(!started){await clearDeadMounts();started=true;}
     const saved=await accountStore.tokens();
-    let changed=false;
     for(const current of [...active.values()]){
-      if(!saved.includes(current.cookie)){await dispose(current);changed=true;}
+      if(!saved.includes(current.cookie)){await dispose(current);}
     }
     const {accounts,unavailable,temporary}=await accountStore.discover();
     const output=await mounts();
     for(const current of [...active.values()]){
       const latest=accounts.find(account=>account.id===current.id);
       if(unavailable.includes(current.cookie)||latest&&(latest.cookie!==current.cookie||latest.label!==current.label)){
-        await dispose(current);changed=true;continue;
+        await dispose(current);continue;
       }
-      if(!mounted(current,output)){ejected.add(current.id);await dispose(current);changed=true;continue;}
+      if(!mounted(current,output)){ejected.add(current.id);await dispose(current);continue;}
       try{await current.client.ping();}
-      catch(error){if([401,403,404].includes(error.status)){await dispose(current);changed=true;}}
+      catch(error){if([401,403,404].includes(error.status)){await dispose(current);}}
     }
     if(remountEjected)ejected.clear();
     for(const account of accounts){
       if(stopped)break;
       if(active.has(account.id)||ejected.has(account.id))continue;
-      try{await createMount(account);changed=true;}
+      try{await createMount(account);}
       catch(error){onError(new Error('Could not connect an account volume. '+(error.status===401?'Sign in again.':'Try again from Finder files.')));}
-    }
-    if(firstGroup||forceGroup||changed){
-      firstGroup=false;
-      // The Finder mounts do not wait for remote icon downloads.
-      refreshGroup(true);
     }
     onMounts(active.size);
     if(temporary&&!active.size)onError(new Error('Account service temporarily unavailable.'));
@@ -417,15 +399,16 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
     return queue(()=>reconcile());
   }
   async function openFiles(){
-    await queue(()=>reconcile({forceGroup:true,remountEjected:true}));
+    await queue(()=>reconcile({remountEjected:true}));
     if(!active.size)throw new Error('Sign in to X-Center ID first.');
-    await groupWork;
-    if(await openPath(service.root))throw new Error('Could not open X-Center ID in Finder.');
+    const saved=await accountStore.tokens();
+    const selected=[...active.values()].find(current=>current.cookie===saved[0]) ?? active.values().next().value;
+    if(!selected?.volume||await openPath(selected.volume))throw new Error('Could not open X-Center ID in Finder.');
   }
   async function lock(){
     await queue(async()=>{
       for(const current of [...active.values()])await dispose(current);
-      await reconcile({forceGroup:true});
+      await reconcile();
     });
   }
   async function disconnect(){
@@ -433,8 +416,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
     session.cookies.removeListener('changed',cookiesChanged);
     await queue(async()=>{
       for(const current of [...active.values()])await dispose(current);
-      await service.close();
     });
   }
-  return {start,openFiles,lock,disconnect,location:service.root};
+  return {start,openFiles,lock,disconnect};
 }

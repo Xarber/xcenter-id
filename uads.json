@@ -71,6 +71,7 @@
     "externalMailAllowances": "implemented",
     "macOSFinderMultiAccount": "implemented",
     "macOSFinderDeveloperRecords": "implemented",
+    "macOSNativeFileProvider": "planned",
     "desktopBackgroundPreferences": "implemented",
     "webSkeletonNavigation": "implemented"
   },
