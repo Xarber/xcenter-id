@@ -6,7 +6,6 @@ import type {AppFileContainer as Container} from './account-file-containers';
 import {Surface,SurfaceTitle,type DashboardTheme} from './native-surfaces';
 import {formatBytes} from './storage-summary';
 import TrustBadges from './TrustBadges';
-import ApplicationStorage from './ApplicationStorage';
 import {useCallback,useEffect,useState} from 'react';
 import {Image,Pressable,Text,TextInput,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -23,16 +22,15 @@ function Avatar({user,token,colors}:{user:ManagedAccount;token:string;colors:Col
     headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},
   }} style={{width:44,height:44,borderRadius:22}}/>:<View style={{width:44,height:44,borderRadius:22,alignItems:'center',justifyContent:'center',backgroundColor:colors.soft}}><Ionicons accessible={false} name="person-outline" size={23} color={colors.accent}/></View>;
 }
-export default function NativeAdminUsers({token,colors,onDetail,requested}:{token:string;colors:Colors;onDetail:(open:boolean)=>void;requested?:{username:string;app?:string}}){
+export default function NativeAdminUsers({token,colors,openAccount,openApp,openStorage,close,requested,active}:{token:string;colors:Colors;openAccount:(username:string)=>void;openApp:(id:string,owner:string)=>void;openStorage:(id:string)=>void;close:()=>void;requested?:{username:string;app?:string};active:boolean}){
   const showDialog=useDialog();
   const [capacity,setCapacity]=useState<string|null>(null);
   const [unit,setUnit]=useState(2);
-  const [storageApp,setStorageApp]=useState('');
   const [mailLimits,setMailLimits]=useState<{daily:string;monthly:string}|null>(null);
   const [filter,setFilter]=useState('');
   const [loading,setLoading]=useState(true);
-  const [selected,setSelected]=useState('');
-  useEffect(()=>{if(requested)setSelected(requested.username);},[requested]);
+  const selected=requested?.username??'';
+  const selectedApp=requested?.app;
   const [details,setDetails]=useState<{account:User;registered:App[];containers?:Container[]}|null>(null);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState('');
@@ -55,7 +53,7 @@ export default function NativeAdminUsers({token,colors,onDetail,requested}:{toke
     }).catch(error=>{if(active)setStatus(error.message);})
       .finally(()=>{if(active)setLoading(false);});
     return ()=>{active=false;};
-  },[selected,token]);
+  },[selected,token,active]);
   function run(work:()=>Promise<void>,refresh=true){
     setBusy(true);setStatus('');
     void work().then(()=>refresh?load():undefined).catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
@@ -70,19 +68,12 @@ export default function NativeAdminUsers({token,colors,onDetail,requested}:{toke
   const divider={borderTopWidth:1,borderColor:colors.line,paddingTop:12};
   const registered=details?.registered.filter(app=>app.status!=='revoked')??[];
   const loadAccounts=useCallback((path:string,signal:AbortSignal)=>nativeRequest(path,token,undefined,'GET',signal),[token]);
-  const userPage=useRemoteListPage<ManagedAccount>(filter.trim().toLowerCase(),!selected,loadAccounts);
+  const userPage=useRemoteListPage<ManagedAccount>(filter.trim().toLowerCase(),!selected&&active,loadAccounts);
   const appPage=useListPage(registered.length,selected);
-  useEffect(()=>{
-    if(requested?.app&&details){
-      const index=registered.findIndex(app=>app.id===requested.app);
-      if(index>=0)appPage.go(Math.floor(index/appPage.size)+1);
-    }
-  },[requested,details]);
-  if(storageApp)return <ApplicationStorage id={storageApp} token={token} colors={colors} admin back={()=>setStorageApp('')}/>;
   return <Surface colors={colors}>
-    {selected?<>{icon('All accounts','arrow-back',()=>{setSelected('');onDetail(false);setDetails(null);setDeleting(false);setWarning(null);setCapacity(null);setMailLimits(null);})}
+    {selected?<>
       {loading&&<Text accessibilityRole="progressbar" style={{color:colors.muted}}>Loading account…</Text>}
-      {user&&<>
+      {user&&!selectedApp&&<>
         <View style={{flexDirection:'row',alignItems:'center',gap:12}}>
           <Avatar user={user} token={token} colors={colors}/>
           <View style={{flex:1,gap:4}}>
@@ -123,7 +114,7 @@ export default function NativeAdminUsers({token,colors,onDetail,requested}:{toke
           <View style={{flexDirection:'row',gap:10,flexWrap:'wrap'}}>
             {icon('Confirm deletion','checkmark',()=>run(async()=>{
               await api('admin/account-status',{username:user.username,action:'delete',confirmation:typed});
-              setSelected('');onDetail(false);setDetails(null);setDeleting(false);
+              close();
             },false),busy||typed!==user.username)}
             {icon('Cancel deletion','close',()=>setDeleting(false))}
           </View></>}
@@ -142,7 +133,10 @@ export default function NativeAdminUsers({token,colors,onDetail,requested}:{toke
         {user.apps.map(app=><View key={app.client} style={[divider,{gap:8,flexDirection:'row',alignItems:'center'}]}><AppIcon icon={app.icon} color={colors.accent}/><Text style={{color:colors.ink}}>{app.label}</Text><TrustBadges kind="app" verified={app.verified} color={colors.ink}/></View>)}
         <View style={divider}><SurfaceTitle colors={colors} title="Registered apps" icon="ribbon-outline" tint="mint"/></View>
         {!registered.length&&<Text style={{color:colors.muted}}>No registered apps.</Text>}
-        {registered.slice(appPage.start,appPage.end).map(app=><View key={app.id} style={[divider,{gap:8}]}>
+      </>}
+      {user&&selectedApp&&!registered.some(app=>app.id===selectedApp)&&<Text style={{color:colors.muted}}>This app is unavailable.</Text>}
+      {user&&(selectedApp?registered.filter(app=>app.id===selectedApp):registered.slice(appPage.start,appPage.end)).map(app=>!selectedApp?
+        <View key={app.id} style={divider}>{icon(app.name,'apps-outline',()=>openApp(app.id,user.username))}</View>:<View key={app.id} style={[divider,{gap:8}]}>
           <View style={{flexDirection:'row',alignItems:'center',gap:8}}><AppIcon icon={app.icon} color={colors.accent}/><Text style={{color:colors.ink,flex:1}}>{app.name} · {app.status}{app.restricted?' · Restricted':''}</Text><TrustBadges kind="app" verified={app.verified} color={colors.ink}/></View>
           <View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}>{app.status==='pending'&&!app.local&&app.callback&&icon(app.callbackApproved?'Remove callback approval':'Approve callback URLs','key-outline',()=>{
             const callbacks=app.callbacks??[app.callback!];
@@ -154,7 +148,7 @@ export default function NativeAdminUsers({token,colors,onDetail,requested}:{toke
                 await api('admin/apps',{type:'callback',id:app.id,callbacks,verified:!approved});
               })},
             ]);
-          })}{icon(app.verified?'Remove app verification':'Verify app','checkmark-circle-outline',()=>run(async()=>{await api('admin/apps',{type:'app',id:app.id,verified:!app.verified});}))}{app.status==='active'&&app.verified&&!app.restricted&&icon('Manage app storage','server-outline',()=>setStorageApp(app.id))}</View>
+          })}{icon(app.verified?'Remove app verification':'Verify app','checkmark-circle-outline',()=>run(async()=>{await api('admin/apps',{type:'app',id:app.id,verified:!app.verified});}))}{app.status==='active'&&app.verified&&!app.restricted&&icon('Manage app storage','server-outline',()=>openStorage(app.id))}</View>
           {<View style={{flexDirection:'row',gap:10,flexWrap:'wrap'}}>
             {app.status==='active'&&icon(app.restricted?'Restore app':'Restrict app',app.restricted?'lock-open-outline':'lock-closed-outline',()=>run(async()=>{
               await api('admin/users/'+user.username,{action:app.restricted?'restore':'restrict',app:app.id});
@@ -166,8 +160,7 @@ export default function NativeAdminUsers({token,colors,onDetail,requested}:{toke
             ]))}
           </View>}
         </View>)}
-        <ListPages state={appPage} label="Registered apps" colors={colors}/>
-      </>}
+      {user&&!selectedApp&&<ListPages state={appPage} label="Registered apps" colors={colors}/>}
     </>:<><SurfaceTitle colors={colors} title="Accounts" icon="people-outline"/>
       <TextInput accessibilityLabel="Find an account" autoCapitalize="none" maxLength={24} value={filter} onChangeText={setFilter}
       placeholder="Find an account" placeholderTextColor={colors.muted} style={input}/>
@@ -175,7 +168,7 @@ export default function NativeAdminUsers({token,colors,onDetail,requested}:{toke
       {!userPage.loading&&!userPage.error&&!userPage.items.length&&<Text style={{color:colors.muted}}>No accounts found.</Text>}
       {userPage.error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{userPage.error}</Text>}
       {userPage.items.map(user=>
-        <Pressable accessibilityRole="button" key={user.username} onPress={()=>{setSelected(user.username);onDetail(true);setDetails(null);}}
+        <Pressable accessibilityRole="button" key={user.username} onPress={()=>openAccount(user.username)}
           style={({pressed})=>[divider,{minHeight:60,flexDirection:'row',alignItems:'center',gap:12,backgroundColor:pressed?colors.soft:colors.panel}]}>
           <Avatar user={user} token={token} colors={colors}/><View style={{flex:1,gap:4}}><Text style={{color:colors.ink}}>@{user.username}</Text><TrustBadges verified={user.verified} admin={user.admin} color={colors.ink}/></View>
           {user.locked?<Ionicons accessibilityLabel="Locked" name="lock-closed-outline" size={20} color={colors.danger}/>:<Ionicons accessible={false} name="chevron-forward" size={19} color={colors.muted}/>}

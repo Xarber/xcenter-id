@@ -6,7 +6,7 @@ import {useConfirmDialog} from './dialog-model';
 import {nativeReauthenticate,nativeRequest} from './native-account';
 
 export default function AppConfiguration({request,token,back,colors}:{
-  request: ConfigurationRequest;token:string;back:()=>void;colors:{ink:string;muted:string;accent:string;soft:string};
+  request: ConfigurationRequest;token:string;back?:()=>void;colors:{ink:string;muted:string;accent:string;soft:string};
 }){
   const confirm=useConfirmDialog();
   const editor=useAppConfiguration(async body=>{
@@ -21,7 +21,7 @@ export default function AppConfiguration({request,token,back,colors}:{
       <Ionicons name={icon} size={20} color={colors.accent}/><Text style={{color:colors.accent}}>{label}</Text>
     </Pressable>;
   return <View style={{gap:12}}>
-    {action('Back to app',back,'arrow-back')}
+    {back&&action('Back to app',back,'arrow-back')}
     <Text accessibilityRole="header" style={{color:colors.ink,fontSize:23,fontWeight:'700'}}>App configuration</Text>
     <Text style={{color:colors.muted}}>Copy or paste the JSON configuration for this registration. It contains no credentials.</Text>
     {editor.ready&&<>

@@ -9,7 +9,7 @@ import {useEffect,useState} from 'react';import {Pressable,Switch,Text,TextInput
 import {nativeRequest,nativeReauthenticate} from './native-account';import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
 type Colors=DashboardTheme;
-export default function ApplicationStorage({id,token,colors,admin=false,back}:{id:string;token:string;colors:Colors;admin?:boolean;back:()=>void}){
+export default function ApplicationStorage({id,token,colors,admin=false,back,openBrowser,openCollection,collection}:{id:string;token:string;colors:Colors;admin?:boolean;back?:()=>void;openBrowser?:()=>void;openCollection?:(name:string)=>void;collection?:string}){
   const showDialog=useDialog();
  const [data,setData]=useState<{name?:string;icon?:string|null;used:number;capacity:number;records:number;hasKey:boolean;showInFiles:boolean;canShowInFiles:boolean;canSetBackupPolicy:boolean;protectedStorageSupport:boolean;canSetProtectedStorageSupport:boolean;backupPolicy:BackupPolicy|null;canBrowseService?:boolean;shared:string[];requests:SharingRequest[];sources:SharingSource[];verified:boolean;unsecure:boolean}|null>(null);
  const [editing,setEditing]=useState(false),[status,setStatus]=useState(''),[secret,setSecret]=useState('');
@@ -26,11 +26,12 @@ export default function ApplicationStorage({id,token,colors,admin=false,back}:{i
  async function change(body:object){try{if(!(await nativeRequest('session/access',token)).confirmed)await nativeReauthenticate(token);const result=await nativeRequest('app-storage/'+id,token,body);if(result.secret)setSecret(result.secret);await load();setStatus('Saved.');}catch(e){setStatus(e instanceof Error?e.message:'Could not save.');}}
  const action=(label:string,onPress:()=>void)=><Pressable accessibilityRole="button" onPress={onPress} style={{minHeight:44,padding:12,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.accent}}>{label}</Text></Pressable>;
  const field=(label:string,value:string,set:(value:string)=>void)=><View><Text style={{color:colors.ink}}>{label}</Text><TextInput accessibilityLabel={label} multiline value={value} onChangeText={set} style={{minHeight:48,color:colors.ink,borderWidth:1,borderColor:colors.muted,padding:10,borderRadius:10}}/></View>;
- if(browsing&&data?.canBrowseService)return <AppFileContainer app={{client:id,name:data.name??'Service storage',bytes:data.used,icon:data.icon}} service={id} back={()=>setBrowsing(false)} token={token} colors={colors}/>;
- return <View style={{gap:12}}>{action('Back to app',back)}<View style={{flexDirection:'row',alignItems:'center',gap:10}}>
+ if((browsing||openCollection)&&data?.canBrowseService)return <AppFileContainer app={{client:id,name:data.name??'Service storage',bytes:data.used,icon:data.icon}} service={id} back={openCollection?undefined:()=>setBrowsing(false)} initialCollection={collection} openCollection={openCollection} token={token} colors={colors}/>;
+ if(openCollection)return <Text accessibilityLiveRegion="polite" style={{color:colors.ink}}>{status||(!data?'Loading service storage…':'Service storage is unavailable.')}</Text>;
+ return <View style={{gap:12}}>{back&&action('Back to app',back)}<View style={{flexDirection:'row',alignItems:'center',gap:10}}>
   <AppIcon icon={data?.icon} color={colors.accent}/><Text accessibilityRole="header" style={{color:colors.ink,fontSize:22,fontWeight:'700',flex:1}}>{data?.name??'Application database'}</Text>
  </View>
- {data&&<>{data.verified&&<Text style={{color:colors.muted}}>{formatBytes(data.used)} of {formatBytes(data.capacity)} · {data.records} records</Text>}{data.canBrowseService&&action('Browse service storage',()=>setBrowsing(true))}{action(editing?'Close settings':'Edit database settings',()=>setEditing(!editing))}
+ {data&&<>{data.verified&&<Text style={{color:colors.muted}}>{formatBytes(data.used)} of {formatBytes(data.capacity)} · {data.records} records</Text>}{data.canBrowseService&&action('Browse service storage',openBrowser??(()=>setBrowsing(true)))}{action(editing?'Close settings':'Edit database settings',()=>setEditing(!editing))}
  {editing&&<><SharingEditor value={sharing} onChange={setSharing} colors={colors} sources={data.sources??[]} canPublish={data.verified}/>
  {action('Save sharing',()=>{
    const save=()=>void change({action:'sharing',confirmUnsecure:data.unsecure,...cleanSharing(sharing)});

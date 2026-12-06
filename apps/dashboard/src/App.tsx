@@ -25,7 +25,7 @@ import { sample } from './sample';
 import NativeFileStack from './NativeFileStack';
 import NativeSections, { type NativeSection } from './NativeSections';
 import AppBackups from './AppBackups';
-import {isPrimaryTab,primaryTabFor,nativeRoute,type NativeRoute} from './native-navigation';
+import {isPrimaryTab,primaryTabFor,nativeRoute,nativeRouteKey,pushNativeRoute,dismissNativeRoute,nativeDetailTitles,type NativeDetail,type NativeRoute} from './native-navigation';
 import { AccountRequestError, accountHost, cleanupNativePasskeys, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
 import type {Account} from './web-account';
 
@@ -99,21 +99,19 @@ function NativeAccount() {
   const route=routes[routes.length-1];
   const tab=pageById[route.page];
   const setTab=(page:(typeof pages)[number],client?:string)=>setRoutes([nativeRoute(page[0],client)]);
-  const routeID=(item:DashboardRoute)=>item.page+':'+item.permissionClient+':'+(item.backupClient??'');
   const pushTab=(page:(typeof pages)[number],client?:string)=>{
     if(isPrimaryTab(page[0])&&!(page[0]==='apps'&&client)){setTab(page,client);return;}
-    const next=nativeRoute(page[0],client);
-    setRoutes(current=>{
-      const existing=current.findIndex(item=>routeID(item)===routeID(next));
-      return existing>=0?current.slice(0,existing+1):[...current,next];
-    });
+    pushRoute(nativeRoute(page[0],client));
   };
+  function pushRoute(next:DashboardRoute,from?:string){
+    setRoutes(current=>pushNativeRoute(current,next,from));
+  }
   function popTab(id:string,count:number){
-    setRoutes(current=>routeID(current[current.length-1])===id?current.slice(0,Math.max(1,current.length-count)):current);
+    setRoutes(current=>dismissNativeRoute(current,id,count));
   }
   useEffect(()=>{
     if(routes.length<2||sidebarOpen)return;
-    const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{popTab(routeID(route),1);return true;});
+    const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{popTab(nativeRouteKey(route),1);return true;});
     return ()=>subscription.remove();
   },[routes,sidebarOpen]);
   const nativeTabProvenance = useRef(0);
@@ -358,8 +356,9 @@ function NativeAccount() {
           {action('Sign in on another device','qr-code-outline',()=>void signIn(false,false,true))}</AccountEntry>
           </>}
           </View>:
-          <><Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage(tab[0],tab[1])}</Text>
-          <Text style={{color:colors.muted}}>{tab[0]==='dashboard'?accountMessage('overviewSummary',copy.dashboard):copy[tab[0]]}</Text>
+          <>{!screenRoute.detail&&<>
+          <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage(tab[0],tab[1])}</Text>
+          <Text style={{color:colors.muted}}>{tab[0]==='dashboard'?accountMessage('overviewSummary',copy.dashboard):copy[tab[0]]}</Text></>}
           {tab[0]==='settings'?<View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
           <Modal visible={!!picker} transparent animationType={reducedMotion?'none':'fade'} onRequestClose={()=>setPicker(null)}>
             <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
@@ -412,7 +411,11 @@ function NativeAccount() {
           </View>}
         </View>:screenRoute.backupClient?<AppBackups client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
           expired={()=>void load(token).catch(()=>setError('Could not check your account.'))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
-          permissionClient={screenRoute.permissionClient} navigate={(id,client)=>{const next=pages.find(page=>page[0]===id);if(next)pushTab(next,client);}}/>}
+          permissionClient={screenRoute.permissionClient} detail={screenRoute.detail}
+          active={nativeRouteKey(route)===nativeRouteKey(screenRoute)}
+          openDetail={(detail:NativeDetail)=>pushRoute({...screenRoute,detail},nativeRouteKey(screenRoute))}
+          closeDetail={()=>popTab(nativeRouteKey(screenRoute),1)}
+          navigate={(id,client)=>{const next=pages.find(page=>page[0]===id);if(next)pushTab(next,client);}}/>}
         {error&&!signedOut&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{error}</Text>}</>}
   </ScrollView>;};
   const screen=<SafeAreaView edges={showTabs?['top','left','right']:undefined}
@@ -457,9 +460,9 @@ function NativeAccount() {
       expired={()=>void load(token).catch(()=>setError('Could not check your account.'))}
       passkeys={()=>void openPasskeyEnrollment()} permissionClient="" navigate={()=>{}}
     />:<ScreenStack style={{flex:1}}>{routes.map((item,index)=><ScreenStackItem
-      key={routeID(item)} screenId={routeID(item)} stackPresentation="push" gestureEnabled={index>0}
-      fullScreenSwipeEnabled={index>0} onDismissed={({nativeEvent})=>popTab(routeID(item),nativeEvent.dismissCount)}
-      headerConfig={{hidden:index===0,title:item.backupClient?'App backups':pageById[item.page][1],backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
+      key={nativeRouteKey(item)} screenId={nativeRouteKey(item)} stackPresentation="push" gestureEnabled={index>0}
+      fullScreenSwipeEnabled={index>0} onDismissed={({nativeEvent})=>popTab(nativeRouteKey(item),nativeEvent.dismissCount)}
+      headerConfig={{hidden:index===0,title:item.detail?nativeDetailTitles[item.detail.kind]:item.backupClient?'App backups':pageById[item.page][1],backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
       contentStyle={{backgroundColor:colors.background}}>{renderBody(item)}</ScreenStackItem>)}</ScreenStack>):null}</Tabs.Screen>)}</Tabs.Host>:renderBody()}
   </SafeAreaView>;
   if(!showTabs||!account)return screen;

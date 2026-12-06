@@ -3,7 +3,6 @@ import {useListPage} from './list-page';
 import AppIcon from './AppIcon';
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import ApplicationStorage from './ApplicationStorage';
 import TrustBadges from './TrustBadges';
 import { nativeRequest } from './native-account';
 import { Surface, SurfaceTitle, type DashboardTheme } from './native-surfaces';
@@ -15,8 +14,8 @@ type Registration = { icon?:string|null; id: string; name: string; status: strin
 type Volume = { id: string; label: string; status: 'available' | 'unavailable' | 'read-only' | 'full'; free?: number; total?: number; freeFiles?: number };
 const volumeStatus = { available: 'Available', unavailable: 'Temporarily unavailable', 'read-only': 'Read-only', full: 'Full' };
 
-export default function NativeAdminInventory({ token, colors, onDetail }: {
-  token: string; colors: DashboardTheme; onDetail: (open: boolean) => void;
+export default function NativeAdminInventory({ token, colors, openStorage, openApp, selectedApp, active, volumesOnly=false }: {
+  token: string; colors: DashboardTheme; openStorage: (id: string) => void; openApp:(id:string)=>void; selectedApp?:string; active:boolean; volumesOnly?: boolean;
 }) {
   const showDialog=useDialog();
   const [inventory, setInventory] = useState<{ apps: Registration[]; developers: Developer[] }>();
@@ -25,7 +24,6 @@ export default function NativeAdminInventory({ token, colors, onDetail }: {
   const [volumeError, setVolumeError] = useState('');
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [storage, setStorage] = useState('');
   const registered=inventory?.apps.filter(app=>app.status!=='revoked');
   const appPage=useListPage(registered?.length??0);
   const developerPage=useListPage(inventory?.developers.length??0);
@@ -40,15 +38,16 @@ export default function NativeAdminInventory({ token, colors, onDetail }: {
   }
 
   useEffect(() => {
-    let active = true;
-    void api('admin/apps').then(data => {
-      if (active) setInventory(data);
+    if(!active)return;
+    let mounted = true;
+    if(!volumesOnly)void api('admin/apps').then(data => {
+      if (mounted) setInventory(data);
     }).catch(() => {
-      if (active) setInventoryError('Could not load developer registrations.');
+      if (mounted) setInventoryError('Could not load developer registrations.');
     });
-    void refreshStorage();
-    return () => { active = false; };
-  }, [token]);
+    if(!selectedApp)void refreshStorage();
+    return () => { mounted = false; };
+  }, [token,volumesOnly,selectedApp,active]);
 
   async function verify(type: 'app' | 'developer' | 'administration', id: string, verified: boolean) {
     setBusy(true);
@@ -72,12 +71,10 @@ export default function NativeAdminInventory({ token, colors, onDetail }: {
     return action(label, () => void Linking.openURL(url).catch(() => setInventoryError('Could not open GitHub.')), false);
   }
 
-  if (storage) return <Surface colors={colors}><ApplicationStorage id={storage} token={token} colors={colors} admin
-    back={() => { setStorage(''); onDetail(false); }} /></Surface>;
   const line = [styles.row, { borderColor: colors.line }];
 
   return <>
-    <Surface colors={colors}>
+    {!selectedApp&&<Surface colors={colors}>
       <SurfaceTitle colors={colors} title="Server storage" icon="server-outline" tint="mint" />
       <Text style={{ color: colors.muted }}>Capacity and health of storage connected to X-Center ID.</Text>
       {volumes?.map(volume => <View key={volume.id} style={line}>
@@ -89,8 +86,9 @@ export default function NativeAdminInventory({ token, colors, onDetail }: {
       </View>)}
       {!!volumeError && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{volumeError}</Text>}
       {action(checking ? 'Checking storage…' : 'Refresh storage status', () => void refreshStorage(), checking)}
-    </Surface>
-    <Surface colors={colors}>
+    </Surface>}
+    {!volumesOnly&&<>
+    {!selectedApp&&<Surface colors={colors}>
       <SurfaceTitle colors={colors} title="Developer verification" icon="shield-checkmark-outline" tint="lavender" />
       {inventory?.developers.length === 0 && <Text style={{ color: colors.muted }}>No developer reviews.</Text>}
       {inventory?.developers.slice(developerPage.start,developerPage.end).map(developer => {
@@ -106,11 +104,13 @@ export default function NativeAdminInventory({ token, colors, onDetail }: {
         </View>;
       })}
       <ListPages state={developerPage} label="Developers" colors={colors}/>
-    </Surface>
+    </Surface>}
     <Surface colors={colors}>
-      <SurfaceTitle colors={colors} title="Registered apps" icon="apps-outline" />
+      {!selectedApp&&<SurfaceTitle colors={colors} title="Registered apps" icon="apps-outline" />}
       {registered?.length === 0 && <Text style={{ color: colors.muted }}>No registered developer apps.</Text>}
-      {registered?.slice(appPage.start,appPage.end).map(app => <View key={app.id} style={line}>
+      {selectedApp&&registered&&!registered.some(app=>app.id===selectedApp)&&<Text style={{color:colors.muted}}>This app is unavailable.</Text>}
+      {(selectedApp?registered?.filter(app=>app.id===selectedApp):registered?.slice(appPage.start,appPage.end))?.map(app => !selectedApp?
+        <View key={app.id} style={line}>{action(app.name,()=>openApp(app.id))}</View>:<View key={app.id} style={line}>
         <View style={{flexDirection:'row',alignItems:'center',gap:10}}>
           <AppIcon icon={app.icon} color={colors.accent}/>
           <Text style={{ color: colors.ink, fontWeight: '700',flex:1 }}>{app.name}</Text>
@@ -119,7 +119,7 @@ export default function NativeAdminInventory({ token, colors, onDetail }: {
         <TrustBadges verified={app.verified} kind="app" color={colors.accent} />
         <View style={styles.actions}>
           {app.repository && review('Review repository', app.repository)}
-          {app.status === 'active' && app.verified && action('Manage app storage', () => { setStorage(app.id); onDetail(true); })}
+          {app.status === 'active' && app.verified && action('Manage app storage', () => openStorage(app.id))}
           {!app.local&&app.status==='active'&&(app.verified||app.administration)&&action(
             app.administration?'Remove Administration app trust':'Enable Administration app',()=>showDialog(
               app.administration?'Remove Administration app trust?':'Enable Administration app?',
@@ -128,8 +128,9 @@ export default function NativeAdminInventory({ token, colors, onDetail }: {
           {action(app.verified ? 'Remove verification' : 'Verify app', () => void verify('app', app.id, !app.verified))}
         </View>
       </View>)}
-      <ListPages state={appPage} label="Registered apps" colors={colors}/>
+      {!selectedApp&&<ListPages state={appPage} label="Registered apps" colors={colors}/>}
     </Surface>
+    </>}
     {!!inventoryError && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{inventoryError}</Text>}
   </>;
 }

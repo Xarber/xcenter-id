@@ -44,7 +44,7 @@ import {
   Grid2X2, HardDrive, IdCard, KeyRound, Laptop, LockKeyhole, LogOut, Mail, MapPin, QrCode, Settings, ShieldCheck, UserRound, X,
 } from 'lucide-react';
 import { Fragment,useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
-import DeveloperPortal from './DeveloperPortal';
+import DeveloperPortal from './DeveloperPortal.web';
 import MailPage from './MailPage.web';
 import { AdminPage, ConnectedApps, DevicesPage, FilesPage } from './AccountSections.web';
 import PermissionsPage from './PermissionsPage.web';

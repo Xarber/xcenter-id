@@ -5,7 +5,7 @@ import { deviceSignInUrl, isDeviceCode, normalizeDeviceCode } from './device-lin
 import { accountHost, nativeRequest } from './native-account';
 import DeviceApprovalReview, {type DeviceDecision, type DeviceReview, type ReviewColors} from './DeviceApprovalReview';
 
-export default function DeviceSignIn({token,colors,back}: {token:string;colors:ReviewColors;back:()=>void}) {
+export default function DeviceSignIn({token,colors,openReview,active}: {token:string;colors:ReviewColors;openReview:(review:DeviceReview)=>void;active:boolean}) {
   const [permission, requestPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
   const [zoom, setZoom] = useState(0);
@@ -14,9 +14,7 @@ export default function DeviceSignIn({token,colors,back}: {token:string;colors:R
   const code=characters.join('');
   const [status, setStatus] = useState('');
   const opening = useRef(false);
-  const [review,setReview]=useState<DeviceReview|null>(null);
   const [busy,setBusy]=useState(false);
-  const [resolved,setResolved]=useState<boolean|null>(null);
   const action = (label:string, onPress:()=>void) =>
     <Pressable accessibilityRole="button" onPress={onPress} style={({pressed})=>({
       minHeight:44,justifyContent:'center',paddingHorizontal:12,borderRadius:12,backgroundColor:colors.soft,opacity:pressed ? 0.7 : 1,
@@ -32,20 +30,10 @@ export default function DeviceSignIn({token,colors,back}: {token:string;colors:R
     try {
       const review=new URL(url);
       const request=review.pathname==='/device'?{code:review.searchParams.get('code')}:{target:review.pathname};
-      setReview(await nativeRequest('device/review',token,request));
+      openReview(await nativeRequest('device/review',token,request));
     }
     catch(error) { setStatus(error instanceof Error?error.message:'Could not load this sign-in request.'); }
     finally { opening.current = false;setBusy(false); }
-  }
-
-  async function decide(decision:DeviceDecision){
-    if(!review||opening.current)return;
-    opening.current=true;setBusy(true);setStatus('');
-    try{
-      const result=await nativeRequest('device/review',token,{...decision,review:review.review});
-      setReview(null);setResolved(result.approved);setCharacters(Array(6).fill(''));
-    }catch(error){setStatus(error instanceof Error?error.message:'Could not complete this request.');}
-    finally{opening.current=false;setBusy(false);}
   }
 
   async function scan() {
@@ -61,20 +49,10 @@ export default function DeviceSignIn({token,colors,back}: {token:string;colors:R
     setScanning(true);
   }
 
-  if(resolved!==null)return <View style={{gap:14}}>
-    <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700',fontSize:22}}>{resolved?'Sign-in approved':'Sign-in declined'}</Text>
-    {resolved&&<Text style={{color:colors.muted}}>Return to the device where you started.</Text>}
-    {action('Done',back)}
-  </View>;
-  if(review)return <View style={{gap:14}}>
-    {!busy&&action('Back to code entry',()=>{setReview(null);setStatus('');})}
-    <DeviceApprovalReview key={review.review} review={review} colors={colors} busy={busy} error={status} decide={value=>void decide(value)}/>
-  </View>;
   return <View style={{gap:14}}>
-    {action('Back to Devices',back)}
     <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>Sign in on another device</Text>
     <Text style={{color:colors.muted}}>Use the code shown on the other device to approve an account or app sign-in.</Text>
-    {scanning ? <>
+    {active&&scanning ? <>
       <CameraView zoom={zoom} style={{height:240,borderRadius:16,overflow:'hidden'}} barcodeScannerSettings={{barcodeTypes:['qr']}}
         onBarcodeScanned={({data})=>{
           const url=deviceSignInUrl(data,accountHost);
@@ -123,5 +101,31 @@ export default function DeviceSignIn({token,colors,back}: {token:string;colors:R
       {busy?<ActivityIndicator color={colors.accent}/>:<Text style={{color:colors.accent,fontWeight:'700'}}>Review sign-in</Text>}
     </Pressable>
     {!!status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}
+  </View>;
+}
+
+export function NativeDeviceReview({review,token,colors,close}:{review:DeviceReview;token:string;colors:ReviewColors;close:()=>void}){
+  const [status,setStatus]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [resolved,setResolved]=useState<boolean|null>(null);
+  const submitting=useRef(false);
+  async function decide(decision:DeviceDecision){
+    if(submitting.current)return;
+    submitting.current=true;
+    setBusy(true);
+    setStatus('');
+    try{
+      const result=await nativeRequest('device/review',token,{...decision,review:review.review});
+      setResolved(result.approved);
+    }catch(error){setStatus(error instanceof Error?error.message:'Could not complete this request.');}
+    finally{submitting.current=false;setBusy(false);}
+  }
+  if(resolved===null)return <DeviceApprovalReview review={review} colors={colors} busy={busy} error={status} decide={value=>void decide(value)}/>;
+  return <View style={{gap:14}}>
+    <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700',fontSize:22}}>{resolved?'Sign-in approved':'Sign-in declined'}</Text>
+    {resolved&&<Text style={{color:colors.muted}}>Return to the device where you started.</Text>}
+    <Pressable accessibilityRole="button" onPress={close} style={{minHeight:44,justifyContent:'center'}}>
+      <Text style={{color:colors.accent,fontWeight:'700'}}>Done</Text>
+    </Pressable>
   </View>;
 }
