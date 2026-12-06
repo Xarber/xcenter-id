@@ -3,7 +3,7 @@ export type Account = {id?:string;verified?:boolean;externalMailLimits?:{daily:n
   emails:{address:string;verified:number}[]; emailCodeEnabled?:boolean; emailIncomingEnabled?:boolean; emailCodeAddress?:string|null; emailCodeAddresses?:string[]; canSendMail?:boolean; canReceiveMail?:boolean; externalMail?:boolean; externalMailSubmission?:boolean; mailbox?:string; admin?:boolean };
 
 export class AccountApiError extends Error {
-  constructor(readonly status:number,readonly body:{error?:string;folder?:string;method?:'pin'|'passkey'}|null){
+  constructor(readonly status:number,readonly body:{error?:string;code?:string;folder?:string;method?:'pin'|'passkey'}|null){
     super(body?.error??'This action could not be completed.');
   }
 }

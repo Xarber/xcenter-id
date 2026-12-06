@@ -2,7 +2,7 @@ import {useAppFileEdits} from './app-file-edits';
 import {useDialog} from './dialog-model';
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import AppIcon from './AppIcon';
 import { useAppFileContainer, useAppRecordEditor, useContainerFiles, type AppFileContainer as Container } from './account-file-containers';
 import { nativeRequest } from './native-account';
@@ -15,6 +15,7 @@ export default function AppFileContainer({ app, token, colors, back, service, in
   initialCollection?:string; openCollection?:(name:string)=>void;
 }) {
   const showDialog=useDialog();
+  const compact=useWindowDimensions().width<650;
   const request = useCallback((path: string, data?:object, method?:string, signal?:AbortSignal) => nativeRequest(path, token, data, method, signal), [token]);
   const root=service?'app-storage/'+service+'/browse':'file-containers/'+encodeURIComponent(app.client);
   const filePath=service?'app-storage/'+service+'/files':'app-files/'+encodeURIComponent(app.client);
@@ -24,8 +25,12 @@ export default function AppFileContainer({ app, token, colors, back, service, in
   const editor=useAppRecordEditor(app.client,request,refresh);
   const {draft,setDraft,busy}=editor;
   const [downloadError, setDownloadError] = useState('');
-  const action = (label: string, onPress: () => void, icon: 'folder-outline' | 'document-outline' | 'arrow-back' | 'ellipsis-horizontal' | 'add-outline' | 'checkmark-outline' | 'close-outline' | 'trash-outline' | 'pencil-outline' | 'swap-horizontal-outline') =>
+  const action = (label: string, onPress: () => void, icon: 'folder-outline' | 'document-outline' | 'arrow-back' | 'ellipsis-horizontal' | 'add-outline' | 'checkmark-outline' | 'close-outline' | 'trash-outline' | 'pencil-outline' | 'swap-horizontal-outline',menu?:{text:string;onPress:()=>void;style?:'destructive'}[]) =>
     <Pressable accessibilityRole="button" disabled={loading||busy} onPress={onPress}
+      onLongPress={menu?.length?()=>showDialog(label,undefined,[...menu,{text:'Cancel',style:'cancel'}]):undefined}
+      onPointerDown={menu?.length?event=>{if(event.nativeEvent.button===2)showDialog(label,undefined,[...menu,{text:'Cancel',style:'cancel'}]);}:undefined}
+      accessibilityActions={menu?.map(item=>({name:item.text,label:item.text}))}
+      onAccessibilityAction={event=>menu?.find(item=>item.text===event.nativeEvent.actionName)?.onPress()}
       style={({pressed})=>({minHeight:44,flexDirection:'row',alignItems:'center',gap:8,padding:8,borderRadius:10,backgroundColor:pressed?colors.soft:colors.panel})}>
       <Ionicons accessible={false} name={icon} size={19} color={colors.accent}/>
       <Text style={{color:colors.ink,flexShrink:1}}>{label}</Text>
@@ -75,34 +80,36 @@ export default function AppFileContainer({ app, token, colors, back, service, in
       <View style={{flex:1}}>{action(record.id+'.json',()=>{
         setDownloadError('');
         void shareDownload(path+'/'+encodeURIComponent(record.id),record.id+'.json',token).catch(()=>setDownloadError('Could not download this record.'));
-      },'document-outline')}</View>
+      },'document-outline',app.canManage&&!service?[{text:'Edit',onPress:()=>void editor.edit(collection,record.id)}]:undefined)}</View>
       <Text style={{color:colors.muted}}>{formatBytes(record.bytes)}</Text>
-      {app.canManage&&!service&&<Pressable accessibilityRole="button" accessibilityLabel={'Edit '+record.id} onPress={()=>void editor.edit(collection,record.id)} style={{padding:12}} disabled={busy}>
+      {!compact&&app.canManage&&!service&&<Pressable accessibilityRole="button" accessibilityLabel={'Edit '+record.id} onPress={()=>void editor.edit(collection,record.id)} style={{padding:12}} disabled={busy}>
         <Ionicons name="pencil-outline" size={19} color={colors.accent}/>
       </Pressable>}
     </View>)}
     {!!folder?.nextCursor&&action('Load more',()=>void more(),'ellipsis-horizontal')}
-    {!collection&&files?.files.map(file=><View style={fileRow} key={file.id}>
-      <View style={{flex:1}}>{action(file.name,()=>{
-        setDownloadError('');
-        void shareDownload(filePath+'/'+file.id,file.name,token).catch(()=>setDownloadError('Could not download this file.'));
-      },'document-outline')}</View>
-      <Text style={{color:colors.muted}}>{formatBytes(file.size)}</Text>
-      {!service&&file.browseable&&file.editable&&<View style={{flexDirection:'row'}}>
-        {([
-          ['Rename','pencil-outline',()=>edits.setRename({file,name:file.name})],
-          ['Replace','swap-horizontal-outline',()=>void pickDocumentsAsync(false).then(([picked])=>{
-            if(picked)edits.replace(file,{...picked,name:file.name});
-          }).catch(edits.report)],
-          ['Delete','trash-outline',()=>showDialog('Permanently delete '+file.name+'?',undefined,[
-            {text:'Cancel',style:'cancel'},{text:'Delete file',style:'destructive',onPress:()=>void edits.change(file,'DELETE',{})},
-          ])],
-        ] as const).map(([label,icon,press])=><Pressable key={label} accessibilityRole="button" accessibilityLabel={label+' '+file.name}
+    {!collection&&files?.files.map(file=>{
+      const actions=!service&&file.browseable&&file.editable?([
+        ['Rename','pencil-outline',()=>edits.setRename({file,name:file.name})],
+        ['Replace','swap-horizontal-outline',()=>void pickDocumentsAsync(false).then(([picked])=>{
+          if(picked)edits.replace(file,{...picked,name:file.name});
+        }).catch(edits.report)],
+        ['Delete','trash-outline',()=>showDialog('Permanently delete '+file.name+'?',undefined,[
+          {text:'Cancel',style:'cancel'},{text:'Delete file',style:'destructive',onPress:()=>void edits.change(file,'DELETE',{})},
+        ])],
+      ] as const):[];
+      const menu=actions.map(([text,,onPress])=>({text,onPress,style:text==='Delete'?'destructive' as const:undefined}));
+      return <View style={fileRow} key={file.id}>
+        <View style={{flex:1}}>{action(file.name,()=>{
+          setDownloadError('');
+          void shareDownload(filePath+'/'+file.id,file.name,token).catch(()=>setDownloadError('Could not download this file.'));
+        },'document-outline',edits.busy?undefined:menu)}</View>
+        <Text style={{color:colors.muted}}>{formatBytes(file.size)}</Text>
+        {!compact&&actions.map(([label,icon,press])=><Pressable key={label} accessibilityRole="button" accessibilityLabel={label+' '+file.name}
           disabled={edits.busy} onPress={press} style={{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'}}>
           <Ionicons accessible={false} name={icon} size={18} color={label==='Delete'?colors.danger:colors.accent}/>
         </Pressable>)}
-      </View>}
-    </View>)}
+      </View>;
+    })}
     {edits.transfer.rows.map(row=><View key={row.key}>
       <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{row.finishing?'Saving ': 'Replacing '}{row.name} · {row.size?Math.floor(row.sent/row.size*100):0}%</Text>
       {!row.finishing&&action('Cancel replacement',()=>edits.transfer.cancel(row.key),'close-outline')}

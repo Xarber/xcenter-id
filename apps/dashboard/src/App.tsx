@@ -16,7 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { openBrowserAsync } from 'expo-web-browser';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native';
-import { Tabs } from 'react-native-screens';
+import { Tabs, ScreenStack, ScreenStackItem } from 'react-native-screens';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import DrawerLayout, { DrawerPosition, DrawerType, type DrawerLayoutMethods } from 'react-native-gesture-handler/ReanimatedDrawerLayout';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -24,8 +24,9 @@ import { AccountEntry } from '@authnjs/expo';
 import { sample } from './sample';
 import NativeFileStack from './NativeFileStack';
 import NativeSections, { type NativeSection } from './NativeSections';
+import AppBackups from './AppBackups';
 import {isPrimaryTab,primaryTabFor,nativeRoute,type NativeRoute} from './native-navigation';
-import { AccountRequestError, accountHost, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
+import { AccountRequestError, accountHost, cleanupNativePasskeys, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
 import type {Account} from './web-account';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
@@ -70,6 +71,7 @@ function NativeAccount() {
   const [preferences,setPreferences]=useState(()=>parsePreferences(null));
   const drawer=useRef<DrawerLayoutMethods|null>(null);
   const [sidebarOpen,setSidebarOpen]=useState(false);
+  const [fileDepth,setFileDepth]=useState(1);
   const {width:windowWidth}=useWindowDimensions();
   const closeSidebar=()=>drawer.current?.closeDrawer();
   useEffect(()=>{
@@ -92,9 +94,28 @@ function NativeAccount() {
   function preference(value:typeof preferences){setAccountLanguage(value.language);setPreferences(value);void AsyncStorage.setItem(preferencesKey,JSON.stringify(value));}
   const dark=preferences.theme==='dark'||preferences.theme==='system'&&systemTheme==='dark';
   const colors=dashboardThemes[dark?'dark':'light'];
-  const [route,setRoute]=useState<NativeRoute<(typeof pages)[number][0]>>(()=>nativeRoute('dashboard'));
+  type DashboardRoute=NativeRoute<(typeof pages)[number][0]>;
+  const [routes,setRoutes]=useState<DashboardRoute[]>(()=>[nativeRoute('dashboard')]);
+  const route=routes[routes.length-1];
   const tab=pageById[route.page];
-  const setTab=(page:(typeof pages)[number],client?:string)=>setRoute(nativeRoute(page[0],client));
+  const setTab=(page:(typeof pages)[number],client?:string)=>setRoutes([nativeRoute(page[0],client)]);
+  const routeID=(item:DashboardRoute)=>item.page+':'+item.permissionClient+':'+(item.backupClient??'');
+  const pushTab=(page:(typeof pages)[number],client?:string)=>{
+    if(isPrimaryTab(page[0])&&!(page[0]==='apps'&&client)){setTab(page,client);return;}
+    const next=nativeRoute(page[0],client);
+    setRoutes(current=>{
+      const existing=current.findIndex(item=>routeID(item)===routeID(next));
+      return existing>=0?current.slice(0,existing+1):[...current,next];
+    });
+  };
+  function popTab(id:string,count:number){
+    setRoutes(current=>routeID(current[current.length-1])===id?current.slice(0,Math.max(1,current.length-count)):current);
+  }
+  useEffect(()=>{
+    if(routes.length<2||sidebarOpen)return;
+    const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{popTab(routeID(route),1);return true;});
+    return ()=>subscription.remove();
+  },[routes,sidebarOpen]);
   const nativeTabProvenance = useRef(0);
   const [token,setToken]=useState<string|null>(null);
   const [account,setAccount]=useState<Account|null>(null);
@@ -261,7 +282,8 @@ function NativeAccount() {
     setPending(true);setError('');
     try{
       if(!await nativeReauthenticate(token))return;
-      await nativeRequest('delete',token,{confirmation:deleteName});
+      const result=await nativeRequest('delete',token,{confirmation:deleteName});
+      await cleanupNativePasskeys(result.credentialCleanup);
       await forget(token);setDeleteName(null);
     }catch(failure){setError(failure instanceof Error?failure.message:'Could not delete the account.');}
     finally{setPending(false);}
@@ -309,8 +331,8 @@ function NativeAccount() {
     </ScrollView>
   </SafeAreaView>;
   const showTabs=!!(token && account && !locked);
-  const selectedTab=primaryTabFor(tab[0]);
-  const renderBody=()=> <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled">
+  const selectedTab=primaryTabFor(routes[0].page);
+  const renderBody=(screenRoute:DashboardRoute=route)=>{const tab=pageById[screenRoute.page];return <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled">
         {loading?<ActivityIndicator accessibilityLabel="Opening account"/>:locked&&token?
           <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
             <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>Account locked</Text>
@@ -356,8 +378,8 @@ function NativeAccount() {
           </Modal>
           {action('Theme · '+preferences.theme,'contrast-outline',()=>setPicker('theme'))}
           {action('Language · '+(languages.find(([id])=>id===preferences.language)?.[1]??'System language'),'language-outline',()=>setPicker('language'))}
-          {action('Mail app access','mail-open-outline',()=>setTab(pages.find(page=>page[0]==='mail-clients')!))}
-          {action('Support','help-circle-outline',()=>setTab(pages.find(page=>page[0]==='support')!))}
+          {action('Mail app access','mail-open-outline',()=>pushTab(pages.find(page=>page[0]==='mail-clients')!))}
+          {action('Support','help-circle-outline',()=>pushTab(pages.find(page=>page[0]==='support')!))}
           {action('Developer documentation','book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}
           {action('View introduction' ,'information-circle-outline',()=>{setIntroStep(0);setIntro(true);})}
           {action('Version history','book-outline',()=>openRelease('history'))}
@@ -388,11 +410,11 @@ function NativeAccount() {
               {text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>void deleteAccount()},
             ]))}
           </View>}
-        </View>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
+        </View>:screenRoute.backupClient?<AppBackups client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
           expired={()=>void load(token).catch(()=>setError('Could not check your account.'))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
-          permissionClient={route.permissionClient} navigate={(id,client)=>{const next=pages.find(page=>page[0]===id);if(next)setTab(next,client);}}/>}
+          permissionClient={screenRoute.permissionClient} navigate={(id,client)=>{const next=pages.find(page=>page[0]===id);if(next)pushTab(next,client);}}/>}
         {error&&!signedOut&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{error}</Text>}</>}
-  </ScrollView>;
+  </ScrollView>;};
   const screen=<SafeAreaView edges={showTabs?['top','left','right']:undefined}
     style={[styles.screen,{backgroundColor:signedOut?'#101c36':colors.background}]}>
     <StatusBar barStyle={signedOut||dark?'light-content':'dark-content'}/>
@@ -431,14 +453,18 @@ function NativeAccount() {
         selected:{tabBarItemIconColor:colors.accent,tabBarItemTitleFontColor:colors.accent},
       }}}
     >{selectedTab===id?(id==='files'&&account&&token?<NativeFileStack key={account.id??token}
-      account={account} token={token} colors={colors} reload={()=>load(token)}
+      account={account} token={token} colors={colors} reload={()=>load(token)} onDepthChange={setFileDepth}
       expired={()=>void load(token).catch(()=>setError('Could not check your account.'))}
       passkeys={()=>void openPasskeyEnrollment()} permissionClient="" navigate={()=>{}}
-    />:renderBody()):null}</Tabs.Screen>)}</Tabs.Host>:renderBody()}
+    />:<ScreenStack style={{flex:1}}>{routes.map((item,index)=><ScreenStackItem
+      key={routeID(item)} screenId={routeID(item)} stackPresentation="push" gestureEnabled={index>0}
+      fullScreenSwipeEnabled={index>0} onDismissed={({nativeEvent})=>popTab(routeID(item),nativeEvent.dismissCount)}
+      headerConfig={{hidden:index===0,title:item.backupClient?'App backups':pageById[item.page][1],backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
+      contentStyle={{backgroundColor:colors.background}}>{renderBody(item)}</ScreenStackItem>)}</ScreenStack>):null}</Tabs.Screen>)}</Tabs.Host>:renderBody()}
   </SafeAreaView>;
   if(!showTabs||!account)return screen;
   return <DrawerLayout ref={drawer} drawerPosition={DrawerPosition.LEFT} drawerType={DrawerType.FRONT}
-    drawerWidth={Math.min(320, Math.round(windowWidth*.85))} edgeWidth={24}
+    drawerWidth={Math.min(320, Math.round(windowWidth*.85))} edgeWidth={routes.length>1||fileDepth>1?0:24}
     drawerBackgroundColor={colors.panel} overlayColor="#0007"
     onDrawerOpen={()=>setSidebarOpen(true)} onDrawerClose={()=>{setSidebarOpen(false);setSwitching(false);}}
     renderNavigationView={()=> <SafeAreaView style={styles.sidebar} onAccessibilityEscape={closeSidebar}

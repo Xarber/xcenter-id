@@ -27,6 +27,11 @@ export function openSecureFolders({db,key,origin,accounts,protectContents,now=Da
   function web(req,session){
     return !!session?.hash&&!!req.headers.cookie&&!req.headers.authorization&&!req.headers['x-authnjs-native'];
   }
+  function trusted(req,session){
+    if(web(req,session))return true;
+    const active=accounts.nativeCurrent?.(req);
+    return !!active?.hash&&active.hash===session?.hash&&active.owner===session.owner;
+  }
   function clean(map){
     const time=now();
     for(const [key,value] of map)if(value.expires<=time)map.delete(key);
@@ -61,7 +66,7 @@ export function openSecureFolders({db,key,origin,accounts,protectContents,now=Da
       const lock=item.get(owner,id);
       if(!lock)continue;
       if(lock.hidden_key&&!canReveal(session,id))return {status:404,error:'Folder unavailable.'};
-      if(!web(req,session))return disclose?{status:423,error:'Open Files in the X-Center ID website to unlock this folder.',folder:id,method:lock.method}:{status:404,error:'Folder unavailable.'};
+      if(!trusted(req,session))return disclose?{status:423,error:'Unlock the secure folder using the account manager.',folder:id,method:lock.method}:{status:404,error:'Folder unavailable.'};
       const grant=grants.get(bucketKey(session,id));
       if(!grant||grant.expires<=now())return disclose?{status:423,error:'Unlock the secure folder to continue.',folder:id,method:lock.method}:{status:404,error:'Folder unavailable.'};
       if(touch){
@@ -79,6 +84,10 @@ export function openSecureFolders({db,key,origin,accounts,protectContents,now=Da
     grants.delete(bucketKey(session,folder));
     revealed.delete(bucketKey(session,folder));
     for(const [ticket,value] of challenges)if(value.hash===session.hash&&value.folder===folder)challenges.delete(ticket);
+  }
+  function endScope(session){
+    for(const map of [grants,revealed])for(const key of map.keys())if(key.startsWith(session.hash+':'))map.delete(key);
+    for(const [ticket,value] of challenges)if(value.hash===session.hash)challenges.delete(ticket);
   }
   function pinVerifier(owner,pin){
     if(typeof pin!=='string'||!pinPattern.test(pin))throw problem(422,'Use a PIN with 4–12 digits. Six or more is recommended.');
@@ -161,17 +170,16 @@ export function openSecureFolders({db,key,origin,accounts,protectContents,now=Da
   return {
     lock: (owner,id)=>item.get(owner,id),
     hasCredential:id=>!!credentials.get(id),
+    credentialIds:owner=>db.prepare('SELECT credential_id AS id FROM secure_folders WHERE owner=? AND credential_id IS NOT NULL').all(owner).map(row=>row.id),
     web,
+    trusted,
     access,
     canReveal,
-    endScope(session){
-      for(const map of [grants,revealed])for(const key of map.keys())if(key.startsWith(session.hash+':'))map.delete(key);
-      for(const [ticket,value] of challenges)if(value.hash===session.hash)challenges.delete(ticket);
-    },
+    endScope,
     hidden,
     prepare,
     insert,
-    async handle(req,session,action,input,findTrail){
+    async handle(req,session,action,input,findTrail,stillAllowed=()=>true){
       const owner=session.owner;
       if(!session.hash)throw problem(403,'Sign in to X-Center ID.');
       if(action==='reveal'){
@@ -184,7 +192,11 @@ export function openSecureFolders({db,key,origin,accounts,protectContents,now=Da
         reveal(session,folder);
         return {folder,parent:parents.at(-1)??null};
       }
-      if(!web(req,session))throw problem(403,'Use the X-Center ID website for secure folders.');
+      if(!trusted(req,session))throw problem(403,'Use the X-Center ID account manager for secure folders.');
+      if(action==='reset'){
+        endScope(session);
+        return {ok:true};
+      }
       if(action==='leave'){
         const from=typeof input.from==='string'&&uid.test(input.from)?findTrail(input.from):null;
         const target=typeof input.target==='string'&&uid.test(input.target)?findTrail(input.target):null;
@@ -260,6 +272,7 @@ export function openSecureFolders({db,key,origin,accounts,protectContents,now=Da
           !db.prepare('UPDATE secure_folders SET counter=? WHERE owner=? AND folder=? AND counter=?')
             .run(result.authenticationInfo.newCounter,owner,folder,lock.counter).changes)throw problem(403,'Could not verify the folder passkey.');
       }else throw problem(405,'Folder action unavailable.');
+      if(!stillAllowed())throw problem(409,'Folder approval expired.');
       grant(session,folder);
       if(lock.hidden_key)reveal(session,folder);
       return {ok:true};

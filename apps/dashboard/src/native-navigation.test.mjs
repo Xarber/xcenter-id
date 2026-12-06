@@ -14,6 +14,7 @@ test('app permission target travels with the section rather than the old compone
   assert.deepEqual(nativeRoute('permissions','xid-example'),{page:'permissions',permissionClient:'xid-example'});
   assert.deepEqual(nativeRoute('permissions'),{page:'permissions',permissionClient:''});
   assert.deepEqual(nativeRoute('dashboard','xid-example'),{page:'dashboard',permissionClient:''});
+  assert.deepEqual(nativeRoute('apps','xid-example'),{page:'apps',permissionClient:'',backupClient:'xid-example'});
 });
 
 test('folders push onto history and opening an ancestor pops to its existing screen',()=>{

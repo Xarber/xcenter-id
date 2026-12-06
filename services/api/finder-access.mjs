@@ -11,6 +11,9 @@ const lockVersion=lock=>JSON.stringify([lock.method,lock.credential_id,lock.salt
 
 export function createFinderAccess({secure,accounts,trail,folderName,now=Date.now}){
   const mounts=new Map(), approvals=new Map();
+  const approvalLive=approval=>approval.native
+    ?approval.expires>now()&&accounts.sessionActive?.(approval.mount.identity.owner,approval.mount.source)===true
+    :live(approval.mount);
   function clean(){
     for(const [key,mount] of mounts)if(!live(mount))close(key,mount);
     for(const [key,approval] of approvals)if(approval.expires<=now())approvals.delete(key);
@@ -46,8 +49,44 @@ export function createFinderAccess({secure,accounts,trail,folderName,now=Date.no
   }
   async function handle(req,identity,input){
     clean();
-    if(!secure.web(req,identity))throw problem(403,'Use the account manager to connect Finder.');
     const action=input?.action;
+    const native=accounts.nativeCurrent?.(req);
+    if(native&&native.hash===identity.hash&&native.owner===identity.owner){
+      if(action==='native-enroll'){
+        const folder=input.folder??null;
+        const ids=folder===null?[]:typeof folder==='string'&&folderPattern.test(folder)&&trail(identity.owner,folder);
+        if(!ids||secure.access(req,identity,ids))throw problem(404,'Folder unavailable.');
+        if(approvals.size>=1000)throw problem(429,'Too many pending approvals.');
+        const ticket=random();
+        approvals.set(digest(ticket),{native:true,enroll:true,mount:{source:identity.hash,identity},folder,
+          operation:'open',method:'passkey',expires:now()+lifetime});
+        return {ticket};
+      }
+      if(action==='native-request'){
+        const folder=input.folder,ids=typeof folder==='string'&&folderPattern.test(folder)&&trail(identity.owner,folder);
+        const lock=ids&&secure.lock(identity.owner,folder);
+        if(!lock||lock.method!=='passkey'||lock.hidden_key&&!secure.canReveal(identity,folder)||
+          secure.access(req,identity,ids.slice(0,-1)))throw problem(404,'Folder unavailable.');
+        if(approvals.size>=1000)throw problem(429,'Too many pending approvals.');
+        const ticket=random();
+        approvals.set(digest(ticket),{native:true,mount:{source:identity.hash,identity},folder,
+          operation:'open',method:lock.method,lockVersion:lockVersion(lock),expires:now()+lifetime});
+        return {ticket};
+      }
+      const approval=typeof input?.ticket==='string'&&tokenPattern.test(input.ticket)&&approvals.get(digest(input.ticket));
+      if(!approval?.native||approval.mount.source!==identity.hash||!approvalLive(approval))throw problem(404,'Folder approval expired.');
+      if(action==='native-status'){
+        if(approval.approved)approvals.delete(digest(input.ticket));
+        return {approved:!!approval.approved,...(approval.registration?{registration:approval.registration}:{})};
+      }
+      if(action==='native-cancel'){
+        approvals.delete(digest(input.ticket));
+        if(!approval.enroll)await secure.handle(req,identity,'lock',{folder:approval.folder},id=>trail(identity.owner,id));
+        return {ok:true};
+      }
+      throw problem(405,'Folder approval unavailable.');
+    }
+    if(!secure.web(req,identity))throw problem(403,'Use the account manager to connect Finder.');
     if(action==='start'){
       if(mounts.size>=1000)throw problem(429,'Too many active connections.');
       const token=random(),key=digest(token);
@@ -84,13 +123,29 @@ export function createFinderAccess({secure,accounts,trail,folderName,now=Date.no
       return {ticket,method:lock.method};
     }
     const approval=typeof input?.ticket==='string'&&tokenPattern.test(input.ticket)&&approvals.get(digest(input.ticket));
-    if(!approval||!live(approval.mount)||approval.mount.identity.owner!==identity.owner)throw problem(404,'Folder approval expired.');
+    if(!approval||!approvalLive(approval)||approval.mount.identity.owner!==identity.owner)throw problem(404,'Folder approval expired.');
     if(action==='status'){
       if(mount!==approval.mount)throw problem(404,'Folder approval expired.');
       if(approval.approved&&approval.operation==='open')approvals.delete(digest(input.ticket));
       return {approved:!!approval.approved};
     }
     const lock=secure.lock(identity.owner,approval.folder);
+    if(approval.enroll){
+      if(approval.approved)throw problem(409,'Folder approval expired.');
+      if(action==='info')return {method:'passkey',operation:'enroll',native:true,name:approval.folder?folderName(identity.owner,approval.folder):'New secure folder'};
+      if(action==='cancel'){approvals.delete(digest(input.ticket));return {ok:true};}
+      if(action==='options'){
+        const result=await secure.handle(req,approval.mount.identity,'enroll',approval.folder?{folder:approval.folder}:{},id=>trail(identity.owner,id));
+        approval.challenge=result.ticket;
+        return result;
+      }
+      if(action==='confirm'&&approval.challenge&&input.challenge===approval.challenge&&input.response&&typeof input.response.id==='string'){
+        approval.registration={method:'passkey',ticket:input.challenge,response:input.response};
+        approval.approved=true;
+        return {ok:true};
+      }
+      throw problem(405,'Folder enrollment unavailable.');
+    }
     if(!lock||lockVersion(lock)!==approval.lockVersion||approval.approved)throw problem(409,'Folder approval expired.');
     if(action==='info'){
       if(approval.destination){
@@ -98,7 +153,7 @@ export function createFinderAccess({secure,accounts,trail,folderName,now=Date.no
         const ids=parent?trail(identity.owner,parent):[];
         if(!ids||secure.access(req,approval.mount.identity,ids))throw problem(404,'Destination unavailable.');
       }
-      return {method:approval.method,operation:approval.operation,name:folderName(identity.owner,approval.folder),...(approval.destination?{destination:destinationLabel(identity.owner,approval.destination)}:{})};
+      return {method:approval.method,operation:approval.operation,name:folderName(identity.owner,approval.folder),native:!!approval.native,...(approval.destination?{destination:destinationLabel(identity.owner,approval.destination)}:{})};
     }
     if(action==='cancel'){approvals.delete(digest(input.ticket));return {ok:true};}
     if(action==='options'&&approval.method==='passkey'){
@@ -107,8 +162,9 @@ export function createFinderAccess({secure,accounts,trail,folderName,now=Date.no
     if(action==='confirm'){
       if(approval.method==='pin'&&identity.hash!==approval.mount.source)throw problem(403,'Confirm the PIN in the desktop app.');
       await secure.handle(req,{...approval.mount.identity,sourceHash:identity.hash},'unlock',
-        {folder:approval.folder,pin:input.pin,ticket:input.challenge,response:input.response},id=>trail(identity.owner,id));
-      if(!live(approval.mount)||approvals.get(digest(input.ticket))!==approval)throw problem(409,'Folder approval expired.');
+        {folder:approval.folder,pin:input.pin,ticket:input.challenge,response:input.response},id=>trail(identity.owner,id),
+        ()=>approvalLive(approval)&&approvals.get(digest(input.ticket))===approval);
+      if(!approvalLive(approval)||approvals.get(digest(input.ticket))!==approval)throw problem(409,'Folder approval expired.');
       approval.approved=true;
       return {ok:true};
     }

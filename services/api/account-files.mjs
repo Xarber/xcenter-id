@@ -310,7 +310,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const missing={status:404,error:'Folder unavailable.'};
     function guardFolder(folder,disclose=false,touch=false){
       const ids=destination(owner,folder??null);
-      if(!ids||(finderView&&ids.some(id=>secure.lock(owner,id))))return missing;
+      if(!ids||((finderView||delegated)&&ids.some(id=>secure.lock(owner,id))))return missing;
       return secure.access(req,folderSession,ids,{touch:touch&&!mount,disclose:!delegated&&disclose});
     }
     function guardFile(id,disclose=false,touch=false){
@@ -325,7 +325,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const lock=secure.lock(owner,row.id);
       return {...unpack(row,false),...(lock?{secure:true,method:lock.method,...(lock.hidden_key?{hidden:true}:{})}:{})};
     }
-    const secureAction=/^\/account\/files\/secure\/(enroll|configure|reveal|unlock|options|hide|unhide|pin|leave|lock)$/.exec(path)?.[1];
+    const secureAction=/^\/account\/files\/secure\/(enroll|configure|reveal|unlock|options|hide|unhide|pin|leave|lock|reset)$/.exec(path)?.[1];
     if(secureAction){
       if(delegated||req.method!=='POST'||!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent'){
         return json(res,403,{error:'Use the account dashboard for secure folders.'});
@@ -334,7 +334,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       try{
         const input=await readInput(req,32768);
         if(!input||typeof input!=='object'||!await stillAuthorized())return json(res,403,{error:'Sign in again.'});
-        return json(res,200,await secure.handle(req,identity,secureAction,input,folder=>ancestry(owner,folder)));
+        const result=await secure.handle(req,identity,secureAction,input,folder=>ancestry(owner,folder));
+        return json(res,200,{...result,...(accounts.credentialCleanup?.(result.folderCredentials)??{})});
       }catch(error){if(!error.status)throw error;return json(res,error.status,{error:error.message});}
     }
     if(delegated&&shared&&!friends)return json(res,404,{error:'Shared files unavailable.'});
@@ -467,7 +468,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         for(const selected of folders){clearOrphans.run(selected);folderRemove.run(owner,selected);}
         return 200;
       });
-      return json(res,result,result===200?{ok:true,...(folderCredentials.length?{folderCredentials}:{})}:result===404?{error:'Folder unavailable.'}:{error:'Use the dashboard to remove the folder and its contents.'});
+      return json(res,result,result===200?{ok:true,...(folderCredentials.length?{folderCredentials,...(accounts.credentialCleanup?.(folderCredentials)??{})}:{})}:result===404?{error:'Folder unavailable.'}:{error:'Use the dashboard to remove the folder and its contents.'});
     }
     if(req.method==='DELETE'&&individual){
       const deleted=transaction(()=>{
@@ -545,7 +546,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(foldersRoute&&!delegated&&secure.hidden(owner,name))return json(res,409,{error:'Open the matching folder from New folder.'});
     let protection;
     if(foldersRoute&&input.secure!==undefined){
-      if(delegated||!secure.web(req,identity))return json(res,403,{error:'Create the secure folder in the X-Center ID website.'});
+      if(delegated||!secure.trusted(req,identity))return json(res,403,{error:'Create the secure folder in the account manager.'});
       if(!secureFoldersEnabled())return json(res,503,{error:'Secure folder creation is temporarily unavailable.'});
       try{protection=await secure.prepare(identity,input.secure);}
       catch(error){if(!error.status)throw error;return json(res,error.status,{error:error.message});}
@@ -575,6 +576,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   };
   return Object.assign(handle,{
     isFolderPasskey:id=>secure.hasCredential(id),
+    folderCredentialIds:owner=>secure.credentialIds(owner),
     fileBytes:owner=>count.get(owner).bytes+transfers.reserved(owner),
     removeAccount:owner=>transaction(()=>{
       removeOwnedShares.run(owner,owner);

@@ -11,7 +11,7 @@ export type FolderProtection =
   | {kind:'settings';folder:string;method?:'pin'|'passkey';hidden:boolean;name:string;editing?:FolderSetting};
 
 export default function SecureFolderDialog({task,complete,cancel}:{
-  task:FolderProtection;complete:(id?:string, outcome?:'deleted')=>Promise<void>;cancel:()=>void;
+  task:FolderProtection;complete:(id?:string, outcome?:'deleted',cleanupNotice?:string)=>Promise<void>;cancel:()=>void;
 }){
   const dialog=useRef<HTMLDialogElement>(null);
   const [method,setMethod]=useState<'pin'|'passkey'|null>(null);
@@ -43,21 +43,22 @@ export default function SecureFolderDialog({task,complete,cancel}:{
     try{
       if(task.kind==='settings'){
         const {folder}=task;
+        let cleanupNotice:string|undefined;
         if(!values)await api('files/secure/unhide',{folder});
         else if(editing==='phrase')await api('files/secure/hide',{folder,phrase:values.get('phrase')});
         else if(editing==='method'||editing==='regular'){
           const lock=editing==='regular'?{method:'regular'}:await credentials(values,folder);
           const result=await api('files/secure/configure',{folder,...lock});
-          void removeFolderPasskeys(result.folderCredentials).catch(()=>{});
+          if(!await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup))cleanupNotice='Folder passkey revoked. Remove its saved copy in your password manager if it remains visible.';
         }else if(editing==='name'){
           await api('files/folders/'+folder,{name:values.get('name')},'PATCH');
         }else if(editing==='delete'){
           const result=await api('files/folders/'+folder+'?recursive=1',{},'DELETE');
-          void removeFolderPasskeys(result.folderCredentials).catch(()=>{});
-          await complete(undefined,'deleted');
+          if(!await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup))cleanupNotice='Folder passkey revoked. Remove its saved copy in your password manager if it remains visible.';
+          await complete(undefined,'deleted',cleanupNotice);
           return;
         }else return;
-        await complete();
+        await complete(undefined,undefined,cleanupNotice);
       }else if(task.kind==='create'){
         if(!selected)return;
         const secure=await credentials(values);
@@ -144,8 +145,14 @@ export default function SecureFolderDialog({task,complete,cancel}:{
   </dialog>;
 }
 
-export async function removeFolderPasskeys(ids:readonly string[]=[]){
+export async function removeFolderPasskeys(ids:readonly string[]=[],receipt?:string){
   const manager=window.PublicKeyCredential as typeof PublicKeyCredential|undefined;
-  if(!manager?.signalUnknownCredential)return;
-  await Promise.allSettled(ids.map(credentialId=>manager.signalUnknownCredential({rpId:location.hostname,credentialId})));
+  if(!ids.length)return true;
+  if(/\bXCenterIDDesktop\//.test(navigator.userAgent)&&receipt&&/^[A-Za-z0-9_-]{43}$/.test(receipt)){
+    window.open('/passkey-cleanup#'+receipt,'_blank','noopener');
+    return true;
+  }
+  if(!manager?.signalUnknownCredential)return false;
+  const results=await Promise.allSettled(ids.map(credentialId=>manager.signalUnknownCredential({rpId:location.hostname,credentialId})));
+  return results.every(result=>result.status==='fulfilled');
 }

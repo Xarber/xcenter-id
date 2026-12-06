@@ -7,7 +7,7 @@ import {nativeReauthenticate,nativeRequest} from './native-account';
 import {formatBytes} from './storage-summary';
 import {useDialog} from './dialog-model';
 
-export default function AppBackups({client,back,token,colors}:{client:string;back:()=>void;token:string;colors:{ink:string;muted:string;accent:string;line:string}}){
+export default function AppBackups({client,back,token,colors}:{client:string;back?:()=>void;token:string;colors:{ink:string;muted:string;accent:string;line:string}}){
   const [data,setData]=useState<Backups|null>(null),[busy,setBusy]=useState(false),[status,setStatus]=useState('');
   const [details,setDetails]=useState<string|null>(null);
   const dialog=useDialog();
@@ -30,7 +30,7 @@ export default function AppBackups({client,back,token,colors}:{client:string;bac
     </Pressable>;
   }
   return <View style={{gap:12}}>
-    {button('Back to apps',back)}
+    {back&&button('Back to apps',back)}
     <Text accessibilityRole="header" style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>App backups</Text>
     {!data&&!status&&<Text style={{color:colors.muted}}>Loading backups…</Text>}
     {data&&!data.policy&&<Text style={{color:colors.muted}}>This app has not enabled backups.</Text>}

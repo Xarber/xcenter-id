@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, generateKeyPairSync, sign } from 'node:crypto';
+import {isoCBOR} from '@simplewebauthn/server/helpers';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
@@ -315,6 +316,7 @@ test('secure file trees deny delegated tokens, keep browser unlocks separate, an
   };
   const identity={
     current:req=>sessions[req.headers.cookie?.split('=')[1]??(req.headers.authorization==='Bearer native'?'native':'')],
+    nativeCurrent:req=>req.headers.authorization==='Bearer native'&&!req.headers.origin&&!req.headers.cookie&&req.headers['x-authnjs-native']==='account-manager'?sessions.native:null,
     allowsMutation:req=>req.headers.origin===origin||req.headers.authorization==='Bearer native',
     username:owner=>owner,
   };
@@ -387,6 +389,17 @@ test('secure file trees deny delegated tokens, keep browser unlocks separate, an
   assert.equal((await call('browser','/'+file,'PATCH',{name:'edited.txt'})).status,200);
   assert.equal((await call('other','/'+file+'?metadata=1')).status,404);
   assert.equal((await call('native','/'+file)).status,404);
+  const nativeCall=(path,method='GET',body)=>fetch(base+'/account/files'+path,{
+    method,headers:{'content-type':'application/json','x-authnjs-request':'account-consent','x-authnjs-native':'account-manager',authorization:'Bearer native'},
+    ...(body?{body:JSON.stringify(body)}:{}),
+  });
+  assert.equal((await nativeCall('?folder='+vault)).status,423);
+  assert.equal((await nativeCall('/secure/unlock','POST',{folder:vault,pin:'wrong'})).status,403);
+  assert.equal((await nativeCall('/secure/unlock','POST',{folder:vault,pin})).status,200);
+  assert.equal(await (await nativeCall('/'+file)).text(),contents.toString());
+  assert.equal((await nativeCall('/secure/leave','POST',{from:nested,target:outer})).status,200);
+  assert.equal((await nativeCall('/'+file)).status,404);
+  assert.equal(await (await call('browser','/'+file)).text(),contents.toString());
   assert.equal((await call('app','?folder='+nested)).status,404);
   assert.equal((await call('app','/'+file)).status,404);
   assert.equal((await call('app','/'+file,'DELETE')).status,404);
@@ -561,4 +574,72 @@ test('Finder cannot recursively remove or move a regular parent containing separ
   assert.equal((await call('/folders/'+parent+'?recursive=1','DELETE',undefined,{...mount,'if-match':entry.revision})).status,409);
   assert.equal((await call('/folders/'+parent,'PATCH',{folder:destination,name:'Ordinary'}, {...mount,'if-match':entry.revision})).status,409);
   assert.equal((await call('?folder='+child,'GET',undefined,mount)).status,200);
+});
+
+test('native folder enrollment and browser passkey unlock stay bound to the requesting native session',async t=>{
+  const sessions={native:{owner:'first',hash:'native'},otherNative:{owner:'first',hash:'otherNative'},browser:{owner:'first',hash:'browser'},stranger:{owner:'second',hash:'stranger'}};
+  const current=req=>sessions[req.headers.cookie?.split('=')[1]??req.headers.authorization?.slice(7)];
+  const nativeCurrent=req=>req.headers['x-authnjs-native']==='account-manager'&&!req.headers.cookie&&!req.headers.origin?current(req):null;
+  let live=true;
+  const identity={current,nativeCurrent,credentialCleanup:ids=>ids?.length?{credentialCleanup:'fixture-receipt'}:{},allowsMutation:req=>!!nativeCurrent(req)||req.headers.origin===origin,sessionActive:(owner,hash)=>live&&sessions[hash]?.owner===owner};
+  const handle=createAccountFiles({database:':memory:',key:randomBytes(32),accounts:identity,origin});
+  const server=createServer((req,res)=>void handle(req,res,new URL(req.url,origin).pathname).catch(error=>res.writeHead(500).end(error.message))).listen(0,'127.0.0.1');
+  await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/account/files';
+  const call=(session,path,body,method=body?'POST':'GET')=>fetch(base+path,{
+    method,headers:{'content-type':'application/json','x-authnjs-request':'account-consent',...(session.endsWith('ative')||session==='native'?{'x-authnjs-native':'account-manager',authorization:'Bearer '+session}:{origin,cookie:'session='+session})},
+    ...(body?{body:JSON.stringify(body)}:{}),
+  });
+  const action=(session,action,ticket,extra={})=>call(session,'/finder',{action,ticket,...extra});
+  const data=async response=>{assert.equal(response.status,200,await response.clone().text());return response.json();};
+  const enrollment=await data(await action('native','native-enroll',undefined,{folder:null}));
+  assert.equal((await action('stranger','info',enrollment.ticket)).status,404);
+  assert.equal((await action('otherNative','native-status',enrollment.ticket)).status,404);
+  const registration=await data(await action('browser','options',enrollment.ticket));
+  const options=registration.options;
+  const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const {x,y}=publicKey.export({format:'jwk'});
+  const idBytes=randomBytes(32),id=idBytes.toString('base64url');
+  const hash=input=>createHash('sha256').update(input).digest();
+  const rpHash=hash(new URL(origin).hostname);
+  const cose=isoCBOR.encode(new Map([[1,2],[3,-7],[-1,1],[-2,Buffer.from(x,'base64url')],[-3,Buffer.from(y,'base64url')]]));
+  const size=Buffer.alloc(2);size.writeUInt16BE(idBytes.length);
+  const authData=Buffer.concat([rpHash,Buffer.from([0x45,0,0,0,0]),Buffer.alloc(16),size,idBytes,Buffer.from(cose)]);
+  const client=Buffer.from(JSON.stringify({type:'webauthn.create',challenge:options.challenge,origin,crossOrigin:false}));
+  const response={id,rawId:id,type:'public-key',clientExtensionResults:{},response:{clientDataJSON:client.toString('base64url'),attestationObject:Buffer.from(isoCBOR.encode(new Map([['fmt','none'],['attStmt',new Map()],['authData',authData]]))).toString('base64url'),transports:['internal']}};
+  assert.equal((await action('browser','confirm',enrollment.ticket,{challenge:registration.ticket,response})).status,200);
+  const approved=await data(await action('native','native-status',enrollment.ticket));
+  assert.equal((await action('native','native-status',enrollment.ticket)).status,404);
+  const created=await call('native','/folders',{name:'Native passkey folder',secure:approved.registration});
+  assert.equal(created.status,201,await created.clone().text());
+  const {id:folder}=await created.json();
+  assert.equal((await call('native','?folder='+folder)).status,423);
+  const unlock=await data(await action('native','native-request',undefined,{folder}));
+  assert.equal((await action('stranger','options',unlock.ticket)).status,404);
+  async function authorize(unlock,counter){
+  const challenge=await data(await action('browser','options',unlock.ticket));
+  const authClient=Buffer.from(JSON.stringify({type:'webauthn.get',challenge:challenge.options.challenge,origin,crossOrigin:false}));
+  const assertionData=Buffer.concat([rpHash,Buffer.from([5,0,0,0,counter])]);
+  const signature=sign('sha256',Buffer.concat([assertionData,hash(authClient)]),privateKey);
+  const assertion={id,rawId:id,type:'public-key',clientExtensionResults:{},response:{clientDataJSON:authClient.toString('base64url'),authenticatorData:assertionData.toString('base64url'),signature:signature.toString('base64url')}};
+  assert.equal((await action('browser','confirm',unlock.ticket,{challenge:challenge.ticket,response:assertion})).status,200);
+  assert.equal((await data(await action('native','native-status',unlock.ticket))).approved,true);
+  }
+  await authorize(unlock,1);
+  assert.equal((await call('native','?folder='+folder)).status,200);
+  assert.equal((await call('otherNative','?folder='+folder)).status,423);
+  assert.equal((await call('browser','?folder='+folder)).status,423);
+  assert.equal((await call('native','/secure/reset',{})).status,200);
+  assert.equal((await call('native','?folder='+folder)).status,423);
+  const revoked=await data(await action('native','native-request',undefined,{folder}));
+  live=false;
+  assert.equal((await action('browser','options',revoked.ticket)).status,404);
+  live=true;
+  await authorize(await data(await action('native','native-request',undefined,{folder})),2);
+  assert.equal(handle.isFolderPasskey(id),true);
+  const removed=await data(await call('native','/folders/'+folder+'?recursive=1',undefined,'DELETE'));
+  assert.deepEqual(removed,{ok:true,folderCredentials:[id],credentialCleanup:'fixture-receipt'});
+  assert.equal(handle.isFolderPasskey(id),false);
+  assert.deepEqual(handle.folderCredentialIds('first'),[]);
+
 });

@@ -145,7 +145,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   function change(operation:()=>Promise<unknown>, message:string){
     setBusy(true);
     setStatus('');
-    void operation().then(load).then(()=>{setConfirm('');setCreating(false);setRenaming(null);setStatus(message);})
+    void operation().then(async result=>{await load();setConfirm('');setCreating(false);setRenaming(null);setStatus(typeof result==='string'?result:message);})
       .catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
   }
   useEffect(()=>{
@@ -200,11 +200,12 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
     }catch(error){setStatus(notice(error));}
     finally{checkingName.current=false;setBusy(false);}
   }
-  async function finishProtection(id?:string,outcome?:'deleted'){
+  async function finishProtection(id?:string,outcome?:'deleted',cleanupNotice?:string){
     setProtection(current=>current===protection?null:current);
-    if(outcome==='deleted'){await goTo(state?.breadcrumbs.at(-2)?.id??null);return;}
+    if(outcome==='deleted'){await goTo(state?.breadcrumbs.at(-2)?.id??null);if(cleanupNotice)setStatus(cleanupNotice);return;}
     if(id){await goTo(id);return;}
     await load();
+    if(cleanupNotice)setStatus(cleanupNotice);
   }
   useEffect(()=>{if(moving)moveDialog.current?.showModal();},[moving]);
   function add(files:FileList|File[]){
@@ -332,7 +333,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
               if(!await confirmAction('Permanently remove '+item.name+' and everything inside it?'))return;
               change(async()=>{
                 const result=await api('files/folders/'+item.id+'?recursive=1',{},'DELETE');
-                void removeFolderPasskeys(result.folderCredentials).catch(()=>{});
+                if(!await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup))return 'Folder removed. Remove any remaining saved folder passkeys in your password manager.';
               },'Folder and contents removed.');
             }} aria-label={'Remove folder '+item.name}><Trash2 size={16}/></button>
           </div></td>

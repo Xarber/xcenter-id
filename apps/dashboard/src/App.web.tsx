@@ -3,6 +3,22 @@ import {dashboardRoute,sameNestedRoute,routeKey} from './web-navigation';
 import AppBackups from './AppBackups.web';
 import AccountActivity from './AccountActivity.web';
 import FinderApproval from './FinderApproval.web';
+import PasskeyCleanup from './PasskeyCleanup.web';
+import {removeFolderPasskeys} from './SecureFolderDialog.web';
+// Only reconcile the login credential user handle after successful passkey
+// authentication. Folder credentials have their own independent user handles.
+async function reconcileLoginPasskeys(authenticatedId:string){
+  if(!window.PublicKeyCredential?.signalAllAcceptedCredentials)return;
+  try{
+    const {account}=await api('me');
+    if(!account?.id||!account.passkeys?.some((key:{id:string})=>key.id===authenticatedId))return;
+    const userId=btoa(account.id).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+    await PublicKeyCredential.signalAllAcceptedCredentials({
+      rpId:location.hostname,userId,allAcceptedCredentialIds:account.passkeys.map((key:{id:string})=>key.id),
+    });
+  }catch{/* Password manager support is optional; sign-in has already succeeded. */}
+}
+
 import {developerModeKey,useDeveloperPanel} from './developer-panel';
 import SignInQr, {isDesktopDashboard,type SignInApp} from './SignInQr.web';
 import AccountSwitcher, {type BrowserAccount} from './AccountSwitcher.web';
@@ -36,7 +52,7 @@ import MailPage from './MailPage.web';
 import { AdminPage, ConnectedApps, DevicesPage, FilesPage } from './AccountSections.web';
 import PermissionsPage from './PermissionsPage.web';
 import ProfilePage from './ProfilePage.web';
-import { api, type Account } from './web-account';
+import { api, AccountApiError, type Account } from './web-account';
 import { sample } from './sample';
 import './account-web.css';
 
@@ -198,7 +214,13 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
       const credential=await navigator.credentials.get({publicKey,mediation:'conditional',signal:request.signal});
       if(!credential||request.signal.aborted)return;
       pickedCredential=true;
-      await api('login/finish',{response:(credential as PublicKeyCredential).toJSON(),addAccount:adding,autofill:true});
+      try{
+        await api('login/finish',{response:(credential as PublicKeyCredential).toJSON(),addAccount:adding,autofill:true});
+      }catch(error){
+        if(error instanceof AccountApiError&&error.body?.code==='credential_removed')await removeFolderPasskeys([credential.id]);
+        throw error;
+      }
+      await reconcileLoginPasskeys(credential.id);
       completedAutofill();
     }
     void discover().catch(error=>{
@@ -349,7 +371,7 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
         <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setEditing(key);setConfirm('');}}>Rename</button>
         {account.passkeys.length>1&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{
           if(confirm!==key.id){setConfirm(key.id);return;}
-          void act(async()=>{await api('passkey/remove',{id:key.id});await update();setConfirm('');setEditing(null);setStatus('Passkey removed.');});
+          void act(async()=>{const result=await api('passkey/remove',{id:key.id});const signaled=await removeFolderPasskeys(result.removedCredentials??[key.id],result.credentialCleanup);await update();setConfirm('');setEditing(null);setStatus(signaled?'Passkey revoked. Password manager removal requested.':'Passkey revoked. Remove its saved copy from your password manager if it remains visible.');});
         }}>{confirm===key.id?'Confirm removal':'Remove'}</button>}
       </div>
     </div>)}
@@ -572,7 +594,13 @@ export default function WebApp(){
   async function passkey(mode:'signup'|'login'|'add',value?:string){
     const optionsJSON=await api(mode+'/options',mode==='add'?{name:value}:{username:value,addAccount:adding});
     const response=mode==='login'?await startAuthentication({optionsJSON}):await startRegistration({optionsJSON});
-    const result=await api(mode+'/finish',{response,addAccount:adding});
+    let result;
+    try{result=await api(mode+'/finish',{response,addAccount:adding});}
+    catch(error){
+      if(mode==='login'&&error instanceof AccountApiError&&error.body?.code==='credential_removed')await removeFolderPasskeys([response.id]);
+      throw error;
+    }
+    if(mode==='login')await reconcileLoginPasskeys(response.id);
     await load();
     return result.passkey as NamedPasskey;
   }
@@ -623,6 +651,7 @@ export default function WebApp(){
   if(path==='docs')return <DeveloperDocumentation/>;
   if(path==='docs/encryption')return <EncryptionDocumentation/>;
   if(path==='docs/sdk'||path.startsWith('docs/sdk/'))return <SdkReference slug={path.slice('docs/sdk/'.length)||undefined}/>;
+  if(path==='passkey-cleanup')return <PasskeyCleanup/>;
   const nativeConfirmation=new URLSearchParams(window.location.search).get('request');
   if(path==='reauth'&&nativeConfirmation)return <main className="xc-setup"><Logo href="/"/><Reauthenticate request={nativeConfirmation}/></main>;
 
@@ -745,7 +774,7 @@ export default function WebApp(){
       <button className="xc-button xc-secondary" type="button" onClick={()=>setDeleteText('')}>Delete account</button></div>
     {deleteText!==null&&<form className="xc-stack" onSubmit={event=>{
       event.preventDefault();setBusy(true);setNotice('');
-      void (async()=>{await confirmIdentity();await api('delete',{confirmation:deleteText});window.location.replace('/signin');})()
+      void (async()=>{await confirmIdentity();const result=await api('delete',{confirmation:deleteText});const signaled=await removeFolderPasskeys(result.removedCredentials,result.credentialCleanup);window.location.replace(!signaled&&result.credentialCleanup?'/passkey-cleanup#'+result.credentialCleanup:'/signin');})()
         .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
     }}>
       <p>This revokes your sessions and removes your profile, account files, mail, and linked app data.</p>

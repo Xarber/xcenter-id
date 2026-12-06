@@ -61,8 +61,17 @@ async function body(req, limit=65536) {
   throw new AccountError(400, 'Invalid request.');
 }
 
-export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false }) {
+export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false,folderCredentialIds=()=>[] }) {
   const url = new URL(origin);
+  const cleanupReceipts=new Map();
+  function credentialCleanup(ids=[]){
+    if(!ids.length)return {};
+    for(const [key,value] of cleanupReceipts)if(value.expires<=now())cleanupReceipts.delete(key);
+    if(cleanupReceipts.size>=1000)cleanupReceipts.delete(cleanupReceipts.keys().next().value);
+    const receipt=token();
+    cleanupReceipts.set(digest(receipt),{ids:[...new Set(ids)],expires:now()+5*60_000});
+    return {credentialCleanup:receipt};
+  }
   if (url.origin !== origin || url.protocol !== 'https:') throw new Error('Set the exact HTTPS account origin');
   const rpID = url.hostname;
   const suggestLabel = createPasskeyLabelResolver();
@@ -423,6 +432,15 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
 
   async function route(req, res, pathname) {
     const active = session(req);
+    if(pathname==='/account/passkey/cleanup'){
+      requireCondition(req.method==='POST'&&req.headers.origin===origin&&req.headers['x-authnjs-request']==='account-consent',403,'Invalid cleanup request.');
+      const input=await body(req);
+      requireCondition(typeof input.receipt==='string'&&/^[A-Za-z0-9_-]{43}$/.test(input.receipt),404,'Cleanup request unavailable.');
+      const hash=digest(input.receipt),receipt=cleanupReceipts.get(hash);
+      cleanupReceipts.delete(hash);
+      requireCondition(receipt&&receipt.expires>now(),404,'Cleanup request expired.');
+      return {ids:receipt.ids};
+    }
     if(pathname==='/account/admin/storage-defaults'){
       requireCondition(isAdmin(active),403,'Administrator access is required.');
       if(req.method==='GET')return {capacity:storageDefaults.current()};
@@ -641,12 +659,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       const person=profile(active.owner);
       requireCondition(person&&input.confirmation===person.username,422,'Enter your username to confirm deletion.');
       requireCondition(!adminIds.has(active.owner),409,'Transfer appliance administration before deleting this account.');
+      const removedCredentials=[...keys.all(active.owner).map(key=>key.id),...folderCredentialIds(active.owner)];
       db.exec('BEGIN IMMEDIATE');
       try{deleteIdentity(active.owner,person.username);db.exec('COMMIT');}
       catch(error){db.exec('ROLLBACK');throw error;}
       finishDeletion(active.owner);
       if(!nativeRequest(req))setBrowserAccounts(res,'',browserAccounts(req));
-      return {ok:true};
+      return {ok:true,removedCredentials,...credentialCleanup(removedCredentials)};
     }
     if(pathname==='/account/reauth/native'){
       requireCondition(active&&nativeRequest(req),401,'Use the signed-in account manager.');
@@ -876,7 +895,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         AND (SELECT count(*) FROM passkeys WHERE owner=?) > 1`).run(input.id ?? '', active.owner, active.owner);
       requireCondition(removed.changes === 1, 409, 'Keep at least one passkey on your account.');
       q('DELETE FROM account_sessions WHERE owner=? AND hash<>?').run(active.owner, active.hash);
-      return { ok: true };
+      return {ok:true,removedCredentials:[input.id],...credentialCleanup([input.id])};
     }
 
     const action = pathname.split('/')[2];
@@ -931,6 +950,11 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     requireCondition(input.response && typeof input.response.id === 'string', 400, 'Invalid passkey response.');
     if (action === 'login'||action==='reauth') {
       const saved = key.get(input.response.id);
+      if(!saved&&!folderCredentialUsed(input.response.id)){
+        const error=new AccountError(401,'This passkey has been removed. Choose another sign-in method.');
+        error.code='credential_removed';
+        throw error;
+      }
       requireCondition(saved&&(available(saved.owner)||action==='login'&&restriction.get(saved.owner)?.status==='locked'), 401, 'Could not sign in with this passkey.');
       if(action==='reauth'){
         const target=challenge.target?nativeConfirmation(challenge.request):session(req);
@@ -1026,11 +1050,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     } catch (error) {
       res.statusCode = error instanceof AccountError ? error.status : 500;
       if (res.statusCode === 500) console.error('account_request_failed', error?.constructor?.name);
-      res.end(JSON.stringify({ error: error instanceof AccountError ? error.message : 'Account service error.' }));
+      res.end(JSON.stringify({ error: error instanceof AccountError ? error.message : 'Account service error.',
+        ...(error instanceof AccountError&&error.code==='credential_removed'?{code:error.code}:{}) }));
     }
   }
   return {
     handle,browserAccountOptions,activateBrowserAccount,
+    credentialCleanup,
     retryDeletions:()=>{for(const {owner} of q('SELECT owner FROM account_deletion_jobs LIMIT 20').all())finishDeletion(owner);},
     current: (req) => session(req),
     sessionActive:(owner,hash)=>lookupSession.get(hash,now())?.owner===owner,

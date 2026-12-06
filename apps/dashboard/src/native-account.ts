@@ -81,3 +81,10 @@ export async function saveStoredAccounts(value:StoredAccounts){
   await SecureStore.setItemAsync(switcherKey,JSON.stringify(value),{keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY});
   await clearSession();
 }
+
+export async function cleanupNativePasskeys(receipt?:string){
+  if(!receipt||!/^[A-Za-z0-9_-]{43}$/.test(receipt))return;
+  // The browser consumes a short-lived receipt containing only revoked IDs.
+  // It has no access to the native account bearer.
+  await openAuthSessionAsync(accountHost+'/passkey-cleanup?native=1#'+receipt,'authnjs-dashboard://passkey-cleanup').catch(()=>{});
+}

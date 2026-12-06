@@ -1,5 +1,4 @@
 import AdminStorageDefaults from './AdminStorageDefaults';
-import AppBackups from './AppBackups';
 import AccountActivity from './AccountActivity';
 import AdminSearch from './AdminSearch';
 import ListPages from './ListPages';
@@ -29,18 +28,19 @@ import { accountGreeting, accountShortcuts, accountStatus } from './account-over
 import BirthdayPicker from './BirthdayPicker';
 import {mailboxLabel,type MailSummary,type MailDetail,type MailFolder,type MailChange,type MailboxResult,type PrivateAddress} from './mail-message';
 import { pickDocumentAsync, pickDocumentsAsync, pickProfilePhoto, shareDownload, type ProfilePhotoSource } from './native-files';
-import { ActionSheetIOS, AppState, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { openAuthSessionAsync } from 'expo-web-browser';
+import { ActionSheetIOS, AppState, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { AccountRequestError, accountHost, nativeRequest, nativeReauthenticate } from './native-account';
+import { AccountRequestError, accountHost, nativeRequest, nativeReauthenticate, cleanupNativePasskeys } from './native-account';
 import { formatBytes, storageCategories } from './storage-summary';
 import type { Account } from './web-account';
 import DeveloperPortal from './DeveloperPortal';
 
 type Device = {id:string;label:string;created:number;current:boolean};
 type ConnectedApp = {client:string;label:string;icon?:string|null;verified?:boolean;description?:string};
-type Entry = {id:string;name:string;size:number;secure?:boolean;hidden?:boolean};
+type Entry = {id:string;name:string;size:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
 type Files = {appContainers?:Container[];secureFolders?:boolean;folders:Entry[];files:Entry[];breadcrumbs:Entry[];categories:Record<string,number>;used:number;limit:number};
 type Grant = {source:string;destination:string;expires:number};
 type SampleGrant = {source:string;destination:string;sourceName:string;app:string;shared:boolean;expires:number|null};
@@ -62,6 +62,8 @@ export type NativeSectionsProps = {
     openFolder:(id:string|null,name?:string)=>void;
     openContainer:(app:Container)=>void;
     transfers:ReturnType<typeof useFileTransfers>;
+    active:boolean;
+    refreshRevision:number;
   };
   navigate:(id:NativeSection,client?:string)=>void;
 };
@@ -88,6 +90,7 @@ function MailScreen({colors,close,children}:{colors:Theme;close:()=>void;childre
 
 export default function NativeSections({ section,token,account,colors,reload,expired,passkeys,navigate,permissionClient,fileNavigation }:NativeSectionsProps) {
   const showDialog=useDialog();
+  const compactFiles=useWindowDimensions().width<650;
   const [supportSubject,setSupportSubject]=useState('');
   const [supportText,setSupportText]=useState('');
   const [heroPhotoFailed,setHeroPhotoFailed]=useState(false);
@@ -103,7 +106,6 @@ export default function NativeSections({ section,token,account,colors,reload,exp
 
   const [request,setRequest]=useState<{id:string;message:SupportMessage}|null>(null);
   const [devices,setDevices]=useState<Device[]>([]);
-  const [backupClient,setBackupClient]=useState('');
   const [apps,setApps]=useState<ConnectedApp[]>([]);
   const [appsReady,setAppsReady]=useState(false);
   const [grants,setGrants]=useState<Grant[]>([]);
@@ -154,9 +156,20 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   visibleFolder.current=folder;
   async function refreshFiles(){
     const target=visibleFolder.current;
-    const next=await api('files'+(target?'?folder='+encodeURIComponent(target):''));
-    if(visibleFolder.current===target)setFiles(next);
+    try{
+      const next=await api('files'+(target?'?folder='+encodeURIComponent(target):''));
+      if(visibleFolder.current===target)setFiles(next);
+    }catch(error){
+      if(visibleFolder.current===target&&error instanceof AccountRequestError&&[403,404,423].includes(error.status))setFiles(null);
+      throw error;
+    }
   }
+  const [pinRequest,setPinRequest]=useState<{item?:Entry;create?:string;configure?:boolean;after?:()=>void}|null>(null);
+  const [folderEdit,setFolderEdit]=useState<{action:'hide'|'rename';item:Entry}|null>(null);
+  const [folderEditValue,setFolderEditValue]=useState('');
+  const [folderPin,setFolderPin]=useState('');
+  const [pinError,setPinError]=useState('');
+  const [pinBusy,setPinBusy]=useState(false);
   const [folderName,setFolderName]=useState('');
   const [creatingFolder,setCreatingFolder]=useState(false);
   const [creatingSecureFolder,setCreatingSecureFolder]=useState(false);
@@ -185,17 +198,92 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const devicePage=useListPage(devices.length,section);
   const usernamePage=useListPage(usernameRequests.length);
   const api=(path:string,data?:object,method?:string,signal?:AbortSignal)=>nativeRequest(path,token,data,method,signal);
-  const filesPath='files'+(folder?'?folder='+encodeURIComponent(folder):'');
-  function openSecureFiles(id:string|null,creating=false,hidden=false){
-    const params=new URLSearchParams();
-    if(id&&!hidden)params.set('folder',id);
-    if(creating||hidden)params.set('new','secure');
-    showDialog('Open secure folders on the web',hidden
-      ?'Secure folders open on the X-Center ID website. Enter the passphrase again in New folder to reveal this folder in the browser.'
-      :'Secure folders open on the X-Center ID website. Apps cannot access the files inside them.',[
-        {text:'Cancel',style:'cancel'},
-        {text:'Open website',onPress:()=>void Linking.openURL(accountHost+'/files'+(params.toString()?'?'+params:'')).catch(report)},
-      ]);
+  function askPin(request:{item?:Entry;create?:string;configure?:boolean;after?:()=>void}){
+    setFolderPin('');setPinError('');setPinRequest(request);
+  }
+  async function acceptPin(){
+    if(!pinRequest||pinBusy||!/^\d{4,12}$/.test(folderPin))return;
+    setPinBusy(true);setPinError('');
+    try{
+      if(pinRequest.create){
+        await api('files/folders',{folder,name:pinRequest.create,secure:{method:'pin',pin:folderPin}});
+        setCreatingFolder(false);setFolderName('');await refreshFiles();
+      }else if(pinRequest.configure&&pinRequest.item){
+        const result=await api('files/secure/configure',{folder:pinRequest.item.id,method:'pin',pin:folderPin});
+        await cleanupNativePasskeys(result.credentialCleanup);
+        leaveCurrentFolder();
+      }else if(pinRequest.item){
+        await api('files/secure/unlock',{folder:pinRequest.item.id,pin:folderPin});
+        pinRequest.after?.();
+      }
+      setFolderPin('');setPinRequest(null);
+    }catch(error){setPinError(message(error));}
+    finally{setPinBusy(false);}
+  }
+  async function browserFolderApproval(action:'native-request'|'native-enroll',folderId:string|null){
+    const {ticket}=await api('files/finder',{action,folder:folderId});
+    try{
+      const result=await openAuthSessionAsync(accountHost+'/files#finder-approval='+encodeURIComponent(ticket)+'&account='+encodeURIComponent(account.profile?.username??''),'authnjs-dashboard://folder-approval');
+      if(result.type!=='success')return null;
+      const callback=new URL(result.url);
+      if(callback.protocol!=='authnjs-dashboard:'||callback.host!=='folder-approval'||callback.pathname||callback.searchParams.get('ticket')!==ticket)throw new Error('Invalid folder confirmation.');
+      const approved=await api('files/finder',{action:'native-status',ticket});
+      if(!approved.approved)throw new Error('Folder approval was not completed.');
+      return approved;
+    }finally{await api('files/finder',{action:'native-cancel',ticket}).catch(()=>{});}
+  }
+  function unlockFolder(item:Entry,after:()=>void){
+    if(item.method==='pin'){askPin({item,after});return;}
+    run(async()=>{
+      if(await browserFolderApproval('native-request',item.id))after();
+    });
+  }
+  function openSecureFiles(id:string|null,_creating=false,_hidden=false){
+    const item=files?.folders.find(entry=>entry.id===id);
+    if(item)unlockFolder(item,()=>fileNavigation?.openFolder(item.id,item.name));
+  }
+  function leaveCurrentFolder(){
+    const parent=files?.breadcrumbs.at(-2);
+    fileNavigation?.openFolder(parent?.id??null,parent?.name);
+  }
+  function chooseLockMethod(item?:Entry,name?:string){
+    showDialog('Secure folder',undefined,[
+      {text:'PIN',onPress:()=>askPin(item?{item,configure:true}:{create:name})},
+      {text:'Passkey',onPress:()=>run(async()=>{
+        const approval=await browserFolderApproval('native-enroll',item?.id??null);
+        if(!approval?.registration)return;
+        if(item){
+          const result=await api('files/secure/configure',{folder:item.id,...approval.registration});
+          await cleanupNativePasskeys(result.credentialCleanup);
+          leaveCurrentFolder();
+        }else{
+          await api('files/folders',{folder,name,secure:approval.registration});
+          setCreatingFolder(false);setFolderName('');await refreshFiles();
+        }
+      })},
+      {text:'Cancel',style:'cancel'},
+    ]);
+  }
+  function chooseMove(item:{id:string;name:string},isFolder:boolean){
+    void api('files/destinations').then(result=>{
+      setFileDestinations(result.folders);setMoveTarget(folder);setMovingFile({...item,folder:isFolder});
+    }).catch(report);
+  }
+  function folderSettings(){
+    const item=files?.breadcrumbs.at(-1);
+    if(!item)return;
+    const edit=(action:'hide'|'rename')=>{setFolderEditValue(action==='rename'?item.name:'');setFolderEdit({action,item});};
+    showDialog(item.name,undefined,[
+      ...(item.secure?[
+        {text:item.hidden?'Unhide folder':'Hide folder',onPress:()=>item.hidden?run(async()=>{await api('files/secure/unhide',{folder:item.id});await refreshFiles();}):edit('hide')},
+        {text:'Change PIN / Passkey',onPress:()=>chooseLockMethod(item)},
+        {text:'Make regular folder',onPress:()=>confirm('Make regular folder?','This removes the folder lock.',()=>run(async()=>{const result=await api('files/secure/configure',{folder:item.id,method:'regular'});await cleanupNativePasskeys(result.credentialCleanup);await refreshFiles();}))},
+      ]:[{text:'Make secure folder',onPress:()=>chooseLockMethod(item)}]),
+      {text:'Rename folder',onPress:()=>edit('rename')},
+      {text:'Move folder',onPress:()=>chooseMove(item,true)},
+      {text:'Delete folder',style:'destructive',onPress:()=>confirm('Remove folder and contents?','This permanently removes the folder and everything inside it.',()=>run(async()=>{const result=await api('files/folders/'+item.id+'?recursive=1',{},'DELETE');await cleanupNativePasskeys(result.credentialCleanup);leaveCurrentFolder();}))},
+      {text:'Cancel',style:'cancel'},
+    ]);
   }
   function showHiddenFolder(parent:string|null){
     setCreatingFolder(false);setFolderName('');setRenameEntry(null);setStatus('');
@@ -236,7 +324,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       setSampleGrants([]);
       setPublished(registered.apps);
     }
-    if(section==='files'||section==='storage')setFiles(await api(filesPath));
+    if(section==='files'||section==='storage')await refreshFiles();
     if(section==='friends'||section==='files'){const people=await api('friends');setFriends(people.friends);setFriendRequests(people.requests??[]);}
     if(section==='friends'){
       const [shares,index]=await Promise.all([api('files/shared'),api('friends/records')]);
@@ -248,7 +336,10 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       setAliases(addresses.aliases);setPremiumAliases(addresses.premium);
     }
   }
-  useEffect(()=>{void load().catch(report);},[section,folder,token]);
+  useEffect(()=>{
+    if(section==='files'&&fileNavigation&&!fileNavigation.active)return;
+    void load().catch(report);
+  },[section,folder,token,fileNavigation?.active,fileNavigation?.refreshRevision]);
   useEffect(()=>{
     if(section!=='apps'&&section!=='permissions')return;
     const subscription=AppState.addEventListener('change',state=>{
@@ -310,7 +401,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   }
 
   async function mutate(path:string,data:object,method?:string) {
-    await api(path,data,method);
+    const result=await api(path,data,method);
+    await cleanupNativePasskeys(result?.credentialCleanup);
     await Promise.all([load(),reload()]);
   }
   function button(label:string,work:()=>void,disabled=busy) {
@@ -469,7 +561,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {(account.emailCodeEnabled||account.emailIncomingEnabled)&&<View style={[styles.row,{borderColor:colors.line}]}>{paragraph('Sign-in email: '+account.emailCodeAddress)}{button('Change email',()=>pickSignInEmail(account.emailCodeEnabled?'code':'incoming'))}</View>}
         {account.passkeys.map(key=>row(key.id,key.label,'Added '+date(key.created),<View style={styles.actions}>
         {button('Rename',()=>{setSelectedKey(key.id);setKeyName(key.label);})}
-        {account.passkeys.length>1&&button('Remove',()=>confirm('Remove this passkey?','It will no longer unlock your X-Center ID.',
+        {account.passkeys.length>1&&button('Remove',()=>confirm('Remove this passkey?','It will no longer unlock your X-Center ID. Your password manager will be asked to remove its saved copy.',
           ()=>run(()=>mutate('passkey/remove',{id:key.id}),'Passkey removed.')))}
       </View>))}
         {selectedKey&&<>{field('Passkey name',keyName,setKeyName,{maxLength:64})}{button('Save name',()=>run(async()=>{
@@ -478,13 +570,12 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {button('Add a passkey in secure browser',passkeys)}<AccountActivity key={token} token={token} colors={colors}/></>;
       break;}
     case 'apps':
-      if(backupClient){content=<AppBackups key={backupClient} client={backupClient} token={token} colors={colors} back={()=>setBackupClient('')}/>;break;}
       content=<>{apps.length===0&&paragraph('No linked apps yet.')}
         {apps.slice(appsPage.start,appsPage.end).map(app=><View key={app.client} style={{gap:10,borderBottomWidth:1,borderColor:colors.soft,paddingVertical:12}}><View style={{flexDirection:'row',gap:12,alignItems:'center'}}>
           <AppIcon key={app.icon} icon={app.icon} color={colors.accent}/>
           <View style={{flexShrink:1,gap:4}}><Text style={{color:colors.ink,fontWeight:'700'}}>{app.label}</Text><TrustBadges kind="app" verified={app.verified} color={colors.ink}/></View></View>
           {button('Manage permissions',()=>navigate('permissions',app.client))}
-          {button('Backups',()=>setBackupClient(app.client))}
+          {button('Backups',()=>navigate('apps',app.client))}
           {button('Unlink app',()=>confirm('Unlink '+app.label+'?','This ends the app’s access and permanently deletes the copies it saved in your X-Center ID account.',()=>run(()=>mutate('connected-apps/unlink',{client:app.client}),'App unlinked.')))}</View>)}
         {!!apps.length&&button('Sign out of connected apps',()=>confirm('Sign out of all connected apps?',
           'Your links, permissions and stored data are kept. Apps may ask you to sign in again.',
@@ -568,6 +659,24 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         if(!name)return;
         run(async()=>{await mutate('files/'+(isFolder?'folders/':'')+id,{name},'PATCH');setRenameEntry(null);},isFolder?'Folder renamed.':'File renamed.');
       }
+      function itemActions(item:Entry,isFolder:boolean){
+        const actions=[
+          {text:'Rename',onPress:()=>{const rename=()=>{setCreatingFolder(false);setRenameEntry(item);};if(item.secure)openSecureFiles(item.id,false,item.hidden);else rename();}},
+          ...(!isFolder&&!files?.breadcrumbs.some(ancestor=>ancestor.secure)?[{text:'Share',onPress:()=>setSharing(value=>value===item.id?'':item.id)}]:[]),
+          {text:'Move',onPress:()=>item.secure?openSecureFiles(item.id,false,item.hidden):chooseMove(item,isFolder)},
+          {text:'Delete',style:'destructive' as const,onPress:()=>{const remove=()=>confirm(isFolder?'Remove folder and contents?':'Remove file?',isFolder?'This permanently removes the folder and everything inside it.':'This permanently removes the file.',()=>run(()=>mutate('files/'+(isFolder?'folders/':'')+item.id+(isFolder?'?recursive=1':''),{},'DELETE'),isFolder?'Folder removed.':'File removed.'));if(item.secure)openSecureFiles(item.id,false,item.hidden);else remove();}},
+        ];
+        return actions;
+      }
+      function menuProps(item:Entry,isFolder:boolean){
+        const actions=itemActions(item,isFolder);
+        return {
+          onLongPress:()=>{if(!busy)showDialog(item.name,undefined,[...actions,{text:'Cancel',style:'cancel'}]);},
+          onPointerDown:({nativeEvent}:{nativeEvent:{button:number}})=>{if(nativeEvent.button===2&&!busy)showDialog(item.name,undefined,[...actions,{text:'Cancel',style:'cancel'}]);},
+          accessibilityActions:actions.map(action=>({name:action.text,label:action.text})),
+          onAccessibilityAction:({nativeEvent}:{nativeEvent:{actionName:string}})=>{if(!busy)actions.find(action=>action.text===nativeEvent.actionName)?.onPress();},
+        };
+      }
       function createFolder(){
         const name=folderName.trim();
         if(!name||folderSubmission.current)return;
@@ -576,17 +685,39 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           try{
             const found=files?.secureFolders&&name.length>=8?await api('files/secure/reveal',{phrase:name}):{};
             if(found.folder){showHiddenFolder(found.parent);return;}
-            if(creatingSecureFolder){openSecureFiles(folder,true);return;}
+            if(creatingSecureFolder){chooseLockMethod(undefined,name);return;}
             await mutate('files/folders',{name,folder});setFolderName('');setCreatingFolder(false);setStatus('Folder created.');
           }finally{folderSubmission.current=false;}
         });
       }
-      function chooseMove(item:{id:string;name:string},isFolder:boolean){
-        void api('files/destinations').then(result=>{
-          setFileDestinations(result.folders);setMoveTarget(folder);setMovingFile({...item,folder:isFolder});
-        }).catch(report);
-      }
       content=<>
+        <Modal visible={!!pinRequest} transparent animationType="fade" onRequestClose={()=>{if(!pinBusy){setPinRequest(null);setFolderPin('');}}}>
+          <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
+            <View style={{gap:14,padding:20,borderRadius:18,backgroundColor:colors.panel}}>
+              <Ionicons name="lock-closed-outline" size={28} color={colors.accent}/>
+              <Text style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>{pinRequest?.create||pinRequest?.configure?'Set folder PIN':'Unlock '+pinRequest?.item?.name}</Text>
+              <Text style={{color:colors.muted}}>Use 4–12 digits. Six or more is recommended.</Text>
+              <TextInput accessibilityLabel="Folder PIN" autoFocus secureTextEntry keyboardType="number-pad" maxLength={12} value={folderPin} onChangeText={value=>setFolderPin(value.replace(/[^0-9]/g,''))} style={{minHeight:46,padding:10,borderWidth:1,borderRadius:8,borderColor:colors.line,color:colors.ink}}/>
+              {!!pinError&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{pinError}</Text>}
+              <View style={styles.actions}>{button('Cancel',()=>{setPinRequest(null);setFolderPin('');},pinBusy)}{button(pinRequest?.create?'Create':pinRequest?.configure?'Save':'Unlock',()=>void acceptPin(),pinBusy||!/^\d{4,12}$/.test(folderPin))}</View>
+            </View>
+          </View>
+        </Modal>
+        <Modal visible={!!folderEdit} transparent animationType="fade" onRequestClose={()=>setFolderEdit(null)}>
+          <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
+            <View style={{gap:14,padding:20,borderRadius:18,backgroundColor:colors.panel}}>
+              <Text style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>{folderEdit?.action==='hide'?'Hide folder':'Rename folder'}</Text>
+              {folderEdit?.action==='hide'&&<Text style={{color:colors.muted}}>Enter a passphrase of at least 8 characters. Use it in New folder to reveal this folder.</Text>}
+              <TextInput accessibilityLabel={folderEdit?.action==='hide'?'Folder passphrase':'Folder name'} autoFocus secureTextEntry={folderEdit?.action==='hide'} value={folderEditValue} onChangeText={setFolderEditValue} maxLength={160} style={{minHeight:46,padding:10,borderWidth:1,borderRadius:8,borderColor:colors.line,color:colors.ink}}/>
+              <View style={styles.actions}>{button('Cancel',()=>setFolderEdit(null))}{button('Save',()=>run(async()=>{
+                if(!folderEdit)return;
+                if(folderEdit.action==='hide')await api('files/secure/hide',{folder:folderEdit.item.id,phrase:folderEditValue});
+                else await api('files/folders/'+folderEdit.item.id,{name:folderEditValue},'PATCH');
+                setFolderEdit(null);setFolderEditValue('');await refreshFiles();
+              }),busy||folderEditValue.trim().length<(folderEdit?.action==='hide'?8:1))}</View>
+            </View>
+          </View>
+        </Modal>
         <Modal visible={!!movingFile} onRequestClose={()=>setMovingFile(null)} presentationStyle="pageSheet">
           <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
             <ScrollView contentContainerStyle={{padding:20,gap:10}}>
@@ -600,6 +731,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
                 <View style={styles.actions}>{button('Cancel',()=>setMovingFile(null))}
                   {button('Move',()=>run(async()=>{
                     await mutate('files/'+(movingFile.folder?'folders/':'')+movingFile.id,{folder:moveTarget},'PATCH');
+                    if(movingFile.id===folder)leaveCurrentFolder();
                     setMovingFile(null);
                   },'Item moved.'),busy||folder===moveTarget)}</View>
               </>}
@@ -610,7 +742,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           {button('Your files',()=>openFolder(null))}
           {files?.breadcrumbs.map(item=><View key={item.id}>{button(item.name,()=>openFolder(item.id,item.name))}</View>)}
         </View>
-        {folder&&files?.secureFolders&&icon('Folder settings','settings-outline',()=>openSecureFiles(folder))}
+        {folder&&files?.secureFolders&&icon('Folder settings','settings-outline',folderSettings)}
         {icon('Upload files','cloud-upload-outline',()=>{setStatus('');void pickDocumentsAsync().then(selected=>{
           transfers.add(selected,folder,api,()=>void refreshFiles().catch(report),report);
         }).catch(report);})}
@@ -635,14 +767,11 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {files?.folders.map(item=><View style={fileLine} key={item.id}>
           <Ionicons name={item.hidden?'eye-off-outline':item.secure?'lock-closed-outline':'folder-outline'} size={21} color={colors.accent} accessible={false}/>
           {renameEntry?.id===item.id?renderNameEditor('Folder name',renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,true),()=>setRenameEntry(null)):
-            <Pressable accessibilityRole="button" style={[styles.finderName,{minHeight:44,justifyContent:'center'}]} onPress={()=>item.secure?openSecureFiles(item.id,false,item.hidden):openFolder(item.id,item.name)}>
+            <Pressable accessibilityRole="button" {...menuProps(item,true)} style={[styles.finderName,{minHeight:44,justifyContent:'center'}]} onPress={()=>item.secure?openSecureFiles(item.id,false,item.hidden):openFolder(item.id,item.name)}>
               <Text style={{color:colors.ink,fontWeight:'700'}}>{item.name}</Text>
             </Pressable>}
           {paragraph(formatBytes(item.size??0))}
-          {icon('Rename '+item.name,'pencil-outline',()=>{if(item.secure){openSecureFiles(item.id,false,item.hidden);return;}setCreatingFolder(false);setRenameEntry(item);})}
-          {icon('Move '+item.name,'folder-open-outline',()=>item.secure?openSecureFiles(item.id,false,item.hidden):chooseMove(item,true))}
-          {icon('Remove folder '+item.name,'trash-outline',()=>item.secure?openSecureFiles(item.id,false,item.hidden):confirm('Remove folder and contents?','This permanently removes the folder and everything inside it.',
-            ()=>run(()=>mutate('files/folders/'+item.id+'?recursive=1',{},'DELETE'),'Folder removed.')))}
+          {!compactFiles&&itemActions(item,true).map((action,index)=><View key={action.text}>{icon(action.text+' '+item.name,(['pencil-outline','folder-open-outline','trash-outline'] as const)[index],action.onPress)}</View>)}
         </View>)}
         {transfers.rows.filter(row=>row.folder===folder).map(row=>{
           const percent=row.size?Math.floor(row.sent/row.size*100):0;
@@ -660,14 +789,10 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           <View style={fileLine}>
             <Ionicons name="document-outline" size={20} color={colors.accent} accessible={false}/>
             {renameEntry?.id===item.id?renderNameEditor('File name',renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,false),()=>setRenameEntry(null)):
-              <Pressable accessibilityRole="button" style={styles.finderName} onPress={()=>run(()=>shareDownload('files/'+item.id,item.name,token))}><Text style={{color:colors.ink,fontWeight:'700'}}>{item.name}</Text>{paragraph(formatBytes(item.size))}</Pressable>}
+              <Pressable accessibilityRole="button" {...menuProps(item,false)} style={styles.finderName} onPress={()=>run(()=>shareDownload('files/'+item.id,item.name,token))}><Text style={{color:colors.ink,fontWeight:'700'}}>{item.name}</Text></Pressable>}
             <View style={styles.finderActions}>
               {paragraph(formatBytes(item.size??0))}
-          {icon('Rename '+item.name,'pencil-outline',()=>{if(item.secure){openSecureFiles(item.id,false,item.hidden);return;}setCreatingFolder(false);setRenameEntry(item);})}
-              {icon('Share '+item.name,'share-social-outline',()=>setSharing(value=>value===item.id?'':item.id))}
-              {icon('Move '+item.name,'folder-open-outline',()=>chooseMove(item,false))}
-              {icon('Remove '+item.name,'trash-outline',()=>confirm('Remove file?','This permanently removes the file.',
-                ()=>run(()=>mutate('files/'+item.id,{},'DELETE'),'File removed.')))}
+              {!compactFiles&&itemActions(item,false).map(action=><View key={action.text}>{icon(action.text+' '+item.name,({Rename:'pencil-outline',Share:'share-social-outline',Move:'folder-open-outline',Delete:'trash-outline'} as const)[action.text as 'Rename'|'Share'|'Move'|'Delete'],action.onPress)}</View>)}
             </View>
           </View>
           {sharing===item.id&&(friends.length?friends.map(friend=><View key={friend.id}>{button('Share with @'+friend.username,

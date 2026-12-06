@@ -542,3 +542,52 @@ test('email lock is account-wide and only verified passkeys or administrator rec
     assert.equal((await (await fetch(base+'me',{headers:headers(memberToken)})).json()).account.profile.username,'fixture');
   }finally{await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test('revoked account and folder credentials produce one-use browser cleanup receipts',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'xid-credential-cleanup-'));
+  const database=join(dir,'accounts.sqlite');
+  const origin='https://id.example.test';
+  const service=createAccounts({database,origin,folderCredentialIds:owner=>owner==='member'?['fixture-folder']:[],folderCredentialUsed:id=>id==='fixture-folder'});
+  const db=new DatabaseSync(database);
+  const now=Date.now(),sessionToken='N'.repeat(43);
+  const hash=createHash('sha256').update(sessionToken).digest('hex');
+  db.exec("INSERT INTO accounts VALUES ('member','Example',0); INSERT INTO identity_profiles VALUES ('member','someuser','Example','User','adult');");
+  db.prepare('INSERT INTO account_sessions VALUES(?,?,?,?)').run(hash,'member',now,now+600000);
+  db.prepare('INSERT INTO native_sessions VALUES(?)').run(hash);
+  db.prepare('INSERT INTO passkeys VALUES (?,?,?,?,?,?,?)').run('first-key','member','First',Buffer.from([0]),0,'[]',now);
+  db.prepare('INSERT INTO passkeys VALUES (?,?,?,?,?,?,?)').run('second-key','member','Second',Buffer.from([0]),0,'[]',now);
+  const server=createServer((req,res)=>void service.handle(req,res,req.url)).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port+'/account/';
+  const native={'x-authnjs-native':'account-manager',authorization:'Bearer '+sessionToken};
+  const post=(path,body,headers)=>fetch(base+path,{method:'POST',headers:{'content-type':'application/json','x-authnjs-request':'account-consent',...headers},body:JSON.stringify(body)});
+  try{
+    const response=await post('passkey/remove',{id:'first-key'},native);
+    assert.equal(response.status,200,await response.clone().text());
+    const removed=await response.json();
+    assert.deepEqual(removed.removedCredentials,['first-key']);
+    assert.equal((await post('passkey/cleanup',{receipt:removed.credentialCleanup},{origin:'https://foreign.test'})).status,403);
+    assert.deepEqual(await (await post('passkey/cleanup',{receipt:removed.credentialCleanup},{origin})).json(),{ids:['first-key']});
+    assert.equal((await post('passkey/cleanup',{receipt:removed.credentialCleanup},{origin})).status,404);
+    assert.equal((await post('passkey/remove',{id:'second-key'},native)).status,409);
+    async function attempt(id){
+      const options=await post('login/options',{},{origin});
+      assert.equal(options.status,200);
+      const cookie=options.headers.getSetCookie()[0].split(';')[0];
+      return post('login/finish',{response:{id}},{origin,cookie});
+    }
+    const stale=await attempt('first-key');
+    assert.equal(stale.status,401);
+    assert.equal((await stale.json()).code,'credential_removed');
+    const folder=await attempt('fixture-folder');
+    assert.equal(folder.status,401);
+    assert.notEqual((await folder.json()).code,'credential_removed','A valid secure-folder key must not be signaled as revoked');
+
+    const deletion=await post('delete',{confirmation:'someuser'},native);
+    assert.equal(deletion.status,200,await deletion.clone().text());
+    const deleted=await deletion.json();
+    assert.deepEqual(deleted.removedCredentials,['second-key','fixture-folder']);
+    assert.deepEqual(await (await post('passkey/cleanup',{receipt:deleted.credentialCleanup},{origin})).json(),{ids:['second-key','fixture-folder']});
+    assert.equal(db.prepare('SELECT count(*) AS count FROM passkeys WHERE owner=?').get('member').count,0);
+  }finally{await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true});}
+});
