@@ -8,6 +8,34 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
   let closed=false;
   const pending=new Map();
   const createdFolders=new Set();
+  const containerId=id=>/^app:([A-Za-z0-9_-]{1,100})(?::([a-f0-9-]{36}))?$/.exec(id??'');
+  const appPath=id=>'/account/app-files/'+containerId(id)[1]+(containerId(id)[2]?'/'+containerId(id)[2]:'');
+  const forbidden=()=>problem(403,'App containers can only change existing editable files.');
+  const appJson=async(path,options={})=>{
+    await manage('ping',{},options.signal);
+    return call(path,options).then(r=>r.json());
+  };
+  async function containers(signal){
+    if(closed)throw problem(401,'Finder disconnected.');
+    const result=await request('/account/files',{signal}).then(r=>r.json());
+    return (result.appContainers??[]).filter(app=>app.showInFiles&&/^[A-Za-z0-9_-]{1,100}$/.test(app.client))
+      .map(app=>({id:'app:'+app.client,name:String(app.name??'App storage').replace(/[\/\\:\x00-\x1f]/g,'_').replace(/^\.+/,'_')||'App storage',appContainer:true,icon:app.icon,size:app.visibleBytes??0,readable:app.canBrowse}));
+  }
+  async function appListing(id,signal){
+    const app=(await containers(signal)).find(app=>app.id===id);
+    if(!app)throw problem(404,'App folder unavailable.');
+    const files=[];
+    if(app.readable){
+      let cursor=null;
+      do{
+        const page=await appJson(appPath(id)+(cursor?'?cursor='+encodeURIComponent(cursor):''),{signal});
+        files.push(...page.files.filter(file=>file.browseable).map(file=>({...file,id:id+':'+file.id,revision:file.sha256})));
+        if(page.nextCursor&&page.nextCursor===cursor)throw problem(503,'Invalid file cursor.');
+        cursor=page.nextCursor;
+      }while(cursor);
+    }
+    return {folders:[],files,app};
+  }
   async function call(path,options={}){
     if(closed)throw problem(401,'Finder disconnected.');
     return request(path,{...options,mount:token});
@@ -43,8 +71,9 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
     return ticket;
   }
   async function list(id,signal,prompt=false){
+    if(containerId(id))return appListing(id,signal);
     const path=id?'?folder='+encodeURIComponent(id):'';
-    try{return await json(path,{signal});}
+    try{const listing=await json(path,{signal});if(!id)listing.folders.push(...await containers(signal));return listing;}
     catch(error){
       if(error.status!==423||!prompt||!error.body?.folder)throw error;
       await waitForApproval(error.body.folder,'open',undefined,signal);
@@ -68,20 +97,33 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
   }
   return {
     list,
-    download:(id,signal)=>call('/account/files/'+id,{signal}),
+    async download(id,signal){
+      if(containerId(id)){
+        const current=await appJson(appPath(id)+'?metadata=1',{signal});
+        if(!current.browseable)throw forbidden();
+        return call(appPath(id),{signal});
+      }
+      return call('/account/files/'+id,{signal});
+    },
     write:{
       async mkdir(folder,name,signal){
+        if(containerId(folder))throw forbidden();
         if(await reveal(folder,name,signal))throw problem(409,'Hidden folder revealed. Refresh Finder.');
         const result=await json('/folders',{method:'POST',body:{name,folder:folder??null},signal});
         createdFolders.add(result.id);
       },
       async put(folder,name,entry,size,stream,signal){
         let transfer;
+        const app=containerId(folder);
+        if(app&&(!entry?.editable||containerId(entry.id)?.[1]!==app[1]))throw forbidden();
+        const base=app?appPath(folder):'/account/files';
+        const upload=app?(path,options)=>appJson(base+path,options):json;
+        const replace=app?containerId(entry.id)[2]:entry?.id;
         try{
-          transfer=await json('/uploads',{method:'POST',body:{name,size,folder:folder??null,...(entry?{replace:entry.id,revision:entry.revision}:{})},signal});
+          transfer=await upload('/uploads',{method:'POST',body:app?{replace,size}:{name,size,folder:folder??null,...(entry?{replace,revision:entry.revision}:{})},signal});
           let position=0,buffer=Buffer.alloc(0);
           async function append(bytes){
-            await json('/uploads/'+transfer.id,{method:'PUT',body:{position,content:bytes.toString('base64')},signal});
+            await upload('/uploads/'+transfer.id,{method:'PUT',body:{position,content:bytes.toString('base64')},signal});
             position+=bytes.length;
           }
           for await(const data of stream){
@@ -94,17 +136,25 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
           }
           if(buffer.length)await append(buffer);
           if(position!==size)throw problem(400,'File upload was interrupted.');
-          await json('/uploads/'+transfer.id,{method:'POST',body:entry?{replace:entry.id,revision:entry.revision}:{},signal});
+          await upload('/uploads/'+transfer.id,{method:'POST',body:app?{}:entry?{replace,revision:entry.revision}:{},signal});
         }catch(error){
-          if(transfer)await json('/uploads/'+transfer.id,{method:'DELETE',signal:AbortSignal.timeout(3000)}).catch(()=>{});
+          if(transfer)await upload('/uploads/'+transfer.id,{method:'DELETE',signal:AbortSignal.timeout(3000)}).catch(()=>{});
           throw error;
         }
       },
       async remove(entry,signal){
+        if(containerId(entry.id)){
+          if(entry.directory||!entry.editable)throw forbidden();
+          await appJson(appPath(entry.id),{method:'DELETE',signal});return;
+        }
         await mutate(entry,'delete',null,undefined,null,signal,entry.directory);
         createdFolders.delete(entry.id);
       },
       async move(entry,folder,name,target,signal){
+        if(containerId(entry.id)||containerId(folder)||containerId(target?.id)){
+          if(entry.directory||!entry.editable||target||!containerId(entry.id)||containerId(entry.id)[1]!==containerId(folder)?.[1])throw forbidden();
+          await appJson(appPath(entry.id),{method:'PUT',body:{name},signal});return;
+        }
         if(entry.directory&&!target&&await reveal(folder,name,signal)){
           if(createdFolders.has(entry.id)){
             await mutate(entry,'delete',null,undefined,null,signal);

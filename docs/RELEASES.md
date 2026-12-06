@@ -63,3 +63,7 @@ Native Mail uses the integrated mailbox API, matching the already deployed web f
 ## 1.0.0 release candidate
 
 The dashboard uses marketing version 1.0.0 and native build number 33. Native and [desktop](DESKTOP.md) previews build from the same commit using the existing native-preview branch trigger. Desktop previews add macOS DMGs, a Windows installer, and Linux AppImage and Debian packages without publishing a stable release.
+
+### Desktop preview 1.2.0
+
+The independently versioned desktop preview adds the visible app containers to the Finder volume and branded native shortcuts to those folders. It uses the existing provider APIs; dashboard and mobile versions are unchanged. This is a preview, not a published stable release. See [desktop documentation](DESKTOP.md).

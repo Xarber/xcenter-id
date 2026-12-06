@@ -9,6 +9,7 @@ import {promisify} from 'node:util';
 import {issuer} from './navigation.mjs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
+import {createFinderShortcuts} from './finder-icons.mjs';
 import {openFinderClient} from './finder-client.mjs';
 
 const run = promisify(execFile);
@@ -22,7 +23,7 @@ const escape = text => String(text).replace(/[&<>"']/g, character => ({
 })[character]);
 
 function directoryEntries(listing, protectedFolders) {
-  const valid = entry => fileId.test(entry.id) && typeof entry.name === 'string'
+  const valid = entry => (fileId.test(entry.id)||/^app:[A-Za-z0-9_-]{1,100}(?::[a-f0-9-]{36})?$/.test(entry.id)) && typeof entry.name === 'string'
     && !/[\/\\\x00-\x1f]/u.test(entry.name) && entry.name !== '.' && entry.name !== '..';
   const entries = [
     ...listing.folders.filter(entry => (!entry.secure || protectedFolders) && valid(entry)).map(entry => ({...entry, directory: true})),
@@ -36,7 +37,7 @@ function directoryEntries(listing, protectedFolders) {
       seen.add(key);
       return entry;
     }
-    let name = entry.name + ' (' + entry.id + ')';
+    let name = entry.name + ' (' + entry.id.replace(/:/g,'-') + ')';
     while (reserved.has(name.normalize('NFC').toLowerCase())) name += '_';
     reserved.add(name.normalize('NFC').toLowerCase());
     return {...entry, name};
@@ -226,7 +227,7 @@ export function finderHandler({password, list, download, write, protectedFolders
         request.resume();
         const depth = request.headers.depth;
         if (depth !== '0' && depth !== '1') return send(403);
-        const children = depth === '1' && entry.directory ? directoryEntries(await list(entry.id, controller.signal,true),protectedFolders) : [];
+        const children = depth === '1' && entry.directory ? directoryEntries(await list(entry.id,controller.signal,true),protectedFolders) : [];
         const xml = '<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">' +
           propertyRow(entry, path,lockAt(path),mountPath) + children.map(child => propertyRow(child, [...path, child.name],lockAt([...path,child.name]),mountPath)).join('') + '</D:multistatus>';
         return send(207, {'Content-Type': 'application/xml; charset=utf-8'}, xml);
@@ -289,6 +290,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
       }
       if(active===current)active=undefined;
       clearTimeout(current.approvalTimer);
+      await current.shortcuts?.close();
       clearInterval(current.healthTimer);
       await current.client.close();
       current.server.close();
@@ -355,7 +357,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
     try{await client.list(undefined,AbortSignal.timeout(10000));}
     catch(error){await client.close();throw error;}
     const server=createServer(finderHandler({password,list:client.list,download:client.download,write:client.write,protectedFolders:true,mountPath:'/X-Center-ID'}));
-    current={server,cookie,client};
+    current={server,cookie,client,shortcuts:createFinderShortcuts(request)};
     active = current;
     server.listen(0, '127.0.0.1');
     try {
@@ -376,5 +378,15 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
     }
   }
 
-  return {mount: () => mounting ??= start().finally(() => { mounting = undefined; }), lock:async()=>{if(active){await disconnect(true);await start();}}, disconnect};
+  const mount=()=>mounting??=start().finally(()=>{mounting=undefined;});
+  async function openApps(){
+    await mount();
+    const current=active;
+    if(!current?.volume)throw new Error('Mount your account first.');
+    const entries=directoryEntries(await current.client.list(undefined,AbortSignal.timeout(15000)),true).filter(entry=>entry.appContainer);
+    const path=await current.shortcuts.refresh(current.volume,entries);
+    if(active!==current)throw new Error('Your account changed.');
+    if(await openPath(path))throw new Error('Could not open app shortcuts.');
+  }
+  return {mount, openApps, lock:async()=>{if(active){await disconnect(true);await start();}}, disconnect};
 }

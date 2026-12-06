@@ -1,6 +1,6 @@
 {
   "name": "xcenter-id-desktop",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "X-Center ID account manager for desktop",
   "homepage": "https://id.xcenter.it/",
@@ -11,11 +11,13 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "prepare:mac": "clang -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount",
+    "prepare:mac": "clang -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount && clang -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon",
     "test": "node --test",
     "package": "electron-builder --publish never"
   },
-  "overrides": {"tar": "8.1.3"},
+  "overrides": {
+    "tar": "8.1.3"
+  },
   "devDependencies": {
     "electron": "45.6.1",
     "electron-builder": "26.18.0"
@@ -24,10 +26,43 @@
     "appId": "it.xcenter.id.desktop",
     "productName": "X-Center ID",
     "icon": "../dashboard/public/authnjs-512.png",
-    "files": ["main.mjs", "finder.mjs", "finder-client.mjs", "navigation.mjs", "offline.html", "package.json"],
+    "files": [
+      "main.mjs",
+      "finder.mjs",
+      "finder-client.mjs",
+      "navigation.mjs",
+      "offline.html",
+      "package.json",
+      "finder-icons.mjs"
+    ],
     "artifactName": "X-Center-ID-${version}-${os}-${arch}.${ext}",
-    "mac": {"extraResources": [{"from":"macos/xid-mount","to":"xid-mount"}], "category": "public.app-category.utilities", "target": "dmg", "identity": "-", "hardenedRuntime": false},
-    "win": {"target": "nsis"},
-    "linux": {"target": ["AppImage", "deb"], "category": "Utility", "syncDesktopName": true, "maintainer": "X-Center <support@id.xcenter.it>"}
+    "mac": {
+      "extraResources": [
+        {
+          "from": "macos/xid-mount",
+          "to": "xid-mount"
+        },
+        {
+          "from": "macos/xid-icon",
+          "to": "xid-icon"
+        }
+      ],
+      "category": "public.app-category.utilities",
+      "target": "dmg",
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "syncDesktopName": true,
+      "maintainer": "X-Center <support@id.xcenter.it>"
+    }
   }
 }

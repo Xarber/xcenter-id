@@ -46,6 +46,7 @@ jobs:
           arch=arm64
           if [[ "$BUILD_ARGS" == *--x64* ]]; then arch=x86_64; fi
           clang -arch "$arch" -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount
+          clang -arch "$arch" -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon
       - name: Package preview
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'

@@ -85,3 +85,46 @@ test('writable Finder volume enforces lock token and destination boundaries',asy
   assert.equal((await call('MOVE',{Destination:base+'Renamed.txt'})).status,201);
   assert.deepEqual(mutations.at(-1),{id:file.id,name:'Renamed.txt'});
 });
+
+test('Finder app containers preserve visibility and file edit policy',async()=>{
+  const {openFinderClient}=await import('./finder-client.mjs');
+  const id='11111111-1111-1111-1111-111111111111', readOnly='22222222-2222-2222-2222-222222222222',hidden='33333333-3333-3333-3333-333333333333';
+  const app='app:xid-fixture',base='/account/app-files/xid-fixture', calls=[];
+  const files=[{id,name:'Editable.txt',size:3,browseable:true,editable:true,sha256:'digest'},
+    {id:readOnly,name:'Read only.txt',size:3,browseable:true,editable:false},{id:hidden,name:'Private.txt',browseable:false}];
+  const response=data=>Response.json(data);
+  const client=await openFinderClient(async(path,options={})=>{
+    calls.push([path,options.method,options.body]);
+    if(path==='/account/files/finder')return response({token:'fixture'});
+    if(path==='/account/files')return response({folders:[],files:[],appContainers:[
+      {client:'xid-fixture',name:'App',showInFiles:true,canBrowse:true,icon:'/public/app-icons/fixture?v=123'},
+      {client:'other',name:'Hidden',showInFiles:false,canBrowse:true}]});
+    if(path===base)return response({files,nextCursor:null});
+    if(path===base+'/'+id+'?metadata=1')return response(files[0]);
+    if(path===base+'/'+hidden+'?metadata=1')return response(files[2]);
+    if(path===base+'/'+id&&!options.method)return new Response('abc');
+    if(path===base+'/uploads')return response({id:'upload',chunkSize:3});
+    return response({ok:true});
+  },{});
+  const listing=await client.list();
+  assert.deepEqual(listing.folders.map(({id,icon})=>({id,icon})),[{id:app,icon:'/public/app-icons/fixture?v=123'}]);
+  const folder=await client.list(app);
+  assert.deepEqual(folder.files.map(entry=>entry.id),[app+':'+id,app+':'+readOnly]);
+  const [editable,readonly]=folder.files;
+  assert.equal(await (await client.download(editable.id)).text(),'abc');
+  await assert.rejects(client.download(app+':'+hidden),{status:403});
+  await assert.rejects(client.write.remove(readonly),{status:403});
+  await assert.rejects(client.write.mkdir(app,'no'),{status:403});
+  await assert.rejects(client.write.move(editable,undefined,'outside'),{status:403});
+  await assert.rejects(client.write.move({...listing.folders[0],directory:true},undefined,'renamed'),{status:403});
+  async function* content(){yield Buffer.from('new');}
+  await assert.rejects(client.write.put(app,'new',undefined,3,content()),{status:403});
+  await client.write.put(app,editable.name,editable,3,content());
+  assert.ok(calls.some(([path,method,body])=>path===base+'/uploads'&&method==='POST'&&body.replace===id&&body.size===3));
+  await client.write.move(editable,app,'Renamed.txt');
+  await client.write.remove(editable);
+  assert.ok(calls.some(([path,method,body])=>path===base+'/'+id&&method==='PUT'&&body.name==='Renamed.txt'));
+  assert.ok(calls.some(([path,method])=>path===base+'/'+id&&method==='DELETE'));
+  await client.close();
+  await assert.rejects(client.list(),{status:401});
+});

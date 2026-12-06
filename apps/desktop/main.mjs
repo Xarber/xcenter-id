@@ -31,6 +31,7 @@ function setMenu() {
   }));
   if (mac) items.push({type: 'separator'},
     {label: 'Mount Files in Finder', click: () => void finder.mount().catch(showFinderError)},
+    {label: 'App containers in Finder', click: () => void finder.openApps().catch(showFinderError)},
     {label: 'Lock Finder folders', click: () => void finder.lock().catch(showFinderError)},
     {label: 'Disconnect Finder', click: () => void finder.disconnect().catch(showFinderError)});
   Menu.setApplicationMenu(Menu.buildFromTemplate([
