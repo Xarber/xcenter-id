@@ -25,7 +25,7 @@
     "icon": "../dashboard/public/authnjs-512.png",
     "files": ["main.mjs", "finder.mjs", "navigation.mjs", "offline.html", "package.json"],
     "artifactName": "X-Center-ID-${version}-${os}-${arch}.${ext}",
-    "mac": {"category": "public.app-category.utilities", "target": "dmg"},
+    "mac": {"category": "public.app-category.utilities", "target": "dmg", "identity": "-", "hardenedRuntime": false},
     "win": {"target": "nsis"},
     "linux": {"target": ["AppImage", "deb"], "category": "Utility", "syncDesktopName": true, "maintainer": "X-Center <support@id.xcenter.it>"}
   }

@@ -53,6 +53,11 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then expected=2; fi
           test "${#packages[@]}" -eq "$expected"
           for package in "${packages[@]}"; do test -s "$package"; done
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            bundles=(mac-*/*.app)
+            test "${#bundles[@]}" -eq 1
+            codesign --verify --deep --strict "${bundles[0]}"
+          fi
           if command -v shasum >/dev/null; then shasum -a 256 "${packages[@]}" > SHA256SUMS; else sha256sum "${packages[@]}" > SHA256SUMS; fi
           printf '%s\n' "$GITHUB_SHA" > source-commit.txt
       - uses: actions/upload-artifact@v4

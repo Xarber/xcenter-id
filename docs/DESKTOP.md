@@ -8,7 +8,7 @@ The desktop app and browser keep separate sessions. A short-lived approval link 
 
 ## Desktop previews
 
-The [desktop preview workflow](https://github.com/Xarber/xcenter-id/actions/workflows/desktop-preview.yml) in the X-Center ID repository creates Apple Silicon and Intel macOS DMGs, an x64 Windows installer, and x64 Linux AppImage and Debian packages. The Mac previews are not notarized. Each build artifact includes SHA-256 checksums and the exact source commit.
+The [desktop preview workflow](https://github.com/Xarber/xcenter-id/actions/workflows/desktop-preview.yml) in the X-Center ID repository creates Apple Silicon and Intel macOS DMGs, an x64 Windows installer, and x64 Linux AppImage and Debian packages. The Mac previews use ad hoc signing and are not notarized. Each build artifact includes SHA-256 checksums and the exact source commit.
 
 For local development, run `npm ci`, `npm test`, and `npm start` from `apps/desktop`. The app uses a private, persistent browser profile with a sandboxed renderer, no Node bridge, and a top-level navigation restriction to the production issuer. Pop-up links open in the system browser.
 
