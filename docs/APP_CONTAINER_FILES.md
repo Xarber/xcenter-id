@@ -43,3 +43,7 @@ Add `?metadata=1` to a file's regular download URL to retrieve the same JSON des
 JavaScript exposes `user.files.get(id)`, `user.files.getShared(shareId)`, `user.appFiles.get(id)`, and `service.files.get(id)`. Swift, Kotlin and Dart expose `getFile`, `getSharedFile`, and `getAppFile` on the corresponding clients.
 
 The server computes the digest on the first metadata read, streams data in bounded chunks, and stores the digest encrypted alongside its content revision. The first listing of large uncached files can take longer. If the request times out at the gateway, retry with backoff while the server finishes caching the digest. Download authorization, quota and binary response behavior are preserved. The provider has no hash-search endpoint.
+
+### macOS Finder record editing
+
+The first-party desktop account mount can list collections and JSON records using the existing account-scoped developer container endpoints only if the verified app's owner is the mounted account and the record-visibility setting is enabled. Collection requests may use `?finder=1` to receive `revision` and exact formatted JSON `contentBytes` in addition to existing `id`, charged `bytes` and `sha256`. Normal existing responses are unchanged. Finder sends the revision when editing/deleting, uses revision zero for creation, and never changes record public/shared flags. It intentionally does not move or rename committed record identifiers; use the app's own migration workflow for those operations. See [Desktop](DESKTOP.md) for temporary-file handling and isolation.

@@ -68,7 +68,11 @@
     "tlsMailClientSubmission": "implemented",
     "imapMailboxAccess": "implemented",
     "mailSenderBadges": "implemented",
-    "externalMailAllowances": "implemented"
+    "externalMailAllowances": "implemented",
+    "macOSFinderMultiAccount": "implemented",
+    "macOSFinderDeveloperRecords": "implemented",
+    "desktopBackgroundPreferences": "implemented",
+    "webSkeletonNavigation": "implemented"
   },
   "distribution": {
     "githubReleases": "pending authorization and verification"

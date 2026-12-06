@@ -67,3 +67,7 @@ The dashboard uses marketing version 1.0.0 and native build number 33. Native an
 ### Desktop preview 1.2.0
 
 The independently versioned desktop preview adds the visible app containers to the Finder volume and branded native shortcuts to those folders. It uses the existing provider APIs; dashboard and mobile versions are unchanged. This is a preview, not a published stable release. See [desktop documentation](DESKTOP.md).
+
+### Dashboard 1.2.0 and desktop preview 1.3.0 (6 December 2026)
+
+Dashboard 1.2.0 uses native build 35. Desktop has the independently versioned 1.3.0 preview because the earlier 1.2.0 desktop artifact already provided app containers. This batch adds automatic per-account macOS mounts, grouped native branded shortcuts, background and login-item settings, developer-authorized Finder JSON record editing, web shell loading skeletons, and mobile navigation fixes. A signed and provisioned File Provider domain is not part of this ad hoc desktop preview. The [desktop guide](DESKTOP.md) documents the limitations and actual access path.

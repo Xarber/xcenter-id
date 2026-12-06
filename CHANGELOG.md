@@ -3,6 +3,23 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.2.0 · 2026-12-06
+
+Development
+
+### Account volumes and smoother navigation
+
+- **Multiple Finder accounts**. Every saved desktop account mounts automatically, with a branded Finder shortcuts location and optional background and startup settings.
+- **App records in Finder**. Authorized developers can work with their own app collections and JSON records directly in Finder.
+- **Faster account navigation**. Web and desktop keep the account shell visible with content skeletons while pages load.
+
+### Fixes & Improvements
+
+- The native sidebar highlights Home for secondary sections and Apps for permissions.
+- Manage permissions opens the selected linked app directly.
+- Folder approval identifies the account that owns the selected desktop volume.
+- Finder shortcuts use app icons and account profile pictures or a default person icon.
+
 ## 1.1.0 · 2026-12-06
 
 Development

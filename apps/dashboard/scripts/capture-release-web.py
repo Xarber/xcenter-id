@@ -5,6 +5,7 @@ import json
 from datetime import date
 import subprocess
 import threading
+import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -72,9 +73,12 @@ fixtures.update({
 
 
 class Preview(SimpleHTTPRequestHandler):
+    me_delay = 0
     def do_GET(self):
         path = urlsplit(self.path).path
         if path.startswith("/account/"):
+            if path == "/account/me" and self.me_delay:
+                time.sleep(self.me_delay)
             self.send_response(200 if path in fixtures else 404)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
@@ -176,6 +180,39 @@ with sync_playwright() as browser_tools:
         expect(page.get_by_role("dialog")).to_have_count(0)
         page.reload()
         expect(page.get_by_role("dialog")).to_have_count(0)
+
+        # Same-document dashboard navigation must keep the signed-in shell
+        # and show a section-shaped skeleton during a slow identity check.
+        expect(heading(page, "Hello, Robin")).to_be_visible()
+        page.evaluate("window.__xidNavigationSentinel = 917; window.__xidShell = document.querySelector('.xc-shell')")
+        Preview.me_delay = 1.5
+        apps_nav = page.locator('nav[aria-label="Account sections"]' if kind == "desktop" else 'nav[aria-label="Main screens"]')
+        apps_nav.get_by_role("link", name="Apps", exact=True).click()
+        expect(page.locator(".xc-main .xc-skeleton").first).to_be_visible()
+        assert page.evaluate("window.__xidNavigationSentinel === 917 && window.__xidShell === document.querySelector('.xc-shell')")
+        expect(page.get_by_text("Opening your account…", exact=True)).to_have_count(0)
+        name = f"{kind}-navigation-loading.png"
+        page.screenshot(path=args.output / name, animations="disabled")
+        shots.append({"file":name,"platform":"web","deviceClass":kind,"feature":"navigation-loading",
+                      "width":width,"height":height,"environment":"Chromium with delayed isolated identity fixture"})
+        Preview.me_delay = 0
+        expect(page.get_by_text("Garden Journal", exact=True).first).to_be_visible()
+        page.go_back()
+        expect(heading(page, "Hello, Robin")).to_be_visible()
+        assert page.evaluate("window.__xidNavigationSentinel === 917")
+        page.go_forward()
+        expect(page.get_by_text("Garden Journal", exact=True).first).to_be_visible()
+        assert page.evaluate("window.__xidNavigationSentinel === 917")
+        page.get_by_role("link", name="Manage data access").click()
+        expect(heading(page,"Garden Journal")).to_be_visible()
+        assert page.evaluate("window.__xidNavigationSentinel === 917")
+        page.goto(origin+"/files?folder="+folder_path.rsplit("/",1)[-1])
+        expect(heading(page,"Your private files")).to_be_visible()
+        page.evaluate("window.__xidNavigationSentinel = 918")
+        apps_nav.get_by_role("link", name="Apps", exact=True).click()
+        expect(page.get_by_text("Garden Journal", exact=True).first).to_be_visible()
+        assert page.evaluate("window.__xidNavigationSentinel === 918")
+        assert any(path == "/account/files/secure/leave" and body.get("target") is None for path, body in mutations)
 
         for feature, path, title in (
             ("overview", "dashboard", "Hello, Robin"),

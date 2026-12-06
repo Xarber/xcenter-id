@@ -1,5 +1,35 @@
 [
   {
+    "version": "1.2.0",
+    "date": "2026-12-06",
+    "revision": "2443694360247c14cb91b0807db12b15ad7c9e40",
+    "title": "Account volumes and smoother navigation",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Multiple Finder accounts",
+        "Every saved desktop account mounts automatically, with a branded Finder shortcuts location and optional background and startup settings."
+      ],
+      [
+        "code",
+        "App records in Finder",
+        "Authorized developers can work with their own app collections and JSON records directly in Finder."
+      ],
+      [
+        "navigation",
+        "Faster account navigation",
+        "Web and desktop keep the account shell visible with content skeletons while pages load."
+      ]
+    ],
+    "fixes": [
+      "The native sidebar highlights Home for secondary sections and Apps for permissions.",
+      "Manage permissions opens the selected linked app directly.",
+      "Folder approval identifies the account that owns the selected desktop volume.",
+      "Finder shortcuts use app icons and account profile pictures or a default person icon."
+    ]
+  },
+  {
     "version": "1.1.0",
     "date": "2026-12-06",
     "revision": "47062b9e9d4e55b965f3993f6b48d01329284cba",

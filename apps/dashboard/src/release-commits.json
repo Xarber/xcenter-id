@@ -1,4 +1,54 @@
 {
+  "1.2.0": {
+    "revision": "2443694360247c14cb91b0807db12b15ad7c9e40",
+    "commits": [
+      {
+        "id": "cf103be97bd0bcc2eb493e554856d4e479ee42b9",
+        "title": "docs(release): record Finder and sidebar in 1.1.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "d2de8ca8ce4aef2129db24a2e7c56b471359c2cb",
+        "title": "fix(files): protect nested folder approvals in Finder",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "91c1fb0fbb749b8b80f051cfc2a402fe3fab38a4",
+        "title": "fix(desktop): open Finder outside the mount server process",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "b118910d49ef30ad4b41d9fa73e9c073b29d8af1",
+        "title": "docs(ops): record verified live Finder mount and desktop build",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/operations, docs/reports."
+      },
+      {
+        "id": "d24a1d4f40378019e58f115cd1924d30f2c3d99a",
+        "title": "feat(desktop): mount app containers and add branded Finder shortcuts",
+        "detail": "Changed areas: .github/workflows, apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/RELEASES.md."
+      },
+      {
+        "id": "66556322c281549463fec6130037db48bc8d5de3",
+        "title": "docs(queue): checkpoint Finder container preview verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "54f2f4c7b6f6cb3afd53db25e6378c43d98476b3",
+        "title": "fix(native): route sidebar tabs and linked app permissions",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "528008791bb37dca086c050a844c3a5dea7c39c4",
+        "title": "feat(desktop): automount account volumes and editable collections",
+        "detail": "Changed areas: apps/desktop, services/api."
+      },
+      {
+        "id": "2443694360247c14cb91b0807db12b15ad7c9e40",
+        "title": "fix(web): retain account shell and render loading skeletons",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
   "1.1.0": {
     "revision": "47062b9e9d4e55b965f3993f6b48d01329284cba",
     "commits": [
