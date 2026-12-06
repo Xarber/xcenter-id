@@ -2,6 +2,22 @@
 #import <AppKit/AppKit.h>
 #import <copyfile.h>
 
+static NSImage *protectedFolderIcon(NSString *symbol, NSString *destination) {
+    NSImage *folder = [NSWorkspace.sharedWorkspace iconForFile:destination];
+    NSImage *glyph = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
+    if (!folder || !glyph) return nil;
+    NSImage *result = [[NSImage alloc] initWithSize:NSMakeSize(512, 512)];
+    [result lockFocus];
+    [folder drawInRect:NSMakeRect(0, 0, 512, 512)];
+    NSRect badgeBounds = NSMakeRect(164, 113, 184, 184);
+    [[NSColor colorWithSRGBRed:0.08 green:0.24 blue:0.43 alpha:0.94] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:badgeBounds xRadius:42 yRadius:42] fill];
+    NSImage *whiteGlyph = [glyph imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[NSColor.whiteColor]]];
+    [whiteGlyph drawInRect:NSMakeRect(204, 153, 104, 104)];
+    [result unlockFocus];
+    return result;
+}
+
 int main(void) {
     @autoreleasepool {
         NSData *input = [[NSFileHandle fileHandleWithStandardInput] readDataToEndOfFile];
@@ -28,7 +44,8 @@ int main(void) {
         if (!image) {
             NSDictionary *symbols = @{@"person":@"person.crop.circle.fill",@"app":@"app.fill",@"secure":@"lock.fill",@"hidden":@"eye.slash.fill"};
             NSString *symbol = symbols[request[@"fallback"] ?: @""];
-            if (symbol) image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:@"Folder"];
+            if ([request[@"fallback"] isEqual:@"secure"] || [request[@"fallback"] isEqual:@"hidden"]) image = protectedFolderIcon(symbol, destination);
+            else if (symbol) image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:@"Folder"];
         }
         if (image && ![NSWorkspace.sharedWorkspace setIcon:image forFile:destination options:0]) return 1;
         if ([request[@"metadata"] boolValue]) {

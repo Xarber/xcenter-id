@@ -195,9 +195,11 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
     const path=id?'?folder='+encodeURIComponent(id):'';
     try{const listing=await json(path,{signal});if(!id)listing.folders.push(...await containers(signal,listing));return listing;}
     catch(error){
-      if(error.status!==423||!prompt||!error.body?.folder)throw error;
-      await waitForApproval(error.body.folder,'open',undefined,signal);
-      return json(path,{signal});
+      if(error.status!==423||!error.body?.folder)throw error;
+      // A locked directory remains enumerable as an empty directory. An
+      // interactive listing starts the existing authorization flow in parallel.
+      if(prompt)void waitForApproval(error.body.folder,'open',undefined).catch(()=>{});
+      return {folders:[],files:[]};
     }
   }
   function entryPath(entry){return (entry.directory?'/folders/':'/')+entry.id;}
