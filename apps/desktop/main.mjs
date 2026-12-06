@@ -109,11 +109,21 @@ function showFinderError(error) {
   void (window?.isVisible()?dialog.showMessageBox(window,options):dialog.showMessageBox(options));
 }
 
+function navigateHistory(target, direction) {
+  if (!target || target !== window || target.isDestroyed()) return;
+  const history = target.webContents.navigationHistory;
+  if (direction === 'back' && history.canGoBack()) history.goBack();
+  if (direction === 'forward' && history.canGoForward()) history.goForward();
+}
+
 function setMenu() {
   const items = Object.entries(destinations).map(([label, path], index) => ({
     label, accelerator: 'CommandOrControl+' + (index + 1), click: () => showPage(path),
   }));
   if (mac) items.push({type: 'separator'},
+    {label:'Back',accelerator:'Command+[',click:(_item,target)=>navigateHistory(target,'back')},
+    {label:'Forward',accelerator:'Command+]',click:(_item,target)=>navigateHistory(target,'forward')},
+    {type:'separator'},
     ...(cloudFinder?[
       {label:'Files in Finder',click:()=>void cloudFinder.openFiles().catch(showFinderError)},
       {label:'Protected folders in Finder',click:()=>void finder.openFiles().catch(showFinderError)},
@@ -135,6 +145,7 @@ function setMenu() {
         {label:'Quit X-Center ID Completely',click:()=>app.quit()},
       ] : [{role:'quit'}]),
     ]}] : []),
+    ...(mac ? [{label:'File',submenu:[{role:'close',accelerator:'Command+W'}]}] : []),
     {label: 'Go', submenu: items},
     {role: 'editMenu'},
     {label: 'View', submenu: [
@@ -156,9 +167,17 @@ function createWindow(accountSession,{hidden=false}={}) {
     autoHideMenuBar: !mac, backgroundColor: '#101c36',
     webPreferences: {
       session: accountSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
+      scrollBounce: mac,
     },
   });
   const contents = window.webContents;
+  if(mac){
+    void contents.setVisualZoomLevelLimits(1,3).catch(()=>{});
+    window.on('swipe',(_event,direction)=>{
+      if(direction==='right')navigateHistory(window,'back');
+      if(direction==='left')navigateHistory(window,'forward');
+    });
+  }
   contents.setUserAgent(contents.getUserAgent().replace(/ Electron\/[^ ]+/i, '') + ' XCenterIDDesktop/' + app.getVersion()+(mac?' XCenterIDDesktopSettings/1':''));
   contents.on('will-navigate', event => {
     if(mac&&event.url==='xcenter-id-desktop://settings'&&desktopNavigation(contents.getURL())){
