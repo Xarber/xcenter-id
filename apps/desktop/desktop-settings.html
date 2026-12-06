@@ -13,15 +13,16 @@ label div,.status div{flex:1;min-width:0}strong{display:block;margin-bottom:3px;
 input::after{content:"";position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;background:white;box-shadow:0 1px 2px #0003;transition:transform .15s}
 input:checked{background:#2479ee}input:checked::after{transform:translateX(16px)}
 input:focus-visible{outline:2px solid Highlight;outline-offset:4px}input:disabled{opacity:.55;cursor:wait}
-#message{margin-top:14px;color:CanvasText} @media(prefers-reduced-motion:reduce){input,input::after{transition:none}}
+#version,#message{margin-top:14px}#message{color:CanvasText} @media(prefers-reduced-motion:reduce){input,input::after{transition:none}}
 </style>
 <h1>Desktop settings</h1>
 <p>Keep your account files available in Finder.</p>
 <section aria-label="Finder and startup">
-<label><div><strong>Keep running in the background</strong><p>Keep account volumes connected when you close the window. The menu bar icon provides access.</p></div><input id="background" type="checkbox" role="switch" disabled></label>
+<label><div><strong>Keep running in the background</strong><p>Keep account volumes connected when you close the window or press ⌘Q.</p></div><input id="background" type="checkbox" role="switch" disabled></label>
 <label><div><strong>Open at login</strong><p>Launch X-Center ID when you sign in to your Mac.</p></div><input id="startup" type="checkbox" role="switch" disabled></label>
 <div class="status"><div><strong>Finder connection</strong><p id="status" role="status">Checking account volumes…</p></div></div>
 </section>
-<p id="message" role="alert"></p>
+<p id="version"></p>
+<p id="message" role="alert" hidden></p>
 <script src="./desktop-settings.js"></script>
 </html>

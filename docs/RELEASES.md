@@ -80,3 +80,8 @@ Dashboard 1.2.0 uses native build 35. Desktop has the independently versioned 1.
 ### Desktop preview 1.3.3
 
 - Removed the manual Finder shortcut for WebDAV. Account volumes still mount automatically. The tray identifies them as WebDAV volumes.
+
+### Desktop preview 1.3.4
+
+- Command–Q leaves X-Center ID running in the menu bar while background mode is enabled. Choose Quit X-Center ID Completely to disconnect.
+- Command–comma opens Desktop Settings, which now shows the installed desktop version separately from the dashboard release.

@@ -29,6 +29,11 @@ function showWindow(){
   if(window.isMinimized())window.restore();
   window.show();window.focus();
 }
+function hideToMenuBar(){
+  settingsWindow?.hide();
+  window?.hide();
+  app.dock?.hide();
+}
 function updateTray(){
   if(!tray)return;
   tray.setToolTip('X-Center ID — '+finderStatus);
@@ -40,11 +45,11 @@ function updateTray(){
     ]:[]),
     {label:'Lock protected folders',click:()=>void finder.lock().catch(showFinderError)},
     {type:'separator'},{label:'Desktop settings…',click:showDesktopSettings},
-    {type:'separator'},{label:'Quit X-Center ID',click:()=>app.quit()},
+    {type:'separator'},{label:'Quit X-Center ID Completely',click:()=>app.quit()},
   ]));
 }
 function showDesktopSettings(){
-  if(!mac)return;
+  if(!mac||quitting)return;
   if(settingsWindow&&!settingsWindow.isDestroyed()){settingsWindow.show();settingsWindow.focus();return;}
   settingsWindow=new BrowserWindow({title:'Desktop settings',width:500,height:385,minWidth:420,minHeight:355,
     resizable:true,show:false,parent:window?.isVisible()?window:undefined,
@@ -64,7 +69,7 @@ function validateSettingsSender(event){
 }
 function settingsModel(){
   const login=app.getLoginItemSettings();
-  return {...preferences,openAtLogin:login.openAtLogin,loginStatus:login.status,finderStatus};
+  return {...preferences,openAtLogin:login.openAtLogin,loginStatus:login.status,finderStatus,desktopVersion:app.getVersion()};
 }
 function configureSettings(){
   ipcMain.handle('xid-desktop-settings:get',event=>{validateSettingsSender(event);return settingsModel();});
@@ -74,6 +79,7 @@ function configureSettings(){
     if(typeof input.runInBackground==='boolean'){
       const next={runInBackground:input.runInBackground};
       await saveDesktopPreferences(preferencesPath,next);preferences=next;
+      setMenu();
       // A disabled background preference takes effect when the main window closes.
       if(!preferences.runInBackground&&window&&!window.isVisible())showWindow();
     }
@@ -115,7 +121,20 @@ function setMenu() {
     {label:'Lock Finder folders',click:()=>void finder.lock().catch(showFinderError)},
     {label:'Desktop settings…',click:showDesktopSettings});
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(mac ? [{role: 'appMenu'}] : []),
+    ...(mac ? [{label:app.name,submenu:[
+      {role:'about'},
+      {type:'separator'},
+      {label:'Desktop Settings…',accelerator:'Command+,',click:showDesktopSettings},
+      {type:'separator'},
+      {role:'services'},
+      {type:'separator'},
+      {role:'hide'},{role:'hideOthers'},{role:'unhide'},
+      {type:'separator'},
+      ...(preferences.runInBackground ? [
+        {label:'Keep Running in Menu Bar',accelerator:'Command+Q',click:hideToMenuBar},
+        {label:'Quit X-Center ID Completely',click:()=>app.quit()},
+      ] : [{role:'quit'}]),
+    ]}] : []),
     {label: 'Go', submenu: items},
     {role: 'editMenu'},
     {label: 'View', submenu: [
@@ -160,7 +179,7 @@ function createWindow(accountSession,{hidden=false}={}) {
   window.once('ready-to-show',()=>{if(!hidden)window?.show();});
   window.on('close',event=>{
     if(mac&&preferences.runInBackground&&!quitting){
-      event.preventDefault();window.hide();app.dock?.hide();
+      event.preventDefault();hideToMenuBar();
     }
   });
   window.on('closed',()=>{

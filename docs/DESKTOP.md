@@ -22,7 +22,9 @@ The desktop app reads its own saved-session cookies, validates each issuer accou
 
 ### Background and startup
 
-Desktop settings are accessible in Settings, the Go menu, or the X-Center ID menu-bar icon. **Keep running in the background** is on by default; closing the main window hides it and retains the mounted volumes. Turning it off makes window closure quit the app and disconnect the volumes. Explicit Quit always revokes all mounts. **Open at login** uses the macOS login-item API and reflects its actual authorization status; it is not enabled automatically. The menu-bar icon shows account-volume status. No new login item or system extension is required for normal auto-mounting.
+Open **Desktop Settings** from the app menu with **⌘,**, or from the Go menu, the menu-bar icon, or the dashboard’s Settings page. The native panel shows the installed desktop version. The hosted dashboard displays its own release version independently.
+
+With **Keep running in the background** on, closing the dashboard or pressing **⌘Q** hides the desktop windows and keeps account volumes connected. Use **Quit X-Center ID Completely** from the app menu or menu-bar icon to stop the app and disconnect volumes. Turning the background preference off restores standard quit behavior. **Open at login** uses the macOS login-item API and is off unless enabled by the user.
 
 ### Secure and hidden folders
 
