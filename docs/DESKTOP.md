@@ -21,3 +21,12 @@ The desktop process opens an authenticated WebDAV listener on IPv4 loopback only
 ## Verification
 
 A synthetic volume was mounted on macOS and read through the operating system. Automated checks cover same-origin navigation, read-only WebDAV requests, local authentication, partial file reads, and server-side exclusion of protected descendants. Live account mounting and Windows and Linux desktop runtime checks require target-device verification.
+
+## Planned Finder writes and secure folders
+
+The active mount remains read-only. Implement ordinary read/write access before extending the mount to secure folders.
+
+- Implement and test WebDAV write locking, destination preconditions, directory creation, file writes, replacement, move/rename and deletion on a real macOS mount. Reuse account quota checks and resumable uploads. Validate Finder's temporary-file saves, interrupted writes and concurrent dashboard edits. [WebDAV standard](https://www.rfc-editor.org/rfc/rfc4918.html)
+- Give the first-party mount a separate account- and mount-bound authorization context. Keep secure folders out of lists until explicitly revealed and bind unlock approval to the mount, operation and folder. Recheck access server-side when listing, downloading, renaming or deleting. Keep the existing rules for third-party apps.
+- Treat creation with the exact hidden-folder passphrase as a reveal request. Match against the protected folder in the requested parent and avoid exposing its name or passphrase in logs. Deny automatic background unlocks during Finder discovery or indexing.
+- Send passkey prompts to the X-Center ID website and PIN prompts to the X-Center ID desktop app. Retry an open after approval. Require fresh confirmation for a secure-folder rename or deletion and bind the chosen destination or destructive action to that confirmation. Invalidate mount approvals on disconnect, account switch or expiration.
