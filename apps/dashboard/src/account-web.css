@@ -240,7 +240,11 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
   radial-gradient(ellipse at 75% 8%,#202e4d,transparent 68%),linear-gradient(145deg,#11192d,#0c1325)}
 .xc-auth-night .xc-auth-grid.xc-auth-night-grid{grid-template-columns:minmax(0,440px);justify-content:center;padding-block:clamp(16px,6vh,68px)}
 .xc-auth-night .xc-brand,.xc-auth-night .xc-text-link{color:#e3edff}
-.xc-sidebar-account{position:relative;margin-top:auto;min-width:0}
+.xc-side{overflow:visible}
+.xc-side nav{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin}
+.xc-side nav>a{flex-shrink:0}
+.xc-sidebar-account{position:relative;flex:none;min-width:0}
+@media(max-width:900px){.xc-side{padding-bottom:max(12px,env(safe-area-inset-bottom,0px))}}
 .xc-sidebar-account-row,.xc-sidebar-profile{display:flex;align-items:center;gap:6px}
 .xc-sidebar-profile{background:none;border:0;color:var(--ink);min-width:0;flex:1;padding:6px;text-align:left;cursor:pointer}
 .xc-sidebar-profile>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
