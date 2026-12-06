@@ -339,3 +339,9 @@ Production web/API now serves `2484e3bec6f757e4cc65b96a1d8a007e820b8672` on loop
 ### 6 December — web 1.3.5 sidebar
 
 Production serves web 1.3.5 at revision `c6bba5216845aa1ae4201763b2b65e6feca6e872` on port 18896. The deployment reused the previous API code and validated 15 staging tests with isolated SQLite copies. A live browser fixture verified the pinned sidebar account, scrolling links, switcher, and version at 1100×360 and 390×440. Nginx validated and the two public routes passed. The previous service `2484e3b` remains the sole running rollback on port 18894. Restore the before-configurations under `/srv/xcenter/infra/changes/pre-sidebar-1.3.5-c6bba52`, validate Nginx and reload it to roll back. SQLite backup integrity passed under `/srv/xcenter/data/.xcenter-id-rollbacks/pre-sidebar-1.3.5-c6bba52.bEApns`.
+
+## 6 December 1.4.0 Finder and passkey rollout
+
+The web and account API serve `f88a909d6fe14bffe9153acbc7926bbef040b7ee` on loopback 18898. Staging on 18899 used isolated SQLite copies. All 27 account-file, admin-account and application-data checks passed, including native folder session isolation and one-use credential cleanup. Public issuer discovery, the public revision and web JavaScript SHA-256, anonymous file denial, and the cleanup page route were verified after Nginx reload. Mail is served by its separate processes.
+
+The sole running rollback is `c6bba52` on 18896. Previous ID and consent-test proxy configuration is under `/srv/xcenter/infra/changes/pre-finder-passkey-1.4.0-f88a909`. To roll back, restore both saved proxy files, validate Nginx and reload it. The pre-cutover SQLite snapshots passed quick checks and are stored under `/srv/xcenter/data/.xcenter-id-rollbacks/pre-finder-passkey-1.4.0-f88a909.twpL3S`. Production credentials were not used for the browser test.

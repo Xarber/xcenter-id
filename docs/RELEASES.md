@@ -89,3 +89,11 @@ Dashboard 1.2.0 uses native build 35. Desktop has the independently versioned 1.
 ### Web and desktop 1.3.5 and native 1.2.1 previews
 
 Web 1.3.5 is deployed. The [desktop preview](https://github.com/Xarber/xcenter-id/actions/runs/47633994488) and [native preview](https://github.com/Xarber/xcenter-id/actions/runs/47633994545) build from `c6bba52`. The native release separates personal folders, app folders and collections into native push screens, with an independent release entry. The web and desktop share version 1.3.5. Physical trackpad and mobile gesture verification are separate from CI.
+
+### Web and desktop 1.4.0 and native 1.3.0 previews (6 December 2026)
+
+Web/API 1.4.0 serves revision `f88a909`. Native 1.3.0 uses build 37. The same source revision was submitted to the [native preview matrix](https://github.com/Xarber/xcenter-id/actions/runs/47658496791) and [desktop preview matrix](https://github.com/Xarber/xcenter-id/actions/runs/47658496801). These workflows build preview artifacts. Installed-device verification and publication are separate.
+
+The native dashboard's platform stack now includes developer registrations, configuration and databases, administration accounts, registered apps and support requests, service-storage folders and collections, profile settings, mail messages, shared app data and device sign-in review. Back shows the prior native screen, and parent filters and pagination state are kept in the mounted parent. Sensitive device review data stays in memory and is excluded from screen identifiers. Mail composition, friend invitations and confirmation dialogs retain their modal workflows.
+
+Chrome at 390 px exercised secure-folder PIN and virtual passkey enrollment/unlock, hidden-phrase reveal, password-manager signal invocation and the one-use cleanup handoff on an isolated fixture. The browser test recorded Signal API calls with a test double. Physical password-manager cleanup and iOS/Android gestures require device verification.
