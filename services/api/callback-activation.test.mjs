@@ -51,6 +51,13 @@ test('admin callback approval allows only the confirmed owner to obtain credenti
         method,headers:{origin,'x-authnjs-request':intent,...(user?{cookie:'__Host-authnjs='+user+'-session'}:{}),...headers},
         ...(body?{body:JSON.stringify(body)}:{}),
       });
+    // Exercise the real public dispatcher rather than only the file handler.
+    const reset=options=>send('/account/files/secure/reset',{method:'POST',body:{},...options});
+    assert.equal((await reset({})).status,401);
+    assert.equal((await reset({user:'owner',headers:{origin:'https://other.example'}})).status,403);
+    const result=await reset({user:'owner'});
+    assert.equal(result.status,200);
+    assert.equal((await result.json()).ok,true);
     const approve=app=>send('/account/admin/apps',{user:'admin',method:'POST',
       body:{type:'callback',id:app.id,verified:true,callbacks:[app.callback]}});
     const claim=(app,user)=>send('/account/developer/apps/'+app.id+'/verify',{user,method:'POST',intent:'developer-portal'});
