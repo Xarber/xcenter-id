@@ -180,6 +180,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [creatingFolder,setCreatingFolder]=useState(false);
   const [creatingSecureFolder,setCreatingSecureFolder]=useState(false);
   const [creatingPhotos,setCreatingPhotos]=useState(false);
+  const [selectedPhoto,setSelectedPhoto]=useState<string|null>(null);
   const folderSubmission=useRef(false);
   const [renameEntry,setRenameEntry]=useState<{id:string;name:string}|null>(null);
   const [movingFile,setMovingFile]=useState<{id:string;name:string;folder:boolean}|null>(null);
@@ -843,7 +844,12 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {!row.finishing&&icon('Cancel upload of '+row.name,'close-outline',()=>transfers.cancel(row.key))}
           </View>;
         })}
-        <View style={photoLibrary?{flexDirection:'row',flexWrap:'wrap',gap:12}:undefined}>{files?.files.map(item=><View key={item.id} style={photoLibrary?{width:compactFiles?'47%':170,borderWidth:1,borderColor:colors.line,borderRadius:12,padding:8}:undefined}>
+        {photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{files?.files.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} {...menuProps(item,false)} onPress={()=>setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} token={token} color={colors.accent}/>}</Pressable>)}</View>}
+        {photoLibrary&&selectedPhoto&&fileNavigation.active&&active&&<Modal visible presentationStyle="fullScreen" onRequestClose={()=>setSelectedPhoto(null)}><SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:16}}>
+          {files?.files.filter(item=>item.id===selectedPhoto).map(item=><View key={item.id} style={{gap:12}}><NativePhotoPreview id={item.id} token={token} color={colors.accent} full/><Text style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.name}</Text>{paragraph(formatBytes(item.size))}{button('Download original',()=>run(()=>shareDownload('files/'+item.id,item.name,token)))}{button('Photo actions',()=>{setSelectedPhoto(null);showDialog(item.name,undefined,[...itemActions(item,false),{text:'Cancel',style:'cancel'}]);})}</View>)}
+          {button('Done',()=>setSelectedPhoto(null))}
+        </ScrollView></SafeAreaView></Modal>}
+        <View>{files?.files.filter(item=>!photoLibrary||renameEntry?.id===item.id||sharing===item.id).map(item=><View key={item.id} style={undefined}>
           <View style={photoLibrary?{gap:8}:fileLine}>
             {photoLibrary&&fileNavigation.active?<NativePhotoPreview key={item.id} id={item.id} token={token} color={colors.accent}/>:<Ionicons name="document-outline" size={20} color={colors.accent} accessible={false}/>}
             {renameEntry?.id===item.id?renderNameEditor('File name',renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,false),()=>setRenameEntry(null)):
@@ -1201,16 +1207,16 @@ const styles=StyleSheet.create({
   dot:{width:10,height:10,borderRadius:6},
 });
 
-function NativePhotoPreview({id,token,color}:{id:string;token:string;color:string}){
+function NativePhotoPreview({id,token,color,full=false}:{id:string;token:string;color:string;full?:boolean}){
   const [preview,setPreview]=useState('');
   useEffect(()=>{
     const controller=new AbortController();
-    void loadPhotoPreview(controller.signal,()=>nativeRequest('files/'+id+'?preview=1',token,undefined,'GET',controller.signal)).then(result=>{
+    void loadPhotoPreview(controller.signal,()=>nativeRequest('files/'+id+'?preview='+(full?'full':'1'),token,undefined,'GET',controller.signal),full).then(result=>{
       if(!controller.signal.aborted)setPreview(result.preview);
     }).catch(()=>{});
     return ()=>controller.abort();
-  },[id,token]);
+  },[id,token,full]);
   return <View style={{width:'100%',aspectRatio:1,borderRadius:8,overflow:'hidden',alignItems:'center',justifyContent:'center'}}>
-    {preview?<Image source={{uri:'data:image/jpeg;base64,'+preview}} style={{width:'100%',height:'100%'}} resizeMode="cover" accessible={false}/>:<Ionicons name="images-outline" size={28} color={color}/>}
+    {preview?<Image source={{uri:'data:image/jpeg;base64,'+preview}} style={{width:'100%',height:'100%'}} resizeMode={full?"contain":"cover"} accessible={false}/>:<Ionicons name="images-outline" size={28} color={color}/>}
   </View>;
 }

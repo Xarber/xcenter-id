@@ -666,6 +666,8 @@ test('photo libraries keep original image bytes and enforce the folder type on e
   assert.equal(preview.status,200,await preview.clone().text());
   assert.equal((await sharp(Buffer.from((await preview.json()).preview,'base64')).metadata()).format,'jpeg');
   assert.equal((await call('/'+id+'?preview=1','GET',undefined,'fixture=other')).status,404);
+  assert.equal((await call('/'+id+'?preview=full')).status,200);
+  assert.equal((await call('/'+id+'?preview=full','GET',undefined,'fixture=other')).status,404);
   assert.equal((await call('/folders/'+folder,'PATCH',{name:'Renamed'})).status,200);
   assert.equal((await (await call('?folder='+folder)).json()).breadcrumbs.at(-1).kind,'photos');
   assert.equal((await call('','POST',{folder,name:'fake.jpg',content:Buffer.from('not an image').toString('base64')})).status,422);

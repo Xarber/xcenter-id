@@ -59,16 +59,16 @@ export function DevicesPage() {
   </section>;
 }
 
-function PhotoPreview({id}:{id:string}){
+function PhotoPreview({id,full=false}:{id:string;full?:boolean}){
   const [preview,setPreview]=useState('');
   useEffect(()=>{
     const controller=new AbortController();
-    void loadPhotoPreview(controller.signal,()=>api('files/'+id+'?preview=1',undefined,'GET',controller.signal)).then(result=>{
+    void loadPhotoPreview(controller.signal,()=>api('files/'+id+'?preview='+(full?'full':'1'),undefined,'GET',controller.signal),full).then(result=>{
       if(!controller.signal.aborted)setPreview(result.preview);
     }).catch(()=>{});
     return ()=>controller.abort();
-  },[id]);
-  return <span className="xc-photo-preview">{preview?<img src={'data:image/jpeg;base64,'+preview} alt=""/>:<PhotoIcon size={28}/>}</span>;
+  },[id,full]);
+  return <span className={full?"xc-photo-preview xc-photo-full":"xc-photo-preview"}>{preview?<img src={'data:image/jpeg;base64,'+preview} alt=""/>:<PhotoIcon size={28}/>}</span>;
 }
 
 export function FilesPage({ summary=false }: { summary?:boolean }) {
@@ -81,6 +81,11 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   const [creating,setCreating]=useState(createOnEntry);
   const [secureCreation,setSecureCreation]=useState(createOnEntry);
   const [photoCreation,setPhotoCreation]=useState(false);
+  const [selectedPhoto,setSelectedPhoto]=useState<string|null>(null);
+  const [viewPhoto,setViewPhoto]=useState<string|null>(null);
+  const photoDialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{if(viewPhoto&&!photoDialog.current?.open)photoDialog.current?.showModal();},[viewPhoto]);
+  useEffect(()=>{setSelectedPhoto(null);setViewPhoto(null);},[new URLSearchParams(location.search).get('folder')]);
   const [draftName,setDraftName]=useState('');
   const [protection,setProtection]=useState<FolderProtection|null>(null);
   const checkingName=useRef(false);
@@ -316,7 +321,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         </label>
         </div>
       </div>
-      {photoLibrary&&<p className="xc-hint"><PhotoIcon size={18}/> Photo library · Original photos are preserved.</p>}
+      {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {state?.files.length??0} photos</span>{selectedPhoto&&<button className="xc-button xc-secondary" onClick={()=>{setSelectedPhoto(null);setRenaming(null);setSharing('');}}>Done</button>}</div>}
       <table className={photoLibrary?"xc-file-table xc-photo-library":"xc-file-table"}>
         <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col" className="xc-file-date">Added</th><th scope="col"><span className="xc-sr">Actions</span></th></tr></thead>
         <tbody>
@@ -364,12 +369,13 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           </div></td>
         </tr>)}
         {state?.files.map(file=><FileTableRows key={file.id}>
-          <tr className={photoLibrary?"xc-photo-row":undefined} draggable={!renaming&&!busy} onDragStart={event=>startDrag(event,{...file,folder:false})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
+          <tr className={photoLibrary?(selectedPhoto===file.id?"xc-photo-row xc-photo-selected":"xc-photo-row"):undefined} draggable={!renaming&&!busy} onDragStart={event=>startDrag(event,{...file,folder:false})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
             <td>{renaming?.id===file.id?<div className="xc-file-name"><File size={18}/>
               {nameField('File name',renaming.name,name=>change(()=>api('files/'+file.id,{name},'PATCH'),'File renamed.'),()=>setRenaming(null))}
-            </div>:<a className="xc-file-name" href={'/account/files/'+file.id}>{photoLibrary?<PhotoPreview key={folder+file.id} id={file.id}/>:<File size={18}/>}<strong>{file.name}</strong></a>}</td>
+            </div>:photoLibrary?<button type="button" className="xc-photo-tile" aria-label={'View '+file.name} aria-pressed={selectedPhoto===file.id} onClick={()=>{setSelectedPhoto(file.id);setViewPhoto(file.id);setSharing('');setConfirm('');}}><PhotoPreview key={folder+file.id} id={file.id}/></button>:<a className="xc-file-name" href={'/account/files/'+file.id}><File size={18}/><strong>{file.name}</strong></a>}</td>
             <td>{formatBytes(file.size)}</td><td className="xc-file-date">{date(file.created)}</td>
             <td><div className="xc-file-actions">
+              {photoLibrary&&<a className="xc-file-icon" href={'/account/files/'+file.id} aria-label={'Download '+file.name}><FileUp size={16}/></a>}
               <button className="xc-file-icon" aria-label={'Rename '+file.name} onClick={()=>{setCreating(false);setRenaming(file);}} disabled={busy}><Pencil size={16}/></button>
               {!insideSecure&&<button type="button" className="xc-file-icon" aria-label={'Share '+file.name} disabled={busy} onClick={()=>{
                 if(sharing===file.id){setSharing('');return;}
@@ -383,7 +389,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
               }} aria-label={confirm===file.id?'Confirm permanently removing '+file.name:'Remove '+file.name}>{confirm===file.id?<Check size={16}/>:<Trash2 size={16}/>}</button>
             </div></td>
           </tr>
-          {sharing===file.id&&<tr><td colSpan={4}><div className="xc-stack">
+          {sharing===file.id&&(!photoLibrary||selectedPhoto===file.id)&&<tr><td colSpan={4}><div className="xc-stack">
             {!friends.length&&<p>Find or invite a friend from Friends.</p>}
             {friends.map(friend=><button type="button" className="xc-button xc-secondary" key={friend.id} disabled={busy}
               onClick={()=>change(async()=>{await api('files/shared',{file:file.id,friend:friend.id});setSharing('');},'Access granted.')}>Share with @{friend.username}</button>)}
@@ -393,6 +399,11 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       </table>
       {transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">This folder is empty.</div>}
     </>}
+    {photoLibrary&&viewPhoto&&state?.files.some(file=>file.id===viewPhoto)&&<dialog ref={photoDialog} className="xc-photo-viewer" aria-label="Photo preview" onCancel={()=>setViewPhoto(null)}>
+      <header><strong>{state.files.find(file=>file.id===viewPhoto)?.name}</strong><div className="xc-actions"><a className="xc-button xc-secondary" href={'/account/files/'+viewPhoto}>Download original</a><button className="xc-button xc-secondary" onClick={()=>setViewPhoto(null)}><X size={18}/> Done</button></div></header>
+      <PhotoPreview key={viewPhoto} id={viewPhoto} full/>
+      <div className="xc-actions"><button className="xc-button xc-secondary" disabled={state.files[0]?.id===viewPhoto} onClick={()=>{const id=state.files[state.files.findIndex(file=>file.id===viewPhoto)-1]?.id;if(id){setViewPhoto(id);setSelectedPhoto(id);}}}>Previous</button><button className="xc-button xc-secondary" disabled={state.files.at(-1)?.id===viewPhoto} onClick={()=>{const id=state.files[state.files.findIndex(file=>file.id===viewPhoto)+1]?.id;if(id){setViewPhoto(id);setSelectedPhoto(id);}}}>Next</button></div>
+    </dialog>}
     {protection&&<SecureFolderDialog key={protection.kind+('folder' in protection?protection.folder:'')} task={protection}
       complete={finishProtection} cancel={()=>{const blocked=protection.kind==='unlock';setProtection(null);if(blocked)goTo(null);}}/>}
     {moving&&<dialog className="xc-intro xc-release-dialog" ref={moveDialog} aria-labelledby="move-heading" onCancel={event=>{event.preventDefault();setMoving(null);}}>

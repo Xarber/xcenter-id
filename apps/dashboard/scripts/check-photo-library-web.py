@@ -31,7 +31,7 @@ def handle(route):
         elif url.path=='/account/switcher':data={'accounts':accounts}
         elif url.path=='/account/files':
             data={'files':entries if parse_qs(url.query).get('folder') else [],'folders':[],'breadcrumbs':[{'id':folder,'name':'Photo library','kind':'photos'}] if parse_qs(url.query).get('folder') else [],'categories':{},'used':9600,'total':3,'limit':1000000,'secureFolders':True}
-        elif url.path.startswith('/account/files/') and url.query=='preview=1':data={'preview':photos[int(url.path[-1])]}
+        elif url.path.startswith('/account/files/') and url.query in ['preview=1','preview=full']:data={'preview':photos[int(url.path[-1])]}
         else:data={}
         return route.fulfill(json=data)
     file=assets/url.path.lstrip('/')
@@ -48,6 +48,13 @@ with sync_playwright() as p:
         assert page.locator('input[type=file]').get_attribute('accept')=='image/*'
         assert not page.get_by_role('button',name='New folder',exact=True).count()
         page.screenshot(path=output/f'{kind}-photo-library.png',animations='disabled')
+        page.get_by_role('button',name='View Photo 1.jpg').click()
+        expect(page.get_by_role('dialog',name='Photo preview')).to_be_visible()
+        expect(page.locator('.xc-photo-viewer img')).to_have_count(1)
+        page.get_by_role('button',name='Next',exact=True).click()
+        expect(page.get_by_role('dialog',name='Photo preview').get_by_text('Photo 2.jpg')).to_be_visible()
+        page.get_by_role('button',name='Done',exact=True).last.click()
+        expect(page.get_by_role('dialog',name='Photo preview')).to_have_count(0)
         page.goto('https://id.example.test/signin?addAccount=1&returnTo=%2Fsettings')
         expect(page.get_by_role('button',name='Cancel adding account')).to_be_visible()
         page.screenshot(path=output/f'{kind}-add-account.png',animations='disabled')

@@ -136,13 +136,13 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     return transfer?.committed?transfers.read(transfer).next().value:unpack(row,true).data;
   }
   let previewCount=0;
-  async function photoPreview(res,row,authorized,guard){
+  async function photoPreview(res,row,authorized,guard,full=false){
     if(row.size>32*1024*1024||previewCount>=2)return json(res,422,{error:'Photo preview unavailable.'});
     previewCount++;
     try{
       const transfer=transfers.byId.get(row.owner,row.id);
       const original=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
-      const content=await sharp(original,{limitInputPixels:40_000_000}).rotate().resize(320,320,{fit:'inside',withoutEnlargement:true}).jpeg({quality:75}).toBuffer();
+      const content=await sharp(original,{limitInputPixels:40_000_000}).rotate().resize(full?2048:320,full?2048:320,{fit:'inside',withoutEnlargement:true}).jpeg({quality:full?88:75}).toBuffer();
       const current=select.get(row.owner,row.id);
       if(!await authorized()||guard()||!current||revision(current)!==revision(row))return json(res,404,{error:'Photo unavailable.'});
       return json(res,200,{preview:content.toString('base64')});
@@ -467,7 +467,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         .filter(row=>!guardFolder(row.id)).map(row=>({...folderEntry(row),parent:row.parent}))});
       const row=individual&&select.get(owner,id);
       if(!row||guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
-      if(!delegated&&!mount&&!finderView&&query.get('preview')==='1'&&isPhotoFolder(owner,folderForFile.get(id)?.folder))return photoPreview(res,row,stillAuthorized,()=>guardFile(id));
+      if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&isPhotoFolder(owner,folderForFile.get(id)?.folder))return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
       if(!metadata)return download(res,row);
       const entry=await describe(owner,id);
       if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});

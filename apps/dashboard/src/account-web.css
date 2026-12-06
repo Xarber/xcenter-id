@@ -420,3 +420,26 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
   .xc-photo-library .xc-photo-row td:last-child{width:100%;}
   .xc-photo-library .xc-photo-row .xc-file-icon{min-width:44px;min-height:44px;}
 }
+/* Photo-first library: dense responsive thumbnail grid, actions only on selection. */
+.xc-photo-library tbody{grid-template-columns:repeat(auto-fill,minmax(116px,1fr));gap:5px;}
+.xc-photo-library .xc-photo-row{border:0;border-radius:4px;display:block;padding:0;position:relative;}
+.xc-photo-library .xc-photo-row td{display:none;padding:0;}
+.xc-photo-library .xc-photo-row td:first-child{display:block;}
+.xc-photo-tile{border:0;background:none;width:100%;display:block;padding:0;cursor:pointer;}
+.xc-photo-tile .xc-photo-preview{border-radius:4px;}
+.xc-photo-library .xc-photo-selected{grid-column:1/-1;display:flex;gap:12px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);}
+.xc-photo-library .xc-photo-selected td{display:block;padding:4px;}
+.xc-photo-library .xc-photo-selected td:first-child{width:min(320px,100%);}
+.xc-photo-library .xc-photo-selected .xc-file-actions{display:flex;flex-wrap:wrap;gap:4px;}
+.xc-photo-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0;}
+.xc-photo-toolbar span{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.9rem;}
+@media(max-width:600px){
+  .xc-photo-library tbody{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;}
+  .xc-photo-library .xc-photo-selected td:last-child{width:100%;}
+}
+.xc-photo-viewer{width:min(100vw,1200px);height:100dvh;max-width:100vw;max-height:100dvh;margin:auto;padding:16px;border:0;border-radius:0;background:#111b2b;color:#fff;display:flex;flex-direction:column;gap:12px;}
+.xc-photo-viewer::backdrop{background:#0b101cda;}
+.xc-photo-viewer header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;}
+.xc-photo-viewer .xc-photo-full{flex:1;min-height:0;aspect-ratio:auto;border-radius:8px;}
+.xc-photo-full img{object-fit:contain;}
+.xc-photo-viewer>.xc-actions{justify-content:center;}
