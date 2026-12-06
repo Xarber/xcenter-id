@@ -11,3 +11,8 @@ export function primaryTabFor(page:string):PrimaryTab{
 export function nativeRoute<Page extends string>(page:Page,client?:string):NativeRoute<Page>{
   return {page,permissionClient:page==='permissions'?client??'':''};
 }
+
+export function pushFileScreen<Screen extends {key:string}>(stack:Screen[], screen:Screen):Screen[]{
+  const existing=stack.findIndex(item=>item.key===screen.key);
+  return existing<0?[...stack,screen]:stack.slice(0,existing+1);
+}

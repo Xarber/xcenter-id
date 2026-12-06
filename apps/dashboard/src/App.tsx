@@ -22,6 +22,7 @@ import DrawerLayout, { DrawerPosition, DrawerType, type DrawerLayoutMethods } fr
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AccountEntry } from '@authnjs/expo';
 import { sample } from './sample';
+import NativeFileStack from './NativeFileStack';
 import NativeSections, { type NativeSection } from './NativeSections';
 import {isPrimaryTab,primaryTabFor,nativeRoute,type NativeRoute} from './native-navigation';
 import { AccountRequestError, accountHost, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
@@ -429,7 +430,11 @@ function NativeAccount() {
         normal:{tabBarItemIconColor:colors.muted,tabBarItemTitleFontColor:colors.muted},
         selected:{tabBarItemIconColor:colors.accent,tabBarItemTitleFontColor:colors.accent},
       }}}
-    >{selectedTab===id?renderBody():null}</Tabs.Screen>)}</Tabs.Host>:renderBody()}
+    >{selectedTab===id?(id==='files'&&account&&token?<NativeFileStack key={account.id??token}
+      account={account} token={token} colors={colors} reload={()=>load(token)}
+      expired={()=>void load(token).catch(()=>setError('Could not check your account.'))}
+      passkeys={()=>void openPasskeyEnrollment()} permissionClient="" navigate={()=>{}}
+    />:renderBody()):null}</Tabs.Screen>)}</Tabs.Host>:renderBody()}
   </SafeAreaView>;
   if(!showTabs||!account)return screen;
   return <DrawerLayout ref={drawer} drawerPosition={DrawerPosition.LEFT} drawerType={DrawerType.FRONT}

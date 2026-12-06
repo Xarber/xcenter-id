@@ -11,7 +11,7 @@ import type { DashboardTheme } from './native-surfaces';
 import { formatBytes } from './storage-summary';
 
 export default function AppFileContainer({ app, token, colors, back, service }: {
-  app: Container; token: string; colors: Pick<DashboardTheme,'ink'|'muted'|'accent'|'soft'|'danger'|'panel'|'line'>; back: () => void; service?:string;
+  app: Container; token: string; colors: Pick<DashboardTheme,'ink'|'muted'|'accent'|'soft'|'danger'|'panel'|'line'>; back?: () => void; service?:string;
 }) {
   const showDialog=useDialog();
   const request = useCallback((path: string, data?:object, method?:string, signal?:AbortSignal) => nativeRequest(path, token, data, method, signal), [token]);
@@ -31,9 +31,9 @@ export default function AppFileContainer({ app, token, colors, back, service }: 
     </Pressable>;
   const fileRow={flexDirection:'row' as const,alignItems:'center' as const,borderTopWidth:1,borderColor:colors.line,minHeight:45,gap:8};
   return <View style={{gap:12}}>
-    <Pressable accessibilityRole="button" onPress={back} style={{minHeight:44,justifyContent:'center'}}>
+    {back&&<Pressable accessibilityRole="button" onPress={back} style={{minHeight:44,justifyContent:'center'}}>
       <Text style={{color:colors.accent}}>{service?'Back to storage':'Back to your files'}</Text>
-    </Pressable>
+    </Pressable>}
     {collection && action('Back to '+app.name,()=>setCollection(''),'arrow-back')}
     <View style={{flexDirection:'row',alignItems:'center',gap:10}}>
       <AppIcon icon={app.icon} color={colors.accent}/>

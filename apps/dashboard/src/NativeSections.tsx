@@ -5,9 +5,8 @@ import AdminSearch from './AdminSearch';
 import ListPages from './ListPages';
 import {useListPage} from './list-page';
 import {useDialog} from './dialog-model';
-import {useFileTransfers} from './file-transfers';
+import type {useFileTransfers} from './file-transfers';
 import {destinationLabels,type FolderDestination} from './file-destinations';
-import AppFileContainer from './AppFileContainer';
 import type { AppFileContainer as Container } from './account-file-containers';
 import NativeAdminInventory from './NativeAdminInventory';
 import { Surface, SurfaceTitle, SymbolTile, type DashboardTheme } from './native-surfaces';
@@ -49,7 +48,7 @@ type App = {client:string;name:string};
 type Theme = DashboardTheme;
 export type NativeSection = 'mail-clients'|'dashboard'|'profile'|'devices'|'device-signin'|'security'|'apps'|'developer'|'permissions'|'storage'|'files'|'friends'|'mail'|'support'|'admin';
 
-type Props = {
+export type NativeSectionsProps = {
   section:NativeSection;
   token:string;
   account:Account;
@@ -58,6 +57,12 @@ type Props = {
   expired:()=>void;
   passkeys:()=>void;
   permissionClient:string;
+  fileNavigation?:{
+    folder:string|null;
+    openFolder:(id:string|null,name?:string)=>void;
+    openContainer:(app:Container)=>void;
+    transfers:ReturnType<typeof useFileTransfers>;
+  };
   navigate:(id:NativeSection,client?:string)=>void;
 };
 
@@ -81,12 +86,11 @@ function MailScreen({colors,close,children}:{colors:Theme;close:()=>void;childre
   </Modal>;
 }
 
-export default function NativeSections({ section,token,account,colors,reload,expired,passkeys,navigate,permissionClient }:Props) {
+export default function NativeSections({ section,token,account,colors,reload,expired,passkeys,navigate,permissionClient,fileNavigation }:NativeSectionsProps) {
   const showDialog=useDialog();
   const [supportSubject,setSupportSubject]=useState('');
   const [supportText,setSupportText]=useState('');
   const [heroPhotoFailed,setHeroPhotoFailed]=useState(false);
-  const [fileContainer,setFileContainer]=useState<Container>();
   const [adminDetail,setAdminDetail]=useState<'account'|'storage'|null>(null);
   const [adminAuthorized,setAdminAuthorized]=useState(false);
   const [newUsername,setNewUsername]=useState('');
@@ -145,7 +149,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [friendCode,setFriendCode]=useState('');
   const [sharing,setSharing]=useState('');
   const [files,setFiles]=useState<Files|null>(null);
-  const [folder,setFolder]=useState<string|null>(null);
+  const folder=fileNavigation?.folder??null;
   const visibleFolder=useRef(folder);
   visibleFolder.current=folder;
   async function refreshFiles(){
@@ -158,7 +162,6 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [creatingSecureFolder,setCreatingSecureFolder]=useState(false);
   const folderSubmission=useRef(false);
   const [renameEntry,setRenameEntry]=useState<{id:string;name:string}|null>(null);
-  const transfers=useFileTransfers();
   const [movingFile,setMovingFile]=useState<{id:string;name:string;folder:boolean}|null>(null);
   const [fileDestinations,setFileDestinations]=useState<FolderDestination[]>([]);
   const [moveTarget,setMoveTarget]=useState<string|null>(null);
@@ -197,7 +200,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   function showHiddenFolder(parent:string|null){
     setCreatingFolder(false);setFolderName('');setRenameEntry(null);setStatus('');
     if(parent===visibleFolder.current)void refreshFiles().catch(report);
-    else setFolder(parent);
+    else fileNavigation?.openFolder(parent);
   }
   useEffect(()=>{
     if(section!=='files'||!creatingFolder||!files?.secureFolders||folderName.trim().length<8)return;
@@ -539,11 +542,12 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       </>;
       break;
     case 'files': {
-      if(fileContainer){content=<AppFileContainer app={fileContainer} token={token} colors={colors} back={()=>setFileContainer(undefined)}/>;break;}
+      if(!fileNavigation)break;
+      const {transfers}=fileNavigation;
       const icon=(label:string,name:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void)=>
         <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress}
           style={({pressed})=>[styles.fileToolbarButton,{opacity:pressed||busy?0.55:1}]}><Ionicons accessible={false} name={name} size={20} color={colors.accent}/></Pressable>;
-      const openFolder=(id:string|null)=>{setFolder(id);setCreatingFolder(false);setRenameEntry(null);};
+      const openFolder=(id:string|null,name?:string)=>{setCreatingFolder(false);setRenameEntry(null);fileNavigation.openFolder(id,name);};
       const fileLine=[styles.finderRow,{borderColor:colors.line}];
       function renderNameEditor(label:string,name:string,onChange:(value:string)=>void,save:()=>void,cancel:()=>void,protect=false){
         return <View style={styles.finderName}>
@@ -604,7 +608,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         </Modal>
         <View style={styles.finderToolbar}><View style={[styles.actions,{flex:1}]}>
           {button('Your files',()=>openFolder(null))}
-          {files?.breadcrumbs.map(item=><View key={item.id}>{button(item.name,()=>openFolder(item.id))}</View>)}
+          {files?.breadcrumbs.map(item=><View key={item.id}>{button(item.name,()=>openFolder(item.id,item.name))}</View>)}
         </View>
         {folder&&files?.secureFolders&&icon('Folder settings','settings-outline',()=>openSecureFiles(folder))}
         {icon('Upload files','cloud-upload-outline',()=>{setStatus('');void pickDocumentsAsync().then(selected=>{
@@ -622,7 +626,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             </Pressable>}
         </View>
         {!folder&&files?.appContainers?.filter(app=>app.showInFiles).map(app=>
-          <Pressable accessibilityRole={(app.canBrowse??app.canManage)?"button":undefined} disabled={!(app.canBrowse??app.canManage)} key={app.client} onPress={()=>setFileContainer(app)} style={fileLine}>
+          <Pressable accessibilityRole={(app.canBrowse??app.canManage)?"button":undefined} disabled={!(app.canBrowse??app.canManage)} key={app.client} onPress={()=>fileNavigation.openContainer(app)} style={fileLine}>
             <AppIcon icon={app.icon} color={colors.accent} compact/>
             <Text style={[styles.finderName,{color:colors.ink,fontWeight:'700'}]}>{app.name}</Text>
             {paragraph(formatBytes(app.bytes))}
@@ -631,7 +635,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {files?.folders.map(item=><View style={fileLine} key={item.id}>
           <Ionicons name={item.hidden?'eye-off-outline':item.secure?'lock-closed-outline':'folder-outline'} size={21} color={colors.accent} accessible={false}/>
           {renameEntry?.id===item.id?renderNameEditor('Folder name',renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,true),()=>setRenameEntry(null)):
-            <Pressable accessibilityRole="button" style={[styles.finderName,{minHeight:44,justifyContent:'center'}]} onPress={()=>item.secure?openSecureFiles(item.id,false,item.hidden):openFolder(item.id)}>
+            <Pressable accessibilityRole="button" style={[styles.finderName,{minHeight:44,justifyContent:'center'}]} onPress={()=>item.secure?openSecureFiles(item.id,false,item.hidden):openFolder(item.id,item.name)}>
               <Text style={{color:colors.ink,fontWeight:'700'}}>{item.name}</Text>
             </Pressable>}
           {paragraph(formatBytes(item.size??0))}

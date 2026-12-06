@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {primaryTabFor,nativeRoute,primaryTabIds} from './native-navigation.ts';
+import {primaryTabFor,nativeRoute,primaryTabIds,pushFileScreen} from './native-navigation.ts';
 
 test('sidebar routes select Home or Apps without changing the displayed section',()=>{
   for(const page of primaryTabIds)assert.equal(primaryTabFor(page),page);
@@ -14,4 +14,12 @@ test('app permission target travels with the section rather than the old compone
   assert.deepEqual(nativeRoute('permissions','xid-example'),{page:'permissions',permissionClient:'xid-example'});
   assert.deepEqual(nativeRoute('permissions'),{page:'permissions',permissionClient:''});
   assert.deepEqual(nativeRoute('dashboard','xid-example'),{page:'dashboard',permissionClient:''});
+});
+
+test('folders push onto history and opening an ancestor pops to its existing screen',()=>{
+  const root={key:'files'},a={key:'folder:a'},b={key:'folder:b'};
+  const nested=pushFileScreen(pushFileScreen([root],a),b);
+  assert.deepEqual(nested,[root,a,b]);
+  assert.deepEqual(pushFileScreen(nested,a),[root,a]);
+  assert.deepEqual(pushFileScreen(nested,root),[root]);
 });
