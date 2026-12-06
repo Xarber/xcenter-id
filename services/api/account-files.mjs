@@ -8,6 +8,8 @@ import {fileName as nameOf, readFileInput as readInput, fileDownloadHeaders} fro
 import {appendTransferChunk, openFileTransfers,uploadChunkSize } from './file-transfers.mjs';
 import {openFileDigests} from './file-digests.mjs';
 import {openSecureFolders} from './secure-folders.mjs';
+import sharp from 'sharp';
+import {photoExtension,photoBytes} from './photo-library.mjs';
 import {createFinderAccess} from './finder-access.mjs';
 
 const fileLimit = 2 * 1024 * 1024;
@@ -124,6 +126,29 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const crypt=Buffer.concat([cipher.update(Buffer.concat([length,filename,bytes])),cipher.final()]);
     return Buffer.concat([nonce,cipher.getAuthTag(),crypt]);
   }
+  const photoMarker=Buffer.from('xid:photos:v1');
+  function isPhotoFolder(owner,id){
+    const row=id&&folderById.get(owner,id);
+    return !!row&&unpack(row,true).data.equals(photoMarker);
+  }
+  function firstBytes(row){
+    const transfer=transfers.byId.get(row.owner,row.id);
+    return transfer?.committed?transfers.read(transfer).next().value:unpack(row,true).data;
+  }
+  let previewCount=0;
+  async function photoPreview(res,row,authorized,guard){
+    if(row.size>32*1024*1024||previewCount>=2)return json(res,422,{error:'Photo preview unavailable.'});
+    previewCount++;
+    try{
+      const transfer=transfers.byId.get(row.owner,row.id);
+      const original=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+      const content=await sharp(original,{limitInputPixels:40_000_000}).rotate().resize(320,320,{fit:'inside',withoutEnlargement:true}).jpeg({quality:75}).toBuffer();
+      const current=select.get(row.owner,row.id);
+      if(!await authorized()||guard()||!current||revision(current)!==revision(row))return json(res,404,{error:'Photo unavailable.'});
+      return json(res,200,{preview:content.toString('base64')});
+    }catch{return json(res,422,{error:'Photo preview unavailable.'});}
+    finally{previewCount--;}
+  }
   function trailRows(owner,id) {
     const ancestors=[];
     while(id) {
@@ -227,6 +252,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const folder=input?.folder??null;
         if(!name||!Number.isSafeInteger(size)||size<0)return [422,{error:'Choose a valid file.'}];
         if(folderAccess(folder))return [404,{error:'Folder unavailable.'}];
+        if(isPhotoFolder(owner,folder)&&!photoExtension(name))return [422,{error:'Choose a supported photo.'}];
         if(Math.max(1,size)>remaining(owner))return [409,{error:'Account storage is full.'}];
         if(!hasDiskRoom())return [503,{error:'File storage is temporarily unavailable.'}];
         if(mount){
@@ -248,6 +274,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(req.method==='POST'){
         if(row.committed)return [200,{id}];
         if(row.received!==row.size)return [409,{error:'Upload is incomplete.'}];
+        if(isPhotoFolder(owner,row.folder)&&!photoBytes(transfers.read(row).next().value))return [422,{error:'Choose a supported photo.'}];
         if(count.get(owner).bytes+transfers.reserved(owner)+Object.values(usage(owner)).reduce((sum,value)=>sum+value,0)>
           (accounts.storageCapacity?.(owner)??storageLimit)){
           return [409,{error:'Account storage is full.'}];
@@ -323,7 +350,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
     function folderEntry(row){
       const lock=secure.lock(owner,row.id);
-      return {...unpack(row,false),...(lock?{secure:true,method:lock.method,...(lock.hidden_key?{hidden:true}:{})}:{})};
+      return {...unpack(row,false),...(isPhotoFolder(owner,row.id)?{kind:'photos'}:{}),...(lock?{secure:true,method:lock.method,...(lock.hidden_key?{hidden:true}:{})}:{})};
     }
     const secureAction=/^\/account\/files\/secure\/(enroll|configure|reveal|unlock|options|hide|unhide|pin|leave|lock|reset)$/.exec(path)?.[1];
     if(secureAction){
@@ -440,6 +467,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         .filter(row=>!guardFolder(row.id)).map(row=>({...folderEntry(row),parent:row.parent}))});
       const row=individual&&select.get(owner,id);
       if(!row||guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
+      if(!delegated&&!mount&&!finderView&&query.get('preview')==='1'&&isPhotoFolder(owner,folderForFile.get(id)?.folder))return photoPreview(res,row,stillAuthorized,()=>guardFile(id));
       if(!metadata)return download(res,row);
       const entry=await describe(owner,id);
       if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
@@ -508,6 +536,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           }else if(input.replace)return json(res,409,{error:'Destination changed.'});
         }
 
+        const photoTarget=moving?input.folder:folderItem?row.parent:folderForFile.get(id)?.folder;
+        if(moving&&guardFolder(photoTarget,false,true))return json(res,404,{error:'Folder unavailable.'});
+        if(isPhotoFolder(owner,photoTarget)&&(folderItem||!photoExtension(name??unpack(row,false).name)||!photoBytes(firstBytes(row))))
+          return json(res,422,{error:'Photo libraries accept supported photos only.'});
         if(moving){
           const trail=destination(owner,input.folder);
           if(!trail||guardFolder(input.folder,false,true))return json(res,404,{error:'Folder unavailable.'});
@@ -530,7 +562,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           }
         }
         if(name){
-          const data=folderItem||transfers.byId.get(owner,id)?.committed?Buffer.alloc(0):unpack(row,true).data;
+          const data=!folderItem&&transfers.byId.get(owner,id)?.committed?Buffer.alloc(0):unpack(row,true).data;
           const table=folderItem?'user_folders':'user_files';
           db.prepare('UPDATE '+table+' SET envelope=? WHERE owner=? AND id=?').run(pack(owner,id,name,data,row.size),owner,id);
         }
@@ -538,11 +570,13 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       });
     }
     const folder=input?.folder??null;
-    const bytes=foldersRoute?Buffer.alloc(0):Buffer.from(typeof input.content==='string'?input.content:'','base64');
+    if(foldersRoute&&input.kind!==undefined&&input.kind!=='photos'&&input.kind!=='regular')return json(res,422,{error:'Invalid folder type.'});
+    const bytes=foldersRoute?(input.kind==='photos'?photoMarker:Buffer.alloc(0)):Buffer.from(typeof input.content==='string'?input.content:'','base64');
     if(!foldersRoute&&(!bytes.length||bytes.length>fileLimit||bytes.toString('base64')!==input.content)){
       return json(res,413,{error:'File exceeds 2 MB or is invalid.'});
     }
     if(guardFolder(folder,false,true))return json(res,404,{error:'Folder unavailable.'});
+    if(isPhotoFolder(owner,folder)&&(foldersRoute||!photoExtension(name)||!photoBytes(bytes)))return json(res,422,{error:'Photo libraries accept supported photos only.'});
     if(foldersRoute&&!delegated&&secure.hidden(owner,name))return json(res,409,{error:'Open the matching folder from New folder.'});
     let protection;
     if(foldersRoute&&input.secure!==undefined){
@@ -561,7 +595,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(breadcrumbs.length>=8||folderCount.get(owner).total>=100){
           db.exec('ROLLBACK');return json(res,409,{error:'Folder limit reached.'});
         }
-        folderInsert.run(next,owner,folder,Date.now(),pack(owner,next,name,bytes));
+        folderInsert.run(next,owner,folder,Date.now(),pack(owner,next,name,bytes,0));
         if(protection)secure.insert(owner,protection);
       } else {
         if(bytes.length>remaining(owner)){

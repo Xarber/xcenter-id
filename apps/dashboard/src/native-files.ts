@@ -1,4 +1,4 @@
-import {launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync} from 'expo-image-picker';
+import {launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync, UIImagePickerPreferredAssetRepresentationMode} from 'expo-image-picker';
 import { randomUUID } from 'expo-crypto';
 import { getDocumentAsync } from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -22,10 +22,17 @@ export async function pickDocumentAsync(maxBytes=2*1024**2) {
 
 export async function pickDocumentsAsync(multiple=true) {
   const result=await getDocumentAsync({copyToCacheDirectory:true,multiple});
-  return result.canceled?[]:result.assets.map(asset=>{
-    const file=new File(asset.uri);
+  return result.canceled?[]:result.assets.map(asset=>transferAsset(asset.uri,asset.name,true));
+}
+export async function pickPhotosAsync(){
+  const result=await launchImageLibraryAsync({mediaTypes:['images'],allowsMultipleSelection:true,allowsEditing:false,quality:1,preferredAssetRepresentationMode:UIImagePickerPreferredAssetRepresentationMode.Current});
+  return result.canceled?[]:result.assets.map(asset=>transferAsset(asset.uri,asset.fileName??asset.uri.split('/').pop()??'photo.jpg',asset.uri.startsWith(Paths.cache.uri)));
+}
+function transferAsset(uri:string,name:string,dispose:boolean){
+
+    const file=new File(uri);
     return {
-      name:asset.name,
+      name,
       size:file.size,
       async read(offset:number,length:number){
         const handle=file.open();
@@ -38,9 +45,8 @@ export async function pickDocumentsAsync(multiple=true) {
           return btoa(raw);
         }finally{handle.close();}
       },
-      dispose(){if(file.exists)file.delete();},
+      dispose(){if(dispose&&file.exists)file.delete();},
     };
-  });
 }
 
 export type ProfilePhotoSource = 'library' | 'camera' | 'files';

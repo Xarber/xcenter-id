@@ -7,7 +7,7 @@ import {signalRevokedCredentials} from './passkey-signals';
 export type FolderSetting = 'method'|'regular'|'phrase'|'name'|'delete';
 
 export type FolderProtection =
-  | {kind:'create';name:string;parent:string|null}
+  | {kind:'create';name:string;parent:string|null;folderKind?:'photos'}
   | {kind:'unlock';folder:string;method:'pin'|'passkey'}
   | {kind:'settings';folder:string;method?:'pin'|'passkey';hidden:boolean;name:string;editing?:FolderSetting};
 
@@ -63,7 +63,7 @@ export default function SecureFolderDialog({task,complete,cancel}:{
       }else if(task.kind==='create'){
         if(!selected)return;
         const secure=await credentials(values);
-        const {id}=await api('files/folders',{name:task.name,folder:task.parent,secure});
+        const {id}=await api('files/folders',{name:task.name,folder:task.parent,kind:task.folderKind,secure});
         await complete(id);
       }else{
         const {folder}=task;

@@ -1,3 +1,4 @@
+import {loadPhotoPreview} from './photo-preview';
 import type {NativeDetail} from './native-navigation';
 import ApplicationStorage from './ApplicationStorage';
 import AdminStorageDefaults from './AdminStorageDefaults';
@@ -29,7 +30,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { accountGreeting, accountShortcuts, accountStatus } from './account-overview';
 import BirthdayPicker from './BirthdayPicker';
 import {mailboxLabel,type MailSummary,type MailDetail,type MailFolder,type MailChange,type MailboxResult,type PrivateAddress} from './mail-message';
-import { pickDocumentAsync, pickDocumentsAsync, pickProfilePhoto, shareDownload, type ProfilePhotoSource } from './native-files';
+import { pickDocumentAsync, pickDocumentsAsync, pickPhotosAsync, pickProfilePhoto, shareDownload, type ProfilePhotoSource } from './native-files';
 import { openAuthSessionAsync } from 'expo-web-browser';
 import { ActionSheetIOS, AppState, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -42,7 +43,7 @@ import DeveloperPortal from './DeveloperPortal';
 
 type Device = {id:string;label:string;created:number;current:boolean};
 type ConnectedApp = {client:string;label:string;icon?:string|null;verified?:boolean;description?:string};
-type Entry = {id:string;name:string;size:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
+type Entry = {kind?:'photos';id:string;name:string;size:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
 type Files = {appContainers?:Container[];secureFolders?:boolean;folders:Entry[];files:Entry[];breadcrumbs:Entry[];categories:Record<string,number>;used:number;limit:number};
 type Grant = {source:string;destination:string;expires:number};
 type SampleGrant = {source:string;destination:string;sourceName:string;app:string;shared:boolean;expires:number|null};
@@ -169,7 +170,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       throw error;
     }
   }
-  const [pinRequest,setPinRequest]=useState<{item?:Entry;create?:string;configure?:boolean;after?:()=>void}|null>(null);
+  const [pinRequest,setPinRequest]=useState<{item?:Entry;create?:string;folderKind?:'photos';configure?:boolean;after?:()=>void}|null>(null);
   const [folderEdit,setFolderEdit]=useState<{action:'hide'|'rename';item:Entry}|null>(null);
   const [folderEditValue,setFolderEditValue]=useState('');
   const [folderPin,setFolderPin]=useState('');
@@ -178,6 +179,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [folderName,setFolderName]=useState('');
   const [creatingFolder,setCreatingFolder]=useState(false);
   const [creatingSecureFolder,setCreatingSecureFolder]=useState(false);
+  const [creatingPhotos,setCreatingPhotos]=useState(false);
   const folderSubmission=useRef(false);
   const [renameEntry,setRenameEntry]=useState<{id:string;name:string}|null>(null);
   const [movingFile,setMovingFile]=useState<{id:string;name:string;folder:boolean}|null>(null);
@@ -203,7 +205,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const devicePage=useListPage(devices.length,section);
   const usernamePage=useListPage(usernameRequests.length);
   const api=(path:string,data?:object,method?:string,signal?:AbortSignal)=>nativeRequest(path,token,data,method,signal);
-  function askPin(request:{item?:Entry;create?:string;configure?:boolean;after?:()=>void}){
+  function askPin(request:{item?:Entry;create?:string;folderKind?:'photos';configure?:boolean;after?:()=>void}){
     setFolderPin('');setPinError('');setPinRequest(request);
   }
   async function acceptPin(){
@@ -211,7 +213,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     setPinBusy(true);setPinError('');
     try{
       if(pinRequest.create){
-        await api('files/folders',{folder,name:pinRequest.create,secure:{method:'pin',pin:folderPin}});
+        await api('files/folders',{folder,name:pinRequest.create,kind:pinRequest.folderKind,secure:{method:'pin',pin:folderPin}});
         setCreatingFolder(false);setFolderName('');await refreshFiles();
       }else if(pinRequest.configure&&pinRequest.item){
         const result=await api('files/secure/configure',{folder:pinRequest.item.id,method:'pin',pin:folderPin});
@@ -251,9 +253,9 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     const parent=files?.breadcrumbs.at(-2);
     fileNavigation?.openFolder(parent?.id??null,parent?.name);
   }
-  function chooseLockMethod(item?:Entry,name?:string){
+  function chooseLockMethod(item?:Entry,name?:string,folderKind?:'photos'){
     showDialog('Secure folder',undefined,[
-      {text:'PIN',onPress:()=>askPin(item?{item,configure:true}:{create:name})},
+      {text:'PIN',onPress:()=>askPin(item?{item,configure:true}:{create:name,folderKind})},
       {text:'Passkey',onPress:()=>run(async()=>{
         const approval=await browserFolderApproval('native-enroll',item?.id??null);
         if(!approval?.registration)return;
@@ -262,7 +264,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           await cleanupNativePasskeys(result.credentialCleanup);
           leaveCurrentFolder();
         }else{
-          await api('files/folders',{folder,name,secure:approval.registration});
+          await api('files/folders',{folder,name,kind:folderKind,secure:approval.registration});
           setCreatingFolder(false);setFolderName('');await refreshFiles();
         }
       })},
@@ -688,16 +690,18 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     case 'files': {
       if(!fileNavigation)break;
       const {transfers}=fileNavigation;
+      const photoLibrary=files?.breadcrumbs.at(-1)?.kind==='photos';
       const icon=(label:string,name:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void)=>
         <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress}
           style={({pressed})=>[styles.fileToolbarButton,{opacity:pressed||busy?0.55:1}]}><Ionicons accessible={false} name={name} size={20} color={colors.accent}/></Pressable>;
       const openFolder=(id:string|null,name?:string)=>{setCreatingFolder(false);setRenameEntry(null);fileNavigation.openFolder(id,name);};
       const fileLine=[styles.finderRow,{borderColor:colors.line}];
-      function renderNameEditor(label:string,name:string,onChange:(value:string)=>void,save:()=>void,cancel:()=>void,protect=false){
+      function renderNameEditor(label:string,name:string,onChange:(value:string)=>void,save:()=>void,cancel:()=>void,protect=false,creating=false){
         return <View style={styles.finderName}>
           <TextInput autoFocus accessibilityLabel={label} value={name} onChangeText={onChange}
             onSubmitEditing={save} maxLength={160} returnKeyType="done" editable={!busy}
             style={[styles.finderInput,{color:colors.ink,borderColor:colors.line}]}/>
+          {creating&&<Pressable accessibilityRole="switch" accessibilityLabel="Photo library" accessibilityState={{checked:creatingPhotos}} onPress={()=>setCreatingPhotos(!creatingPhotos)} style={[styles.fileToolbarButton,{backgroundColor:creatingPhotos?colors.soft:undefined}]}><Ionicons name="images-outline" color={colors.accent} size={20}/></Pressable>}
           {protect&&<Pressable accessibilityRole="switch" accessibilityLabel="Secure folder" accessibilityState={{checked:creatingSecureFolder}}
             disabled={busy} onPress={()=>setCreatingSecureFolder(!creatingSecureFolder)}
             style={[styles.fileToolbarButton,{backgroundColor:creatingSecureFolder?colors.soft:undefined}]}>
@@ -738,8 +742,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           try{
             const found=files?.secureFolders&&name.length>=8?await api('files/secure/reveal',{phrase:name}):{};
             if(found.folder){showHiddenFolder(found.parent);return;}
-            if(creatingSecureFolder){chooseLockMethod(undefined,name);return;}
-            await mutate('files/folders',{name,folder});setFolderName('');setCreatingFolder(false);setStatus('Folder created.');
+            if(creatingSecureFolder){chooseLockMethod(undefined,name,creatingPhotos?'photos':undefined);return;}
+            await mutate('files/folders',{name,folder,kind:creatingPhotos?'photos':'regular'});setFolderName('');setCreatingFolder(false);setStatus('Folder created.');
           }finally{folderSubmission.current=false;}
         });
       }
@@ -796,20 +800,21 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           {files?.breadcrumbs.map(item=><View key={item.id}>{button(item.name,()=>openFolder(item.id,item.name))}</View>)}
         </View>
         {folder&&files?.secureFolders&&icon('Folder settings','settings-outline',folderSettings)}
-        {icon('Upload files','cloud-upload-outline',()=>{setStatus('');void pickDocumentsAsync().then(selected=>{
+        {icon(photoLibrary?'Add photos':'Upload files',photoLibrary?'images-outline':'cloud-upload-outline',()=>{setStatus('');void (photoLibrary?pickPhotosAsync():pickDocumentsAsync()).then(selected=>{
           transfers.add(selected,folder,api,()=>void refreshFiles().catch(report),report);
         }).catch(report);})}
         </View>
-        <View style={fileLine}><Text accessibilityRole="header" style={[styles.finderName,{color:colors.muted}]}>Name</Text>
-          <Text accessibilityRole="header" style={{color:colors.muted}}>Size</Text></View>
-        <View style={fileLine}>
+        {photoLibrary&&paragraph('Photo library · Original photos are preserved.')}
+        {!photoLibrary&&<View style={fileLine}><Text accessibilityRole="header" style={[styles.finderName,{color:colors.muted}]}>Name</Text>
+          <Text accessibilityRole="header" style={{color:colors.muted}}>Size</Text></View>}
+        {!photoLibrary&&<View style={fileLine}>
           <Ionicons name="folder-outline" size={21} color={colors.accent} accessible={false}/>
-          {creatingFolder?renderNameEditor('New folder name',folderName,setFolderName,createFolder,()=>setCreatingFolder(false),!!files?.secureFolders):
+          {creatingFolder?renderNameEditor('New folder name',folderName,setFolderName,createFolder,()=>setCreatingFolder(false),!!files?.secureFolders,true):
             <Pressable accessibilityRole="button" disabled={busy} style={[styles.finderName,{minHeight:44,justifyContent:'center'}]}
-              onPress={()=>{setFolderName('');setRenameEntry(null);setCreatingSecureFolder(false);setCreatingFolder(true);}}>
+              onPress={()=>{setFolderName('');setRenameEntry(null);setCreatingSecureFolder(false);setCreatingPhotos(false);setCreatingFolder(true);}}>
               <Text style={{color:colors.accent,fontWeight:'700'}}>New folder</Text>
             </Pressable>}
-        </View>
+        </View>}
         {!folder&&files?.appContainers?.filter(app=>app.showInFiles).map(app=>
           <Pressable accessibilityRole={(app.canBrowse??app.canManage)?"button":undefined} disabled={!(app.canBrowse??app.canManage)} key={app.client} onPress={()=>fileNavigation.openContainer(app)} style={fileLine}>
             <AppIcon icon={app.icon} color={colors.accent} compact/>
@@ -818,7 +823,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {(app.canBrowse??app.canManage)&&<Ionicons accessible={false} name="chevron-forward" size={18} color={colors.muted}/>}
           </Pressable>)}
         {files?.folders.map(item=><View style={fileLine} key={item.id}>
-          <Ionicons name={item.hidden?'eye-off-outline':item.secure?'lock-closed-outline':'folder-outline'} size={21} color={colors.accent} accessible={false}/>
+          <Ionicons name={item.hidden?'eye-off-outline':item.secure?'lock-closed-outline':item.kind==='photos'?'images-outline':'folder-outline'} size={21} color={colors.accent} accessible={false}/>
           {renameEntry?.id===item.id?renderNameEditor('Folder name',renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,true),()=>setRenameEntry(null)):
             <Pressable accessibilityRole="button" {...menuProps(item,true)} style={[styles.finderName,{minHeight:44,justifyContent:'center'}]} onPress={()=>item.secure?openSecureFiles(item.id,false,item.hidden):openFolder(item.id,item.name)}>
               <Text style={{color:colors.ink,fontWeight:'700'}}>{item.name}</Text>
@@ -838,9 +843,9 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {!row.finishing&&icon('Cancel upload of '+row.name,'close-outline',()=>transfers.cancel(row.key))}
           </View>;
         })}
-        {files?.files.map(item=><View key={item.id}>
-          <View style={fileLine}>
-            <Ionicons name="document-outline" size={20} color={colors.accent} accessible={false}/>
+        <View style={photoLibrary?{flexDirection:'row',flexWrap:'wrap',gap:12}:undefined}>{files?.files.map(item=><View key={item.id} style={photoLibrary?{width:compactFiles?'47%':170,borderWidth:1,borderColor:colors.line,borderRadius:12,padding:8}:undefined}>
+          <View style={photoLibrary?{gap:8}:fileLine}>
+            {photoLibrary&&fileNavigation.active?<NativePhotoPreview key={item.id} id={item.id} token={token} color={colors.accent}/>:<Ionicons name="document-outline" size={20} color={colors.accent} accessible={false}/>}
             {renameEntry?.id===item.id?renderNameEditor('File name',renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,false),()=>setRenameEntry(null)):
               <Pressable accessibilityRole="button" {...menuProps(item,false)} style={styles.finderName} onPress={()=>run(()=>shareDownload('files/'+item.id,item.name,token))}><Text style={{color:colors.ink,fontWeight:'700'}}>{item.name}</Text></Pressable>}
             <View style={styles.finderActions}>
@@ -850,7 +855,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           </View>
           {sharing===item.id&&(friends.length?friends.map(friend=><View key={friend.id}>{button('Share with @'+friend.username,
             ()=>run(async()=>{await api('files/shared',{file:item.id,friend:friend.id});setSharing('');},'Access granted.'))}</View>):paragraph('Invite a friend from Friends.'))}
-        </View>)}
+        </View>)}</View>
         {transfers.rows.every(row=>row.folder!==folder)&&files&&!files.files.length&&!files.folders.length&&(folder||!files.appContainers?.some(app=>app.showInFiles))&&paragraph('This folder is empty.')}
       </>;
       break;
@@ -1195,3 +1200,17 @@ const styles=StyleSheet.create({
   legend:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:10},
   dot:{width:10,height:10,borderRadius:6},
 });
+
+function NativePhotoPreview({id,token,color}:{id:string;token:string;color:string}){
+  const [preview,setPreview]=useState('');
+  useEffect(()=>{
+    const controller=new AbortController();
+    void loadPhotoPreview(controller.signal,()=>nativeRequest('files/'+id+'?preview=1',token,undefined,'GET',controller.signal)).then(result=>{
+      if(!controller.signal.aborted)setPreview(result.preview);
+    }).catch(()=>{});
+    return ()=>controller.abort();
+  },[id,token]);
+  return <View style={{width:'100%',aspectRatio:1,borderRadius:8,overflow:'hidden',alignItems:'center',justifyContent:'center'}}>
+    {preview?<Image source={{uri:'data:image/jpeg;base64,'+preview}} style={{width:'100%',height:'100%'}} resizeMode="cover" accessible={false}/>:<Ionicons name="images-outline" size={28} color={color}/>}
+  </View>;
+}

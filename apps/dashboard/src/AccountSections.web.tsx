@@ -1,3 +1,4 @@
+import {loadPhotoPreview} from './photo-preview';
 import Skeleton from './Skeleton.web';
 import AdminStorageDefaults from './AdminStorageDefaults.web';
 import AdminSearch from './AdminSearch.web';
@@ -20,7 +21,7 @@ import { AdminSupport } from './Support.web';
 import { accountMessage } from './account-locale';
 import type { Friend } from './friends-model';
 import { formatBytes, storageCategories } from './storage-summary';
-import { Database, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, EyeOff, LockKeyhole, Settings2, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
+import { Image as PhotoIcon, Database, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, EyeOff, LockKeyhole, Settings2, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
 import { Fragment as FileTableRows, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { AccountApiError, api, fileAsBase64, type Account } from './web-account';
 
@@ -30,7 +31,7 @@ const size = (value:number)=>value>1024*1024 ? (value/(1024*1024)).toFixed(1)+' 
 
 type Session = { id:string;label:string;created:number;current:boolean };
 type StoredFile = { id:string;name:string;size:number;created:number };
-type FolderItem = {id:string;name:string;size?:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
+type FolderItem = {kind?:'photos';id:string;name:string;size?:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
 type Files = { appContainers?:Container[]; secureFolders?:boolean; files:StoredFile[]; folders:FolderItem[]; breadcrumbs:FolderItem[]; categories:Record<string,number>; used:number; total:number; limit:number };
 
 export function DevicesPage() {
@@ -58,6 +59,18 @@ export function DevicesPage() {
   </section>;
 }
 
+function PhotoPreview({id}:{id:string}){
+  const [preview,setPreview]=useState('');
+  useEffect(()=>{
+    const controller=new AbortController();
+    void loadPhotoPreview(controller.signal,()=>api('files/'+id+'?preview=1',undefined,'GET',controller.signal)).then(result=>{
+      if(!controller.signal.aborted)setPreview(result.preview);
+    }).catch(()=>{});
+    return ()=>controller.abort();
+  },[id]);
+  return <span className="xc-photo-preview">{preview?<img src={'data:image/jpeg;base64,'+preview} alt=""/>:<PhotoIcon size={28}/>}</span>;
+}
+
 export function FilesPage({ summary=false }: { summary?:boolean }) {
   const confirmAction=useConfirmDialog();
   const [loaded,setLoaded]=useState<{folder:string|null;state:Files}|null>(null);
@@ -67,6 +80,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   const createOnEntry=!summary&&new URLSearchParams(location.search).get('new')==='secure';
   const [creating,setCreating]=useState(createOnEntry);
   const [secureCreation,setSecureCreation]=useState(createOnEntry);
+  const [photoCreation,setPhotoCreation]=useState(false);
   const [draftName,setDraftName]=useState('');
   const [protection,setProtection]=useState<FolderProtection|null>(null);
   const checkingName=useRef(false);
@@ -80,6 +94,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   const folder=summary||container?null:query.get('folder');
   const state=loaded?.folder===folder?loaded.state:null;
   const secureHere=state?.breadcrumbs.at(-1);
+  const photoLibrary=secureHere?.kind==='photos';
   const insideSecure=state?.breadcrumbs.some(item=>item.secure);
   const currentFolder=useRef(folder);
   currentFolder.current=folder;
@@ -194,8 +209,8 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
     try{
       const revealed=state?.secureFolders&&name.length>=8?await api('files/secure/reveal',{phrase:name}):{};
       if(revealed.folder){await revealFolder(revealed.parent);return;}
-      if(state?.secureFolders&&secureCreation){setProtection({kind:'create',name,parent:folder});return;}
-      await api('files/folders',{name,folder});await load();
+      if(state?.secureFolders&&secureCreation){setProtection({kind:'create',name,parent:folder,folderKind:photoCreation?'photos':undefined});return;}
+      await api('files/folders',{name,folder,kind:photoCreation?'photos':'regular'});await load();
       setCreating(false);setDraftName('');setStatus('Folder created.');
     }catch(error){setStatus(notice(error));}
     finally{checkingName.current=false;setBusy(false);}
@@ -296,24 +311,26 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         <div className="xc-file-toolbar-actions">
         {secureHere&&state?.secureFolders&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
           onClick={()=>manageFolder(secureHere)}><Settings2 size={18}/></button>}
-        <label className="xc-file-icon" title="Upload files"><FileUp size={19} aria-hidden="true"/>
-          <input className="xc-sr" type="file" multiple aria-label="Upload files" disabled={busy||!state} onChange={upload}/>
+        <label className="xc-file-icon" title={photoLibrary?"Add photos":"Upload files"}><FileUp size={19} aria-hidden="true"/>
+          <input className="xc-sr" type="file" multiple accept={photoLibrary?"image/*":undefined} aria-label={photoLibrary?"Add photos":"Upload files"} disabled={busy||!state} onChange={upload}/>
         </label>
         </div>
       </div>
-      <table className="xc-file-table">
+      {photoLibrary&&<p className="xc-hint"><PhotoIcon size={18}/> Photo library · Original photos are preserved.</p>}
+      <table className={photoLibrary?"xc-file-table xc-photo-library":"xc-file-table"}>
         <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col" className="xc-file-date">Added</th><th scope="col"><span className="xc-sr">Actions</span></th></tr></thead>
         <tbody>
-        {state&&<tr><td colSpan={4}>{creating?<div className="xc-file-name">{secureCreation?<LockKeyhole size={18}/>:<Folder size={18}/>}
+        {state&&!photoLibrary&&<tr><td colSpan={4}>{creating?<div className="xc-file-name">{secureCreation?<LockKeyhole size={18}/>:<Folder size={18}/>}
           <form className="xc-file-name-form" onSubmit={event=>{event.preventDefault();void createFolder();}}
             onKeyDown={event=>{if(event.key==='Escape'){setCreating(false);setDraftName('');}}}>
             <input autoFocus aria-label="New folder name" value={draftName} onChange={event=>setDraftName(event.target.value)} autoComplete="off" maxLength={160} required/>
+            <button type="button" className="xc-file-icon xc-folder-secure-toggle" aria-label="Photo library" title="Photo library" aria-pressed={photoCreation} onClick={()=>setPhotoCreation(!photoCreation)}><PhotoIcon size={17}/></button>
             {state.secureFolders&&<button type="button" className="xc-file-icon xc-folder-secure-toggle" aria-label="Secure folder" title="Secure folder"
               aria-pressed={secureCreation} onClick={()=>setSecureCreation(!secureCreation)}><LockKeyhole size={17}/></button>}
             <button type="submit" className="xc-file-icon" aria-label="Save name" disabled={busy}><Check size={17}/></button>
             <button type="button" className="xc-file-icon" aria-label="Cancel" disabled={busy} onClick={()=>{setCreating(false);setDraftName('');}}><X size={17}/></button>
           </form>
-          </div>:<button type="button" className="xc-file-new" onClick={()=>{setDraftName('');setSecureCreation(false);setCreating(true);setRenaming(null);}} disabled={busy}><FolderPlus size={18}/> New folder</button>}</td></tr>}
+          </div>:<button type="button" className="xc-file-new" onClick={()=>{setDraftName('');setSecureCreation(false);setPhotoCreation(false);setCreating(true);setRenaming(null);}} disabled={busy}><FolderPlus size={18}/> New folder</button>}</td></tr>}
         {!folder&&state?.appContainers?.filter(app=>app.showInFiles).map(app=><tr key={app.client}>
           <td>{(app.canBrowse??app.canManage)?<a className="xc-file-name" href={'/files?app='+encodeURIComponent(app.client)}><AppIcon icon={app.icon} compact/><strong>{app.name}</strong></a>
             :<div className="xc-file-name"><AppIcon icon={app.icon} compact/><strong>{app.name}</strong></div>}</td>
@@ -324,7 +341,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           <td>{renaming?.id===item.id?<div className="xc-file-name"><Folder size={18}/>
             {nameField('Folder name',renaming.name,name=>change(()=>api('files/folders/'+item.id,{name},'PATCH'),'Folder renamed.'),()=>setRenaming(null))}
           </div>:<a className="xc-file-name" href={folderPath(item.id)} onClick={event=>{event.preventDefault();goTo(item.id);}}>
-              {item.hidden?<EyeOff size={18} aria-label="Hidden secure folder"/>:item.secure?<LockKeyhole size={18} aria-label="Secure folder"/>:<Folder size={18}/>}<strong>{item.name}</strong></a>}</td>
+              {item.hidden?<EyeOff size={18} aria-label="Hidden secure folder"/>:item.secure?<LockKeyhole size={18} aria-label="Secure folder"/>:item.kind==='photos'?<PhotoIcon size={18} aria-label="Photo library"/>:<Folder size={18}/>}<strong>{item.name}</strong></a>}</td>
           <td>{formatBytes(item.size??0)}</td><td className="xc-file-date">—</td><td><div className="xc-file-actions">
             <button className="xc-file-icon" aria-label={'Rename '+item.name} onClick={()=>{if(item.secure){manageFolder(item,'name');return;}setCreating(false);setRenaming(item);}} disabled={busy}><Pencil size={16}/></button>
             <button type="button" className="xc-file-icon" aria-label={'Move '+item.name} disabled={busy} onClick={()=>chooseMove({...item,folder:true})}><FolderInput size={16}/></button>
@@ -347,10 +364,10 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           </div></td>
         </tr>)}
         {state?.files.map(file=><FileTableRows key={file.id}>
-          <tr draggable={!renaming&&!busy} onDragStart={event=>startDrag(event,{...file,folder:false})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
+          <tr className={photoLibrary?"xc-photo-row":undefined} draggable={!renaming&&!busy} onDragStart={event=>startDrag(event,{...file,folder:false})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
             <td>{renaming?.id===file.id?<div className="xc-file-name"><File size={18}/>
               {nameField('File name',renaming.name,name=>change(()=>api('files/'+file.id,{name},'PATCH'),'File renamed.'),()=>setRenaming(null))}
-            </div>:<a className="xc-file-name" href={'/account/files/'+file.id}><File size={18}/><strong>{file.name}</strong></a>}</td>
+            </div>:<a className="xc-file-name" href={'/account/files/'+file.id}>{photoLibrary?<PhotoPreview key={folder+file.id} id={file.id}/>:<File size={18}/>}<strong>{file.name}</strong></a>}</td>
             <td>{formatBytes(file.size)}</td><td className="xc-file-date">{date(file.created)}</td>
             <td><div className="xc-file-actions">
               <button className="xc-file-icon" aria-label={'Rename '+file.name} onClick={()=>{setCreating(false);setRenaming(file);}} disabled={busy}><Pencil size={16}/></button>

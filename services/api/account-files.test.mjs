@@ -643,3 +643,42 @@ test('native folder enrollment and browser passkey unlock stay bound to the requ
   assert.deepEqual(handle.folderCredentialIds('first'),[]);
 
 });
+
+test('photo libraries keep original image bytes and enforce the folder type on every write path',async t=>{
+  const sharp=(await import('sharp')).default;
+  const original=await sharp({create:{width:20,height:12,channels:3,background:'#2655a0'}}).withExif({IFD0:{Artist:'Synthetic fixture'}}).jpeg().toBuffer();
+  const handler=createAccountFiles({database:':memory:',key:randomBytes(32),origin,
+    accounts:{current:req=>({owner:req.headers.cookie==='fixture=other'?'other':'owner',hash:req.headers.cookie??'fixture=owner'}),allowsMutation:req=>req.headers.origin===origin}});
+  const server=createServer((req,res)=>void handler(req,res,new URL(req.url,origin).pathname).catch(error=>res.writeHead(500).end(error.message))).listen(0,'127.0.0.1');
+  await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const call=(path,method='GET',body,cookie='fixture=owner')=>fetch('http://127.0.0.1:'+server.address().port+'/account/files'+path,{method,headers:{cookie,origin,'x-authnjs-request':'account-consent','content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const created=await call('/folders','POST',{kind:'photos',name:'Camera',secure:{method:'pin',pin:'123456'}});
+  assert.equal(created.status,201,await created.clone().text());
+  const {id:folder}=await created.json();
+  assert.equal((await call('')).status,200);
+  assert.equal((await call('?folder='+folder)).status,423);
+  assert.equal((await call('/secure/unlock','POST',{folder,pin:'123456'})).status,200);
+  const photo=await call('','POST',{name:'original.jpg',folder,content:original.toString('base64')});
+  assert.equal(photo.status,201,await photo.clone().text());
+  const {id}=await photo.json();
+  assert.deepEqual(Buffer.from(await (await call('/'+id)).arrayBuffer()),original);
+  const preview=await call('/'+id+'?preview=1');
+  assert.equal(preview.status,200,await preview.clone().text());
+  assert.equal((await sharp(Buffer.from((await preview.json()).preview,'base64')).metadata()).format,'jpeg');
+  assert.equal((await call('/'+id+'?preview=1','GET',undefined,'fixture=other')).status,404);
+  assert.equal((await call('/folders/'+folder,'PATCH',{name:'Renamed'})).status,200);
+  assert.equal((await (await call('?folder='+folder)).json()).breadcrumbs.at(-1).kind,'photos');
+  assert.equal((await call('','POST',{folder,name:'fake.jpg',content:Buffer.from('not an image').toString('base64')})).status,422);
+  assert.equal((await call('/folders','POST',{folder,name:'Subfolder'})).status,422);
+  assert.equal((await call('/uploads','POST',{folder,name:'text.txt',size:3})).status,422);
+  const upload=await call('/uploads','POST',{folder,name:'fake.jpg',size:3});
+  const {id:transfer}=await upload.json();
+  assert.equal((await call('/uploads/'+transfer,'PUT',{position:0,content:'YWJj'})).status,200);
+  assert.equal((await call('/uploads/'+transfer,'POST',{})).status,422);
+  const regular=await call('','POST',{name:'fake.jpg',content:'YWJj'});
+  assert.equal((await call('/'+(await regular.json()).id,'PATCH',{folder})).status,422);
+  assert.equal((await call('/secure/hide','POST',{folder,phrase:'fixture reveal phrase'})).status,200);
+  await call('/secure/reset','POST',{});
+  assert.ok(!(await (await call('')).json()).folders.some(f=>f.id===folder));
+  assert.notEqual((await call('/'+id+'?preview=1')).status,200);
+});

@@ -400,3 +400,16 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 @keyframes xc-skeleton-pulse{0%,100%{opacity:.9}50%{opacity:.57}}
 @media(max-width:480px){.xc-skeleton-grid{grid-template-columns:1fr}.xc-skeleton-action{width:45px}.xc-skeleton-avatar{width:48px;height:48px}}
 @media(prefers-reduced-motion:reduce){.xc-skeleton-content{animation:none}}
+
+/* A photo library keeps the file actions but lays originals out as photo cards. */
+.xc-photo-library {display:block;}
+.xc-photo-library thead {display:none;}
+.xc-photo-library tbody {display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;}
+.xc-photo-library tr:not(.xc-photo-row){grid-column:1/-1;}
+.xc-photo-library .xc-photo-row {display:flex;flex-wrap:wrap;align-items:center;min-width:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;}
+.xc-photo-library .xc-photo-row td {border:0;padding:8px;min-width:0;}
+.xc-photo-library .xc-photo-row td:first-child {width:100%;}
+.xc-photo-row .xc-file-name {display:flex;flex-direction:column;align-items:stretch;gap:8px;}
+.xc-photo-row .xc-file-name strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.xc-photo-preview {display:grid;place-items:center;aspect-ratio:1;overflow:hidden;border-radius:8px;background:#80808018;}
+.xc-photo-preview img {width:100%;height:100%;object-fit:cover;}
