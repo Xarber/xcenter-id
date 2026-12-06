@@ -1,4 +1,104 @@
 {
+  "1.5.0": {
+    "revision": "64244cf0224a4b3b0dbdac68a20aeb64ce2b1292",
+    "commits": [
+      {
+        "id": "987ef3a2379053548302646ad5998fb467f1b237",
+        "title": "docs(release): record production cutover and preview evidence",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "b443316083a316906d9868be8c764ed8985cb77d",
+        "title": "docs(verification): record Chrome credential removal and Finder smoke",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md."
+      },
+      {
+        "id": "3e001124e4245077af2f0d281d748a3089446423",
+        "title": "docs(queue): record desktop artifact and production browser checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "30f9f35532877a628a169355766efb05adb03ebe",
+        "title": "fix(release): synchronize web desktop and mobile versions",
+        "detail": "Changed areas: .github/workflows, AGENTS.md, CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "806572f53664cdb41eaad35fa249a20d05b3ba10",
+        "title": "docs(release): record shared version deployment and mobile build",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "332caa16ca17797adc766bae743a398bdfe5a240",
+        "title": "docs(queue): record mobile files and Finder follow-up",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "3558318283158a678aa3c46ce5289e2d24f6224d",
+        "title": "docs(queue): record photo library and deferred library ideas",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "59ea98ce4b01150144d0f69cc4634d237882062d",
+        "title": "docs(queue): record Finder deletion visibility and DMG artwork",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "f34513056fa1cc340b04cd49fac39025a5e423d7",
+        "title": "fix(api): dispatch native secure-folder reset requests",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "ac76dd876979f9d7acc93e0745734793fba8efe3",
+        "title": "fix(native): anchor sidebar routes at primary tab",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "c5739eb481c54765f2bbdbbbfaa338966206e1a4",
+        "title": "fix(finder): acknowledge hidden reveal and synthetic icon deletion",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "fefa90269b2a268623660e5fc2af7ecbf429afbf",
+        "title": "fix(finder): present protected folders with contrasting badges and empty locked listings",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "206f2049cd4c205e60e196c4b3d121f617989bab",
+        "title": "fix(finder): avoid caching locked directory placeholders",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "c6a01611ae8dee2e8ec7534bd1ea36bc104a8ad1",
+        "title": "test(finder): cover safe hidden-folder reveal acknowledgments",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "844f15851b25bd1ccc64a0d1f605f567688afa29",
+        "title": "feat(desktop): prepare branded DMG installer artwork",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "a27b79433785b63904daf204ad362dd65db952a2",
+        "title": "docs(queue): checkpoint mobile and Finder fixes",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "f67bf03bb3c2fc9f1dc0a72608ee1864c6d0cb1c",
+        "title": "fix(auth): allow cancellation and account selection during browser sign-in",
+        "detail": "Changed areas: apps/dashboard, docs/NAVIGATION.md, services/api."
+      },
+      {
+        "id": "7d66ce5b38df4155c9063fab92407ca94939e38e",
+        "title": "fix(finder): brand connected account volumes and verify protected operations",
+        "detail": "Changed areas: apps/desktop, docs/DESKTOP.md."
+      },
+      {
+        "id": "64244cf0224a4b3b0dbdac68a20aeb64ce2b1292",
+        "title": "feat(files): add protected photo libraries with original uploads and thumbnails",
+        "detail": "Changed areas: apps/dashboard, docs/API.md, docs/INDEX.md, docs/PHOTO_LIBRARIES.md, services/api."
+      }
+    ]
+  },
   "1.4.0": {
     "revision": "f88a909d6fe14bffe9153acbc7926bbef040b7ee",
     "commits": [

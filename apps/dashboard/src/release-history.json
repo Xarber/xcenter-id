@@ -1,5 +1,36 @@
 [
   {
+    "version": "1.5.0",
+    "date": "2026-12-06",
+    "revision": "64244cf0224a4b3b0dbdac68a20aeb64ce2b1292",
+    "title": "Photo libraries and improved account access",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Photo library folders",
+        "Import multiple photos and keep the original bytes, with optional PIN or passkey protection."
+      ],
+      [
+        "lock",
+        "More reliable protected folders",
+        "Secure folders stay visible in Finder and hide their contents until authorized."
+      ],
+      [
+        "navigation",
+        "Easier account switching",
+        "Cancel adding an account or choose another saved account in browser sign-in."
+      ]
+    ],
+    "fixes": [
+      "Mobile Files now resets secure-folder access correctly.",
+      "Secondary native Home and Apps screens have a Back button.",
+      "Finder volumes have a branded account name and clearer protected-folder icons.",
+      "Hidden folder reveal acknowledges the Finder operation without creating a duplicate.",
+      "The macOS installer has branded artwork."
+    ]
+  },
+  {
     "version": "1.4.0",
     "date": "2026-12-06",
     "revision": "f88a909d6fe14bffe9153acbc7926bbef040b7ee",

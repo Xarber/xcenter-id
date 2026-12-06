@@ -2,16 +2,16 @@
   "expo": {
     "name": "X-Center ID",
     "slug": "authnjs-dashboard",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "scheme": "authnjs-dashboard",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "38",
+      "buildNumber": "39",
       "bundleIdentifier": "com.xarber.authnjs.dashboard"
     },
     "android": {
-      "versionCode": 38,
+      "versionCode": 39,
       "package": "com.xarber.authnjs.dashboard"
     },
     "web": {
@@ -31,7 +31,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Choose a profile photo for your X-Center ID.",
+          "photosPermission": "Choose profile photos and add originals to your photo libraries.",
           "cameraPermission": "Allow X-Center ID to take a profile photo or scan a device sign-in code.",
           "microphonePermission": false
         }

@@ -3,6 +3,24 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.5.0 · 2026-12-06
+
+Development
+
+### Photo libraries and improved account access
+
+- **Photo library folders**. Import multiple photos and keep the original bytes, with optional PIN or passkey protection.
+- **More reliable protected folders**. Secure folders stay visible in Finder and hide their contents until authorized.
+- **Easier account switching**. Cancel adding an account or choose another saved account in browser sign-in.
+
+### Fixes & Improvements
+
+- Mobile Files now resets secure-folder access correctly.
+- Secondary native Home and Apps screens have a Back button.
+- Finder volumes have a branded account name and clearer protected-folder icons.
+- Hidden folder reveal acknowledges the Finder operation without creating a duplicate.
+- The macOS installer has branded artwork.
+
 ## 1.4.0 · 2026-12-06
 
 Development
