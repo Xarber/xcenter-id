@@ -302,3 +302,25 @@ test('Finder sends the password manager cleanup receipt only after a completed s
   assert.deepEqual(notified,[receipt]);
   await client.close();
 });
+
+test('hidden reveal acknowledges creation and removes only a tracked empty placeholder without recursive deletion',async()=>{
+  const {openFinderClient}=await import('./finder-client.mjs');
+  const id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+  const calls=[];
+  const client=await openFinderClient(async(path,options={})=>{
+    if(path==='/account/files/finder'){
+      const {action,phrase}=options.body;
+      if(action==='start')return Response.json({token:'mount'});
+      if(action==='reveal')return Response.json(phrase==='secret-phrase'?{folder:'hidden'}:{});
+      return Response.json({});
+    }
+    calls.push([path,options.method,options.revision]);
+    return Response.json({id});
+  },{});
+  assert.deepEqual(await client.write.mkdir(null,'secret-phrase'),{revealed:true});
+  assert.deepEqual(calls,[]);
+  await client.write.mkdir(null,'untitled folder');
+  await client.write.move({id,directory:true,revision:'rev'},null,'secret-phrase',null);
+  assert.deepEqual(calls,[['/account/files/folders','POST',undefined],['/account/files/folders/'+id,'DELETE','rev']]);
+  await client.close();
+});
