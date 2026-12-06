@@ -50,6 +50,7 @@ with sync_playwright() as p:
         page.screenshot(path=output/f'{kind}-photo-library.png',animations='disabled')
         page.goto('https://id.example.test/signin?addAccount=1&returnTo=%2Fsettings')
         expect(page.get_by_role('button',name='Cancel adding account')).to_be_visible()
+        page.screenshot(path=output/f'{kind}-add-account.png',animations='disabled')
         page.get_by_role('button',name='Cancel adding account').click()
         expect(page).to_have_url('https://id.example.test/settings')
         page.goto('https://id.example.test'+native)

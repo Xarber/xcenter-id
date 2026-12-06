@@ -1,6 +1,6 @@
 {
-  "version": "1.2.0",
-  "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+  "version": "1.5.0",
+  "sourceRevision": "ba5e6c4816f290b505732e30ca53251f2e7de29c",
   "capturedOn": "2026-12-06",
   "screenshots": [
     {
@@ -10,7 +10,10 @@
       "feature": "navigation-loading",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium with delayed isolated identity fixture"
+      "environment": "Chromium with delayed isolated identity fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "desktop-overview.png",
@@ -19,7 +22,10 @@
       "feature": "overview",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium with isolated fixture"
+      "environment": "Chromium with isolated fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "desktop-apps.png",
@@ -28,7 +34,10 @@
       "feature": "apps",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium with isolated fixture"
+      "environment": "Chromium with isolated fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "desktop-permissions.png",
@@ -37,7 +46,10 @@
       "feature": "permissions",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium with isolated fixture"
+      "environment": "Chromium with isolated fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "desktop-developers.png",
@@ -46,7 +58,10 @@
       "feature": "developers",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium with isolated fixture"
+      "environment": "Chromium with isolated fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "desktop-sharing-editor.png",
@@ -55,7 +70,10 @@
       "feature": "sharing-editor",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium with isolated fixture"
+      "environment": "Chromium with isolated fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "desktop-app-configuration.png",
@@ -64,7 +82,10 @@
       "feature": "app-configuration",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium with isolated fixture"
+      "environment": "Chromium with isolated fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "mobile-navigation-loading.png",
@@ -73,7 +94,10 @@
       "feature": "navigation-loading",
       "width": 390,
       "height": 844,
-      "environment": "Chromium with delayed isolated identity fixture"
+      "environment": "Chromium with delayed isolated identity fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "mobile-overview.png",
@@ -82,7 +106,10 @@
       "feature": "overview",
       "width": 390,
       "height": 844,
-      "environment": "Chromium with isolated fixture"
+      "environment": "Chromium with isolated fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "mobile-apps.png",
@@ -91,7 +118,10 @@
       "feature": "apps",
       "width": 390,
       "height": 844,
-      "environment": "Chromium with isolated fixture"
+      "environment": "Chromium with isolated fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "mobile-permissions.png",
@@ -100,7 +130,10 @@
       "feature": "permissions",
       "width": 390,
       "height": 844,
-      "environment": "Chromium with isolated fixture"
+      "environment": "Chromium with isolated fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "mobile-developers.png",
@@ -109,7 +142,10 @@
       "feature": "developers",
       "width": 390,
       "height": 844,
-      "environment": "Chromium with isolated fixture"
+      "environment": "Chromium with isolated fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "mobile-sharing-editor.png",
@@ -118,7 +154,10 @@
       "feature": "sharing-editor",
       "width": 390,
       "height": 844,
-      "environment": "Chromium with isolated fixture"
+      "environment": "Chromium with isolated fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
     },
     {
       "file": "mobile-app-configuration.png",
@@ -127,7 +166,54 @@
       "feature": "app-configuration",
       "width": 390,
       "height": 844,
-      "environment": "Chromium with isolated fixture"
+      "environment": "Chromium with isolated fixture",
+      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+      "version": "1.2.0",
+      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+    },
+    {
+      "file": "desktop-photo-library.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "photo-library",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium, isolated synthetic account and photo fixtures",
+      "sourceRevision": "ba5e6c4816f290b505732e30ca53251f2e7de29c",
+      "version": "1.5.0"
+    },
+    {
+      "file": "desktop-add-account.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "add-account",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium, isolated synthetic account and photo fixtures",
+      "sourceRevision": "ba5e6c4816f290b505732e30ca53251f2e7de29c",
+      "version": "1.5.0"
+    },
+    {
+      "file": "mobile-photo-library.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "photo-library",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium, isolated synthetic account and photo fixtures",
+      "sourceRevision": "ba5e6c4816f290b505732e30ca53251f2e7de29c",
+      "version": "1.5.0"
+    },
+    {
+      "file": "mobile-add-account.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "add-account",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium, isolated synthetic account and photo fixtures",
+      "sourceRevision": "ba5e6c4816f290b505732e30ca53251f2e7de29c",
+      "version": "1.5.0"
     }
   ]
 }
