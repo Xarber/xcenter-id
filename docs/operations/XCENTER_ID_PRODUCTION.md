@@ -321,3 +321,7 @@ Production 0.26.0 serves `a7b253f21dd30e20726e2ed95fa65b809dd64671` on 18884. Th
 Production serves marketing version 1.0.0 at revision `c400fda` on port 18886. The initial upload extracted the repository tree instead of the API subtree due to shell parameter expansion. The staged retry also exposed a missing dependency bind-mount directory. A clean API subtree and explicit mount point corrected both before Nginx changed. Isolated API checks passed, and Chrome verified the current and historical changelogs. The launcher had zero restarts at verification.
 
 Online SQLite snapshots passed quick checks under `/srv/xcenter/data/.xcenter-id-rollbacks/pre-version-1-c400fda.yK68t2`. To roll back, restore the saved ID and sample proxy files under `/srv/xcenter/infra/changes/pre-version-1-c400fda`, validate Nginx and reload it. The sole running rollback is `a7b253f` on port 18884. Mail services are independent of this rollout.
+
+### Desktop passkey handoff
+
+The 1.0.0 hosted dashboard and API now serve revision `fcd6c97` on port 18888. The change works with the existing Electron binaries. The packaged Apple Silicon app generated the long-form approval URL and invoked the system-browser navigation handler against production. The full two-session approval and desktop sign-in passed in isolation with a virtual passkey. Restore the before-configurations in `/srv/xcenter/infra/changes/pre-desktop-passkey-fcd6c97` to return to the sole running rollback `c400fda` on 18886. [Source quality run](https://github.com/Xarber/xcenter-id/actions/runs/47586607350).
