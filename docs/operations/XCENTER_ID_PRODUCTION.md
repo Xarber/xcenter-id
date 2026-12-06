@@ -353,3 +353,7 @@ Revision `30f9f35532877a628a169355766efb05adb03ebe` serves the shared 1.4.0 chan
 ### 6 December — native Files reset hotfix
 
 API revision `f34513056fa1cc340b04cd49fac39025a5e423d7` serves on 18902 with the unchanged web 1.4.0 export. Staging passed 28 API tests on 18903. Nginx validated; the public secure-folder reset route returns 401 anonymously rather than falling through. Installed mobile authenticated verification remains outstanding. The sole running rollback is `30f9f35` on 18900; the older rollback was stopped. Pre-cutover configuration receipt: `/srv/xcenter/infra/changes/pre-mobile-files-reset-f345130`; validated database snapshot: `/srv/xcenter/data/.xcenter-id-rollbacks/pre-mobile-files-reset-f345130.gtYMoq`.
+
+### 6 December — 1.5.0 photo libraries and account access
+
+Live revision `b3c0662f8319cb44e1446e369c6a9266fcc68c22` on 18904; prior `f345130` retained as sole rollback on 18902. The first stage failed before cutover because the read-only release tree lacked the empty node_modules mountpoint; creating it restored staging. The corrected stage passed 31 focused tests, Nginx validation, public issuer/revision and anonymous thumbnail denial (401). Chrome rendered the 1.5.0 changelog and confirmed the management reauthentication screen has no account chooser. Configuration receipt `/srv/xcenter/infra/changes/pre-1.5.0-b3c0662`; verified SQLite backup `/srv/xcenter/data/.xcenter-id-rollbacks/pre-1.5.0-b3c0662.NpnOau`.

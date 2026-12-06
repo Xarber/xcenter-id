@@ -101,3 +101,7 @@ Chrome at 390 px exercised secure-folder PIN and virtual passkey enrollment/unlo
 ### Shared 1.4.0 version
 
 The current marketing version is 1.4.0 on web, desktop, iOS and Android. Native build 38 supersedes the earlier 1.3.0 preview. The [replacement mobile preview](https://github.com/Xarber/xcenter-id/actions/runs/47659009629) builds revision `30f9f35`. The previous desktop 1.4.0 preview remains applicable because its source and version did not change. Source quality checks enforce matching platform versions, package lockfiles and the shared changelog.
+
+### 1.5.0 (6 December) and 1.5.1 follow-up
+
+Web/API 1.5.0 is live at `b3c0662`; native build 39. [Source quality](https://github.com/Xarber/xcenter-id/actions/runs/47696642937) passed. [Native matrix](https://github.com/Xarber/xcenter-id/actions/runs/47696646215) and [desktop matrix](https://github.com/Xarber/xcenter-id/actions/runs/47696648849) were in progress at last check. All 36 dashboard, 76 API and 16 desktop tests passed; 31 staging tests passed and structural UADS validation passed. 1.5.1 (native build 40) refines the library into a dense grid and adds an in-app protected 2048px rendition viewer. TypeScript, 36 dashboard tests, 14 focused file API tests, and actual desktop/mobile Chromium fixture gallery and Previous/Next viewer checks passed. Native physical device tests remain outstanding.
