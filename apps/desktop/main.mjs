@@ -34,8 +34,10 @@ function updateTray(){
   tray.setToolTip('X-Center ID — '+finderStatus);
   tray.setContextMenu(Menu.buildFromTemplate([
     {label:'Open X-Center ID',click:showWindow},
-    {label:'Files in Finder',click:()=>void (cloudFinder??finder).openFiles().catch(showFinderError)},
-    ...(cloudFinder?[{label:'Protected folders in Finder',click:()=>void finder.openFiles().catch(showFinderError)}]:[]),
+    ...(cloudFinder?[
+      {label:'Files in Finder',click:()=>void cloudFinder.openFiles().catch(showFinderError)},
+      {label:'Protected folders in Finder',click:()=>void finder.openFiles().catch(showFinderError)},
+    ]:[]),
     {label:'Lock protected folders',click:()=>void finder.lock().catch(showFinderError)},
     {type:'separator'},{label:'Desktop settings…',click:showDesktopSettings},
     {type:'separator'},{label:'Quit X-Center ID',click:()=>app.quit()},
@@ -106,8 +108,10 @@ function setMenu() {
     label, accelerator: 'CommandOrControl+' + (index + 1), click: () => showPage(path),
   }));
   if (mac) items.push({type: 'separator'},
-    {label:'Files in Finder',click:()=>void (cloudFinder??finder).openFiles().catch(showFinderError)},
-    ...(cloudFinder?[{label:'Protected folders in Finder',click:()=>void finder.openFiles().catch(showFinderError)}]:[]),
+    ...(cloudFinder?[
+      {label:'Files in Finder',click:()=>void cloudFinder.openFiles().catch(showFinderError)},
+      {label:'Protected folders in Finder',click:()=>void finder.openFiles().catch(showFinderError)},
+    ]:[]),
     {label:'Lock Finder folders',click:()=>void finder.lock().catch(showFinderError)},
     {label:'Desktop settings…',click:showDesktopSettings});
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -191,7 +195,7 @@ else {
       await removeFinderShortcuts(join(app.getPath('userData'),'Finder Locations','X-Center ID')).catch(()=>{});
       finder = createFinderIntegration(accountSession, openFinderPath, {
       onError:()=>{finderStatus='Account files temporarily unavailable';updateTray();},
-      onMounts:count=>{finderStatus=count?count+' account '+(count===1?'volume':'volumes')+' connected':'No account volumes connected';updateTray();},
+      onMounts:count=>{finderStatus=count?count+' WebDAV '+(count===1?'volume':'volumes')+' connected':'No WebDAV volumes connected';updateTray();},
       showApproval:async ({ticket,method,account})=>{
         const url=issuer+'/files#finder-approval='+ticket+'&account='+encodeURIComponent(account.username);
         if(method==='passkey'){await shell.openExternal(url);return;}

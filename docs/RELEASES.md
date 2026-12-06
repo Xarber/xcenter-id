@@ -76,3 +76,7 @@ Dashboard 1.2.0 uses native build 35. Desktop has the independently versioned 1.
 
 - **Finder navigation** now opens the selected account's mounted volume directly. The old Favorites shortcut tree is retired and its generated aliases are cleaned up on upgrade.
 - The independent Apple File Provider components compile in the macOS matrix. Activation still requires a tested team-signed package.
+
+### Desktop preview 1.3.3
+
+- Removed the manual Finder shortcut for WebDAV. Account volumes still mount automatically. The tray identifies them as WebDAV volumes.

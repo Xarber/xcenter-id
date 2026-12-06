@@ -14,9 +14,9 @@ For local development, run `npm ci`, `npm test`, and `npm start` from `apps/desk
 
 ## Mount account files on macOS (desktop preview 1.3.0)
 
-All signed-in desktop accounts automatically mount at launch or when added. Each account has its own username-named, writable NetFS/WebDAV volume under /Volumes; switching the active dashboard account does not switch any mounted volume's identity. Ejecting a volume suppresses its automatic reconnection until **Go → Files in Finder**, or the next app launch. Signing out or losing authorization revokes only that mount and discards its protected-folder cache.
+All signed-in desktop accounts automatically mount at launch or when added. Each account has its own username-named, writable NetFS/WebDAV volume under /Volumes; switching the active dashboard account does not switch any mounted volume's identity. Ejecting a volume suppresses automatic reconnection until the next app launch. Signing out or losing authorization revokes only that mount and discards its protected-folder cache.
 
-Desktop 1.3.2 opens the active account's real mounted volume directly from **Go → Files in Finder** or the menu-bar menu. It retires the generated Favorites folder and its **Account files** alias. The migration removes only alias files whose inode and contents match the app-owned manifest. A sidebar pin is a separate Finder preference and can be removed from its context menu. The fallback uses WebDAV and app folders have Finder's generic icon. Apple File Provider registration is tracked in the [native Finder implementation](FILE_PROVIDER.md).
+Desktop 1.3.3 removes the manual mount shortcut from the WebDAV fallback. Open the automatically mounted account under Finder **Locations**. Desktop 1.3.2 retired the generated Favorites folder and its **Account files** alias. The migration removes only alias files whose inode and contents match the app-owned manifest. A sidebar pin is a separate Finder preference and can be removed from its context menu. The fallback uses WebDAV and app folders have Finder's generic icon. Apple File Provider registration is tracked in the [native Finder implementation](FILE_PROVIDER.md).
 
 The desktop app reads its own saved-session cookies, validates each issuer account, and obtains an independent mount token and random WebDAV password for each account. The mount only listens on loopback.
 

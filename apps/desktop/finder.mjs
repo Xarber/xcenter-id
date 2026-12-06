@@ -378,7 +378,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
       if(stopped)break;
       if(active.has(account.id)||ejected.has(account.id))continue;
       try{await createMount(account);}
-      catch(error){onError(new Error('Could not connect an account volume. '+(error.status===401?'Sign in again.':'Try again from Finder files.')));}
+      catch(error){onError(new Error('Could not connect an account volume. '+(error.status===401?'Sign in again.':'Try reopening X-Center ID.')));}
     }
     onMounts(active.size);
     if(temporary&&!active.size)onError(new Error('Account service temporarily unavailable.'));
