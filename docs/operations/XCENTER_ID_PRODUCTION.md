@@ -315,3 +315,9 @@ Production 0.25.1 serves `0fdbf3ac04cdd990a3c3cb541bb8a79a2391a96d` on 18882. Th
 ## 5 December folder protection controls
 
 Production 0.26.0 serves `a7b253f21dd30e20726e2ed95fa65b809dd64671` on 18884. The sample route, issuer, staged secure-file test and public JavaScript checksum passed. The sole running web/API rollback is `0fdbf3a` on 18882. Its code understands the same secure-folder schema and honors the resulting locks. Both previous proxy files are under `/srv/xcenter/infra/changes/pre-folder-protection-a7b253f`. SQLite snapshots passed quick checks under `/srv/xcenter/data/.xcenter-id-rollbacks/pre-folder-protection-a7b253f.Ivqmpi`. No production account was used to verify conversion.
+
+## 6 December 1.0.0 web rollout
+
+Production serves marketing version 1.0.0 at revision `c400fda` on port 18886. The initial upload extracted the repository tree instead of the API subtree due to shell parameter expansion. The staged retry also exposed a missing dependency bind-mount directory. A clean API subtree and explicit mount point corrected both before Nginx changed. Isolated API checks passed, and Chrome verified the current and historical changelogs. The launcher had zero restarts at verification.
+
+Online SQLite snapshots passed quick checks under `/srv/xcenter/data/.xcenter-id-rollbacks/pre-version-1-c400fda.yK68t2`. To roll back, restore the saved ID and sample proxy files under `/srv/xcenter/infra/changes/pre-version-1-c400fda`, validate Nginx and reload it. The sole running rollback is `a7b253f` on port 18884. Mail services are independent of this rollout.
