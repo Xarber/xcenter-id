@@ -205,7 +205,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
           await requireManage(recordId(id)[2],signal);return new Response(Buffer.alloc(0));
         }
         const result=await appJson(recordPath(id)+'?edit=1',{signal});
-        const bytes=Buffer.from(JSON.stringify(result.data,null,2));
+        const bytes=Buffer.from(JSON.stringify(result.data));
         if(entry&&(String(result.revision)!==entry.revision||bytes.length!==entry.size))throw problem(409,'Record changed. Refresh Finder.');
         return new Response(bytes);
       }

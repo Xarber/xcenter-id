@@ -8,7 +8,7 @@ import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -83,7 +83,10 @@ class Preview(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(json.dumps(fixtures.get(path, {})).encode())
+            payload=fixtures.get(path, {})
+            if path == "/account/files" and parse_qs(urlsplit(self.path).query).get("folder")==[folder_path.rsplit("/",1)[-1]]:
+                payload={**payload,"folders":[],"breadcrumbs":[{"id":folder_path.rsplit("/",1)[-1],"name":"Archive","secure":True,"method":"pin"}]}
+            self.wfile.write(json.dumps(payload).encode())
         else:
             if path in ("/", "/dashboard", "/apps", "/permissions", "/docs", "/settings", "/changelog") or path.startswith(("/changelog/", "/permissions/")) or path in ("/signin", "/signup", "/developer", "/files", "/profile/username") or path.startswith("/developer/storage/"):
                 self.path = "/index.html" if path != "/" else "/"
@@ -204,7 +207,7 @@ with sync_playwright() as browser_tools:
         expect(page.get_by_text("Garden Journal", exact=True).first).to_be_visible()
         assert page.evaluate("window.__xidNavigationSentinel === 917")
         page.get_by_role("link", name="Manage data access").click()
-        expect(heading(page,"Garden Journal")).to_be_visible()
+        expect(page.locator(".xc-permission-heading")).to_contain_text("Garden Journal")
         assert page.evaluate("window.__xidNavigationSentinel === 917")
         page.goto(origin+"/files?folder="+folder_path.rsplit("/",1)[-1])
         expect(heading(page,"Your private files")).to_be_visible()

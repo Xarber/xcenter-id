@@ -74,6 +74,13 @@ export function createFinderService({root,brandIcon}){
         await chmod(path,0o700);
         for(const [name,value] of Object.entries(entry.files))await removeManaged(join(path,name),value);
         if(entry.icon)await nativeFinderIcon({kind:'folder',destination:path,clear:true}).catch(()=>{});
+        // Finder can create this disposable metadata while updating the
+        // generated directory. Do not remove any other unrecognized file.
+        const metadata=join(path,'.DS_Store');
+        if(await exists(metadata)){
+          const info=await lstat(metadata);
+          if(info.isFile()&&!info.isSymbolicLink())await unlink(metadata);
+        }
         try{await rmdir(path);}catch(error){if(!['ENOTEMPTY','ENOENT'].includes(error.code))throw error;}
       }
     }

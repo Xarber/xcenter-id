@@ -113,7 +113,7 @@ test('verified app databases isolate users and services, encrypt records and gat
     nextCursor:null,
   });
   const finderListing=await (await container('/posts?finder=1')).json();
-  const finderBytes=Buffer.from(await (await container('/posts/one')).arrayBuffer());
+  const finderBytes=Buffer.from(await (await container('/posts/one?finder=1')).arrayBuffer());
   assert.equal(finderListing.records[0].revision,1);
   assert.equal(finderListing.records[0].contentBytes,finderBytes.length);
   assert.deepEqual(JSON.parse(finderBytes.toString()),{private:true});

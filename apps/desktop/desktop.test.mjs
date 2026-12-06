@@ -160,7 +160,7 @@ test('developer record folders are scoped, paginated and revision-safe',async()=
   const {openFinderClient}=await import('./finder-client.mjs');
   let manage=true,data={hello:'world'},revision=1;
   const base='/account/file-containers/xid-fixture',app='app:xid-fixture',collection='collection:xid-fixture:records';
-  const bytes=()=>Buffer.byteLength(JSON.stringify(data,null,2));
+  const bytes=()=>Buffer.byteLength(JSON.stringify(data));
   const request=async(path,options={})=>{
     const url=new URL(path,'https://fixture.test'),p=url.pathname;
     if(p==='/account/files/finder')return Response.json({token:'mount',ok:true});

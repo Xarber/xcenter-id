@@ -126,7 +126,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
       if(url.searchParams.get('metadata')==='1')return answer(200,{id:row.id,revision:row.revision,bytes:row.bytes,sha256:value.sha256});
       if(url.searchParams.get('edit')==='1')return answer(200,{revision:row.revision,data:value.data,sha256:value.sha256});
       return res.writeHead(200,{'Content-Type':'application/json','Content-Disposition':'attachment; filename="'+id+'.json"',
-        'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(JSON.stringify(value.data,null,2));
+        'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(JSON.stringify(value.data,null,url.searchParams.get('finder')==='1'?undefined:2));
     }
     const cursor=url.searchParams.get('cursor')??'';
     if(cursor&&!/^[A-Za-z0-9_-]{1,120}$/.test(cursor))fail(422,'Invalid cursor.');
@@ -134,7 +134,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
     return answer(200,{records:rows.slice(0,100).map(row=>{
       const value=decode(row);
       return {id:row.id,bytes:row.bytes,sha256:value.sha256,...(url.searchParams.get('finder')==='1'?{
-        revision:row.revision,contentBytes:Buffer.byteLength(JSON.stringify(value.data,null,2)),
+        revision:row.revision,contentBytes:Buffer.byteLength(JSON.stringify(value.data)),
       }:{})};
     }),nextCursor:rows.length>100?rows[99].id:null});
   }

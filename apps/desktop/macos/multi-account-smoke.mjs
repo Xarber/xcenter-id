@@ -45,7 +45,7 @@ const send=async(address,options)=>{
     if(!role)return new Response('',{status:404});
     const relative=path.slice(('/account/file-containers/'+client).length).replace(/^\//,'');
     if(!relative)return response({collections:[...new Set([...recordData.keys()].map(key=>key.split('/')[0]))].map(collection=>({collection,bytes:1024}))});
-    if(!relative.includes('/'))return response({records:[...recordData].filter(([key])=>key.startsWith(relative+'/')).map(([key,row])=>({id:key.split('/')[1],revision:row.revision,contentBytes:Buffer.byteLength(JSON.stringify(row.data,null,2)),sha256:'synthetic'})),nextCursor:null});
+    if(!relative.includes('/'))return response({records:[...recordData].filter(([key])=>key.startsWith(relative+'/')).map(([key,row])=>({id:key.split('/')[1],revision:row.revision,contentBytes:Buffer.byteLength(JSON.stringify(row.data)),sha256:'synthetic'})),nextCursor:null});
     const existing=recordData.get(relative);
     if(method==='PUT'){
       if((existing?.revision??0)!==input.revision)return response({error:'stale'});

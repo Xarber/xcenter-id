@@ -21,6 +21,7 @@ const brandPath=process.resourcesPath&&!process.defaultApp?join(process.resource
   fileURLToPath(new URL('../dashboard/public/authnjs-512.png',import.meta.url));
 
 function showWindow(){
+  if(quitting)return;
   if(!window||window.isDestroyed())createWindow(accountSession);
   if(mac)app.dock?.show();
   if(window.isMinimized())window.restore();
