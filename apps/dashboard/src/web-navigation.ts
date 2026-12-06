@@ -15,3 +15,18 @@ export function sameNestedRoute(from:URL,to:URL){
     (/^\/mail(?:\/|$)/.test(from.pathname)&&/^\/mail(?:\/|$)/.test(to.pathname));
 }
 export function routeKey(url:URL){return url.pathname+url.search+url.hash;}
+
+// The return route is never an arbitrary URL or an authentication endpoint.
+export function addAccountHref(returnTo:string,origin:string){
+  const url=new URL(returnTo,origin);
+  const query=new URLSearchParams({addAccount:'1'});
+  if(dashboardRoute(url,origin))query.set('returnTo',routeKey(url));
+  return '/signin?'+query;
+}
+export function cancelAddAccount(continuation:string|null,returnTo:string|null,origin:string){
+  if(continuation)return /^\/account-approval\/[A-Za-z0-9_-]{43}$/.test(continuation)?continuation+'?choose=1':continuation;
+  if(returnTo?.startsWith('/')){
+    try{const url=new URL(returnTo,origin);if(dashboardRoute(url,origin))return routeKey(url);}catch{}
+  }
+  return '/dashboard';
+}

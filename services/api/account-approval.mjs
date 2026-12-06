@@ -9,6 +9,7 @@ const nativeReturn=/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z
 const desktopDestination=/^\/files(?:\?(?:folder=[0-9a-f-]{36}(?:&new=secure)?|new=secure))?$/;
 const browserId=value=>createHash('sha256').update(value).digest('base64url');
 const page=(res,status,content)=>html(res,content,status,'',true);
+const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 export function createAccountApprovalRoute({approvals,accounts,origin}){
   const session=req=>accounts.current(req);
@@ -26,6 +27,30 @@ export function createAccountApprovalRoute({approvals,accounts,origin}){
       const active=native||session(req);
       const handle=entry.desktop&&active?accounts.username(active.owner):null;
       const differentAccount=entry.desktopUsername&&handle!==entry.desktopUsername;
+      if(entry.desktop&&!native&&url.searchParams.get('choose')==='1'){
+        const saved=accounts.browserAccountOptions?.(req)??{accounts:[],canAdd:true};
+        const eligible=saved.accounts.filter(item=>!entry.desktopUsername||item.username===entry.desktopUsername);
+        if(req.method==='POST'){
+          if(req.headers.origin!==origin)return page(res,403,'<h1>Could not verify the request</h1>');
+          let body='';for await(const chunk of req){body+=chunk;if(body.length>1024)return ended();}
+          const input=new URLSearchParams(body);
+          if(input.get('action')==='cancel'){
+            if(!active||input.get('proof')!==browserId(entry.key+':'+active.hash)||!approvals.pending(entry))return ended();
+            entry.result={denied:true};return res.writeHead(303,{Location:'/dashboard','Cache-Control':'no-store'}).end();
+          }
+          const slot=input.get('slot');
+          if(!/^[012]$/.test(slot??'')||!eligible.some(item=>item.slot===Number(slot))||!accounts.activateBrowserAccount?.(req,res,Number(slot)))return page(res,409,'<h1>Account unavailable</h1>');
+          return res.writeHead(303,{Location:path,'Cache-Control':'no-store'}).end();
+        }
+        if(req.method!=='GET')return page(res,405,'<h1>Method unavailable</h1>');
+        const params=new URLSearchParams({continue:path,addAccount:'1'});
+        if(entry.desktopUsername)params.set('username',entry.desktopUsername);
+        const rows=eligible.map(item=>'<button class="account-choice" name="slot" value="'+item.slot+'"><span class="avatar">'+(item.hasPicture?'<img alt="" src="/account/switcher/avatar/'+item.slot+'">':'')+'</span><span class="account-text"><strong>'+escape(item.givenName)+' '+escape(item.surname)+'</strong><span class="account-handle">@'+escape(item.username)+'</span></span></button>').join('');
+        return page(res,200,'<h1>Choose your account</h1><p>Continue signing in to the X-Center ID desktop app.</p><form method="post" class="account-choices">'+rows+'</form><div class="account-actions">'+
+          (saved.canAdd?'<a class="action" href="'+(entry.desktopSignup?'/signup':'/signin')+'?'+escape(params)+'">Add another account</a>':'')+
+          (active?'<form method="post"><input type="hidden" name="proof" value="'+browserId(entry.key+':'+active.hash)+'"><button name="action" value="cancel">Cancel</button></form>':'<a href="/signin">Cancel</a>')+'</div>');
+      }
+
       if(!active||differentAccount||(entry.desktopSignup&&url.searchParams.has('create'))){
         const params=new URLSearchParams({continue:path});
         if(entry.desktopUsername)params.set('username',entry.desktopUsername);
@@ -36,6 +61,7 @@ export function createAccountApprovalRoute({approvals,accounts,origin}){
       if(req.method==='GET')return page(res,200,`<h1>${entry.desktop?'Sign in to the X-Center ID desktop app?':'Sign in to X-Center ID on another device?'}</h1>
         <p>${entry.desktop?'Approve from this browser to finish signing in to the desktop app. Continue only if you started the request.':'This adds your account to the device that started the request. Continue only if you started it.'}</p>
         ${entry.desktop&&/^[a-z0-9._-]{3,24}$/.test(handle??'')?`<p>Continue as <strong>@${handle}</strong>.</p>`:''}
+        ${entry.desktop&&!native?`<a class="action" href="${path}?choose=1">Switch account</a>`: ''}
         <form method="post"><input type="hidden" name="proof" value="${proof}">
         <p><button name="action" value="approve" type="submit">Approve sign-in</button><button name="action" value="cancel" type="submit">Cancel</button></p></form>`);
       if(req.method!=='POST'||req.headers.origin!==origin)return page(res,403,'<h1>Could not verify the request</h1>');

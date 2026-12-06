@@ -13,3 +13,13 @@ test('folder and mailbox history stays with the section rather than recreating i
   assert.equal(sameNestedRoute(url('/files'),url('/profile')),false);
   assert.equal(sameNestedRoute(url('/mail-clients'),url('/mail')),false);
 });
+
+test('canceling an additional account returns only to the original dashboard or validated continuation',async()=>{
+  const {addAccountHref,cancelAddAccount}=await import('./web-navigation.ts');
+  const origin='https://id.example.test';
+  const href=addAccountHref(origin+'/settings',origin);
+  assert.equal(new URL(href,origin).searchParams.get('returnTo'),'/settings');
+  assert.equal(cancelAddAccount(null,'/settings',origin),'/settings');
+  assert.equal(cancelAddAccount('/native-session?challenge=fixture&state=fixture','/settings',origin),'/native-session?challenge=fixture&state=fixture');
+  for(const value of ['//attacker.test/settings','/signin','/dashboard?addAccount=1','https://attacker.test/settings','/dashboard#token'])assert.equal(cancelAddAccount(null,value,origin),'/dashboard');
+});

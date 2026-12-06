@@ -1,5 +1,5 @@
 import Skeleton,{skeletonKind} from './Skeleton.web';
-import {dashboardRoute,sameNestedRoute,routeKey} from './web-navigation';
+import {dashboardRoute,sameNestedRoute,routeKey,addAccountHref,cancelAddAccount} from './web-navigation';
 import AppBackups from './AppBackups.web';
 import AccountActivity from './AccountActivity.web';
 import FinderApproval from './FinderApproval.web';
@@ -123,10 +123,10 @@ function Intro({close}:{close:()=>void}){
 
 type SignInAction='signup'|'passkey'|'username-passkey'|'username'|'code';
 
-function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,checkIncoming,create,onAutofill,continuation,adding,previousAccounts,onError}:{
+function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,checkIncoming,create,onAutofill,continuation,adding,previousAccounts,onError,onCancel}:{
   signup:boolean;pending:SignInAction|null;notice:string;authenticate:(username?:string)=>void;
   beginUsername:(username:string,method?:'code'|'incoming')=>Promise<{method:string;ticket?:string;canEmail?:boolean;canIncoming?:boolean;canPasskey?:boolean;emailLocked?:boolean;expires?:number;mailto?:string}|undefined>;
-  submitCode:(ticket:string,code:string)=>void;checkIncoming:(ticket:string,signal:AbortSignal)=>Promise<boolean>;create:(username:string)=>void;onAutofill:()=>void;continuation:string|null;adding:boolean;previousAccounts:BrowserAccount[];onError:(message:string)=>void;
+  submitCode:(ticket:string,code:string)=>void;checkIncoming:(ticket:string,signal:AbortSignal)=>Promise<boolean>;create:(username:string)=>void;onAutofill:()=>void;continuation:string|null;adding:boolean;previousAccounts:BrowserAccount[];onError:(message:string)=>void;onCancel:()=>void;
 }){
   const [username,setUsername]=useState(new URLSearchParams(window.location.search).get('username')??'');
   const [ticket,setTicket]=useState('');
@@ -192,7 +192,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
   const busy=pending!==null;
   const query=new URLSearchParams();
   if(continuation)query.set('continue',continuation);
-  if(adding)query.set('addAccount','1');
+  if(adding){query.set('addAccount','1');const returnTo=new URLSearchParams(location.search).get('returnTo');if(returnTo)query.set('returnTo',returnTo);}
   const suffix=query.size?'?'+query:'';
   const choose=previousAccounts.length>0&&!adding&&!signup&&(!continuation||!!appPath);
   const autofill=useRef<AbortController|null>(null);
@@ -245,6 +245,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
         <div className="xc-auth-caption"><p>One account for X-Center</p><span>Profile, devices, and apps in one place.</span></div>
       </div>
       <div className="xc-card xc-auth-card">
+        {adding&&<button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>{autofill.current?.abort();onCancel();}}>Cancel adding account</button>}
         {app&&<div className="xc-auth-app">
           <span className="xc-symbol xc-lavender">{app.icon?<img src={app.icon} alt=""/>:<Grid2X2 size={18}/>}</span>
           <span>Signing into <strong>{app.name}</strong></span>
@@ -657,7 +658,7 @@ export default function WebApp(){
     <aside className="xc-side" aria-hidden="true"><Skeleton card={false} count={7} label="Loading navigation"/></aside>
     <main className="xc-main"><div className="xc-page-title" aria-hidden="true"><span className="xc-skeleton-line medium"/></div><Skeleton kind={skeletonKind(path.split('/')[0]||'dashboard')} label="Loading your account"/></main>
   </div>;
-  if(locked)return <main className="xc-setup"><Logo href="/"/><h1>Account locked</h1>
+  if(locked&&!adding)return <main className="xc-setup"><Logo href="/"/><h1>Account locked</h1>
     {emailLock&&(unlockInBrowser?<SignInQr continuation={null} browser={{username:browserAccounts.find(entry=>entry.current)?.username}}
       back={()=>setUnlockInBrowser(false)}/>:<button className="xc-button xc-primary" disabled={!!signInAction}
       onClick={()=>isDesktopDashboard?setUnlockInBrowser(true):login('login')}>Unlock with a passkey</button>)}<SupportPage/>
@@ -671,7 +672,7 @@ export default function WebApp(){
     <button className="xc-button xc-secondary" onClick={()=>window.location.reload()}>Check again</button>
     <button className="xc-button xc-secondary" onClick={()=>void api('logout',{}).then(()=>window.location.assign('/signin')).catch(error=>setNotice(error.message))}>Sign out</button>
     {notice&&<p role="alert">{notice}</p>}</main>;
-  if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice}/>{startupPanels}</>;
+  if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice} onCancel={()=>window.location.replace(cancelAddAccount(continuation,new URLSearchParams(location.search).get('returnTo'),location.origin))}/>{startupPanels}</>;
 
   if(finderTicket&&/^[A-Za-z0-9_-]{43}$/.test(finderTicket)){
     if(finderAccount&&/^[a-z0-9._-]{3,24}$/.test(finderAccount)&&account.profile?.username!==finderAccount){
@@ -699,6 +700,8 @@ export default function WebApp(){
         void api('native/authorize',{challenge,state}).then(({location})=>window.location.assign(location))
           .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
       }}>Return to the app <ArrowRight size={17}/></button>:<p>Start sign-in from the X-Center ID app.</p>}
+      {valid&&!busy&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} destination={continuation??'/dashboard'} add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(continuation!):undefined} onError={setNotice}/>}
+      <a className="xc-button xc-secondary" href="/dashboard">Cancel</a>
       {notice&&<p role="alert">{notice}</p>}
     </section></div>;
   }
@@ -810,7 +813,7 @@ export default function WebApp(){
         {account.admin&&<a href="/admin" aria-current={page==='admin'?'page':undefined}><ShieldCheck size={19}/><span>Administration</span></a>}
       </nav>
       <div className="xc-sidebar-account">
-        {switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} add={browserAccounts.length<3?'/signin?addAccount=1':undefined} onError={setNotice}/>}
+        {switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} add={browserAccounts.length<3?addAccountHref(location.href,location.origin):undefined} onError={setNotice}/>}
         <div className="xc-sidebar-account-row">
           <button type="button" className="xc-sidebar-profile" aria-expanded={switching} onClick={()=>setSwitching(!switching)}>
             <span className="xc-avatar">{picture?<img src={picture} alt=""/>:<UserRound size={18}/>}</span><span>@{profile.username}</span>

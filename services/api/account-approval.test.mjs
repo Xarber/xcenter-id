@@ -62,6 +62,8 @@ test('desktop browser approval binds a named account, supports signup and redeem
   const accounts={
     current:req=>['member','other'].includes(req.headers.authorization)?{owner:req.headers.authorization,hash:req.headers.authorization}:null,
     username:owner=>owner,
+    browserAccountOptions:()=>({canAdd:true,accounts:[{slot:0,username:'member',givenName:'Test',surname:'Member'},{slot:1,username:'other',givenName:'Other',surname:'User'}]}),
+    activateBrowserAccount:(_req,_res,slot)=>slot===0,
     deviceBrowserSession:()=>null,
     finishApprovedSignIn(_req,res,result){
       assert.deepEqual(result,{owner:'member',source:'member'});
@@ -86,6 +88,13 @@ test('desktop browser approval binds a named account, supports signup and redeem
   assert.equal((await call(result.path,{headers:{authorization:'other'}})).headers.get('location'),redirect+'&addAccount=1');
   const review=await (await call(result.path,{headers:{authorization:'member'}})).text();
   assert.match(review,/Continue as <strong>@member<\/strong>/);
+  assert.match(review,/Switch account/);
+  const choose=await (await call(result.path+'?choose=1',{headers:{authorization:'other'}})).text();
+  assert.match(choose,/Choose your account/);assert.match(choose,/Add another account/);
+  assert.match(choose,/@member/);assert.doesNotMatch(choose,/@other/);
+  assert.equal((await call(result.path+'?choose=1',{method:'POST',headers:{origin,authorization:'other'},body:'slot=1'})).status,409);
+  assert.equal((await call(result.path+'?choose=1',{method:'POST',headers:{origin,authorization:'other'},body:'slot=0'})).headers.get('location'),result.path);
+  assert.equal((await call(result.path+'?choose=1',{method:'POST',headers:{authorization:'other'},body:'slot=0'})).status,403);
   const proof=review.match(/name="proof" value="([^"]+)"/)[1];
   assert.equal((await call(result.path,{method:'POST',headers:{origin,authorization:'member'},body:'action=approve&proof=invalid'})).status,409);
   assert.equal((await call(result.path,{method:'POST',headers:{origin,authorization:'member'},body:new URLSearchParams({action:'approve',proof})})).status,200);
