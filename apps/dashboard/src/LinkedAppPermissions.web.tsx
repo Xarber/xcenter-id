@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import { useConfirmDialog } from './dialog-model';
 import { Check, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -46,7 +47,7 @@ export default function LinkedAppPermissions({client}: {client:string}) {
       <h3>Administrative App Permissions</h3>
       {rows(administrative)}
     </section>}
-    {!items&&!error&&<p role="status">Loading sign-in permissions…</p>}
+    {!items&&!error&&<Skeleton card={false} label="Loading sign-in permissions"/>}
     {error&&<p role="alert">{error}</p>}
   </section>;
 }

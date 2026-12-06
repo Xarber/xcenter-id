@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import {useState} from 'react';
 import {History} from 'lucide-react';
 import {activitySummary,activityTitle,type ActivityEvent} from './account-activity';
@@ -19,7 +20,7 @@ export default function AccountActivity(){
       setOpen(!open);
       if(!open)void load();
     }}>{open?'Hide activity':'View activity'}</button>
-    {open&&(error?<p role="alert">{error}</p>:!events?<p role="status">Loading activity…</p>:events.length===0?<p>No recent activity.</p>:
+    {open&&(error?<p role="alert">{error}</p>:!events?<Skeleton card={false} count={3} label="Loading activity"/>:events.length===0?<p>No recent activity.</p>:
       <ul className="xc-stack">{events.map(event=><li key={event.id}>
         <strong>{activityTitle[event.kind]}</strong>{event.subject&&' · '+event.subject}
         <p>{new Date(event.created).toLocaleString()}{activitySummary(event)&&' · '+activitySummary(event)}</p>

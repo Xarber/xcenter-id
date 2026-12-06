@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import {useConfirmDialog} from './dialog-model';
 import CopyButton from './CopyButton.web';
 import {mailClientSettings} from './mail-client-settings';
@@ -6,9 +7,11 @@ type Client={id:string;label:string;created:number;lastUsed:number|null};
 export default function MailClients({username}:{username?:string}){
   const confirmAction=useConfirmDialog();
  const [clients,setClients]=useState<Client[]>([]),[label,setLabel]=useState(''),[secret,setSecret]=useState(''),[editing,setEditing]=useState(false),[status,setStatus]=useState('');
+ const [ready,setReady]=useState(false);
  const [profile,setProfile]=useState<{name:string;username:string;hasPicture:boolean}|null>(null);
- const load=()=>api('mail/clients').then(r=>{setClients(r.clients);setProfile(r.profile);});useEffect(()=>{void load().catch(e=>setStatus(e.message));},[]);
+ const load=()=>api('mail/clients').then(r=>{setClients(r.clients);setProfile(r.profile);setReady(true);});useEffect(()=>{void load().catch(e=>setStatus(e.message));},[]);
  function act(body:object){setStatus('');void (async()=>{if(!(await api('session/access')).confirmed)await confirmIdentity();return api('mail/clients',body);})().then(async result=>{if(result.password)setSecret(result.password);setEditing(false);setLabel('');await load();}).catch(e=>setStatus(e.message));}
+ if(!ready&&!status)return <Skeleton kind="detail" label="Loading mail clients"/>;
  return <section className="xc-card xc-pad xc-stack"><h2>Mail clients</h2><p>Use a separate credential for each mail app. Revoking it does not sign out your dashboard.</p>
  <button className="xc-button xc-secondary" onClick={()=>{setEditing(!editing);setSecret('');}}>Add mail client</button>
  {editing&&<form onSubmit={event=>{event.preventDefault();act({action:'create',label});}}><label>Client name<input value={label} maxLength={64} required onChange={e=>setLabel(e.target.value)}/></label><button className="xc-button xc-primary">Create client credential</button></form>}

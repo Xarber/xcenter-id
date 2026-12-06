@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import {useEffect,useRef,useState} from 'react';
 import {Archive,BadgeCheck,Bold,ChevronLeft,Forward,Italic,Mail,MailPlus,Paperclip,Reply,ShieldCheck,Star,Trash2,X} from 'lucide-react';
 import {useConfirmDialog} from './dialog-model';
@@ -196,7 +197,7 @@ export default function MailPage({ account }:{account:Account}) {
         onChange={changeMessages} onDelete={deleteMessages} onFolderEdit={editFolder}/>
     </div>:<p>Mailbox delivery is unavailable.</p>}
     {messageId&&<button className="xc-button xc-secondary xc-self-start" onClick={()=>{setStatus('');returnToInbox();}}><ChevronLeft size={17}/> Back to mail</button>}
-    {messageId&&!open&&!status&&<p role="status">Loading message…</p>}
+    {messageId&&!open&&!status&&<Skeleton kind="detail" label="Loading message"/>}
     {open&&<article className="xc-mail-reader xc-stack">
       <div className="xc-mail-reader-actions xc-actions">
         {account.canSendMail&&(open.message.folder==='Drafts'?<button className="xc-button xc-primary" disabled={busy} onClick={()=>void resumeDraft()}>Edit draft</button>:<>

@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import ListPages from './ListPages.web';
 import {useListPage} from './list-page';
 import AppConfiguration from './AppConfiguration.web';
@@ -126,7 +127,7 @@ export default function DeveloperPortal({back}:{back:()=>void}){
     </button>)}
     <ListPages state={page} label="Registered apps"/>
     {apps?.length===0&&<p className="xc-empty">You haven’t registered any apps yet.</p>}
-    {!apps&&!notice&&<p role="status">Loading apps…</p>}
+    {!apps&&!notice&&<Skeleton card={false} label="Loading registered apps"/>}
     {notice&&<p role="alert">{notice}</p>}
     <button type="button" className="xc-button xc-secondary xc-self-start" onClick={back}>Back to Apps</button>
   </div>;

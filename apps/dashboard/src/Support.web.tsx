@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import ListPages from './ListPages.web';
 import {useListPage} from './list-page';
 import { IconAction } from './AdminUsers.web';
@@ -8,7 +9,8 @@ import type { SupportMessage, SupportRequest } from './support-model';
 
 export function SupportPage() {
   const [requests,setRequests]=useState<{id:string;subject:string;reply:string|null}[]>([]);
-  useEffect(()=>{void api('support').then(result=>setRequests(result.requests)).catch(()=>{});},[]);
+  const [ready,setReady]=useState(false);
+  useEffect(()=>{void api('support').then(result=>setRequests(result.requests)).catch(error=>setStatus(error.message)).finally(()=>setReady(true));},[]);
   const [subject,setSubject]=useState('');
   const [text,setText]=useState('');
   const [status,setStatus]=useState('');
@@ -20,6 +22,7 @@ export function SupportPage() {
     }).catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
   }}>
     <h2>Contact support</h2>
+    {!ready&&<Skeleton card={false} count={2} label="Loading support requests"/>}
     {requests.map(request=><div key={request.id}><strong>{request.subject}</strong><p style={{whiteSpace:'pre-wrap'}}>{request.reply??'Awaiting a reply.'}</p></div>)}
     <p>Send feedback or get help with your account. X-Center administrators can read your request.</p>
     <label>Subject<input required maxLength={120} value={subject} onChange={event=>setSubject(event.target.value)}/></label>

@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import {useAppFileEdits} from './app-file-edits';
 import {useConfirmDialog} from './dialog-model';
 import { File, Folder, Pencil, Plus, Replace, Trash2, X } from 'lucide-react';
@@ -88,7 +89,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
     {folder?.nextCursor && <button className="xc-button xc-secondary" disabled={loading} onClick={() => void more()}>Load more</button>}
     {!collection&&files?.nextCursor&&<button className="xc-button xc-secondary" onClick={()=>void moreFiles()}>Load more files</button>}
     {!loading&&!folder?.collections.length&&!folder?.records.length&&(collection||files&&!files.files.length)&&<p>This folder is empty.</p>}
-    {loading && <p role="status">Loading folder…</p>}
+    {(loading||!collection&&!files&&!failure) && <Skeleton kind="files" card={false} label="Loading folder"/>}
     {(error||failure||edits.failure) && <p role="alert">{error||failure||edits.failure}</p>}
   </section>;
 }

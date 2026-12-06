@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import {useEffect,useState} from 'react';
 import {Database} from 'lucide-react';
 import {api} from './web-account';
@@ -18,6 +19,7 @@ function DefaultEditor({route,label}:{route:string;label:string}){
       .catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
   }}>
     <h3>{label}</h3>
+    {current===null&&!status&&<Skeleton card={false} count={2} label={'Loading '+label}/>}
     {current!==null&&<><p>Current default: {formatBytes(current)}</p>
     <div className="xc-actions"><label>New default<input type="number" step="any" min="0.001" required value={amount} onChange={event=>setAmount(event.target.value)}/></label>
     <label>Unit<select value={unit} onChange={event=>setUnit(Number(event.target.value))}>{['MB','GB','TB'].map((value,index)=><option key={value} value={index+2}>{value}</option>)}</select></label></div>

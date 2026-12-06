@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import AdminStorageDefaults from './AdminStorageDefaults.web';
 import AdminSearch from './AdminSearch.web';
 import ListPages from './ListPages.web';
@@ -34,15 +35,17 @@ type Files = { appContainers?:Container[]; secureFolders?:boolean; files:StoredF
 
 export function DevicesPage() {
   const [devices,setDevices]=useState<Session[]>([]);
+  const [devicesReady,setDevicesReady]=useState(false);
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
   const [confirm,setConfirm]=useState('');
   const page=useListPage(devices.length);
-  async function load(){setDevices((await api('devices')).devices);}
+  async function load(){setDevices((await api('devices')).devices);setDevicesReady(true);}
   useEffect(()=>{void load().catch(error=>setStatus(notice(error)));},[]);
   return <section className="xc-card xc-pad">
     <div className="xc-row-head"><span className="xc-symbol xc-sky"><Monitor size={21}/></span><div><h2>Signed-in devices</h2><p>Review and end active browser sessions.</p></div></div>
     <p><a className="xc-button xc-secondary" href="/device">Enter a device code</a></p>
+    {!devicesReady&&!status&&<Skeleton card={false} label="Loading devices"/>}
     {devices.slice(page.start,page.end).map(device=><div className="xc-list-row" key={device.id}>
       <div className="xc-row-head"><Laptop size={20}/><div><strong>{device.label}</strong><p>Signed in {date(device.created)}</p></div></div>
       {device.current?<span className="xc-pill">This device</span>:<button type="button" className="xc-button xc-secondary" disabled={busy}
@@ -161,6 +164,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
     window.addEventListener('pagehide',leave);
     window.addEventListener('pageshow',restore);
     return ()=>{
+      if(location.pathname!=='/files'||new URLSearchParams(location.search).get('folder')!==currentFolder.current)leave();
       window.removeEventListener('popstate',sync);
       window.removeEventListener('pagehide',leave);
       window.removeEventListener('pageshow',restore);
@@ -258,6 +262,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       <button type="button" className="xc-file-icon" aria-label="Cancel" onClick={cancel}><X size={17}/></button>
     </form>;
   }
+  if(!state&&!protection&&!status)return <Skeleton kind={summary?'storage':'files'} label={summary?'Loading storage':'Loading your files'}/>;
   if(container){
     const app=state?.appContainers?.find(item=>item.client===container&&(item.canBrowse??item.canManage));
     if(app)return <AppFileContainer app={app}/>;
@@ -394,13 +399,14 @@ function AdminContent() {
   const confirm=useConfirmDialog();
   const [apps,setApps]=useState<AdminApp[]>([]);
   const [developers,setDevelopers]=useState<AdminDeveloper[]>([]);
+  const [inventoryReady,setInventoryReady]=useState(false);
   const registered=apps.filter(app=>app.status!=='revoked');
   const appPage=useListPage(registered.length);
   const developerPage=useListPage(developers.length);
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
   async function refresh(){
-    const inventory=await api('admin/apps');setApps(inventory.apps);setDevelopers(inventory.developers);
+    const inventory=await api('admin/apps');setApps(inventory.apps);setDevelopers(inventory.developers);setInventoryReady(true);
   }
   useEffect(()=>{void refresh().catch(error=>setStatus(notice(error)));},[]);
   function save(path:string,value:object,success:string){
@@ -409,6 +415,7 @@ function AdminContent() {
       .catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
   }
   return <>
+    {!inventoryReady&&!status&&<Skeleton label="Loading developer inventory"/>}
     <AdminSearch/>
     <AdminAccounts/>
     <AdminUsernameChanges refreshAccounts={refresh}/>
@@ -459,6 +466,7 @@ export function ConnectedApps() {
   useEffect(()=>{void api('connected-apps').then(data=>setApps(data.apps)).catch(error=>setStatus(notice(error)));},[]);
   return <div className="xc-pad">
     <h2>Authorized apps</h2>
+    {!apps&&!status&&<Skeleton card={false} label="Loading connected apps"/>}
     {apps?.length===0 && <div className="xc-empty">No apps have been authorized yet.</div>}
     {apps?.slice(page.start,page.end).map(item=><div className="xc-list-row" key={item.client}><div className="xc-row-head"><AppIcon key={item.icon} icon={item.icon}/><div><strong className="xc-identity-label">{item.label}<TrustBadges compact kind="app" verified={item.verified}/></strong><p>Last authorized {date(item.updated)}</p></div></div>
       <div className="xc-actions"><a href={'/permissions/'+encodeURIComponent(item.client)}>Manage data access</a>
@@ -493,6 +501,6 @@ export function AdminPage(){
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
   useEffect(()=>{void api('admin/access').then(result=>setAuthorized(result.authorized)).catch(error=>setError(error.message)).finally(()=>setLoading(false));},[]);
-  if(loading)return <p role="status">Checking administrator access…</p>;
+  if(loading)return <Skeleton label="Checking administrator access"/>;
   return authorized?(/^\/admin\/users\//.test(location.pathname)?<AdminAccounts/>:<AdminContent/>):<><Reauthenticate complete={()=>setAuthorized(true)}/>{error&&<p role="alert">{error}</p>}</>;
 }

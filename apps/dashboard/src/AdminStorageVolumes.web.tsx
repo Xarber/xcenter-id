@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import {useEffect,useState} from 'react';
 import {HardDrive,RefreshCw} from 'lucide-react';
 import {api} from './web-account';
@@ -8,7 +9,7 @@ const descriptions = {available:'Available','read-only':'Read-only',unavailable:
 
 export default function AdminStorageVolumes(){
   const [volumes,setVolumes]=useState<Volume[]>([]);
-  const [busy,setBusy]=useState(false);
+  const [busy,setBusy]=useState(true);
   const [error,setError]=useState('');
   async function refresh(){
     setBusy(true);setError('');
@@ -20,6 +21,7 @@ export default function AdminStorageVolumes(){
   return <section id="storage-volumes" className="xc-card xc-pad xc-stack">
     <div className="xc-row-head"><HardDrive size={21}/><h2>Server storage</h2></div>
     <p>View the capacity and health of storage connected to X-Center ID.</p>
+    {busy&&!volumes.length&&<Skeleton card={false} count={2} label="Loading server storage"/>}
     {volumes.map(volume=><div className="xc-list-row" key={volume.id}>
       <div><strong>{volume.label}</strong><p>{descriptions[volume.status]}</p></div>
       {volume.free!==undefined&&volume.total!==undefined&&<div>

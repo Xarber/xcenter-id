@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import {useState,type FormEvent} from 'react';
 import {Archive,BadgeCheck,FileText,Folder,Inbox,Mail,Paperclip,RefreshCw,Search,Send,ShieldAlert,ShieldCheck,Star,Trash2,UserRound} from 'lucide-react';
 
@@ -77,7 +78,7 @@ export function MailboxList({folder,data,loading,busy,offset,onFolder,onQuery,on
           <select aria-label="Move selected messages to" value="" disabled={disabled} onChange={event=>{if(event.target.value)void change({action:'move',folder:event.target.value});}}><option value="">Move to…</option>{folders.filter(item=>item.name!==folder&&item.name!=='Drafts'&&item.name!=='Sent').map(item=><option key={item.name} value={item.name}>{folderLabel(item.name)}</option>)}</select>
         </div>}
       </div>}
-      {failure?<p role="alert">{failure}</p>:loading&&!data?<p role="status">Loading mail…</p>:!messages.length?<p className="xc-empty">{query||filter!=='all'?'No messages match these filters.':'No messages in '+folderLabel(folder)+'.'}</p>:null}
+      {failure?<p role="alert">{failure}</p>:loading&&!data?<Skeleton kind="mail" count={6} card={false} label="Loading mail"/>:!messages.length?<p className="xc-empty">{query||filter!=='all'?'No messages match these filters.':'No messages in '+folderLabel(folder)+'.'}</p>:null}
       <ul className="xc-mail-list" aria-busy={loading}>
         {messages.map(item=>{
           const unread=!item.flags.includes('\\Seen');

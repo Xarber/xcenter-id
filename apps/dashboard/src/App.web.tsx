@@ -1,3 +1,5 @@
+import Skeleton,{skeletonKind} from './Skeleton.web';
+import {dashboardRoute,sameNestedRoute,routeKey} from './web-navigation';
 import AppBackups from './AppBackups.web';
 import AccountActivity from './AccountActivity.web';
 import FinderApproval from './FinderApproval.web';
@@ -28,7 +30,7 @@ import {
   Menu, ArrowDownRight, ArrowLeft, ArrowRight, ChevronRight, CircleHelp, Code2, Fingerprint, FolderOpen,
   Grid2X2, HardDrive, IdCard, KeyRound, Laptop, LockKeyhole, LogOut, Mail, MapPin, QrCode, Settings, ShieldCheck, UserRound, X,
 } from 'lucide-react';
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { Fragment,useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import DeveloperPortal from './DeveloperPortal';
 import MailPage from './MailPage.web';
 import { AdminPage, ConnectedApps, DevicesPage, FilesPage } from './AccountSections.web';
@@ -391,6 +393,11 @@ export default function WebApp(){
   useEffect(()=>{document.documentElement.dataset.theme=preferences.theme;document.documentElement.lang=preferences.language==='system'?navigator.language:preferences.language;},[preferences]);
   function changePreferences(value:Preferences){setAccountLanguage(value.language);setPreferences(value);try{localStorage.setItem(preferencesKey,JSON.stringify(value));}catch{}}
   const [account,setAccount]=useState<Account|null|undefined>(undefined);
+  const [routeSnapshot,setRouteSnapshot]=useState(()=>routeKey(new URL(window.location.href)));
+  const currentRoute=useRef(new URL(window.location.href));
+  const routeCheck=useRef<AbortController|null>(null);
+  const [routePending,setRoutePending]=useState(false);
+  const [routeFailure,setRouteFailure]=useState('');
   const [browserAccounts,setBrowserAccounts]=useState<BrowserAccount[]>([]);
   const [switching,setSwitching]=useState(false);
   const [deleteText,setDeleteText]=useState<string|null>(null);
@@ -449,8 +456,9 @@ export default function WebApp(){
   const next=path==='native-session'||path==='reauth'?window.location.pathname+window.location.search:
     new URLSearchParams(window.location.search).get('continue')??(friendReturn||(backupRoute||permissionRoute||mailRoute||profileSection?'/'+path:''));
   const nativeReturn=/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}$/;
-  const finderContinuation=/^\/files#finder-approval=[A-Za-z0-9_-]{43}$/;
+  const finderContinuation=/^\/files#finder-approval=[A-Za-z0-9_-]{43}(?:&account=[a-z0-9._-]{3,24})?$/;
   const finderTicket=path==='files'?new URLSearchParams(window.location.hash.slice(1)).get('finder-approval'):null;
+  const finderAccount=path==='files'?new URLSearchParams(window.location.hash.slice(1)).get('account'):null;
   const fileContinuation=/^\/files(?:\?(?:folder=[0-9a-f-]{36}(?:&new=secure)?|new=secure))?$/;
   const fileDestination=path==='files'?window.location.pathname+window.location.search:'';
   const continuation=/^\/friends#invite=(?:[A-Za-z2-9]{10}|[A-Za-z0-9_-]{32})$/.test(next)||/^\/profile\/(?:visibility|username|developer)$/.test(next)||/^\/reauth\?request=[A-Za-z0-9_-]{43}$/.test(next)||/^\/interaction\/[A-Za-z0-9_-]{10,160}$/.test(next)||/^\/(?:app-approval|account-approval)\/[A-Za-z0-9_-]{43}$/.test(next)||/^\/apps\/[A-Za-z0-9_-]{1,100}\/backups$/.test(next)||nativeReturn.test(next)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(next)||/^\/mail\/[0-9a-f-]{36}$/.test(next)||fileContinuation.test(next)||finderContinuation.test(next)?next:finderTicket&&finderContinuation.test('/files'+window.location.hash)?'/files'+window.location.hash:fileContinuation.test(fileDestination)?fileDestination:null;
@@ -463,7 +471,73 @@ export default function WebApp(){
   const emailConfirmation=useRef<string|null>(null);
   const codeSubmission=useRef(false);
   const authDestination=emailToken?'/profile'+window.location.hash:continuation??'/dashboard';
-  async function load(){const result=await api('me');setAccount(result.account);setLocked(!!result.locked);setEmailLock(!!result.emailLocked);}
+  function accountIdentity(value:Account|null|undefined){return value?.id??value?.profile?.username??null;}
+  async function load(){
+    const result=await api('me');
+    if(!adding&&account?.profile&&accountIdentity(result.account)!==accountIdentity(account)){window.location.reload();return;}
+    setAccount(result.account);setLocked(!!result.locked);setEmailLock(!!result.emailLocked);
+  }
+  async function verifyRoute(controller:AbortController,showSkeleton:boolean){
+    try{
+      const result=await api('me',undefined,'GET',controller.signal);
+      if(controller.signal.aborted)return;
+      if(result.locked||!result.account?.profile||accountIdentity(result.account)!==accountIdentity(account)){
+        window.location.reload();return;
+      }
+      setAccount(result.account);setRouteFailure('');
+    }catch(error){
+      if(controller.signal.aborted)return;
+      if(showSkeleton)setRouteFailure(error instanceof Error?error.message:'Could not load this page.');
+    }finally{if(!controller.signal.aborted&&showSkeleton)setRoutePending(false);}
+  }
+  function navigateDashboard(url:URL,push=true){
+    if(!account?.profile||locked||adding||!dashboardRoute(url,location.origin)||
+       !dashboardRoute(currentRoute.current,location.origin))return false;
+    if(push&&routeKey(url)===routeKey(new URL(location.href))&&!routeFailure){setSidebar(false);return true;}
+    if(push)history.pushState(null,'',routeKey(url));
+    currentRoute.current=url;
+    routeCheck.current?.abort();
+    const controller=new AbortController();routeCheck.current=controller;
+    setSidebar(false);setSwitching(false);setNotice('');setDeleteText(null);
+    developerPanel.hide();setSampleMode(false);setRenderScreenshots(false);setShowTechnical(false);
+    setRouteFailure('');setRoutePending(true);setRouteSnapshot(routeKey(url));
+    window.scrollTo({top:0,behavior:'instant'});
+    document.querySelector('.xc-main')?.scrollTo({top:0,behavior:'instant'});
+    void verifyRoute(controller,true);
+    return true;
+  }
+  useEffect(()=>{
+    if(!account?.profile||locked||adding)return;
+    const click=(event:MouseEvent)=>{
+      if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey||!(event.target instanceof Element))return;
+      const link=event.target.closest<HTMLAnchorElement>('a[href]');
+      if(!link||link.hasAttribute('download')||link.target&&link.target!=='_self')return;
+      if(navigateDashboard(new URL(link.href),true))event.preventDefault();
+    };
+    const pop=()=>{
+      const target=new URL(location.href);
+      if(dashboardRoute(target,location.origin)&&sameNestedRoute(currentRoute.current,target)){
+        currentRoute.current=target;return;
+      }
+      if(!navigateDashboard(target,false))location.reload();
+    };
+    const desktop=(event:Event)=>{
+      const target=(event as CustomEvent).detail;
+      if(typeof target==='string'&&navigateDashboard(new URL(target,location.origin),true))event.preventDefault();
+    };
+    const fresh=()=>{
+      if(routeCheck.current&&!routeCheck.current.signal.aborted&&routePending)return;
+      routeCheck.current?.abort();const controller=new AbortController();routeCheck.current=controller;
+      void verifyRoute(controller,false);
+    };
+    document.addEventListener('click',click);window.addEventListener('popstate',pop);
+    window.addEventListener('xid:desktop-navigate',desktop);window.addEventListener('focus',fresh);
+    const restored=(event:PageTransitionEvent)=>{if(event.persisted)fresh();};
+    window.addEventListener('pageshow',restored);
+    return ()=>{document.removeEventListener('click',click);window.removeEventListener('popstate',pop);
+      window.removeEventListener('xid:desktop-navigate',desktop);window.removeEventListener('focus',fresh);window.removeEventListener('pageshow',restored);};
+  },[account?.id,account?.profile?.username,locked,adding,routePending,routeFailure]);
+  useEffect(()=>()=>routeCheck.current?.abort(),[]);
   useEffect(()=>{
     if(path!=='profile'||!emailToken||!account||locked||adding)return;
     const request=(account.id??account.profile?.username??'')+':'+emailToken;
@@ -552,7 +626,11 @@ export default function WebApp(){
   const nativeConfirmation=new URLSearchParams(window.location.search).get('request');
   if(path==='reauth'&&nativeConfirmation)return <main className="xc-setup"><Logo href="/"/><Reauthenticate request={nativeConfirmation}/></main>;
 
-  if(account===undefined)return <div className="xc-loading"><Logo href="/"/><p role="status">Opening your account…</p></div>;
+  if(account===undefined)return <div className="xc-shell xc-loading-shell">
+    <header className="xc-topbar"><Logo href="/"/><div className="xc-top-actions" aria-hidden="true"><span className="xc-skeleton-icon"/><span className="xc-skeleton-icon"/></div></header>
+    <aside className="xc-side" aria-hidden="true"><Skeleton card={false} count={7} label="Loading navigation"/></aside>
+    <main className="xc-main"><div className="xc-page-title" aria-hidden="true"><span className="xc-skeleton-line medium"/></div><Skeleton kind={skeletonKind(path.split('/')[0]||'dashboard')} label="Loading your account"/></main>
+  </div>;
   if(locked)return <main className="xc-setup"><Logo href="/"/><h1>Account locked</h1>
     {emailLock&&(unlockInBrowser?<SignInQr continuation={null} browser={{username:browserAccounts.find(entry=>entry.current)?.username}}
       back={()=>setUnlockInBrowser(false)}/>:<button className="xc-button xc-primary" disabled={!!signInAction}
@@ -569,7 +647,18 @@ export default function WebApp(){
     {notice&&<p role="alert">{notice}</p>}</main>;
   if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice}/>{startupPanels}</>;
 
-  if(finderTicket&&/^[A-Za-z0-9_-]{43}$/.test(finderTicket))return <FinderApproval ticket={finderTicket}/>;
+  if(finderTicket&&/^[A-Za-z0-9_-]{43}$/.test(finderTicket)){
+    if(finderAccount&&/^[a-z0-9._-]{3,24}$/.test(finderAccount)&&account.profile?.username!==finderAccount){
+      const destination='/files#finder-approval='+finderTicket+'&account='+finderAccount;
+      return <main className="xc-setup"><Logo href="/dashboard"/><section className="xc-card xc-pad xc-stack">
+        <h1>Choose the matching account</h1><p>This Finder request belongs to @{finderAccount}.</p>
+        <AccountSwitcher entries={browserAccounts.filter(entry=>entry.username===finderAccount)} destination={destination}
+          add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(destination):undefined} onError={setNotice}/>
+        <a href="/dashboard">Open your account dashboard</a>{notice&&<p role="alert">{notice}</p>}
+      </section></main>;
+    }
+    return <FinderApproval ticket={finderTicket}/>;
+  }
 
   if(path==='native-session'&&account.profile){
     const params=new URLSearchParams(window.location.search);
@@ -625,7 +714,7 @@ export default function WebApp(){
   else if(page==='security')content=<><Security account={account} update={load} addPasskey={()=>passkey('add')}/><AccountActivity key={account.profile?.username}/></>;
   else if(page==='support')content=<SupportPage/>;
   else if(page==='admin')content=account.admin?<AdminPage/>:<section className="xc-card xc-pad">Administrator access is required.</section>;
-  else if(page==='developer')content=<section className="xc-card xc-pad"><DeveloperPortal back={()=>window.location.assign('/apps')}/></section>;
+  else if(page==='developer')content=<section className="xc-card xc-pad"><DeveloperPortal back={()=>{if(!navigateDashboard(new URL('/apps',location.origin)))window.location.assign('/apps');}}/></section>;
   else if(page==='apps')content=<><section className="xc-card"><ConnectedApps/></section><section className="xc-card xc-pad">
     <div className="xc-row-head"><span className="xc-symbol xc-lavender"><Grid2X2 size={22}/></span><div><h2>Apps using X-Center ID</h2><p>Manage your connected apps or register your own integration.</p></div></div>
     <div className="xc-list-row"><div><strong>Integration guide</strong><p>Set up sign-in and use the API from any platform.</p></div><a className="xc-button xc-secondary" href="/docs#manual"><Code2 size={16}/> Developer docs</a></div>
@@ -642,6 +731,7 @@ export default function WebApp(){
   </section>;
   else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><section className="xc-card xc-pad">
     <div className="xc-list-row xc-first-setting"><span>Mail app access</span><a className="xc-button xc-secondary" href="/mail-clients">Manage mail clients</a></div>
+    {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>Desktop settings</strong><p>Finder access, background operation and launch at login.</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">Open desktop settings</a></div>}
     <div className="xc-list-row"><span>Feedback and support</span><a className="xc-button xc-secondary" href="/support">Contact support</a></div>
     <div className="xc-list-row"><div className="xc-row-head"><CircleHelp size={22}/><div><strong>Introduction</strong><p>See how your X-Center ID works.</p></div></div><button className="xc-button xc-secondary" onClick={()=>setIntro(true)}>View introduction</button></div>
     <div className="xc-list-row"><strong>Version history</strong><a className="xc-button xc-secondary" href="/changelog?from=settings">View changelog</a></div>
@@ -707,7 +797,7 @@ export default function WebApp(){
     <main className="xc-main">
       <div className="xc-page-title"><h1>{title}</h1><p>{summary}</p></div>
       {notice&&<p className="xc-notice" role="status">{notice}</p>}
-      {content}
+      <Fragment key={routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:content}</Fragment>
     </main>
     <nav className="xc-bottom" aria-label="Main screens">{[
       ['dashboard','Account',UserRound],['apps','Apps',Grid2X2],['settings','Settings',Settings],...(account.admin?[['admin','Admin',ShieldCheck]]:[]),

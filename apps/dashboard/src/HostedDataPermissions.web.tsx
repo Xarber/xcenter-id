@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import {useConfirmDialog} from './dialog-model';
 import {ArrowDownLeft,ArrowUpRight,LockKeyhole} from 'lucide-react';
 import {groupHostedPermissions,permissionDirections,type HostedPermission} from './hosted-permission-groups';
@@ -8,9 +9,10 @@ import {api} from './web-account';
 export default function HostedDataPermissions({client}:{client:string}){
   const confirmAction=useConfirmDialog();
   const [items,setItems]=useState<HostedPermission[]>([]);
+  const [ready,setReady]=useState(false);
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
-  const load=()=>api('app-data-permissions').then(result=>setItems(result.permissions));
+  const load=()=>api('app-data-permissions').then(result=>{setItems(result.permissions);setReady(true);});
   useEffect(()=>{void load().catch(error=>setStatus(error.message));},[]);
   async function change(item:HostedPermission,enabled:boolean){
     if(item.unsecure&&!await confirmAction('Edit data permissions for this app? Its hosting domain has not been verified.'))return;
@@ -32,7 +34,8 @@ export default function HostedDataPermissions({client}:{client:string}){
               className="xc-permission-switch" disabled={busy} onClick={()=>change(item,!item.enabled)}><span aria-hidden="true"/></button>
           </div>)}
         </section>)}
-        {!groups.length&&<div className="xc-empty"><LockKeyhole size={17} aria-hidden="true"/> {empty}</div>}
+        {!ready&&!status&&<Skeleton card={false} count={2} label={title}/>}
+        {ready&&!groups.length&&<div className="xc-empty"><LockKeyhole size={17} aria-hidden="true"/> {empty}</div>}
       </section>;
     })}
     {status&&<p role="alert">{status}</p>}

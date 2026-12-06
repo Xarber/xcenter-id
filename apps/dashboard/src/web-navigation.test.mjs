@@ -1,0 +1,15 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {dashboardRoute,sameNestedRoute,routeKey} from './web-navigation.ts';
+const origin='https://id.example.test',url=path=>new URL(path,origin);
+test('only ordinary same-origin authenticated dashboard routes can reuse the shell',()=>{
+  for(const path of ['/','/apps','/permissions/xid-test','/files?folder=example','/mail/12345678-1234-1234-1234-123456789012','/changelog/1.2.0','/profile/username','/admin/users/xarber'])assert.equal(dashboardRoute(url(path),origin),true,path);
+  for(const path of ['/signin','/signup','/files#finder-approval=example','/friends#invite=code','/profile?continue=/signup','/dashboard?addAccount=1','/account/files/test','/native-session','/device','https://other.example.test/apps','https://user@id.example.test/apps'])assert.equal(dashboardRoute(url(path),origin),false,path);
+  assert.equal(routeKey(url('/files?app=test')),'/files?app=test');
+});
+test('folder and mailbox history stays with the section rather than recreating it',()=>{
+  assert.equal(sameNestedRoute(url('/files'),url('/files?folder=example')),true);
+  assert.equal(sameNestedRoute(url('/mail'),url('/mail/record')),true);
+  assert.equal(sameNestedRoute(url('/files'),url('/profile')),false);
+  assert.equal(sameNestedRoute(url('/mail-clients'),url('/mail')),false);
+});

@@ -376,3 +376,23 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-secure-settings-list button span{flex:1}
 .xc-secure-settings-list button svg{flex:none}
 .xc-secure-settings-list .xc-secure-delete{color:var(--red,#cf4352)}
+
+/* Stable loading surfaces match the account shell and feature row geometry. */
+.xc-skeleton{min-width:0;overflow:hidden;cursor:default;--skeleton-tone:color-mix(in srgb,var(--ink) 9%,var(--surface));}
+.xc-skeleton-content{display:grid;gap:0;animation:xc-skeleton-pulse 1.8s ease-in-out infinite}
+.xc-skeleton-line,.xc-skeleton-icon,.xc-skeleton-avatar,.xc-skeleton-action,.xc-skeleton-meter{display:block;background:var(--skeleton-tone);border-radius:7px;flex-shrink:0}
+.xc-skeleton-row{display:flex;align-items:center;gap:12px;min-height:66px;padding:11px 0;border-bottom:1px solid var(--line)}
+.xc-skeleton-row:last-child{border-bottom:0}
+.xc-skeleton-lines{display:grid;flex:1;gap:8px;min-width:0;justify-items:start}
+.xc-skeleton-line{height:12px;max-width:100%}.xc-skeleton-line.long{width:70%;max-width:290px}.xc-skeleton-line.medium{width:48%;max-width:200px}.xc-skeleton-line.short{width:35%;max-width:140px;height:9px}
+.xc-skeleton-icon{height:36px;width:36px;border-radius:10px}.xc-skeleton-avatar{width:64px;height:64px;border-radius:50%}
+.xc-skeleton-action{width:62px;height:27px;border-radius:7px;margin-left:auto}
+.xc-skeleton-hero{display:flex;align-items:center;gap:22px;padding:20px 4px 27px}.xc-skeleton-hero .long{height:24px;width:65%}
+.xc-skeleton-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.xc-skeleton-grid .xc-skeleton-row{border:1px solid var(--line);padding:12px;border-radius:12px}
+.xc-skeleton-meter{width:100%;height:14px;margin:16px 0}
+.xc-skeleton-toolbar{min-height:44px}
+.xc-loading-shell .xc-side{pointer-events:none}.xc-loading-shell .xc-page-title .xc-skeleton-line{height:23px;width:150px;margin:8px 0}
+.xc-loading-shell .xc-main{min-width:0}.xc-loading-shell .xc-top-actions{opacity:.6}
+@keyframes xc-skeleton-pulse{0%,100%{opacity:.9}50%{opacity:.57}}
+@media(max-width:480px){.xc-skeleton-grid{grid-template-columns:1fr}.xc-skeleton-action{width:45px}.xc-skeleton-avatar{width:48px;height:48px}}
+@media(prefers-reduced-motion:reduce){.xc-skeleton-content{animation:none}}

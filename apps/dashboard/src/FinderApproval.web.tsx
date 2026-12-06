@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import {useEffect,useState} from 'react';
 import {startAuthentication} from '@simplewebauthn/browser';
 import {api} from './web-account';
@@ -43,7 +44,7 @@ export default function FinderApproval({ticket}:{ticket:string}){
       </form>
       <button className="xc-button xc-secondary" disabled={busy} onClick={()=>void api('files/finder',{action:'cancel',ticket}).then(()=>{setApproval(null);setError('Request cancelled.');})}>Cancel</button>
     </>}
-    {!approval&&!done&&!error&&<p role="status">Opening folder approval…</p>}
+    {!approval&&!done&&!error&&<Skeleton card={false} count={2} label="Loading folder approval"/>}
     {error&&<p role="alert">{error}</p>}
   </section></main>;
 }

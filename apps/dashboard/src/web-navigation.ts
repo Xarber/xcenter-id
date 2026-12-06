@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+const section=/^\/(?:dashboard|profile(?:\/(?:visibility|username|developer))?|devices|security|apps(?:\/[A-Za-z0-9_-]{1,100}\/backups)?|permissions(?:\/[A-Za-z0-9_-]{1,100})?|storage|files|friends|mail(?:\/[a-f0-9-]{36})?|mail-clients|settings|support|admin(?:\/users\/[a-z0-9._-]{3,24})?|developer(?:\/storage\/[a-f0-9-]{36})?|changelog(?:\/(?:authnjs-)?\d+\.\d+\.\d+)?)\/?$/;
+export function dashboardRoute(url:URL,origin:string){
+  if(url.origin!==origin||url.username||url.password||url.hash)return false;
+  if(url.pathname==='/'&&!url.search)return true;
+  if(!section.test(url.pathname))return false;
+  // Authentication continuations and account-adding flows remain separate documents.
+  if(url.searchParams.has('continue')||url.searchParams.has('addAccount')||url.searchParams.has('request'))return false;
+  return true;
+}
+export function sameNestedRoute(from:URL,to:URL){
+  // Files and mailbox manage subfolders/message history locally. Never remount
+  // their content for their own Back/Forward events.
+  return (from.pathname==='/files'&&to.pathname==='/files')||
+    (/^\/mail(?:\/|$)/.test(from.pathname)&&/^\/mail(?:\/|$)/.test(to.pathname));
+}
+export function routeKey(url:URL){return url.pathname+url.search+url.hash;}

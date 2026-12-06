@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import {backupFileModes,backupSelectors,type BackupFileMode,type BackupPolicy} from './app-backups';
 import AppFileContainer from './AppFileContainer.web';
 import SharingEditor from './SharingEditor.web';
@@ -28,6 +29,7 @@ export default function ApplicationStorage({id,admin=false}:{id:string;admin?:bo
  const account=query.get('account');
  const fromAdmin=admin&&query.get('from')==='admin';
  const back=fromAdmin?(account&&/^[a-z0-9._-]{3,24}$/.test(account)?'/admin/users/'+account:'/admin'):'/developer?app='+encodeURIComponent(id);
+ if(!state&&!status)return <Skeleton kind="storage" label="Loading application storage"/>;
  if(browsing&&state?.canBrowseService)return <AppFileContainer app={{client:id,name:state.name??'Service storage',bytes:state.used,icon:state.icon}} service={id} back={()=>setBrowsing(false)}/>;
  return <section className="xc-card xc-pad xc-stack"><a href={back}>{fromAdmin?'Back to administration':'Back to registered app'}</a><div className="xc-row-head"><AppIcon icon={state?.icon}/><h2>{state?.name??(state&&!state.verified?'Sharing requests':'Application database')}</h2></div>
  {state?.verified&&<p>This quota covers the app’s service database. User records use the storage of the account that owns them. Public records can be read by anyone.</p>}

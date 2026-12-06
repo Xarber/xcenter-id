@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import LinkedAppPermissions from './LinkedAppPermissions.web';
 import AppIcon from './AppIcon.web';
 import TrustBadges from './TrustBadges.web';
@@ -20,7 +21,7 @@ export default function PermissionsPage({client}:{client?:string}){
     load();window.addEventListener('focus',load);
     return ()=>window.removeEventListener('focus',load);
   },[client]);
-  if(!apps)return <section className="xc-card xc-pad"><p role="status">{error||'Loading linked apps…'}</p></section>;
+  if(!apps)return error?<section className="xc-card xc-pad"><p role="alert">{error}</p></section>:<Skeleton label="Loading linked apps"/>;
   if(!client)return <section className="xc-permission-directory" aria-label="Linked apps">
     {apps.map(app=><a className="xc-card xc-permission-link" key={app.client} href={'/permissions/'+encodeURIComponent(app.client)}>
       <AppIcon icon={app.icon}/>

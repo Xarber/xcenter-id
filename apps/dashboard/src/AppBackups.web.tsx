@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import {useEffect,useState} from 'react';
 import {ArchiveRestore,Archive,Copy,Trash2} from 'lucide-react';
 import {canRestore,type Backups} from './app-backups';
@@ -29,7 +30,7 @@ export default function AppBackups({client,back}:{client:string;back?:()=>void})
   return <section className="xc-pad xc-stack">
     {back?<button type="button" className="xc-button xc-secondary xc-self-start" onClick={back}>Back to apps</button>:<a href="/apps">Back to apps</a>}
     <div className="xc-row-head"><Archive size={20} aria-hidden/><h2>App backups</h2></div>
-    {!data&&!status&&<p role="status">Loading backups…</p>}
+    {!data&&!status&&<Skeleton card={false} label="Loading backups"/>}
     {data&&!data.policy&&<p>This app has not enabled backups.</p>}
     {data?.policy&&<>
       <button type="button" className="xc-button xc-primary xc-self-start" disabled={busy} onClick={()=>void run(()=>api(path,{}),'Backup created.')}>Create backup</button>

@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import ListPages from './ListPages.web';
 import {useListPage,useRemoteListPage} from './list-page';
 import CallbackApproval,{type ReviewedRegistration} from './CallbackApproval.web';
@@ -129,7 +130,7 @@ export function AdminAccounts(){
         </div>)}<ListPages state={registeredPage} label="Registered apps"/></section>
       </>}
     </>:<><h2>Accounts</h2><label>Find an account<input type="search" maxLength={24} value={filter} onChange={event=>setFilter(event.target.value)}/></label>
-      {userPage.loading&&<p role="status">Loading accounts…</p>}
+      {userPage.loading&&<Skeleton card={false} label="Loading accounts"/>}
       {userPage.error&&<p role="alert">{userPage.error}</p>}
       {!userPage.loading&&!userPage.error&&!userPage.items.length&&<p>No accounts found.</p>}
       {userPage.items.map(user=>

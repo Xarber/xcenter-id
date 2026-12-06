@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import TrustBadges from './TrustBadges.web';
 import { BadgeCheck, Code2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -20,6 +21,7 @@ export default function DeveloperIdentityPanel(){
       setNotice(requestVerification?'Verification request submitted.':losesVerification?'Developer profile saved. Request verification again.':'Developer profile saved.');
     }).catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
   }
+  if(!profile&&!notice)return <Skeleton kind="detail" label="Loading developer profile"/>;
   return <section className="xc-card xc-pad" id="developer-profile">
     <div className="xc-row-head"><span className="xc-symbol xc-lavender"><Code2 size={20}/></span>
       <div><h2>Developer profile</h2><p>Your developer name appears on the linking screen for all your apps.</p></div>
