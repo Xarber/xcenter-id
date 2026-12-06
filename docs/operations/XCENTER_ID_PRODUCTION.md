@@ -349,3 +349,7 @@ The sole running rollback is `c6bba52` on 18896. Previous ID and consent-test pr
 ### Shared 1.4.0 changelog
 
 Revision `30f9f35532877a628a169355766efb05adb03ebe` serves the shared 1.4.0 changelog on 18900. Chrome verified the live changelog and credential cleanup route. Staging passed all 27 focused API tests. The sole running rollback is `f88a909` on 18898. The pre-cutover proxy configurations and validated SQLite snapshots are under `/srv/xcenter/infra/changes/pre-shared-version-1.4.0-30f9f35` and `/srv/xcenter/data/.xcenter-id-rollbacks/pre-shared-version-1.4.0-30f9f35.1ywnnR`, respectively.
+
+### 6 December — native Files reset hotfix
+
+API revision `f34513056fa1cc340b04cd49fac39025a5e423d7` serves on 18902 with the unchanged web 1.4.0 export. Staging passed 28 API tests on 18903. Nginx validated; the public secure-folder reset route returns 401 anonymously rather than falling through. Installed mobile authenticated verification remains outstanding. The sole running rollback is `30f9f35` on 18900; the older rollback was stopped. Pre-cutover configuration receipt: `/srv/xcenter/infra/changes/pre-mobile-files-reset-f345130`; validated database snapshot: `/srv/xcenter/data/.xcenter-id-rollbacks/pre-mobile-files-reset-f345130.gtYMoq`.
