@@ -1,4 +1,6 @@
+import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
+import {containerId,recordId,stageId,recordFilename,collectionName,recordsBase,recordPath} from './finder-entries.mjs';
 
 const problem=(status,message,body)=>Object.assign(new Error(message),{status,body});
 
@@ -8,34 +10,127 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
   let closed=false;
   const pending=new Map();
   const createdFolders=new Set();
-  const containerId=id=>/^app:([A-Za-z0-9_-]{1,100})(?::([a-f0-9-]{36}))?$/.exec(id??'');
+  const pendingCollections=new Set();
+  const pendingRecords=new Map();
+  const staging=new Map();
   const appPath=id=>'/account/app-files/'+containerId(id)[1]+(containerId(id)[2]?'/'+containerId(id)[2]:'');
   const forbidden=()=>problem(403,'App containers can only change existing editable files.');
   const appJson=async(path,options={})=>{
     await manage('ping',{},options.signal);
     return call(path,options).then(r=>r.json());
   };
-  async function containers(signal){
+  async function containers(signal,listing){
     if(closed)throw problem(401,'Finder disconnected.');
-    const result=await request('/account/files',{signal}).then(r=>r.json());
-    return (result.appContainers??[]).filter(app=>app.showInFiles&&/^[A-Za-z0-9_-]{1,100}$/.test(app.client))
-      .map(app=>({id:'app:'+app.client,name:String(app.name??'App storage').replace(/[\/\\:\x00-\x1f]/g,'_').replace(/^\.+/,'_')||'App storage',appContainer:true,icon:app.icon,size:app.visibleBytes??0,readable:app.canBrowse}));
+    const result=listing??await json('',{signal});
+    const apps=result.appContainers??(await request('/account/files',{signal}).then(r=>r.json())).appContainers;
+    return (apps??[]).filter(app=>app.showInFiles&&/^[A-Za-z0-9_-]{1,100}$/.test(app.client))
+      .map(app=>({id:'app:'+app.client,name:String(app.name??'App storage').replace(/[\/\\:\x00-\x1f]/g,'_').replace(/^\.+/,'_')||'App storage',appContainer:true,icon:app.icon,size:app.visibleBytes??0,readable:app.canBrowse,manageable:app.canManage===true}));
   }
   async function appListing(id,signal){
     const app=(await containers(signal)).find(app=>app.id===id);
     if(!app)throw problem(404,'App folder unavailable.');
-    const files=[];
+    const files=[],folders=[];
+    if(app.manageable){
+      const client=containerId(id)[1];
+      const {collections}=await appJson(recordsBase(client),{signal});
+      const seen=new Set();
+      for(const collection of collections){
+        if(!collectionName.test(collection.collection))continue;
+        const key='collection:'+client+':'+collection.collection;
+        seen.add(key);pendingCollections.delete(key);
+        folders.push({id:key,name:collection.collection,size:collection.bytes});
+      }
+      for(const key of pendingCollections){
+        const match=recordId(key);
+        if(match[2]===client&&!seen.has(key))folders.push({id:key,name:match[3],size:0});
+      }
+    }
     if(app.readable){
       let cursor=null;
       do{
         const page=await appJson(appPath(id)+(cursor?'?cursor='+encodeURIComponent(cursor):''),{signal});
-        files.push(...page.files.filter(file=>file.browseable).map(file=>({...file,id:id+':'+file.id,revision:file.sha256})));
+        files.push(...page.files.filter(file=>file.browseable||app.manageable).map(file=>({...file,editable:file.browseable&&file.editable,id:id+':'+file.id,revision:file.sha256})));
         if(page.nextCursor&&page.nextCursor===cursor)throw problem(503,'Invalid file cursor.');
         cursor=page.nextCursor;
       }while(cursor);
     }
-    return {folders:[],files,app};
+    return {folders,files,app};
   }
+  async function requireManage(client,signal){
+    const app=(await containers(signal)).find(entry=>entry.id==='app:'+client);
+    if(!app?.manageable)throw forbidden();
+    return app;
+  }
+  async function collectionListing(id,signal){
+    const match=recordId(id);
+    if(!match||match[1]!=='collection'||match[4])throw problem(404,'Collection unavailable.');
+    await requireManage(match[2],signal);
+    const files=[];
+    let cursor=null;
+    do{
+      const result=await appJson(recordPath(id)+'?finder=1'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{signal});
+      for(const row of result.records){
+        if(!recordFilename.test(row.id+'.json')||!Number.isSafeInteger(row.contentBytes)||row.contentBytes<0||!Number.isSafeInteger(row.revision))throw problem(503,'Record metadata unavailable.');
+        files.push({id:'record:'+match[2]+':'+match[3]+':'+row.id,name:row.id+'.json',size:row.contentBytes,revision:String(row.revision),sha256:row.sha256,editable:true});
+      }
+      if(result.nextCursor&&result.nextCursor===cursor)throw problem(503,'Invalid collection cursor.');
+      cursor=result.nextCursor;
+    }while(cursor);
+    const real=new Set(files.map(file=>file.id));
+    for(const [key,entry] of pendingRecords){
+      if(entry.expires<=Date.now()||real.has(key)){pendingRecords.delete(key);continue;}
+      if(entry.folder===id)files.push(entry);
+    }
+    for(const [key,entry] of staging){
+      if(entry.expires<=Date.now()){staging.delete(key);continue;}
+      if(entry.folder===id)files.push({...entry,bytes:undefined});
+    }
+    return {folders:[],files};
+  }
+  async function readRecordBytes(size,stream){
+    if(!Number.isSafeInteger(size)||size<0||size>512*1024)throw problem(422,'Record files must be smaller than 512 KB.');
+    let length=0;const chunks=[];
+    for await(const chunk of stream){
+      length+=chunk.length;if(length>size)throw problem(400,'Record size changed.');
+      chunks.push(chunk);
+    }
+    if(length!==size)throw problem(400,'Record upload was interrupted.');
+    return Buffer.concat(chunks);
+  }
+  async function saveRecord(id,entry,bytes,signal){
+    let data;
+    try{data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes),(_key,value)=>{if(typeof value==='number'&&!Number.isFinite(value))throw new Error('Invalid number');return value;});}
+    catch{throw problem(422,'Enter valid JSON.');}
+    const revision=entry?Number(entry.revision):0;
+    if(!Number.isSafeInteger(revision)||revision<0)throw problem(409,'Record metadata unavailable.');
+    await appJson(recordPath(id),{method:'PUT',body:{revision,data},signal});
+    pendingRecords.delete(id);
+  }
+  async function putRecord(folder,name,entry,size,stream,signal){
+    const match=recordId(folder), filename=recordFilename.exec(name);
+    if(!match||match[1]!=='collection')throw forbidden();
+    await requireManage(match[2],signal);
+    const bytes=await readRecordBytes(size,stream);
+    if(!filename){
+      if(entry&&!stageId(entry.id)||!name||/[\/\\:\x00-\x1f]/.test(name)||name.length>200)throw forbidden();
+      if(staging.size>=32&&!entry)throw problem(507,'Too many temporary record files.');
+      const id=entry?.id??'stage:'+match[2]+':'+match[3]+':'+randomUUID();
+      staging.set(id,{id,name,folder,size:bytes.length,revision:randomUUID(),editable:true,bytes,expires:Date.now()+600000});
+      return;
+    }
+    const id='record:'+match[2]+':'+match[3]+':'+filename[1];
+    if(entry&&entry.id!==id)throw forbidden();
+    // macOS opens a new file with a zero-byte PUT before writing its contents.
+    // Never persist invalid JSON or truncate a committed record on this probe.
+    if(!size&&(!entry||entry.pending)){
+      if(pendingRecords.size>=100&&!entry)throw problem(507,'Too many new records.');
+      pendingRecords.set(id,{id,name,folder,size:0,revision:'0',editable:true,pending:true,expires:Date.now()+600000});
+      return;
+    }
+    await saveRecord(id,entry,bytes,signal);
+    pendingCollections.delete(folder);
+  }
+
   async function call(path,options={}){
     if(closed)throw problem(401,'Finder disconnected.');
     return request(path,{...options,mount:token});
@@ -72,8 +167,9 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
   }
   async function list(id,signal,prompt=false){
     if(containerId(id))return appListing(id,signal);
+    if(recordId(id))return collectionListing(id,signal);
     const path=id?'?folder='+encodeURIComponent(id):'';
-    try{const listing=await json(path,{signal});if(!id)listing.folders.push(...await containers(signal));return listing;}
+    try{const listing=await json(path,{signal});if(!id)listing.folders.push(...await containers(signal,listing));return listing;}
     catch(error){
       if(error.status!==423||!prompt||!error.body?.folder)throw error;
       await waitForApproval(error.body.folder,'open',undefined,signal);
@@ -97,22 +193,46 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
   }
   return {
     list,
-    async download(id,signal){
+    async download(id,signal,entry){
+      if(stageId(id)){
+        const stage=staging.get(id);
+        if(!stage)throw problem(404,'Temporary file unavailable.');
+        await requireManage(stageId(id)[1],signal);
+        return new Response(stage.bytes);
+      }
+      if(recordId(id)){
+        if(entry?.pending&&pendingRecords.has(id)){
+          await requireManage(recordId(id)[2],signal);return new Response(Buffer.alloc(0));
+        }
+        const result=await appJson(recordPath(id)+'?edit=1',{signal});
+        const bytes=Buffer.from(JSON.stringify(result.data,null,2));
+        if(entry&&(String(result.revision)!==entry.revision||bytes.length!==entry.size))throw problem(409,'Record changed. Refresh Finder.');
+        return new Response(bytes);
+      }
       if(containerId(id)){
         const current=await appJson(appPath(id)+'?metadata=1',{signal});
-        if(!current.browseable)throw forbidden();
+        if(!current.browseable)await requireManage(containerId(id)[1],signal);
         return call(appPath(id),{signal});
       }
       return call('/account/files/'+id,{signal});
     },
     write:{
       async mkdir(folder,name,signal){
-        if(containerId(folder))throw forbidden();
+        if(containerId(folder)){
+          const client=containerId(folder)[1];
+          await requireManage(client,signal);
+          if(!collectionName.test(name))throw problem(422,'Use letters, digits, hyphens or underscores for collection names.');
+          if(pendingCollections.size>=100)throw problem(507,'Save records in the existing new collections first.');
+          pendingCollections.add('collection:'+client+':'+name);
+          return;
+        }
+        if(recordId(folder))throw forbidden();
         if(await reveal(folder,name,signal))throw problem(409,'Hidden folder revealed. Refresh Finder.');
         const result=await json('/folders',{method:'POST',body:{name,folder:folder??null},signal});
         createdFolders.add(result.id);
       },
       async put(folder,name,entry,size,stream,signal){
+        if(recordId(folder))return putRecord(folder,name,entry,size,stream,signal);
         let transfer;
         const app=containerId(folder);
         if(app&&(!entry?.editable||containerId(entry.id)?.[1]!==app[1]))throw forbidden();
@@ -143,6 +263,18 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
         }
       },
       async remove(entry,signal){
+        if(stageId(entry.id)){
+          await requireManage(stageId(entry.id)[1],signal);staging.delete(entry.id);return;
+        }
+        if(recordId(entry.id)){
+          if(entry.pending){await requireManage(recordId(entry.id)[2],signal);pendingRecords.delete(entry.id);return;}
+          const match=recordId(entry.id);
+          if(match[1]==='collection'){
+            if((await collectionListing(entry.id,signal)).files.length)throw problem(409,'Delete the records individually before removing their collection.');
+            pendingCollections.delete(entry.id);return;
+          }
+          await appJson(recordPath(entry.id),{method:'DELETE',body:{revision:Number(entry.revision)},signal});return;
+        }
         if(containerId(entry.id)){
           if(entry.directory||!entry.editable)throw forbidden();
           await appJson(appPath(entry.id),{method:'DELETE',signal});return;
@@ -151,6 +283,15 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
         createdFolders.delete(entry.id);
       },
       async move(entry,folder,name,target,signal){
+        if(stageId(entry.id)){
+          const stage=staging.get(entry.id),destination=recordId(folder),filename=recordFilename.exec(name);
+          if(!stage||stage.folder!==folder||!destination||!filename||target&&recordId(target.id)?.[1]!=='record')throw forbidden();
+          await requireManage(destination[2],signal);
+          const id='record:'+destination[2]+':'+destination[3]+':'+filename[1];
+          if(target&&target.id!==id)throw forbidden();
+          await saveRecord(id,target,stage.bytes,signal);staging.delete(entry.id);pendingCollections.delete(folder);return;
+        }
+        if(recordId(entry.id)||recordId(folder)||recordId(target?.id)||stageId(target?.id))throw forbidden();
         if(containerId(entry.id)||containerId(folder)||containerId(target?.id)){
           if(entry.directory||!entry.editable||target||!containerId(entry.id)||containerId(entry.id)[1]!==containerId(folder)?.[1])throw forbidden();
           await appJson(appPath(entry.id),{method:'PUT',body:{name},signal});return;
@@ -169,7 +310,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
     async close(){
       if(closed)return;
       closed=true;
-      pending.clear();
+      pending.clear();pendingRecords.clear();pendingCollections.clear();staging.clear();
       await request('/account/files/finder',{method:'POST',body:{action:'close'},mount:token,signal:AbortSignal.timeout(2000)}).catch(()=>{});
     },
   };

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Desktop settings</title>
+<style>
+:root{color-scheme:light dark;font:14px -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+body{margin:0;padding:25px;line-height:1.45;background:Canvas;color:CanvasText}
+h1{font-size:23px;letter-spacing:-.5px;margin:0 0 7px}p{margin:0;color:GrayText}section{margin-top:21px;border:1px solid color-mix(in srgb,CanvasText 17%,transparent);border-radius:13px;padding:0 15px}
+label,.status{display:flex;align-items:center;gap:14px;padding:15px 0}label+label,.status{border-top:1px solid color-mix(in srgb,CanvasText 13%,transparent)}
+label div,.status div{flex:1;min-width:0}strong{display:block;margin-bottom:3px;font-weight:600}input{appearance:none;width:38px;height:22px;border-radius:12px;background:color-mix(in srgb,CanvasText 22%,Canvas);position:relative;flex:none;cursor:pointer;margin:0;transition:background .15s}
+input::after{content:"";position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;background:white;box-shadow:0 1px 2px #0003;transition:transform .15s}
+input:checked{background:#2479ee}input:checked::after{transform:translateX(16px)}
+input:focus-visible{outline:2px solid Highlight;outline-offset:4px}input:disabled{opacity:.55;cursor:wait}
+#message{margin-top:14px;color:CanvasText} @media(prefers-reduced-motion:reduce){input,input::after{transition:none}}
+</style>
+<h1>Desktop settings</h1>
+<p>Keep your account files available in Finder.</p>
+<section aria-label="Finder and startup">
+<label><div><strong>Keep running in the background</strong><p>Keep account volumes connected when you close the window. The menu bar icon provides access.</p></div><input id="background" type="checkbox" role="switch" disabled></label>
+<label><div><strong>Open at login</strong><p>Launch X-Center ID when you sign in to your Mac.</p></div><input id="startup" type="checkbox" role="switch" disabled></label>
+<div class="status"><div><strong>Finder connection</strong><p id="status" role="status">Checking account volumes…</p></div></div>
+</section>
+<p id="message" role="alert"></p>
+<script src="./desktop-settings.js"></script>
+</html>

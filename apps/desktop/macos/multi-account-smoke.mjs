@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import {EventEmitter} from 'node:events';
+import {randomBytes} from 'node:crypto';
+import {readFile,readdir,writeFile,mkdir,unlink,rename,mkdtemp,rm,chmod,stat} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {setTimeout as delay} from 'node:timers/promises';
+import assert from 'node:assert/strict';
+import {createFinderIntegration} from '../finder.mjs';
+
+const run=promisify(execFile);
+const suffix=randomBytes(3).toString('hex');
+const alpha='xid-a-'+suffix,beta='xid-b-'+suffix;
+const tokenA='A'.repeat(43),tokenB='B'.repeat(43);
+const profile=(username,picture=false)=>({id:username,profile:{username,hasPicture:picture}});
+const cookie=(name,value)=>({name,value,domain:'id.xcenter.it',path:'/',secure:true,httpOnly:true});
+const cookies=new EventEmitter();
+let saved=[cookie('__Host-authnjs',tokenA),cookie('__Host-authnjs-switcher',tokenB)];
+cookies.get=async()=>saved;
+const rootDir=await mkdtemp(join(tmpdir(),'xid-multi-test-')),root=join(rootDir,'X-Center ID');
+const png=await readFile(new URL('../../dashboard/public/authnjs-512.png',import.meta.url));
+const id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+const client='xid-app';
+const recordData=new Map([['posts/one',{data:{hello:'world'},revision:1}]]);
+const results=[];
+let openLocation;
+let activeMounts=0;
+const send=async(address,options)=>{
+  const url=new URL(address),path=url.pathname,identity=options.headers.Cookie.split('=')[1];
+  const owner=identity===tokenA?alpha:identity===tokenB?beta:null;
+  const response=value=>Response.json(value);
+  const role=owner===alpha;
+  const method=options.method??'GET',input=options.body?JSON.parse(options.body):{};
+  if(!owner)return new Response('',{status:401});
+  if(path==='/account/me')return response({account:profile(owner,role)});
+  if(path==='/account/avatar'||path.startsWith('/public/app-icons/'))return new Response(png);
+  if(path==='/account/files/finder')return response({token:'fixture-'+owner,ok:true});
+  if(path==='/account/files')return response({folders:[],files:[{id,name:'Owner.txt',size:owner.length}],
+    appContainers:[{name:'Fixture App',client,showInFiles:true,canBrowse:true,canManage:role,icon:'/public/app-icons/fixture?v=123'}]});
+  if(path==='/account/files/'+id)return new Response(owner);
+  if(path==='/account/app-files/'+client)return response({files:[],nextCursor:null});
+  if(path.startsWith('/account/file-containers/'+client)){
+    if(!role)return new Response('',{status:404});
+    const relative=path.slice(('/account/file-containers/'+client).length).replace(/^\//,'');
+    if(!relative)return response({collections:[...new Set([...recordData.keys()].map(key=>key.split('/')[0]))].map(collection=>({collection,bytes:1024}))});
+    if(!relative.includes('/'))return response({records:[...recordData].filter(([key])=>key.startsWith(relative+'/')).map(([key,row])=>({id:key.split('/')[1],revision:row.revision,contentBytes:Buffer.byteLength(JSON.stringify(row.data,null,2)),sha256:'synthetic'})),nextCursor:null});
+    const existing=recordData.get(relative);
+    if(method==='PUT'){
+      if((existing?.revision??0)!==input.revision)return response({error:'stale'});
+      recordData.set(relative,{data:input.data,revision:(existing?.revision??0)+1});return response({ok:true});
+    }
+    if(method==='DELETE'){assert.equal(input.revision,existing?.revision);recordData.delete(relative);return response({ok:true});}
+    if(existing)return response(existing);
+    return new Response('',{status:404});
+  }
+  return new Response('',{status:404});
+};
+const integration=createFinderIntegration({cookies},async path=>{openLocation=path;return '';},{
+  serviceRoot:root,brandIcon:png.toString('base64'),send,showApproval:async()=>{},onError:error=>results.push(error.message),onMounts:count=>{activeMounts=count;}
+});
+const volumeA='/Volumes/'+alpha,volumeB='/Volumes/'+beta;
+let closed=false;
+try{
+  await integration.start();await integration.openFiles();
+  assert.equal(openLocation,root);assert.equal(activeMounts,2);
+  assert.equal(await readFile(join(volumeA,'Owner.txt'),'utf8'),alpha);
+  assert.equal(await readFile(join(volumeB,'Owner.txt'),'utf8'),beta);
+  assert.deepEqual((await readdir(join(volumeA,'Fixture App'))).filter(n=>!n.startsWith('.')),['posts']);
+  assert.deepEqual((await readdir(join(volumeB,'Fixture App'))).filter(n=>!n.startsWith('.')),[]);
+  const record=join(volumeA,'Fixture App','posts','one.json');
+  assert.deepEqual(JSON.parse(await readFile(record,'utf8')),{hello:'world'});
+  await writeFile(record,JSON.stringify({hello:'updated'}));
+  assert.deepEqual(recordData.get('posts/one').data,{hello:'updated'});
+  const temporary=join(volumeA,'Fixture App','posts','.record.tmp');
+  await writeFile(temporary,JSON.stringify({hello:'atomic replacement'}));
+  await rename(temporary,record);
+  assert.deepEqual(recordData.get('posts/one'),{data:{hello:'atomic replacement'},revision:3});
+  const collection=join(volumeA,'Fixture App','new_records');
+  await mkdir(collection);const added=join(collection,'new.json');
+  await writeFile(added,JSON.stringify({new:true}));
+  assert.deepEqual(recordData.get('new_records/new').data,{new:true});
+  await unlink(added);assert.equal(recordData.has('new_records/new'),false);
+  const rootInfo=await run('/usr/bin/xattr',['-px','com.apple.FinderInfo',root]).then(result=>result.stdout.replace(/\s/g,''));
+  assert.ok(parseInt(rootInfo.slice(16,20),16)&0x0400,'Service icon flag absent');
+  for(const label of [alpha,beta]){
+    const group=join(root,label);
+    assert.ok((await readdir(group)).includes('Fixture App'));
+    for(const target of [group,join(group,'Fixture App'),join(group,'Account files')]){
+      const finderInfo=await run('/usr/bin/xattr',['-px','com.apple.FinderInfo',target]).then(result=>result.stdout.replace(/\s/g,''));
+      assert.ok(parseInt(finderInfo.slice(16,20),16)&0x0400,'Custom icon flag absent');
+    }
+    assert.equal((await stat(group)).mode&0o777,0o500);
+  }
+  // Account selection reorders cookies, but both mounts stay authorized.
+  saved=[cookie('__Host-authnjs',tokenB),cookie('__Host-authnjs-switcher',tokenA)];
+  cookies.emit('changed',null,saved[0]);await delay(750);
+  assert.equal(activeMounts,2);
+  assert.equal(await readFile(join(volumeA,'Owner.txt'),'utf8'),alpha);
+  assert.equal(await readFile(join(volumeB,'Owner.txt'),'utf8'),beta);
+  saved=[cookie('__Host-authnjs',tokenB)];
+  cookies.emit('changed',null,saved[0]);
+  for(let attempt=0;attempt<30&&activeMounts!==1;attempt++)await delay(250);
+  assert.equal(activeMounts,1);
+  assert.ok(!(await run('/sbin/mount',[])).stdout.includes(' on '+volumeA+' (webdav,'));
+  assert.equal(await readFile(join(volumeB,'Owner.txt'),'utf8'),beta);
+  assert.deepEqual(results,[]);
+  await integration.disconnect();closed=true;
+  assert.equal(activeMounts,0);
+  console.log('Verified two real named macOS volumes, independent account access, developer JSON read/write, native account/app icons, switch and sign-out.');
+}finally{
+  if(!closed)await integration.disconnect().catch(()=>{});
+  await chmod(root,0o700).catch(()=>{});
+  await rm(rootDir,{recursive:true,force:true}).catch(()=>{});
+}

@@ -9,21 +9,22 @@ import {promisify} from 'node:util';
 import {issuer} from './navigation.mjs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
-import {createFinderShortcuts} from './finder-icons.mjs';
+import {createFinderAccounts,sessionName,switcherName} from './finder-accounts.mjs';
+import {createFinderService} from './finder-service.mjs';
+import {validEntryId} from './finder-entries.mjs';
 import {openFinderClient} from './finder-client.mjs';
 
 const run = promisify(execFile);
-const sessionName = '__Host-authnjs';
 const readMethods = 'OPTIONS, PROPFIND, HEAD, GET';
 const writeMethods = readMethods + ', LOCK, UNLOCK, MKCOL, PUT, MOVE, DELETE, PROPPATCH';
-const fileId = /^[a-f0-9-]{36}$/;
+
 const root = {directory: true, name: 'X-Center ID Files'};
 const escape = text => String(text).replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
 })[character]);
 
 function directoryEntries(listing, protectedFolders) {
-  const valid = entry => (fileId.test(entry.id)||/^app:[A-Za-z0-9_-]{1,100}(?::[a-f0-9-]{36})?$/.test(entry.id)) && typeof entry.name === 'string'
+  const valid = entry => validEntryId(entry.id) && typeof entry.name === 'string'
     && !/[\/\\\x00-\x1f]/u.test(entry.name) && entry.name !== '.' && entry.name !== '..';
   const entries = [
     ...listing.folders.filter(entry => (!entry.secure || protectedFolders) && valid(entry)).map(entry => ({...entry, directory: true})),
@@ -241,7 +242,7 @@ export function finderHandler({password, list, download, write, protectedFolders
         headers['Content-Range'] = 'bytes ' + range.start + '-' + range.end + '/' + entry.size;
       }
       if (request.method === 'HEAD') return send(range ? 206 : 200, headers);
-      const upstream = await download(entry.id, controller.signal);
+      const upstream = await download(entry.id, controller.signal,entry);
       const source = Readable.fromWeb(upstream.body);
       response.writeHead(range ? 206 : 200, {'Cache-Control': 'no-store', ...headers});
       await pipeline(range ? ranged(source, range) : source, response);
@@ -270,38 +271,40 @@ export async function mountFinderVolume(url, password, helper=process.resourcesP
   }finally{clearTimeout(timeout);}
 }
 
-export function createFinderIntegration(session, openPath, {showApproval,notifyReveal}={}) {
-  let active;
-  let mounting;
-  const getCookie = async () => (await session.cookies.get({name: sessionName, url: issuer}))[0]?.value;
-  let disconnecting;
-  async function isMounted(volume){
-    return run('/sbin/mount',[]).then(({stdout})=>stdout.includes(' on '+volume+' (webdav,'));
+// One independently authorized loopback server and mount grant per saved account.
+export function createFinderIntegration(session, openPath, {showApproval,notifyReveal,serviceRoot,brandIcon,send=fetch,onError=()=>{},onMounts=()=>{}}={}){
+  const accountStore=createFinderAccounts(session,send);
+  const active=new Map(),ejected=new Set();
+  const service=createFinderService({root:serviceRoot,brandIcon});
+  let pending=Promise.resolve(),stopped=false,started=false,debounce,healthTimer,firstGroup=true;
+  let groupWork=Promise.resolve();
+  function queue(task){
+    const work=pending.then(task);pending=work.catch(()=>{});return work;
   }
-  async function disconnect(force=false) {
-    if(disconnecting)return disconnecting;
-    const current=active;
-    if(!current)return;
-    disconnecting=(async()=>{
-      if(force)await current.client.close();
-      if(current.volume&&await isMounted(current.volume)){
-        try{await run('/usr/sbin/diskutil',['unmount',...(force?['force']:[]),current.volume],{timeout:8000});}
-        catch(error){if(!force)throw new Error('Close files on the X-Center ID volume and try disconnecting again.');}
+  async function mounts(){
+    const {stdout}=await run('/sbin/mount',[],{timeout:5000});return stdout;
+  }
+  function mounted(current,output){return !!current.volume&&output.includes(' on '+current.volume+' (webdav,');}
+  async function dispose(current,force=true){
+    if(active.get(current.id)===current)active.delete(current.id);
+    clearTimeout(current.approvalTimer);
+    await current.client.close();
+    try{
+      if(current.volume&&mounted(current,await mounts())){
+        await run('/usr/sbin/diskutil',['unmount',...(force?['force']:[]),current.volume],{timeout:8000});
       }
-      if(active===current)active=undefined;
-      clearTimeout(current.approvalTimer);
-      await current.shortcuts?.close();
-      clearInterval(current.healthTimer);
-      await current.client.close();
-      current.server.close();
-      current.server.closeAllConnections();
-    })().finally(()=>{disconnecting=undefined;});
-    return disconnecting;
+    }catch(error){
+      // Even if macOS refuses to eject, the account grant and local server are
+      // revoked. Never leave an old account accessible through a stale volume.
+      if(!force)onError(new Error('Close files on the account volume before ejecting.'));
+    }finally{
+      current.server.close();current.server.closeAllConnections();
+      onMounts(active.size);
+    }
   }
   async function clearDeadMounts(){
-    const {stdout}=await run('/sbin/mount',[]);
-    for(const line of stdout.split('\n')){
-      const found=/^http:\/\/127\.0\.0\.1:(\d+)\/X-Center-ID\/? on (\/Volumes\/X-Center-ID(?:-\d+)?) \(webdav,/.exec(line);
+    for(const line of (await mounts()).split('\n')){
+      const found=/^http:\/\/127\.0\.0\.1:(\d+)\/X-Center-ID(?:\/[@a-z0-9._-]{3,25})?\/? on (\/Volumes\/[^ ]+) \(webdav,/.exec(line);
       if(!found)continue;
       const running=await new Promise(resolve=>{
         const socket=connect(Number(found[1]),'127.0.0.1');
@@ -313,80 +316,113 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
       if(!running)await run('/usr/sbin/diskutil',['unmount','force',found[2]],{timeout:8000}).catch(()=>{});
     }
   }
-
-  session.cookies.on('changed', (_event, cookie) => {
-    if (active && cookie.name === sessionName && cookie.domain === new URL(issuer).hostname) {
-      void getCookie().then(value => {
-        if (active && value !== active.cookie) return disconnect(true);
-      }).catch(() => disconnect(true));
-    }
-  });
-
-  async function start() {
-    if(disconnecting)await disconnecting;
-    if(active?.volume){
-      const mounted=await isMounted(active.volume).catch(()=>false);
-      if(mounted&&!(await openPath(active.volume)))return;
-      await disconnect();
-    }
-    await clearDeadMounts();
-    const cookie = await getCookie();
-    if (!cookie || !/^[A-Za-z0-9._~-]+$/.test(cookie)) throw new Error('Sign in to X-Center ID before connecting Finder.');
-    const password = randomBytes(32).toString('base64url');
-    async function request(path,{signal,method='GET',body,mount,revision,confirmation}={}) {
-      if (!(path==='/account/files/finder'&&body?.action==='close')&&await getCookie() !== cookie) throw Object.assign(new Error('Account changed'), {status: 401});
-      const headers={Cookie:sessionName+'='+cookie, ...(mount?{'X-XID-Finder-Mount':mount}:{}),
-        ...(revision?{'If-Match':revision}:{}), ...(confirmation?{'X-XID-Finder-Confirmation':confirmation}:{}),
-        ...(method!=='GET'?{Origin:issuer,'X-AuthNJS-Request':'account-consent'}:{}),
-        ...(body!==undefined?{'Content-Type':'application/json'}:{})};
-      const response=await fetch(issuer+path,{redirect:'error',signal,method,headers,body:body===undefined?undefined:JSON.stringify(body)});
-      if(!response.ok){
-        const detail=await response.json().catch(()=>null);
-        throw Object.assign(new Error(detail?.error||'Account files unavailable'),{status:response.status,body:detail});
-      }
-      return response;
-    }
+  async function createMount(account){
     if(!showApproval)throw new Error('Finder approval support is unavailable.');
+    const password=randomBytes(32).toString('base64url'),mountPath='/X-Center-ID/'+account.label;
     let current;
-    const client=await openFinderClient(request,{showApproval,notifyReveal,onApproved:()=>{
-      // Unmount at the first secure grant's expiry to discard the OS cache.
-      if(current&&!current.approvalTimer){
-        current.approvalTimer=setTimeout(()=>void disconnect(true).catch(()=>{}),15*60_000);
+    const client=await openFinderClient(account.request,{
+      showApproval:approval=>showApproval({...approval,account}),
+      notifyReveal:()=>notifyReveal?.(account),
+      onApproved:()=>{
+        if(current&&!current.approvalTimer){
+          current.approvalTimer=setTimeout(()=>void queue(async()=>{
+            if(active.get(current.id)!==current)return;
+            await dispose(current);await reconcile({forceGroup:true});
+          }).catch(onError),15*60_000);
+        }
       }
-    }});
-    try{await client.list(undefined,AbortSignal.timeout(10000));}
+    });
+    try{await client.list(undefined,AbortSignal.timeout(15000));}
     catch(error){await client.close();throw error;}
-    const server=createServer(finderHandler({password,list:client.list,download:client.download,write:client.write,protectedFolders:true,mountPath:'/X-Center-ID'}));
-    current={server,cookie,client,shortcuts:createFinderShortcuts(request)};
-    active = current;
-    server.listen(0, '127.0.0.1');
-    try {
-      await once(server, 'listening');
-      if (active !== current) throw new Error('Your account changed while connecting Finder.');
-      current.volume = await mountFinderVolume('http://127.0.0.1:' + server.address().port + '/X-Center-ID/', password);
-      if (active !== current) {
-        await run('/usr/sbin/diskutil', ['unmount', current.volume], {timeout: 5000}).catch(() => undefined);
-        throw new Error('Your account changed while connecting Finder.');
+    const server=createServer(finderHandler({password,list:client.list,download:client.download,write:client.write,protectedFolders:true,mountPath}));
+    current={...account,client,server};
+    active.set(account.id,current);
+    try{
+      server.listen(0,'127.0.0.1');await once(server,'listening');
+      current.volume=await mountFinderVolume('http://127.0.0.1:'+server.address().port+mountPath+'/',password);
+      if(stopped||!(await accountStore.tokens()).includes(account.cookie)){
+        await dispose(current);return;
       }
-      if(await openPath(current.volume))throw new Error('Finder could not open the mounted volume.');
-      current.healthTimer=setInterval(()=>void client.ping().catch(error=>{
-        if([401,403,404].includes(error.status))void disconnect(true).catch(()=>{});
-      }),30000);
-    } catch (error) {
-      if (active === current) await disconnect(true);
-      throw error;
+      onMounts(active.size);
+    }catch(error){await dispose(current);throw error;}
+  }
+  function refreshGroup(force){
+    const currents=[...active.values()].filter(current=>current.volume);
+    groupWork=service.refresh(currents,current=>directoryEntriesAsync(current),{force});
+    groupWork.catch(()=>{if(!stopped)onError(new Error('Could not refresh Finder shortcuts.'));});
+    return groupWork;
+  }
+  async function directoryEntriesAsync(current){
+    return directoryEntries(await current.client.list(undefined,AbortSignal.timeout(15000)),true);
+  }
+  async function reconcile({forceGroup=false,remountEjected=false}={}){
+    if(stopped)return;
+    if(!started){await clearDeadMounts();started=true;}
+    const saved=await accountStore.tokens();
+    let changed=false;
+    for(const current of [...active.values()]){
+      if(!saved.includes(current.cookie)){await dispose(current);changed=true;}
     }
+    const {accounts,unavailable,temporary}=await accountStore.discover();
+    const output=await mounts();
+    for(const current of [...active.values()]){
+      const latest=accounts.find(account=>account.id===current.id);
+      if(unavailable.includes(current.cookie)||latest&&(latest.cookie!==current.cookie||latest.label!==current.label)){
+        await dispose(current);changed=true;continue;
+      }
+      if(!mounted(current,output)){ejected.add(current.id);await dispose(current);changed=true;continue;}
+      try{await current.client.ping();}
+      catch(error){if([401,403,404].includes(error.status)){await dispose(current);changed=true;}}
+    }
+    if(remountEjected)ejected.clear();
+    for(const account of accounts){
+      if(stopped)break;
+      if(active.has(account.id)||ejected.has(account.id))continue;
+      try{await createMount(account);changed=true;}
+      catch(error){onError(new Error('Could not connect an account volume. '+(error.status===401?'Sign in again.':'Try again from Finder files.')));}
+    }
+    if(firstGroup||forceGroup||changed){
+      firstGroup=false;
+      // The Finder mounts do not wait for remote icon downloads.
+      refreshGroup(true);
+    }
+    onMounts(active.size);
+    if(temporary&&!active.size)onError(new Error('Account service temporarily unavailable.'));
+    return active.size;
   }
-
-  const mount=()=>mounting??=start().finally(()=>{mounting=undefined;});
-  async function openApps(){
-    await mount();
-    const current=active;
-    if(!current?.volume)throw new Error('Mount your account first.');
-    const entries=directoryEntries(await current.client.list(undefined,AbortSignal.timeout(15000)),true).filter(entry=>entry.appContainer);
-    const path=await current.shortcuts.refresh(current.volume,entries);
-    if(active!==current)throw new Error('Your account changed.');
-    if(await openPath(path))throw new Error('Could not open app shortcuts.');
+  function schedule(){
+    if(stopped)return;
+    clearTimeout(debounce);
+    debounce=setTimeout(()=>void queue(()=>reconcile()).catch(onError),400);
   }
-  return {mount, openApps, lock:async()=>{if(active){await disconnect(true);await start();}}, disconnect};
+  function cookiesChanged(_event,cookie){
+    if([sessionName,switcherName].includes(cookie.name)&&cookie.domain===new URL(issuer).hostname)schedule();
+  }
+  session.cookies.on('changed',cookiesChanged);
+  function start(){
+    if(stopped)return Promise.resolve();
+    if(!healthTimer)healthTimer=setInterval(()=>void queue(()=>reconcile()).catch(onError),30000);
+    return queue(()=>reconcile());
+  }
+  async function openFiles(){
+    await queue(()=>reconcile({forceGroup:true,remountEjected:true}));
+    if(!active.size)throw new Error('Sign in to X-Center ID first.');
+    await groupWork;
+    if(await openPath(service.root))throw new Error('Could not open X-Center ID in Finder.');
+  }
+  async function lock(){
+    await queue(async()=>{
+      for(const current of [...active.values()])await dispose(current);
+      await reconcile({forceGroup:true});
+    });
+  }
+  async function disconnect(){
+    stopped=true;clearTimeout(debounce);clearInterval(healthTimer);
+    session.cookies.removeListener('changed',cookiesChanged);
+    await queue(async()=>{
+      for(const current of [...active.values()])await dispose(current);
+      await service.close();
+    });
+  }
+  return {start,openFiles,lock,disconnect,location:service.root};
 }

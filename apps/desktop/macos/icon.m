@@ -6,17 +6,26 @@ int main(void) {
         NSData *input = [[NSFileHandle fileHandleWithStandardInput] readDataToEndOfFile];
         if (input.length > 3*1024*1024) return 2;
         NSDictionary *request = [NSJSONSerialization JSONObjectWithData:input options:0 error:nil];
-        NSString *target = request[@"target"], *destination = request[@"destination"];
-        if (![target isKindOfClass:NSString.class] || ![destination isKindOfClass:NSString.class] ||
-            ![target hasPrefix:@"/Volumes/X-Center-ID"] || [target.lastPathComponent isEqualToString:@".."]) return 2;
-        NSURL *url = [NSURL fileURLWithPath:target isDirectory:YES];
-        NSData *bookmark = [url bookmarkDataWithOptions:NSURLBookmarkCreationSuitableForBookmarkFile includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
-        if (!bookmark || ![NSURL writeBookmarkData:bookmark toURL:[NSURL fileURLWithPath:destination] options:0 error:nil]) return 1;
+        NSString *destination = request[@"destination"], *kind = request[@"kind"];
+        if (![destination isKindOfClass:NSString.class] || ![destination isAbsolutePath] ||
+            [[destination pathComponents] containsObject:@".."]) return 2;
+        if ([kind isEqualToString:@"alias"]) {
+            NSString *target = request[@"target"];
+            if (![target isKindOfClass:NSString.class] || ![target hasPrefix:@"/Volumes/"] ||
+                [[target pathComponents] containsObject:@".."]) return 2;
+            NSURL *url = [NSURL fileURLWithPath:target isDirectory:YES];
+            NSData *bookmark = [url bookmarkDataWithOptions:NSURLBookmarkCreationSuitableForBookmarkFile includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
+            if (!bookmark || ![NSURL writeBookmarkData:bookmark toURL:[NSURL fileURLWithPath:destination] options:0 error:nil]) return 1;
+        } else if (![kind isEqualToString:@"folder"]) return 2;
+        if ([request[@"clear"] boolValue] && [kind isEqualToString:@"folder"]) return [NSWorkspace.sharedWorkspace setIcon:nil forFile:destination options:0] ? 0 : 1;
         NSImage *image = nil;
         if ([request[@"icon"] isKindOfClass:NSString.class]) {
-            NSData *png = [[NSData alloc] initWithBase64EncodedString:request[@"icon"] options:0];
-            if (png.length <= 2*1024*1024) image = [[NSImage alloc] initWithData:png];
+            NSData *data = [[NSData alloc] initWithBase64EncodedString:request[@"icon"] options:0];
+            if (data.length <= 2*1024*1024) image = [[NSImage alloc] initWithData:data];
             if (image.size.width > 4096 || image.size.height > 4096) image = nil;
+        }
+        if (!image && [request[@"fallback"] isEqual:@"person"]) {
+            image = [NSImage imageWithSystemSymbolName:@"person.crop.circle.fill" accessibilityDescription:@"Account"];
         }
         if (image && ![NSWorkspace.sharedWorkspace setIcon:image forFile:destination options:0]) return 1;
         return 0;

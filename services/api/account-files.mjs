@@ -427,7 +427,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           breadcrumbs:trailRows(owner,folder).map(folderEntry),
         };
         if(delegated)return json(res,200,listing);
-        if(finderView||mount)return json(res,200,{finder:true,files:listing.files,folders:listing.folders});
+        if(finderView||mount)return json(res,200,{finder:true,files:listing.files,folders:listing.folders,...(mount&&!folder?{appContainers:appContainers(owner)}:{})});
         const stats=count.get(owner);
         const hidden=hiddenBytes.get(owner,owner,owner).bytes;
         const usageByCategory=usage(owner);

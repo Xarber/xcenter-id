@@ -128,3 +128,78 @@ test('Finder app containers preserve visibility and file edit policy',async()=>{
   await client.close();
   await assert.rejects(client.list(),{status:401});
 });
+
+test('saved account cookies are strictly first-party and never become a different account request',async()=>{
+  const {accountCookies,createFinderAccounts,volumeLabel}=await import('./finder-accounts.mjs');
+  const {EventEmitter}=await import('node:events');
+  const secretA='A'.repeat(43),secretB='B'.repeat(43),secretC='C'.repeat(43);
+  const make=(name,value)=>({name,value,domain:'id.xcenter.it',path:'/',secure:true,httpOnly:true});
+  let cookies=[make('__Host-authnjs',secretA),make('__Host-authnjs-switcher',secretB+'.'+secretC+'.'+secretA)];
+  const store=new EventEmitter();store.get=async()=>cookies;
+  assert.deepEqual(accountCookies(cookies),[secretA,secretB,secretC]);
+  assert.deepEqual(accountCookies([({...make('__Host-authnjs',secretA),domain:'other.test'}),({...make('__Host-authnjs-switcher',secretB),httpOnly:false})]),[]);
+  const sent=[];
+  const accounts=createFinderAccounts({cookies:store},async(url,{headers})=>{
+    const token=headers.Cookie.split('=')[1];sent.push(token);
+    const id=token===secretA?'owner-a':token===secretB?'owner-b':'owner-a';
+    return Response.json({account:{id,profile:{username:id}}});
+  });
+  const discovered=await accounts.discover();
+  assert.deepEqual(discovered.accounts.map(account=>account.id),['owner-a','owner-b']);
+  assert.equal(volumeLabel('.valid'),'@.valid');
+  const second=discovered.accounts[1];
+  cookies=[make('__Host-authnjs',secretB),make('__Host-authnjs-switcher',secretA)];
+  await second.request('/account/me');
+  assert.equal(sent.at(-1),secretB);
+  await assert.rejects(second.request('https://other.test/account/me'),{status:403});
+  cookies=[make('__Host-authnjs',secretA)];
+  await assert.rejects(second.request('/account/me'),{status:401});
+});
+
+test('developer record folders are scoped, paginated and revision-safe',async()=>{
+  const {openFinderClient}=await import('./finder-client.mjs');
+  let manage=true,data={hello:'world'},revision=1;
+  const base='/account/file-containers/xid-fixture',app='app:xid-fixture',collection='collection:xid-fixture:records';
+  const bytes=()=>Buffer.byteLength(JSON.stringify(data,null,2));
+  const request=async(path,options={})=>{
+    const url=new URL(path,'https://fixture.test'),p=url.pathname;
+    if(p==='/account/files/finder')return Response.json({token:'mount',ok:true});
+    if(p==='/account/files')return Response.json({folders:[],files:[],appContainers:[{client:'xid-fixture',name:'Fixture',showInFiles:true,canManage:manage,canBrowse:true}]});
+    if(p==='/account/app-files/xid-fixture')return Response.json({files:[],nextCursor:null});
+    if(!manage)throw Object.assign(new Error('denied'),{status:404});
+    if(p===base)return Response.json({collections:[{collection:'records',bytes:1024}]});
+    if(p===base+'/records')return Response.json({records:[{id:'one',revision,contentBytes:bytes(),sha256:'digest'}],nextCursor:null});
+    if(p===base+'/records/one'&&options.method==='PUT'){
+      assert.equal(options.body.revision,revision);data=options.body.data;revision++;return Response.json({ok:true});
+    }
+    if(p===base+'/records/one'&&options.method==='DELETE'){
+      assert.equal(options.body.revision,revision);return Response.json({ok:true});
+    }
+    if(p===base+'/records/one')return Response.json({revision,data});
+    throw new Error('Unexpected route');
+  };
+  const client=await openFinderClient(request,{});
+  assert.deepEqual((await client.list(app)).folders.map(row=>row.id),[collection]);
+  const file=(await client.list(collection)).files[0];
+  assert.equal(file.name,'one.json');
+  assert.equal(file.size,bytes());
+  assert.deepEqual(await (await client.download(file.id,undefined,file)).json(),data);
+  async function* text(content){yield Buffer.from(content);}
+  await client.write.put(collection,'one.json',file,2,text('{}'));assert.deepEqual(data,{});
+  await assert.rejects(client.download(file.id,undefined,file),{status:409});
+  const updated=(await client.list(collection)).files[0];
+  await assert.rejects(client.write.put(collection,'one.json',updated,3,text('bad')),{status:422});
+  await assert.rejects(client.write.move(updated,undefined,'one.json'),{status:403});
+  await client.write.remove(updated);
+  manage=false;
+  assert.deepEqual((await client.list(app)).folders,[]);
+  await assert.rejects(client.list(collection),{status:403});
+  await assert.rejects(client.download(file.id),{status:404});
+  await client.close();
+});
+
+test('desktop preferences retain only supported booleans',async()=>{
+  const {parseDesktopPreferences}=await import('./desktop-preferences.mjs');
+  assert.deepEqual(parseDesktopPreferences(null),{runInBackground:true});
+  assert.deepEqual(parseDesktopPreferences({runInBackground:false,extra:'anything'}),{runInBackground:false});
+});

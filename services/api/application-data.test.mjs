@@ -112,6 +112,12 @@ test('verified app databases isolate users and services, encrypt records and gat
     records:[{id:'one',bytes:1024+Buffer.byteLength('{"private":true}'),sha256:createHash('sha256').update('{"private":true}').digest('hex')}],
     nextCursor:null,
   });
+  const finderListing=await (await container('/posts?finder=1')).json();
+  const finderBytes=Buffer.from(await (await container('/posts/one')).arrayBuffer());
+  assert.equal(finderListing.records[0].revision,1);
+  assert.equal(finderListing.records[0].contentBytes,finderBytes.length);
+  assert.deepEqual(JSON.parse(finderBytes.toString()),{private:true});
+  assert.equal((await container('/posts?finder=1',{cookie:'user'})).status,404);
   const servicePath='/account/app-storage/'+registrations[0].id+'/browse/posts';
   const serviceListing=await request(servicePath,{cookie:'session'});
   assert.equal(serviceListing.status,200);

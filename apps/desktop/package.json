@@ -1,6 +1,6 @@
 {
   "name": "xcenter-id-desktop",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "X-Center ID account manager for desktop",
   "homepage": "https://id.xcenter.it/",
@@ -33,7 +33,14 @@
       "navigation.mjs",
       "offline.html",
       "package.json",
-      "finder-icons.mjs"
+      "finder-icons.mjs",
+      "finder-accounts.mjs",
+      "finder-entries.mjs",
+      "finder-service.mjs",
+      "desktop-preferences.mjs",
+      "desktop-settings-preload.cjs",
+      "desktop-settings.html",
+      "desktop-settings.js"
     ],
     "artifactName": "X-Center-ID-${version}-${os}-${arch}.${ext}",
     "mac": {
@@ -45,6 +52,10 @@
         {
           "from": "macos/xid-icon",
           "to": "xid-icon"
+        },
+        {
+          "from": "../dashboard/public/authnjs-512.png",
+          "to": "authnjs-512.png"
         }
       ],
       "category": "public.app-category.utilities",
