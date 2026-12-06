@@ -18,7 +18,7 @@ export function accountCookies(cookies){
 export function volumeLabel(username){
   if(!usernamePattern.test(username))throw new Error('Invalid account name.');
   // Leading dots would make a volume hidden in Finder.
-  return username.startsWith('.')?'@'+username:username;
+  return 'X-Center-ID-'+username;
 }
 
 export function createFinderAccounts(session,send=fetch){

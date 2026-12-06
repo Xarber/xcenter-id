@@ -146,7 +146,7 @@ test('saved account cookies are strictly first-party and never become a differen
   });
   const discovered=await accounts.discover();
   assert.deepEqual(discovered.accounts.map(account=>account.id),['owner-a','owner-b']);
-  assert.equal(volumeLabel('.valid'),'@.valid');
+  assert.equal(volumeLabel('.valid'),'X-Center-ID-.valid');
   const second=discovered.accounts[1];
   cookies=[make('__Host-authnjs',secretB),make('__Host-authnjs-switcher',secretA)];
   await second.request('/account/me');

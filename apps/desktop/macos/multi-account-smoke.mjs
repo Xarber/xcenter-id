@@ -64,7 +64,7 @@ const send=async(address,options)=>{
 const integration=createFinderIntegration({cookies},async path=>{openLocation=path;return '';},{
   send,showApproval:async()=>{},onError:error=>results.push(error.message),onMounts:count=>{activeMounts=count;}
 });
-const volumeA='/Volumes/'+alpha,volumeB='/Volumes/'+beta;
+const volumeA='/Volumes/X-Center-ID-'+alpha,volumeB='/Volumes/X-Center-ID-'+beta;
 let closed=false;
 try{
   await integration.start();await integration.openFiles();

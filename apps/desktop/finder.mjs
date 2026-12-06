@@ -349,7 +349,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
   }
   async function clearDeadMounts(){
     for(const line of (await mounts()).split('\n')){
-      const found=/^http:\/\/127\.0\.0\.1:(\d+)\/X-Center-ID(?:\/[@a-z0-9._-]{3,25})?\/? on (\/Volumes\/[^ ]+) \(webdav,/.exec(line);
+      const found=/^http:\/\/127\.0\.0\.1:(\d+)\/X-Center-ID(?:\/(?:X-Center-ID-)?[@a-z0-9._-]{3,25})?\/? on (\/Volumes\/[^ ]+) \(webdav,/.exec(line);
       if(!found)continue;
       const running=await new Promise(resolve=>{
         const socket=connect(Number(found[1]),'127.0.0.1');

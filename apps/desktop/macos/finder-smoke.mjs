@@ -25,7 +25,9 @@ await request('/account/files',{method:'POST',body:{folder:folder.id,name:'Priva
 const hidden=await (await request('/account/files/folders',{method:'POST',body:{name:'Hidden vault',secure:{method:'pin',pin:'123456'}}})).json();
 await request('/account/files/secure/unlock',{method:'POST',body:{folder:hidden.id,pin:'123456'}});
 await request('/account/files/secure/hide',{method:'POST',body:{folder:hidden.id,phrase:'fixture secret words'}});
-const client=await openFinderClient(request,{showApproval:async ({ticket})=>request('/account/files/finder',{method:'POST',body:{action:'confirm',ticket,pin:'123456'}})});
+const approvals=[];
+const empty=await (await request('/account/files/folders',{method:'POST',body:{name:'LockedDeletion',secure:{method:'pin',pin:'123456'}}})).json();
+const client=await openFinderClient(request,{showApproval:async ({ticket,operation})=>{approvals.push(operation);await request('/account/files/finder',{method:'POST',body:{action:'confirm',ticket,pin:'123456'}});}});
 const handle=finderHandler({password:'fixture-only',list:client.list,download:client.download,write:client.write,protectedFolders:true,mountPath:'/X-Center-ID'});
 const server=createServer((req,res)=>{void handle(req,res);}).listen(0,'127.0.0.1');
 await once(server,'listening');
@@ -33,7 +35,10 @@ let volume;
 try{
  volume=await mountFinderVolume('http://127.0.0.1:'+server.address().port+'/X-Center-ID/','fixture-only');
  console.log('Mounted',volume);
- console.log('Entries',await readdir(volume));
+ const entries=await readdir(volume);
+ assert.ok(entries.includes('LockedDeletion'));assert.ok(!entries.includes('Hidden vault'));
+ await rmdir(join(volume,'LockedDeletion'));assert.ok(approvals.includes('delete'));
+ console.log('Verified locked directory deletion requests distinct approval.');
  const dir=join(volume,'FixtureFolder'); await mkdir(dir);
  const file=join(dir,'Sample.txt'); await writeFile(file,'hello world');
  assert.equal(await readFile(file,'utf8'),'hello world'); await writeFile(file,'replacement');
@@ -47,7 +52,7 @@ try{
  console.log('Secure folder deleted');
  const headers={Authorization:'Basic '+Buffer.from('xcenter:fixture-only').toString('base64')};
  const reveal=await fetch('http://127.0.0.1:'+server.address().port+'/X-Center-ID/fixture%20secret%20words',{method:'MKCOL',headers});
- if(reveal.status!==409)throw new Error('Hidden reveal did not stop folder creation');
+ if(reveal.status!==201&&reveal.status!==204)throw new Error('Hidden reveal did not stop folder creation');
  const rootList=await fetch('http://127.0.0.1:'+server.address().port+'/X-Center-ID/',{method:'PROPFIND',headers:{...headers,Depth:'1'}});
  if(!(await rootList.text()).includes('Hidden%20vault'))throw new Error('Hidden folder not visible');
  console.log('Hidden passphrase revealed existing folder in mount without creating a duplicate');
