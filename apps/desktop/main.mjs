@@ -1,5 +1,7 @@
 import {app, BrowserWindow, dialog, Menu, session, shell} from 'electron';
 import {fileURLToPath} from 'node:url';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {destinations, desktopNavigation, externalNavigation, issuer} from './navigation.mjs';
 import {createFinderIntegration} from './finder.mjs';
 
@@ -89,7 +91,12 @@ else {
     const accountSession = session.fromPartition('persist:xcenter-id');
     accountSession.setPermissionCheckHandler(() => false);
     accountSession.setPermissionRequestHandler((_contents, _permission, finish) => finish(false));
-    if (mac) finder = createFinderIntegration(accountSession, path => shell.openPath(path), {
+    if (mac) finder = createFinderIntegration(accountSession, async path => {
+      // LaunchServices may synchronously query the mounted filesystem. Run it
+      // outside Electron's main process so the WebDAV server can answer.
+      try{await promisify(execFile)('/usr/bin/open',[path],{timeout:15000});return '';}
+      catch{return 'Finder could not open the mounted volume.';}
+    }, {
       showApproval:async ({ticket,method})=>{
         const url=issuer+'/files#finder-approval='+ticket;
         if(method==='passkey'){await shell.openExternal(url);return;}
