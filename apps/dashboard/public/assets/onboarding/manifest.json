@@ -1,6 +1,6 @@
 {
-  "version": "1.7.0",
-  "sourceRevision": "332ec8db1746020dd914c635ca67923e6b80df54",
+  "version": "1.7.1",
+  "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
   "capturedOn": "2026-12-07",
   "screenshots": [
     {
@@ -179,8 +179,8 @@
       "width": 1280,
       "height": 800,
       "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "332ec8db1746020dd914c635ca67923e6b80df54",
-      "version": "1.7.0"
+      "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
+      "version": "1.7.1"
     },
     {
       "file": "desktop-photo-viewer.png",
@@ -190,8 +190,8 @@
       "width": 1280,
       "height": 800,
       "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "332ec8db1746020dd914c635ca67923e6b80df54",
-      "version": "1.7.0"
+      "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
+      "version": "1.7.1"
     },
     {
       "file": "desktop-add-account.png",
@@ -201,8 +201,8 @@
       "width": 1280,
       "height": 800,
       "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "332ec8db1746020dd914c635ca67923e6b80df54",
-      "version": "1.7.0"
+      "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
+      "version": "1.7.1"
     },
     {
       "file": "mobile-photo-library.png",
@@ -212,8 +212,8 @@
       "width": 390,
       "height": 844,
       "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "332ec8db1746020dd914c635ca67923e6b80df54",
-      "version": "1.7.0"
+      "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
+      "version": "1.7.1"
     },
     {
       "file": "mobile-photo-viewer.png",
@@ -223,8 +223,8 @@
       "width": 390,
       "height": 844,
       "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "332ec8db1746020dd914c635ca67923e6b80df54",
-      "version": "1.7.0"
+      "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
+      "version": "1.7.1"
     },
     {
       "file": "mobile-add-account.png",
@@ -234,8 +234,8 @@
       "width": 390,
       "height": 844,
       "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "332ec8db1746020dd914c635ca67923e6b80df54",
-      "version": "1.7.0"
+      "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
+      "version": "1.7.1"
     }
   ]
 }
