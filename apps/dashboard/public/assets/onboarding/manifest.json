@@ -1,6 +1,6 @@
 {
-  "version": "1.7.1",
-  "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
+  "version": "1.9.0",
+  "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
   "capturedOn": "2026-12-07",
   "screenshots": [
     {
@@ -178,9 +178,9 @@
       "feature": "photo-library",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
-      "version": "1.7.1"
+      "environment": "Chromium, synthetic account and media fixtures",
+      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
+      "version": "1.9.0"
     },
     {
       "file": "desktop-photo-viewer.png",
@@ -189,9 +189,9 @@
       "feature": "photo-viewer",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
-      "version": "1.7.1"
+      "environment": "Chromium, synthetic account and media fixtures",
+      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
+      "version": "1.9.0"
     },
     {
       "file": "desktop-add-account.png",
@@ -200,9 +200,31 @@
       "feature": "add-account",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
-      "version": "1.7.1"
+      "environment": "Chromium, synthetic account and media fixtures",
+      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
+      "version": "1.9.0"
+    },
+    {
+      "file": "desktop-video-viewer.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "video-viewer",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium, synthetic account and media fixtures",
+      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
+      "version": "1.9.0"
+    },
+    {
+      "file": "desktop-media-editor.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "media-editor",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium, synthetic account and media fixtures",
+      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
+      "version": "1.9.0"
     },
     {
       "file": "mobile-photo-library.png",
@@ -211,9 +233,9 @@
       "feature": "photo-library",
       "width": 390,
       "height": 844,
-      "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
-      "version": "1.7.1"
+      "environment": "Chromium, synthetic account and media fixtures",
+      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
+      "version": "1.9.0"
     },
     {
       "file": "mobile-photo-viewer.png",
@@ -222,9 +244,9 @@
       "feature": "photo-viewer",
       "width": 390,
       "height": 844,
-      "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
-      "version": "1.7.1"
+      "environment": "Chromium, synthetic account and media fixtures",
+      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
+      "version": "1.9.0"
     },
     {
       "file": "mobile-add-account.png",
@@ -233,9 +255,31 @@
       "feature": "add-account",
       "width": 390,
       "height": 844,
-      "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
-      "version": "1.7.1"
+      "environment": "Chromium, synthetic account and media fixtures",
+      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
+      "version": "1.9.0"
+    },
+    {
+      "file": "mobile-video-viewer.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "video-viewer",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium, synthetic account and media fixtures",
+      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
+      "version": "1.9.0"
+    },
+    {
+      "file": "mobile-media-editor.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "media-editor",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium, synthetic account and media fixtures",
+      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
+      "version": "1.9.0"
     }
   ]
 }
