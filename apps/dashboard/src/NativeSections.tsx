@@ -1,3 +1,7 @@
+import MediaPlayer from './MediaPlayer';
+import MediaEditor from './MediaEditor';
+import {Image as AnimatedMediaImage} from 'expo-image';
+import {isVideo,isGif,durationLabel,type MediaEdit} from './media-library';
 import {useFileSelection,selectionPath,type SelectionItem} from './file-selection';
 import NativeActionButton from './NativeActionButton';
 import NativeFileDrop from './NativeFileDrop';
@@ -696,7 +700,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const picked=selectable.filter(item=>selection.selection?.has(item.id));
       const filesOnly=picked.length>0&&picked.every(item=>!item.folder);
       const canMutate=picked.length>0&&picked.every(item=>!item.secure);
-      const mark=(id:string)=><Ionicons accessible={false} name={selection.selection?.has(id)?'checkmark-circle':'ellipse-outline'} size={23} color={colors.accent}/>;
+      const mark=(id:string)=><Ionicons accessible={false} name={selection.selection?.has(id)?'checkbox':'square-outline'} size={23} color={colors.accent}/>;
       const choose=(item:SelectionItem)=><Pressable accessibilityRole="checkbox" accessibilityState={{checked:selection.selection?.has(item.id)}} disabled={selection.working} style={[styles.finderName,{minHeight:44,flexDirection:'row',alignItems:'center',gap:8}]} onPress={()=>selection.toggle(item.id)}>{mark(item.id)}<Text style={{color:colors.ink,flex:1}}>{item.name}</Text></Pressable>;
       async function applyBulk(action:'move'|'share'|'download'|'delete',target:string|null=null) {
         const error=await selection.apply(picked,async item=>{
@@ -832,7 +836,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         }).catch(report);})}
         </View>
         {photoLibrary&&<View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>{paragraph('Photo library · '+photoItems.length+' photos')}{button(favoritesOnly?'All photos':'Favorites only',()=>setFavoritesOnly(value=>!value))}</View>}
-        <View style={styles.actions}>{selection.selection?<>{button('Select All',()=>selection.select(selectable),selection.working)}{button('Cancel',selection.cancel,selection.working)}<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{picked.length} selected</Text></>:button('Select',()=>{setCreatingFolder(false);setRenameEntry(null);setSharing('');selection.select([]);},!selectable.length||busy)}</View>
+        <View style={styles.actions}>{selection.selection?<>{button(selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All',()=>selection.select(picked.length===selectable.length?[]:selectable),selection.working)}{button('Cancel',selection.cancel,selection.working)}<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{picked.length} selected</Text></>:button('Select',()=>{setCreatingFolder(false);setRenameEntry(null);setSharing('');selection.select([]);},!selectable.length||busy)}</View>
         {selection.selection&&<View style={styles.actions}>
           {button('Move',()=>{setMoveTarget(folder);void api('files/destinations').then(result=>{setFileDestinations(result.folders);setBulkAction('move');}).catch(report);},!canMutate||selection.working)}
           {button('Share',()=>setBulkAction('share'),!filesOnly||!!files?.breadcrumbs.some(item=>item.secure)||selection.working)}
@@ -889,7 +893,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {!row.finishing&&icon('Cancel upload of '+row.name,'close-outline',()=>transfers.cancel(row.key))}
           </View>;
         })}
-        {photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{photoItems.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} accessibilityState={{selected:selection.selection?.has(item.id)}} disabled={selection.working} {...menuProps(item,false)} onPress={()=>selection.selection?selection.toggle(item.id):setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} token={token} color={colors.accent}/>} {selection.selection&&<View style={{position:'absolute',top:5,right:5,backgroundColor:colors.panel,borderRadius:12}}>{mark(item.id)}</View>}{item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4,textShadowOffset:{width:0,height:1}}}/>}</Pressable>)}</View>}
+        {photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{photoItems.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} accessibilityState={{selected:selection.selection?.has(item.id)}} disabled={selection.working} {...menuProps(item,false)} onPress={()=>selection.selection?selection.toggle(item.id):setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} name={item.name} token={token} color={colors.accent}/>} {selection.selection&&<View style={{position:'absolute',top:5,right:5,backgroundColor:colors.panel,borderRadius:12}}>{mark(item.id)}</View>}{item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4,textShadowOffset:{width:0,height:1}}}/>}</Pressable>)}</View>}
         {photoLibrary&&favoritesOnly&&!photoItems.length&&paragraph('No favorite photos.')}
         {thumbnailAction&&<Modal visible onRequestClose={()=>setThumbnailAction(null)} presentationStyle="pageSheet">
           <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:12}}>
@@ -1260,31 +1264,34 @@ const styles=StyleSheet.create({
   dot:{width:10,height:10,borderRadius:6},
 });
 
-function NativePhotoPreview({id,token,color,full=false,onDetails}:{id:string;token:string;color:string;full?:boolean;onDetails?:(details:{shootTime?:string;location?:string})=>void}){
+function NativePhotoPreview({id,name='',token,color,full=false,onDetails}:{id:string;name?:string;token:string;color:string;full?:boolean;onDetails?:(details:{shootTime?:string;location?:string})=>void}){
   const [preview,setPreview]=useState('');
+  const [duration,setDuration]=useState<number|null>(null);
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
     setPreview('');setFailed(false);
     const controller=new AbortController();
     void loadPhotoPreview(controller.signal,()=>nativePhotoRendition(id,token,full,controller.signal),full).then(result=>{
-      if(!controller.signal.aborted){setPreview(result.preview);if(full)onDetails?.(result);}
+      if(!controller.signal.aborted){setPreview(result.preview);if('duration' in result&&typeof result.duration==='number')setDuration(result.duration);if(full)onDetails?.(result);}
     }).catch(()=>{if(!controller.signal.aborted)setFailed(true);});
     return ()=>controller.abort();
   },[id,token,full]);
   return <View style={{width:'100%',...(full?{flex:1,minHeight:0}:{aspectRatio:1}),borderRadius:8,overflow:'hidden',alignItems:'center',justifyContent:'center'}}>
-    {preview?<Image source={{uri:'data:image/jpeg;base64,'+preview}} style={{width:'100%',height:'100%'}} resizeMode={full?"contain":"cover"} onError={()=>{setPreview('');setFailed(true);}} accessible={false}/>:<Ionicons name={failed?"alert-circle-outline":"images-outline"} accessibilityLabel={failed?"Photo preview unavailable":"Loading photo"} size={28} color={color}/>}
+    {full&&isGif(name)?<AnimatedMediaImage source={{uri:accountHost+'/account/files/'+id+'?media=1',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}} cachePolicy="none" contentFit="contain" style={{width:'100%',height:'100%'}}/>:preview?<Image source={{uri:'data:image/jpeg;base64,'+preview}} style={{width:'100%',height:'100%'}} resizeMode={full?"contain":"cover"} onError={()=>{setPreview('');setFailed(true);}} accessible={false}/>:<Ionicons name={failed?"alert-circle-outline":"images-outline"} accessibilityLabel={failed?"Photo preview unavailable":"Loading photo"} size={28} color={color}/>}
+    {!full&&isVideo(name)&&<Text style={{position:'absolute',bottom:5,right:5,padding:3,borderRadius:4,backgroundColor:'#101828bb',color:'white',fontSize:11}}>{duration===null?'Video':durationLabel(duration)}</Text>}
   </View>;
 }
 
 function NativePhotoViewer({items,selected,token,close,select,download,folder,secure,refresh,favoritesOnly}:{favoritesOnly:boolean;items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;folder:string|null;secure:boolean;refresh:()=>Promise<unknown>}){
   const {width}=useWindowDimensions(),list=useRef<FlatList<Entry>>(null);
   const index=Math.max(0,items.findIndex(item=>item.id===selected)),item=items[index];
-  const [action,setAction]=useState<'menu'|'rename'|'move'|'friend'|'delete'|null>(null);
+  const [action,setAction]=useState<'menu'|'rename'|'move'|'friend'|'delete'|'edit'|null>(null);
   const [details,setDetails]=useState<{shootTime?:string;location?:string}>({});
+  const [mediaTime,setMediaTime]=useState(0),[mediaDuration,setMediaDuration]=useState(0);
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[name,setName]=useState('');
   const [destinations,setDestinations]=useState<FolderDestination[]>([]),[target,setTarget]=useState<string|null>(folder);
   const [people,setPeople]=useState<{id:string;username:string}[]>([]);
-  useEffect(()=>{setDetails({});setAction(null);setError('');},[selected]);
+  useEffect(()=>{setDetails({});setAction(null);setError('');setMediaTime(0);setMediaDuration(0);},[selected]);
   if(!item)return null;
   const control=(label:string,icon:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void,caption?:string)=> <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} style={({pressed})=>({minWidth:48,height:48,paddingHorizontal:caption?18:0,borderRadius:16,backgroundColor:pressed?'#334054':'#202b3c',alignItems:'center',justifyContent:'center',flexDirection:'row',gap:7})}><View><Ionicons name={icon} size={23} color={label==='Delete photo'?'#ff9c9c':'#edf3ff'}/>{label==='Unfavorite'&&<View style={{position:'absolute',left:1,top:11,width:22,height:2,backgroundColor:'#edf3ff',transform:[{rotate:'-45deg'}]}}/>}</View>{caption&&<Text style={{color:'#edf3ff',fontWeight:'600'}}>{caption}</Text>}</Pressable>;
   const choice=(label:string,icon:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void)=><Pressable disabled={busy} accessibilityRole="button" onPress={onPress} style={{flexDirection:'row',alignItems:'center',gap:12,padding:12,minHeight:46,borderBottomWidth:1,borderColor:'#39465d'}}><Ionicons name={icon} size={20} color="#edf3ff"/><Text style={{color:'#edf3ff',flex:1}}>{label}</Text></Pressable>;
@@ -1307,9 +1314,9 @@ function NativePhotoViewer({items,selected,token,close,select,download,folder,se
         getItemLayout={(_data,i)=>({length:width,offset:width*i,index:i})} showsHorizontalScrollIndicator={false}
         initialNumToRender={2} maxToRenderPerBatch={3} windowSize={3} style={{flex:1}} scrollEnabled={!action}
         onMomentumScrollEnd={event=>{const next=items[Math.round(event.nativeEvent.contentOffset.x/width)];if(next)select(next.id);}}
-        renderItem={({item:file,index:i})=><View style={{width,flex:1,justifyContent:'center'}}>{Math.abs(i-index)<=1&&<NativePhotoPreview id={file.id} token={token} color="#a5bdff" full={i===index} onDetails={value=>{if(i===index)setDetails(value);}}/>}</View>}/>
+        renderItem={({item:file,index:i})=><View style={{width,flex:1,justifyContent:'center'}}>{Math.abs(i-index)<=1&&(i===index&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} token={token} onTime={setMediaTime} onDuration={setMediaDuration}/>:<NativePhotoPreview id={file.id} name={file.name} token={token} color="#a5bdff" full={i===index} onDetails={value=>{if(i===index)setDetails(value);}}/>)}</View>}/>
       <FlatList horizontal data={items} keyExtractor={file=>file.id} showsHorizontalScrollIndicator={false} style={{flexGrow:0,height:58,marginVertical:10}} contentContainerStyle={{gap:5,paddingHorizontal:14}}
-        renderItem={({item:file,index:i})=><Pressable accessibilityRole="button" accessibilityLabel={'View '+file.name} accessibilityState={{selected:i===index}} onPress={()=>go(i)} style={{width:52,height:52,borderRadius:7,borderWidth:i===index?2:0,borderColor:'#a5bdff',overflow:'hidden'}}><NativePhotoPreview id={file.id} token={token} color="#a5bdff"/></Pressable>}/>
+        renderItem={({item:file,index:i})=><Pressable accessibilityRole="button" accessibilityLabel={'View '+file.name} accessibilityState={{selected:i===index}} onPress={()=>go(i)} style={{width:52,height:52,borderRadius:7,borderWidth:i===index?2:0,borderColor:'#a5bdff',overflow:'hidden'}}><NativePhotoPreview id={file.id} name={file.name} token={token} color="#a5bdff"/></Pressable>}/>
       <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:18,paddingBottom:6}}>
         {control('Share original','share-outline',()=>download(item))}
         {control(item.favorite?'Unfavorite':'Favorite','star-outline',()=>void mutate({favorite:!item.favorite},'PATCH',favoritesOnly&&!!item.favorite),' '+(item.favorite?'Unfavorite':'Favorite'))}
@@ -1317,8 +1324,8 @@ function NativePhotoViewer({items,selected,token,close,select,download,folder,se
       </View>
       {action&&<View style={{position:'absolute',top:78,right:14,left:14,maxHeight:'70%',backgroundColor:'#202b3c',borderRadius:16,padding:12,borderWidth:1,borderColor:'#39465d'}}>
         <ScrollView keyboardShouldPersistTaps="handled">
-        {action==='menu'?<>{!secure&&choice('Share with friend','person-add-outline',fetchFriends)}{choice('Rename','pencil-outline',()=>{setName(item.name);setAction('rename');})}{choice('Move','folder-open-outline',fetchDestinations)}{choice('Delete','trash-outline',()=>setAction('delete'))}</>:
-        action==='rename'?<><TextInput accessibilityLabel="File name" value={name} onChangeText={setName} style={{color:'#edf3ff',borderWidth:1,borderColor:'#39465d',padding:10,borderRadius:8}}/>{choice('Save','checkmark-outline',()=>{if(name.trim())void mutate({name:name.trim()});})}</>:
+        {action==='menu'?<>{(!isVideo(item.name)||mediaDuration>0)&&choice('Edit media','pencil-outline',()=>setAction('edit'))}{isVideo(item.name)&&mediaDuration>0&&choice('Export current frame','image-outline',()=>void mutate({mediaEdit:{kind:'frame',time:mediaTime} satisfies MediaEdit}))}{!secure&&choice('Share with friend','person-add-outline',fetchFriends)}{choice('Rename','pencil-outline',()=>{setName(item.name);setAction('rename');})}{choice('Move','folder-open-outline',fetchDestinations)}{choice('Delete','trash-outline',()=>setAction('delete'))}</>:
+        action==='edit'?<MediaEditor id={item.id} token={token} duration={mediaDuration} video={isVideo(item.name)} busy={busy} onSave={edit=>void mutate({mediaEdit:edit})}/>:action==='rename'?<><TextInput accessibilityLabel="File name" value={name} onChangeText={setName} style={{color:'#edf3ff',borderWidth:1,borderColor:'#39465d',padding:10,borderRadius:8}}/>{choice('Save','checkmark-outline',()=>{if(name.trim())void mutate({name:name.trim()});})}</>:
         action==='move'?<>{[{id:null,label:'Your files'},...destinationLabels(destinations)].map(entry=><View key={entry.id??'root'}>{choice((target===entry.id?'✓ ':'')+entry.label,'folder-outline',()=>setTarget(entry.id))}</View>)}{choice('Move','checkmark-outline',()=>{if(target!==folder)void mutate({folder:target},'PATCH',true);})}</>:
         action==='friend'?people.length?people.map(person=><View key={person.id}>{choice('@'+person.username,'person-outline',()=>void mutate({friend:person.id},'friend'))}</View>):<Text style={{color:'#edf3ff'}}>No friends available.</Text>:
         <><Text style={{color:'#edf3ff',padding:12}}>Delete this photo permanently?</Text>{choice('Delete','trash-outline',()=>void mutate({},'DELETE',true))}</>}

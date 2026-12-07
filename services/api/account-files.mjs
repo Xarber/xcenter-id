@@ -10,7 +10,8 @@ import {openFileDigests} from './file-digests.mjs';
 import {openSecureFolders} from './secure-folders.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
 import {photoRendition} from './photo-rendition.mjs';
-import {photoExtension,photoBytes} from './photo-library.mjs';
+import {photoExtension,videoExtension,mediaType} from './photo-library.mjs';
+import {processMedia} from './media-rendition.mjs';
 import {createFinderAccess} from './finder-access.mjs';
 
 const fileLimit = 2 * 1024 * 1024;
@@ -139,15 +140,18 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   }
   let previewCount=0;
   async function photoPreview(res,row,authorized,guard,full=false){
-    if(row.size>32*1024*1024||previewCount>=2)return json(res,422,{error:'Photo preview unavailable.'});
+    const type=mediaType(firstBytes(row),unpack(row,false).name);
+    if(row.size>(type?.startsWith('video/')?128:32)*1024*1024||previewCount>=2)return json(res,422,{error:'Photo preview unavailable.'});
     previewCount++;
     try{
       const transfer=transfers.byId.get(row.owner,row.id);
       const original=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
-      const content=await photoRendition(original,full);
+      const video=type?.startsWith('video/');
+      const result=video?await processMedia(original,{kind:'preview',full}):null;
+      const content=result?.bytes??await photoRendition(original,full);
       const current=select.get(row.owner,row.id);
       if(!await authorized()||guard()||!current||revision(current)!==revision(row))return json(res,404,{error:'Photo unavailable.'});
-      const details=full?await photoMetadata(original):{};
+      const details=video?{duration:result.duration,mediaType:type}:full?await photoMetadata(original):{};
       if(!await authorized()||guard()||!select.get(row.owner,row.id)||revision(select.get(row.owner,row.id))!==revision(row))return json(res,404,{error:'Photo unavailable.'});
       return json(res,200,{preview:content.toString('base64'),...details});
     }catch{return json(res,422,{error:'Photo preview unavailable.'});}
@@ -212,6 +216,37 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }else res.end(file.data);
   }
 
+  async function streamMedia(req,res,row,authorized,guard){
+    const type=mediaType(firstBytes(row),unpack(row,false).name);
+    if(!type||type==='image')return json(res,415,{error:'Media playback unavailable.'});
+    let start=0,end=row.size-1,status=200;
+    if(req.headers.range){
+      const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+      if(match&&(match[1]||match[2])){
+        start=match[1]?Number(match[1]):Math.max(0,row.size-Number(match[2]));
+        end=match[1]&&match[2]?Math.min(row.size-1,Number(match[2])):row.size-1;
+      }
+      if(!match||!(match[1]||match[2])||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=row.size||end<start){
+        res.writeHead(416,{'Content-Range':'bytes */'+row.size,'Cache-Control':'no-store'});return res.end();
+      }
+      status=206;
+    }
+    if(!await authorized()||guard())return json(res,404,{error:'Media unavailable.'});
+    res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(status===206?{'Content-Range':`bytes ${start}-${end}/${row.size}`}:{})});
+    const transfer=transfers.byId.get(row.owner,row.id);
+    const chunks=transfer?.committed?transfers.read(transfer):[unpack(row,true).data];
+    async function* slice(){
+      let offset=0;
+      for(const chunk of chunks){
+        if(!await authorized()||guard())throw Error('Media access changed.');
+        const next=offset+chunk.length;
+        if(next>start&&offset<=end)yield chunk.subarray(Math.max(0,start-offset),Math.min(chunk.length,end-offset+1));
+        offset=next;if(offset>end)break;
+      }
+    }
+    try{await pipeline(Readable.from(slice()),res);}catch{res.destroy();}
+  }
+
   function transaction(work){
     db.exec('BEGIN IMMEDIATE');
     try{
@@ -256,7 +291,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const folder=input?.folder??null;
         if(!name||!Number.isSafeInteger(size)||size<0)return [422,{error:'Choose a valid file.'}];
         if(folderAccess(folder))return [404,{error:'Folder unavailable.'}];
-        if(isPhotoFolder(owner,folder)&&!photoExtension(name))return [422,{error:'Choose a supported photo.'}];
+        if(isPhotoFolder(owner,folder)&&!(photoExtension(name)||videoExtension(name)))return [422,{error:'Choose a supported photo or video.'}];
         if(Math.max(1,size)>remaining(owner))return [409,{error:'Account storage is full.'}];
         if(!hasDiskRoom())return [503,{error:'File storage is temporarily unavailable.'}];
         if(mount){
@@ -278,7 +313,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(req.method==='POST'){
         if(row.committed)return [200,{id}];
         if(row.received!==row.size)return [409,{error:'Upload is incomplete.'}];
-        if(isPhotoFolder(owner,row.folder)&&!photoBytes(transfers.read(row).next().value))return [422,{error:'Choose a supported photo.'}];
+        if(isPhotoFolder(owner,row.folder)&&!mediaType(transfers.read(row).next().value,unpack({...row,envelope:row.metadata},false).name))return [422,{error:'Choose a supported photo or video.'}];
         if(count.get(owner).bytes+transfers.reserved(owner)+Object.values(usage(owner)).reduce((sum,value)=>sum+value,0)>
           (accounts.storageCapacity?.(owner)??storageLimit)){
           return [409,{error:'Account storage is full.'}];
@@ -483,6 +518,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const row=individual&&select.get(owner,id);
       if(!row||guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
       if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&isPhotoFolder(owner,folderForFile.get(id)?.folder))return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
+      if(!delegated&&!mount&&!finderView&&query.get('media')==='1'&&isPhotoFolder(owner,folderForFile.get(id)?.folder))return streamMedia(req,res,row,stillAuthorized,()=>guardFile(id));
       if(!metadata)return download(res,row);
       const entry=await describe(owner,id);
       if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
@@ -530,6 +566,28 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     try{input=await readInput(req,rename?4096:3*1024*1024);}
     catch{return json(res,422,{error:'Invalid file request.'});}
     if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
+    if(rename&&!folderItem&&Object.hasOwn(input??{},'mediaEdit')){
+      if(delegated||mount||Object.keys(input).length!==1||!['crop','trim','frame'].includes(input.mediaEdit?.kind))return json(res,403,{error:'Use the account manager to edit media.'});
+      const row=select.get(owner,id),folder=folderForFile.get(id)?.folder;
+      if(!row||guardFile(id,false,true)||!isPhotoFolder(owner,folder))return json(res,404,{error:'Media unavailable.'});
+      if(row.size>128*1024*1024||previewCount>=2)return json(res,422,{error:'Media editing requires an available editor and a file up to 128 MB.'});
+      previewCount++;
+      try{
+        const transfer=transfers.byId.get(owner,id);
+        const original=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+        const oldName=unpack(row,false).name;
+        const result=await processMedia(original,input.mediaEdit,mediaType(firstBytes(row),oldName));
+        if(!await stillAuthorized()||guardFile(id)||!select.get(owner,id)||revision(select.get(owner,id))!==revision(row))return json(res,403,{error:'Media access changed.'});
+        return transaction(()=>{
+          if(result.bytes.length>remaining(owner))return json(res,409,{error:'Account storage is full.'});
+          const next=randomUUID(),name=oldName.replace(/\.[^.]+$/,'').slice(0,130)+(input.mediaEdit.kind==='frame'?' frame':' edited')+result.extension;
+          insert.run(next,owner,Date.now(),result.bytes.length,pack(owner,next,name,result.bytes));
+          linkFile.run(next,folder);
+          return json(res,201,{id:next});
+        });
+      }catch{return json(res,422,{error:'Unable to edit this media. Check crop, trim and format.'});}
+      finally{previewCount--;}
+    }
     if(rename&&!folderItem&&Object.hasOwn(input??{},'favorite')){
       if(delegated||mount||typeof input.favorite!=='boolean'||Object.keys(input).length!==1)return json(res,422,{error:'Invalid favorite request.'});
       return transaction(()=>{
@@ -548,7 +606,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           if(children.get(owner,id)||db.prepare('SELECT 1 FROM file_transfers WHERE owner=? AND folder=? AND committed=0 LIMIT 1').get(owner,id))return json(res,409,{error:'Remove subfolders or finish uploads before converting.'});
           for(const {id:file} of forFolder.all(owner,id)){
             const entry=select.get(owner,file);
-            if(!entry||!photoExtension(unpack(entry,false).name)||!photoBytes(firstBytes(entry)))return json(res,422,{error:'This folder contains files other than supported photos.'});
+            if(!entry||!mediaType(firstBytes(entry),unpack(entry,false).name))return json(res,422,{error:'This folder contains files other than supported photos.'});
           }
         }
         db.prepare('UPDATE user_folders SET envelope=? WHERE owner=? AND id=?').run(pack(owner,id,unpack(row,false).name,input.kind==='photos'?photoMarker:Buffer.alloc(0),row.size),owner,id);
@@ -578,8 +636,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
 
         const photoTarget=moving?input.folder:folderItem?row.parent:folderForFile.get(id)?.folder;
         if(moving&&guardFolder(photoTarget,false,true))return json(res,404,{error:'Folder unavailable.'});
-        if(isPhotoFolder(owner,photoTarget)&&(folderItem||!photoExtension(name??unpack(row,false).name)||!photoBytes(firstBytes(row))))
-          return json(res,422,{error:'Photo libraries accept supported photos only.'});
+        if(isPhotoFolder(owner,photoTarget)&&(folderItem||!mediaType(firstBytes(row),name??unpack(row,false).name)))
+          return json(res,422,{error:'Photo libraries accept supported photos and videos only.'});
         if(moving){
           const trail=destination(owner,input.folder);
           if(!trail||guardFolder(input.folder,false,true))return json(res,404,{error:'Folder unavailable.'});
@@ -616,7 +674,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       return json(res,413,{error:'File exceeds 2 MB or is invalid.'});
     }
     if(guardFolder(folder,false,true))return json(res,404,{error:'Folder unavailable.'});
-    if(isPhotoFolder(owner,folder)&&(foldersRoute||!photoExtension(name)||!photoBytes(bytes)))return json(res,422,{error:'Photo libraries accept supported photos only.'});
+    if(isPhotoFolder(owner,folder)&&(foldersRoute||!mediaType(bytes,name)))return json(res,422,{error:'Photo libraries accept supported photos and videos only.'});
     if(foldersRoute&&!delegated&&secure.hidden(owner,name))return json(res,409,{error:'Open the matching folder from New folder.'});
     let protection;
     if(foldersRoute&&input.secure!==undefined){

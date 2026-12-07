@@ -1,3 +1,6 @@
+import MediaPlayer from './MediaPlayer.web';
+import MediaEditor from './MediaEditor.web';
+import {isVideo,isGif,durationLabel,type MediaEdit} from './media-library';
 import {useFileSelection,selectionPath} from './file-selection';
 import {loadPhotoPreview} from './photo-preview';
 import Skeleton from './Skeleton.web';
@@ -60,16 +63,17 @@ export function DevicesPage() {
   </section>;
 }
 
-function PhotoPreview({id,full=false,onDetails}:{id:string;full?:boolean;onDetails?:(details:{shootTime?:string;location?:string})=>void}){
+function PhotoPreview({id,name='',full=false,onDetails}:{id:string;name?:string;full?:boolean;onDetails?:(details:{shootTime?:string;location?:string})=>void}){
   const [preview,setPreview]=useState('');
+  const [duration,setDuration]=useState<number|null>(null);
   useEffect(()=>{
     const controller=new AbortController();
     void loadPhotoPreview(controller.signal,()=>api('files/'+id+'?preview='+(full?'full':'1'),undefined,'GET',controller.signal),full).then(result=>{
-      if(!controller.signal.aborted){setPreview(result.preview);if(full)onDetails?.(result);}
+      if(!controller.signal.aborted){setPreview(result.preview);if(typeof result.duration==='number')setDuration(result.duration);if(full)onDetails?.(result);}
     }).catch(()=>{});
     return ()=>controller.abort();
   },[id,full]);
-  return <span className={full?"xc-photo-preview xc-photo-full":"xc-photo-preview"}>{preview?<img src={'data:image/jpeg;base64,'+preview} alt=""/>:<PhotoIcon size={28}/>}</span>;
+  return <span className={full?"xc-photo-preview xc-photo-full":"xc-photo-preview"}>{full&&isGif(name)?<img src={'/account/files/'+id+'?media=1'} alt=""/>:preview?<img src={'data:image/jpeg;base64,'+preview} alt=""/>:<PhotoIcon size={28}/>} {!full&&isVideo(name)&&<span className="xc-media-duration">{duration===null?'Video':durationLabel(duration)}</span>}</span>;
 }
 
 export function FilesPage({ summary=false }: { summary?:boolean }) {
@@ -88,12 +92,13 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   const [photoCreation,setPhotoCreation]=useState(false);
   const [selectedPhoto,setSelectedPhoto]=useState<string|null>(null);
   const [favoritesOnly,setFavoritesOnly]=useState(false);
-  const [photoAction,setPhotoAction]=useState<'menu'|'rename'|'move'|'friend'|'delete'|null>(null);
+  const [photoAction,setPhotoAction]=useState<'menu'|'rename'|'move'|'friend'|'delete'|'edit'|null>(null);
   const [photoDetails,setPhotoDetails]=useState<{shootTime?:string;location?:string}>({});
   const [photoError,setPhotoError]=useState('');
   const [photoName,setPhotoName]=useState('');
   const [photoTarget,setPhotoTarget]=useState('');
   const [photoBusy,setPhotoBusy]=useState(false);
+  const [mediaTime,setMediaTime]=useState(0),[mediaDuration,setMediaDuration]=useState(0);
   const [viewPhoto,setViewPhoto]=useState<string|null>(null);
   const photoDialog=useRef<HTMLDialogElement>(null);
   const photoTrack=useRef<HTMLDivElement>(null);
@@ -126,7 +131,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   const picked=selectable.filter(item=>selection.selection?.has(item.id));
   const fileOnly=picked.every(item=>!item.folder);
   const canMutateSelection=picked.length>0&&picked.every(item=>!item.secure);
-  const mark=(id:string)=><span className="xc-file-selection-mark" aria-hidden="true">{selection.selection?.has(id)&&<Check size={16}/>}</span>;
+  const mark=(id:string)=><span className="xc-file-selection-mark" data-checked={selection.selection?.has(id)||undefined} aria-hidden="true">{selection.selection?.has(id)&&<Check size={16}/>}</span>;
   async function applySelection(action:'delete'|'move'|'share',target:string|null=null) {
     const message=await selection.apply(picked,async item=>{
       const path=selectionPath(item);
@@ -143,13 +148,15 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   }
   const photoIndex=photoItems.findIndex(file=>file.id===viewPhoto);
   const currentPhoto=photoItems[photoIndex];
-  useEffect(()=>{setPhotoAction(null);setPhotoDetails({});setPhotoError('');},[viewPhoto]);
+  useEffect(()=>{setPhotoAction(null);setPhotoDetails({});setPhotoError('');setMediaTime(0);setMediaDuration(0);},[viewPhoto]);
   async function photoMutation(data:object,close=false,method='PATCH'){
     if(!currentPhoto||photoBusy)return;setPhotoBusy(true);setPhotoError('');
     try{if(method==='friend')await api('files/shared',{file:currentPhoto.id,...data});else await api('files/'+currentPhoto.id,data,method);
+      if(Object.hasOwn(data,'mediaEdit'))setPhotoError('Saved an edited copy.');
       if(close||favoritesOnly&&Object.hasOwn(data,"favorite")&&currentPhoto.favorite)setViewPhoto(null);setPhotoAction(null);await load();
     }catch(error){setPhotoError(notice(error));}finally{setPhotoBusy(false);}
   }
+  function saveMedia(edit:MediaEdit){if(photoIndex>=0)void photoMutation({mediaEdit:edit});}
   function scrollPhoto(index:number,smooth=true){
     const item=photoItems[index],track=photoTrack.current;
     if(!item||!track)return;
@@ -401,12 +408,12 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           {state?.breadcrumbs.map(item=><a key={item.id} href={folderPath(item.id)} {...folderTarget(item.id)} data-file-target={dropTarget===item.id||undefined} onClick={event=>{event.preventDefault();goTo(item.id);}} aria-current={item.id===folder?'page':undefined}>{item.name}</a>)}
         </nav>
         <div className="xc-file-toolbar-actions">
-        {selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(selectable)}>Select All</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>Cancel</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>Select</button>}
+        {selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(picked.length===selectable.length?[]:selectable)}>{selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All'}</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>Cancel</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>Select</button>}
 
         {secureHere&&state?.secureFolders&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
           onClick={()=>manageFolder(secureHere)}><Settings2 size={18}/></button>}
         <label className="xc-file-icon" title={photoLibrary?"Add photos":"Upload files"}><FileUp size={19} aria-hidden="true"/>
-          <input className="xc-sr" type="file" multiple accept={photoLibrary?"image/*":undefined} aria-label={photoLibrary?"Add photos":"Upload files"} disabled={busy||!state} onChange={upload}/>
+          <input className="xc-sr" type="file" multiple accept={photoLibrary?"image/*,video/mp4,video/quicktime,video/webm":undefined} aria-label={photoLibrary?"Add photos":"Upload files"} disabled={busy||!state} onChange={upload}/>
         </label>
         </div>
       </div>
@@ -476,9 +483,9 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         </tr>)}
         {(photoLibrary?photoItems:state?.files)?.map(file=><FileTableRows key={file.id}>
           <tr {...entryMenuProps({...file,folder:false})} className={photoLibrary?"xc-photo-row":"xc-context-row"} draggable={!selection.selection&&!renaming&&!busy} onDragStart={event=>startDrag(event,{...file,folder:false})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
-            <td>{selection.selection?<button className={photoLibrary?"xc-photo-tile":"xc-file-name xc-file-selection-choice"} aria-label={file.name} aria-pressed={selection.selection.has(file.id)} disabled={selection.working} onClick={()=>selection.toggle(file.id)}>{mark(file.id)}{photoLibrary?<PhotoPreview id={file.id}/>:<><File size={18}/><strong>{file.name}</strong></>}</button>:renaming?.id===file.id?<div className="xc-file-name"><File size={18}/>
+            <td>{selection.selection?<button className={photoLibrary?"xc-photo-tile":"xc-file-name xc-file-selection-choice"} aria-label={file.name} aria-pressed={selection.selection.has(file.id)} disabled={selection.working} onClick={()=>selection.toggle(file.id)}>{mark(file.id)}{photoLibrary?<PhotoPreview id={file.id} name={file.name}/>:<><File size={18}/><strong>{file.name}</strong></>}</button>:renaming?.id===file.id?<div className="xc-file-name"><File size={18}/>
               {nameField('File name',renaming.name,name=>change(()=>api('files/'+file.id,{name},'PATCH'),'File renamed.'),()=>setRenaming(null))}
-            </div>:photoLibrary?<button type="button" className="xc-photo-tile" aria-label={'View '+file.name}  onClick={()=>openPhoto(file.id)}><PhotoPreview key={folder+file.id} id={file.id}/>{file.favorite&&<Star className="xc-photo-star" size={17} aria-label="Favorite"/>}</button>:<a className="xc-file-name" href={'/account/files/'+file.id}><File size={18}/><strong>{file.name}</strong></a>}</td>
+            </div>:photoLibrary?<button type="button" className="xc-photo-tile" aria-label={'View '+file.name}  onClick={()=>openPhoto(file.id)}><PhotoPreview key={folder+file.id} id={file.id} name={file.name}/>{file.favorite&&<Star className="xc-photo-star" size={17} aria-label="Favorite"/>}</button>:<a className="xc-file-name" href={'/account/files/'+file.id}><File size={18}/><strong>{file.name}</strong></a>}</td>
             <td>{formatBytes(file.size)}</td><td className="xc-file-date">{date(file.created)}</td>
             <td>{!photoLibrary&&<button className="xc-compact-file-menu xc-file-icon" aria-label={'Actions for '+file.name} onClick={()=>showEntryMenu({...file,folder:false})}><Settings2 size={17}/></button>}<div className="xc-file-actions">
               {photoLibrary&&<a className="xc-file-icon" href={'/account/files/'+file.id} aria-label={'Download '+file.name}><FileUp size={16}/></a>}
@@ -518,20 +525,20 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       <header className="xc-photo-header"><button className="xc-photo-control" aria-label="Back" onClick={()=>setViewPhoto(null)}><ChevronLeft/></button><div className="xc-photo-heading"><strong title={currentPhoto?.name}>{currentPhoto?.name}</strong>{photoDetails.shootTime&&<small>{photoDetails.shootTime}</small>}{photoDetails.location&&<small>{photoDetails.location}</small>}</div><button className="xc-photo-control" aria-label="Photo options" onClick={()=>setPhotoAction(photoAction?'menu'===photoAction?null:'menu':'menu')}><Ellipsis/></button></header>
       <div className="xc-photo-carousel-wrap">
         <div ref={photoTrack} className="xc-photo-carousel" onScroll={()=>{clearTimeout(photoScrollTimer.current);photoScrollTimer.current=setTimeout(()=>{const track=photoTrack.current;if(!track)return;const item=photoItems[Math.round(track.scrollLeft/track.clientWidth)];if(item){setViewPhoto(item.id);}},100);}}>
-          {photoItems.map((file,index)=><div key={file.id} className="xc-photo-slide" aria-hidden={index!==photoIndex}>{Math.abs(index-photoIndex)<=1&&<PhotoPreview id={file.id} full={index===photoIndex} onDetails={details=>{if(index===photoIndex)setPhotoDetails(details);}}/>}</div>)}
+          {photoItems.map((file,index)=><div key={file.id} className="xc-photo-slide" aria-hidden={index!==photoIndex}>{Math.abs(index-photoIndex)<=1&&(index===photoIndex&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} onTime={setMediaTime} onDuration={setMediaDuration}/>:<PhotoPreview id={file.id} name={file.name} full={index===photoIndex} onDetails={details=>{if(index===photoIndex)setPhotoDetails(details);}}/>)}</div>)}
         </div>
         <button type="button" className="xc-photo-edge xc-photo-left" aria-label="Previous" disabled={photoIndex<=0} onClick={()=>scrollPhoto(photoIndex-1)}><ChevronLeft size={28}/></button>
         <button type="button" className="xc-photo-edge xc-photo-right" aria-label="Next" disabled={photoIndex>=photoItems.length-1} onClick={()=>scrollPhoto(photoIndex+1)}><ChevronRight size={28}/></button>
       </div>
-      <div className="xc-photo-strip">{photoItems.map((file,i)=><button key={file.id} aria-label={'View '+file.name} aria-current={i===photoIndex} onClick={()=>scrollPhoto(i)}><PhotoPreview id={file.id}/></button>)}</div>
+      <div className="xc-photo-strip">{photoItems.map((file,i)=><button key={file.id} aria-label={'View '+file.name} aria-current={i===photoIndex} onClick={()=>scrollPhoto(i)}><PhotoPreview id={file.id} name={file.name}/></button>)}</div>
       <footer className="xc-photo-footer">
         <button className="xc-photo-control" aria-label="Share original" onClick={()=>{const file=currentPhoto;if(!file)return;void (async()=>{if(navigator.share&&file.size<=32*1024*1024){const response=await fetch('/account/files/'+file.id,{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error('Photo unavailable.');const original=new globalThis.File([await response.blob()],file.name);if(navigator.canShare?.({files:[original]})){await navigator.share({files:[original]});return;}}window.location.assign('/account/files/'+file.id);})().catch(error=>{if(error.name!=='AbortError')setPhotoError(notice(error));});}}><Share2/></button>
         <button className="xc-photo-control xc-photo-favorite" disabled={photoBusy} onClick={()=>void photoMutation({favorite:!currentPhoto?.favorite})}>{currentPhoto?.favorite?<StarOff/>:<Star/>}{currentPhoto?.favorite?'Unfavorite':'Favorite'}</button>
         <button className="xc-photo-control xc-photo-danger" aria-label="Delete photo" onClick={()=>setPhotoAction('delete')}><Trash2/></button>
       </footer>
       {photoAction&&<div className="xc-photo-actions-panel" aria-label="Photo actions">
-        {photoAction==='menu'?<><button onClick={()=>{setPhotoName(currentPhoto?.name??'');setPhotoAction('rename');}}><Pencil/>Rename</button><button onClick={()=>{setPhotoTarget(folder??'');setPhotoAction('move');void api('files/destinations').then(r=>setDestinations(r.folders)).catch(e=>setPhotoError(notice(e)));}}><FolderInput/>Move</button>{!insideSecure&&<button onClick={()=>{setFriends([]);setPhotoAction('friend');void api('friends').then(r=>setFriends(r.friends)).catch(e=>setPhotoError(notice(e)));}}><UserRound/>Share with friend</button>}<button onClick={()=>setPhotoAction('delete')}><Trash2/>Delete</button></>:
-        photoAction==='rename'?<><label>File name<input value={photoName} onChange={e=>setPhotoName(e.target.value)}/></label><button disabled={photoBusy||!photoName.trim()} onClick={()=>void photoMutation({name:photoName.trim()})}><Check/>Save</button></>:
+        {photoAction==='menu'?<><button disabled={!!currentPhoto&&isVideo(currentPhoto.name)&&!mediaDuration} onClick={()=>setPhotoAction('edit')}><Pencil/>Edit media</button>{currentPhoto&&isVideo(currentPhoto.name)&&<button disabled={!mediaDuration||photoBusy} onClick={()=>saveMedia({kind:'frame',time:mediaTime})}>Export current frame</button>}<button onClick={()=>{setPhotoName(currentPhoto?.name??'');setPhotoAction('rename');}}><Pencil/>Rename</button><button onClick={()=>{setPhotoTarget(folder??'');setPhotoAction('move');void api('files/destinations').then(r=>setDestinations(r.folders)).catch(e=>setPhotoError(notice(e)));}}><FolderInput/>Move</button>{!insideSecure&&<button onClick={()=>{setFriends([]);setPhotoAction('friend');void api('friends').then(r=>setFriends(r.friends)).catch(e=>setPhotoError(notice(e)));}}><UserRound/>Share with friend</button>}<button onClick={()=>setPhotoAction('delete')}><Trash2/>Delete</button></>:
+        photoAction==='edit'&&currentPhoto?<MediaEditor id={currentPhoto.id} duration={mediaDuration} video={isVideo(currentPhoto.name)} busy={photoBusy} onSave={saveMedia}/>:photoAction==='rename'?<><label>File name<input value={photoName} onChange={e=>setPhotoName(e.target.value)}/></label><button disabled={photoBusy||!photoName.trim()} onClick={()=>void photoMutation({name:photoName.trim()})}><Check/>Save</button></>:
         photoAction==='move'?<><label>Destination<select value={photoTarget} onChange={e=>setPhotoTarget(e.target.value)}><option value="">Your files</option>{destinationLabels(destinations).map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button disabled={photoBusy||photoTarget===(folder??'')} onClick={()=>void photoMutation({folder:photoTarget||null},true)}><FolderInput/>Move</button></>:
         photoAction==='friend'?<>{friends.length?friends.map(friend=><button key={friend.id} disabled={photoBusy} onClick={()=>void photoMutation({friend:friend.id},false,'friend')}><UserRound/>@{friend.username}</button>):<p>No friends available.</p>}</>:
         <><p>Delete this photo permanently?</p><button className="xc-photo-danger" disabled={photoBusy} onClick={()=>void photoMutation({},true,'DELETE')}><Trash2/>Delete</button></>}

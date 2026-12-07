@@ -31,7 +31,7 @@ export async function pickDocumentsAsync(multiple=true) {
   return result.canceled?[]:result.assets.map(asset=>transferAsset(asset.uri,asset.name,true));
 }
 export async function pickPhotosAsync(){
-  const result=await launchImageLibraryAsync({mediaTypes:['images'],allowsMultipleSelection:true,allowsEditing:false,quality:1,preferredAssetRepresentationMode:UIImagePickerPreferredAssetRepresentationMode.Current});
+  const result=await launchImageLibraryAsync({mediaTypes:['images','videos'],allowsMultipleSelection:true,allowsEditing:false,quality:1,preferredAssetRepresentationMode:UIImagePickerPreferredAssetRepresentationMode.Current});
   return result.canceled?[]:result.assets.map(asset=>transferAsset(asset.uri,asset.fileName??asset.uri.split('/').pop()??'photo.jpg',asset.uri.startsWith(Paths.cache.uri)));
 }
 export function droppedTransfer(uri:string,name:string){
@@ -129,7 +129,7 @@ export async function shareDownload(path:string,name:string,token:string) {
 export async function nativePhotoRendition(id:string,token:string,full:boolean,signal:AbortSignal){
   try{
     const result=await nativeRequest('files/'+id+'?preview='+(full?'full':'1'),token,undefined,'GET',signal);
-    if(typeof result?.preview==='string'&&result.preview)return {preview:result.preview as string,shootTime:result.shootTime as string|undefined,location:result.location as string|undefined};
+    if(typeof result?.preview==='string'&&result.preview)return {preview:result.preview as string,shootTime:result.shootTime as string|undefined,location:result.location as string|undefined,duration:result.duration as number|undefined};
     throw new AccountRequestError(422,'No preview returned.');
   }catch(error){
     if(signal.aborted||!(error instanceof AccountRequestError)||![422,503].includes(error.status))throw error;
