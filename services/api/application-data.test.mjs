@@ -220,7 +220,7 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   assert.equal((await start(user,{name:'other.zip',size:100001})).status,409);
   assert.equal((await status(stranger,id)).status,404);
   assert.equal((await complete(user,id)).status,409);
-  assert.ok(data.containers('player').some(app=>app.client==='backup'&&app.bytes===0&&app.showInFiles));
+  assert.equal(data.containers('player').length,0);
   const content=Buffer.alloc(600000,42);
   const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
   assert.equal((await write(user,id,0,content.subarray(0,chunkSize))).status,200);
@@ -266,12 +266,14 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   assert.equal((await call(browser+'/'+id,{cookie:'player'})).status,404);
   assert.deepEqual(await list(browser,{cookie:'player'}),[]);
   assert.equal(data.containers('player')[0].showInFiles,true);
+  assert.equal(data.containers('player')[0].canBrowse,false);
   assert.equal((await call('/account/file-container-preferences',{cookie:'player',method:'POST',payload:{showAll:false}})).status,200);
   assert.equal(data.containers('player')[0].showInFiles,false);
   assert.equal((await start(user,{name:'invalid.zip',size:1,editable:true})).status,422);
   assert.equal((await call(files+'/'+id,{token:user,method:'PUT',payload:{browseable:true,editable:true}})).status,200);
   assert.equal((await list(browser,{cookie:'player'}))[0].editable,true);
   assert.equal(data.containers('player')[0].showInFiles,true);
+  assert.equal(data.containers('player')[0].canBrowse,true);
   assert.equal((await call('/account/file-container-preferences',{cookie:'player',method:'POST',payload:{developerRecords:true}})).status,200);
   assert.equal(data.containers('player')[0].canManage,false);
   const edit=(path,method,payload)=>call(browser+path,{cookie:'player',method,payload});

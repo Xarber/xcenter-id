@@ -53,11 +53,12 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
     for kind,width,height in [('desktop',1280,800),('mobile',390,844)]:
         context=browser.new_context(viewport={'width':width,'height':height},service_workers='block')
-        context.add_init_script("localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');localStorage.setItem('authnjs.dashboard.lastRelease','1.7.0');")
+        context.add_init_script("localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');localStorage.setItem('authnjs.dashboard.lastRelease','1.7.1');")
         context.route('**/*',handle)
         page=context.new_page()
         page.goto('https://id.example.test/files?folder='+folder)
         expect(page.locator('.xc-photo-preview img')).to_have_count(3)
+        assert page.get_by_role('navigation',name='Main screens').inner_text().splitlines()==['Home','Devices','Apps','Files','Mail']
         assert page.locator('input[type=file]').get_attribute('accept')=='image/*'
         assert not page.get_by_role('button',name='New folder',exact=True).count()
         page.screenshot(path=output/f'{kind}-photo-library.png',animations='disabled')
@@ -78,6 +79,13 @@ with sync_playwright() as p:
         page.screenshot(path=output/f'{kind}-photo-viewer.png',animations='disabled')
         page.get_by_role('button',name='Favorite',exact=True).click()
         expect(page.get_by_role('button',name='Unfavorite',exact=True)).to_be_visible()
+        page.get_by_role('button',name='Back',exact=True).click()
+        expect(page.locator('.xc-photo-star')).to_have_count(1)
+        page.get_by_role('button',name='Favorites only').click()
+        expect(page.locator('.xc-photo-tile')).to_have_count(1)
+        page.get_by_role('button',name='All photos').click()
+        expect(page.locator('.xc-photo-tile')).to_have_count(3)
+        page.get_by_role('button',name='View Photo 1.jpg').click()
         page.get_by_role('button',name='Unfavorite',exact=True).click()
         expect(page.get_by_role('button',name='Favorite',exact=True)).to_be_visible()
         page.get_by_role('button',name='Photo options').click()

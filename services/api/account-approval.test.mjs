@@ -87,7 +87,7 @@ test('desktop browser approval binds a named account, supports signup and redeem
   assert.equal((await call(result.path)).headers.get('location'),redirect);
   assert.equal((await call(result.path,{headers:{authorization:'other'}})).headers.get('location'),redirect+'&addAccount=1');
   const review=await (await call(result.path,{headers:{authorization:'member'}})).text();
-  assert.match(review,/Continue as <strong>@member<\/strong>/);
+  assert.match(review,/aria-label="Signing in as"/);assert.match(review,/account-handle">@member/);assert.match(review,/Test Member/);
   assert.match(review,/Switch account/);
   const choose=await (await call(result.path+'?choose=1',{headers:{authorization:'other'}})).text();
   assert.match(choose,/Choose your account/);assert.match(choose,/Add another account/);

@@ -1,3 +1,4 @@
+import {primaryTabFor} from './native-navigation';
 import DesktopEnrollment from './DesktopEnrollment.web';
 import {desktopAddPasskey} from './desktop-approval.web';
 import ContainerPreferences from './ContainerPreferences.web';
@@ -44,7 +45,7 @@ import { accountGreeting, accountShortcuts, accountStatus } from './account-over
 import { browserSupportsWebAuthnAutofill, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import {
   Menu, ArrowDownRight, ArrowLeft, ArrowRight, ChevronRight, CircleHelp, Code2, Fingerprint, FolderOpen,
-  Grid2X2, HardDrive, IdCard, KeyRound, Laptop, LockKeyhole, LogOut, Mail, MapPin, QrCode, Settings, ShieldCheck, UserRound, X,
+  Grid2X2, Home, Smartphone, HardDrive, IdCard, KeyRound, Laptop, LockKeyhole, LogOut, Mail, MapPin, QrCode, Settings, ShieldCheck, UserRound, X,
 } from 'lucide-react';
 import { Fragment,useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import DeveloperPortal from './DeveloperPortal.web';
@@ -57,7 +58,7 @@ import { sample } from './sample';
 import './account-web.css';
 
 const sections = [
-  ['dashboard','Overview',Grid2X2],['profile','Profile',UserRound],['devices','Devices',Laptop],
+  ['dashboard','Overview',Grid2X2],['profile','Profile',UserRound],['devices','Devices',Smartphone],
   ['security','Sign-in & security',KeyRound],['apps','Apps',LayersIcon],['permissions','Permissions',ShieldCheck],
   ['storage','Data usage',HardDrive],['files','Files',FolderOpen],['friends','Friends',UserRound],['mail','Mail',Mail],['settings','Settings',Settings],
 ] as const;
@@ -763,7 +764,7 @@ export default function WebApp(){
   </section></>;
   else if(page==='settings'&&dev&&developerPanel.open)content=<section className="xc-card xc-pad xc-stack">
     <button className="xc-button xc-secondary xc-self-start" type="button" onClick={developerPanel.hide}><ArrowLeft size={16}/> Back to Settings</button>
-    <h2>Developer Options</h2>
+    <h2>Developer Options</h2><ContainerPreferences developer/>
     <button className="xc-button xc-secondary xc-self-start" onClick={()=>setRenderScreenshots(true)}>Render screenshots</button>
     <a href="/samples">Open sample integrations</a>
     <button className="xc-button xc-secondary xc-self-start" onClick={()=>setSampleMode(!sampleMode)}>{sampleMode?'Exit sample dashboard':'Open sample dashboard'}</button>
@@ -841,8 +842,8 @@ export default function WebApp(){
       <Fragment key={routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:content}</Fragment>
     </main>
     <nav className="xc-bottom" aria-label="Main screens">{[
-      ['dashboard','Account',UserRound],['apps','Apps',Grid2X2],['settings','Settings',Settings],...(account.admin?[['admin','Admin',ShieldCheck]]:[]),
-    ].map(([id,label,Icon])=>{const ItemIcon=Icon as typeof UserRound;const selected=id==='dashboard'?!['apps','permissions','developer','settings','support','mail-clients','admin'].includes(page):id==='apps'?['apps','permissions','developer'].includes(page):id==='settings'?['settings','support','mail-clients'].includes(page):page==='admin';return <a key={String(id)} href={'/'+id} aria-current={selected?'page':undefined}><ItemIcon size={22}/><span>{String(label)}</span></a>;})}</nav>
+      ['dashboard','Home',Home],['devices','Devices',Smartphone],['apps','Apps',Grid2X2],['files','Files',FolderOpen],['mail','Mail',Mail],
+    ].map(([id,label,Icon])=>{const ItemIcon=Icon as typeof UserRound;const selected=id===primaryTabFor(page);return <a key={String(id)} href={'/'+id} aria-current={selected?'page':undefined}><ItemIcon size={22}/><span>{String(label)}</span></a>;})}</nav>
     {dev&&developerPanel.open&&renderScreenshots&&<ScreenshotGallery close={()=>setRenderScreenshots(false)}/>}
     {startupPanels}
   </div>;

@@ -26,7 +26,7 @@ final class XIDFileDropView: ExpoView, UIDropInteractionDelegate {
 
   func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
     !copying && maxBytes > 0 && session.items.contains { item in
-      item.itemProvider.hasItemConformingToTypeIdentifier(UTType.data.identifier)
+      item.itemProvider.hasItemConformingToTypeIdentifier(UTType.data.identifier) || item.itemProvider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
     }
   }
 
@@ -48,23 +48,25 @@ final class XIDFileDropView: ExpoView, UIDropInteractionDelegate {
     let provider = providers[index]
     guard let type = provider.registeredTypeIdentifiers.first(where: { identifier in
       UTType(identifier)?.conforms(to: .data) == true && UTType(identifier)?.conforms(to: .url) != true
-    }) else {
+    }) ?? (provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) ? UTType.fileURL.identifier : nil) else {
       onFailure(["message": "This item was not offered as a file."])
       copyNext(providers, index: index + 1, remaining: remaining)
       return
     }
     let name = provider.suggestedName
-    provider.loadFileRepresentation(forTypeIdentifier: type) { [weak self] url, _ in
+    let copy: (URL?) -> Void = { [weak self] url in
       var target: URL?
       var result: [String: Any]?
       var used: Double = 0
       var failure = "Could not read the dropped file."
       do {
-        guard let url else { throw CocoaError(.fileReadUnknown) }
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard let url, url.isFileURL else { throw CocoaError(.fileReadUnknown) }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
         let cache = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let capacity = try cache.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
-        guard values.isRegularFile == true, let size = values.fileSize, Double(size) <= remaining,
+        guard values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize, Double(size) <= remaining,
               capacity.map({ Int64(size) <= $0 - 32 * 1024 * 1024 }) ?? true else {
           failure = "The dropped file exceeds available storage or is not a file."
           throw CocoaError(.fileWriteOutOfSpace)
@@ -89,6 +91,15 @@ final class XIDFileDropView: ExpoView, UIDropInteractionDelegate {
         if let result { self.onFile(result) } else { self.onFailure(["message": failure]) }
         self.copyNext(providers, index: index + 1, remaining: remaining - used)
       }
+    }
+    if type == UTType.fileURL.identifier {
+      provider.loadItem(forTypeIdentifier: type, options: nil) { item, _ in
+        if let url = item as? URL { copy(url) }
+        else if let data = item as? Data { copy(URL(dataRepresentation: data, relativeTo: nil)) }
+        else { copy(nil) }
+      }
+    } else {
+      provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in copy(url) }
     }
   }
 }

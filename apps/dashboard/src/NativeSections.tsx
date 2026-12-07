@@ -183,6 +183,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [creatingSecureFolder,setCreatingSecureFolder]=useState(false);
   const [creatingPhotos,setCreatingPhotos]=useState(false);
   const [selectedPhoto,setSelectedPhoto]=useState<string|null>(null);
+  const [favoritesOnly,setFavoritesOnly]=useState(false);
   const folderSubmission=useRef(false);
   const [renameEntry,setRenameEntry]=useState<{id:string;name:string}|null>(null);
   const [movingFile,setMovingFile]=useState<{id:string;name:string;folder:boolean}|null>(null);
@@ -684,10 +685,11 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       if(!fileNavigation)break;
       const {transfers}=fileNavigation;
       const photoLibrary=files?.breadcrumbs.at(-1)?.kind==='photos';
+      const photoItems=(files?.files??[]).filter(item=>!favoritesOnly||item.favorite);
       const icon=(label:string,name:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void)=>
         <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress}
           style={({pressed})=>[styles.fileToolbarButton,{opacity:pressed||busy?0.55:1}]}><Ionicons accessible={false} name={name} size={20} color={colors.accent}/></Pressable>;
-      const openFolder=(id:string|null,name?:string)=>{setCreatingFolder(false);setRenameEntry(null);fileNavigation.openFolder(id,name);};
+      const openFolder=(id:string|null,name?:string)=>{setFavoritesOnly(false);setCreatingFolder(false);setRenameEntry(null);fileNavigation.openFolder(id,name);};
       const fileLine=[styles.finderRow,{borderColor:colors.line}];
       function renderNameEditor(label:string,name:string,onChange:(value:string)=>void,save:()=>void,cancel:()=>void,protect=false,creating=false){
         return <View style={styles.finderName}>
@@ -800,8 +802,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           transfers.add(selected,folder,api,()=>void refreshFiles().catch(report),report);
         }).catch(report);})}
         </View>
-        </NativeFileDrop>
-        {photoLibrary&&paragraph('Photo library · Original photos are preserved.')}
+        {photoLibrary&&<View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>{paragraph('Photo library · '+photoItems.length+' photos')}{button(favoritesOnly?'All photos':'Favorites only',()=>setFavoritesOnly(value=>!value))}</View>}
         {!photoLibrary&&<View style={fileLine}><Text accessibilityRole="header" style={[styles.finderName,{color:colors.muted}]}>Name</Text>
           <Text accessibilityRole="header" style={{color:colors.muted}}>Size</Text></View>}
         {!photoLibrary&&<View style={fileLine}>
@@ -840,10 +841,11 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {!row.finishing&&icon('Cancel upload of '+row.name,'close-outline',()=>transfers.cancel(row.key))}
           </View>;
         })}
-        {photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{files?.files.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} onLongPress={()=>setSelectedPhoto(item.id)} onPress={()=>setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} token={token} color={colors.accent}/>}</Pressable>)}</View>}
-        {photoLibrary&&selectedPhoto&&fileNavigation.active&&active&&<NativePhotoViewer items={files?.files??[]} selected={selectedPhoto} token={token} close={()=>setSelectedPhoto(null)}
+        {photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{photoItems.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} onLongPress={()=>setSelectedPhoto(item.id)} onPress={()=>setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} token={token} color={colors.accent}/>} {item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4,textShadowOffset:{width:0,height:1}}}/>}</Pressable>)}</View>}
+        {photoLibrary&&favoritesOnly&&!photoItems.length&&paragraph('No favorite photos.')}
+        {photoLibrary&&selectedPhoto&&photoItems.some(item=>item.id===selectedPhoto)&&fileNavigation.active&&active&&<NativePhotoViewer items={photoItems} selected={selectedPhoto} token={token} close={()=>setSelectedPhoto(null)}
           select={setSelectedPhoto} download={item=>run(()=>shareDownload('files/'+item.id,item.name,token))}
-          folder={folder} secure={!!files?.breadcrumbs.some(ancestor=>ancestor.secure)} refresh={refreshFiles}/>}
+          folder={folder} favoritesOnly={favoritesOnly} secure={!!files?.breadcrumbs.some(ancestor=>ancestor.secure)} refresh={refreshFiles}/>}
         <View>{files?.files.filter(()=>!photoLibrary).map(item=><View key={item.id} style={undefined}>
           <View style={photoLibrary?{gap:8}:fileLine}>
             {photoLibrary&&fileNavigation.active?<NativePhotoPreview key={item.id} id={item.id} token={token} color={colors.accent}/>:<Ionicons name="document-outline" size={20} color={colors.accent} accessible={false}/>}
@@ -858,6 +860,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             ()=>run(async()=>{await api('files/shared',{file:item.id,friend:friend.id});setSharing('');},'Access granted.'))}</View>):paragraph('Invite a friend from Friends.'))}
         </View>)}</View>
         {transfers.rows.every(row=>row.folder!==folder)&&files&&!files.files.length&&!files.folders.length&&(folder||!files.appContainers?.some(app=>app.showInFiles))&&paragraph('This folder is empty.')}
+        </NativeFileDrop>
       </>;
       break;
     }
@@ -1218,7 +1221,7 @@ function NativePhotoPreview({id,token,color,full=false,onDetails}:{id:string;tok
   </View>;
 }
 
-function NativePhotoViewer({items,selected,token,close,select,download,folder,secure,refresh}:{items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;folder:string|null;secure:boolean;refresh:()=>Promise<unknown>}){
+function NativePhotoViewer({items,selected,token,close,select,download,folder,secure,refresh,favoritesOnly}:{favoritesOnly:boolean;items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;folder:string|null;secure:boolean;refresh:()=>Promise<unknown>}){
   const {width}=useWindowDimensions(),list=useRef<FlatList<Entry>>(null);
   const index=Math.max(0,items.findIndex(item=>item.id===selected)),item=items[index];
   const [action,setAction]=useState<'menu'|'rename'|'move'|'friend'|'delete'|null>(null);
@@ -1254,7 +1257,7 @@ function NativePhotoViewer({items,selected,token,close,select,download,folder,se
         renderItem={({item:file,index:i})=><Pressable accessibilityRole="button" accessibilityLabel={'View '+file.name} accessibilityState={{selected:i===index}} onPress={()=>go(i)} style={{width:52,height:52,borderRadius:7,borderWidth:i===index?2:0,borderColor:'#a5bdff',overflow:'hidden'}}><NativePhotoPreview id={file.id} token={token} color="#a5bdff"/></Pressable>}/>
       <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:18,paddingBottom:6}}>
         {control('Share original','share-outline',()=>download(item))}
-        {control(item.favorite?'Unfavorite':'Favorite','star-outline',()=>void mutate({favorite:!item.favorite}),' '+(item.favorite?'Unfavorite':'Favorite'))}
+        {control(item.favorite?'Unfavorite':'Favorite','star-outline',()=>void mutate({favorite:!item.favorite},'PATCH',favoritesOnly&&!!item.favorite),' '+(item.favorite?'Unfavorite':'Favorite'))}
         {control('Delete photo','trash-outline',()=>setAction('delete'))}
       </View>
       {action&&<View style={{position:'absolute',top:78,right:14,left:14,maxHeight:'70%',backgroundColor:'#202b3c',borderRadius:16,padding:12,borderWidth:1,borderColor:'#39465d'}}>

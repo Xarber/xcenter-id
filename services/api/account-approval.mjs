@@ -58,10 +58,16 @@ export function createAccountApprovalRoute({approvals,accounts,origin}){
         return res.writeHead(303,{Location:(entry.desktopSignup?'/signup':'/signin')+'?'+params,'Cache-Control':'no-store'}).end();
       }
       const proof=browserId(entry.key+':'+active.hash);
+      const person=entry.desktop?(accounts.identity?.(active.owner)??accounts.browserAccountOptions?.(req)?.accounts.find(item=>item.username===handle)??{username:handle}):null;
+      const accountCard=person?'<section class="context" aria-label="Signing in as"><small>Signing in as</small>'+
+        (native?'<span class="account-choice">':'<a class="account-choice" href="'+path+'?choose=1" aria-label="Switch account">')+
+        '<span class="avatar">'+(person.hasPicture&&!native?'<img alt="" src="/account/avatar">':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg>')+
+        '</span><span class="account-text"><strong>'+escape([person.givenName,person.surname].filter(Boolean).join(' ')||person.username)+'</strong><span class="account-handle">@'+escape(person.username)+'</span></span>'+(native?'</span>':'<span aria-hidden="true">›</span></a>')+
+        '<div class="badge-row">'+(person.verified?'<span class="badge">✓ Verified profile</span>':'')+(person.admin?'<span class="badge">◆ Administrator</span>':'')+'</div></section>':'';
+
       if(req.method==='GET')return page(res,200,`<h1>${entry.desktop?'Sign in to the X-Center ID desktop app?':'Sign in to X-Center ID on another device?'}</h1>
         <p>${entry.desktop?'Approve from this browser to finish signing in to the desktop app. Continue only if you started the request.':'This adds your account to the device that started the request. Continue only if you started it.'}</p>
-        ${entry.desktop&&/^[a-z0-9._-]{3,24}$/.test(handle??'')?`<p>Continue as <strong>@${handle}</strong>.</p>`:''}
-        ${entry.desktop&&!native?`<a class="action" href="${path}?choose=1">Switch account</a>`: ''}
+        ${accountCard}
         <form method="post"><input type="hidden" name="proof" value="${proof}">
         <p><button name="action" value="approve" type="submit">Approve sign-in</button><button name="action" value="cancel" type="submit">Cancel</button></p></form>`);
       if(req.method!=='POST'||req.headers.origin!==origin)return page(res,403,'<h1>Could not verify the request</h1>');

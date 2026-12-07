@@ -193,16 +193,14 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
       for(const client of fileTotals.keys()){
         if(!rows.has(client))rows.set(client,{client,bytes:0,records:0});
       }
-      for(const {client} of (accounts.linkGrants?.(owner)??registry.published())){
-        if(!rows.has(client)&&registered(client)&&sourceLinked(owner,client))rows.set(client,{client,bytes:0,records:0});
-      }
       return [...rows.values()].map(row=>{
         const brand=registry.brand(row.client);
         const files=fileTotals.get(row.client);
         const canManage=!!developerContainer(owner,row.client);
+        const hasData=row.records>0||(files?.files??0)>0;
         const browseFiles=!!(sourceLinked(owner,row.client)&&registered(row.client)&&files?.browseable);
         return {...row,bytes:row.bytes+(files?.bytes??0),name:brand?.name??'App storage',
-          showInFiles:containerPrefs(owner).showAll||canManage||browseFiles,canManage,canBrowse:canManage||browseFiles,visibleBytes:canManage?row.bytes+(files?.bytes??0):files?.visibleBytes??0,
+          showInFiles:hasData&&(containerPrefs(owner).showAll||canManage||browseFiles),canManage,canBrowse:hasData&&(canManage||browseFiles),visibleBytes:canManage?row.bytes+(files?.bytes??0):files?.visibleBytes??0,
           icon:brand?.iconUrl??brand?.icon??null};
       });
     },

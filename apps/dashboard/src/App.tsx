@@ -395,7 +395,7 @@ function NativeAccount() {
             <SafeAreaView style={{flex:1,backgroundColor:colors.panel}} onTouchStart={developerPanel.refresh}>
               <ScrollView contentContainerStyle={[styles.content,{gap:16}]}>
                 {action('Back to Settings','arrow-back-outline',developerPanel.hide)}
-                <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>Developer Options</Text>
+                <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>Developer Options</Text>{token&&<ContainerPreferences developer token={token} colors={colors}/> }
                 {action(sampleMode?'Exit sample dashboard':'Open sample dashboard','eye-outline',()=>setSampleMode(!sampleMode))}
                 {sampleMode&&<View style={styles.card}><Text style={{color:colors.ink,fontWeight:'700'}}>Sample data</Text>
                   {Object.values(sample).flat().map(item=><Text key={item.id} style={{color:colors.muted}}>{item.title}</Text>)}</View>}
