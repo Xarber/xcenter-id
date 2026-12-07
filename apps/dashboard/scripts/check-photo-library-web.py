@@ -23,11 +23,18 @@ console.log(JSON.stringify(photos));
 """],text=True))
 entries=[{'id':f'12345678-1234-1234-1234-12345678901{i}','name':f'Photo {i+1}.jpg','size':3200,'created':1760000000000} for i in range(3)]
 native='/native-session?challenge='+'x'*43+'&state='+'y'*43
+uploads=[]
 def handle(route):
     url=urlsplit(route.request.url)
     if url.hostname!='id.example.test':return route.abort()
     if url.path.startswith('/account/'):
-        if url.path=='/account/me':data={'account':account}
+        if url.path=='/account/files/uploads':
+            uploads.append(('start',route.request.post_data_json))
+            data={'id':'fixture-upload','chunkSize':1024}
+        elif url.path=='/account/files/uploads/fixture-upload':
+            uploads.append((route.request.method,route.request.post_data_json))
+            data={'ok':True}
+        elif url.path=='/account/me':data={'account':account}
         elif url.path=='/account/switcher':data={'accounts':accounts}
         elif url.path=='/account/files':
             data={'files':entries if parse_qs(url.query).get('folder') else [],'folders':[],'breadcrumbs':[{'id':folder,'name':'Photo library','kind':'photos'}] if parse_qs(url.query).get('folder') else [],'categories':{},'used':9600,'total':3,'limit':1000000,'secureFolders':True}
@@ -48,6 +55,14 @@ with sync_playwright() as p:
         assert page.locator('input[type=file]').get_attribute('accept')=='image/*'
         assert not page.get_by_role('button',name='New folder',exact=True).count()
         page.screenshot(path=output/f'{kind}-photo-library.png',animations='disabled')
+        page.get_by_role('button',name='View Photo 1.jpg').click(button='right')
+        expect(page.get_by_role('button',name='Rename',exact=True).last).to_be_visible()
+        page.get_by_role('button',name='Cancel',exact=True).last.click()
+        uploads.clear()
+        page.locator('section:has(.xc-photo-preview)').first.evaluate("""el=>{const dt=new DataTransfer();dt.items.add(new File([new Uint8Array([255,216,255,217])],'drop.jpg',{type:'image/jpeg'}));el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));}""")
+        page.wait_for_timeout(1000)
+        assert uploads[0][1]['folder']==folder,uploads
+        assert uploads[-1][0]=='POST',uploads
         page.get_by_role('button',name='View Photo 1.jpg').click()
         expect(page.get_by_role('dialog',name='Photo preview')).to_be_visible()
         expect(page.locator('.xc-photo-slide[aria-hidden=false] img')).to_have_count(1)
