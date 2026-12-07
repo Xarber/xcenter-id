@@ -568,6 +568,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
     if(rename&&!folderItem&&Object.hasOwn(input??{},'mediaEdit')){
       if(delegated||mount||Object.keys(input).length!==1||!['crop','trim','frame'].includes(input.mediaEdit?.kind))return json(res,403,{error:'Use the account manager to edit media.'});
+      if(input.mediaEdit.kind!=='frame')return json(res,503,{error:'Crop and trim editing is temporarily unavailable.'});
       const row=select.get(owner,id),folder=folderForFile.get(id)?.folder;
       if(!row||guardFile(id,false,true)||!isPhotoFolder(owner,folder))return json(res,404,{error:'Media unavailable.'});
       if(row.size>128*1024*1024||previewCount>=2)return json(res,422,{error:'Media editing requires an available editor and a file up to 128 MB.'});

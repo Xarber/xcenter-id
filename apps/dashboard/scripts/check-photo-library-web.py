@@ -174,13 +174,8 @@ with sync_playwright() as p:
         expect(page.locator('.xc-photo-actions-panel')).to_have_count(0)
         assert edits[-1]['kind']=='frame'
         page.get_by_role('button',name='Photo options').click()
-        page.get_by_role('button',name='Edit media').click()
-        expect(page.get_by_role('button',name='Save edited copy')).to_be_enabled()
-        expect(page.get_by_alt_text('Crop preview')).to_be_visible()
-        page.screenshot(path=output/f'{kind}-media-editor.png',animations='disabled')
-        page.get_by_role('button',name='Save edited copy').click()
-        expect(page.locator('.xc-photo-actions-panel')).to_have_count(0)
-        assert edits[-1]['kind']=='trim'
+        expect(page.get_by_role('button',name='Edit media')).to_have_count(0)
+        page.get_by_role('button',name='Cancel',exact=True).last.click()
         entries.pop()
         page.goto('https://id.example.test/signin?addAccount=1&returnTo=%2Fsettings')
         expect(page.get_by_role('button',name='Cancel adding account')).to_be_visible()
