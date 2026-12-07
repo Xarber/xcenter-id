@@ -116,6 +116,9 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   const state=loaded?.folder===folder?loaded.state:null;
   const photoItems=(state?.files??[]).filter(file=>!favoritesOnly||file.favorite);
   const selection=useFileSelection((container??'')+':'+(folder??''));
+  const [thumbnailAction,setThumbnailAction]=useState<{id:string;name:string;action:'rename'|'share'}|null>(null);
+  const thumbnailDialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{if(thumbnailAction)thumbnailDialog.current?.showModal();},[thumbnailAction]);
   const [bulkAction,setBulkAction]=useState<'move'|'share'|null>(null);
   const bulkDialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{if(bulkAction)bulkDialog.current?.showModal();},[bulkAction]);
@@ -333,13 +336,14 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   }
   function showEntryMenu(entry:{id:string;name:string;folder:boolean;secure?:boolean}){
     if(selection.selection)return;
-    if(photoLibrary&&!entry.folder){openPhoto(entry.id);setTimeout(()=>setPhotoAction('menu'),100);return;}
+
     if(busy||selection.selection)return;
     showContext(entry.name,undefined,[
-      {text:'Rename',onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'name');return;}setCreating(false);setRenaming(entry);}},
+      {text:'Select',onPress:()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([entry]);}},
+      {text:'Rename',onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'name');return;}if(photoLibrary&&!entry.folder){setThumbnailAction({...entry,action:'rename'});return;}setCreating(false);setRenaming(entry);}},
       {text:'Move',onPress:()=>chooseMove(entry)},
       ...(!entry.folder?[{text:'Download original',onPress:()=>{window.location.assign('/account/files/'+entry.id);}}]:[]),
-      ...(!entry.folder&&!insideSecure?[{text:'Share',onPress:()=>{setSelectedPhoto(entry.id);setSharing(entry.id);setFriends([]);void api('friends').then(result=>setFriends(result.friends)).catch(error=>setStatus(notice(error)));}}]:[]),
+      ...(!entry.folder&&!insideSecure?[{text:'Share',onPress:()=>{if(photoLibrary)setThumbnailAction({...entry,action:'share'});else{setSelectedPhoto(entry.id);setSharing(entry.id);}setFriends([]);void api('friends').then(result=>setFriends(result.friends)).catch(error=>setStatus(notice(error)));}}]:[]),
       {text:'Delete',style:'destructive',onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'delete');return;}void confirmAction('Permanently remove '+entry.name+'?').then(ok=>{if(ok)change(async()=>{const result=await api('files/'+(entry.folder?'folders/':'')+entry.id+(entry.folder?'?recursive=1':''),{},'DELETE');if(entry.folder)await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup);},'Item removed.');});}},
       {text:'Cancel',style:'cancel'}
     ]);
@@ -502,6 +506,14 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       {photoLibrary&&favoritesOnly&&!photoItems.length&&<div className="xc-empty">No favorite photos.</div>}
       {transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">This folder is empty.</div>}
     </>}
+    {thumbnailAction&&<dialog ref={thumbnailDialog} className="xc-intro xc-release-dialog" aria-label={thumbnailAction.action==='rename'?'Rename photo':'Share photo'} onCancel={event=>{event.preventDefault();setThumbnailAction(null);}}>
+      <h2>{thumbnailAction.action==='rename'?'Rename photo':'Share photo'}</h2>
+      {thumbnailAction.action==='rename'?<form className="xc-stack" onSubmit={event=>{event.preventDefault();const name=String(new FormData(event.currentTarget).get('name')??'').trim();if(name)change(async()=>{await api('files/'+thumbnailAction.id,{name},'PATCH');setThumbnailAction(null);},'Photo renamed.');}}>
+        <label>File name<input name="name" defaultValue={thumbnailAction.name} required maxLength={160}/></label>
+        <button className="xc-button xc-primary" disabled={busy}>Save</button>
+      </form>:<div className="xc-stack">{friends.length?friends.map(friend=><button key={friend.id} className="xc-button xc-secondary" disabled={busy} onClick={()=>change(async()=>{await api('files/shared',{file:thumbnailAction.id,friend:friend.id});setThumbnailAction(null);},'Access granted.')}>Share with @{friend.username}</button>):<p>No friends available.</p>}</div>}
+      <button className="xc-button xc-secondary" onClick={()=>setThumbnailAction(null)}>Cancel</button>
+    </dialog>}
     {photoLibrary&&viewPhoto&&photoItems.some(file=>file.id===viewPhoto)&&<dialog ref={photoDialog} className="xc-photo-viewer" tabIndex={-1} aria-label="Photo preview" onCancel={event=>{event.preventDefault();if(photoAction)setPhotoAction(null);else setViewPhoto(null);}} onKeyDown={event=>{if(!photoAction&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();scrollPhoto(photoIndex+(event.key==='ArrowLeft'?-1:1));}}}>
       <header className="xc-photo-header"><button className="xc-photo-control" aria-label="Back" onClick={()=>setViewPhoto(null)}><ChevronLeft/></button><div className="xc-photo-heading"><strong title={currentPhoto?.name}>{currentPhoto?.name}</strong>{photoDetails.shootTime&&<small>{photoDetails.shootTime}</small>}{photoDetails.location&&<small>{photoDetails.location}</small>}</div><button className="xc-photo-control" aria-label="Photo options" onClick={()=>setPhotoAction(photoAction?'menu'===photoAction?null:'menu':'menu')}><Ellipsis/></button></header>
       <div className="xc-photo-carousel-wrap">
