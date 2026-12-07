@@ -1008,3 +1008,22 @@ The user explicitly requested saving the entire follow-up for the next execution
 - **AUTHN-258 — Queued.** Mobile app-container file/collection list must match regular Files rows: remove individual filled rounded backgrounds from names, align icon/name/size and separators, and preserve record-first ordering, permissions and contextual actions. Review web/desktop parity only where affected; do not redesign unrelated areas.
 
 **Checkpoint:** Five-hour remaining 5% at 21:59 CET, resets 7 December 02:01:30 CET; weekly remaining 24%, resets 12 December 10:01:23 CET. No new implementation or release started. Prior 1.5.1 builds and deployment remain unchanged. Resume by checking current usage and existing workflow outcomes, then prioritize actual Finder deletion and native photo loading/desktop passkey regressions, followed by the related UI and conversion batch. Use the build gate before new builds and synchronize versions and changelog.
+
+### 7 December — 1.6.0 implementation checkpoint
+
+User authorized the queued follow-up and waived the weekly limit for this batch; five-hour limit remains. Source changes are integrated on testing.
+
+- **AUTHN-247 — Verified (isolated Finder).** `cc3a8b3`: actual Finder GUI delete on a nonempty synthetic locked folder reproduced error -47 from reappearing virtual icon sidecars. After suppression, the real DELETE waited for folder-specific confirmation and completed; contents remained unchanged before approval. 16 desktop tests passed. Physical passkey/PIN interaction in installed new build remains pending.
+- **AUTHN-248 — Verified (web).** `7145384`: real Chromium fixture at desktop and mobile widths passed fullscreen preview, keyboard arrow, centered next control and carousel scrolling. Captures in onboarding assets.
+- **AUTHN-249 — Implemented.** `4c37305`: 1x/2x night background generated, TIFF high-density validation passed; actual packaged DMG inspection pending.
+- **AUTHN-250 — Verified (web fixture).** Compact cancel/avatar control and consistent account selector; both viewport tests passed cancellation to Settings and original approval continuation. Management proofs do not offer account switching.
+- **AUTHN-251 — Implemented.** Larger Finder glyphs compiled; new installed-build light/dark Finder appearance pending.
+- **AUTHN-252 — Implemented.** Native icon menus, compact web right-click/hold controls, native file drop adapter and existing web drop upload. Autolinking and Swift syntax checked; target native builds and physical drop/hold verification outstanding.
+- **AUTHN-253 — Implemented.** Account-bound system-browser reauth and scoped folder proof; synthetic signed WebAuthn tests passed wrong account denial, one-use receipt and scope isolation. Installed Electron real passkey verification pending.
+- **AUTHN-254 — Implemented.** Confirmed actual synthetic HEIC failed Sharp HEVC decoding. Server fallback and native image fallback, native full-screen swipe viewer, thumbnail rail. HEIC container test pending staging; physical device previews/swipe pending (local Xcode SDK volume unavailable).
+- **AUTHN-255 — Implemented.** Single control row beneath input; native rendering pending.
+- **AUTHN-256 — Verified (API).** Both conversion directions, nested/nonphoto/pending transfer rejection, original bytes and secure access checks passed. UI verification on native pending.
+- **AUTHN-257 — Implemented.** Shared icon action buttons and aligned groups, unchanged switches; native visual verification pending.
+- **AUTHN-258 — Implemented.** App container row backgrounds removed, ordinary Files alignment preserved; native visual verification pending.
+
+Source checks: 76 API tests passed, 1 skipped locally because HEIC binary absent; 36 dashboard and 16 desktop tests passed; TypeScript and web export passed; actual browser carousel and account fixtures passed. Documentation and 1.6.0/build 41 synchronized. Next: stage HEIC runtime and API tests, deploy if passed, run preview workflows for exact revision and verify available evidence. Native device verification cannot be established from browser tests.
