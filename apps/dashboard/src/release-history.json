@@ -1,5 +1,24 @@
 [
   {
+    "version": "1.7.1",
+    "date": "2026-12-07",
+    "revision": "111a765659b6f9bbac3beb8554ade8b5ecf0fe77",
+    "title": "Photo favorites, file visibility and sign-in polish",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Favorites filter",
+        "Identify favorite photos in the gallery and filter to favorites."
+      ]
+    ],
+    "fixes": [
+      "Hide empty app containers and disable opening opaque containers.",
+      "Match the desktop browser approval account card and primary navigation across platforms.",
+      "Expand the native file drop target and improve the container settings layout."
+    ]
+  },
+  {
     "version": "1.7.0",
     "date": "2026-12-07",
     "revision": "9becac5cdbd8a26253bfdd3c185c54356482ae78",

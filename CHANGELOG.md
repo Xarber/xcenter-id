@@ -3,6 +3,20 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.7.1 · 2026-12-07
+
+Development
+
+### Photo favorites, file visibility and sign-in polish
+
+- **Favorites filter**. Identify favorite photos in the gallery and filter to favorites.
+
+### Fixes & Improvements
+
+- Hide empty app containers and disable opening opaque containers.
+- Match the desktop browser approval account card and primary navigation across platforms.
+- Expand the native file drop target and improve the container settings layout.
+
 ## 1.7.0 · 2026-12-07
 
 Development

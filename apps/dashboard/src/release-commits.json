@@ -1,4 +1,39 @@
 {
+  "1.7.1": {
+    "revision": "111a765659b6f9bbac3beb8554ade8b5ecf0fe77",
+    "commits": [
+      {
+        "id": "bda1a9f1bb8e030fc8984afda03793acf043a2e1",
+        "title": "fix(photos): preserve full image aspect ratio and keyboard focus",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "332ec8db1746020dd914c635ca67923e6b80df54",
+        "title": "chore(release): synchronize 1.7.0 and document new preferences",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/APP_CONTAINER_FILES.md, docs/DESKTOP.md, docs/HOSTED_DATA.md and 1 more."
+      },
+      {
+        "id": "1fdb558651c8f4b696300d968d01db4fcc7b29b1",
+        "title": "docs(screenshots): refresh photo viewer captures",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "fa13ad4ee3e3020e5c2c40538a69d45175c5f82a",
+        "title": "docs(queue): checkpoint 1.7.0 validation",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "f8479d18b59accfb6a00dff682e2ad1d87286e9a",
+        "title": "docs(release): record 1.7.0 rollout and preview runs",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "111a765659b6f9bbac3beb8554ade8b5ecf0fe77",
+        "title": "fix(dashboard): align photo filters, container visibility and desktop approval",
+        "detail": "Changed areas: apps/dashboard, services/api."
+      }
+    ]
+  },
   "1.7.0": {
     "revision": "9becac5cdbd8a26253bfdd3c185c54356482ae78",
     "commits": [
