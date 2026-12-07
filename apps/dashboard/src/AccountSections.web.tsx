@@ -98,6 +98,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   const photoScrollTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
   useEffect(()=>()=>clearTimeout(photoScrollTimer.current),[]);
   useEffect(()=>{if(viewPhoto&&!photoDialog.current?.open)photoDialog.current?.showModal();},[viewPhoto]);
+  useEffect(()=>{if(viewPhoto&&!photoAction)photoDialog.current?.focus();},[viewPhoto,photoAction]);
   useEffect(()=>{setSelectedPhoto(null);setViewPhoto(null);},[new URLSearchParams(location.search).get('folder')]);
   const [draftName,setDraftName]=useState('');
   const [protection,setProtection]=useState<FolderProtection|null>(null);
@@ -454,7 +455,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       </table>
       {transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">This folder is empty.</div>}
     </>}
-    {photoLibrary&&viewPhoto&&state?.files.some(file=>file.id===viewPhoto)&&<dialog ref={photoDialog} className="xc-photo-viewer" aria-label="Photo preview" onCancel={event=>{event.preventDefault();if(photoAction)setPhotoAction(null);else setViewPhoto(null);}} onKeyDown={event=>{if(!photoAction&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();scrollPhoto(photoIndex+(event.key==='ArrowLeft'?-1:1));}}}>
+    {photoLibrary&&viewPhoto&&state?.files.some(file=>file.id===viewPhoto)&&<dialog ref={photoDialog} className="xc-photo-viewer" tabIndex={-1} aria-label="Photo preview" onCancel={event=>{event.preventDefault();if(photoAction)setPhotoAction(null);else setViewPhoto(null);}} onKeyDown={event=>{if(!photoAction&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();scrollPhoto(photoIndex+(event.key==='ArrowLeft'?-1:1));}}}>
       <header className="xc-photo-header"><button className="xc-photo-control" aria-label="Back" onClick={()=>setViewPhoto(null)}><ChevronLeft/></button><div className="xc-photo-heading"><strong title={currentPhoto?.name}>{currentPhoto?.name}</strong>{photoDetails.shootTime&&<small>{photoDetails.shootTime}</small>}{photoDetails.location&&<small>{photoDetails.location}</small>}</div><button className="xc-photo-control" aria-label="Photo options" onClick={()=>setPhotoAction(photoAction?'menu'===photoAction?null:'menu':'menu')}><Ellipsis/></button></header>
       <div className="xc-photo-carousel-wrap">
         <div ref={photoTrack} className="xc-photo-carousel" onScroll={()=>{clearTimeout(photoScrollTimer.current);photoScrollTimer.current=setTimeout(()=>{const track=photoTrack.current;if(!track)return;const item=state.files[Math.round(track.scrollLeft/track.clientWidth)];if(item){setViewPhoto(item.id);}},100);}}>

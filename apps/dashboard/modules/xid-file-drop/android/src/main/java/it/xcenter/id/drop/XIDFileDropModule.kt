@@ -17,6 +17,7 @@ class XIDFileDropModule : Module() {
     Name("XIDFileDrop")
     View(XIDFileDropView::class) {
       Events("onFile", "onFailure", "onDrag")
+      GroupView<XIDFileDropView> {}
       Prop("maxBytes") { view: XIDFileDropView, value: Double -> view.maxBytes = value.coerceAtLeast(0.0) }
     }
   }

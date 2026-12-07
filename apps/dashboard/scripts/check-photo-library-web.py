@@ -83,6 +83,7 @@ with sync_playwright() as p:
         page.get_by_role('button',name='Photo options').click()
         page.get_by_role('button',name='Share with friend',exact=True).click()
         page.get_by_role('button',name='@friend').click()
+        expect(page.locator('.xc-photo-actions-panel')).to_have_count(0)
         expect(page.get_by_role('dialog',name='Photo preview')).to_be_visible()
         expect(page.get_by_role('button',name='Photo options')).to_be_visible()
         page.keyboard.press('ArrowRight')
