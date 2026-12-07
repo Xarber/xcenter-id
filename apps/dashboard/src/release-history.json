@@ -1,5 +1,22 @@
 [
   {
+    "version": "1.9.2",
+    "date": "2026-12-07",
+    "revision": "0d910b224ef11cf5c5c0a9db8e79dedd92e003a2",
+    "title": "Immersive media preview",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Immersive playback",
+        "Tap a full-screen photo or video to hide controls and expand the preview."
+      ]
+    ],
+    "fixes": [
+      "Keep gallery selection checkboxes above loaded thumbnails."
+    ]
+  },
+  {
     "version": "1.9.1",
     "date": "2026-12-07",
     "revision": "dcffa340c00b93e7a277919ab4ebb30f98219e74",

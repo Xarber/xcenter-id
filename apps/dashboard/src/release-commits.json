@@ -1,4 +1,24 @@
 {
+  "1.9.2": {
+    "revision": "0d910b224ef11cf5c5c0a9db8e79dedd92e003a2",
+    "commits": [
+      {
+        "id": "66d3a54ed4c7c261be52ddb6ffd67f05522fe601",
+        "title": "chore(release): prepare editor-disabled version 1.9.1",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/PHOTO_LIBRARIES.md."
+      },
+      {
+        "id": "48dbbfd91fc7b33d0b0c0cefa7d310931055ac77",
+        "title": "docs(release): record editor disable deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "0d910b224ef11cf5c5c0a9db8e79dedd92e003a2",
+        "title": "feat(media): add immersive full-screen preview",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/PHOTO_LIBRARIES.md."
+      }
+    ]
+  },
   "1.9.1": {
     "revision": "dcffa340c00b93e7a277919ab4ebb30f98219e74",
     "commits": [
