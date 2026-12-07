@@ -1,3 +1,4 @@
+import {useFileSelection,selectionPath} from './file-selection';
 import {loadPhotoPreview} from './photo-preview';
 import Skeleton from './Skeleton.web';
 import AdminStorageDefaults from './AdminStorageDefaults.web';
@@ -114,6 +115,29 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   const folder=summary||container?null:query.get('folder');
   const state=loaded?.folder===folder?loaded.state:null;
   const photoItems=(state?.files??[]).filter(file=>!favoritesOnly||file.favorite);
+  const selection=useFileSelection((container??'')+':'+(folder??''));
+  const [bulkAction,setBulkAction]=useState<'move'|'share'|null>(null);
+  const bulkDialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{if(bulkAction)bulkDialog.current?.showModal();},[bulkAction]);
+  const selectable=[...(state?.folders??[]).map(item=>({...item,folder:true})),...photoItems.map(file=>({...file,folder:false,secure:false}))];
+  const picked=selectable.filter(item=>selection.selection?.has(item.id));
+  const fileOnly=picked.every(item=>!item.folder);
+  const canMutateSelection=picked.length>0&&picked.every(item=>!item.secure);
+  const mark=(id:string)=><span className="xc-file-selection-mark" aria-hidden="true">{selection.selection?.has(id)&&<Check size={16}/>}</span>;
+  async function applySelection(action:'delete'|'move'|'share',target:string|null=null) {
+    const message=await selection.apply(picked,async item=>{
+      const path=selectionPath(item);
+      if(action==='move')await api(path,{folder:target},'PATCH');
+      else if(action==='share')await api('files/shared',{file:item.id,friend:target});
+      else {
+        const result=await api(path+(item.folder?'?recursive=1':''),{},'DELETE');
+        if(item.folder)await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup);
+      }
+    });
+    setBulkAction(null);
+    await load();
+    setStatus(message||'Selection updated.');
+  }
   const photoIndex=photoItems.findIndex(file=>file.id===viewPhoto);
   const currentPhoto=photoItems[photoIndex];
   useEffect(()=>{setPhotoAction(null);setPhotoDetails({});setPhotoError('');},[viewPhoto]);
@@ -308,8 +332,9 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
     };
   }
   function showEntryMenu(entry:{id:string;name:string;folder:boolean;secure?:boolean}){
+    if(selection.selection)return;
     if(photoLibrary&&!entry.folder){openPhoto(entry.id);setTimeout(()=>setPhotoAction('menu'),100);return;}
-    if(busy)return;
+    if(busy||selection.selection)return;
     showContext(entry.name,undefined,[
       {text:'Rename',onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'name');return;}setCreating(false);setRenaming(entry);}},
       {text:'Move',onPress:()=>chooseMove(entry)},
@@ -347,7 +372,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
     if(app)return <AppFileContainer app={app}/>;
     return <section className="xc-card xc-pad"><a href="/files">Back to your files</a><p role="status">{status||(state?'App folder unavailable.':'Loading folder…')}</p></section>;
   }
-  return <section className="xc-card xc-pad" data-file-drop={dragging||undefined}
+  return <section className="xc-card xc-pad" data-selecting={!!selection.selection} data-file-drop={dragging||undefined}
     onDragOver={summary?undefined:event=>{
       if(event.dataTransfer.types.includes('Files')){event.preventDefault();setDragging(true);}
     }}
@@ -372,6 +397,8 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           {state?.breadcrumbs.map(item=><a key={item.id} href={folderPath(item.id)} {...folderTarget(item.id)} data-file-target={dropTarget===item.id||undefined} onClick={event=>{event.preventDefault();goTo(item.id);}} aria-current={item.id===folder?'page':undefined}>{item.name}</a>)}
         </nav>
         <div className="xc-file-toolbar-actions">
+        {selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(selectable)}>Select All</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>Cancel</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>Select</button>}
+
         {secureHere&&state?.secureFolders&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
           onClick={()=>manageFolder(secureHere)}><Settings2 size={18}/></button>}
         <label className="xc-file-icon" title={photoLibrary?"Add photos":"Upload files"}><FileUp size={19} aria-hidden="true"/>
@@ -380,6 +407,23 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         </div>
       </div>
       {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(value=>!value)}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
+      {selection.selection&&<div className="xc-file-selection-bar" aria-label="Selection actions">
+        <span role="status">{picked.length} selected</span>
+        <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={()=>void api('files/destinations').then(result=>{setDestinations(result.folders);setBulkAction('move');}).catch(error=>setStatus(notice(error)))}>Move</button>
+        <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||insideSecure||selection.working} onClick={()=>void api('friends').then(result=>{setFriends(result.friends);setBulkAction('share');}).catch(error=>setStatus(notice(error)))}>Share</button>
+        <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||selection.working} onClick={()=>{for(const item of picked){const link=document.createElement('a');link.href='/account/'+selectionPath(item);link.download=item.name;document.body.append(link);link.click();link.remove();}}}>Download</button>
+        <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={async()=>{if(await confirmAction('Permanently remove '+picked.length+' selected items and any folder contents?'))await applySelection('delete');}}>Delete</button>
+        {picked.length>0&&!fileOnly&&<small>Share and Download are available for files.</small>}
+        {picked.length>0&&!canMutateSelection&&<small>Open a secure folder to authorize moving or deleting it.</small>}
+      </div>}
+      {bulkAction&&selection.selection&&<dialog ref={bulkDialog} className="xc-intro xc-release-dialog" aria-label={bulkAction==='move'?'Move selected items':'Share selected files'} onCancel={event=>{event.preventDefault();if(!selection.working)setBulkAction(null);}}>
+        <form className="xc-stack" onSubmit={event=>{event.preventDefault();const target=String(new FormData(event.currentTarget).get('target')??'');if(bulkAction==='move'&&(target||null)===folder)return;void applySelection(bulkAction,target||null);}}>
+          <label>{bulkAction==='move'?'Destination':'Friend'}<select name="target" required={bulkAction==='share'} defaultValue={bulkAction==='move'?(folder??''):''}>
+            {bulkAction==='move'?<><option value="">Your files</option>{destinationLabels(destinations,picked.filter(item=>item.folder).map(item=>item.id)).map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</>:<><option value="">Choose a friend</option>{friends.map(friend=><option key={friend.id} value={friend.id}>@{friend.username}</option>)}</>}
+          </select></label>
+          <div className="xc-actions"><button type="button" className="xc-button xc-secondary" disabled={selection.working} onClick={()=>setBulkAction(null)}>Cancel</button><button className="xc-button xc-primary" disabled={selection.working}>{bulkAction==='move'?'Move':'Share'}</button></div>
+        </form>
+      </dialog>}
       <table className={photoLibrary?"xc-file-table xc-photo-library":"xc-file-table"}>
         <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col" className="xc-file-date">Added</th><th scope="col"><span className="xc-sr">Actions</span></th></tr></thead>
         <tbody>
@@ -399,9 +443,9 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
             :<div className="xc-file-name"><AppIcon icon={app.icon} compact/><strong>{app.name}</strong></div>}</td>
           <td>{formatBytes(app.bytes)}</td><td className="xc-file-date">—</td><td/>
         </tr>)}
-        {state?.folders.map(item=><tr className="xc-context-row" {...entryMenuProps({...item,folder:true})} key={item.id} draggable={!renaming&&!busy} {...folderTarget(item.id)}
+        {state?.folders.map(item=><tr className="xc-context-row" {...entryMenuProps({...item,folder:true})} key={item.id} draggable={!selection.selection&&!renaming&&!busy} {...folderTarget(item.id)}
           data-file-target={dropTarget===item.id||undefined} onDragStart={event=>startDrag(event,{...item,folder:true})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
-          <td>{renaming?.id===item.id?<div className="xc-file-name"><Folder size={18}/>
+          <td>{selection.selection?<button className="xc-file-name xc-file-selection-choice" aria-pressed={selection.selection.has(item.id)} disabled={selection.working} onClick={()=>selection.toggle(item.id)}>{mark(item.id)}<Folder size={18}/><strong>{item.name}</strong></button>:renaming?.id===item.id?<div className="xc-file-name"><Folder size={18}/>
             {nameField('Folder name',renaming.name,name=>change(()=>api('files/folders/'+item.id,{name},'PATCH'),'Folder renamed.'),()=>setRenaming(null))}
           </div>:<a className="xc-file-name" href={folderPath(item.id)} onClick={event=>{event.preventDefault();goTo(item.id);}}>
               {item.hidden?<EyeOff size={18} aria-label="Hidden secure folder"/>:item.secure?<LockKeyhole size={18} aria-label="Secure folder"/>:item.kind==='photos'?<PhotoIcon size={18} aria-label="Photo library"/>:<Folder size={18}/>}<strong>{item.name}</strong></a>}</td>
@@ -427,8 +471,8 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           </div></td>
         </tr>)}
         {(photoLibrary?photoItems:state?.files)?.map(file=><FileTableRows key={file.id}>
-          <tr {...entryMenuProps({...file,folder:false})} className={photoLibrary?"xc-photo-row":"xc-context-row"} draggable={!renaming&&!busy} onDragStart={event=>startDrag(event,{...file,folder:false})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
-            <td>{renaming?.id===file.id?<div className="xc-file-name"><File size={18}/>
+          <tr {...entryMenuProps({...file,folder:false})} className={photoLibrary?"xc-photo-row":"xc-context-row"} draggable={!selection.selection&&!renaming&&!busy} onDragStart={event=>startDrag(event,{...file,folder:false})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
+            <td>{selection.selection?<button className={photoLibrary?"xc-photo-tile":"xc-file-name xc-file-selection-choice"} aria-label={file.name} aria-pressed={selection.selection.has(file.id)} disabled={selection.working} onClick={()=>selection.toggle(file.id)}>{mark(file.id)}{photoLibrary?<PhotoPreview id={file.id}/>:<><File size={18}/><strong>{file.name}</strong></>}</button>:renaming?.id===file.id?<div className="xc-file-name"><File size={18}/>
               {nameField('File name',renaming.name,name=>change(()=>api('files/'+file.id,{name},'PATCH'),'File renamed.'),()=>setRenaming(null))}
             </div>:photoLibrary?<button type="button" className="xc-photo-tile" aria-label={'View '+file.name}  onClick={()=>openPhoto(file.id)}><PhotoPreview key={folder+file.id} id={file.id}/>{file.favorite&&<Star className="xc-photo-star" size={17} aria-label="Favorite"/>}</button>:<a className="xc-file-name" href={'/account/files/'+file.id}><File size={18}/><strong>{file.name}</strong></a>}</td>
             <td>{formatBytes(file.size)}</td><td className="xc-file-date">{date(file.created)}</td>

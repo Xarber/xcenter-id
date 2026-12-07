@@ -47,3 +47,7 @@ The server computes the digest on the first metadata read, streams data in bound
 ### macOS Finder record editing
 
 The first-party desktop account mount can list collections and JSON records using the existing account-scoped developer container endpoints only if the verified app's owner is the mounted account and the record-visibility setting is enabled. Collection requests may use `?finder=1` to receive `revision` and exact compact JSON `contentBytes` in addition to existing `id`, charged `bytes` and `sha256`. The optional `?finder=1` record download exports the same compact JSON bytes; normal existing responses are unchanged. Finder sends the revision when editing/deleting, uses revision zero for creation, and never changes record public/shared flags. It intentionally does not move or rename committed record identifiers; use the app's own migration workflow for those operations. See [Desktop](DESKTOP.md) for temporary-file handling and isolation.
+
+## Selecting account files
+
+In **Files**, choose **Select** to enter selection mode. Tap files or folders, use **Select All** for the current listing, or choose **Cancel** to clear the selection. The photo library applies Select All to the current favorites filter. Move and Delete support regular folders and files. Share grants the chosen friend access to selected files and respects protected-folder restrictions. Download uses each platform’s existing file export. Protected folders use their individual authorization flow for move and delete. If a batch partly fails, only its failed items remain selected.

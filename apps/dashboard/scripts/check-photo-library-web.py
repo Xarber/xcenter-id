@@ -24,6 +24,8 @@ console.log(JSON.stringify(photos));
 entries=[{'id':f'12345678-1234-1234-1234-12345678901{i}','name':f'Photo {i+1}.jpg','size':3200,'created':1760000000000} for i in range(3)]
 native='/native-session?challenge='+'x'*43+'&state='+'y'*43
 uploads=[]
+shares=[]
+mutations=[]
 def handle(route):
     url=urlsplit(route.request.url)
     if url.hostname!='id.example.test':return route.abort()
@@ -35,10 +37,17 @@ def handle(route):
             uploads.append((route.request.method,route.request.post_data_json))
             data={'ok':True}
         elif url.path=='/account/friends':data={'friends':[{'id':'friend-fixture','username':'friend'}]}
-        elif url.path=='/account/files/shared':data={'ok':True}
+        elif url.path=='/account/files/shared':
+            shares.append(route.request.post_data_json)
+            data={'ok':True}
+        elif url.path=='/account/files/destinations':data={'folders':[{'id':folder,'name':'Photo library','parent':None}]}
+        elif url.path.startswith('/account/files/') and route.request.method=='DELETE':
+            mutations.append(('DELETE',url.path.split('/')[-1]))
+            data={'ok':True}
         elif url.path.startswith('/account/files/') and route.request.method=='PATCH':
             entry=next(item for item in entries if item['id']==url.path.split('/')[-1])
-            entry.update(route.request.post_data_json)
+            if 'folder' in route.request.post_data_json:mutations.append(('MOVE',entry['id']))
+            else:entry.update(route.request.post_data_json)
             data={'ok':True}
         elif url.path=='/account/me':data={'account':account}
         elif url.path=='/account/switcher':data={'accounts':accounts}
@@ -59,9 +68,45 @@ with sync_playwright() as p:
         page.goto('https://id.example.test/files?folder='+folder)
         expect(page.locator('.xc-photo-preview img')).to_have_count(3)
         assert page.get_by_role('navigation',name='Main screens').inner_text().splitlines()==['Home','Devices','Apps','Files','Mail']
+        if kind=='desktop':
+            footer=page.locator('.xc-sidebar-account').bounding_box()
+            sidebar=page.locator('.xc-side').bounding_box()
+            assert abs((footer['y']+footer['height'])-(sidebar['y']+sidebar['height']))<2
+
         assert page.locator('input[type=file]').get_attribute('accept')=='image/*'
         assert not page.get_by_role('button',name='New folder',exact=True).count()
         page.screenshot(path=output/f'{kind}-photo-library.png',animations='disabled')
+        page.get_by_role('button',name='Select',exact=True).click()
+        page.get_by_role('button',name='Select All',exact=True).click()
+        expect(page.get_by_text('3 selected',exact=True)).to_be_visible()
+        page.get_by_role('button',name='Photo 3.jpg',exact=True).click()
+        expect(page.get_by_text('2 selected',exact=True)).to_be_visible()
+        page.get_by_role('button',name='Cancel',exact=True).click()
+        expect(page.get_by_text('2 selected',exact=True)).to_have_count(0)
+        page.get_by_role('button',name='Select',exact=True).click()
+        page.get_by_role('button',name='Select All',exact=True).click()
+        shares.clear()
+        page.get_by_role('button',name='Share',exact=True).click()
+        share=page.get_by_role('dialog',name='Share selected files')
+        share.get_by_role('combobox').select_option('friend-fixture')
+        share.get_by_role('button',name='Share',exact=True).click()
+        expect(share).to_have_count(0)
+        assert [grant['file'] for grant in shares]==[entry['id'] for entry in entries]
+        for action in ['Move','Delete']:
+            mutations.clear()
+            page.get_by_role('button',name='Select',exact=True).click()
+            page.get_by_role('button',name='Select All',exact=True).click()
+            page.get_by_role('button',name=action,exact=True).click()
+            if action=='Move':
+                picker=page.get_by_role('dialog',name='Move selected items')
+                picker.get_by_role('combobox').select_option('')
+                picker.get_by_role('button',name='Move',exact=True).click()
+            else:
+                page.get_by_role('button',name='Confirm',exact=True).click()
+            expect(page.get_by_role('button',name='Select',exact=True)).to_be_visible()
+            assert mutations==[(action.upper(),entry['id']) for entry in entries]
+
+
         page.get_by_role('button',name='View Photo 1.jpg').click(button='right')
         expect(page.get_by_role('button',name='Rename',exact=True).last).to_be_visible()
         page.get_by_role('button',name='Cancel',exact=True).last.click()
