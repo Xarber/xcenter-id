@@ -176,6 +176,7 @@ with sync_playwright() as p:
         page.get_by_role('button',name='Photo options').click()
         page.get_by_role('button',name='Edit media').click()
         expect(page.get_by_role('button',name='Save edited copy')).to_be_enabled()
+        expect(page.get_by_alt_text('Crop preview')).to_be_visible()
         page.screenshot(path=output/f'{kind}-media-editor.png',animations='disabled')
         page.get_by_role('button',name='Save edited copy').click()
         expect(page.locator('.xc-photo-actions-panel')).to_have_count(0)

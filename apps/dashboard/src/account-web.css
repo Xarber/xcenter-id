@@ -529,3 +529,10 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-crop-preview{height:auto;max-height:180px;align-self:center;display:inline-block}
 .xc-crop-preview img{display:block;max-width:100%;max-height:180px;width:auto;height:auto}
 .xc-media-player{height:100%;width:100%}
+.xc-media-editor{color:#edf3ff;gap:10px}
+.xc-media-editor label{color:#edf3ff;font-size:.85rem;gap:4px}
+.xc-media-editor input[type=number]{background:#101828;color:#edf3ff;border:1px solid #526078;min-height:42px}
+.xc-media-editor input[type=range]{padding:0;min-height:32px;height:32px;border:0;background:transparent;accent-color:#a5bdff}
+.xc-media-trim{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.xc-crop-preview .xc-media-loading{display:block;position:static;padding:12px;border:0;box-shadow:none;font-size:.8rem}
+.xc-crop-preview .xc-crop-outline{position:absolute;pointer-events:none}
