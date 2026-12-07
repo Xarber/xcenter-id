@@ -1,4 +1,34 @@
 {
+  "1.8.0": {
+    "revision": "556b2c13ada9b6fe844cf8df3dafcd8a76ec77ed",
+    "commits": [
+      {
+        "id": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
+        "title": "chore(release): synchronize 1.7.1 and update behavior docs",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/APP_CONTAINER_FILES.md, docs/DESKTOP.md, docs/HOSTED_DATA.md and 1 more."
+      },
+      {
+        "id": "e05c67e8855b5da436e6604d3a4ca57142966776",
+        "title": "docs(release): capture 1.7.1 validation and screenshots",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "8939e2f86b9d90d22521647adc35be1754f7b159",
+        "title": "docs(release): record 1.7.1 deployment and build receipts",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "b87d5d7142f2b5ac6a2982dd32c3cce397815919",
+        "title": "feat(files): add multi-item selection and pin account footer",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md."
+      },
+      {
+        "id": "556b2c13ada9b6fe844cf8df3dafcd8a76ec77ed",
+        "title": "fix(photos): restore thumbnail context menus and selection shortcut",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
   "1.7.1": {
     "revision": "111a765659b6f9bbac3beb8554ade8b5ecf0fe77",
     "commits": [

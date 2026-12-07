@@ -1059,3 +1059,5 @@ User waived weekly and retained 5% five-hour threshold for this run.
 - **AUTHN-268 — Implemented.** Add selection mode to account Files on web, desktop and native with Select All, Cancel, bulk move, delete, share and download. Reuse existing file authorization and export. Native runtime verification remains pending.
 
 **Verification:** 36 dashboard tests, TypeScript, web export, and UADS manifest validation passed. Chromium fixtures at desktop/mobile widths passed Select All, individual deselection, Cancel, and bulk share/move/delete requests. Desktop viewport fixture confirmed the account footer meets the sidebar bottom. Browser download initiation and native device behavior remain unverified. Next release can include these changes after target-device checks.
+
+**AUTHN-269 — Implemented.** Restore photo gallery contextual menus on native, desktop and web. Select preselects the held item; rename and friend sharing use separate dialogs rather than opening the viewer. User explicitly requests deployment and builds without checks or verification. Version 1.8.0, build 44. User will test the new version.

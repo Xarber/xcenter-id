@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.8.0",
+    "date": "2026-12-07",
+    "revision": "556b2c13ada9b6fe844cf8df3dafcd8a76ec77ed",
+    "title": "Multi-item file selection",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Select multiple files",
+        "Select, Select All, move, share, download or delete selected items."
+      ]
+    ],
+    "fixes": [
+      "Pinned account footer to the sidebar bottom.",
+      "Restored thumbnail context menus with a Select shortcut."
+    ]
+  },
+  {
     "version": "1.7.1",
     "date": "2026-12-07",
     "revision": "111a765659b6f9bbac3beb8554ade8b5ecf0fe77",

@@ -3,6 +3,19 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.8.0 · 2026-12-07
+
+Development
+
+### Multi-item file selection
+
+- **Select multiple files**. Select, Select All, move, share, download or delete selected items.
+
+### Fixes & Improvements
+
+- Pinned account footer to the sidebar bottom.
+- Restored thumbnail context menus with a Select shortcut.
+
 ## 1.7.1 · 2026-12-07
 
 Development
