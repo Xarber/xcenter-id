@@ -1,4 +1,44 @@
 {
+  "1.6.0": {
+    "revision": "7145384054233569ea616a5a180b66f2a9ae84e7",
+    "commits": [
+      {
+        "id": "e5b6003926e74320f0ddcb724d077ab824713275",
+        "title": "chore(release): synchronize photo viewer version 1.5.1",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "bcb1aead542668e4098261f96dd9b7acba01f3da",
+        "title": "docs(queue): record production and photo viewer verification",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "192031b545001a0d1e85fd0225f803bb207563a8",
+        "title": "docs(queue): record 1.5.1 deployment and five-hour checkpoint",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "35a4aa5f18a62480c6d8cc0285a87ce6c201696d",
+        "title": "docs(queue): record user-tested Finder photo and native refinements",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "cc3a8b30e3c41fb36ac954a84eb6f3bdfe6cb07a",
+        "title": "fix(finder): authorize secure folder deletion after virtual icon removal",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "4c373059ea3b9532457587c28c8eae45832c7948",
+        "title": "feat(desktop): render night sky installer artwork",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "7145384054233569ea616a5a180b66f2a9ae84e7",
+        "title": "feat(files): improve photo viewing and secure desktop authorization",
+        "detail": "Add HEIC renditions, native drag and drop, folder conversion, compact contextual actions and account-bound browser confirmation."
+      }
+    ]
+  },
   "1.5.1": {
     "revision": "630790adf1311bb0991a1e5a9ac62bdfee4e0832",
     "commits": [

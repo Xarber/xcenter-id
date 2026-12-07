@@ -1,5 +1,34 @@
 [
   {
+    "version": "1.6.0",
+    "date": "2026-12-07",
+    "revision": "7145384054233569ea616a5a180b66f2a9ae84e7",
+    "title": "Photo browsing and secure desktop improvements",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Photo libraries and folder conversion",
+        "Swipe through photos, use keyboard arrows on desktop, and convert compatible folders without changing their contents."
+      ],
+      [
+        "lock",
+        "Safer desktop folder and account confirmation",
+        "Confirm passkeys in your system browser and authorize Finder folder deletion."
+      ],
+      [
+        "navigation",
+        "More consistent file actions",
+        "Use compact contextual menus and drag-and-drop uploads on supported devices."
+      ]
+    ],
+    "fixes": [
+      "Added HEIC preview decoding.",
+      "Improved compact account switching, Finder folder glyphs, and native file row and action alignment.",
+      "The macOS installer uses the sign-in night sky artwork."
+    ]
+  },
+  {
     "version": "1.5.1",
     "date": "2026-12-06",
     "revision": "630790adf1311bb0991a1e5a9ac62bdfee4e0832",
