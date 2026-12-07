@@ -1,4 +1,39 @@
 {
+  "1.7.0": {
+    "revision": "9becac5cdbd8a26253bfdd3c185c54356482ae78",
+    "commits": [
+      {
+        "id": "93a141df08bcba67c41122d49388b43e6ca0344b",
+        "title": "chore(release): synchronize version 1.6.0 and document changes",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/API.md, docs/DESKTOP.md, docs/PHOTO_LIBRARIES.md."
+      },
+      {
+        "id": "8d88b02c4a8d7451734f70f76dc630ce3a2dd2bc",
+        "title": "docs(screenshots): capture updated photo viewer and sign-in",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "f20a2a0b181a19a5b728ec43559f197be72e757c",
+        "title": "docs(queue): checkpoint 1.6.0 implementation and verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "8fd5d35023b9aaadf7f08324ab50707a948c5708",
+        "title": "docs(release): record 1.6.0 production and preview receipts",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "488724fb58b88cf330be614bb5415c25d916bba6",
+        "title": "test(files): verify browser context actions and photo drop",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "9becac5cdbd8a26253bfdd3c185c54356482ae78",
+        "title": "feat(files): refine photo actions and account-wide app container settings",
+        "detail": "Keep contextual photo actions within the viewer, persist favorites and expose EXIF time and coordinates. Move desktop passkey enrollment to account-bound system browser confirmation."
+      }
+    ]
+  },
   "1.6.0": {
     "revision": "7145384054233569ea616a5a180b66f2a9ae84e7",
     "commits": [

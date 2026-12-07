@@ -3,6 +3,21 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.7.0 · 2026-12-07
+
+Development
+
+### Photo controls and account-wide storage preferences
+
+- **Photo favorites and details**. Favorite photos and view original capture time and coordinates when available.
+- **Photo actions stay in the viewer**. Share, rename, move and delete without an expanded gallery row.
+- **Account-wide app folder preferences**. See all linked app containers by default; developers can browse their own records when enabled.
+
+### Fixes & Improvements
+
+- Desktop account passkey enrollment opens the system browser.
+- Improved account chooser, native drop feedback and storage row alignment.
+
 ## 1.6.0 · 2026-12-07
 
 Development

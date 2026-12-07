@@ -1,5 +1,33 @@
 [
   {
+    "version": "1.7.0",
+    "date": "2026-12-07",
+    "revision": "9becac5cdbd8a26253bfdd3c185c54356482ae78",
+    "title": "Photo controls and account-wide storage preferences",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Photo favorites and details",
+        "Favorite photos and view original capture time and coordinates when available."
+      ],
+      [
+        "navigation",
+        "Photo actions stay in the viewer",
+        "Share, rename, move and delete without an expanded gallery row."
+      ],
+      [
+        "lock",
+        "Account-wide app folder preferences",
+        "See all linked app containers by default; developers can browse their own records when enabled."
+      ]
+    ],
+    "fixes": [
+      "Desktop account passkey enrollment opens the system browser.",
+      "Improved account chooser, native drop feedback and storage row alignment."
+    ]
+  },
+  {
     "version": "1.6.0",
     "date": "2026-12-07",
     "revision": "7145384054233569ea616a5a180b66f2a9ae84e7",
