@@ -33,6 +33,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
     CREATE TABLE IF NOT EXISTS app_storage(client TEXT PRIMARY KEY,capacity INTEGER NOT NULL DEFAULT 10485760,
       secret TEXT,shared TEXT NOT NULL DEFAULT '[]',requests TEXT NOT NULL DEFAULT '[]') STRICT;
     CREATE TABLE IF NOT EXISTS app_file_visibility(client TEXT PRIMARY KEY) STRICT;
+    CREATE TABLE IF NOT EXISTS account_container_preferences(owner TEXT PRIMARY KEY, show_all INTEGER NOT NULL DEFAULT 1, developer_records INTEGER NOT NULL DEFAULT 0) STRICT;
     CREATE TABLE IF NOT EXISTS app_data_grants(owner TEXT NOT NULL,source TEXT NOT NULL,destination TEXT NOT NULL,collection TEXT NOT NULL,
       PRIMARY KEY(owner,source,destination,collection)) STRICT;`);
   if(!db.prepare('PRAGMA table_info(app_storage)').all().some(column=>column.name==='capacity_override')){
@@ -59,8 +60,8 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
   const accountUsage=db.prepare('SELECT coalesce(sum(bytes),0) AS used FROM app_records WHERE owner=?');
   const containers=db.prepare('SELECT client,sum(bytes) AS bytes,count(*) AS records FROM app_records WHERE owner=? GROUP BY client ORDER BY bytes DESC,client');
   const visible=db.prepare('SELECT 1 FROM app_file_visibility WHERE client=?');
-  const ownerContainer=(owner,client)=>verified(client)&&visible.get(client)&&sourceLinked(owner,client);
-  const developerContainer=(owner,client)=>ownerContainer(owner,client)&&registry.brand(client)?.owner===owner;
+  const containerPrefs=owner=>{const row=db.prepare('SELECT * FROM account_container_preferences WHERE owner=?').get(owner);return {showAll:row?.show_all!==0,developerRecords:row?!!row.developer_records:(accounts.linkGrants?.(owner)??registry.published()).some(app=>registry.brand(app.client)?.owner===owner&&visible.get(app.client))};};
+  const developerContainer=(owner,client)=>registered(client)&&sourceLinked(owner,client)&&registry.brand(client)?.owner===owner&&containerPrefs(owner).developerRecords;
   const usage=client=>{
     const records=serviceUsage.get(client);
     return {...records,used:records.used+binary.bytes(serviceOwner,client)};
@@ -164,6 +165,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
     removeAccount(owner){
       db.exec('BEGIN IMMEDIATE');
       try{
+        db.prepare('DELETE FROM account_container_preferences WHERE owner=?').run(owner);
         db.prepare('DELETE FROM app_data_grants WHERE owner=?').run(owner);
         db.prepare('DELETE FROM app_readers WHERE owner=? OR reader=?').run(owner,owner);
         db.prepare('DELETE FROM app_records WHERE owner=?').run(owner);
@@ -191,8 +193,8 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
       for(const client of fileTotals.keys()){
         if(!rows.has(client))rows.set(client,{client,bytes:0,records:0});
       }
-      for(const {client} of db.prepare('SELECT client FROM app_file_visibility ORDER BY client').all()){
-        if(!rows.has(client)&&ownerContainer(owner,client))rows.set(client,{client,bytes:0,records:0});
+      for(const {client} of (accounts.linkGrants?.(owner)??registry.published())){
+        if(!rows.has(client)&&registered(client)&&sourceLinked(owner,client))rows.set(client,{client,bytes:0,records:0});
       }
       return [...rows.values()].map(row=>{
         const brand=registry.brand(row.client);
@@ -200,7 +202,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
         const canManage=!!developerContainer(owner,row.client);
         const browseFiles=!!(sourceLinked(owner,row.client)&&registered(row.client)&&files?.browseable);
         return {...row,bytes:row.bytes+(files?.bytes??0),name:brand?.name??'App storage',
-          showInFiles:!!ownerContainer(owner,row.client)||browseFiles,canManage,canBrowse:canManage||browseFiles,visibleBytes:canManage?row.bytes+(files?.bytes??0):files?.visibleBytes??0,
+          showInFiles:containerPrefs(owner).showAll||canManage||browseFiles,canManage,canBrowse:canManage||browseFiles,visibleBytes:canManage?row.bytes+(files?.bytes??0):files?.visibleBytes??0,
           icon:brand?.iconUrl??brand?.icon??null};
       });
     },
@@ -300,6 +302,16 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
           if(!owner)fail(403,'Application file access is not granted.');
           return await binary.handle(req,res,url,{owner,client,live:async()=>await authenticateFiles(req,client)===owner},route,responseHeaders);
         }
+        if(url.pathname==='/account/file-container-preferences'){
+          const session=accounts.current(req);if(!session)fail(401,'Sign in first.');
+          if(req.method==='GET')return answer(200,containerPrefs(session.owner));
+          if(req.method!=='POST'||!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent')fail(403,'Use account settings.');
+          const input=await body(req);if(accounts.current(req)?.owner!==session.owner)fail(401,'Sign in again.');
+          if(!input||Object.keys(input).length!==1||!Object.keys(input).every(k=>['showAll','developerRecords'].includes(k)&&typeof input[k]==='boolean'))fail(422,'Invalid preference.');
+          const prefs={...containerPrefs(session.owner),...input};
+          db.prepare('INSERT INTO account_container_preferences VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET show_all=excluded.show_all,developer_records=excluded.developer_records').run(session.owner,Number(prefs.showAll),Number(prefs.developerRecords));
+          return answer(200,prefs);
+        }
         const accountFiles=accountBinaryFiles.exec(url.pathname);
         if(accountFiles){
           const owner=accounts.current(req)?.owner;
@@ -367,7 +379,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
           const unsecure=!!registry.brand(client)?.local;
           db.prepare('INSERT OR IGNORE INTO app_storage(client) VALUES(?)').run(client);
           if(req.method==='GET')return answer(200,{name:registry.brand(client)?.name??'App storage',icon:registry.brand(client)?.iconUrl??registry.brand(client)?.icon??null,...usage(client),capacity:capacity(client),storageOverride:!!setting(client).capacity_override,hasKey:!!setting(client).secret,verified:serviceEnabled,unsecure,
-            ...sharing(client),backupPolicy:snapshots.policy(client)?{...snapshots.policy(client),selection:JSON.parse(snapshots.policy(client).selection)}:null,canSetBackupPolicy:!!owned,protectedStorageSupport:registry.supportsProtectedStorage(client),canSetProtectedStorageSupport:!!owned&&!unsecure,sources:this.sharingSources(client,session.owner),showInFiles:!!visible.get(client),canShowInFiles:!!(owned&&serviceEnabled),canBrowseService:!!(owned&&serviceEnabled)});
+            ...sharing(client),backupPolicy:snapshots.policy(client)?{...snapshots.policy(client),selection:JSON.parse(snapshots.policy(client).selection)}:null,canSetBackupPolicy:!!owned,protectedStorageSupport:registry.supportsProtectedStorage(client),canSetProtectedStorageSupport:!!owned&&!unsecure,sources:this.sharingSources(client,session.owner),showInFiles:!!containerPrefs(session.owner).showAll,canShowInFiles:false,canBrowseService:!!(owned&&serviceEnabled)});
           if(req.method!=='POST'||!accounts.allowsMutation(req)||!accounts.recentlyConfirmed(req))fail(403,'Confirm your identity before changing app storage.');
           const input=await body(req);
           if(input.action==='protected-storage-support'){
@@ -390,8 +402,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
           if(unsecure&&input.confirmUnsecure!==true)fail(422,'Confirm editing sharing for an unsecure app.');
           if(input.action==='file-visibility'){
             if(!owned||!serviceEnabled||typeof input.enabled!=='boolean')fail(403,'Only the developer of a verified app can change file browser visibility.');
-            if(input.enabled)db.prepare('INSERT OR IGNORE INTO app_file_visibility VALUES(?)').run(client);
-            else db.prepare('DELETE FROM app_file_visibility WHERE client=?').run(client);
+            // Legacy client field is obsolete; account-wide preferences govern browsing.
             return answer(200,{ok:true});
           }
           if(input.action==='rotate-key'){

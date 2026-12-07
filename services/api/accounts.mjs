@@ -396,7 +396,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     const challenge = challenges.get(id);
     challenges.delete(id);
     requireCondition(challenge && challenge.action === action && challenge.expires > now() &&
-      (challenge.target&&action==='reauth'||challenge.sessionHash===active?.hash), 400, 'This passkey request expired. Start again.');
+      (challenge.target&&(action==='reauth'||action==='add')||challenge.sessionHash===active?.hash), 400, 'This passkey request expired. Start again.');
     return challenge;
   }
 
@@ -675,12 +675,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       for(const [id,value] of desktopConfirmations)if(value.expires<=now()||value.hash===active.hash)desktopConfirmations.delete(id);
       requireCondition(desktopConfirmations.size<1000,429,'Too many confirmations.');
       requireCondition(input.folder===undefined||typeof input.folder==='string'&&/^[A-Za-z0-9_-]{43}$/.test(input.folder),422,'Invalid folder confirmation.');
-      const code=token();desktopConfirmations.set(digest(code),{owner:active.owner,hash:active.hash,expires:now()+120000,scope:input.folder??null});
+      const code=token();desktopConfirmations.set(digest(code),{owner:active.owner,hash:active.hash,expires:now()+120000,scope:input.folder??null,enroll:input.enroll===true});
       return {url:origin+'/reauth?request='+code,ticket:code};
     }
     if(pathname==='/account/reauth/desktop/status'){
       const item=typeof input.ticket==='string'&&desktopConfirmations.get(digest(input.ticket));
       requireCondition(active&&item&&!item.scope&&item.hash===active.hash&&item.expires>now(),404,'Confirmation expired.');
+      if(item.enroll){if(item.passkey)desktopConfirmations.delete(digest(input.ticket));return {approved:!!item.passkey,...(item.passkey?{passkey:item.passkey}:{})};}
       if(item.approved)desktopConfirmations.delete(digest(input.ticket));
       return {approved:!!item.approved};
     }
@@ -917,7 +918,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
 
     const action = pathname.split('/')[2];
     requireCondition(['signup', 'login', 'add','reauth'].includes(action), 404, 'Account route unavailable.');
-    if(action==='add')recent(active);
+    const enrollment=action==='add'&&typeof input.request==='string'&&desktopConfirmations.get(digest(input.request));
+    const enrolledTarget=enrollment?.enroll&&enrollment.approved&&!enrollment.passkey&&enrollment.expires>now()&&lookupSession.get(enrollment.hash,now())?.owner===enrollment.owner&&available(enrollment.owner)?enrollment:null;
+    if(action==='add'){if(input.request!==undefined)requireCondition(enrolledTarget&&req.headers.origin===origin&&!nativeRequest(req),403,'Passkey enrollment expired.');else recent(active);}
     else if(action!=='reauth')allowNewSignIn(req,active,input);
     if (pathname.endsWith('/options')) {
       if(action==='signup')checkBrowserCapacity(req,undefined);
@@ -943,7 +946,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       }
       const name = passkeyLabel(input.name);
       requireCondition(input.name === undefined || name, 422, 'Enter a passkey name of up to 64 characters.');
-      const owner = action==='signup'?randomUUID():active.owner;
+      const owner = action==='signup'?randomUUID():enrolledTarget?.owner??active.owner;
       let signupUsername;
       if (action === 'signup') {
         const result = validateUsername(input.username,reservedNames);
@@ -959,11 +962,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         excludeCredentials: keys.all(owner).map(({ id, transports }) => ({ id, transports: JSON.parse(transports) })),
         authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
       });
-      prepare(res, { action, owner, name, signupUsername, expected: options.challenge, sessionHash: active?.hash });
+      prepare(res, { action, owner, name, signupUsername, expected: options.challenge, sessionHash: active?.hash,...(enrolledTarget?{target:enrolledTarget.hash,request:input.request}:{}) });
       return options;
     }
     requireCondition(pathname.endsWith('/finish'), 404, 'Account route unavailable.');
     const challenge = consume(req, action, active,action==='login'&&input.autofill===true);
+    if(action==='add'&&challenge.target)requireCondition(enrolledTarget&&challenge.target===enrolledTarget.hash&&challenge.request===input.request&&challenge.owner===enrolledTarget.owner,403,'Passkey enrollment expired.');
+    if(action==='add'&&enrolledTarget)requireCondition(challenge.target===enrolledTarget.hash,403,'Passkey enrollment expired.');
     requireCondition(input.response && typeof input.response.id === 'string', 400, 'Invalid passkey response.');
     if (action === 'login'||action==='reauth') {
       const saved = key.get(input.response.id);
@@ -1032,7 +1037,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     }
     db.exec('BEGIN IMMEDIATE');
     try {
-      if(action==='add')requireCondition(session(req),401,'Sign in first.');
+      if(action==='add')requireCondition(enrolledTarget?lookupSession.get(enrolledTarget.hash,now())?.owner===challenge.owner&&available(challenge.owner)&&!enrolledTarget.passkey&&enrolledTarget.expires>now():session(req),401,'Sign in first.');
       if (action === 'signup') {
         ensureAvailable(challenge.signupUsername);
         q('DELETE FROM signup_usernames WHERE expires<=?').run(now());
@@ -1051,6 +1056,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       throw error;
     }
     if (action === 'signup') login(req,res,challenge.owner);
+    if(enrolledTarget)enrolledTarget.passkey={id:credential.id,label};
     return { ok:true, passkey:{ id:credential.id, label } };
   }
 

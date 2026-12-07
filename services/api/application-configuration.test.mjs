@@ -67,9 +67,10 @@ test('app configuration round trips without secrets and applies authorized chang
     const saved=await send('/',{method:'PUT',body:revised});
     assert.equal(saved.status,200);
     const receipt=await saved.json();
+    delete revised.configuration.storage.showInFiles;
     assert.deepEqual(receipt.configuration,revised.configuration);
     assert.equal(registry.brand('journal-app').verified,1);
-    assert.deepEqual(Object.keys(receipt.configuration.storage).sort(),['requests','shared','showInFiles']);
+    assert.deepEqual(Object.keys(receipt.configuration.storage).sort(),['requests','shared']);
     assert.equal(data.authorize('member','journal-app',['garden-app/plants']),true);
     assert.equal(data.permissions('member')[0].enabled,true);
     assert.equal((await send('/',{method:'PUT',body:initial})).status,409);

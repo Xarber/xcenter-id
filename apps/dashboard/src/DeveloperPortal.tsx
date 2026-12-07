@@ -1,3 +1,4 @@
+import ContainerPreferences from './ContainerPreferences';
 import NativeActionButton from './NativeActionButton';
 import type {NativeDetail} from './native-navigation';
 import {type DashboardTheme} from './native-surfaces';
@@ -216,7 +217,7 @@ export default function DeveloperPortal({token,colors,detail,openDetail,active}:
   return <Animated.View entering={entering} style={styles.content}>
     {!detail&&<><Text accessibilityRole="header" style={[styles.title, { color: ink }]}>Developer apps</Text>
     <Text style={{ color: ink }}>Register an exact HTTPS callback, then verify your domain to activate sign-in.</Text>
-    {action('Manage developer profile',()=>openDetail({kind:'developer-profile'}),saving)}</>}
+    {action('Manage developer profile',()=>openDetail({kind:'developer-profile'}),saving)}<ContainerPreferences developer token={token} colors={{ink,muted:colors?.muted??ink}}/></>}
     {apps && <>
       {!detail&&action('Register a new app',()=>openDetail({kind:'developer-register'}))}
       {!editing&&creating&&<>

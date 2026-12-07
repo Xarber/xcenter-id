@@ -652,7 +652,7 @@ test('native folder enrollment and browser passkey unlock stay bound to the requ
 
 test('photo libraries keep original image bytes and enforce the folder type on every write path',async t=>{
   const sharp=(await import('sharp')).default;
-  const original=await sharp({create:{width:20,height:12,channels:3,background:'#2655a0'}}).withExif({IFD0:{Artist:'Synthetic fixture'}}).jpeg().toBuffer();
+  const original=await sharp({create:{width:20,height:12,channels:3,background:'#2655a0'}}).withExif({IFD0:{Artist:'Synthetic fixture'},IFD2:{DateTimeOriginal:'2026:12:07 09:12:34'},IFD3:{GPSLatitudeRef:'N',GPSLatitude:'45/1 30/1 0/1',GPSLongitudeRef:'E',GPSLongitude:'9/1 15/1 0/1'}}).jpeg().toBuffer();
   const handler=createAccountFiles({database:':memory:',key:randomBytes(32),origin,
     accounts:{current:req=>({owner:req.headers.cookie==='fixture=other'?'other':'owner',hash:req.headers.cookie??'fixture=owner'}),allowsMutation:req=>req.headers.origin===origin}});
   const server=createServer((req,res)=>void handler(req,res,new URL(req.url,origin).pathname).catch(error=>res.writeHead(500).end(error.message))).listen(0,'127.0.0.1');
@@ -672,7 +672,12 @@ test('photo libraries keep original image bytes and enforce the folder type on e
   assert.equal(preview.status,200,await preview.clone().text());
   assert.equal((await sharp(Buffer.from((await preview.json()).preview,'base64')).metadata()).format,'jpeg');
   assert.equal((await call('/'+id+'?preview=1','GET',undefined,'fixture=other')).status,404);
-  assert.equal((await call('/'+id+'?preview=full')).status,200);
+  const full=await call('/'+id+'?preview=full');assert.equal(full.status,200);const fullDetails=await full.json();assert.equal(fullDetails.shootTime,'2026-12-07 09:12:34');assert.equal(fullDetails.location,'45.50000°, 9.25000°');
+  assert.equal((await call('/'+id,'PATCH',{favorite:true},'fixture=other')).status,404);
+  assert.equal((await call('/'+id,'PATCH',{favorite:true})).status,200);
+  assert.equal((await (await call('?folder='+folder)).json()).files[0].favorite,true);
+  assert.equal((await call('/'+id,'PATCH',{favorite:false})).status,200);
+  assert.equal((await (await call('?folder='+folder)).json()).files[0].favorite,false);
   assert.equal((await call('/'+id+'?preview=full','GET',undefined,'fixture=other')).status,404);
   assert.equal((await call('/folders/'+folder,'PATCH',{name:'Renamed'})).status,200);
   assert.equal((await call('/folders/'+folder,'PATCH',{kind:'regular'})).status,200);

@@ -129,7 +129,7 @@ export async function shareDownload(path:string,name:string,token:string) {
 export async function nativePhotoRendition(id:string,token:string,full:boolean,signal:AbortSignal){
   try{
     const result=await nativeRequest('files/'+id+'?preview='+(full?'full':'1'),token,undefined,'GET',signal);
-    if(typeof result?.preview==='string'&&result.preview)return result.preview as string;
+    if(typeof result?.preview==='string'&&result.preview)return {preview:result.preview as string,shootTime:result.shootTime as string|undefined,location:result.location as string|undefined};
     throw new AccountRequestError(422,'No preview returned.');
   }catch(error){
     if(signal.aborted||!(error instanceof AccountRequestError)||![422,503].includes(error.status))throw error;
@@ -164,7 +164,7 @@ export async function nativePhotoRendition(id:string,token:string,full:boolean,s
     const scale=Math.min(1,max/Math.max(decoded.width,decoded.height));
     const result=await ImageManipulator.manipulate(decoded).resize({width:Math.max(1,Math.round(decoded.width*scale)),height:Math.max(1,Math.round(decoded.height*scale))}).renderAsync();
     const output=await result.saveAsync({format:SaveFormat.JPEG,compress:full?.88:.75,base64:true});
-    try{if(signal.aborted||!output.base64)throw new Error('Preview unavailable.');return output.base64;}
+    try{if(signal.aborted||!output.base64)throw new Error('Preview unavailable.');return {preview:output.base64};}
     finally{const saved=new File(output.uri);if(saved.exists)saved.delete();}
   }finally{if(directory.exists)directory.delete();}
 }

@@ -24,7 +24,7 @@ export function appConfiguration({accounts,registry,applicationData}){
       return {version:1, profile:{name:app.name,description:app.description,repository:app.repository,callbacks:app.callbacks,icon:app.icon??null},
         requirements:app.requirements,
         access:{private:access.private,allowRequests:access.requests,readerTrust:registry.readerTrust(id)},
-        storage:app.client&&applicationData?{...applicationData.sharing(app.client),showInFiles:applicationData.fileVisibility(app.client)}:null};
+        storage:app.client&&applicationData?{...applicationData.sharing(app.client)}:null};
     };
     const initial=lookup();
     if(!initial)return answer(404,{error:'Registration unavailable.'});
@@ -64,15 +64,12 @@ export function appConfiguration({accounts,registry,applicationData}){
       let applyStorage;
       if(!same(storage,before.storage)){
         if(!current.client||!registry.has(current.client)||!applicationData)return answer(422,{error:'Activate the registration before editing storage.'});
-        if(!objectKeys(storage,['shared','requests','showInFiles'])||typeof storage.showInFiles!=='boolean')return answer(422,{error:'Check the storage settings.'});
-        if(storage.showInFiles!==before.storage.showInFiles&&!current.verified)return answer(403,{error:'Showing data in Files requires a verified app.'});
+        if(!objectKeys(storage,['shared','requests'])&&!objectKeys(storage,['shared','requests','showInFiles']))return answer(422,{error:'Check the storage settings.'});
         const sharingChanged=!same([storage.shared,storage.requests],[before.storage.shared,before.storage.requests]);
         const plan=sharingChanged?applicationData.prepareSharing(current.client,storage):null;
         applyStorage=(db,schema)=>{
           if(plan)writeSharing(db,schema,current.client,plan);
-          if(storage.showInFiles===before.storage.showInFiles)return;
-          if(storage.showInFiles)db.prepare('INSERT OR IGNORE INTO hosted_config.app_file_visibility VALUES(?)').run(current.client);
-          else db.prepare('DELETE FROM hosted_config.app_file_visibility WHERE client=?').run(current.client);
+
         };
       }
       if(!registry.saveConfiguration(owner,id,{profile:nextProfile,requirements,access},applyStorage)){

@@ -88,7 +88,7 @@ test('verified app databases isolate users and services, encrypt records and gat
   assert.equal(await capacity(app),30*mb);
 
   assert.equal((await request('/account/file-containers/a',{cookie:'user'})).status,404);
-  assert.equal((await manage(0,{action:'file-visibility',enabled:true})).status,200);
+  assert.equal((await request('/account/file-container-preferences',{cookie:'session',origin:'https://id.example.test','x-authnjs-request':'account-consent',method:'POST',body:{developerRecords:true}})).status,200);
   assert.equal(data.containers('user1').find(item=>item.client==='a').showInFiles,true);
   assert.equal(data.containers('user1').find(item=>item.client==='a').canManage,false);
   const container=(path='',extra={})=>request('/account/file-containers/a'+path,{cookie:'session',...extra});
@@ -129,7 +129,7 @@ test('verified app databases isolate users and services, encrypt records and gat
   assert.deepEqual(await (await container('/posts/one')).json(),{private:true});
   assert.equal((await container('/posts/one',{...details,method:'DELETE',body:{revision:1}})).status,200);
   assert.equal((await container('/posts/one')).status,404);
-  assert.equal((await manage(0,{action:'file-visibility',enabled:false})).status,200);
+  assert.equal((await request('/account/file-container-preferences',{cookie:'session',origin:'https://id.example.test','x-authnjs-request':'account-consent',method:'POST',body:{developerRecords:false}})).status,200);
   assert.equal((await container('/posts/one')).status,404);
   data.revokeApp('user1','a');
   assert.equal(data.accountUsage('user1'),0);
@@ -220,7 +220,7 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   assert.equal((await start(user,{name:'other.zip',size:100001})).status,409);
   assert.equal((await status(stranger,id)).status,404);
   assert.equal((await complete(user,id)).status,409);
-  assert.equal(data.containers('player').length,0);
+  assert.ok(data.containers('player').some(app=>app.client==='backup'&&app.bytes===0&&app.showInFiles));
   const content=Buffer.alloc(600000,42);
   const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
   assert.equal((await write(user,id,0,content.subarray(0,chunkSize))).status,200);
@@ -265,10 +265,15 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   assert.equal((await call(files+'/'+id,{token:user,method:'PUT',payload:{browseable:false}})).status,200);
   assert.equal((await call(browser+'/'+id,{cookie:'player'})).status,404);
   assert.deepEqual(await list(browser,{cookie:'player'}),[]);
+  assert.equal(data.containers('player')[0].showInFiles,true);
+  assert.equal((await call('/account/file-container-preferences',{cookie:'player',method:'POST',payload:{showAll:false}})).status,200);
   assert.equal(data.containers('player')[0].showInFiles,false);
   assert.equal((await start(user,{name:'invalid.zip',size:1,editable:true})).status,422);
   assert.equal((await call(files+'/'+id,{token:user,method:'PUT',payload:{browseable:true,editable:true}})).status,200);
   assert.equal((await list(browser,{cookie:'player'}))[0].editable,true);
+  assert.equal(data.containers('player')[0].showInFiles,true);
+  assert.equal((await call('/account/file-container-preferences',{cookie:'player',method:'POST',payload:{developerRecords:true}})).status,200);
+  assert.equal(data.containers('player')[0].canManage,false);
   const edit=(path,method,payload)=>call(browser+path,{cookie:'player',method,payload});
   assert.equal((await call(browser+'/'+id,{cookie:'stranger',method:'PUT',payload:{name:'foreign.zip'}})).status,404);
   assert.equal((await fetch(base+browser+'/'+id,{method:'DELETE',headers:{cookie:'player'}})).status,403);
@@ -420,12 +425,12 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   const devFile=(await (await start(developer,{name:'dev.bin',size:0})).json()).id;
   assert.equal((await complete(developer,devFile)).status,201);
   assert.deepEqual(await list(browser,{cookie:'developer'}),[]);
-  assert.equal((await manage({action:'file-visibility',enabled:true})).status,200);
+  assert.equal((await call('/account/file-container-preferences',{cookie:'developer',method:'POST',payload:{developerRecords:true}})).status,200);
   const [empty]=await list(browser,{cookie:'developer'});
   assert.equal(empty.id,devFile);
   assert.equal(empty.sha256,digest(''));
   assert.equal((await call('/account/file-containers/backup',{cookie:'developer'})).status,200);
-  assert.equal((await manage({action:'file-visibility',enabled:false})).status,200);
+  assert.equal((await call('/account/file-container-preferences',{cookie:'developer',method:'POST',payload:{developerRecords:false}})).status,200);
   assert.equal((await call('/account/file-containers/backup',{cookie:'developer'})).status,404);
   assert.equal((await call(browser+'/'+devFile,{cookie:'developer'})).status,404);
 

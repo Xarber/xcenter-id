@@ -45,7 +45,7 @@ import DeveloperPortal from './DeveloperPortal';
 
 type Device = {id:string;label:string;created:number;current:boolean};
 type ConnectedApp = {client:string;label:string;icon?:string|null;verified?:boolean;description?:string};
-type Entry = {kind?:'photos';id:string;name:string;size:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
+type Entry = {favorite?:boolean;kind?:'photos';id:string;name:string;size:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
 type Files = {appContainers?:Container[];secureFolders?:boolean;folders:Entry[];files:Entry[];breadcrumbs:Entry[];categories:Record<string,number>;used:number;limit:number};
 type Grant = {source:string;destination:string;expires:number};
 type SampleGrant = {source:string;destination:string;sourceName:string;app:string;shared:boolean;expires:number|null};
@@ -677,7 +677,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           <Text style={{color:colors.muted}}>{formatBytes(files.categories[id]??0)}</Text>
         </View>)}
         {!!files.appContainers?.length&&<><Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>App containers in your account</Text>
-          {files.appContainers.map(app=>row(app.client,app.name,formatBytes(app.bytes),<AppIcon icon={app.icon} color={colors.accent}/>))}</>}
+          {files.appContainers.map(app=><View key={app.client} style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:8}}><AppIcon icon={app.icon} color={colors.accent}/><View style={{flex:1}}><Text numberOfLines={1} style={{color:colors.ink,fontWeight:'700'}}>{app.name}</Text><Text style={{color:colors.muted}}>{formatBytes(app.bytes)}</Text></View></View>)}</>}
       </>;
       break;
     case 'files': {
@@ -790,6 +790,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             </ScrollView>
           </SafeAreaView>
         </Modal>
+<NativeFileDrop enabled={!!files&&fileNavigation.active&&active} color={colors.muted} line={colors.line} maxBytes={Math.max(0,(files?.limit??0)-(files?.used??0))} accept={(uri,name)=>{try{transfers.add([droppedTransfer(uri,name)],folder,api,()=>void refreshFiles().catch(report),report);}catch(error){report(error);}}} report={setStatus}>
         <View style={styles.finderToolbar}><View style={[styles.actions,{flex:1}]}>
           {button('Your files',()=>openFolder(null))}
           {files?.breadcrumbs.map(item=><View key={item.id}>{button(item.name,()=>openFolder(item.id,item.name))}</View>)}
@@ -799,7 +800,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           transfers.add(selected,folder,api,()=>void refreshFiles().catch(report),report);
         }).catch(report);})}
         </View>
-        {files&&fileNavigation.active&&active&&<NativeFileDrop color={colors.muted} line={colors.line} maxBytes={Math.max(0,files.limit-files.used)} accept={(uri,name)=>{try{transfers.add([droppedTransfer(uri,name)],folder,api,()=>void refreshFiles().catch(report),report);}catch(error){report(error);}}} report={setStatus}/>}
+        </NativeFileDrop>
         {photoLibrary&&paragraph('Photo library · Original photos are preserved.')}
         {!photoLibrary&&<View style={fileLine}><Text accessibilityRole="header" style={[styles.finderName,{color:colors.muted}]}>Name</Text>
           <Text accessibilityRole="header" style={{color:colors.muted}}>Size</Text></View>}
@@ -839,11 +840,11 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {!row.finishing&&icon('Cancel upload of '+row.name,'close-outline',()=>transfers.cancel(row.key))}
           </View>;
         })}
-        {photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{files?.files.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} {...menuProps(item,false)} onPress={()=>setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} token={token} color={colors.accent}/>}</Pressable>)}</View>}
+        {photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{files?.files.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} onLongPress={()=>setSelectedPhoto(item.id)} onPress={()=>setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} token={token} color={colors.accent}/>}</Pressable>)}</View>}
         {photoLibrary&&selectedPhoto&&fileNavigation.active&&active&&<NativePhotoViewer items={files?.files??[]} selected={selectedPhoto} token={token} close={()=>setSelectedPhoto(null)}
           select={setSelectedPhoto} download={item=>run(()=>shareDownload('files/'+item.id,item.name,token))}
-          actions={item=>{setSelectedPhoto(null);requestAnimationFrame(()=>showDialog(item.name,undefined,[...itemActions(item,false),{text:'Cancel',style:'cancel'}]));}}/>}
-        <View>{files?.files.filter(item=>!photoLibrary||renameEntry?.id===item.id||sharing===item.id).map(item=><View key={item.id} style={undefined}>
+          folder={folder} secure={!!files?.breadcrumbs.some(ancestor=>ancestor.secure)} refresh={refreshFiles}/>}
+        <View>{files?.files.filter(()=>!photoLibrary).map(item=><View key={item.id} style={undefined}>
           <View style={photoLibrary?{gap:8}:fileLine}>
             {photoLibrary&&fileNavigation.active?<NativePhotoPreview key={item.id} id={item.id} token={token} color={colors.accent}/>:<Ionicons name="document-outline" size={20} color={colors.accent} accessible={false}/>}
             {renameEntry?.id===item.id?renderNameEditor('File name',renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,false),()=>setRenameEntry(null)):
@@ -1201,14 +1202,14 @@ const styles=StyleSheet.create({
   dot:{width:10,height:10,borderRadius:6},
 });
 
-function NativePhotoPreview({id,token,color,full=false}:{id:string;token:string;color:string;full?:boolean}){
+function NativePhotoPreview({id,token,color,full=false,onDetails}:{id:string;token:string;color:string;full?:boolean;onDetails?:(details:{shootTime?:string;location?:string})=>void}){
   const [preview,setPreview]=useState('');
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
     setPreview('');setFailed(false);
     const controller=new AbortController();
     void loadPhotoPreview(controller.signal,()=>nativePhotoRendition(id,token,full,controller.signal),full).then(result=>{
-      if(!controller.signal.aborted)setPreview(result);
+      if(!controller.signal.aborted){setPreview(result.preview);if(full)onDetails?.(result);}
     }).catch(()=>{if(!controller.signal.aborted)setFailed(true);});
     return ()=>controller.abort();
   },[id,token,full]);
@@ -1217,34 +1218,55 @@ function NativePhotoPreview({id,token,color,full=false}:{id:string;token:string;
   </View>;
 }
 
-function NativePhotoViewer({items,selected,token,close,select,download,actions}:{items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;actions:(item:Entry)=>void}){
-  const {width}=useWindowDimensions();
-  const list=useRef<FlatList<Entry>>(null);
-  const index=Math.max(0,items.findIndex(item=>item.id===selected));
-  const item=items[index];
+function NativePhotoViewer({items,selected,token,close,select,download,folder,secure,refresh}:{items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;folder:string|null;secure:boolean;refresh:()=>Promise<unknown>}){
+  const {width}=useWindowDimensions(),list=useRef<FlatList<Entry>>(null);
+  const index=Math.max(0,items.findIndex(item=>item.id===selected)),item=items[index];
+  const [action,setAction]=useState<'menu'|'rename'|'move'|'friend'|'delete'|null>(null);
+  const [details,setDetails]=useState<{shootTime?:string;location?:string}>({});
+  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[name,setName]=useState('');
+  const [destinations,setDestinations]=useState<FolderDestination[]>([]),[target,setTarget]=useState<string|null>(folder);
+  const [people,setPeople]=useState<{id:string;username:string}[]>([]);
+  useEffect(()=>{setDetails({});setAction(null);setError('');},[selected]);
   if(!item)return null;
-  const control=(label:string,icon:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({pressed})=>({width:48,height:48,borderRadius:24,backgroundColor:pressed?'#334054':'#202b3c',alignItems:'center',justifyContent:'center'})}><Ionicons name={icon} size={23} color="#edf3ff"/></Pressable>;
+  const control=(label:string,icon:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void,caption?:string)=> <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} style={({pressed})=>({minWidth:48,height:48,paddingHorizontal:caption?18:0,borderRadius:16,backgroundColor:pressed?'#334054':'#202b3c',alignItems:'center',justifyContent:'center',flexDirection:'row',gap:7})}><View><Ionicons name={icon} size={23} color={label==='Delete photo'?'#ff9c9c':'#edf3ff'}/>{label==='Unfavorite'&&<View style={{position:'absolute',left:1,top:11,width:22,height:2,backgroundColor:'#edf3ff',transform:[{rotate:'-45deg'}]}}/>}</View>{caption&&<Text style={{color:'#edf3ff',fontWeight:'600'}}>{caption}</Text>}</Pressable>;
+  const choice=(label:string,icon:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void)=><Pressable disabled={busy} accessibilityRole="button" onPress={onPress} style={{flexDirection:'row',alignItems:'center',gap:12,padding:12,minHeight:46,borderBottomWidth:1,borderColor:'#39465d'}}><Ionicons name={icon} size={20} color="#edf3ff"/><Text style={{color:'#edf3ff',flex:1}}>{label}</Text></Pressable>;
   function go(next:number){if(!items[next])return;select(items[next].id);list.current?.scrollToIndex({index:next,animated:true});}
-  return <Modal visible presentationStyle="fullScreen" onRequestClose={close}>
+  async function mutate(data:object,method='PATCH',dismiss=false){if(busy)return;setBusy(true);setError('');try{
+    if(method==='friend')await nativeRequest('files/shared',token,{file:item.id,...data});
+    else await nativeRequest('files/'+item.id,token,data,method);
+    if(dismiss)close();setAction(null);await refresh();
+  }catch(e){setError(e instanceof Error?e.message:'Could not complete action.');}finally{setBusy(false);}}
+  function fetchDestinations(){setAction('move');setTarget(folder);void nativeRequest('files/destinations',token).then(result=>setDestinations(result.folders)).catch(e=>setError(e.message));}
+  function fetchFriends(){setAction('friend');setPeople([]);void nativeRequest('friends',token).then(result=>setPeople(result.friends)).catch(e=>setError(e.message));}
+  return <Modal visible presentationStyle="fullScreen" onRequestClose={()=>action?setAction(null):close()}>
     <SafeAreaView style={{flex:1,backgroundColor:'#0b1220'}}>
       <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:14,paddingVertical:8,gap:12}}>
-        {control('Close photo','chevron-back',close)}
-        <View style={{flex:1,alignItems:'center'}}><Text numberOfLines={1} style={{color:'#edf3ff',fontWeight:'700'}}>{item.name}</Text><Text style={{color:'#aebdd7',fontSize:12}}>{index+1} of {items.length}</Text></View>
-        {control('Photo options','ellipsis-horizontal',()=>actions(item))}
+        {control('Back','chevron-back',close)}
+        <View style={{flex:1,minWidth:0,alignItems:'center'}}><Text numberOfLines={1} style={{color:'#edf3ff',fontWeight:'700'}}>{item.name}</Text>{details.shootTime&&<Text numberOfLines={1} style={{color:'#aebdd7',fontSize:12}}>{details.shootTime}</Text>}{details.location&&<Text numberOfLines={1} style={{color:'#aebdd7',fontSize:12}}>{details.location}</Text>}</View>
+        {control('Photo options','ellipsis-horizontal',()=>setAction(action?null:'menu'))}
       </View>
       <FlatList ref={list} horizontal pagingEnabled data={items} keyExtractor={file=>file.id} initialScrollIndex={index}
         getItemLayout={(_data,i)=>({length:width,offset:width*i,index:i})} showsHorizontalScrollIndicator={false}
-        initialNumToRender={2} maxToRenderPerBatch={3} windowSize={3} style={{flex:1}}
+        initialNumToRender={2} maxToRenderPerBatch={3} windowSize={3} style={{flex:1}} scrollEnabled={!action}
         onMomentumScrollEnd={event=>{const next=items[Math.round(event.nativeEvent.contentOffset.x/width)];if(next)select(next.id);}}
-        renderItem={({item:file,index:i})=><View style={{width,flex:1,justifyContent:'center'}}>{Math.abs(i-index)<=1&&<NativePhotoPreview id={file.id} token={token} color="#a5bdff" full/>}</View>}/>
+        renderItem={({item:file,index:i})=><View style={{width,flex:1,justifyContent:'center'}}>{Math.abs(i-index)<=1&&<NativePhotoPreview id={file.id} token={token} color="#a5bdff" full={i===index} onDetails={value=>{if(i===index)setDetails(value);}}/>}</View>}/>
       <FlatList horizontal data={items} keyExtractor={file=>file.id} showsHorizontalScrollIndicator={false} style={{flexGrow:0,height:58,marginVertical:10}} contentContainerStyle={{gap:5,paddingHorizontal:14}}
         renderItem={({item:file,index:i})=><Pressable accessibilityRole="button" accessibilityLabel={'View '+file.name} accessibilityState={{selected:i===index}} onPress={()=>go(i)} style={{width:52,height:52,borderRadius:7,borderWidth:i===index?2:0,borderColor:'#a5bdff',overflow:'hidden'}}><NativePhotoPreview id={file.id} token={token} color="#a5bdff"/></Pressable>}/>
       <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:18,paddingBottom:6}}>
-        {control('Share or download original','share-outline',()=>download(item))}
-        {control('Previous photo','chevron-back',()=>go(index-1))}
-        {control('Next photo','chevron-forward',()=>go(index+1))}
-        {control('Photo actions','ellipsis-horizontal',()=>actions(item))}
+        {control('Share original','share-outline',()=>download(item))}
+        {control(item.favorite?'Unfavorite':'Favorite','star-outline',()=>void mutate({favorite:!item.favorite}),' '+(item.favorite?'Unfavorite':'Favorite'))}
+        {control('Delete photo','trash-outline',()=>setAction('delete'))}
       </View>
+      {action&&<View style={{position:'absolute',top:78,right:14,left:14,maxHeight:'70%',backgroundColor:'#202b3c',borderRadius:16,padding:12,borderWidth:1,borderColor:'#39465d'}}>
+        <ScrollView keyboardShouldPersistTaps="handled">
+        {action==='menu'?<>{!secure&&choice('Share with friend','person-add-outline',fetchFriends)}{choice('Rename','pencil-outline',()=>{setName(item.name);setAction('rename');})}{choice('Move','folder-open-outline',fetchDestinations)}{choice('Delete','trash-outline',()=>setAction('delete'))}</>:
+        action==='rename'?<><TextInput accessibilityLabel="File name" value={name} onChangeText={setName} style={{color:'#edf3ff',borderWidth:1,borderColor:'#39465d',padding:10,borderRadius:8}}/>{choice('Save','checkmark-outline',()=>{if(name.trim())void mutate({name:name.trim()});})}</>:
+        action==='move'?<>{[{id:null,label:'Your files'},...destinationLabels(destinations)].map(entry=><View key={entry.id??'root'}>{choice((target===entry.id?'✓ ':'')+entry.label,'folder-outline',()=>setTarget(entry.id))}</View>)}{choice('Move','checkmark-outline',()=>{if(target!==folder)void mutate({folder:target},'PATCH',true);})}</>:
+        action==='friend'?people.length?people.map(person=><View key={person.id}>{choice('@'+person.username,'person-outline',()=>void mutate({friend:person.id},'friend'))}</View>):<Text style={{color:'#edf3ff'}}>No friends available.</Text>:
+        <><Text style={{color:'#edf3ff',padding:12}}>Delete this photo permanently?</Text>{choice('Delete','trash-outline',()=>void mutate({},'DELETE',true))}</>}
+        {choice('Cancel','close-outline',()=>setAction(null))}
+        </ScrollView>
+      </View>}{!!error&&<Text accessibilityRole="alert" style={{position:'absolute',bottom:70,left:16,right:16,color:'#ffb6b6',backgroundColor:'#202b3c',padding:12}}>{error}</Text>}
     </SafeAreaView>
   </Modal>;
 }

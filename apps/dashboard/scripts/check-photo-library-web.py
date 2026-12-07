@@ -34,11 +34,17 @@ def handle(route):
         elif url.path=='/account/files/uploads/fixture-upload':
             uploads.append((route.request.method,route.request.post_data_json))
             data={'ok':True}
+        elif url.path=='/account/friends':data={'friends':[{'id':'friend-fixture','username':'friend'}]}
+        elif url.path=='/account/files/shared':data={'ok':True}
+        elif url.path.startswith('/account/files/') and route.request.method=='PATCH':
+            entry=next(item for item in entries if item['id']==url.path.split('/')[-1])
+            entry.update(route.request.post_data_json)
+            data={'ok':True}
         elif url.path=='/account/me':data={'account':account}
         elif url.path=='/account/switcher':data={'accounts':accounts}
         elif url.path=='/account/files':
             data={'files':entries if parse_qs(url.query).get('folder') else [],'folders':[],'breadcrumbs':[{'id':folder,'name':'Photo library','kind':'photos'}] if parse_qs(url.query).get('folder') else [],'categories':{},'used':9600,'total':3,'limit':1000000,'secureFolders':True}
-        elif url.path.startswith('/account/files/') and url.query in ['preview=1','preview=full']:data={'preview':photos[int(url.path[-1])]}
+        elif url.path.startswith('/account/files/') and url.query in ['preview=1','preview=full']:data={'preview':photos[int(url.path[-1])],'shootTime':'2026-12-07 09:12:34','location':'45.50000°, 9.25000°'}
         else:data={}
         return route.fulfill(json=data)
     file=assets/url.path.lstrip('/')
@@ -47,7 +53,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
     for kind,width,height in [('desktop',1280,800),('mobile',390,844)]:
         context=browser.new_context(viewport={'width':width,'height':height},service_workers='block')
-        context.add_init_script("localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');localStorage.setItem('authnjs.dashboard.lastRelease','1.6.0');")
+        context.add_init_script("localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');localStorage.setItem('authnjs.dashboard.lastRelease','1.7.0');")
         context.route('**/*',handle)
         page=context.new_page()
         page.goto('https://id.example.test/files?folder='+folder)
@@ -58,6 +64,7 @@ with sync_playwright() as p:
         page.get_by_role('button',name='View Photo 1.jpg').click(button='right')
         expect(page.get_by_role('button',name='Rename',exact=True).last).to_be_visible()
         page.get_by_role('button',name='Cancel',exact=True).last.click()
+        page.get_by_role('button',name='Back',exact=True).click()
         uploads.clear()
         page.locator('section:has(.xc-photo-preview)').first.evaluate("""el=>{const dt=new DataTransfer();dt.items.add(new File([new Uint8Array([255,216,255,217])],'drop.jpg',{type:'image/jpeg'}));el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));}""")
         page.wait_for_timeout(1000)
@@ -66,14 +73,26 @@ with sync_playwright() as p:
         page.get_by_role('button',name='View Photo 1.jpg').click()
         expect(page.get_by_role('dialog',name='Photo preview')).to_be_visible()
         expect(page.locator('.xc-photo-slide[aria-hidden=false] img')).to_have_count(1)
+        expect(page.get_by_text('2026-12-07 09:12:34')).to_be_visible()
+        expect(page.get_by_text('45.50000°, 9.25000°')).to_be_visible()
         page.screenshot(path=output/f'{kind}-photo-viewer.png',animations='disabled')
+        page.get_by_role('button',name='Favorite',exact=True).click()
+        expect(page.get_by_role('button',name='Unfavorite',exact=True)).to_be_visible()
+        page.get_by_role('button',name='Unfavorite',exact=True).click()
+        expect(page.get_by_role('button',name='Favorite',exact=True)).to_be_visible()
+        page.get_by_role('button',name='Photo options').click()
+        page.get_by_role('button',name='Share with friend',exact=True).click()
+        page.get_by_role('button',name='@friend').click()
+        expect(page.get_by_role('dialog',name='Photo preview')).to_be_visible()
+        expect(page.get_by_role('button',name='Photo options')).to_be_visible()
         page.keyboard.press('ArrowRight')
         expect(page.get_by_role('dialog',name='Photo preview').get_by_text('Photo 2.jpg')).to_be_visible()
         page.get_by_role('button',name='Next',exact=True).click()
         expect(page.get_by_role('dialog',name='Photo preview').get_by_text('Photo 3.jpg')).to_be_visible()
         page.locator('.xc-photo-carousel').evaluate('(el) => el.scrollLeft=0')
         expect(page.get_by_role('dialog',name='Photo preview').get_by_text('Photo 1.jpg')).to_be_visible()
-        page.get_by_role('button',name='Done',exact=True).last.click()
+        page.get_by_role('button',name='Back',exact=True).click()
+        expect(page.locator('.xc-photo-selected')).to_have_count(0)
         expect(page.get_by_role('dialog',name='Photo preview')).to_have_count(0)
         page.goto('https://id.example.test/signin?addAccount=1&returnTo=%2Fsettings')
         expect(page.get_by_role('button',name='Cancel adding account')).to_be_visible()
@@ -81,6 +100,8 @@ with sync_playwright() as p:
         page.get_by_role('button',name='Cancel adding account').click()
         expect(page).to_have_url('https://id.example.test/settings')
         page.goto('https://id.example.test'+native)
+        expect(page.get_by_role('button',name='Switch account')).to_be_visible()
+        page.get_by_role('button',name='Switch account').click()
         expect(page.get_by_role('link',name='Add another account')).to_be_visible()
         expect(page.get_by_text('@second',exact=True)).to_be_visible()
         page.get_by_role('link',name='Add another account').click()

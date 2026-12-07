@@ -63,11 +63,7 @@ export default function ApplicationStorage({id,token,colors,admin=false,back,ope
     <Text style={{color:colors.muted}}>Change the version when old snapshots are incompatible with the app’s current data.</Text></>}
   {action('Save backup policy',()=>void change({action:'backup-policy',enabled:backupEnabled,version:Number(backupVersion),restore:backupRestore,selection:{records:allBackupRecords?null:backupSelectors(backupRecords),files:backupFiles}}))}
  </View>}
- {data.canShowInFiles&&<View style={{gap:6}}>
-  <Text style={{color:colors.ink}}>Show this app’s record container in Files</Text>
-  <Text style={{color:colors.muted}}>You can manage records in your own linked account. Browseable files appear in account Files independently.</Text>
-  <Switch accessibilityLabel="Show this app’s record container in Files" value={data.showInFiles} onValueChange={enabled=>void change({action:'file-visibility',enabled})}/>
- </View>}
+
  {admin&&data.verified&&<>{field('App capacity',capacity,setCapacity)}<View style={{flexDirection:'row',gap:6}}>{['B','KB','MB','GB','TB'].map((name,i)=>action((unit===i?'✓ ':'')+name,()=>setUnit(i)))}</View>{action('Save capacity',()=>void change({action:'capacity',capacity:Number(capacity)*1024**unit}))}{action('Reset to default storage limit',()=>void change({action:'reset-capacity'}))}</>}
  {data.verified&&<><Text style={{color:colors.muted}}>Backend credentials must stay on a server. Native apps use their user's OAuth token.</Text>
  {action(data.hasKey?'Replace backend key':'Create backend key',()=>showDialog('Create a backend key?','The previous key will stop working.',[{text:'Cancel',style:'cancel'},{text:'Create',onPress:()=>void change({action:'rotate-key'})}]))}

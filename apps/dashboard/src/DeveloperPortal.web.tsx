@@ -1,3 +1,4 @@
+import ContainerPreferences from './ContainerPreferences.web';
 import Skeleton from './Skeleton.web';
 import ListPages from './ListPages.web';
 import {useListPage} from './list-page';
@@ -119,7 +120,7 @@ export default function DeveloperPortal({back}:{back:()=>void}){
   if(!selection)return <div key="registered-apps" className="xc-stack">
     <div className="xc-portal-toolbar"><h2>Registered apps</h2>
       <button className="xc-button xc-primary" onClick={()=>edit('create')} disabled={!apps}><Plus size={18}/> Register an app</button></div>
-    <a href="/profile/developer">Manage your developer profile</a>
+    <a href="/profile/developer">Manage your developer profile</a><section className="xc-card xc-pad"><ContainerPreferences developer/></section>
     {apps?.slice(page.start,page.end).map(item=><button type="button" className="xc-card xc-permission-link xc-portal-app" onClick={()=>edit(item)} key={item.id}>
       <span className="xc-symbol xc-lavender">{item.icon?<img src={'data:image/png;base64,'+item.icon} alt=""/>:<Grid2X2 size={20}/>}</span>
       <span className="xc-permission-name"><strong className="xc-identity-label">{item.name}<TrustBadges compact kind="app" verified={item.verified}/></strong><span>{item.local?'Unsecure local app':item.native?'Native app':'Website'} · {item.status}</span></span>

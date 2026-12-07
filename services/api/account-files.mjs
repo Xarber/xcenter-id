@@ -8,6 +8,7 @@ import {fileName as nameOf, readFileInput as readInput, fileDownloadHeaders} fro
 import {appendTransferChunk, openFileTransfers,uploadChunkSize } from './file-transfers.mjs';
 import {openFileDigests} from './file-digests.mjs';
 import {openSecureFolders} from './secure-folders.mjs';
+import {photoMetadata} from './photo-metadata.mjs';
 import {photoRendition} from './photo-rendition.mjs';
 import {photoExtension,photoBytes} from './photo-library.mjs';
 import {createFinderAccess} from './finder-access.mjs';
@@ -22,6 +23,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     CREATE TABLE IF NOT EXISTS user_files(id TEXT PRIMARY KEY,owner TEXT NOT NULL,created INTEGER NOT NULL,
         size INTEGER NOT NULL,envelope BLOB NOT NULL) STRICT;
     CREATE INDEX IF NOT EXISTS user_files_owner ON user_files(owner,created);
+    CREATE TABLE IF NOT EXISTS user_photo_favorites(file TEXT PRIMARY KEY REFERENCES user_files(id) ON DELETE CASCADE) STRICT;
     CREATE TABLE IF NOT EXISTS user_folders(
       id TEXT PRIMARY KEY,owner TEXT NOT NULL,parent TEXT REFERENCES user_folders(id),
       created INTEGER NOT NULL,size INTEGER NOT NULL DEFAULT 0,envelope BLOB NOT NULL
@@ -145,7 +147,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const content=await photoRendition(original,full);
       const current=select.get(row.owner,row.id);
       if(!await authorized()||guard()||!current||revision(current)!==revision(row))return json(res,404,{error:'Photo unavailable.'});
-      return json(res,200,{preview:content.toString('base64')});
+      const details=full?await photoMetadata(original):{};
+      if(!await authorized()||guard()||!select.get(row.owner,row.id)||revision(select.get(row.owner,row.id))!==revision(row))return json(res,404,{error:'Photo unavailable.'});
+      return json(res,200,{preview:content.toString('base64'),...details});
     }catch{return json(res,422,{error:'Photo preview unavailable.'});}
     finally{previewCount--;}
   }
@@ -453,7 +457,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const files=[];
         for(const {id} of forFolder.all(owner,folder)){
           const entry=await describe(owner,id);
-          if(entry)files.push(mount?{...entry,revision:revision(select.get(owner,id))}:entry);
+          if(entry)files.push(mount?{...entry,revision:revision(select.get(owner,id))}:!delegated&&isPhotoFolder(owner,folder)?{...entry,favorite:!!db.prepare('SELECT 1 FROM user_photo_favorites WHERE file=?').get(id)}:entry);
         }
         if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
         const deniedAfter=guardFolder(location,true,true);
@@ -526,6 +530,15 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     try{input=await readInput(req,rename?4096:3*1024*1024);}
     catch{return json(res,422,{error:'Invalid file request.'});}
     if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
+    if(rename&&!folderItem&&Object.hasOwn(input??{},'favorite')){
+      if(delegated||mount||typeof input.favorite!=='boolean'||Object.keys(input).length!==1)return json(res,422,{error:'Invalid favorite request.'});
+      return transaction(()=>{
+        if(!select.get(owner,id)||guardFile(id,false,true)||!isPhotoFolder(owner,folderForFile.get(id)?.folder))return json(res,404,{error:'Photo unavailable.'});
+        if(input.favorite)db.prepare('INSERT OR IGNORE INTO user_photo_favorites VALUES(?)').run(id);
+        else db.prepare('DELETE FROM user_photo_favorites WHERE file=?').run(id);
+        return json(res,200,{ok:true});
+      });
+    }
     if(rename&&folderItem&&Object.hasOwn(input??{},'kind')){
       if(delegated||mount||!['photos','regular'].includes(input.kind)||Object.keys(input).some(key=>key!=='kind'))return json(res,422,{error:'Choose a valid folder type in the account manager.'});
       return transaction(()=>{

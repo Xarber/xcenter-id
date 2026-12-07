@@ -1,3 +1,6 @@
+import DesktopEnrollment from './DesktopEnrollment.web';
+import {desktopAddPasskey} from './desktop-approval.web';
+import ContainerPreferences from './ContainerPreferences.web';
 import Skeleton,{skeletonKind} from './Skeleton.web';
 import {dashboardRoute,sameNestedRoute,routeKey,addAccountHref,cancelAddAccount} from './web-navigation';
 import AppBackups from './AppBackups.web';
@@ -592,6 +595,7 @@ export default function WebApp(){
   },[adding,account?.profile,continuation,path,authDestination]);
 
   async function passkey(mode:'signup'|'login'|'add',value?:string){
+    if(mode==='add'&&isDesktopDashboard){const key=await desktopAddPasskey();await load();return key as NamedPasskey;}
     const optionsJSON=await api(mode+'/options',mode==='add'?{name:value}:{username:value,addAccount:adding});
     const response=mode==='login'?await startAuthentication({optionsJSON}):await startRegistration({optionsJSON});
     let result;
@@ -654,6 +658,8 @@ export default function WebApp(){
   if(path==='passkey-cleanup')return <PasskeyCleanup/>;
   const nativeConfirmation=new URLSearchParams(window.location.search).get('request');
   const folderApprovalParams=new URLSearchParams(location.hash.slice(1));
+  const enrollment=folderApprovalParams.get('desktop-enroll');
+  if(path==='reauth'&&enrollment&&/^[A-Za-z0-9_-]{43}$/.test(enrollment))return <DesktopEnrollment ticket={enrollment}/>;
   const desktopFolderTicket=folderApprovalParams.get('desktop-folder-approval');
   const desktopFolderProof=folderApprovalParams.get('proof');
   if(path==='reauth'&&desktopFolderTicket&&desktopFolderProof&&/^[A-Za-z0-9_-]{43}$/.test(desktopFolderTicket)&&/^[A-Za-z0-9_-]{43}$/.test(desktopFolderProof))return <FinderApproval ticket={desktopFolderTicket} proof={desktopFolderProof}/>;
@@ -700,13 +706,13 @@ export default function WebApp(){
     const valid=!!challenge&&!!state&&nativeReturn.test('/native-session?challenge='+challenge+'&state='+state);
     return <div className="xc-setup"><Logo href="/"/><section className="xc-card xc-pad xc-stack">
       <h1>Sign in to X-Center ID on your device</h1>
-      <p>Continue as {account.profile.givenName} {account.profile.surname}.</p><TrustBadges verified={account.verified} admin={account.admin}/>
+      <div className="xc-native-consent-account"><small>Signing in as</small><button className="xc-native-account-choice" aria-label="Switch account" onClick={()=>setSwitching(!switching)}><span className="xc-avatar">{account.profile.hasPicture?<img src="/account/avatar" alt=""/>:<UserRound size={20}/>}</span><span><strong>{account.profile.givenName} {account.profile.surname}</strong><small>@{account.profile.username}</small></span><ChevronRight size={20}/></button><TrustBadges verified={account.verified} admin={account.admin}/></div>
       {valid?<button className="xc-button xc-primary" disabled={busy} onClick={()=>{
         setBusy(true);
         void api('native/authorize',{challenge,state}).then(({location})=>window.location.assign(location))
           .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
       }}>Return to the app <ArrowRight size={17}/></button>:<p>Start sign-in from the X-Center ID app.</p>}
-      {valid&&!busy&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} destination={continuation??'/dashboard'} add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(continuation!):undefined} onError={setNotice}/>}
+      {valid&&!busy&&switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} destination={continuation??'/dashboard'} add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(continuation!):undefined} onError={setNotice}/>}
       <a className="xc-button xc-secondary" href="/dashboard">Cancel</a>
       {notice&&<p role="alert">{notice}</p>}
     </section></div>;
@@ -767,7 +773,7 @@ export default function WebApp(){
   else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><section className="xc-card xc-pad">
     <div className="xc-list-row xc-first-setting"><span>Mail app access</span><a className="xc-button xc-secondary" href="/mail-clients">Manage mail clients</a></div>
     {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>Desktop settings</strong><p>Finder access, background operation and launch at login.</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">Open desktop settings</a></div>}
-    <div className="xc-list-row"><span>Feedback and support</span><a className="xc-button xc-secondary" href="/support">Contact support</a></div>
+    <ContainerPreferences/><div className="xc-list-row"><span>Feedback and support</span><a className="xc-button xc-secondary" href="/support">Contact support</a></div>
     <div className="xc-list-row"><div className="xc-row-head"><CircleHelp size={22}/><div><strong>Introduction</strong><p>See how your X-Center ID works.</p></div></div><button className="xc-button xc-secondary" onClick={()=>setIntro(true)}>View introduction</button></div>
     <div className="xc-list-row"><strong>Version history</strong><a className="xc-button xc-secondary" href="/changelog?from=settings">View changelog</a></div>
     <div className="xc-list-row"><div><strong>App version</strong><p>X-Center ID for web</p></div>

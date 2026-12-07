@@ -29,3 +29,10 @@ export async function desktopFolderApproval(action:'desktop-enroll'|'desktop-req
     throw new Error('Folder confirmation expired.');
   }finally{await api('files/finder',{action:'desktop-cancel',ticket}).catch(()=>{});}
 }
+export async function desktopAddPasskey(){
+  const {ticket}=await api('reauth/desktop',{enroll:true});
+  window.open('/reauth#desktop-enroll='+encodeURIComponent(ticket),'_blank','noopener,noreferrer');
+  const result=await awaitApproval('reauth/desktop/status',ticket);
+  if(!result.passkey)throw new Error('Passkey enrollment incomplete.');
+  return result.passkey;
+}

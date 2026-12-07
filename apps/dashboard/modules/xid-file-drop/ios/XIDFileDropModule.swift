@@ -6,7 +6,7 @@ public class XIDFileDropModule: Module {
   public func definition() -> ModuleDefinition {
     Name("XIDFileDrop")
     View(XIDFileDropView.self) {
-      Events("onFile", "onFailure")
+      Events("onFile", "onFailure", "onDrag")
       Prop("maxBytes") { (view, value: Double) in view.maxBytes = max(0, value) }
     }
   }
@@ -15,6 +15,7 @@ public class XIDFileDropModule: Module {
 final class XIDFileDropView: ExpoView, UIDropInteractionDelegate {
   let onFile = EventDispatcher()
   let onFailure = EventDispatcher()
+  let onDrag = EventDispatcher()
   var maxBytes: Double = 0
   private var copying = false
 
@@ -29,6 +30,9 @@ final class XIDFileDropView: ExpoView, UIDropInteractionDelegate {
     }
   }
 
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnter session: UIDropSession) { onDrag(["active": true]) }
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: UIDropSession) { onDrag(["active": false]) }
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession) { onDrag(["active": false]) }
   func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
     UIDropProposal(operation: .copy)
   }

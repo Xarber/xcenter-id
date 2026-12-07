@@ -57,8 +57,7 @@ export default function ApplicationStorage({id,admin=false}:{id:string;admin?:bo
  {Object.entries(backupFileModes).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
  <p>Change the version when old snapshots are incompatible with the app’s current data.</p></>}
  <button type="button" className="xc-button xc-secondary xc-self-start" disabled={busy} onClick={()=>act({action:'backup-policy',enabled:backupEnabled,version:Number(backupVersion),restore:backupRestore,selection:{records:allBackupRecords?null:backupSelectors(backupRecords),files:backupFiles}})}>Save backup policy</button></fieldset>}
- {state.canShowInFiles&&<label>Show this app’s record container in Files<input type="checkbox" role="switch" checked={state.showInFiles} disabled={busy}
-   onChange={event=>act({action:'file-visibility',enabled:event.currentTarget.checked})}/><small>You can manage records in your own linked account. Browseable files appear in account Files independently.</small></label>}
+
  {fromAdmin&&state.verified&&<><label>App storage capacity<input type="number" step="any" min={0.001} value={capacity} onChange={e=>setCapacity(e.target.value)}/></label><label>Unit<select aria-label="Unit" value={unit} onChange={e=>setUnit(Number(e.target.value))}>{['B','KB','MB','GB','TB'].map((u,i)=><option key={u} value={i}>{u}</option>)}</select></label>
  <button className="xc-button xc-primary" disabled={busy} onClick={()=>act({action:'capacity',capacity:Number(capacity)*1024**unit})} >Save app capacity</button>
  <button className="xc-button xc-secondary" disabled={busy} onClick={()=>act({action:'reset-capacity'})}>Reset to default storage limit</button></>}

@@ -505,6 +505,39 @@ test('native confirmation verifies the app account passkey independently of the 
     assert.equal((await post('reauth/finish',{response:primary.assertion(await scopedOptions.json(),3)},{origin,cookie:browserCookie+'; '+scopedCookie})).status,200);
     assert.equal(service.desktopFolderProof(scoped.ticket,folder,source).approved,true);
     assert.equal((await post('reauth/desktop/status',{ticket:scoped.ticket},desktopHeaders)).status,404);
+    const enrollment=await (await post('reauth/desktop',{enroll:true},desktopHeaders)).json();
+    assert.equal((await post('add/options',{request:enrollment.ticket},{origin,cookie:browserCookie})).status,403);
+    const enrollmentOptions=await post('reauth/options',{request:enrollment.ticket},{origin,cookie:browserCookie});
+    const enrollmentCookie=enrollmentOptions.headers.getSetCookie()[0].split(';')[0];
+    assert.equal((await post('reauth/finish',{response:primary.assertion(await enrollmentOptions.json(),4)},{origin,cookie:browserCookie+'; '+enrollmentCookie})).status,200);
+    assert.deepEqual(await (await post('reauth/desktop/status',{ticket:enrollment.ticket},desktopHeaders)).json(),{approved:false});
+    const registration=await post('add/options',{request:enrollment.ticket},{origin,cookie:browserCookie});
+    assert.equal(registration.status,200,await registration.clone().text());
+    assert.equal(Buffer.from((await registration.json()).user.id,'base64url').toString(),'native');
+    const registrationCookie=registration.headers.getSetCookie()[0].split(';')[0];
+    assert.equal((await post('add/finish',{request:enrollment.ticket,response:{id:'fixture'}},{origin,cookie:browserCookie+'; '+registrationCookie})).status,400);
+    const renewed=await post('add/options',{request:enrollment.ticket},{origin,cookie:browserCookie});
+    const reg=await renewed.json();
+    const regCookie=renewed.headers.getSetCookie()[0].split(';')[0];
+    const keyPair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+    const {x,y}=keyPair.publicKey.export({format:'jwk'});
+    const idBytes=Buffer.from('new synthetic desktop credential');
+    const newCose=isoCBOR.encode(new Map([[1,2],[3,-7],[-1,1],[-2,Buffer.from(x,'base64url')],[-3,Buffer.from(y,'base64url')]]));
+    const authenticatorData=Buffer.concat([digest(new URL(origin).hostname),Buffer.from([0x45,0,0,0,0]),Buffer.alloc(16),Buffer.from([0,idBytes.length]),idBytes,newCose]);
+    const attestation=isoCBOR.encode(new Map([['fmt','none'],['attStmt',new Map()],['authData',authenticatorData]]));
+    const newId=idBytes.toString('base64url');
+    const registrationResponse={id:newId,rawId:newId,type:'public-key',clientExtensionResults:{},response:{
+      clientDataJSON:Buffer.from(JSON.stringify({type:'webauthn.create',challenge:reg.challenge,origin,crossOrigin:false})).toString('base64url'),
+      attestationObject:Buffer.from(attestation).toString('base64url'),transports:['internal']}};
+    const finish=await post('add/finish',{request:enrollment.ticket,response:registrationResponse},{origin,cookie:browserCookie+'; '+regCookie});
+    assert.equal(finish.status,200,await finish.clone().text());
+    assert.equal(db.prepare('SELECT owner FROM passkeys WHERE id=?').get(newId).owner,'native');
+    assert.equal((await post('reauth/desktop/status',{ticket:enrollment.ticket},{origin,cookie:browserCookie})).status,404);
+    const enrollmentReceipt=await (await post('reauth/desktop/status',{ticket:enrollment.ticket},desktopHeaders)).json();
+    assert.equal(enrollmentReceipt.passkey.id,newId);
+    assert.equal((await post('reauth/desktop/status',{ticket:enrollment.ticket},desktopHeaders)).status,404);
+
+
 
   }finally{await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true});}
 });

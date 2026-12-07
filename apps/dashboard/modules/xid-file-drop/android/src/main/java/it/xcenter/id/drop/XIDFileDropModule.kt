@@ -16,7 +16,7 @@ class XIDFileDropModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("XIDFileDrop")
     View(XIDFileDropView::class) {
-      Events("onFile", "onFailure")
+      Events("onFile", "onFailure", "onDrag")
       Prop("maxBytes") { view: XIDFileDropView, value: Double -> view.maxBytes = value.coerceAtLeast(0.0) }
     }
   }
@@ -25,16 +25,19 @@ class XIDFileDropModule : Module() {
 class XIDFileDropView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val onFile by EventDispatcher()
   private val onFailure by EventDispatcher()
+  private val onDrag by EventDispatcher()
   var maxBytes: Double = 0.0
   private var copying = false
 
   init {
     setOnDragListener { _, event ->
       when (event.action) {
-        DragEvent.ACTION_DRAG_STARTED -> !copying && maxBytes > 0
+        DragEvent.ACTION_DRAG_STARTED -> { val allowed = !copying && maxBytes > 0; if (allowed) onDrag(mapOf("active" to true)); allowed }
+        DragEvent.ACTION_DRAG_ENDED -> { onDrag(mapOf("active" to false)); true }
         DragEvent.ACTION_DROP -> {
           if (copying) return@setOnDragListener false
           copying = true
+          onDrag(mapOf("active" to false))
           val permission = appContext.currentActivity?.requestDragAndDropPermissions(event)
           val data = event.clipData
           val uris = (0 until minOf(data?.itemCount ?: 0, 100)).mapNotNull { data?.getItemAt(it)?.uri }.filter { it.scheme == "content" }
