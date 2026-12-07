@@ -1,7 +1,7 @@
 {
-  "version": "1.5.1",
-  "sourceRevision": "e5b6003926e74320f0ddcb724d077ab824713275",
-  "capturedOn": "2026-12-06",
+  "version": "1.6.0",
+  "sourceRevision": "93a141df08bcba67c41122d49388b43e6ca0344b",
+  "capturedOn": "2026-12-07",
   "screenshots": [
     {
       "file": "desktop-navigation-loading.png",
@@ -179,8 +179,19 @@
       "width": 1280,
       "height": 800,
       "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "e5b6003926e74320f0ddcb724d077ab824713275",
-      "version": "1.5.1"
+      "sourceRevision": "93a141df08bcba67c41122d49388b43e6ca0344b",
+      "version": "1.6.0"
+    },
+    {
+      "file": "desktop-photo-viewer.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "photo-viewer",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium, isolated synthetic account and photo fixtures",
+      "sourceRevision": "93a141df08bcba67c41122d49388b43e6ca0344b",
+      "version": "1.6.0"
     },
     {
       "file": "desktop-add-account.png",
@@ -190,8 +201,8 @@
       "width": 1280,
       "height": 800,
       "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "ba5e6c4816f290b505732e30ca53251f2e7de29c",
-      "version": "1.5.0"
+      "sourceRevision": "93a141df08bcba67c41122d49388b43e6ca0344b",
+      "version": "1.6.0"
     },
     {
       "file": "mobile-photo-library.png",
@@ -201,8 +212,19 @@
       "width": 390,
       "height": 844,
       "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "e5b6003926e74320f0ddcb724d077ab824713275",
-      "version": "1.5.1"
+      "sourceRevision": "93a141df08bcba67c41122d49388b43e6ca0344b",
+      "version": "1.6.0"
+    },
+    {
+      "file": "mobile-photo-viewer.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "photo-viewer",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium, isolated synthetic account and photo fixtures",
+      "sourceRevision": "93a141df08bcba67c41122d49388b43e6ca0344b",
+      "version": "1.6.0"
     },
     {
       "file": "mobile-add-account.png",
@@ -212,8 +234,8 @@
       "width": 390,
       "height": 844,
       "environment": "Chromium, isolated synthetic account and photo fixtures",
-      "sourceRevision": "ba5e6c4816f290b505732e30ca53251f2e7de29c",
-      "version": "1.5.0"
+      "sourceRevision": "93a141df08bcba67c41122d49388b43e6ca0344b",
+      "version": "1.6.0"
     }
   ]
 }
