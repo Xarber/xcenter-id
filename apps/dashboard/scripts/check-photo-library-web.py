@@ -23,6 +23,9 @@ console.log(JSON.stringify(photos));
 """],text=True))
 entries=[{'id':f'12345678-1234-1234-1234-12345678901{i}','name':f'Photo {i+1}.jpg','size':3200,'created':1760000000000} for i in range(3)]
 native='/native-session?challenge='+'x'*43+'&state='+'y'*43
+media_fixture=subprocess.check_output(["ffmpeg","-v","error","-f","lavfi","-i","color=c=blue:s=64x48:r=10:d=2","-c:v","libx264","-pix_fmt","yuv420p","-movflags","frag_keyframe+empty_moov","-f","mp4","pipe:1"])
+video_id="12345678-1234-1234-1234-123456789019"
+edits=[]
 uploads=[]
 shares=[]
 mutations=[]
@@ -46,13 +49,16 @@ def handle(route):
             data={'ok':True}
         elif url.path.startswith('/account/files/') and route.request.method=='PATCH':
             entry=next(item for item in entries if item['id']==url.path.split('/')[-1])
-            if 'folder' in route.request.post_data_json:mutations.append(('MOVE',entry['id']))
+            if 'mediaEdit' in route.request.post_data_json:edits.append(route.request.post_data_json['mediaEdit'])
+            elif 'folder' in route.request.post_data_json:mutations.append(('MOVE',entry['id']))
             else:entry.update(route.request.post_data_json)
             data={'ok':True}
         elif url.path=='/account/me':data={'account':account}
         elif url.path=='/account/switcher':data={'accounts':accounts}
         elif url.path=='/account/files':
             data={'files':entries if parse_qs(url.query).get('folder') else [],'folders':[],'breadcrumbs':[{'id':folder,'name':'Photo library','kind':'photos'}] if parse_qs(url.query).get('folder') else [],'categories':{},'used':9600,'total':3,'limit':1000000,'secureFolders':True}
+        elif url.path=='/account/files/'+video_id and url.query=='media=1':return route.fulfill(body=media_fixture,content_type='video/mp4')
+        elif url.path=='/account/files/'+video_id and url.query in ['preview=1','preview=full']:data={'preview':photos[0],'duration':2}
         elif url.path.startswith('/account/files/') and url.query in ['preview=1','preview=full']:data={'preview':photos[int(url.path[-1])],'shootTime':'2026-12-07 09:12:34','location':'45.50000°, 9.25000°'}
         else:data={}
         return route.fulfill(json=data)
@@ -62,7 +68,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
     for kind,width,height in [('desktop',1280,800),('mobile',390,844)]:
         context=browser.new_context(viewport={'width':width,'height':height},service_workers='block')
-        context.add_init_script("localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');localStorage.setItem('authnjs.dashboard.lastRelease','1.7.1');")
+        context.add_init_script("localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');localStorage.setItem('authnjs.dashboard.lastRelease','1.9.0');")
         context.route('**/*',handle)
         page=context.new_page()
         page.goto('https://id.example.test/files?folder='+folder)
@@ -71,14 +77,18 @@ with sync_playwright() as p:
         if kind=='desktop':
             footer=page.locator('.xc-sidebar-account').bounding_box()
             sidebar=page.locator('.xc-side').bounding_box()
-            assert abs((footer['y']+footer['height'])-(sidebar['y']+sidebar['height']))<2
+            assert abs((sidebar['y']+sidebar['height'])-(footer['y']+footer['height'])-8)<2
 
-        assert page.locator('input[type=file]').get_attribute('accept')=='image/*'
+        assert page.locator('input[type=file]').get_attribute('accept')=='image/*,video/mp4,video/quicktime,video/webm'
         assert not page.get_by_role('button',name='New folder',exact=True).count()
         page.screenshot(path=output/f'{kind}-photo-library.png',animations='disabled')
         page.get_by_role('button',name='Select',exact=True).click()
         page.get_by_role('button',name='Select All',exact=True).click()
         expect(page.get_by_text('3 selected',exact=True)).to_be_visible()
+        expect(page.get_by_role('button',name='Deselect All',exact=True)).to_be_visible()
+        page.get_by_role('button',name='Deselect All',exact=True).click()
+        expect(page.get_by_text('0 selected',exact=True)).to_be_visible()
+        page.get_by_role('button',name='Select All',exact=True).click()
         page.get_by_role('button',name='Photo 3.jpg',exact=True).click()
         expect(page.get_by_text('2 selected',exact=True)).to_be_visible()
         page.get_by_role('button',name='Cancel',exact=True).click()
@@ -109,8 +119,9 @@ with sync_playwright() as p:
 
         page.get_by_role('button',name='View Photo 1.jpg').click(button='right')
         expect(page.get_by_role('button',name='Rename',exact=True).last).to_be_visible()
-        page.get_by_role('button',name='Cancel',exact=True).last.click()
-        page.get_by_role('button',name='Back',exact=True).click()
+        page.get_by_role('button',name='Select',exact=True).last.click()
+        expect(page.get_by_text('1 selected',exact=True)).to_be_visible()
+        page.get_by_role('button',name='Cancel',exact=True).click()
         uploads.clear()
         page.locator('section:has(.xc-photo-preview)').first.evaluate("""el=>{const dt=new DataTransfer();dt.items.add(new File([new Uint8Array([255,216,255,217])],'drop.jpg',{type:'image/jpeg'}));el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));}""")
         page.wait_for_timeout(1000)
@@ -148,6 +159,28 @@ with sync_playwright() as p:
         page.get_by_role('button',name='Back',exact=True).click()
         expect(page.locator('.xc-photo-selected')).to_have_count(0)
         expect(page.get_by_role('dialog',name='Photo preview')).to_have_count(0)
+        entries.append({'id':video_id,'name':'Movie.mp4','size':len(media_fixture),'created':1760000000000})
+        page.goto('https://id.example.test/files?folder='+folder)
+        expect(page.get_by_role('button',name='View Movie.mp4').get_by_text('0:02')).to_be_visible()
+        page.get_by_role('button',name='View Movie.mp4').click()
+        expect(page.locator('video')).to_be_visible()
+        expect(page.get_by_role('button',name='Play',exact=True)).to_be_visible()
+        page.wait_for_function("document.querySelector('video')?.readyState >= 1")
+        page.screenshot(path=output/f'{kind}-video-viewer.png',animations='disabled')
+        page.get_by_role('button',name='Photo options').click()
+        expect(page.get_by_role('button',name='Export current frame')).to_be_enabled()
+        edits.clear()
+        page.get_by_role('button',name='Export current frame').click()
+        expect(page.locator('.xc-photo-actions-panel')).to_have_count(0)
+        assert edits[-1]['kind']=='frame'
+        page.get_by_role('button',name='Photo options').click()
+        page.get_by_role('button',name='Edit media').click()
+        expect(page.get_by_role('button',name='Save edited copy')).to_be_enabled()
+        page.screenshot(path=output/f'{kind}-media-editor.png',animations='disabled')
+        page.get_by_role('button',name='Save edited copy').click()
+        expect(page.locator('.xc-photo-actions-panel')).to_have_count(0)
+        assert edits[-1]['kind']=='trim'
+        entries.pop()
         page.goto('https://id.example.test/signin?addAccount=1&returnTo=%2Fsettings')
         expect(page.get_by_role('button',name='Cancel adding account')).to_be_visible()
         page.screenshot(path=output/f'{kind}-add-account.png',animations='disabled')

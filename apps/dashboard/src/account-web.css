@@ -528,3 +528,4 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-side{padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}
 .xc-crop-preview{height:auto;max-height:180px;align-self:center;display:inline-block}
 .xc-crop-preview img{display:block;max-width:100%;max-height:180px;width:auto;height:auto}
+.xc-media-player{height:100%;width:100%}

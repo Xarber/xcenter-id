@@ -1,10 +1,11 @@
 import {useEffect,useRef,useState} from 'react';
 import {Play,Pause,Volume2,VolumeX} from 'lucide-react';
 import {durationLabel} from './media-library';
-export default function MediaPlayer({id,onTime,onDuration}:{id:string;onTime:(time:number)=>void;onDuration:(duration:number)=>void}){
+export default function MediaPlayer({id,onTime,onDuration,paused=false}:{paused?:boolean;id:string;onTime:(time:number)=>void;onDuration:(duration:number)=>void}){
   const video=useRef<HTMLVideoElement>(null);
   const [playing,setPlaying]=useState(false),[time,setTime]=useState(0),[duration,setDuration]=useState(0),[muted,setMuted]=useState(false),[error,setError]=useState('');
   useEffect(()=>()=>video.current?.pause(),[]);
+  useEffect(()=>{if(paused)video.current?.pause();},[paused]);
   return <div className="xc-media-player">
     <video ref={video} src={'/account/files/'+id+'?media=1'} playsInline preload="metadata" onClick={()=>{if(video.current?.paused)void video.current.play().catch(()=>setError('Unable to play this video.'));else video.current?.pause();}} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onTimeUpdate={event=>{setTime(event.currentTarget.currentTime);onTime(event.currentTarget.currentTime);}} onLoadedMetadata={event=>{const d=event.currentTarget.duration;if(Number.isFinite(d)){setDuration(d);onDuration(d);}}} onError={()=>setError('This video format cannot be played on this device.')}/>
     <div className="xc-media-controls"><button aria-label={playing?'Pause':'Play'} onClick={()=>{if(video.current?.paused)void video.current.play().catch(()=>setError('Unable to play this video.'));else video.current?.pause();}}>{playing?<Pause/>:<Play/>}</button>

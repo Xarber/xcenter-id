@@ -5,13 +5,14 @@ import {useVideoPlayer,VideoView} from 'expo-video';
 import {useEvent} from 'expo';
 import {accountHost} from './native-account';
 import {durationLabel} from './media-library';
-export default function MediaPlayer({id,token,onTime,onDuration}:{id:string;token:string;onTime:(time:number)=>void;onDuration:(duration:number)=>void}){
+export default function MediaPlayer({id,token,onTime,onDuration,paused=false}:{paused?:boolean;id:string;token:string;onTime:(time:number)=>void;onDuration:(duration:number)=>void}){
   const player=useVideoPlayer({uri:accountHost+'/account/files/'+id+'?media=1',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},useCaching:false},p=>{p.timeUpdateEventInterval=.2;});
   const {isPlaying}=useEvent(player,'playingChange',{isPlaying:player.playing});
   const {currentTime}=useEvent(player,'timeUpdate',{currentTime:0,currentLiveTimestamp:null,currentOffsetFromLive:null,bufferedPosition:0});
   const status=useEvent(player,'statusChange',{status:player.status});
   const [muted,setMuted]=useState(false),[width,setWidth]=useState(1);
   const duration=player.duration||0;
+  useEffect(()=>{if(paused)player.pause();},[paused,player]);
   useEffect(()=>{onTime(currentTime);onDuration(duration);},[currentTime,duration]);
   return <View style={{flex:1,minHeight:0}}>
     <VideoView player={player} style={{flex:1}} nativeControls={false} contentFit="contain" surfaceType="textureView"/>
