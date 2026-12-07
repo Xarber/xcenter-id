@@ -508,7 +508,7 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-side{padding-bottom:env(safe-area-inset-bottom,0px)}
 .xc-sidebar-account{margin-top:auto}
 .xc-file-selection-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block:10px}
-.xc-file-selection-mark{display:grid;place-items:center;width:22px;height:22px;flex:none;border:1px solid var(--blue);border-radius:50%;color:var(--blue)}
+.xc-file-selection-mark{display:grid;place-items:center;width:22px;height:22px;flex:none;border:1px solid var(--blue);border-radius:50%;color:var(--blue);z-index: 1;}
 .xc-file-selection-choice{width:100%;text-align:left;background:none;border:0;color:var(--ink);min-height:44px;cursor:pointer}
 .xc-photo-tile .xc-file-selection-mark{position:absolute;top:6px;right:6px;background:var(--surface)}
 [data-selecting=true] .xc-file-table .xc-file-actions:not(.xc-transfer),
@@ -536,3 +536,9 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-media-trim{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .xc-crop-preview .xc-media-loading{display:block;position:static;padding:12px;border:0;box-shadow:none;font-size:.8rem}
 .xc-crop-preview .xc-crop-outline{position:absolute;pointer-events:none}
+
+/* Tap the media to alternate between controls and an unobstructed viewport. */
+.xc-photo-media-surface{display:flex;flex:1;width:100%;height:100%;min-width:0;min-height:0;padding:0;border:0;background:none;color:inherit;cursor:pointer;}
+.xc-photo-viewer[data-immersive=true]{padding:0;gap:0;background:#000;}
+.xc-photo-viewer[data-immersive=true] :is(.xc-photo-header,.xc-photo-strip,.xc-photo-footer,.xc-photo-edge,.xc-media-controls){display:none;}
+.xc-photo-viewer[data-immersive=true] .xc-media-player{gap:0;}

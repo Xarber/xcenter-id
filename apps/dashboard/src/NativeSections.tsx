@@ -39,7 +39,7 @@ import BirthdayPicker from './BirthdayPicker';
 import {mailboxLabel,type MailSummary,type MailDetail,type MailFolder,type MailChange,type MailboxResult,type PrivateAddress} from './mail-message';
 import { pickDocumentAsync, pickDocumentsAsync, droppedTransfer, nativePhotoRendition, pickPhotosAsync, pickProfilePhoto, shareDownload, type ProfilePhotoSource } from './native-files';
 import { openAuthSessionAsync } from 'expo-web-browser';
-import { ActionSheetIOS, AppState, FlatList, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActionSheetIOS, AppState, FlatList, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, StatusBar, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -1285,6 +1285,8 @@ function NativePhotoPreview({id,name='',token,color,full=false,onDetails}:{id:st
 function NativePhotoViewer({items,selected,token,close,select,download,folder,secure,refresh,favoritesOnly}:{favoritesOnly:boolean;items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;folder:string|null;secure:boolean;refresh:()=>Promise<unknown>}){
   const {width}=useWindowDimensions(),list=useRef<FlatList<Entry>>(null);
   const index=Math.max(0,items.findIndex(item=>item.id===selected)),item=items[index];
+  const [immersive,setImmersive]=useState(false);
+  const toggleImmersive=()=>setImmersive(value=>!value);
   const [action,setAction]=useState<'menu'|'rename'|'move'|'friend'|'delete'|'edit'|null>(null);
   const [details,setDetails]=useState<{shootTime?:string;location?:string}>({});
   const [mediaTime,setMediaTime]=useState(0),[mediaDuration,setMediaDuration]=useState(0);
@@ -1303,25 +1305,26 @@ function NativePhotoViewer({items,selected,token,close,select,download,folder,se
   }catch(e){setError(e instanceof Error?e.message:'Could not complete action.');}finally{setBusy(false);}}
   function fetchDestinations(){setAction('move');setTarget(folder);void nativeRequest('files/destinations',token).then(result=>setDestinations(result.folders)).catch(e=>setError(e.message));}
   function fetchFriends(){setAction('friend');setPeople([]);void nativeRequest('friends',token).then(result=>setPeople(result.friends)).catch(e=>setError(e.message));}
-  return <Modal visible presentationStyle="fullScreen" onRequestClose={()=>action?setAction(null):close()}>
-    <SafeAreaView style={{flex:1,backgroundColor:'#0b1220'}}>
-      <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:14,paddingVertical:8,gap:12}}>
+  return <Modal visible presentationStyle="fullScreen" onRequestClose={()=>action?setAction(null):immersive?setImmersive(false):close()}>
+    <StatusBar hidden={immersive}/>
+    <SafeAreaView edges={immersive?[]:undefined} style={{flex:1,backgroundColor:'#0b1220'}}>
+      {!immersive&&<View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:14,paddingVertical:8,gap:12}}>
         {control('Back','chevron-back',close)}
         <View style={{flex:1,minWidth:0,alignItems:'center'}}><Text numberOfLines={1} style={{color:'#edf3ff',fontWeight:'700'}}>{item.name}</Text>{details.shootTime&&<Text numberOfLines={1} style={{color:'#aebdd7',fontSize:12}}>{details.shootTime}</Text>}{details.location&&<Text numberOfLines={1} style={{color:'#aebdd7',fontSize:12}}>{details.location}</Text>}</View>
         {control('Photo options','ellipsis-horizontal',()=>setAction(action?null:'menu'))}
-      </View>
-      <FlatList ref={list} horizontal pagingEnabled data={items} keyExtractor={file=>file.id} initialScrollIndex={index}
+      </View>}
+      <FlatList ref={list} horizontal pagingEnabled data={items} extraData={immersive} keyExtractor={file=>file.id} initialScrollIndex={index}
         getItemLayout={(_data,i)=>({length:width,offset:width*i,index:i})} showsHorizontalScrollIndicator={false}
         initialNumToRender={2} maxToRenderPerBatch={3} windowSize={3} style={{flex:1}} scrollEnabled={!action}
         onMomentumScrollEnd={event=>{const next=items[Math.round(event.nativeEvent.contentOffset.x/width)];if(next)select(next.id);}}
-        renderItem={({item:file,index:i})=><View style={{width,flex:1,justifyContent:'center'}}>{Math.abs(i-index)<=1&&(i===index&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} token={token} paused={!!action} onTime={setMediaTime} onDuration={setMediaDuration}/>:<NativePhotoPreview id={file.id} name={file.name} token={token} color="#a5bdff" full={i===index} onDetails={value=>{if(i===index)setDetails(value);}}/>)}</View>}/>
-      <FlatList horizontal data={items} keyExtractor={file=>file.id} showsHorizontalScrollIndicator={false} style={{flexGrow:0,height:58,marginVertical:10}} contentContainerStyle={{gap:5,paddingHorizontal:14}}
+        renderItem={({item:file,index:i})=><View style={{width,flex:1,justifyContent:'center'}}>{Math.abs(i-index)<=1&&(i===index&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} token={token} paused={!!action} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?"Show preview controls":"Hide preview controls"} onPress={toggleImmersive}><NativePhotoPreview id={file.id} name={file.name} token={token} color="#a5bdff" full={i===index} onDetails={value=>{if(i===index)setDetails(value);}}/></Pressable>)}</View>}/>
+      {!immersive&&<><FlatList horizontal data={items} keyExtractor={file=>file.id} showsHorizontalScrollIndicator={false} style={{flexGrow:0,height:58,marginVertical:10}} contentContainerStyle={{gap:5,paddingHorizontal:14}}
         renderItem={({item:file,index:i})=><Pressable accessibilityRole="button" accessibilityLabel={'View '+file.name} accessibilityState={{selected:i===index}} onPress={()=>go(i)} style={{width:52,height:52,borderRadius:7,borderWidth:i===index?2:0,borderColor:'#a5bdff',overflow:'hidden'}}><NativePhotoPreview id={file.id} name={file.name} token={token} color="#a5bdff"/></Pressable>}/>
       <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:18,paddingBottom:6}}>
         {control('Share original','share-outline',()=>download(item))}
         {control(item.favorite?'Unfavorite':'Favorite','star-outline',()=>void mutate({favorite:!item.favorite},'PATCH',favoritesOnly&&!!item.favorite),' '+(item.favorite?'Unfavorite':'Favorite'))}
         {control('Delete photo','trash-outline',()=>setAction('delete'))}
-      </View>
+      </View></>}
       {action&&<View style={{position:'absolute',top:78,right:14,left:14,maxHeight:'70%',backgroundColor:'#202b3c',borderRadius:16,padding:12,borderWidth:1,borderColor:'#39465d'}}>
         <ScrollView keyboardShouldPersistTaps="handled">
         {action==='menu'?<>{isVideo(item.name)&&mediaDuration>0&&choice('Export current frame','image-outline',()=>void mutate({mediaEdit:{kind:'frame',time:mediaTime} satisfies MediaEdit}))}{!secure&&choice('Share with friend','person-add-outline',fetchFriends)}{choice('Rename','pencil-outline',()=>{setName(item.name);setAction('rename');})}{choice('Move','folder-open-outline',fetchDestinations)}{choice('Delete','trash-outline',()=>setAction('delete'))}</>:

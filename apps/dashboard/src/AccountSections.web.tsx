@@ -100,6 +100,9 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   const [photoBusy,setPhotoBusy]=useState(false);
   const [mediaTime,setMediaTime]=useState(0),[mediaDuration,setMediaDuration]=useState(0);
   const [viewPhoto,setViewPhoto]=useState<string|null>(null);
+  const [immersive,setImmersive]=useState(false);
+  const toggleImmersive=()=>setImmersive(value=>!value);
+  useEffect(()=>{if(!viewPhoto)setImmersive(false);},[viewPhoto]);
   const photoDialog=useRef<HTMLDialogElement>(null);
   const photoTrack=useRef<HTMLDivElement>(null);
   const photoScrollTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
@@ -521,11 +524,11 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       </form>:<div className="xc-stack">{friends.length?friends.map(friend=><button key={friend.id} className="xc-button xc-secondary" disabled={busy} onClick={()=>change(async()=>{await api('files/shared',{file:thumbnailAction.id,friend:friend.id});setThumbnailAction(null);},'Access granted.')}>Share with @{friend.username}</button>):<p>No friends available.</p>}</div>}
       <button className="xc-button xc-secondary" onClick={()=>setThumbnailAction(null)}>Cancel</button>
     </dialog>}
-    {photoLibrary&&viewPhoto&&photoItems.some(file=>file.id===viewPhoto)&&<dialog ref={photoDialog} className="xc-photo-viewer" tabIndex={-1} aria-label="Photo preview" onCancel={event=>{event.preventDefault();if(photoAction)setPhotoAction(null);else setViewPhoto(null);}} onKeyDown={event=>{if(!photoAction&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();scrollPhoto(photoIndex+(event.key==='ArrowLeft'?-1:1));}}}>
+    {photoLibrary&&viewPhoto&&photoItems.some(file=>file.id===viewPhoto)&&<dialog ref={photoDialog} className="xc-photo-viewer" data-immersive={immersive} tabIndex={-1} aria-label="Photo preview" onCancel={event=>{event.preventDefault();if(photoAction)setPhotoAction(null);else if(immersive)setImmersive(false);else setViewPhoto(null);}} onKeyDown={event=>{if(!photoAction&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();scrollPhoto(photoIndex+(event.key==='ArrowLeft'?-1:1));}}}>
       <header className="xc-photo-header"><button className="xc-photo-control" aria-label="Back" onClick={()=>setViewPhoto(null)}><ChevronLeft/></button><div className="xc-photo-heading"><strong title={currentPhoto?.name}>{currentPhoto?.name}</strong>{photoDetails.shootTime&&<small>{photoDetails.shootTime}</small>}{photoDetails.location&&<small>{photoDetails.location}</small>}</div><button className="xc-photo-control" aria-label="Photo options" onClick={()=>setPhotoAction(photoAction?'menu'===photoAction?null:'menu':'menu')}><Ellipsis/></button></header>
       <div className="xc-photo-carousel-wrap">
         <div ref={photoTrack} className="xc-photo-carousel" onScroll={()=>{clearTimeout(photoScrollTimer.current);photoScrollTimer.current=setTimeout(()=>{const track=photoTrack.current;if(!track)return;const item=photoItems[Math.round(track.scrollLeft/track.clientWidth)];if(item){setViewPhoto(item.id);}},100);}}>
-          {photoItems.map((file,index)=><div key={file.id} className="xc-photo-slide" aria-hidden={index!==photoIndex}>{Math.abs(index-photoIndex)<=1&&(index===photoIndex&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} paused={!!photoAction} onTime={setMediaTime} onDuration={setMediaDuration}/>:<PhotoPreview id={file.id} name={file.name} full={index===photoIndex} onDetails={details=>{if(index===photoIndex)setPhotoDetails(details);}}/>)}</div>)}
+          {photoItems.map((file,index)=><div key={file.id} className="xc-photo-slide" aria-hidden={index!==photoIndex}>{Math.abs(index-photoIndex)<=1&&(index===photoIndex&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} paused={!!photoAction} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<button type="button" className="xc-photo-media-surface" tabIndex={index===photoIndex?0:-1} aria-label={immersive?"Show preview controls":"Hide preview controls"} onClick={toggleImmersive}><PhotoPreview id={file.id} name={file.name} full={index===photoIndex} onDetails={details=>{if(index===photoIndex)setPhotoDetails(details);}}/></button>)}</div>)}
         </div>
         <button type="button" className="xc-photo-edge xc-photo-left" aria-label="Previous" disabled={photoIndex<=0} onClick={()=>scrollPhoto(photoIndex-1)}><ChevronLeft size={28}/></button>
         <button type="button" className="xc-photo-edge xc-photo-right" aria-label="Next" disabled={photoIndex>=photoItems.length-1} onClick={()=>scrollPhoto(photoIndex+1)}><ChevronRight size={28}/></button>

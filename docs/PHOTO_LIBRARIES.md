@@ -33,3 +33,6 @@ The viewer's Edit media action offers crop proportions and video start/end secon
 Selection uses square filled checkboxes, and Select All becomes Deselect All for the current view.
 
 As of 1.9.1 crop and trim are temporarily disabled in the gallery and API while a direct-manipulation crop grid and trim timeline are planned. Playback, GIFs, thumbnails and frame export remain enabled. Existing edited copies remain ordinary library files.
+
+### Immersive media preview
+Tap the full-screen photo or video to hide viewer and playback controls and fit the media to the whole viewport without cropping. Tap again to restore controls; playback is controlled by its explicit play/pause button.
