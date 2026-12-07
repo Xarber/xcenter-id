@@ -161,18 +161,32 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
   }
   const manage=(action,body={},signal)=>call('/account/files/finder',{method:'POST',body:{action,...body},signal}).then(r=>r.json());
   const json=(path,options)=>call('/account/files'+path,options).then(r=>r.json());
+  async function cancelOpen(folder){
+    const key=JSON.stringify([folder,'open',undefined]),entry=pending.get(key);
+    if(!entry)return;
+    entry.cancelled=true;
+    if(entry.ticket)await manage('cancel',{ticket:entry.ticket}).catch(()=>{});
+    entry.dismiss?.();
+    pending.delete(key);
+  }
   async function waitForApproval(folder,operation,destination,signal){
     const key=JSON.stringify([folder,operation,destination]);
+    if(operation==='delete'||operation==='rename')await cancelOpen(folder);
     let entry=pending.get(key);
     if(!entry){
       entry={promise:null};
       pending.set(key,entry);
       entry.promise=(async()=>{
+        if(operation==='open')await delay(500,undefined,{ref:false});
+        if(entry.cancelled)throw problem(423,'Folder opening canceled.');
         const {ticket,method}=await manage('request',{folder,operation,...(destination===undefined?{}:{destination})});
+        entry.ticket=ticket;
+        if(entry.cancelled){await manage('cancel',{ticket}).catch(()=>{});throw problem(423,'Folder opening canceled.');}
         const dismiss=await showApproval({ticket,method,operation});
+        entry.dismiss=typeof dismiss==='function'?dismiss:undefined;
         try{
           const expires=Date.now()+180000;
-          while(!closed&&Date.now()<expires){
+          while(!closed&&!entry.cancelled&&Date.now()<expires){
             const result=await manage('status',{ticket});
             if(result.approved){onApproved?.();return ticket;}
             await delay(1000,undefined,{ref:false});
@@ -180,12 +194,12 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
           throw problem(423,'Folder approval expired.');
         }finally{if(typeof dismiss==='function')dismiss();}
       })();
-      entry.promise.catch(()=>pending.delete(key));
+      entry.promise.catch(()=>{if(pending.get(key)===entry)pending.delete(key);});
     }
     // Finder can end an RPC while the user is in the browser. Keep the approval
     // alive so a retry can retrieve it without asking the user a second time.
     const ticket=await Promise.race([entry.promise,delay(22000,undefined,{signal,ref:false}).then(()=>{throw problem(423,'Waiting for folder approval.');})]);
-    pending.delete(key);
+    if(pending.get(key)===entry)pending.delete(key);
     if(signal?.aborted)throw problem(423,'Retry the operation in Finder.');
     return ticket;
   }
@@ -244,6 +258,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
       return call('/account/files/'+id,{signal});
     },
     write:{
+      cancelOpen,
       async mkdir(folder,name,signal){
         if(containerId(folder)){
           const client=containerId(folder)[1];

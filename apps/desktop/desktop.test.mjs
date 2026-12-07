@@ -274,6 +274,10 @@ test('folder icon sidecars are read-only, respect visibility, and never shadow r
   assert.equal((await call('/App/._Icon%0D','DELETE')).status,204);
   assert.equal((await call('/App/._Icon%0D','PUT',{},'bad')).status,404);
   assert.equal((await call('/._Collision','MOVE',{Destination:base+'/._App'})).status,403);
+  // A deleted virtual sidecar must remain absent during Finder's deletion preflight.
+  const children=await (await call('/App','PROPFIND',{Depth:'1'})).text();
+  assert.doesNotMatch(children,/\._Icon/);
+  assert.equal((await call('/App/._Icon%0D')).status,404);
   assert.equal(committed,0);
 });
 

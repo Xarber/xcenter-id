@@ -97,6 +97,9 @@ function decodePath(value,metadata=false) {
 export function finderHandler({password, list, download, write, protectedFolders=false, mountPath='',isAuthorized=()=>true,iconMetadata}) {
   const methods=write?writeMethods:readMethods;
   const locks=new Map();
+  const removedIcons=new Map();
+  function iconRemoved(id,name){const key=JSON.stringify([id??null,name]);const expires=removedIcons.get(key);if(expires>Date.now())return true;removedIcons.delete(key);return false;}
+  function removeIcon(id,name){if(removedIcons.size>=512)removedIcons.delete(removedIcons.keys().next().value);removedIcons.set(JSON.stringify([id??null,name]),Date.now()+180000);}
   const lookup=createListingCache(list);
   const keyFor=path=>mountPath+'/'+path.map(encodeURIComponent).join('/');
   function mountRelative(raw,metadata=false){
@@ -147,20 +150,20 @@ export function finderHandler({password, list, download, write, protectedFolders
       const synthetic=(name,data)=>({name,size:data.length,metadata:data,directory:false});
       async function iconChildren(entry){
         const icon=entry.directory&&iconMetadata?await iconMetadata(entry):null;
-        return icon?[synthetic('Icon\r',Buffer.alloc(0)),synthetic('._Icon\r',icon.resource)]:[];
+        return icon?[synthetic('Icon\r',Buffer.alloc(0)),synthetic('._Icon\r',icon.resource)].filter(item=>!iconRemoved(entry.id,item.name)):[];
       }
       async function actualChildren(entry,refresh=false){
         return directoryEntries(await lookup.get(entry.id,controller.signal,refresh),protectedFolders);
       }
       async function listedChildren(entry){
-        const actual=await actualChildren(entry,true);
+        const actual=await actualChildren(entry,!iconRemoved(entry.id,'Icon\r')&&!iconRemoved(entry.id,'._Icon\r'));
         if(!iconMetadata)return actual;
         const names=new Set(actual.map(child=>child.name.normalize('NFC').toLowerCase()));
         const result=[...actual];
         for(const child of actual){
           if(!child.directory||names.has(('._'+child.name).normalize('NFC').toLowerCase()))continue;
           const icon=await iconMetadata(child);
-          if(icon)result.push(synthetic('._'+child.name,icon.folder));
+          if(icon&&!iconRemoved(entry.id,'._'+child.name))result.push(synthetic('._'+child.name,icon.folder));
         }
         return [...result,...await iconChildren(entry)];
       }
@@ -177,7 +180,7 @@ export function finderHandler({password, list, download, write, protectedFolders
           if(!entry&&iconMetadata&&name.startsWith('._')&&!children.some(child=>child.name.normalize('NFC').toLowerCase()===name.normalize('NFC').toLowerCase())){
             const folder=children.find(child=>child.directory&&child.name===name.slice(2));
             const icon=folder?await iconMetadata(folder):null;
-            if(icon)entry=synthetic(name,icon.folder);
+            if(icon)entry=iconRemoved(parent.id,name)?{...synthetic(name,icon.folder),suppressed:true}:synthetic(name,icon.folder);
           }
         }
         return {entry,parent};
@@ -194,7 +197,7 @@ export function finderHandler({password, list, download, write, protectedFolders
         if(entry?.metadata){
           // Finder may remove synthetic icon sidecars before removing a directory.
           // Acknowledge the virtual operation without touching user data.
-          return send(request.method==='DELETE'?204:403);
+          if(request.method==='DELETE'){removeIcon(parent?.id,name);if(parent?.secure&&['Icon\r','._Icon\r'].includes(name))await write.cancelOpen?.(parent.id);return send(204);}return send(403);
         }
         if(request.method==='LOCK'){
           request.resume();
@@ -264,7 +267,7 @@ export function finderHandler({password, list, download, write, protectedFolders
         }finally{if(mutating)lookup.invalidate();}
       });
       const {entry}=await locate(path);
-      if(!entry)return send(404);
+      if(!entry||entry.suppressed)return send(404);
       if (request.method === 'PROPFIND') {
         request.resume();
         const depth = request.headers.depth;

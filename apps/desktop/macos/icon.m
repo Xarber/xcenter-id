@@ -9,11 +9,11 @@ static NSImage *protectedFolderIcon(NSString *symbol, NSString *destination) {
     NSImage *result = [[NSImage alloc] initWithSize:NSMakeSize(512, 512)];
     [result lockFocus];
     [folder drawInRect:NSMakeRect(0, 0, 512, 512)];
-    NSRect badgeBounds = NSMakeRect(164, 113, 184, 184);
+    NSRect badgeBounds = NSMakeRect(128, 83, 256, 256);
     [[NSColor colorWithSRGBRed:0.08 green:0.24 blue:0.43 alpha:0.94] setFill];
     [[NSBezierPath bezierPathWithRoundedRect:badgeBounds xRadius:42 yRadius:42] fill];
     NSImage *whiteGlyph = [glyph imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[NSColor.whiteColor]]];
-    [whiteGlyph drawInRect:NSMakeRect(204, 153, 104, 104)];
+    [whiteGlyph drawInRect:NSMakeRect(158, 113, 196, 196)];
     [result unlockFocus];
     return result;
 }
