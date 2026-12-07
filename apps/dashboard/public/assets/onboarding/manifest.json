@@ -1,5 +1,5 @@
 {
-  "version": "1.9.0",
+  "version": "1.9.1",
   "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
   "capturedOn": "2026-12-07",
   "screenshots": [
@@ -216,17 +216,6 @@
       "version": "1.9.0"
     },
     {
-      "file": "desktop-media-editor.png",
-      "platform": "web",
-      "deviceClass": "desktop",
-      "feature": "media-editor",
-      "width": 1280,
-      "height": 800,
-      "environment": "Chromium, synthetic account and media fixtures",
-      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
-      "version": "1.9.0"
-    },
-    {
       "file": "mobile-photo-library.png",
       "platform": "web",
       "deviceClass": "mobile",
@@ -264,17 +253,6 @@
       "platform": "web",
       "deviceClass": "mobile",
       "feature": "video-viewer",
-      "width": 390,
-      "height": 844,
-      "environment": "Chromium, synthetic account and media fixtures",
-      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
-      "version": "1.9.0"
-    },
-    {
-      "file": "mobile-media-editor.png",
-      "platform": "web",
-      "deviceClass": "mobile",
-      "feature": "media-editor",
       "width": 390,
       "height": 844,
       "environment": "Chromium, synthetic account and media fixtures",

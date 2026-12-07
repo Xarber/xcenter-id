@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.9.1",
+    "date": "2026-12-07",
+    "revision": "dcffa340c00b93e7a277919ab4ebb30f98219e74",
+    "title": "Media library playback",
+    "status": "Development",
+    "features": [],
+    "fixes": [
+      "Temporarily hide crop and trim while the gesture-based editor is prepared. Video playback and frame export remain available."
+    ]
+  },
+  {
     "version": "1.9.0",
     "date": "2026-12-07",
     "revision": "e37bf67badd2f39d3cb10b230e4408e6c1b5aa20",

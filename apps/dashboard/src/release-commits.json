@@ -1,4 +1,39 @@
 {
+  "1.9.1": {
+    "revision": "dcffa340c00b93e7a277919ab4ebb30f98219e74",
+    "commits": [
+      {
+        "id": "a28a4e40f6bb70f529282044f8e8cef29c3f18f6",
+        "title": "fix(media): pause playback for editing and add browser regression checks",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "e49b930e2f3d47c50dd53091f8804a1797f1e860",
+        "title": "chore(release): synchronize media library version 1.9.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/PHOTO_LIBRARIES.md."
+      },
+      {
+        "id": "71704f90e4496041174954df71b672ca682de254",
+        "title": "fix(media): improve crop editor contrast and preview",
+        "detail": "Changed areas: apps/dashboard, docs/PHOTO_LIBRARIES.md."
+      },
+      {
+        "id": "5e1dd0705d60c17764c9b5c0e606da24820ed6fe",
+        "title": "docs(release): capture video viewer and editor",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "81624d63e59b73c9976723151215cd5d62fc9822",
+        "title": "docs(release): record media library deployment and builds",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "dcffa340c00b93e7a277919ab4ebb30f98219e74",
+        "title": "fix(media): temporarily disable crop and trim editor",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, services/api."
+      }
+    ]
+  },
   "1.9.0": {
     "revision": "e37bf67badd2f39d3cb10b230e4408e6c1b5aa20",
     "commits": [
