@@ -1,3 +1,4 @@
+import NativeActionButton from './NativeActionButton';
 import ListPages from './ListPages';
 import {useListPage} from './list-page';
 import AppIcon from './AppIcon';
@@ -59,12 +60,7 @@ export default function NativeAdminInventory({ token, colors, openStorage, openA
     finally { setBusy(false); }
   }
 
-  function action(label: string, onPress: () => void, disabled = busy) {
-    return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
-      style={({ pressed }) => [styles.action, { borderColor: colors.line, backgroundColor: pressed ? colors.soft : colors.panel, opacity: disabled ? 0.65 : 1 }]}>
-      <Text style={{ color: colors.accent, fontWeight: '600' }}>{label}</Text>
-    </Pressable>;
-  }
+  function action(label:string,onPress:()=>void,disabled=busy){return <NativeActionButton label={label} onPress={onPress} colors={colors} disabled={disabled}/>;}
 
   function review(label: string, url: string) {
     if (!url.startsWith('https://github.com/')) return null;

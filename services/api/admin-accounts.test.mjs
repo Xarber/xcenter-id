@@ -417,9 +417,9 @@ test('native confirmation verifies the app account passkey independently of the 
     const id=Buffer.from(owner+' synthetic test credential').toString('base64url');
     const cose=isoCBOR.encode(new Map([[1,2],[3,-7],[-1,1],[-2,Buffer.from(x,'base64url')],[-3,Buffer.from(y,'base64url')]]));
     db.prepare('INSERT INTO passkeys VALUES(?,?,?,?,?,?,?)').run(id,owner,'Fixture key',cose,0,'[]',now);
-    return {id,assertion(options){
+    return {id,assertion(options,counter=1){
       const clientData=Buffer.from(JSON.stringify({type:'webauthn.get',challenge:options.challenge,origin,crossOrigin:false}));
-      const authenticatorData=Buffer.concat([digest(new URL(origin).hostname),Buffer.from([5,0,0,0,1])]);
+      const authenticatorData=Buffer.concat([digest(new URL(origin).hostname),Buffer.from([5,0,0,0,counter])]);
       const signature=sign('sha256',Buffer.concat([authenticatorData,digest(clientData)]),privateKey);
       return {id,rawId:id,type:'public-key',clientExtensionResults:{},response:{
         clientDataJSON:clientData.toString('base64url'),authenticatorData:authenticatorData.toString('base64url'),
@@ -479,6 +479,33 @@ test('native confirmation verifies the app account passkey independently of the 
 
     assert.equal(db.prepare('SELECT 1 AS found FROM session_confirmations WHERE hash=?').get(browserHash),undefined);
     assert.equal((await open(browserCookie)).status,403);
+    const desktopToken='d'.repeat(43),desktopCookie='__Host-authnjs='+desktopToken;
+    insert.run(digest(desktopToken).toString('hex'),'native',now-400_000,now+600_000);
+    const desktopHeaders={origin,cookie:desktopCookie,'x-authnjs-request':'account-consent'};
+    const started=await post('reauth/desktop',{},desktopHeaders);
+    assert.equal(started.status,200,await started.clone().text());
+    const {ticket}=await started.json();
+    assert.equal((await post('reauth/desktop/status',{ticket},{origin,cookie:browserCookie})).status,404);
+    assert.deepEqual(await (await post('reauth/desktop/status',{ticket},desktopHeaders)).json(),{approved:false});
+    const options=await post('reauth/options',{request:ticket},{origin,cookie:browserCookie});
+    const challengeCookie=options.headers.getSetCookie()[0].split(';')[0];
+    const response=primary.assertion(await options.json(),2);
+    const approved=await post('reauth/finish',{response},{origin,cookie:browserCookie+'; '+challengeCookie});
+    assert.equal(approved.status,200,await approved.clone().text());
+    assert.equal((await approved.json()).desktopConfirmed,true);
+    assert.deepEqual(await (await post('reauth/desktop/status',{ticket},desktopHeaders)).json(),{approved:true});
+    assert.equal((await post('reauth/desktop/status',{ticket},desktopHeaders)).status,404);
+    const folder='f'.repeat(43);
+    const scoped=await (await post('reauth/desktop',{folder},desktopHeaders)).json();
+    const source=digest(desktopToken).toString('hex');
+    assert.equal(service.desktopFolderProof(scoped.ticket,folder,source).approved,false);
+    assert.equal(service.desktopFolderProof(scoped.ticket,'g'.repeat(43),source),null);
+    const scopedOptions=await post('reauth/options',{request:scoped.ticket},{origin,cookie:browserCookie});
+    const scopedCookie=scopedOptions.headers.getSetCookie()[0].split(';')[0];
+    assert.equal((await post('reauth/finish',{response:primary.assertion(await scopedOptions.json(),3)},{origin,cookie:browserCookie+'; '+scopedCookie})).status,200);
+    assert.equal(service.desktopFolderProof(scoped.ticket,folder,source).approved,true);
+    assert.equal((await post('reauth/desktop/status',{ticket:scoped.ticket},desktopHeaders)).status,404);
+
   }finally{await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true});}
 });
 

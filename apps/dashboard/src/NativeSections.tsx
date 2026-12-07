@@ -1,3 +1,5 @@
+import NativeActionButton from './NativeActionButton';
+import NativeFileDrop from './NativeFileDrop';
 import {loadPhotoPreview} from './photo-preview';
 import type {NativeDetail} from './native-navigation';
 import ApplicationStorage from './ApplicationStorage';
@@ -30,9 +32,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { accountGreeting, accountShortcuts, accountStatus } from './account-overview';
 import BirthdayPicker from './BirthdayPicker';
 import {mailboxLabel,type MailSummary,type MailDetail,type MailFolder,type MailChange,type MailboxResult,type PrivateAddress} from './mail-message';
-import { pickDocumentAsync, pickDocumentsAsync, pickPhotosAsync, pickProfilePhoto, shareDownload, type ProfilePhotoSource } from './native-files';
+import { pickDocumentAsync, pickDocumentsAsync, droppedTransfer, nativePhotoRendition, pickPhotosAsync, pickProfilePhoto, shareDownload, type ProfilePhotoSource } from './native-files';
 import { openAuthSessionAsync } from 'expo-web-browser';
-import { ActionSheetIOS, AppState, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActionSheetIOS, AppState, FlatList, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -287,6 +289,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {text:'Change PIN / Passkey',onPress:()=>chooseLockMethod(item)},
         {text:'Make regular folder',onPress:()=>confirm('Make regular folder?','This removes the folder lock.',()=>run(async()=>{const result=await api('files/secure/configure',{folder:item.id,method:'regular'});await cleanupNativePasskeys(result.credentialCleanup);await refreshFiles();}))},
       ]:[{text:'Make secure folder',onPress:()=>chooseLockMethod(item)}]),
+      {text:item.kind==='photos'?'Convert to regular folder':'Convert to photo library',onPress:()=>confirm('Convert folder?','Original files and folder protection are preserved.',()=>run(async()=>{await api('files/folders/'+item.id,{kind:item.kind==='photos'?'regular':'photos'},'PATCH');await refreshFiles();}))},
       {text:'Rename folder',onPress:()=>edit('rename')},
       {text:'Move folder',onPress:()=>chooseMove(item,true)},
       {text:'Delete folder',style:'destructive',onPress:()=>confirm('Remove folder and contents?','This permanently removes the folder and everything inside it.',()=>run(async()=>{const result=await api('files/folders/'+item.id+'?recursive=1',{},'DELETE');await cleanupNativePasskeys(result.credentialCleanup);leaveCurrentFolder();}))},
@@ -449,18 +452,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     await Promise.all([load(),reload()]);
   }
   function button(label:string,work:()=>void,disabled=busy) {
-    const adminIcons:Record<string,React.ComponentProps<typeof Ionicons>['name']>={
-      'Authenticate':'finger-print','Approve change':'checkmark','Decline request':'close',
-      'All requests':'arrow-back','Send mailbox reply':'send-outline','Remove request':'trash-outline','Refresh requests':'refresh',
-    };
-    if(section==='admin'&&adminIcons[label])return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={work}
-      style={({pressed})=>[styles.adminAction,{backgroundColor:pressed?colors.soft:colors.panel,borderColor:colors.line,opacity:disabled?0.6:1}]}>
-      <Ionicons name={adminIcons[label]} size={18} color={colors.accent} accessible={false}/><Text style={{fontSize:13,fontWeight:'600',color:colors.ink,flexShrink:1}}>{label}</Text>
-    </Pressable>;
-    return <Pressable accessibilityRole="button" disabled={disabled} onPress={work}
-      style={({pressed})=>[styles.button,{backgroundColor:colors.soft,opacity:pressed||disabled?.6:1}]}>
-      <Text style={{color:colors.accent,fontWeight:'700'}}>{label}</Text>
-    </Pressable>;
+    return <NativeActionButton label={label} onPress={work} colors={colors} disabled={disabled}/>;
   }
   function fileAction(label:string, icon:'download-outline'|'trash-outline'|'folder-open-outline', work:()=>void) {
     return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={work}
@@ -702,6 +694,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           <TextInput autoFocus accessibilityLabel={label} value={name} onChangeText={onChange}
             onSubmitEditing={save} maxLength={160} returnKeyType="done" editable={!busy}
             style={[styles.finderInput,{color:colors.ink,borderColor:colors.line}]}/>
+          <View style={{flexDirection:'row',justifyContent:'flex-end',alignItems:'center',gap:4}}>
           {creating&&<Pressable accessibilityRole="switch" accessibilityLabel="Photo library" accessibilityState={{checked:creatingPhotos}} onPress={()=>setCreatingPhotos(!creatingPhotos)} style={[styles.fileToolbarButton,{backgroundColor:creatingPhotos?colors.soft:undefined}]}><Ionicons name="images-outline" color={colors.accent} size={20}/></Pressable>}
           {protect&&<Pressable accessibilityRole="switch" accessibilityLabel="Secure folder" accessibilityState={{checked:creatingSecureFolder}}
             disabled={busy} onPress={()=>setCreatingSecureFolder(!creatingSecureFolder)}
@@ -710,6 +703,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           </Pressable>}
           {icon('Save name','checkmark-outline',save)}
           {icon('Cancel','close-outline',cancel)}
+          </View>
         </View>;
       }
       function saveRename(id:string,isFolder:boolean){
@@ -805,6 +799,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           transfers.add(selected,folder,api,()=>void refreshFiles().catch(report),report);
         }).catch(report);})}
         </View>
+        {files&&fileNavigation.active&&active&&<NativeFileDrop color={colors.muted} line={colors.line} maxBytes={Math.max(0,files.limit-files.used)} accept={(uri,name)=>{try{transfers.add([droppedTransfer(uri,name)],folder,api,()=>void refreshFiles().catch(report),report);}catch(error){report(error);}}} report={setStatus}/>}
         {photoLibrary&&paragraph('Photo library · Original photos are preserved.')}
         {!photoLibrary&&<View style={fileLine}><Text accessibilityRole="header" style={[styles.finderName,{color:colors.muted}]}>Name</Text>
           <Text accessibilityRole="header" style={{color:colors.muted}}>Size</Text></View>}
@@ -845,10 +840,9 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           </View>;
         })}
         {photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{files?.files.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} {...menuProps(item,false)} onPress={()=>setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} token={token} color={colors.accent}/>}</Pressable>)}</View>}
-        {photoLibrary&&selectedPhoto&&fileNavigation.active&&active&&<Modal visible presentationStyle="fullScreen" onRequestClose={()=>setSelectedPhoto(null)}><SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:16}}>
-          {files?.files.filter(item=>item.id===selectedPhoto).map(item=><View key={item.id} style={{gap:12}}><NativePhotoPreview id={item.id} token={token} color={colors.accent} full/><Text style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.name}</Text>{paragraph(formatBytes(item.size))}{button('Download original',()=>run(()=>shareDownload('files/'+item.id,item.name,token)))}{button('Photo actions',()=>{setSelectedPhoto(null);showDialog(item.name,undefined,[...itemActions(item,false),{text:'Cancel',style:'cancel'}]);})}</View>)}
-          {button('Done',()=>setSelectedPhoto(null))}
-        </ScrollView></SafeAreaView></Modal>}
+        {photoLibrary&&selectedPhoto&&fileNavigation.active&&active&&<NativePhotoViewer items={files?.files??[]} selected={selectedPhoto} token={token} close={()=>setSelectedPhoto(null)}
+          select={setSelectedPhoto} download={item=>run(()=>shareDownload('files/'+item.id,item.name,token))}
+          actions={item=>{setSelectedPhoto(null);requestAnimationFrame(()=>showDialog(item.name,undefined,[...itemActions(item,false),{text:'Cancel',style:'cancel'}]));}}/>}
         <View>{files?.files.filter(item=>!photoLibrary||renameEntry?.id===item.id||sharing===item.id).map(item=><View key={item.id} style={undefined}>
           <View style={photoLibrary?{gap:8}:fileLine}>
             {photoLibrary&&fileNavigation.active?<NativePhotoPreview key={item.id} id={item.id} token={token} color={colors.accent}/>:<Ionicons name="document-outline" size={20} color={colors.accent} accessible={false}/>}
@@ -1209,14 +1203,48 @@ const styles=StyleSheet.create({
 
 function NativePhotoPreview({id,token,color,full=false}:{id:string;token:string;color:string;full?:boolean}){
   const [preview,setPreview]=useState('');
+  const [failed,setFailed]=useState(false);
   useEffect(()=>{
+    setPreview('');setFailed(false);
     const controller=new AbortController();
-    void loadPhotoPreview(controller.signal,()=>nativeRequest('files/'+id+'?preview='+(full?'full':'1'),token,undefined,'GET',controller.signal),full).then(result=>{
-      if(!controller.signal.aborted)setPreview(result.preview);
-    }).catch(()=>{});
+    void loadPhotoPreview(controller.signal,()=>nativePhotoRendition(id,token,full,controller.signal),full).then(result=>{
+      if(!controller.signal.aborted)setPreview(result);
+    }).catch(()=>{if(!controller.signal.aborted)setFailed(true);});
     return ()=>controller.abort();
   },[id,token,full]);
-  return <View style={{width:'100%',aspectRatio:1,borderRadius:8,overflow:'hidden',alignItems:'center',justifyContent:'center'}}>
-    {preview?<Image source={{uri:'data:image/jpeg;base64,'+preview}} style={{width:'100%',height:'100%'}} resizeMode={full?"contain":"cover"} accessible={false}/>:<Ionicons name="images-outline" size={28} color={color}/>}
+  return <View style={{width:'100%',...(full?{flex:1,minHeight:0}:{aspectRatio:1}),borderRadius:8,overflow:'hidden',alignItems:'center',justifyContent:'center'}}>
+    {preview?<Image source={{uri:'data:image/jpeg;base64,'+preview}} style={{width:'100%',height:'100%'}} resizeMode={full?"contain":"cover"} onError={()=>{setPreview('');setFailed(true);}} accessible={false}/>:<Ionicons name={failed?"alert-circle-outline":"images-outline"} accessibilityLabel={failed?"Photo preview unavailable":"Loading photo"} size={28} color={color}/>}
   </View>;
+}
+
+function NativePhotoViewer({items,selected,token,close,select,download,actions}:{items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;actions:(item:Entry)=>void}){
+  const {width}=useWindowDimensions();
+  const list=useRef<FlatList<Entry>>(null);
+  const index=Math.max(0,items.findIndex(item=>item.id===selected));
+  const item=items[index];
+  if(!item)return null;
+  const control=(label:string,icon:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({pressed})=>({width:48,height:48,borderRadius:24,backgroundColor:pressed?'#334054':'#202b3c',alignItems:'center',justifyContent:'center'})}><Ionicons name={icon} size={23} color="#edf3ff"/></Pressable>;
+  function go(next:number){if(!items[next])return;select(items[next].id);list.current?.scrollToIndex({index:next,animated:true});}
+  return <Modal visible presentationStyle="fullScreen" onRequestClose={close}>
+    <SafeAreaView style={{flex:1,backgroundColor:'#0b1220'}}>
+      <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:14,paddingVertical:8,gap:12}}>
+        {control('Close photo','chevron-back',close)}
+        <View style={{flex:1,alignItems:'center'}}><Text numberOfLines={1} style={{color:'#edf3ff',fontWeight:'700'}}>{item.name}</Text><Text style={{color:'#aebdd7',fontSize:12}}>{index+1} of {items.length}</Text></View>
+        {control('Photo options','ellipsis-horizontal',()=>actions(item))}
+      </View>
+      <FlatList ref={list} horizontal pagingEnabled data={items} keyExtractor={file=>file.id} initialScrollIndex={index}
+        getItemLayout={(_data,i)=>({length:width,offset:width*i,index:i})} showsHorizontalScrollIndicator={false}
+        initialNumToRender={2} maxToRenderPerBatch={3} windowSize={3} style={{flex:1}}
+        onMomentumScrollEnd={event=>{const next=items[Math.round(event.nativeEvent.contentOffset.x/width)];if(next)select(next.id);}}
+        renderItem={({item:file,index:i})=><View style={{width,flex:1,justifyContent:'center'}}>{Math.abs(i-index)<=1&&<NativePhotoPreview id={file.id} token={token} color="#a5bdff" full/>}</View>}/>
+      <FlatList horizontal data={items} keyExtractor={file=>file.id} showsHorizontalScrollIndicator={false} style={{flexGrow:0,height:58,marginVertical:10}} contentContainerStyle={{gap:5,paddingHorizontal:14}}
+        renderItem={({item:file,index:i})=><Pressable accessibilityRole="button" accessibilityLabel={'View '+file.name} accessibilityState={{selected:i===index}} onPress={()=>go(i)} style={{width:52,height:52,borderRadius:7,borderWidth:i===index?2:0,borderColor:'#a5bdff',overflow:'hidden'}}><NativePhotoPreview id={file.id} token={token} color="#a5bdff"/></Pressable>}/>
+      <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:18,paddingBottom:6}}>
+        {control('Share or download original','share-outline',()=>download(item))}
+        {control('Previous photo','chevron-back',()=>go(index-1))}
+        {control('Next photo','chevron-forward',()=>go(index+1))}
+        {control('Photo actions','ellipsis-horizontal',()=>actions(item))}
+      </View>
+    </SafeAreaView>
+  </Modal>;
 }

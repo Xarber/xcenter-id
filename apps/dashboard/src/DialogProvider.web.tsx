@@ -36,7 +36,7 @@ export default function DialogProvider({children}: {children: ReactNode}) {
         ? <CircleAlert size={21} aria-hidden="true"/> : <ShieldCheck size={21} aria-hidden="true"/>}</div>
       <h2 id={titleId}>{request.title}</h2>
       {request.message && <p id={descriptionId}>{request.message}</p>}
-      <div className="xc-actions">
+      <div className={!request.message&&request.actions.length>2?"xc-context-actions":"xc-actions"}>
         {request.actions.map(action => <button type="button" key={action.text} autoFocus={action.style==='cancel'}
           className={'xc-button '+(action.style==='cancel'?'xc-secondary':action.style==='destructive'?'xc-danger':'xc-primary')}
           onClick={()=>dismiss(action)}>{action.text}</button>)}

@@ -1,3 +1,4 @@
+import NativeActionButton from './NativeActionButton';
 import {Ionicons} from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import {useState} from 'react';
@@ -21,11 +22,7 @@ export default function ReleaseNotes({mode,rows,colors,developer,close,open,back
   const technical=developer&&mode===technicalVersion&&!archive&&!latest;
   const release=latest?currentRelease:releaseByVersion(version??'');
   const details=technical&&developer&&version?notes[version]:null;
-  function button(label:string,press:()=>void){
-    return <Pressable accessibilityRole="button" onPress={press} style={{minHeight:44,justifyContent:'center'}}>
-      <Text style={{color:colors.accent,fontWeight:'700'}}>{label}</Text>
-    </Pressable>;
-  }
+  function button(label:string,press:()=>void){return <NativeActionButton label={label} onPress={press} colors={colors}/>;}
   function entries(items:string[][]){
     return items.map(([category,title,description])=><View key={title+description} style={{flexDirection:'row',gap:10}}>
       <Ionicons name={icons[category as keyof typeof icons]??'book-outline'} size={20} color={colors.accent}/>

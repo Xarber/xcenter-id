@@ -1,15 +1,16 @@
+import {desktopFolderApproval,isDesktop} from './desktop-approval.web';
 import {startAuthentication,startRegistration} from '@simplewebauthn/browser';
 import {ChevronRight,Eye,EyeOff,KeyRound,LockKeyhole,LockKeyholeOpen,Pencil,Settings2,Trash2} from 'lucide-react';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {api} from './web-account';
 import {signalRevokedCredentials} from './passkey-signals';
 
-export type FolderSetting = 'method'|'regular'|'phrase'|'name'|'delete';
+export type FolderSetting = 'type'|'method'|'regular'|'phrase'|'name'|'delete';
 
 export type FolderProtection =
   | {kind:'create';name:string;parent:string|null;folderKind?:'photos'}
   | {kind:'unlock';folder:string;method:'pin'|'passkey'}
-  | {kind:'settings';folder:string;method?:'pin'|'passkey';hidden:boolean;name:string;editing?:FolderSetting};
+  | {kind:'settings';folder:string;method?:'pin'|'passkey';hidden:boolean;name:string;folderKind?:'photos';editing?:FolderSetting};
 
 export default function SecureFolderDialog({task,complete,cancel}:{
   task:FolderProtection;complete:(id?:string, outcome?:'deleted',cleanupNotice?:string)=>Promise<void>;cancel:()=>void;
@@ -33,6 +34,7 @@ export default function SecureFolderDialog({task,complete,cancel}:{
       if(pin!==values?.get('repeat'))throw new Error('The PINs don’t match.');
       return {method:selected,pin};
     }
+    if(isDesktop){const result=await desktopFolderApproval('desktop-enroll',folder);return result.registration;}
     const {options,ticket}=await api('files/secure/enroll',folder?{folder}:{});
     return {method:'passkey',ticket,response:await startRegistration({optionsJSON:options})};
   }
@@ -46,6 +48,7 @@ export default function SecureFolderDialog({task,complete,cancel}:{
         const {folder}=task;
         let cleanupNotice:string|undefined;
         if(!values)await api('files/secure/unhide',{folder});
+        else if(editing==='type')await api('files/folders/'+folder,{kind:task.folderKind==='photos'?'regular':'photos'},'PATCH');
         else if(editing==='phrase')await api('files/secure/hide',{folder,phrase:values.get('phrase')});
         else if(editing==='method'||editing==='regular'){
           const lock=editing==='regular'?{method:'regular'}:await credentials(values,folder);
@@ -68,6 +71,7 @@ export default function SecureFolderDialog({task,complete,cancel}:{
       }else{
         const {folder}=task;
         if(selected==='pin')await api('files/secure/unlock',{folder,pin:values?.get('pin')});
+        else if(isDesktop)await desktopFolderApproval('desktop-request',folder);
         else{
           const {options,ticket}=await api('files/secure/options',{folder});
           const response=await startAuthentication({optionsJSON:options});
@@ -114,10 +118,12 @@ export default function SecureFolderDialog({task,complete,cancel}:{
         {task.method&&<li><button type="button" disabled={busy} onClick={()=>setEditing('regular')}>
           <LockKeyholeOpen size={18}/><span>Make regular</span><ChevronRight size={16}/>
         </button></li>}
+        <li><button type="button" onClick={()=>setEditing('type')}><Settings2 size={18}/><span>{task.kind==='settings'&&task.folderKind==='photos'?'Convert to regular folder':'Convert to photo library'}</span><ChevronRight size={16}/></button></li>
         <li><button type="button" className="xc-secure-delete" disabled={busy} onClick={()=>setEditing('delete')}>
           <Trash2 size={18}/><span>Delete folder</span><ChevronRight size={16}/>
         </button></li>
       </ul>}
+      {editing==='type'&&<p>Original files and folder protection are preserved. Photo libraries accept only photos and cannot contain subfolders.</p>}
       {editing==='regular'&&<p>Apps with file access can reach files outside secure folders. Secure parent folders and subfolders keep their locks.</p>}
       {task.kind==='settings'&&editing==='name'?
         <label>Folder name<input name="name" defaultValue={task.name} maxLength={160} required autoFocus/></label>:

@@ -1,3 +1,4 @@
+import NativeActionButton from './NativeActionButton';
 import {Pressable,Text,TextInput,View} from 'react-native';
 import {nativeRequest} from './native-account';
 import {adminCategories,useAdminSearch,type AdminCategory,type SearchItem} from './admin-search-model';
@@ -7,12 +8,7 @@ import ListPages from './ListPages';
 export default function AdminSearch({token,colors,open}:{token:string;colors:DashboardTheme;open:(category:AdminCategory,item:SearchItem)=>void}){
   const state=useAdminSearch((path,signal)=>nativeRequest(path,token,undefined,'GET',signal));
   const groups=(Object.entries(state.results) as [AdminCategory,NonNullable<(typeof state.results)[AdminCategory]>][]).filter(([,value])=>value.total>0);
-  function button(label:string,action:()=>void,disabled=state.busy){
-    return <Pressable accessibilityRole="button" onPress={action} disabled={disabled}
-      style={{minHeight:44,borderRadius:10,justifyContent:'center',paddingHorizontal:12,backgroundColor:colors.soft,opacity:disabled?.55:1}}>
-      <Text style={{color:colors.accent,fontWeight:'600'}}>{label}</Text>
-    </Pressable>;
-  }
+  function button(label:string,action:()=>void,disabled=state.busy){return <NativeActionButton label={label} onPress={action} colors={colors} disabled={disabled}/>;}
   return <Surface colors={colors}>
     <SurfaceTitle colors={colors} icon="search-outline" title="Search Administration"/>
     <TextInput value={state.input} onChangeText={state.setInput} accessibilityLabel="Search Administration"

@@ -577,7 +577,7 @@ test('Finder cannot recursively remove or move a regular parent containing separ
 });
 
 test('native folder enrollment and browser passkey unlock stay bound to the requesting native session',async t=>{
-  const sessions={native:{owner:'first',hash:'native'},otherNative:{owner:'first',hash:'otherNative'},browser:{owner:'first',hash:'browser'},stranger:{owner:'second',hash:'stranger'}};
+  const sessions={desktop:{owner:'first',hash:'desktop'},native:{owner:'first',hash:'native'},otherNative:{owner:'first',hash:'otherNative'},browser:{owner:'first',hash:'browser'},stranger:{owner:'second',hash:'stranger'}};
   const current=req=>sessions[req.headers.cookie?.split('=')[1]??req.headers.authorization?.slice(7)];
   const nativeCurrent=req=>req.headers['x-authnjs-native']==='account-manager'&&!req.headers.cookie&&!req.headers.origin?current(req):null;
   let live=true;
@@ -592,6 +592,12 @@ test('native folder enrollment and browser passkey unlock stay bound to the requ
   });
   const action=(session,action,ticket,extra={})=>call(session,'/finder',{action,ticket,...extra});
   const data=async response=>{assert.equal(response.status,200,await response.clone().text());return response.json();};
+  const desktop=await data(await action('desktop','desktop-enroll',undefined,{folder:null}));
+  assert.equal((await action('stranger','info',desktop.ticket)).status,404);
+  assert.equal((await action('browser','desktop-status',desktop.ticket)).status,404);
+  assert.equal((await action('browser','options',desktop.ticket)).status,200);
+  assert.equal((await action('desktop','desktop-cancel',desktop.ticket)).status,200);
+  assert.equal((await action('browser','options',desktop.ticket)).status,404);
   const enrollment=await data(await action('native','native-enroll',undefined,{folder:null}));
   assert.equal((await action('stranger','info',enrollment.ticket)).status,404);
   assert.equal((await action('otherNative','native-status',enrollment.ticket)).status,404);
@@ -669,6 +675,22 @@ test('photo libraries keep original image bytes and enforce the folder type on e
   assert.equal((await call('/'+id+'?preview=full')).status,200);
   assert.equal((await call('/'+id+'?preview=full','GET',undefined,'fixture=other')).status,404);
   assert.equal((await call('/folders/'+folder,'PATCH',{name:'Renamed'})).status,200);
+  assert.equal((await call('/folders/'+folder,'PATCH',{kind:'regular'})).status,200);
+  const nested=await call('/folders','POST',{folder,name:'Nested'});
+  assert.equal(nested.status,201);
+  assert.equal((await call('/folders/'+folder,'PATCH',{kind:'photos'})).status,409);
+  assert.equal((await call('/folders/'+(await nested.json()).id,'DELETE',{})).status,200);
+  const pending=await call('/uploads','POST',{folder,name:'pending.jpg',size:3});
+  assert.equal(pending.status,201);
+  assert.equal((await call('/folders/'+folder,'PATCH',{kind:'photos'})).status,409);
+  assert.equal((await call('/uploads/'+(await pending.json()).id,'DELETE',{})).status,200);
+  assert.equal((await (await call('?folder='+folder)).json()).breadcrumbs.at(-1).kind,undefined);
+  const extra=await call('','POST',{folder,name:'not-photo.txt',content:'YWJj'});
+  assert.equal(extra.status,201);
+  assert.equal((await call('/folders/'+folder,'PATCH',{kind:'photos'})).status,422);
+  assert.equal((await call('/'+(await extra.json()).id,'DELETE',{})).status,200);
+  assert.equal((await call('/folders/'+folder,'PATCH',{kind:'photos'})).status,200);
+  assert.deepEqual(Buffer.from(await (await call('/'+id)).arrayBuffer()),original);
   assert.equal((await (await call('?folder='+folder)).json()).breadcrumbs.at(-1).kind,'photos');
   assert.equal((await call('','POST',{folder,name:'fake.jpg',content:Buffer.from('not an image').toString('base64')})).status,422);
   assert.equal((await call('/folders','POST',{folder,name:'Subfolder'})).status,422);

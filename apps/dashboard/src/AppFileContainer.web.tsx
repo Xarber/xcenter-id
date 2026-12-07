@@ -1,7 +1,8 @@
+import {useEffect,useRef,type PointerEvent,type MouseEvent} from 'react';
 import Skeleton from './Skeleton.web';
 import {useAppFileEdits} from './app-file-edits';
-import {useConfirmDialog} from './dialog-model';
-import { File, Folder, Pencil, Plus, Replace, Trash2, X } from 'lucide-react';
+import {useConfirmDialog,useDialog} from './dialog-model';
+import { File, Folder, Pencil, Plus, Replace, Trash2, Settings2, X } from 'lucide-react';
 import { useAppFileContainer, useAppRecordEditor, useContainerFiles, type AppFileContainer as Container } from './account-file-containers';
 import AppIcon from './AppIcon.web';
 import { formatBytes } from './storage-summary';
@@ -9,6 +10,21 @@ import { api, fileAsBase64 } from './web-account';
 
 export default function AppFileContainer({ app, service, back }: { app: Container; service?:string; back?:()=>void }) {
   const confirmAction=useConfirmDialog();
+  const showDialog=useDialog();
+  const hold=useRef<{x:number;y:number;timer:ReturnType<typeof setTimeout>}|null>(null);
+  const fired=useRef(false);
+  const cancelHold=()=>{if(hold.current)clearTimeout(hold.current.timer);hold.current=null;};
+  useEffect(()=>cancelHold,[]);
+  function contextProps(open:()=>void){
+    return {
+      onContextMenu:(event:MouseEvent)=>{event.preventDefault();cancelHold();fired.current=false;open();},
+      onPointerDown:(event:PointerEvent)=>{if(event.button!==0||event.pointerType==='mouse'&&!matchMedia('(max-width:650px)').matches)return;cancelHold();fired.current=false;hold.current={x:event.clientX,y:event.clientY,timer:setTimeout(()=>{fired.current=true;open();},500)};},
+      onPointerMove:(event:PointerEvent)=>{if(hold.current&&Math.hypot(event.clientX-hold.current.x,event.clientY-hold.current.y)>10)cancelHold();},
+      onPointerUp:cancelHold,onPointerCancel:cancelHold,onPointerLeave:cancelHold,
+      onClickCapture:(event:MouseEvent)=>{if(fired.current){event.preventDefault();event.stopPropagation();fired.current=false;}}
+    };
+  }
+
   const root=service?'app-storage/'+service+'/browse':'file-containers/'+encodeURIComponent(app.client);
   const filePath=service?'app-storage/'+service+'/files':'app-files/'+encodeURIComponent(app.client);
   const { collection, setCollection, folder, loading, error, more, path, refresh } = useAppFileContainer(root, !!(service||app.canManage), api);
@@ -55,20 +71,28 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
         {folder?.collections.map(item=><tr key={item.collection}><td>
           <button className="xc-file-new" type="button" onClick={()=>setCollection(item.collection)}><Folder size={18}/>{item.collection}</button>
         </td><td>{formatBytes(item.bytes)}</td><td/></tr>)}
-        {folder?.records.map(record=><tr key={record.id}>
+        {folder?.records.map(record=><tr key={record.id} className="xc-context-row" {...(app.canManage&&!service?contextProps(()=>showDialog(record.id,undefined,[{text:'Edit record',onPress:()=>void editor.edit(collection,record.id)},{text:'Download JSON',onPress:()=>window.location.assign('/account/'+path+'/'+encodeURIComponent(record.id))},{text:'Cancel',style:'cancel'}])):{})}>
           <td><a className="xc-file-name" href={'/account/'+path+'/'+encodeURIComponent(record.id)}><File size={18}/><strong>{record.id}.json</strong></a></td>
-          <td>{formatBytes(record.bytes)}</td><td><div className="xc-file-actions">
+          <td>{formatBytes(record.bytes)}</td><td>{app.canManage&&!service&&<button type="button" className="xc-file-icon xc-compact-file-menu" aria-label={'Edit '+record.id} onClick={()=>void editor.edit(collection,record.id)}><Pencil size={16}/></button>}<div className="xc-file-actions">
             {app.canManage&&!service&&<button className="xc-file-icon" type="button" disabled={busy} aria-label={'Edit '+record.id} onClick={()=>void editor.edit(collection,record.id)}><Pencil size={16}/></button>}
           </div></td>
         </tr>)}
-        {!collection&&files?.files.map(file=><tr key={file.id}><td>
+        {!collection&&files?.files.map(file=>{
+          const editable=!service&&file.browseable&&file.editable;
+          const menu=()=>showDialog(file.name,undefined,[
+            {text:'Download',onPress:()=>window.location.assign('/account/'+filePath+'/'+file.id)},
+            ...(editable?[{text:'Rename',onPress:()=>edits.setRename({file,name:file.name})},{text:'Replace',onPress:()=>document.getElementById('replace-'+file.id)?.click()},{text:'Delete',style:'destructive' as const,onPress:()=>void confirmAction('Permanently remove '+file.name+'?').then(ok=>{if(ok)void edits.change(file,'DELETE',{});})}]:[]),
+            {text:'Cancel',style:'cancel'}
+          ]);
+          return <tr key={file.id} className="xc-context-row" {...contextProps(menu)}><td>
           <a className="xc-file-name" href={'/account/'+filePath+'/'+file.id}><File size={18}/><strong>{file.name}</strong></a>
         </td><td>{formatBytes(file.size)}</td><td>
-          {!service&&file.browseable&&file.editable&&<div className="xc-file-actions xc-app-file-actions">
+          {editable&&<button type="button" className="xc-file-icon xc-compact-file-menu" aria-label={'Actions for '+file.name} onClick={menu}><Settings2 size={16}/></button>}
+          {editable&&<div className="xc-file-actions xc-app-file-actions">
             <button type="button" className="xc-file-icon" aria-label={'Rename '+file.name} disabled={edits.busy}
               onClick={()=>edits.setRename({file,name:file.name})}><Pencil size={16}/></button>
             <label className="xc-file-icon" title={'Replace '+file.name}><Replace size={16} aria-hidden/>
-              <input className="xc-sr" type="file" aria-label={'Replace '+file.name} disabled={edits.busy} onChange={event=>{
+              <input id={'replace-'+file.id} className="xc-sr" type="file" aria-label={'Replace '+file.name} disabled={edits.busy} onChange={event=>{
                 const picked=event.currentTarget.files?.[0];
                 event.currentTarget.value='';
                 if(picked)edits.replace(file,{name:file.name,size:picked.size,read:(offset,size)=>fileAsBase64(picked.slice(offset,offset+size))});
@@ -77,7 +101,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
               if(await confirmAction('Permanently delete '+file.name+'?','Delete file'))void edits.change(file,'DELETE',{});
             }}><Trash2 size={16}/></button>
           </div>}
-        </td></tr>)}
+        </td></tr>})}
       </tbody>
     </table>
     {edits.transfer.rows.map(row=><div className="xc-file-actions xc-transfer" key={row.key}>

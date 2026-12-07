@@ -8,7 +8,7 @@ import {fileName as nameOf, readFileInput as readInput, fileDownloadHeaders} fro
 import {appendTransferChunk, openFileTransfers,uploadChunkSize } from './file-transfers.mjs';
 import {openFileDigests} from './file-digests.mjs';
 import {openSecureFolders} from './secure-folders.mjs';
-import sharp from 'sharp';
+import {photoRendition} from './photo-rendition.mjs';
 import {photoExtension,photoBytes} from './photo-library.mjs';
 import {createFinderAccess} from './finder-access.mjs';
 
@@ -142,7 +142,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     try{
       const transfer=transfers.byId.get(row.owner,row.id);
       const original=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
-      const content=await sharp(original,{limitInputPixels:40_000_000}).rotate().resize(full?2048:320,full?2048:320,{fit:'inside',withoutEnlargement:true}).jpeg({quality:full?88:75}).toBuffer();
+      const content=await photoRendition(original,full);
       const current=select.get(row.owner,row.id);
       if(!await authorized()||guard()||!current||revision(current)!==revision(row))return json(res,404,{error:'Photo unavailable.'});
       return json(res,200,{preview:content.toString('base64')});
@@ -312,6 +312,22 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const scopes=uploading?['files_write']:shared?['shared_files_read']:req.method==='GET'?['files_read','files_write']:['files_write'];
     const token=delegated&&/^Bearer (\S+)$/i.exec(req.headers.authorization??'')?.[1];
     const identity=delegated?(token&&await fileAccess?.(token,scopes)):accounts.current(req);
+    if(path==='/account/files/finder'){
+      if(req.method!=='POST'||!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent')return json(res,403,{error:'Invalid Finder request.'});
+      try{
+        const input=await readInput(req,32768);
+        if(input?.proof!==undefined){
+          if(req.headers.origin!==origin||req.headers.authorization||req.headers['x-authnjs-native']||req.headers['x-xid-finder-mount'])return json(res,403,{error:'Invalid desktop browser approval.'});
+          const selected=finder.desktopBrowserIdentity(input,identity);
+          // The proof authorizes only this operation, never a browser session.
+          const browserRequest=selected.scoped?{headers:{...req.headers,cookie:'scoped-desktop-proof'}}:req;
+          return json(res,200,await finder.handle(browserRequest,selected.identity,input));
+        }
+        if(!identity)return json(res,401,{error:'Sign in to manage your files.'});
+        if(req.headers['x-xid-finder-mount']&&!finder.get(req,identity))return json(res,403,{error:'Finder connection expired.'});
+        return json(res,200,await finder.handle(req,identity,input));
+      }catch(error){if(!error.status)throw error;return json(res,error.status,{error:error.message});}
+    }
     if(!identity) return json(res,401,{error:delegated?'An access token with the matching file permission is required.':'Sign in to manage your files.'});
     const owner=identity.owner;
     const query=new URL(req.url,origin).searchParams;
@@ -319,11 +335,6 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const finderView=!delegated&&query.get('view')==='finder';
     const mount=!delegated&&finder.get(req,identity);
     if(req.headers['x-xid-finder-mount']&&!mount)return json(res,403,{error:'Finder connection expired.'});
-    if(path==='/account/files/finder'){
-      if(req.method!=='POST'||!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent')return json(res,403,{error:'Invalid Finder request.'});
-      try{return json(res,200,await finder.handle(req,identity,await readInput(req,32768)));}
-      catch(error){if(!error.status)throw error;return json(res,error.status,{error:error.message});}
-    }
     if(mount&&!/^\/account\/files(?:\/folders(?:\/[0-9a-f-]{36})?|\/uploads(?:\/[0-9a-f-]{36})?|\/[0-9a-f-]{36})?$/.test(path))return json(res,404,{error:'File unavailable.'});
     const folderSession=mount?mount.identity:identity;
     if(finderView&&(req.method!=='GET'||!/^\/account\/files(?:\/[0-9a-f-]{36})?$/.test(path))){
@@ -515,6 +526,22 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     try{input=await readInput(req,rename?4096:3*1024*1024);}
     catch{return json(res,422,{error:'Invalid file request.'});}
     if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
+    if(rename&&folderItem&&Object.hasOwn(input??{},'kind')){
+      if(delegated||mount||!['photos','regular'].includes(input.kind)||Object.keys(input).some(key=>key!=='kind'))return json(res,422,{error:'Choose a valid folder type in the account manager.'});
+      return transaction(()=>{
+        const row=folderById.get(owner,id);
+        if(!row||guardFolder(id,false,true))return json(res,404,{error:'Folder unavailable.'});
+        if(input.kind==='photos'){
+          if(children.get(owner,id)||db.prepare('SELECT 1 FROM file_transfers WHERE owner=? AND folder=? AND committed=0 LIMIT 1').get(owner,id))return json(res,409,{error:'Remove subfolders or finish uploads before converting.'});
+          for(const {id:file} of forFolder.all(owner,id)){
+            const entry=select.get(owner,file);
+            if(!entry||!photoExtension(unpack(entry,false).name)||!photoBytes(firstBytes(entry)))return json(res,422,{error:'This folder contains files other than supported photos.'});
+          }
+        }
+        db.prepare('UPDATE user_folders SET envelope=? WHERE owner=? AND id=?').run(pack(owner,id,unpack(row,false).name,input.kind==='photos'?photoMarker:Buffer.alloc(0),row.size),owner,id);
+        return json(res,200,{ok:true});
+      });
+    }
     const name=nameOf(input?.name);
     const moving=rename&&input&&Object.hasOwn(input,'folder');
     if((!moving||Object.hasOwn(input,'name'))&&!name)return json(res,422,{error:'Choose a valid name.'});

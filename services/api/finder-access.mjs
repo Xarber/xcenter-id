@@ -51,35 +51,36 @@ export function createFinderAccess({secure,accounts,trail,folderName,now=Date.no
     clean();
     const action=input?.action;
     const native=accounts.nativeCurrent?.(req);
-    if(native&&native.hash===identity.hash&&native.owner===identity.owner){
-      if(action==='native-enroll'){
+    const desktop=typeof action==='string'&&action.startsWith('desktop-')&&secure.web(req,identity);
+    if(desktop||native&&native.hash===identity.hash&&native.owner===identity.owner){
+      if(action===(desktop?'desktop-enroll':'native-enroll')){
         const folder=input.folder??null;
         const ids=folder===null?[]:typeof folder==='string'&&folderPattern.test(folder)&&trail(identity.owner,folder);
         if(!ids||secure.access(req,identity,ids))throw problem(404,'Folder unavailable.');
         if(approvals.size>=1000)throw problem(429,'Too many pending approvals.');
         const ticket=random();
-        approvals.set(digest(ticket),{native:true,enroll:true,mount:{source:identity.hash,identity},folder,
+        approvals.set(digest(ticket),{native:true,desktop,enroll:true,mount:{source:identity.hash,identity},folder,
           operation:'open',method:'passkey',expires:now()+lifetime});
         return {ticket};
       }
-      if(action==='native-request'){
+      if(action===(desktop?'desktop-request':'native-request')){
         const folder=input.folder,ids=typeof folder==='string'&&folderPattern.test(folder)&&trail(identity.owner,folder);
         const lock=ids&&secure.lock(identity.owner,folder);
         if(!lock||lock.method!=='passkey'||lock.hidden_key&&!secure.canReveal(identity,folder)||
           secure.access(req,identity,ids.slice(0,-1)))throw problem(404,'Folder unavailable.');
         if(approvals.size>=1000)throw problem(429,'Too many pending approvals.');
         const ticket=random();
-        approvals.set(digest(ticket),{native:true,mount:{source:identity.hash,identity},folder,
+        approvals.set(digest(ticket),{native:true,desktop,mount:{source:identity.hash,identity},folder,
           operation:'open',method:lock.method,lockVersion:lockVersion(lock),expires:now()+lifetime});
         return {ticket};
       }
       const approval=typeof input?.ticket==='string'&&tokenPattern.test(input.ticket)&&approvals.get(digest(input.ticket));
-      if(!approval?.native||approval.mount.source!==identity.hash||!approvalLive(approval))throw problem(404,'Folder approval expired.');
-      if(action==='native-status'){
+      if(!approval?.native||!!approval.desktop!==!!desktop||approval.mount.source!==identity.hash||!approvalLive(approval))throw problem(404,'Folder approval expired.');
+      if(action===(desktop?'desktop-status':'native-status')){
         if(approval.approved)approvals.delete(digest(input.ticket));
         return {approved:!!approval.approved,...(approval.registration?{registration:approval.registration}:{})};
       }
-      if(action==='native-cancel'){
+      if(action===(desktop?'desktop-cancel':'native-cancel')){
         approvals.delete(digest(input.ticket));
         if(!approval.enroll)await secure.handle(req,identity,'lock',{folder:approval.folder},id=>trail(identity.owner,id));
         return {ok:true};
@@ -132,7 +133,7 @@ export function createFinderAccess({secure,accounts,trail,folderName,now=Date.no
     const lock=secure.lock(identity.owner,approval.folder);
     if(approval.enroll){
       if(approval.approved)throw problem(409,'Folder approval expired.');
-      if(action==='info')return {method:'passkey',operation:'enroll',native:true,name:approval.folder?folderName(identity.owner,approval.folder):'New secure folder'};
+      if(action==='info')return {method:'passkey',operation:'enroll',native:!approval.desktop,desktop:!!approval.desktop,name:approval.folder?folderName(identity.owner,approval.folder):'New secure folder'};
       if(action==='cancel'){approvals.delete(digest(input.ticket));return {ok:true};}
       if(action==='options'){
         const result=await secure.handle(req,approval.mount.identity,'enroll',approval.folder?{folder:approval.folder}:{},id=>trail(identity.owner,id));
@@ -153,7 +154,7 @@ export function createFinderAccess({secure,accounts,trail,folderName,now=Date.no
         const ids=parent?trail(identity.owner,parent):[];
         if(!ids||secure.access(req,approval.mount.identity,ids))throw problem(404,'Destination unavailable.');
       }
-      return {method:approval.method,operation:approval.operation,name:folderName(identity.owner,approval.folder),native:!!approval.native,...(approval.destination?{destination:destinationLabel(identity.owner,approval.destination)}:{})};
+      return {method:approval.method,operation:approval.operation,name:folderName(identity.owner,approval.folder),native:!!approval.native&&!approval.desktop,desktop:!!approval.desktop,...(approval.destination?{destination:destinationLabel(identity.owner,approval.destination)}:{})};
     }
     if(action==='cancel'){approvals.delete(digest(input.ticket));return {ok:true};}
     if(action==='options'&&approval.method==='passkey'){
@@ -170,5 +171,14 @@ export function createFinderAccess({secure,accounts,trail,folderName,now=Date.no
     }
     throw problem(405,'Folder approval unavailable.');
   }
-  return {get,handle,live,authorizeMutation};
+  function desktopBrowserIdentity(input,identity){
+    const approval=typeof input?.ticket==='string'&&tokenPattern.test(input.ticket)&&approvals.get(digest(input.ticket));
+    if(!approval?.desktop||!approvalLive(approval)||!['info','options','confirm','cancel'].includes(input.action))throw problem(404,'Folder approval expired.');
+    if(identity?.owner===approval.mount.identity.owner)return {identity,scoped:false};
+    const proof=accounts.desktopFolderProof?.(input.proof,input.ticket,approval.mount.source);
+    if(!proof)throw problem(404,'Folder approval expired.');
+    if(!proof.approved)throw problem(428,'Confirm the requesting account with its passkey.');
+    return {identity:{owner:proof.owner,hash:proof.hash},scoped:true};
+  }
+  return {get,handle,live,authorizeMutation,desktopBrowserIdentity};
 }

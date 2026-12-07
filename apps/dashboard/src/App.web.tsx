@@ -245,13 +245,15 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
         <div className="xc-auth-caption"><p>One account for X-Center</p><span>Profile, devices, and apps in one place.</span></div>
       </div>
       <div className="xc-card xc-auth-card">
-        {adding&&<button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>{autofill.current?.abort();onCancel();}}>Cancel adding account</button>}
+
         {app&&<div className="xc-auth-app">
           <span className="xc-symbol xc-lavender">{app.icon?<img src={app.icon} alt=""/>:<Grid2X2 size={18}/>}</span>
           <span>Signing into <strong>{app.name}</strong></span>
         </div>}
+        <div className="xc-auth-icon-row"><span className="xc-symbol xc-lavender">{signup?<IdCard size={24}/>:<Fingerprint size={24}/>}</span>
+          {adding&&<button type="button" className="xc-auth-back-account" aria-label="Cancel adding account" title="Return to active account" disabled={busy} onClick={()=>{autofill.current?.abort();onCancel();}}><ArrowLeft size={18}/><span className="xc-avatar">{previousAccounts.find(entry=>entry.current)?.hasPicture?<img alt="" src={'/account/switcher/avatar/'+previousAccounts.find(entry=>entry.current)?.slot}/>:<UserRound size={17}/>}</span></button>}
+        </div>
         {browserSignIn?<SignInQr key="browser" continuation={continuation} browser={browserSignIn} back={()=>setBrowserSignIn(null)}/>:qr&&canUseQr&&!signup?<SignInQr key="qr" continuation={continuation} back={()=>setQr(false)}/>:<>
-        <span className="xc-symbol xc-lavender">{signup?<IdCard size={24}/>:<Fingerprint size={24}/>}</span>
         {choose?<><h1>Select an account</h1><AccountSwitcher entries={previousAccounts} add={previousAccounts.length<3?'/signin?'+new URLSearchParams({...Object.fromEntries(query),addAccount:'1'}):undefined} destination={continuation??undefined} onError={onError}/></>:<>
         <h1>{signup?'Create your X-Center ID':'Sign in to X-Center ID'}</h1>
         {(signup||!offerPasskey&&!ticket)&&<p>{signup?'Choose your username, then save a passkey for it.':'Use your username or sign in directly with a passkey.'}</p>}
@@ -651,6 +653,10 @@ export default function WebApp(){
   if(path==='docs/sdk'||path.startsWith('docs/sdk/'))return <SdkReference slug={path.slice('docs/sdk/'.length)||undefined}/>;
   if(path==='passkey-cleanup')return <PasskeyCleanup/>;
   const nativeConfirmation=new URLSearchParams(window.location.search).get('request');
+  const folderApprovalParams=new URLSearchParams(location.hash.slice(1));
+  const desktopFolderTicket=folderApprovalParams.get('desktop-folder-approval');
+  const desktopFolderProof=folderApprovalParams.get('proof');
+  if(path==='reauth'&&desktopFolderTicket&&desktopFolderProof&&/^[A-Za-z0-9_-]{43}$/.test(desktopFolderTicket)&&/^[A-Za-z0-9_-]{43}$/.test(desktopFolderProof))return <FinderApproval ticket={desktopFolderTicket} proof={desktopFolderProof}/>;
   if(path==='reauth'&&nativeConfirmation)return <main className="xc-setup"><Logo href="/"/><Reauthenticate request={nativeConfirmation}/></main>;
 
   if(account===undefined)return <div className="xc-shell xc-loading-shell">

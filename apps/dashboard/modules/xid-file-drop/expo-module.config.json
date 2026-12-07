@@ -1,0 +1,1 @@
+{"platforms":["apple","android"],"apple":{"modules":["XIDFileDropModule"]},"android":{"modules":["it.xcenter.id.drop.XIDFileDropModule"]}}

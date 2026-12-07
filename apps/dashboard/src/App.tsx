@@ -1,3 +1,4 @@
+import {clearInterruptedPhotoImports} from './native-files';
 import {useDialog} from './dialog-model';
 import {developerModeKey,useDeveloperPanel} from './developer-panel';
 import { dashboardThemes } from './native-surfaces';
@@ -496,6 +497,7 @@ function NativeAccount() {
 }
 
 export default function App(){
+  useEffect(()=>{clearInterruptedPhotoImports();},[]);
   return <GestureHandlerRootView style={styles.screen}><SafeAreaProvider><NativeAccount/></SafeAreaProvider></GestureHandlerRootView>;
 }
 

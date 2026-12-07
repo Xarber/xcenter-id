@@ -443,3 +443,26 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-photo-viewer .xc-photo-full{flex:1;min-height:0;aspect-ratio:auto;border-radius:8px;}
 .xc-photo-full img{object-fit:contain;}
 .xc-photo-viewer>.xc-actions{justify-content:center;}
+.xc-photo-carousel-wrap{flex:1;min-height:0;position:relative;display:flex;}
+.xc-photo-carousel{display:flex;flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;}
+.xc-photo-carousel::-webkit-scrollbar{display:none;}
+.xc-photo-slide{flex:0 0 100%;min-width:0;display:flex;scroll-snap-align:start;scroll-snap-stop:always;align-items:center;justify-content:center;}
+.xc-photo-slide .xc-photo-preview{width:100%;height:100%;aspect-ratio:auto;background:none;}
+.xc-photo-slide img{object-fit:contain;}
+.xc-photo-edge{position:absolute;top:50%;translate:0 -50%;border-radius:50%;width:44px;height:44px;display:grid;place-items:center;background:#101828bb;color:white;border:1px solid #ffffff38;}
+.xc-photo-edge:disabled{visibility:hidden;}
+.xc-photo-left{left:8px}.xc-photo-right{right:8px}
+.xc-photo-count{text-align:center;color:#d9e5fb;font-size:.85rem}
+.xc-auth-icon-row{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.xc-auth-back-account{display:inline-flex;gap:6px;align-items:center;padding:5px 8px;border-radius:20px;border:1px solid var(--line);color:var(--muted);background:var(--surface);min-height:44px;}
+.xc-auth-back-account .xc-avatar{width:30px;height:30px;}
+.xc-compact-file-menu{display:none;}
+@media(max-width:650px){
+  .xc-context-row .xc-file-actions{display:none;}
+  .xc-context-row .xc-compact-file-menu{display:inline-grid;place-items:center;min-width:44px;min-height:44px;}
+}
+.xc-context-actions{display:flex;flex-direction:column;gap:0;margin-top:12px;}
+.xc-context-actions .xc-button{justify-content:flex-start;border-radius:0;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);min-height:48;}
+.xc-context-actions .xc-danger{color:#c43c49;}
+.xc-auth-card .xc-switcher-list>.xc-list-row,.xc-setup .xc-switcher-list>.xc-list-row{border:1px solid var(--line);border-radius:12px;padding:10px;min-height:56px;}
+.xc-auth-card .xc-switcher-list>.xc-list-row:hover,.xc-setup .xc-switcher-list>.xc-list-row:hover{border-color:var(--blue);}

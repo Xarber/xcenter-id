@@ -1,3 +1,4 @@
+import NativeActionButton from './NativeActionButton';
 import {useState} from 'react';
 import {Pressable,Text,TextInput,View} from 'react-native';
 import {useDialog} from './dialog-model';
@@ -15,12 +16,7 @@ export default function ListPages({state,label,colors}:{state:ListPage;label:str
     }
     setDraft(null);
   }
-  function button(text:string,onPress:()=>void,disabled=false){
-    return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
-      style={{minHeight:44,justifyContent:'center',paddingHorizontal:10,borderRadius:9,backgroundColor:colors.soft,opacity:disabled?.5:1}}>
-      <Text style={{color:colors.accent}}>{text}</Text>
-    </Pressable>;
-  }
+  function button(text:string,onPress:()=>void,disabled=false){return <NativeActionButton label={text} onPress={onPress} colors={colors} disabled={disabled}/>;}
   return <View accessibilityLabel={label+' pagination'} style={{gap:8,paddingVertical:8}}>
     <View style={{flexDirection:'row',flexWrap:'wrap',gap:8,alignItems:'center'}}>
       <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{state.start+1}–{state.end} of {state.total}</Text>

@@ -414,8 +414,11 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     deviceCodeAttempts.set(owner,count+1);
   }
 
+  const desktopConfirmations=new Map();
   function nativeConfirmation(request){
     if(typeof request!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(request))return null;
+    const desktop=desktopConfirmations.get(digest(request));
+    if(desktop&&!desktop.approved&&desktop.expires>now()&&lookupSession.get(desktop.hash,now())&&available(desktop.owner))return {...desktop,desktop:true};
     const row=q(`SELECT s.hash,s.owner FROM native_confirmations c JOIN account_sessions s ON c.hash=s.hash
       WHERE c.code=? AND c.expires>? AND s.expires>?`).get(digest(request),now(),now());
     return row&&native.accepts(row.hash)&&available(row.owner)?row:null;
@@ -666,6 +669,20 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       finishDeletion(active.owner);
       if(!nativeRequest(req))setBrowserAccounts(res,'',browserAccounts(req));
       return {ok:true,removedCredentials,...credentialCleanup(removedCredentials)};
+    }
+    if(pathname==='/account/reauth/desktop'){
+      requireCondition(active&&!nativeRequest(req)&&req.headers['x-authnjs-request']==='account-consent',403,'Use the desktop account manager.');
+      for(const [id,value] of desktopConfirmations)if(value.expires<=now()||value.hash===active.hash)desktopConfirmations.delete(id);
+      requireCondition(desktopConfirmations.size<1000,429,'Too many confirmations.');
+      requireCondition(input.folder===undefined||typeof input.folder==='string'&&/^[A-Za-z0-9_-]{43}$/.test(input.folder),422,'Invalid folder confirmation.');
+      const code=token();desktopConfirmations.set(digest(code),{owner:active.owner,hash:active.hash,expires:now()+120000,scope:input.folder??null});
+      return {url:origin+'/reauth?request='+code,ticket:code};
+    }
+    if(pathname==='/account/reauth/desktop/status'){
+      const item=typeof input.ticket==='string'&&desktopConfirmations.get(digest(input.ticket));
+      requireCondition(active&&item&&!item.scope&&item.hash===active.hash&&item.expires>now(),404,'Confirmation expired.');
+      if(item.approved)desktopConfirmations.delete(digest(input.ticket));
+      return {approved:!!item.approved};
     }
     if(pathname==='/account/reauth/native'){
       requireCondition(active&&nativeRequest(req),401,'Use the signed-in account manager.');
@@ -979,14 +996,15 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         const elevate=q('INSERT INTO session_confirmations VALUES(?,?) ON CONFLICT(hash) DO UPDATE SET expires=excluded.expires');
         db.exec('BEGIN IMMEDIATE');
         try {
-          if(challenge.target){
+          if(challenge.target&&!target.desktop){
             requireCondition(q('DELETE FROM native_confirmations WHERE code=? AND hash=? AND expires>?')
               .run(digest(challenge.request),challenge.target,now()).changes===1,403,'Confirmation expired.');
           }
           elevate.run(target.hash,now()+30*60_000);
           db.exec('COMMIT');
         }catch(error){db.exec('ROLLBACK');throw error;}
-        return {ok:true,...(challenge.target?{returnTo:'authnjs-dashboard://reauth?state='+challenge.request}:{})};
+        if(target.desktop)desktopConfirmations.get(digest(challenge.request)).approved=true;
+        return {ok:true,...(target.desktop?{desktopConfirmed:true}:challenge.target?{returnTo:'authnjs-dashboard://reauth?state='+challenge.request}:{})};
       }
       db.exec('BEGIN IMMEDIATE');
       try{
@@ -1056,6 +1074,12 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   }
   return {
     handle,browserAccountOptions,activateBrowserAccount,
+    desktopFolderProof(proof,folderTicket,source){
+      const record=typeof proof==='string'&&/^[A-Za-z0-9_-]{43}$/.test(proof)&&desktopConfirmations.get(digest(proof));
+      if(!record||record.scope!==folderTicket||record.hash!==source||record.expires<=now()||
+        lookupSession.get(record.hash,now())?.owner!==record.owner||!available(record.owner))return null;
+      return {approved:!!record.approved,owner:record.owner,hash:record.hash};
+    },
     credentialCleanup,
     retryDeletions:()=>{for(const {owner} of q('SELECT owner FROM account_deletion_jobs LIMIT 20').all())finishDeletion(owner);},
     current: (req) => session(req),

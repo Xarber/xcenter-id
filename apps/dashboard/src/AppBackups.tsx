@@ -1,3 +1,4 @@
+import NativeActionButton from './NativeActionButton';
 import {useEffect,useState} from 'react';
 import {Pressable,Switch,Text,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -23,12 +24,7 @@ export default function AppBackups({client,back,token,colors}:{client:string;bac
     catch(error){setStatus(error instanceof Error?error.message:'Backup unavailable.');}
     finally{setBusy(false);}
   }
-  function button(label:string,action:()=>void,icon?:'archive-outline'|'trash-outline'|'copy-outline'){
-    return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={action}
-      style={{minHeight:44,minWidth:44,justifyContent:'center',alignItems:icon?'center':'flex-start',opacity:busy?0.5:1}}>
-      {icon?<Ionicons name={icon} size={19} color={colors.accent}/>:<Text style={{color:colors.accent,fontWeight:'700'}}>{label}</Text>}
-    </Pressable>;
-  }
+  function button(label:string,action:()=>void,icon?:'archive-outline'|'trash-outline'|'copy-outline'){return <NativeActionButton label={label} onPress={action} colors={colors} disabled={busy} icon={icon} iconOnly={!!icon}/>;}
   return <View style={{gap:12}}>
     {back&&button('Back to apps',back)}
     <Text accessibilityRole="header" style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>App backups</Text>

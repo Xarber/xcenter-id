@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {AccessibilityInfo, Modal, Pressable, ScrollView, Text, View, useColorScheme} from 'react-native';
+import {nativeActionIcon} from './native-action-icons';
 import {Ionicons} from '@expo/vector-icons';
 import {DialogContext, type Dialog, type DialogAction} from './dialog-model';
 
@@ -29,6 +30,7 @@ export default function DialogProvider({children}: {children: ReactNode}) {
     if (selected?.onPress) requestAnimationFrame(()=>selected.onPress?.());
   }
 
+  const listMenu=!!request&&!request.message&&request.actions.length>2;
   return <DialogContext.Provider value={(title,message,actions)=>{
     if (next.current) { actions.find(item => item.style==='cancel')?.onPress?.(); return; }
     const dialog = {title,message,actions};
@@ -40,13 +42,14 @@ export default function DialogProvider({children}: {children: ReactNode}) {
       <View style={{flex:1,justifyContent:'center',alignItems:'center',padding:18,backgroundColor:'#111a3578'}}>
         <View accessibilityViewIsModal style={{width:'100%',maxWidth:410,maxHeight:'85%',backgroundColor:surface,borderRadius:22,padding:20}}>
           <ScrollView style={{flexGrow:0}} contentContainerStyle={{gap:12}}>
-            <Ionicons name={request.actions.some(action=>action.style==='destructive')?'alert-circle-outline':'information-circle-outline'}
-              size={28} color={blue} importantForAccessibility="no"/>
+            {!listMenu&&<Ionicons name={request.actions.some(action=>action.style==='destructive')?'alert-circle-outline':'information-circle-outline'}
+              size={28} color={blue} importantForAccessibility="no"/>}
             <Text accessibilityRole="header" style={{color:ink,fontSize:22,fontWeight:'700'}}>{request.title}</Text>
             {request.message && <Text style={{color:muted,fontSize:16}}>{request.message}</Text>}
-            <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'flex-end',gap:8,marginTop:4}}>
+            <View style={listMenu?{gap:0,marginTop:4}:{flexDirection:'row',flexWrap:'wrap',justifyContent:'flex-end',gap:8,marginTop:4}}>
               {request.actions.map(action=><Pressable key={action.text} accessibilityRole="button" onPress={()=>dismiss(action)}
-                style={({pressed})=>({paddingHorizontal:14,paddingVertical:12,minHeight:44,borderRadius:11,backgroundColor:soft,opacity:pressed?.7:1})}>
+                style={({pressed})=>listMenu?{paddingVertical:12,minHeight:48,flexDirection:'row',alignItems:'center',gap:12,borderTopWidth:1,borderColor:soft,backgroundColor:pressed?soft:'transparent'}:{paddingHorizontal:14,paddingVertical:12,minHeight:44,borderRadius:11,backgroundColor:soft,opacity:pressed?.7:1}}>
+                {listMenu&&<Ionicons name={nativeActionIcon(action.text)} size={20} color={action.style==='destructive'?red:blue} accessible={false}/>}
                 <Text style={{color:action.style==='destructive'?red:action.style==='cancel'?muted:blue,fontWeight:'600'}}>{action.text}</Text>
               </Pressable>)}
             </View>

@@ -31,7 +31,7 @@ export default function AppFileContainer({ app, token, colors, back, service, in
       onPointerDown={menu?.length?event=>{if(event.nativeEvent.button===2)showDialog(label,undefined,[...menu,{text:'Cancel',style:'cancel'}]);}:undefined}
       accessibilityActions={menu?.map(item=>({name:item.text,label:item.text}))}
       onAccessibilityAction={event=>menu?.find(item=>item.text===event.nativeEvent.actionName)?.onPress()}
-      style={({pressed})=>({minHeight:44,flexDirection:'row',alignItems:'center',gap:8,padding:8,borderRadius:10,backgroundColor:pressed?colors.soft:colors.panel})}>
+      style={({pressed})=>({minHeight:44,flexDirection:'row',alignItems:'center',gap:8,padding:8,borderRadius:10,backgroundColor:pressed?colors.soft:'transparent'})}>
       <Ionicons accessible={false} name={icon} size={19} color={colors.accent}/>
       <Text style={{color:colors.ink,flexShrink:1}}>{label}</Text>
     </Pressable>;

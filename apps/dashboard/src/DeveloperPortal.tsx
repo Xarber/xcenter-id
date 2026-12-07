@@ -1,3 +1,4 @@
+import NativeActionButton from './NativeActionButton';
 import type {NativeDetail} from './native-navigation';
 import {type DashboardTheme} from './native-surfaces';
 import AppConfiguration from './AppConfiguration';
@@ -187,12 +188,7 @@ export default function DeveloperPortal({token,colors,detail,openDetail,active}:
       {icon&&action('Remove app icon',()=>setIcon(null),saving)}
     </>;
   }
-  function action(label: string, handler: () => void, disabled = false) {
-    return <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }}
-      onPress={handler} style={({ pressed }) => [styles.button, { borderColor: border, opacity: disabled || pressed ? 0.6 : 1 }]}>
-      <Text style={{ color: accent, fontWeight: '700' }}>{label}</Text>
-    </Pressable>;
-  }
+  function action(label:string,handler:()=>void,disabled=false){return <NativeActionButton label={label} onPress={handler} colors={colors??{ink,accent,line:border}} disabled={disabled}/>;}
 
   if(detail?.kind==='developer-profile')return <View style={styles.content}>
     <Text accessibilityRole="header" style={[styles.title,{color:ink}]}>Developer profile</Text>

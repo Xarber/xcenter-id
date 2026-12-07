@@ -1,3 +1,4 @@
+import NativeActionButton from './NativeActionButton';
 import {useDialog} from './dialog-model';
 import CopyButton from './CopyButton';
 import {mailClientSettings} from './mail-client-settings';
@@ -8,7 +9,7 @@ export default function MailClients({token,colors,username}:{username?:string;to
  const [profile,setProfile]=useState<{name:string;username:string;hasPicture:boolean}|null>(null);
  const load=()=>nativeRequest('mail/clients',token).then(r=>{setClients(r.clients);setProfile(r.profile);});useEffect(()=>{void load().catch(e=>setStatus(e.message));},[token]);
  async function act(body:object){try{if(!(await nativeRequest('session/access',token)).confirmed)await nativeReauthenticate(token);const result=await nativeRequest('mail/clients',token,body);if(result.password)setSecret(result.password);setEditing(false);setLabel('');await load();}catch(e){setStatus(e instanceof Error?e.message:'Could not update mail clients.');}}
- const button=(text:string,press:()=>void)=><Pressable accessibilityRole="button" onPress={press} style={{minHeight:44,padding:12,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.accent}}>{text}</Text></Pressable>;
+ const button=(text:string,press:()=>void)=><NativeActionButton label={text} onPress={press} colors={colors}/>;
  return <View style={{gap:12}}><Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>Mail clients</Text><Text style={{color:colors.muted}}>Create a separate credential for each mail app.</Text>{button('Add mail client',()=>{setEditing(!editing);setSecret('');})}
  {editing&&<><TextInput accessibilityLabel="Client name" value={label} maxLength={64} onChangeText={setLabel} style={{color:colors.ink,minHeight:48}}/>{button('Create client credential',()=>void act({action:'create',label}))}</>}
  {secret&&<View style={{gap:6,padding:12,borderRadius:12,backgroundColor:colors.soft}}>
