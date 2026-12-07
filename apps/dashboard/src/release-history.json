@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.9.0",
+    "date": "2026-12-07",
+    "revision": "e37bf67badd2f39d3cb10b230e4408e6c1b5aa20",
+    "title": "Photo and video library editing",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "GIFs and videos",
+        "Play supported videos and animated GIFs in the photo library."
+      ],
+      [
+        "storage",
+        "Edit media",
+        "Crop pictures or videos, trim video duration, and save a video frame as a picture."
+      ],
+      [
+        "navigation",
+        "Improved selection",
+        "Select All switches to Deselect All, with filled square checkboxes."
+      ]
+    ],
+    "fixes": [
+      "Added a small bottom inset to the sidebar account row."
+    ]
+  },
+  {
     "version": "1.8.0",
     "date": "2026-12-07",
     "revision": "556b2c13ada9b6fe844cf8df3dafcd8a76ec77ed",

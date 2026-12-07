@@ -3,6 +3,20 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.0 · 2026-12-07
+
+Development
+
+### Photo and video library editing
+
+- **GIFs and videos**. Play supported videos and animated GIFs in the photo library.
+- **Edit media**. Crop pictures or videos, trim video duration, and save a video frame as a picture.
+- **Improved selection**. Select All switches to Deselect All, with filled square checkboxes.
+
+### Fixes & Improvements
+
+- Added a small bottom inset to the sidebar account row.
+
 ## 1.8.0 · 2026-12-07
 
 Development

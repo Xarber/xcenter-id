@@ -1,4 +1,29 @@
 {
+  "1.9.0": {
+    "revision": "e37bf67badd2f39d3cb10b230e4408e6c1b5aa20",
+    "commits": [
+      {
+        "id": "8e8c77d955526c944900fbafbf392d05bae357a1",
+        "title": "chore(release): prepare version 1.8.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "f4d4610e3a204f247a44bbda432716ce33943c91",
+        "title": "docs(release): record 1.8.0 deployment and build submissions",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "2fb29bc86494dd96766fef6486a080bc47f6f405",
+        "title": "docs(queue): record media library and selection follow-up",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "e37bf67badd2f39d3cb10b230e4408e6c1b5aa20",
+        "title": "feat(media): add video and GIF playback, crop, trim and frame export",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, services/api."
+      }
+    ]
+  },
   "1.8.0": {
     "revision": "556b2c13ada9b6fe844cf8df3dafcd8a76ec77ed",
     "commits": [
