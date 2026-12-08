@@ -361,3 +361,7 @@ Live revision `b3c0662f8319cb44e1446e369c6a9266fcc68c22` on 18904; prior `f34513
 ### 6 December — 1.5.1 photo-first viewer
 
 Live revision `bcb1aead542668e4098261f96dd9b7acba01f3da` on 18906. Staging passed 31 tests on 18907 and Nginx validation succeeded; public revision matched. Sole rollback b3c0662 on 18904; f345130 stopped. Pre-cutover configuration receipt `/srv/xcenter/infra/changes/pre-1.5.1-bcb1aea`; SQLite snapshots `/srv/xcenter/data/.xcenter-id-rollbacks/pre-1.5.1-bcb1aea.ue2wcf`. Mail services unchanged.
+
+### 8 December — 1.9.3 volume icon, gesture editor and seek alignment
+
+Live revision `d62bb3addb5abf2626ad9b7eebb627c825758ec8` serves on loopback `18922` (`xcenter-id-public-d62bb3a`, `Restarts=0`). Staging on `18921` inside `xcenter-id-photo-runtime:1.9.0` passed `35/35` API checks including `runtime HEVC decoder`. Validated 7 pre-cutover SQLite snapshots (`PRAGMA quick_check`) under `/srv/xcenter/data/.xcenter-id-rollbacks/pre-dashboard-d62bb3a.JCRAiV` and saved pre-cutover Nginx configs under `/srv/xcenter/infra/changes/pre-dashboard-d62bb3a/`. Live HTTPS checks passed for `/revision.txt`, OIDC issuer discovery, anonymous `/account/files` (`401`) and `/account/admin/accounts` (`403`), and Chromium `/changelog/1.9.3` (0 page errors). Superseded `xcenter-id-public-66d3a54` stopped; `xcenter-id-public-9d1b14a` on `18920` retained as sole running rollback.

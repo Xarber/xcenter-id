@@ -1,6 +1,7 @@
 import MediaPlayer from './MediaPlayer.web';
 import MediaEditor from './MediaEditor.web';
-import {isVideo,isGif,durationLabel,type MediaEdit} from './media-library';
+import LibraryViewer from './LibraryViewer.web';
+import {isVideo,isGif,durationLabel,isLibraryKind,libraryAccept,libraryLabel,type LibraryKind,type MediaEdit} from './media-library';
 import {useFileSelection,selectionPath} from './file-selection';
 import {loadPhotoPreview} from './photo-preview';
 import Skeleton from './Skeleton.web';
@@ -25,7 +26,7 @@ import { AdminSupport } from './Support.web';
 import { accountMessage } from './account-locale';
 import type { Friend } from './friends-model';
 import { formatBytes, storageCategories } from './storage-summary';
-import { Image as PhotoIcon, Ellipsis, Share2, Star, StarOff, ChevronLeft, ChevronRight, Database, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, EyeOff, LockKeyhole, Settings2, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
+import { BookOpen, Code2, FileText, Image as PhotoIcon, Library, Mic, Music, Ellipsis, Share2, Star, StarOff, ChevronLeft, ChevronRight, Database, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, EyeOff, LockKeyhole, Settings2, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
 import { Fragment as FileTableRows, useEffect, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent, type MouseEvent } from 'react';
 import { AccountApiError, api, fileAsBase64, type Account } from './web-account';
 
@@ -35,7 +36,7 @@ const size = (value:number)=>value>1024*1024 ? (value/(1024*1024)).toFixed(1)+' 
 
 type Session = { id:string;label:string;created:number;current:boolean };
 type StoredFile = { id:string;name:string;size:number;created:number;favorite?:boolean };
-type FolderItem = {kind?:'photos';id:string;name:string;size?:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
+type FolderItem = {kind?:LibraryKind;convertError?:string;id:string;name:string;size?:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
 type Files = { appContainers?:Container[]; secureFolders?:boolean; files:StoredFile[]; folders:FolderItem[]; breadcrumbs:FolderItem[]; categories:Record<string,number>; used:number; total:number; limit:number };
 
 export function DevicesPage() {
@@ -171,7 +172,10 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
     requestAnimationFrame(()=>{const track=photoTrack.current;const index=photoItems.findIndex(file=>file.id===id);if(track&&index>=0)track.scrollLeft=index*track.clientWidth;});
   }
   const secureHere=state?.breadcrumbs.at(-1);
-  const photoLibrary=secureHere?.kind==='photos';
+  const folderKind=secureHere?.kind;
+  const photoLibrary=folderKind==='photos';
+  const specializedLibrary=isLibraryKind(folderKind)&&folderKind!=='photos';
+  const anyLibrary=isLibraryKind(folderKind);
   const insideSecure=state?.breadcrumbs.some(item=>item.secure);
   const currentFolder=useRef(folder);
   currentFolder.current=folder;
@@ -195,7 +199,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       const item=next.breadcrumbs.at(-1) as FolderItem|undefined;
       if(requested&&requested.folder===target&&item){
         pendingSetting.current=null;
-        setProtection({kind:'settings',folder:item.id,name:item.name,folderKind:item.kind,method:item.method,hidden:!!item.hidden,editing:requested.editing});
+        setProtection({kind:'settings',folder:item.id,name:item.name,folderKind:item.kind,convertError:item.convertError,method:item.method,hidden:!!item.hidden,editing:requested.editing});
       }
     }catch(error){
       if(currentFolder.current!==target)return;
@@ -228,7 +232,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   }
   function manageFolder(item:FolderItem,editing?:FolderSetting){
     if(item.id===currentFolder.current){
-      setProtection({kind:'settings',folder:item.id,name:item.name,folderKind:item.kind,method:item.method,hidden:!!item.hidden,editing});
+      setProtection({kind:'settings',folder:item.id,name:item.name,folderKind:item.kind,convertError:item.convertError,method:item.method,hidden:!!item.hidden,editing});
     }else if(editing){
       pendingSetting.current={folder:item.id,editing};
       void goTo(item.id);
@@ -286,8 +290,8 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
     try{
       const revealed=state?.secureFolders&&name.length>=8?await api('files/secure/reveal',{phrase:name}):{};
       if(revealed.folder){await revealFolder(revealed.parent);return;}
-      if(state?.secureFolders&&secureCreation){setProtection({kind:'create',name,parent:folder,folderKind:photoCreation?'photos':undefined});return;}
-      await api('files/folders',{name,folder,kind:photoCreation?'photos':'regular'});await load();
+      if(state?.secureFolders&&secureCreation){setProtection({kind:'create',name,parent:folder,folderKind:photoCreation?'library':undefined});return;}
+      await api('files/folders',{name,folder,kind:photoCreation?'library':'regular'});await load();
       setCreating(false);setDraftName('');setStatus('Folder created.');
     }catch(error){setStatus(notice(error));}
     finally{checkingName.current=false;setBusy(false);}
@@ -300,6 +304,25 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
     if(cleanupNotice)setStatus(cleanupNotice);
   }
   useEffect(()=>{if(moving)moveDialog.current?.showModal();},[moving]);
+  function folderBadge(item:FolderItem){
+    if(item.hidden)return <EyeOff size={18} aria-label="Hidden secure folder"/>;
+    if(item.secure)return <LockKeyhole size={18} aria-label="Secure folder"/>;
+    switch(item.kind){
+      case 'photos':return <PhotoIcon size={18} aria-label="Photo library"/>;
+      case 'music':return <Music size={18} aria-label="Music library"/>;
+      case 'recordings':return <Mic size={18} aria-label="Recordings library"/>;
+      case 'notes':return <FileText size={18} aria-label="Notes library"/>;
+      case 'pdfs':return <BookOpen size={18} aria-label="PDF library"/>;
+      case 'code':return <Code2 size={18} aria-label="Code library"/>;
+      case 'library':return <Library size={18} aria-label="Library"/>;
+      default:return <Folder size={18}/>;
+    }
+  }
+  async function createLibraryFile(name:string,bytes:Uint8Array){
+    const copy=new Uint8Array(bytes.byteLength);copy.set(bytes);
+    const file=new globalThis.File([copy.buffer],name);
+    add([file]);
+  }
   function add(files:FileList|File[]){
     if(!files.length||!state)return;
     setStatus('');
@@ -413,14 +436,18 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         <div className="xc-file-toolbar-actions">
         {selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(picked.length===selectable.length?[]:selectable)}>{selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All'}</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>Cancel</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>Select</button>}
 
-        {secureHere&&state?.secureFolders&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
+        {secureHere&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
           onClick={()=>manageFolder(secureHere)}><Settings2 size={18}/></button>}
-        <label className="xc-file-icon" title={photoLibrary?"Add photos":"Upload files"}><FileUp size={19} aria-hidden="true"/>
-          <input className="xc-sr" type="file" multiple accept={photoLibrary?"image/*,video/mp4,video/quicktime,video/webm":undefined} aria-label={photoLibrary?"Add photos":"Upload files"} disabled={busy||!state} onChange={upload}/>
+        <label className="xc-file-icon" title={photoLibrary?"Add photos":anyLibrary?"Add to "+libraryLabel(folderKind).toLowerCase():"Upload files"}><FileUp size={19} aria-hidden="true"/>
+          <input className="xc-sr" type="file" multiple accept={libraryAccept(folderKind)} aria-label={photoLibrary?"Add photos":anyLibrary?"Add files":"Upload files"} disabled={busy||!state} onChange={upload}/>
         </label>
         </div>
       </div>
       {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(value=>!value)}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
+      {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={state?.files??[]} mediaBase="/account/files" apiPrefix="files" canEdit={!busy}
+        onDownload={item=>window.location.assign('/account/files/'+item.id)}
+        onDelete={item=>void confirmAction('Permanently remove '+item.name+'?').then(ok=>{if(ok)change(()=>api('files/'+item.id,{},'DELETE'),'File removed.');})}
+        onCreateFile={createLibraryFile} onRefresh={load}/>}
       {selection.selection&&<div className="xc-file-selection-bar" aria-label="Selection actions">
         <span role="status">{picked.length} selected</span>
         <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={()=>void api('files/destinations').then(result=>{setDestinations(result.folders);setBulkAction('move');}).catch(error=>setStatus(notice(error)))}>Move</button>
@@ -441,11 +468,11 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       <table className={photoLibrary?"xc-file-table xc-photo-library":"xc-file-table"}>
         <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col" className="xc-file-date">Added</th><th scope="col"><span className="xc-sr">Actions</span></th></tr></thead>
         <tbody>
-        {state&&!photoLibrary&&<tr><td colSpan={4}>{creating?<div className="xc-file-name">{secureCreation?<LockKeyhole size={18}/>:<Folder size={18}/>}
+        {state&&!anyLibrary&&<tr><td colSpan={4}>{creating?<div className="xc-file-name">{secureCreation?<LockKeyhole size={18}/>:<Folder size={18}/>}
           <form className="xc-file-name-form" onSubmit={event=>{event.preventDefault();void createFolder();}}
             onKeyDown={event=>{if(event.key==='Escape'){setCreating(false);setDraftName('');}}}>
             <input autoFocus aria-label="New folder name" value={draftName} onChange={event=>setDraftName(event.target.value)} autoComplete="off" maxLength={160} required/>
-            <button type="button" className="xc-file-icon xc-folder-secure-toggle" aria-label="Photo library" title="Photo library" aria-pressed={photoCreation} onClick={()=>setPhotoCreation(!photoCreation)}><PhotoIcon size={17}/></button>
+            <button type="button" className="xc-file-icon xc-folder-secure-toggle" aria-label="Library" title="Library" aria-pressed={photoCreation} onClick={()=>setPhotoCreation(!photoCreation)}><Library size={17}/></button>
             {state.secureFolders&&<button type="button" className="xc-file-icon xc-folder-secure-toggle" aria-label="Secure folder" title="Secure folder"
               aria-pressed={secureCreation} onClick={()=>setSecureCreation(!secureCreation)}><LockKeyhole size={17}/></button>}
             <button type="submit" className="xc-file-icon" aria-label="Save name" disabled={busy}><Check size={17}/></button>
@@ -462,7 +489,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           <td>{selection.selection?<button className="xc-file-name xc-file-selection-choice" aria-pressed={selection.selection.has(item.id)} disabled={selection.working} onClick={()=>selection.toggle(item.id)}>{mark(item.id)}<Folder size={18}/><strong>{item.name}</strong></button>:renaming?.id===item.id?<div className="xc-file-name"><Folder size={18}/>
             {nameField('Folder name',renaming.name,name=>change(()=>api('files/folders/'+item.id,{name},'PATCH'),'Folder renamed.'),()=>setRenaming(null))}
           </div>:<a className="xc-file-name" href={folderPath(item.id)} onClick={event=>{event.preventDefault();goTo(item.id);}}>
-              {item.hidden?<EyeOff size={18} aria-label="Hidden secure folder"/>:item.secure?<LockKeyhole size={18} aria-label="Secure folder"/>:item.kind==='photos'?<PhotoIcon size={18} aria-label="Photo library"/>:<Folder size={18}/>}<strong>{item.name}</strong></a>}</td>
+              {folderBadge(item)}<strong>{item.name}</strong></a>}</td>
           <td>{formatBytes(item.size??0)}</td><td className="xc-file-date">—</td><td><button className="xc-compact-file-menu xc-file-icon" aria-label={'Actions for '+item.name} onClick={()=>showEntryMenu({...item,folder:true})}><Settings2 size={17}/></button><div className="xc-file-actions">
             <button className="xc-file-icon" aria-label={'Rename '+item.name} onClick={()=>{if(item.secure){manageFolder(item,'name');return;}setCreating(false);setRenaming(item);}} disabled={busy}><Pencil size={16}/></button>
             <button type="button" className="xc-file-icon" aria-label={'Move '+item.name} disabled={busy} onClick={()=>chooseMove({...item,folder:true})}><FolderInput size={16}/></button>
@@ -514,7 +541,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         </tbody>
       </table>
       {photoLibrary&&favoritesOnly&&!photoItems.length&&<div className="xc-empty">No favorite photos.</div>}
-      {transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">This folder is empty.</div>}
+      {!specializedLibrary&&transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">This folder is empty.</div>}
     </>}
     {thumbnailAction&&<dialog ref={thumbnailDialog} className="xc-intro xc-release-dialog" aria-label={thumbnailAction.action==='rename'?'Rename photo':'Share photo'} onCancel={event=>{event.preventDefault();setThumbnailAction(null);}}>
       <h2>{thumbnailAction.action==='rename'?'Rename photo':'Share photo'}</h2>

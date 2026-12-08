@@ -21,6 +21,8 @@ const token = () => randomBytes(32).toString('base64url');
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const now = () => Date.now();
 const sessionAge = 12 * 60 * 60 * 1000;
+const nativeSessionAge = 30 * 24 * 60 * 60 * 1000;
+const nativeRenewWindow = 15 * 24 * 60 * 60 * 1000;
 const recentAge = 5 * 60 * 1000;
 
 class AccountError extends Error {
@@ -254,6 +256,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const lookupPreservedSession=q(`SELECT * FROM account_sessions WHERE hash=? AND expires>? AND
     owner NOT IN (SELECT owner FROM account_restrictions WHERE status='deleted')`);
   const insertSession = q('INSERT INTO account_sessions VALUES (?,?,?,?)');
+  const extendSession = q('UPDATE account_sessions SET expires=? WHERE hash=? AND expires<?');
   const removeSession = q('DELETE FROM account_sessions WHERE hash=?');
   const deviceHandoff=openNativeDeviceHandoff(db,now);
   const challenges = new Map();
@@ -268,13 +271,21 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   }
   function session(req,includeLocked=false) {
     const lookup=includeLocked?lookupPreservedSession:lookupSession;
+    const current=now();
     const bearer = nativeRequest(req) && /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
     if (bearer) {
       const hash=digest(bearer);
-      return native.accepts(hash) ? lookup.get(hash,now()) : undefined;
+      const row=native.accepts(hash) ? lookup.get(hash,current) : undefined;
+      if (!row) return undefined;
+      if (row.expires - current < nativeRenewWindow) {
+        const renewed=current + nativeSessionAge;
+        extendSession.run(renewed,hash,renewed);
+        return {...row,expires:renewed};
+      }
+      return row;
     }
     const value = cookie(req, '__Host-authnjs');
-    return value ? lookup.get(digest(value), now()) : undefined;
+    return value ? lookup.get(digest(value), current) : undefined;
   }
 
   function allowsMutation(req) {
@@ -368,8 +379,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     const value = token();
     q('DELETE FROM account_sessions WHERE expires<=?').run(now());
     const hash=digest(value);
-    const created=nativeSource?.created ?? now();
-    insertSession.run(hash,owner,created,nativeSource?.expires ?? created+sessionAge);
+    const created=now();
+    const expires=nativeSource ? (nativeSource.expiresOverride ?? created+nativeSessionAge) : created+sessionAge;
+    insertSession.run(hash,owner,created,expires);
     if(nativeSource) native.bind(hash);
     if(emailAuthenticated||nativeSource?.hash&&q('SELECT 1 FROM email_signin_sessions WHERE hash=?').get(nativeSource.hash))q('INSERT INTO email_signin_sessions VALUES(?)').run(hash);
     const nativePlatform = req.headers['x-authnjs-device-platform'];
@@ -614,8 +626,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       if(result.pending)return result;
       const owner=result.owner;
       requireCondition(owner&&available(owner)&&eligibleCodeEmail(owner),401,'The code is incorrect or expired.');
-      const timestamp=now();
-      const value=login(req,res,owner,nativeChannel?{created:timestamp,expires:timestamp+sessionAge}:undefined,false,true);
+      const value=login(req,res,owner,nativeChannel?{native:true}:undefined,false,true);
       return nativeChannel?{token:value}:{ok:true};
     }
     if (pathname === '/account/native/exchange') {

@@ -1,10 +1,12 @@
 import {useAppFileEdits} from './app-file-edits';
+import LibraryViewer from './LibraryViewer';
+import {isLibraryKind,libraryLabel} from './media-library';
 import {useDialog} from './dialog-model';
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useState } from 'react';
 import { Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import AppIcon from './AppIcon';
-import { useAppFileContainer, useAppRecordEditor, useContainerFiles, type AppFileContainer as Container } from './account-file-containers';
+import { useAppFileContainer, useAppRecordEditor, useContainerFiles, type AppFileContainer as Container, type ContainerFolder } from './account-file-containers';
 import { nativeRequest } from './native-account';
 import { pickDocumentsAsync, shareDownload } from './native-files';
 import type { DashboardTheme } from './native-surfaces';
@@ -20,13 +22,25 @@ export default function AppFileContainer({ app, token, colors, back, service, in
   const root=service?'app-storage/'+service+'/browse':'file-containers/'+encodeURIComponent(app.client);
   const filePath=service?'app-storage/'+service+'/files':'app-files/'+encodeURIComponent(app.client);
   const { collection, setCollection, folder, loading, error, more, path, refresh } = useAppFileContainer(root, !!(service||app.canManage), request, initialCollection);
-  const {page:files,failure,moreFiles,reload}=useContainerFiles(filePath,!collection,request);
+  const {page:files,folderId,setFolderId,failure,moreFiles,reload}=useContainerFiles(filePath,!collection,request);
   const edits=useAppFileEdits(filePath,request,reload);
   const editor=useAppRecordEditor(app.client,request,refresh);
   const {draft,setDraft,busy}=editor;
   const [downloadError, setDownloadError] = useState('');
-  const action = (label: string, onPress: () => void, icon: 'folder-outline' | 'document-outline' | 'arrow-back' | 'ellipsis-horizontal' | 'add-outline' | 'checkmark-outline' | 'close-outline' | 'trash-outline' | 'pencil-outline' | 'swap-horizontal-outline',menu?:{text:string;onPress:()=>void;style?:'destructive'}[]) =>
-    <Pressable accessibilityRole="button" disabled={loading||busy} onPress={onPress}
+  const [creatingFolder,setCreatingFolder]=useState(false);
+  const [folderName,setFolderName]=useState('');
+  const [libraryToggle,setLibraryToggle]=useState(false);
+  const [renamingFolder,setRenamingFolder]=useState<ContainerFolder|null>(null);
+  const activeCrumb=files?.breadcrumbs?.at(-1);
+  const folderKind=activeCrumb?.kind;
+  const anyLibrary=isLibraryKind(folderKind);
+  const canWriteFiles=!service&&!!app.canManage;
+
+  const folderIconName=(item:ContainerFolder):React.ComponentProps<typeof Ionicons>['name']=>
+    item.kind==='photos'?'images-outline':item.kind==='music'?'musical-notes-outline':item.kind==='recordings'?'mic-outline':item.kind==='notes'?'document-text-outline':item.kind==='pdfs'?'book-outline':item.kind==='code'?'code-slash-outline':item.kind==='library'?'library-outline':'folder-outline';
+
+  const action = (label: string, onPress: () => void, icon: React.ComponentProps<typeof Ionicons>['name'],menu?:{text:string;onPress:()=>void;style?:'destructive'}[]) =>
+    <Pressable accessibilityRole="button" disabled={loading||busy||edits.busy} onPress={onPress}
       onLongPress={menu?.length?()=>showDialog(label,undefined,[...menu,{text:'Cancel',style:'cancel'}]):undefined}
       onPointerDown={menu?.length?event=>{if(event.nativeEvent.button===2)showDialog(label,undefined,[...menu,{text:'Cancel',style:'cancel'}]);}:undefined}
       accessibilityActions={menu?.map(item=>({name:item.text,label:item.text}))}
@@ -40,13 +54,47 @@ export default function AppFileContainer({ app, token, colors, back, service, in
     {back&&<Pressable accessibilityRole="button" onPress={back} style={{minHeight:44,justifyContent:'center'}}>
       <Text style={{color:colors.accent}}>{service?'Back to storage':'Back to your files'}</Text>
     </Pressable>}
-    {collection&&!openCollection&&action('Back to '+app.name,()=>setCollection(''),'arrow-back')}
+    {(collection||folderId)&&!openCollection&&action('Back to '+app.name,()=>{setCollection('');setFolderId(null);},'arrow-back')}
+    {!collection&&!!files?.breadcrumbs?.length&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
+      {files.breadcrumbs.map(c=><Pressable key={c.id} accessibilityRole="button" onPress={()=>setFolderId(c.id)} style={{paddingHorizontal:10,paddingVertical:6,borderRadius:8,backgroundColor:colors.soft}}><Text style={{color:colors.ink}}>{c.name}</Text></Pressable>)}
+    </View>}
     <View style={{flexDirection:'row',alignItems:'center',gap:10}}>
       <AppIcon icon={app.icon} color={colors.accent}/>
-      <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18,color:colors.ink,flex:1}}>{collection || app.name}</Text>
+      <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18,color:colors.ink,flex:1}}>{collection || activeCrumb?.name || app.name}</Text>
     </View>
     <Text style={{color:colors.muted}}>{service?'Service storage':'App folder'} · {formatBytes(service?app.bytes:app.visibleBytes??app.bytes)}</Text>
-    {app.canManage&&!service&&action('New record',()=>editor.create(collection),'add-outline')}
+    {canWriteFiles&&!collection&&<View style={{gap:6}}>
+      <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>
+        {action('Upload files',()=>{void pickDocumentsAsync(true).then(picked=>{if(picked.length)edits.uploadFiles(picked,folderId);}).catch(edits.report);},'cloud-upload-outline')}
+        {activeCrumb&&<Pressable accessibilityRole="button" disabled={edits.busy||(!folderKind&&!!activeCrumb.convertError)} onPress={()=>void edits.convertFolder(activeCrumb.id,folderKind?'regular':'library')}
+          style={{minHeight:44,flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:10,borderRadius:10,backgroundColor:colors.soft,opacity:(!folderKind&&activeCrumb.convertError)?0.45:1}}>
+          <Ionicons name="settings-outline" size={18} color={colors.accent}/><Text style={{color:colors.ink}}>{folderKind?'Convert to regular folder':'Convert to library'}</Text>
+        </Pressable>}
+      </View>
+      {activeCrumb&&!folderKind&&!!activeCrumb.convertError&&<Text style={{color:'#dc2626',fontSize:12}}>{activeCrumb.convertError}</Text>}
+    </View>}
+    {!collection&&anyLibrary&&folderKind&&folderKind!=='photos'&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token}
+      mediaPathPrefix={'/account/'+filePath} apiPathPrefix={filePath} request={request} canEdit={canWriteFiles&&!edits.busy}
+      onDownload={item=>{setDownloadError('');void shareDownload(filePath+'/'+item.id,item.name,token).catch(()=>setDownloadError('Could not download this file.'));}}
+      onDelete={canWriteFiles?item=>showDialog('Permanently delete '+item.name+'?',undefined,[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>void edits.change(item,'DELETE',{})}],):undefined}
+      onRefresh={async()=>{reload();}} colors={colors}/>}
+    {app.canManage&&!service&&!folderId&&action('New record',()=>editor.create(collection),'add-outline')}
+    {canWriteFiles&&!anyLibrary&&!collection&&<View style={fileRow}>
+      <Ionicons name="folder-outline" size={20} color={colors.accent}/>
+      {creatingFolder?<View style={{flex:1,gap:6}}>
+        <TextInput autoFocus accessibilityLabel="New folder name" placeholder="Folder name" placeholderTextColor={colors.muted} value={folderName} onChangeText={setFolderName} style={{color:colors.ink,borderWidth:1,borderColor:colors.line,borderRadius:8,padding:8}}/>
+        <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+          <Pressable accessibilityRole="switch" accessibilityLabel="Library" accessibilityState={{checked:libraryToggle}} onPress={()=>setLibraryToggle(!libraryToggle)} style={{padding:8,borderRadius:8,backgroundColor:libraryToggle?colors.soft:undefined}}><Ionicons name="library-outline" size={20} color={colors.accent}/></Pressable>
+          {action('Create',()=>{const n=folderName.trim();if(!n)return;setCreatingFolder(false);setFolderName('');void edits.createFolder(n,libraryToggle,folderId);},'checkmark-outline')}
+          {action('Cancel',()=>setCreatingFolder(false),'close-outline')}
+        </View>
+      </View>:action('New folder',()=>{setFolderName('');setLibraryToggle(false);setCreatingFolder(true);},'folder-open-outline')}
+    </View>}
+    {renamingFolder&&<View style={{gap:8}}>
+      <TextInput accessibilityLabel="Folder name" maxLength={160} value={renamingFolder.name} onChangeText={name=>setRenamingFolder({...renamingFolder,name})} style={{color:colors.ink,minHeight:44,borderColor:colors.line,borderWidth:1,paddingHorizontal:8}}/>
+      {action('Save folder name',()=>{const target=renamingFolder;setRenamingFolder(null);void edits.renameFolder(target.id,target.name);},'checkmark-outline')}
+      {action('Cancel',()=>setRenamingFolder(null),'close-outline')}
+    </View>}
     {app.canManage&&!service&&draft&&<View style={{gap:8}}>
       {!draft.revision&&<>
         <TextInput accessibilityLabel="Collection" placeholder="Collection" placeholderTextColor={colors.muted} value={draft.collection}
@@ -72,7 +120,14 @@ export default function AppFileContainer({ app, token, colors, back, service, in
     {!!editor.message&&<Text accessibilityLiveRegion="polite" style={{color:colors.ink}}>{editor.message}</Text>}
     <View style={fileRow}><Text accessibilityRole="header" style={{flex:1,color:colors.muted}}>Name</Text>
       <Text accessibilityRole="header" style={{color:colors.muted}}>Size</Text></View>
-    {folder?.collections.map(item=><View style={fileRow} key={item.collection}><View style={{flex:1}}>
+    {!collection&&files?.folders?.map(item=><View style={fileRow} key={item.id}><View style={{flex:1}}>
+      {action(item.name+(item.kind?' ('+libraryLabel(item.kind)+')':''),()=>setFolderId(item.id),folderIconName(item),canWriteFiles?[
+        {text:'Rename',onPress:()=>setRenamingFolder(item)},
+        {text:'Delete',style:'destructive',onPress:()=>showDialog('Remove '+item.name+' and all contents?',undefined,[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>void edits.deleteFolder(item.id)}])},
+      ]:undefined)}</View>
+      <Text style={{color:colors.muted}}>{formatBytes(item.size??0)}</Text>
+    </View>)}
+    {!folderId&&folder?.collections.map(item=><View style={fileRow} key={item.collection}><View style={{flex:1}}>
       {action(item.collection,()=> (openCollection??setCollection)(item.collection),'folder-outline')}</View>
       <Text style={{color:colors.muted}}>{formatBytes(item.bytes)}</Text>
     </View>)}

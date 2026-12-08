@@ -3,10 +3,11 @@
 import {spawn} from 'node:child_process';
 import {mkdtemp,mkdir,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const helper=process.resourcesPath&&!process.defaultApp?join(process.resourcesPath,'xid-icon'):fileURLToPath(new URL('./macos/xid-icon',import.meta.url));
-const defaultVolumeIcon=process.resourcesPath&&!process.defaultApp?join(process.resourcesPath,'authnjs-512.png'):fileURLToPath(new URL('../dashboard/public/authnjs-512.png',import.meta.url));
+const defaultBundle=process.resourcesPath&&!process.defaultApp&&process.platform==='darwin'?dirname(dirname(process.resourcesPath)):null;
+const defaultVolumeIcon=process.resourcesPath&&!process.defaultApp?join(process.resourcesPath,'volume-icon.png'):fileURLToPath(new URL('./macos/volume-icon.png',import.meta.url));
 const limit=2*1024*1024;
 export async function loadIcon(request,icon){
   if(!icon||typeof icon!=='string')return null;
@@ -19,13 +20,13 @@ export async function loadIcon(request,icon){
   }else if(icon.length<Math.ceil(limit/3)*4&&/^[A-Za-z0-9+/]+={0,2}$/.test(icon))png=Buffer.from(icon,'base64');
   return png?.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))?png.toString('base64'):null;
 }
-export async function nativeFinderIcon({target,destination,icon,kind='alias',fallback,clear=false,metadata=false}){
+export async function nativeFinderIcon({target,destination,icon,bundlePath,kind='alias',fallback,clear=false,metadata=false}){
   return new Promise((resolve,reject)=>{
     const child=spawn(helper,[],{stdio:['pipe','ignore','ignore']});
     const timer=setTimeout(()=>child.kill(),15000);
     child.on('error',reject);
     child.on('close',code=>{clearTimeout(timer);if(code===0)resolve();else reject(new Error('Could not create a Finder shortcut.'));});
-    child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify({target,destination,icon,kind,fallback,clear,metadata}));
+    child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify({target,destination,icon,bundlePath,kind,fallback,clear,metadata}));
   });
 }
 export function createFinderShortcuts(request){
@@ -55,7 +56,7 @@ export function createFinderShortcuts(request){
 
 // Generate genuine AppleDouble metadata using macOS itself. This contains
 // only a generated icon; account files and secure folder names never touch disk.
-export function createFinderIconMetadata(request,{volumeIcon=defaultVolumeIcon}={}){
+export function createFinderIconMetadata(request,{volumeIcon=defaultVolumeIcon,bundlePath=defaultBundle}={}){
   const cache=new Map();
   return async entry=>{
     if(entry.root){
@@ -68,7 +69,7 @@ export function createFinderIconMetadata(request,{volumeIcon=defaultVolumeIcon}=
             await mkdir(destination,{mode:0o700});
             const png=await readFile(volumeIcon);
             if(!png.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))||png.length>limit)return null;
-            await nativeFinderIcon({destination,icon:png.toString('base64'),kind:'volume',metadata:true});
+            await nativeFinderIcon({destination,icon:png.toString('base64'),bundlePath,kind:'volume',metadata:true});
             const [root,icns]=await Promise.all([readFile(destination+'.metadata'),readFile(destination+'.icns')]);
             if(root.length>4096||icns.length>limit)return null;
             return {root,volumeIcon:icns};

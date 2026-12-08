@@ -108,13 +108,15 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
     const client=owner&&registry.lookup(owner,id)?.client;
     return client&&verified(client)&&registry.brand(client)?.owner===owner?client:null;
   };
-  const authenticateFiles=async (req,client)=>{
+  const authenticateFileAccess=async (req,client)=>{
     const token=accountToken(req);
     if(!token||!registered(client))return null;
-    if(token.startsWith('xid-db-'))return verified(client)&&setting(client)?.secret===hash(token)?serviceOwner:null;
+    if(token.startsWith('xid-db-'))return verified(client)&&setting(client)?.secret===hash(token)?{owner:serviceOwner,scopes:new Set()}:null;
     const principal=await authenticate(token);
-    return principal?.client===client&&principal.owner!==serviceOwner&&sourceLinked(principal.owner,client)?principal.owner:null;
+    return principal?.client===client&&principal.owner!==serviceOwner&&sourceLinked(principal.owner,client)
+      ?{owner:principal.owner,scopes:principal.scopes===undefined?null:new Set(principal.scopes)}:null;
   };
+  const authenticateFiles=async (req,client)=>(await authenticateFileAccess(req,client))?.owner??null;
   function browseRecords(res,answer,url,owner,client,collection,id){
     if(!collection){
       const collections=db.prepare('SELECT collection,count(*) AS records,sum(bytes) AS bytes FROM app_records WHERE owner=? AND client=? GROUP BY collection ORDER BY collection').all(owner,client);
@@ -296,9 +298,10 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
         const appFiles=delegatedFiles.exec(url.pathname);
         if(appFiles){
           const [,client,...route]=appFiles;
-          const owner=await authenticateFiles(req,client);
-          if(!owner)fail(403,'Application file access is not granted.');
-          return await binary.handle(req,res,url,{owner,client,live:async()=>await authenticateFiles(req,client)===owner},route,responseHeaders);
+          const auth=await authenticateFileAccess(req,client);
+          if(!auth)fail(403,'Application file access is not granted.');
+          return await binary.handle(req,res,url,{owner:auth.owner,client,scopes:auth.scopes,
+            live:async()=>(await authenticateFileAccess(req,client))?.owner===auth.owner},route,responseHeaders);
         }
         if(url.pathname==='/account/file-container-preferences'){
           const session=accounts.current(req);if(!session)fail(401,'Sign in first.');

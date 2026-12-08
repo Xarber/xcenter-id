@@ -60,6 +60,10 @@
         {
           "from": "../dashboard/public/authnjs-512.png",
           "to": "authnjs-512.png"
+        },
+        {
+          "from": "macos/volume-icon.png",
+          "to": "volume-icon.png"
         }
       ],
       "category": "public.app-category.utilities",
@@ -80,6 +84,7 @@
       "maintainer": "X-Center <support@id.xcenter.it>"
     },
     "dmg": {
+      "icon": "macos/volume-icon.icns",
       "background": "macos/dmg-background.png",
       "window": {
         "width": 600,

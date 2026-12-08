@@ -91,7 +91,7 @@ export default function MediaEditor({duration,video,onSave,onCancel,onExportFram
     if(!node)return;
     const measure=()=>{
       const rect=node.getBoundingClientRect();
-      if(rect.width>0&&rect.height>0)setStage({width:Math.max(120,rect.width-24),height:Math.max(120,rect.height-24)});
+      if(rect.width>0&&rect.height>0)setStage({width:Math.max(120,rect.width-40),height:Math.max(120,rect.height-40)});
     };
     measure();
     if(typeof ResizeObserver==='undefined')return;
@@ -196,12 +196,15 @@ export default function MediaEditor({duration,video,onSave,onCancel,onExportFram
     </header>
     <div ref={stageRef} className="xc-editor-stage">
       <div ref={frameRef} className="xc-editor-frame" style={{width:Math.round(frameW)+'px',height:Math.round(frameH)+'px'}}>
-        {!preview&&!video&&<span className="xc-media-loading">Loading crop preview…</span>}
-        {video?<video ref={videoRef} src={'/account/files/'+id+'?media=1'} poster={preview?'data:image/jpeg;base64,'+preview:undefined} playsInline preload="metadata"
-          onLoadedMetadata={event=>{const v=event.currentTarget;if(v.videoWidth&&v.videoHeight)setAspect(v.videoWidth/v.videoHeight);}}
-          onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)}
-          onTimeUpdate={event=>{const current=event.currentTarget.currentTime;if(playing&&current>=trim.end){event.currentTarget.pause();seekTo(trim.start);}else if(playing){setPlayhead(current);}}}/>:
-          preview&&<img src={'data:image/jpeg;base64,'+preview} alt="Crop preview" draggable={false} onLoad={event=>{const img=event.currentTarget;if(img.naturalWidth&&img.naturalHeight)setAspect(img.naturalWidth/img.naturalHeight);}}/>}
+        <div className="xc-editor-clip" aria-hidden="true">
+          {!preview&&!video&&<span className="xc-media-loading">Loading crop preview…</span>}
+          {video?<video ref={videoRef} src={'/account/files/'+id+'?media=1'} poster={preview?'data:image/jpeg;base64,'+preview:undefined} playsInline preload="metadata"
+            onLoadedMetadata={event=>{const v=event.currentTarget;if(v.videoWidth&&v.videoHeight)setAspect(v.videoWidth/v.videoHeight);}}
+            onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)}
+            onTimeUpdate={event=>{const current=event.currentTarget.currentTime;if(playing&&current>=trim.end){event.currentTarget.pause();seekTo(trim.start);}else if(playing){setPlayhead(current);}}}/>:
+            preview&&<img src={'data:image/jpeg;base64,'+preview} alt="Crop preview" draggable={false} onLoad={event=>{const img=event.currentTarget;if(img.naturalWidth&&img.naturalHeight)setAspect(img.naturalWidth/img.naturalHeight);}}/>}
+          {(preview||video)&&<div className="xc-crop-scrim" style={{left:crop.x*100+'%',top:crop.y*100+'%',width:crop.width*100+'%',height:crop.height*100+'%'}}/>}
+        </div>
         {(preview||video)&&<div className="xc-crop-box" role="slider" tabIndex={0} aria-label="Move crop region" aria-valuetext={`${Math.round(crop.width*100)}% by ${Math.round(crop.height*100)}%`}
           style={{left:crop.x*100+'%',top:crop.y*100+'%',width:crop.width*100+'%',height:crop.height*100+'%'}}
           onPointerDown={event=>startCropDrag('move',event)} onKeyDown={event=>nudgeCropKey('move',event)}>

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {applyAspectPreset,clampCrop,clampTrimRange,presetRatio,updateCropByHandle,updateTrimHandle} from './media-editor.ts';
+import {encodeWav,isLibraryKind,libraryAccept,libraryLabel} from './media-library.ts';
 
 test('crop gestures clamp bounds, preserve minimum size, and respect aspect presets', () => {
   const initial = {x: 0.2, y: 0.2, width: 0.5, height: 0.5};
@@ -40,4 +41,17 @@ test('trim handles enforce valid segments and move the playhead within bounds', 
   const scrubbed = updateTrimHandle(initial, 'playhead', 8, 10, 2);
   assert.equal(scrubbed.playhead, 5);
   assert.deepEqual(scrubbed.range, initial);
+});
+
+test('library metadata and WAV voice encoder produce valid headers and labels', () => {
+  const wav = encodeWav(new Float32Array([0, 0.5, -0.5, 1]), 16000);
+  assert.equal(Buffer.from(wav.subarray(0, 4)).toString('ascii'), 'RIFF');
+  assert.equal(Buffer.from(wav.subarray(8, 12)).toString('ascii'), 'WAVE');
+  assert.equal(wav.length, 44 + 8);
+  assert.equal(isLibraryKind('library'), true);
+  assert.equal(isLibraryKind('recordings'), true);
+  assert.equal(isLibraryKind('regular'), false);
+  assert.equal(libraryLabel('music'), 'Music library');
+  assert.equal(libraryAccept('library'), undefined);
+  assert.match(libraryAccept('pdfs') ?? '', /application\/pdf/);
 });

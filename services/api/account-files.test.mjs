@@ -736,3 +736,106 @@ test('photo libraries keep original image bytes and enforce the folder type on e
   assert.ok(!(await (await call('')).json()).folders.some(f=>f.id===folder));
   assert.notEqual((await call('/'+id+'?preview=1')).status,200);
 });
+
+test('unified libraries auto-detect kind by bytes, reset when emptied, block mixed conversion, and enforce Manage <kind> libraries scopes',async()=>{
+  const {libraryPermissions}=await import('./libraries.mjs');
+  assert.equal(libraryPermissions.manage_photo_libraries[0],'Manage photo libraries');
+  const sharp=(await import('sharp')).default;
+  const jpg=await sharp({create:{width:12,height:10,channels:3,background:{r:10,g:80,b:200}}}).jpeg().toBuffer();
+  const pdf=Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
+  const wav=Buffer.concat([Buffer.from('RIFF'),Buffer.alloc(4),Buffer.from('WAVEfmt '),Buffer.alloc(16)]);
+  const mp3=Buffer.concat([Buffer.from('ID3\x03\x00\x00\x00\x00\x00\x00'),Buffer.alloc(16)]);
+  const note=Buffer.from('# Title\nBody\n');
+  const grants=new Map([
+    ['write-only',{owner:'first',client:'app-a',scopes:['files_read','files_write']}],
+    ['photo-mgr',{owner:'first',client:'app-a',scopes:['files_read','manage_photo_libraries']}],
+    ['music-mgr',{owner:'first',client:'app-a',scopes:['files_read','manage_music_libraries']}],
+  ]);
+  const handle=createAccountFiles({
+    database:':memory:',key:randomBytes(32),origin,
+    accounts:{current(req){const h=/fixture=(\w+)/.exec(req.headers.cookie??'');return h?{owner:h[1]}:null;}},
+    fileAccess:async(token,reqScopes)=>{
+      const g=grants.get(token);
+      if(!g)return null;
+      return reqScopes.some(s=>g.scopes.includes(s))?{owner:g.owner,client:g.client,scopes:new Set(g.scopes)}:null;
+    },
+  });
+  const server=createServer((req,res)=>void handle(req,res,new URL(req.url,origin).pathname)).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  try{
+    const base='http://127.0.0.1:'+server.address().port;
+    const call=(path,method='GET',body,cookie='fixture=first')=>fetch(base+'/account/files'+path,{
+      method,headers:{cookie,origin,'x-authnjs-request':'account-consent','content-type':'application/json'},
+      body:body?JSON.stringify(body):undefined,
+    });
+    const app=(path,method='GET',token='write-only',body)=>fetch(base+'/v1/files'+path,{
+      method,headers:{authorization:'Bearer '+token,'content-type':'application/json'},
+      body:body?JSON.stringify(body):undefined,
+    });
+
+    // Empty generic library adopts first uploaded file kind and resets when emptied.
+    const lib=(await (await call('/folders','POST',{name:'Unified',kind:'library'})).json()).id;
+    assert.equal((await (await call('?folder='+lib)).json()).breadcrumbs.at(-1).kind,'library');
+    const upPdf=await call('','POST',{name:'book.pdf',folder:lib,content:pdf.toString('base64')});
+    assert.equal(upPdf.status,201);
+    const pdfId=(await upPdf.json()).id;
+    assert.equal((await (await call('?folder='+lib)).json()).breadcrumbs.at(-1).kind,'pdfs');
+    assert.equal((await call('','POST',{name:'song.mp3',folder:lib,content:mp3.toString('base64')})).status,422);
+    const rangedPdf=await fetch(base+'/account/files/'+pdfId+'?media=1',{headers:{cookie:'fixture=first',range:'bytes=0-4'}});
+    assert.equal(rangedPdf.status,206);
+    assert.equal(await rangedPdf.text(),'%PDF-');
+    assert.equal((await call('/'+pdfId,'DELETE',{})).status,200);
+    assert.equal((await (await call('?folder='+lib)).json()).breadcrumbs.at(-1).kind,'library');
+
+    const upWav=await call('','POST',{name:'memo.wav',folder:lib,content:wav.toString('base64')});
+    assert.equal(upWav.status,201);
+    const wavId=(await upWav.json()).id;
+    assert.equal((await (await call('?folder='+lib)).json()).breadcrumbs.at(-1).kind,'recordings');
+    assert.equal((await call('/'+wavId,'DELETE',{})).status,200);
+    assert.equal((await (await call('?folder='+lib)).json()).breadcrumbs.at(-1).kind,'library');
+
+    const upNote=await call('','POST',{name:'ideas.md',folder:lib,content:note.toString('base64')});
+    assert.equal(upNote.status,201);
+    const noteId=(await upNote.json()).id;
+    assert.equal((await (await call('?folder='+lib)).json()).breadcrumbs.at(-1).kind,'notes');
+    assert.equal((await (await call('/'+noteId+'?text=1')).json()).content,'# Title\nBody\n');
+    assert.equal((await call('/'+noteId,'PATCH',{text:'# Updated\n'})).status,200);
+    assert.equal((await (await call('/'+noteId+'?text=1')).json()).content,'# Updated\n');
+
+    // Mixed regular folder blocks conversion with warning footprint and succeeds once clean.
+    const mixed=(await (await call('/folders','POST',{name:'Mixed'})).json()).id;
+    await call('','POST',{name:'a.txt',folder:mixed,content:note.toString('base64')});
+    const mPdf=await (await call('','POST',{name:'b.pdf',folder:mixed,content:pdf.toString('base64')})).json();
+    const mixedListing=await (await call('?folder='+mixed)).json();
+    assert.match(mixedListing.breadcrumbs.at(-1).convertError,/mixed file types/i);
+    assert.equal((await call('/folders/'+mixed,'PATCH',{kind:'library'})).status,422);
+    assert.equal((await call('/'+mPdf.id,'DELETE',{})).status,200);
+    assert.equal((await (await call('?folder='+mixed)).json()).breadcrumbs.at(-1).convertError,undefined);
+    const conv=await call('/folders/'+mixed,'PATCH',{kind:'library'});
+    assert.equal(conv.status,200);
+    assert.equal((await conv.json()).kind,'notes');
+
+    // Delegated OAuth permissions: files_write alone cannot manage photo libraries; manage_photo_libraries can.
+    assert.equal((await app('/folders','POST','write-only',{name:'Photos',kind:'photos'})).status,403);
+    assert.equal((await app('/folders','POST','music-mgr',{name:'Photos',kind:'photos'})).status,403);
+    const delegatedLibRes=await app('/folders','POST','photo-mgr',{name:'Photos',kind:'photos'});
+    assert.equal(delegatedLibRes.status,201);
+    const photoLib=(await delegatedLibRes.json()).id;
+    assert.equal((await app('/folders/'+photoLib,'PATCH','write-only',{name:'Hack'})).status,403);
+    assert.equal((await app('/folders/'+photoLib,'PATCH','photo-mgr',{name:'Camera Roll'})).status,200);
+    const pUp=await app('','POST','photo-mgr',{name:'pic.jpg',folder:photoLib,content:jpg.toString('base64')});
+    assert.equal(pUp.status,201);
+    const pId=(await pUp.json()).id;
+    assert.equal((await app('/'+pId,'PATCH','write-only',{favorite:true})).status,403);
+    assert.equal((await app('/'+pId,'PATCH','photo-mgr',{favorite:true})).status,200);
+    assert.equal((await app('/'+pId,'PATCH','write-only',{mediaEdit:{kind:'crop',crop:{x:0,y:0,width:.5,height:.5}}})).status,403);
+    assert.equal((await app('/'+pId,'PATCH','photo-mgr',{mediaEdit:{kind:'crop',crop:{x:0,y:0,width:.5,height:.5}}})).status,201);
+    assert.equal((await app('/folders/'+photoLib,'PATCH','write-only',{kind:'regular'})).status,403);
+    assert.equal((await app('/folders/'+photoLib,'PATCH','photo-mgr',{kind:'regular'})).status,200);
+    assert.equal((await app('/folders/'+photoLib,'PATCH','photo-mgr',{kind:'library'})).status,200);
+    assert.equal((await app('/folders/'+photoLib+'?recursive=1','DELETE','write-only')).status,403);
+    assert.equal((await app('/folders/'+photoLib+'?recursive=1','DELETE','photo-mgr')).status,200);
+  }finally{
+    await new Promise(resolve=>server.close(resolve));
+  }
+});

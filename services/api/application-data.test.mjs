@@ -1,4 +1,7 @@
-import {createHash} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -444,4 +447,71 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   assert.equal((await call(files+'/'+service,{token:key})).status,200);
   await manage({action:'revoke-key'});
   assert.equal((await call(files+'/'+service,{token:key})).status,403);
+});
+
+test('app data containers support folders, auto-detected libraries, conversion, and Manage photo libraries scope',async()=>{
+  const sharp=(await import('sharp')).default;
+  const jpg=await sharp({create:{width:10,height:10,channels:3,background:{r:20,g:140,b:90}}}).jpeg().toBuffer();
+  const pdf=Buffer.from('%PDF-1.4\n%%EOF\n');
+  const dir=mkdtempSync(join(tmpdir(),'xcenter-container-libs-'));
+  try{
+    const registry=openRegistry(join(dir,'apps.sqlite'));
+    const submitted=registry.submit('developer','Gallery App','https://gallery.example.test/cb');
+    registry.approve(submitted.id,'gallery-app');
+    const basicToken='b'.repeat(24),photoToken='p'.repeat(24);
+    const tokens={
+      [basicToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data']},
+      [photoToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_photo_libraries']},
+    };
+    const data=openApplicationData({
+      path:join(dir,'data.sqlite'),key:randomBytes(32),registry,
+      accounts:{current:req=>req.headers.cookie?{owner:req.headers.cookie}:null,available:()=>true,allowsMutation:()=>true,
+        linkedGrant:(o,c)=>o==='user'&&c==='gallery-app'?'grant':null,storageCapacity:()=>20*1024*1024},
+      authenticate:t=>tokens[t]??null,
+    });
+    const server=createServer((req,res)=>void data.handle(req,res,new URL(req.url,'https://id.example.test'))).listen(0,'127.0.0.1');
+    await once(server,'listening');
+    const base='http://127.0.0.1:'+server.address().port;
+    const send=async(url,method='GET',headers={},payload)=>{
+      const response=await fetch(base+url,{method,headers:{'content-type':'application/json',...headers},body:payload!==undefined?JSON.stringify(payload):undefined});
+      const text=await response.text();
+      return {status:response.status,json:()=>text?JSON.parse(text):null};
+    };
+    try{
+    const app=(path,method='GET',token=basicToken,payload)=>send('/v1/apps/gallery-app/files'+path,method,{authorization:'Bearer '+token},payload);
+    const portal=(path,method='GET',payload)=>send('/account/app-files/gallery-app'+path,method,{cookie:'user',origin:'https://id.example.test','x-authnjs-request':'account-consent'},payload);
+
+    // Linked app requires manage_photo_libraries to create/edit/convert/delete photo libraries inside container.
+    assert.equal((await app('/folders','POST',basicToken,{name:'Album',kind:'photos'})).status,403);
+    const created=await app('/folders','POST',photoToken,{name:'Album',kind:'photos'});
+    assert.equal(created.status,201);
+    const folderId=created.json().id;
+    const u=await app('/uploads','POST',photoToken,{name:'shot.jpg',size:jpg.length,folder:folderId,browseable:true,editable:true});
+    assert.equal(u.status,201);
+    const fid=u.json().id;
+    assert.equal((await app('/uploads/'+fid,'PUT',photoToken,{position:0,content:jpg.toString('base64')})).status,200);
+    assert.equal((await app('/uploads/'+fid,'POST',photoToken,{})).status,201);
+    assert.equal((await app('/folders/'+folderId,'PATCH',basicToken,{kind:'regular'})).status,403);
+    assert.equal((await app('/folders/'+folderId,'PATCH',photoToken,{kind:'regular'})).status,200);
+    assert.equal((await app('/folders/'+folderId,'PATCH',photoToken,{kind:'library'})).status,200);
+    const browse=await portal('?folder='+folderId);
+    assert.equal(browse.status,200);
+    assert.equal(browse.json().breadcrumbs.at(-1).kind,'photos');
+
+    // User creates empty library via dashboard endpoint, uploads PDF -> adopts 'pdfs' -> deletes -> resets to 'library'.
+    const userLib=await portal('/folders','POST',{name:'Docs',kind:'library'});
+    assert.equal(userLib.status,201);
+    const docFolder=userLib.json().id;
+    const upPdf=await portal('/uploads','POST',{name:'manual.pdf',size:pdf.length,folder:docFolder});
+    assert.equal(upPdf.status,201);
+    const docId=upPdf.json().id;
+    await portal('/uploads/'+docId,'PUT',{position:0,content:pdf.toString('base64')});
+    const fin=await portal('/uploads/'+docId,'POST',{});
+    assert.equal(fin.status,201);
+    assert.equal(fin.json().folderKind,'pdfs');
+    assert.equal((await portal('/'+docId,'DELETE',{})).status,200);
+    assert.equal((await portal('?folder='+docFolder)).json().breadcrumbs.at(-1).kind,'library');
+    assert.equal((await app('/folders/'+folderId+'?recursive=1','DELETE',photoToken)).status,200);
+    }finally{await new Promise(resolve=>server.close(resolve));data.close();registry.close();}
+  }finally{rmSync(dir,{recursive:true,force:true});}
 });

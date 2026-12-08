@@ -3,6 +3,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { errors, interactionPolicy, Provider } from 'oidc-provider';
 import { openOidcStore } from './oidc-store.mjs';
 import {appApprovalPath,approvalDetails,approvalJson,createAppApprovals,returnToNativeReview} from './app-approval.mjs';
+import { libraryPermissions } from './libraries.mjs';
 
 const deviceGrant = 'urn:ietf:params:oauth:grant-type:device_code';
 const deviceCodePattern = /^[A-Z0-9]{6}$/;
@@ -11,6 +12,7 @@ const filePermissions = {
   files_read: ['Read account files','List folders and download your own files.'],
   files_write: ['Read and write account files','List, download, add and delete your own files and folders.'],
   shared_files_read: ['Read files shared with you','List and download files other people currently share with you.'],
+  ...libraryPermissions,
 };
 const fileScopes=Object.keys(filePermissions);
 const overviewScope='account_overview';
@@ -968,7 +970,9 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       if (!access?.accountId || !registry?.has(access.clientId) || !accounts.linkedGrant(access.accountId,access.clientId) || (!native&&(await provider.Client.find(access.clientId))?.tokenEndpointAuthMethod!=='client_secret_basic') || !access.scope?.split(' ').includes('app_data')) return null;
       const grant=await activeGrant(access);
       if(!grant?.getOIDCScope().split(' ').includes('app_data'))return null;
-      return { owner:access.accountId, client:access.clientId, confidential:true };
+      const current=new Set(grant.getOIDCScope().split(' '));
+      const scopes=access.scope.split(' ').filter(scope=>current.has(scope));
+      return { owner:access.accountId, client:access.clientId, confidential:true, scopes };
     },
     async overviewAccess(token,scope=overviewScope){
       if(!trustedScopes.includes(scope))return null;
@@ -993,7 +997,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       const current=new Set(grant?.getOIDCScope().split(' '));
       const issued=new Set(access.scope?.split(' '));
       if(!scopes.some(scope=>fileScopes.includes(scope)&&current.has(scope)&&issued.has(scope)))return null;
-      return {owner:access.accountId,client:access.clientId};
+      return {owner:access.accountId,client:access.clientId,scopes:new Set([...issued].filter(scope=>current.has(scope)))};
     },
     async profileAvatar(token) {
       const access=await provider.AccessToken.find(token);

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { createAccounts } from './accounts.mjs';
 import { openNativeSession } from './native-session.mjs';
 import { openEmailSignIn } from './email-signin.mjs';
 
@@ -127,4 +131,75 @@ test('email challenges expire after three incorrect codes or five minutes and en
   assert.deepEqual(service.finishIncoming(next.ticket,'web'),{pending:true});
   assert.equal(service.finishIncoming(next.ticket,'native').status,401);
   db.close();
+});
+
+test('native exchange grants an independent 30-day session that extends on active use',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'xid-native-ttl-'));
+  const dbPath=join(dir,'accounts.sqlite');
+  const origin='https://id.example.test';
+  const accounts=createAccounts({database:dbPath,origin,profileKey:randomBytes(32)});
+  const db=new DatabaseSync(dbPath);
+  const call=async(pathname,{method='GET',headers={},body}={})=>{
+    const responseHeaders={};
+    let payload=Buffer.alloc(0);
+    const res={
+      statusCode:200,
+      setHeader(name,value){responseHeaders[name.toLowerCase()]=value;},
+      getHeader(name){return responseHeaders[name.toLowerCase()];},
+      writeHead(code,extra={}){this.statusCode=code;for(const [k,v] of Object.entries(extra))this.setHeader(k,v);},
+      end(chunk){if(chunk)payload=Buffer.concat([payload,Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk)]);},
+    };
+    const req={
+      method,
+      url:pathname,
+      headers,
+      async *iterator(){if(body!==undefined)yield Buffer.from(JSON.stringify(body));},
+      resume(){},
+    };
+    await accounts.handle(req,res,pathname);
+    return JSON.parse(payload.toString('utf8'));
+  };
+  try{
+    const now=Date.now();
+    const browserToken='b'.repeat(43);
+    const browserHash=createHash('sha256').update(browserToken).digest('hex');
+    db.prepare('INSERT INTO accounts VALUES(?,?,?)').run('alice','Alice',now);
+    db.prepare('INSERT INTO identity_profiles VALUES(?,?,?,?,?)').run('alice','alice','Alice','Example','adult');
+    db.prepare('INSERT INTO account_sessions VALUES(?,?,?,?)').run(browserHash,'alice',now-11*3600_000,now+600_000);
+    const verifier=key(), state=key();
+    const start=await call('/account/native/authorize',{
+      method:'POST',
+      headers:{origin,cookie:'__Host-authnjs='+browserToken,'content-type':'application/json'},
+      body:{challenge:challenge(verifier),state},
+    });
+    const code=new URL(start.location).searchParams.get('code');
+    const exchanged=await call('/account/native/exchange',{
+      method:'POST',
+      headers:{'x-authnjs-native':'account-manager','content-type':'application/json'},
+      body:{code,verifier,state},
+    });
+    const nativeHash=createHash('sha256').update(exchanged.token).digest('hex');
+    const row=db.prepare('SELECT created,expires FROM account_sessions WHERE hash=?').get(nativeHash);
+    assert.ok(row.expires-row.created>=29*86400_000,'native session must last ~30 days even when browser session has 10m left');
+    // Force remaining window to 5 days and verify /account/me slides expiry back to ~30 days.
+    db.prepare('UPDATE account_sessions SET expires=? WHERE hash=?').run(Date.now()+5*86400_000,nativeHash);
+    const me=await call('/account/me',{
+      headers:{'x-authnjs-native':'account-manager',authorization:'Bearer '+exchanged.token},
+    });
+    assert.equal(me.account.profile.username,'alice');
+    const extended=db.prepare('SELECT expires FROM account_sessions WHERE hash=?').get(nativeHash);
+    assert.ok(extended.expires-Date.now()>=29*86400_000,'native session must renew when below 15-day remaining window');
+    await call('/account/logout',{
+      method:'POST',
+      headers:{'x-authnjs-native':'account-manager',authorization:'Bearer '+exchanged.token,'content-type':'application/json'},
+      body:{},
+    });
+    const afterLogout=await call('/account/me',{
+      headers:{'x-authnjs-native':'account-manager',authorization:'Bearer '+exchanged.token},
+    });
+    assert.equal(afterLogout.account,null);
+  }finally{
+    db.close();
+    rmSync(dir,{recursive:true,force:true});
+  }
 });

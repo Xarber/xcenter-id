@@ -11,6 +11,7 @@ import {openSecureFolders} from './secure-folders.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
 import {photoRendition} from './photo-rendition.mjs';
 import {photoExtension,videoExtension,mediaType} from './photo-library.mjs';
+import {allLibraryManageScopes,detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,libraryManageScope,libraryMarker,parseLibraryMarker,scopeForLibraryOperation} from './libraries.mjs';
 import {processMedia} from './media-rendition.mjs';
 import {createFinderAccess} from './finder-access.mjs';
 
@@ -97,6 +98,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   const folderInsert = db.prepare('INSERT INTO user_folders(id,owner,parent,created,envelope) VALUES (?,?,?,?,?)');
   const folderRemove = db.prepare('DELETE FROM user_folders WHERE owner=? AND id=?');
   const clearOrphans = db.prepare('DELETE FROM user_file_folders WHERE folder=? AND NOT EXISTS(SELECT 1 FROM user_files WHERE id=file)');
+  const pendingTransferForFolder = db.prepare('SELECT 1 FROM file_transfers WHERE owner=? AND folder=? AND committed=0 LIMIT 1');
   const linkFile = db.prepare('INSERT INTO user_file_folders VALUES (?,?)');
   const select = db.prepare('SELECT * FROM user_files WHERE owner=? AND id=?');
   const count = db.prepare('SELECT total(max(1,size)) AS bytes,count(*) AS total FROM user_files WHERE owner=?');
@@ -129,10 +131,24 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const crypt=Buffer.concat([cipher.update(Buffer.concat([length,filename,bytes])),cipher.final()]);
     return Buffer.concat([nonce,cipher.getAuthTag(),crypt]);
   }
-  const photoMarker=Buffer.from('xid:photos:v1');
-  function isPhotoFolder(owner,id){
+  function folderKindOf(owner,id){
     const row=id&&folderById.get(owner,id);
-    return !!row&&unpack(row,true).data.equals(photoMarker);
+    return row?parseLibraryMarker(unpack(row,true).data):null;
+  }
+  function isPhotoFolder(owner,id){
+    return folderKindOf(owner,id)==='photos';
+  }
+  function setFolderKind(owner,id,kind){
+    const row=id&&folderById.get(owner,id);
+    if(!row)return;
+    db.prepare('UPDATE user_folders SET envelope=? WHERE owner=? AND id=?').run(pack(owner,id,unpack(row,false).name,libraryMarker(kind),row.size),owner,id);
+  }
+  function resetIfEmptyLibrary(owner,folderId){
+    if(!folderId)return;
+    const kind=folderKindOf(owner,folderId);
+    if(kind&&kind!=='library'&&!fileTotal.get(folderId)&&!pendingTransferForFolder.get(owner,folderId)){
+      setFolderKind(owner,folderId,'library');
+    }
   }
   function firstBytes(row){
     const transfer=transfers.byId.get(row.owner,row.id);
@@ -216,9 +232,22 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }else res.end(file.data);
   }
 
+  async function textPreview(res,row,authorized,guard){
+    const detected=detectLibraryFile(firstBytes(row),unpack(row,false).name);
+    if(!detected||!['notes','code'].includes(detected.kind))return json(res,415,{error:'Text preview unavailable.'});
+    if(row.size>2*1024*1024)return json(res,422,{error:'Text file exceeds 2 MB preview limit.'});
+    const transfer=transfers.byId.get(row.owner,row.id);
+    const content=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+    if(!await authorized()||guard())return json(res,404,{error:'File unavailable.'});
+    return json(res,200,{content:content.toString('utf8'),mime:detected.mime,kind:detected.kind});
+  }
+
   async function streamMedia(req,res,row,authorized,guard){
-    const type=mediaType(firstBytes(row),unpack(row,false).name);
-    if(!type||type==='image')return json(res,415,{error:'Media playback unavailable.'});
+    const detected=detectLibraryFile(firstBytes(row),unpack(row,false).name);
+    const type=detected?.mime;
+    if(!detected||(!['music','recordings','pdfs'].includes(detected.kind)&&!(detected.kind==='photos'&&(type?.startsWith('video/')||type==='image/gif')))){
+      return json(res,415,{error:'Media playback unavailable.'});
+    }
     let start=0,end=row.size-1,status=200;
     if(req.headers.range){
       const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
@@ -267,7 +296,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     return [...children.all(owner,folder),...forFolder.all(owner,folder).map(({id})=>select.get(owner,id))]
       .find(row=>row.id!==except&&(!secure.lock(owner,row.id)?.hidden_key||secure.canReveal(mount.identity,row.id))&&unpack(row,false).name.normalize('NFC').toLowerCase()===folded);
   }
-  async function upload(req,res,owner,id,client,authorized,folderAccess,fileAccess,mount){
+  async function upload(req,res,owner,id,client,authorized,folderAccess,fileAccess,mount,delegatedScopes=null){
     if(id&&['GET','DELETE'].includes(req.method)){
       const row=transfers.byId.get(owner,id);
       if(!row||row.client!==client||transfers.isExpired(row)||
@@ -291,7 +320,13 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const folder=input?.folder??null;
         if(!name||!Number.isSafeInteger(size)||size<0)return [422,{error:'Choose a valid file.'}];
         if(folderAccess(folder))return [404,{error:'Folder unavailable.'}];
-        if(isPhotoFolder(owner,folder)&&!(photoExtension(name)||videoExtension(name)))return [422,{error:'Choose a supported photo or video.'}];
+        const folderKind=folder?folderKindOf(owner,folder):null;
+        if(delegatedScopes){
+          if(folderKind==='library'&&!allLibraryManageScopes.some(s=>delegatedScopes.has(s))&&!delegatedScopes.has('files_write'))return [403,{error:'Library management permission is required.'}];
+          if(folderKind&&folderKind!=='library'&&!delegatedScopes.has('files_write')&&!scopeForLibraryOperation(delegatedScopes,folderKind))return [403,{error:'File write or library management permission is required.'}];
+          if(!folderKind&&!delegatedScopes.has('files_write'))return [403,{error:'Read and write account files permission is required.'}];
+        }
+        if(folderKind==='photos'&&!(photoExtension(name)||videoExtension(name)))return [422,{error:'Choose a supported photo or video.'}];
         if(Math.max(1,size)>remaining(owner))return [409,{error:'Account storage is full.'}];
         if(!hasDiskRoom())return [503,{error:'File storage is temporarily unavailable.'}];
         if(mount){
@@ -313,20 +348,33 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(req.method==='POST'){
         if(row.committed)return [200,{id}];
         if(row.received!==row.size)return [409,{error:'Upload is incomplete.'}];
-        if(isPhotoFolder(owner,row.folder)&&!mediaType(transfers.read(row).next().value,unpack({...row,envelope:row.metadata},false).name))return [422,{error:'Choose a supported photo or video.'}];
+        const uploadName=unpack({...row,envelope:row.metadata},false).name;
+        const folderKind=row.folder?folderKindOf(owner,row.folder):null;
+        let adoptedKind=null;
+        if(folderKind){
+          const detected=detectLibraryFile(transfers.read(row).next().value,uploadName);
+          if(folderKind==='library'){
+            if(!detected)return [422,{error:'This file type is not supported inside a library.'}];
+            if(delegatedScopes&&!scopeForLibraryOperation(delegatedScopes,detected.kind)&&!delegatedScopes.has('files_write')){
+              return [403,{error:libraryLabels[detected.kind]+' management permission is required.'}];
+            }
+            adoptedKind=detected.kind;
+          }else if(detected?.kind!==folderKind){
+            return [422,{error:folderKind==='photos'?'Choose a supported photo or video.':libraryLabels[folderKind]+' accepts matching '+folderKind+' files only.'}];
+          }
+        }
         if(count.get(owner).bytes+transfers.reserved(owner)+Object.values(usage(owner)).reduce((sum,value)=>sum+value,0)>
           (accounts.storageCapacity?.(owner)??storageLimit)){
           return [409,{error:'Account storage is full.'}];
         }
         if(mount){
-          const name=unpack({...row,envelope:row.metadata},false).name;
-          const existing=matching(owner,row.folder??null,name,id,mount);
+          const existing=matching(owner,row.folder??null,uploadName,id,mount);
           if(existing){
             const target=select.get(owner,existing.id);
             if(!target||fileAccess(target.id)||input.replace!==target.id||input.revision!==revision(target))
               return [409,{error:'File changed or already exists.'}];
             if(row.binding_id!==target.id)return [409,{error:'Replacement changed.'}];
-            const metadata=pack(owner,target.id,name,Buffer.alloc(0),row.size);
+            const metadata=pack(owner,target.id,uploadName,Buffer.alloc(0),row.size);
             transfers.replace(row,target.id,metadata);
             digests.remove(target.id);
             db.prepare('UPDATE user_files SET size=?,envelope=? WHERE owner=? AND id=?').run(row.size,metadata,owner,target.id);
@@ -335,8 +383,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         }
         insert.run(id,owner,Date.now(),row.size,row.metadata);
         if(row.folder)linkFile.run(id,row.folder);
+        if(adoptedKind)setFolderKind(owner,row.folder,adoptedKind);
         transfers.complete.run(id);
-        return [201,{id}];
+        return [201,{id,...(adoptedKind?{folderKind:adoptedKind}:{})}];
       }
       return appendTransferChunk(transfers,row,input,hasDiskRoom);
     });
@@ -348,7 +397,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const shared=path==='/v1/files/shared'||path.startsWith('/v1/files/shared/');
     if(delegated&&shared&&req.method!=='GET')return json(res,405,{error:'Shared files are read-only.'});
     const uploading=path.startsWith('/v1/files/uploads');
-    const scopes=uploading?['files_write']:shared?['shared_files_read']:req.method==='GET'?['files_read','files_write']:['files_write'];
+    const scopes=uploading?['files_write',...allLibraryManageScopes]:shared?['shared_files_read']:req.method==='GET'?['files_read','files_write',...allLibraryManageScopes]:['files_write',...allLibraryManageScopes];
     const token=delegated&&/^Bearer (\S+)$/i.exec(req.headers.authorization??'')?.[1];
     const identity=delegated?(token&&await fileAccess?.(token,scopes)):accounts.current(req);
     if(path==='/account/files/finder'){
@@ -398,9 +447,11 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(!status)return true;
       return !delegated&&!finderView&&(!status.hidden_key||secure.canReveal(folderSession,row.id));
     }
+    const delegatedScopes=delegated?(identity.scopes===undefined?new Set(scopes):identity.scopes instanceof Set?identity.scopes:new Set(identity.scopes)):null;
     function folderEntry(row){
       const lock=secure.lock(owner,row.id);
-      return {...unpack(row,false),...(isPhotoFolder(owner,row.id)?{kind:'photos'}:{}),...(lock?{secure:true,method:lock.method,...(lock.hidden_key?{hidden:true}:{})}:{})};
+      const kind=folderKindOf(owner,row.id);
+      return {...unpack(row,false),...(kind?{kind}:{}),...(lock?{secure:true,method:lock.method,...(lock.hidden_key?{hidden:true}:{})}:{})};
     }
     const secureAction=/^\/account\/files\/secure\/(enroll|configure|reveal|unlock|options|hide|unhide|pin|leave|lock|reset)$/.exec(path)?.[1];
     if(secureAction){
@@ -424,10 +475,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const client=delegated?identity.client:mount?'finder-'+mount.key:null;
       if(delegated&&!client)return json(res,403,{error:'Application unavailable.'});
       const authorized=async()=>{
-        const live=delegated?await fileAccess(token,['files_write']):accounts.current(req);
+        const live=delegated?await fileAccess(token,['files_write',...allLibraryManageScopes]):accounts.current(req);
         return live?.owner===owner&&(!delegated||live.client===client)&&(!mount||finder.live(mount)&&live.hash===identity.hash);
       };
-      return upload(req,res,owner,uploadRoute[1],client,authorized,folder=>guardFolder(folder,false,true),id=>guardFile(id,false,true),mount);
+      return upload(req,res,owner,uploadRoute[1],client,authorized,folder=>guardFolder(folder,false,true),id=>guardFile(id,false,true),mount,delegatedScopes);
     }
     if (friends && (path==='/account/files/shared'||shareId)) {
       if (req.method==='GET'&&!shareId) {
@@ -489,20 +540,32 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const denied=guardFolder(location,true,true);
         if(denied)return json(res,denied.status,denied);
         const folder=location||null;
+        const folderKind=folder?folderKindOf(owner,folder):null;
         const files=[];
         for(const {id} of forFolder.all(owner,folder)){
           const entry=await describe(owner,id);
-          if(entry)files.push(mount?{...entry,revision:revision(select.get(owner,id))}:!delegated&&isPhotoFolder(owner,folder)?{...entry,favorite:!!db.prepare('SELECT 1 FROM user_photo_favorites WHERE file=?').get(id)}:entry);
+          if(!entry)continue;
+          const row=select.get(owner,id);
+          const libraryKind=!mount&&!finderView&&!delegated?detectLibraryFile(firstBytes(row),entry.name)?.kind??null:undefined;
+          files.push(mount?{...entry,revision:revision(row)}:!delegated?{...entry,...(folderKind==='photos'?{favorite:!!db.prepare('SELECT 1 FROM user_photo_favorites WHERE file=?').get(id)}:{}),...(libraryKind!==undefined?{libraryKind}:{})}:entry);
         }
         if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
         const deniedAfter=guardFolder(location,true,true);
         if(deniedAfter)return json(res,deniedAfter.status,deniedAfter);
         const excludeProtected=Number(delegated||finderView||!!mount);
         const sizes=new Map(folderSizes.all(owner,folder,excludeProtected,owner,excludeProtected,owner).map(row=>[row.root,row.size]));
+        const folderItems=children.all(owner,folder).filter(visibleFolder).map(row=>({...folderEntry(row),size:sizes.get(row.id)??0,...(mount?{revision:revision(row)}:{})}));
+        const breadcrumbs=trailRows(owner,folder).map(folderEntry);
+        if(!delegated&&!mount&&!finderView&&folder&&!folderKind&&breadcrumbs.length){
+          const convError=folderItems.length||pendingTransferForFolder.get(owner,folder)
+            ?'Converting to library is unavailable while this folder contains subfolders or active uploads.'
+            :folderConversionTarget(files.map(entry=>({id:entry.id,detectedKind:entry.libraryKind??null}))).error;
+          if(convError)breadcrumbs[breadcrumbs.length-1]={...breadcrumbs.at(-1),convertError:convError};
+        }
         const listing={
           files:files.filter(entry=>(folderForFile.get(entry.id)?.folder??null)===folder&&!guardFile(entry.id)),
-          folders:children.all(owner,folder).filter(visibleFolder).map(row=>({...folderEntry(row),size:sizes.get(row.id)??0,...(mount?{revision:revision(row)}:{})})),
-          breadcrumbs:trailRows(owner,folder).map(folderEntry),
+          folders:folderItems,
+          breadcrumbs,
         };
         if(delegated)return json(res,200,listing);
         if(finderView||mount)return json(res,200,{finder:true,files:listing.files,folders:listing.folders,...(mount&&!folder?{appContainers:appContainers(owner)}:{})});
@@ -517,8 +580,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         .filter(row=>!guardFolder(row.id)).map(row=>({...folderEntry(row),parent:row.parent}))});
       const row=individual&&select.get(owner,id);
       if(!row||guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
-      if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&isPhotoFolder(owner,folderForFile.get(id)?.folder))return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
-      if(!delegated&&!mount&&!finderView&&query.get('media')==='1'&&isPhotoFolder(owner,folderForFile.get(id)?.folder))return streamMedia(req,res,row,stillAuthorized,()=>guardFile(id));
+      const parentKind=folderKindOf(owner,folderForFile.get(id)?.folder);
+      if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&parentKind==='photos')return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
+      if(!delegated&&!mount&&!finderView&&query.get('text')==='1'&&['notes','code'].includes(parentKind??''))return textPreview(res,row,stillAuthorized,()=>guardFile(id));
+      if(!delegated&&!mount&&!finderView&&query.get('media')==='1'&&isLibraryKind(parentKind))return streamMedia(req,res,row,stillAuthorized,()=>guardFile(id));
       if(!metadata)return download(res,row);
       const entry=await describe(owner,id);
       if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
@@ -528,11 +593,17 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       return json(res,403,{error:'Only the account manager can change your files.'});
     }
     if(req.method==='DELETE'&&individual&&folderItem){
-      const recursive=!delegated&&new URL(req.url,origin).searchParams.get('recursive')==='1';
+      const recursive=(!delegated||new URL(req.url,origin).searchParams.get('recursive')==='1')&&new URL(req.url,origin).searchParams.get('recursive')==='1';
       let folderCredentials=[];
       const result=transaction(()=>{
         const target=folderById.get(owner,id);
         if(!target||guardFolder(id,false,true))return 404;
+        const targetKind=folderKindOf(owner,id);
+        if(delegated){
+          if(targetKind&&!scopeForLibraryOperation(delegatedScopes,targetKind))return 403;
+          if(!targetKind&&!delegatedScopes.has('files_write'))return 403;
+          if(recursive&&!targetKind)return 409;
+        }
         if(mount&&(req.headers['if-match']!==revision(target)||!finder.authorizeMutation(mount,req,id,'delete',undefined)))return 409;
         if(!recursive&&(children.get(owner,id)||fileTotal.get(id)))return 409;
         const folders=recursive?subtree.all(owner,id,owner).map(row=>row.id):[id];
@@ -547,15 +618,24 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         for(const selected of folders){clearOrphans.run(selected);folderRemove.run(owner,selected);}
         return 200;
       });
-      return json(res,result,result===200?{ok:true,...(folderCredentials.length?{folderCredentials,...(accounts.credentialCleanup?.(folderCredentials)??{})}:{})}:result===404?{error:'Folder unavailable.'}:{error:'Use the dashboard to remove the folder and its contents.'});
+      return json(res,result,result===200?{ok:true,...(folderCredentials.length?{folderCredentials,...(accounts.credentialCleanup?.(folderCredentials)??{})}:{})}:result===403?{error:'Library management permission is required.'}:result===404?{error:'Folder unavailable.'}:{error:'Use the dashboard to remove the folder and its contents.'});
     }
     if(req.method==='DELETE'&&individual){
-      const deleted=transaction(()=>{
-        if(guardFile(id,false,true)||mount&&(!select.get(owner,id)||revision(select.get(owner,id))!==req.headers['if-match'])||remove.run(owner,id).changes!==1)return false;
+      const statusCode=transaction(()=>{
+        const oldFolder=folderForFile.get(id)?.folder;
+        const row=select.get(owner,id);
+        if(!row||guardFile(id,false,true))return 404;
+        if(delegated){
+          const oldKind=folderKindOf(owner,oldFolder);
+          if(!delegatedScopes.has('files_write')&&(!oldKind||!scopeForLibraryOperation(delegatedScopes,oldKind)))return 403;
+        }
+        if(mount&&revision(row)!==req.headers['if-match'])return 409;
+        if(remove.run(owner,id).changes!==1)return 404;
         transfers.remove.run(owner,id);
-        return true;
+        resetIfEmptyLibrary(owner,oldFolder);
+        return 200;
       });
-      return deleted?json(res,200,{ok:true}):json(res,404,{error:'File unavailable.'});
+      return statusCode===200?json(res,200,{ok:true}):json(res,statusCode,{error:statusCode===403?'File write or library management permission is required.':statusCode===409?'File changed. Refresh Finder.':'File unavailable.'});
     }
     const rename=req.method==='PATCH'&&individual;
     const create=req.method==='POST'&&(path==='/account/files'||foldersRoute);
@@ -563,11 +643,13 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       return json(res,405,{error:'Method unavailable.'});
     }
     let input;
-    try{input=await readInput(req,rename?4096:3*1024*1024);}
+    try{input=await readInput(req,rename&&folderItem?4096:3*1024*1024);}
     catch{return json(res,422,{error:'Invalid file request.'});}
     if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
     if(rename&&!folderItem&&Object.hasOwn(input??{},'mediaEdit')){
-      if(delegated||mount||Object.keys(input).length!==1||!['crop','trim','frame'].includes(input.mediaEdit?.kind))return json(res,403,{error:'Use the account manager to edit media.'});
+      if(mount||(delegated&&!delegatedScopes.has('manage_photo_libraries'))||Object.keys(input).length!==1||!['crop','trim','frame'].includes(input.mediaEdit?.kind)){
+        return json(res,403,{error:delegated?'Manage photo libraries permission is required.':'Use the account manager to edit media.'});
+      }
       const row=select.get(owner,id),folder=folderForFile.get(id)?.folder;
       if(!row||guardFile(id,false,true)||!isPhotoFolder(owner,folder))return json(res,404,{error:'Media unavailable.'});
       if(row.size>128*1024*1024||previewCount>=2)return json(res,422,{error:'Media editing requires an available editor and a file up to 128 MB.'});
@@ -589,7 +671,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       finally{previewCount--;}
     }
     if(rename&&!folderItem&&Object.hasOwn(input??{},'favorite')){
-      if(delegated||mount||typeof input.favorite!=='boolean'||Object.keys(input).length!==1)return json(res,422,{error:'Invalid favorite request.'});
+      if(mount||(delegated&&!delegatedScopes.has('manage_photo_libraries')))return json(res,403,{error:'Manage photo libraries permission is required.'});
+      if(typeof input.favorite!=='boolean'||Object.keys(input).length!==1)return json(res,422,{error:'Invalid favorite request.'});
       return transaction(()=>{
         if(!select.get(owner,id)||guardFile(id,false,true)||!isPhotoFolder(owner,folderForFile.get(id)?.folder))return json(res,404,{error:'Photo unavailable.'});
         if(input.favorite)db.prepare('INSERT OR IGNORE INTO user_photo_favorites VALUES(?)').run(id);
@@ -597,20 +680,55 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         return json(res,200,{ok:true});
       });
     }
+    if(rename&&!folderItem&&Object.hasOwn(input??{},'text')){
+      if(mount||typeof input.text!=='string'||Object.keys(input).some(k=>k!=='text'&&k!=='name'))return json(res,422,{error:'Invalid text update.'});
+      const content=Buffer.from(input.text,'utf8');
+      if(content.length>fileLimit)return json(res,413,{error:'Note exceeds 2 MB limit.'});
+      return transaction(()=>{
+        const row=select.get(owner,id),parent=folderForFile.get(id)?.folder;
+        const pKind=folderKindOf(owner,parent);
+        if(!row||guardFile(id,false,true)||!['notes','code'].includes(pKind??''))return json(res,404,{error:'Note unavailable.'});
+        if(delegated&&!delegatedScopes.has('files_write')&&!scopeForLibraryOperation(delegatedScopes,pKind))return json(res,403,{error:'Library management permission is required.'});
+        const nextName=input.name!==undefined?nameOf(input.name):unpack(row,false).name;
+        if(!nextName)return json(res,422,{error:'Choose a valid file name.'});
+        if(detectLibraryFile(content,nextName)?.kind!==pKind)return json(res,422,{error:'Content does not match this library type.'});
+        if(content.length-row.size>remaining(owner))return json(res,409,{error:'Account storage is full.'});
+        if(transfers.byId.get(owner,id)?.committed)transfers.remove.run(owner,id);
+        digests.remove(id);
+        db.prepare('UPDATE user_files SET size=?,envelope=? WHERE owner=? AND id=?').run(content.length,pack(owner,id,nextName,content),owner,id);
+        return json(res,200,{ok:true});
+      });
+    }
     if(rename&&folderItem&&Object.hasOwn(input??{},'kind')){
-      if(delegated||mount||!['photos','regular'].includes(input.kind)||Object.keys(input).some(key=>key!=='kind'))return json(res,422,{error:'Choose a valid folder type in the account manager.'});
+      if(mount||(input.kind!=='regular'&&!isLibraryKind(input.kind))||Object.keys(input).some(key=>key!=='kind'))return json(res,422,{error:'Choose a valid folder type in the account manager.'});
       return transaction(()=>{
         const row=folderById.get(owner,id);
         if(!row||guardFolder(id,false,true))return json(res,404,{error:'Folder unavailable.'});
-        if(input.kind==='photos'){
-          if(children.get(owner,id)||db.prepare('SELECT 1 FROM file_transfers WHERE owner=? AND folder=? AND committed=0 LIMIT 1').get(owner,id))return json(res,409,{error:'Remove subfolders or finish uploads before converting.'});
-          for(const {id:file} of forFolder.all(owner,id)){
-            const entry=select.get(owner,file);
-            if(!entry||!mediaType(firstBytes(entry),unpack(entry,false).name))return json(res,422,{error:'This folder contains files other than supported photos.'});
+        const currentKind=folderKindOf(owner,id);
+        if(input.kind==='regular'){
+          if(delegated&&currentKind&&!scopeForLibraryOperation(delegatedScopes,currentKind))return json(res,403,{error:'Library management permission is required.'});
+          if(delegated&&!currentKind&&!delegatedScopes.has('files_write'))return json(res,403,{error:'File write permission is required.'});
+          setFolderKind(owner,id,'regular');
+          return json(res,200,{ok:true,kind:'regular'});
+        }
+        if(children.get(owner,id)||pendingTransferForFolder.get(owner,id))return json(res,409,{error:'Remove subfolders or finish uploads before converting.'});
+        const entries=forFolder.all(owner,id).map(({id:file})=>{
+          const entry=select.get(owner,file);
+          return entry?{id:file,detectedKind:detectLibraryFile(firstBytes(entry),unpack(entry,false).name)?.kind??null}:{id:file,detectedKind:null};
+        });
+        let resolved=input.kind;
+        if(input.kind==='library'){
+          const conversion=folderConversionTarget(entries);
+          if(conversion.error)return json(res,422,{error:conversion.error});
+          resolved=conversion.kind;
+        }else{
+          for(const entry of entries){
+            if(entry.detectedKind!==input.kind)return json(res,422,{error:input.kind==='photos'?'This folder contains files other than supported photos.':'Converting to library is unavailable due to mixed or incompatible file types.'});
           }
         }
-        db.prepare('UPDATE user_folders SET envelope=? WHERE owner=? AND id=?').run(pack(owner,id,unpack(row,false).name,input.kind==='photos'?photoMarker:Buffer.alloc(0),row.size),owner,id);
-        return json(res,200,{ok:true});
+        if(delegated&&!scopeForLibraryOperation(delegatedScopes,resolved))return json(res,403,{error:resolved==='photos'?'Manage photo libraries permission is required.':'Library management permission is required.'});
+        setFolderKind(owner,id,resolved);
+        return json(res,200,{ok:true,kind:resolved});
       });
     }
     const name=nameOf(input?.name);
@@ -634,10 +752,34 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           }else if(input.replace)return json(res,409,{error:'Destination changed.'});
         }
 
-        const photoTarget=moving?input.folder:folderItem?row.parent:folderForFile.get(id)?.folder;
-        if(moving&&guardFolder(photoTarget,false,true))return json(res,404,{error:'Folder unavailable.'});
-        if(isPhotoFolder(owner,photoTarget)&&(folderItem||!mediaType(firstBytes(row),name??unpack(row,false).name)))
-          return json(res,422,{error:'Photo libraries accept supported photos and videos only.'});
+        const oldFolder=folderItem?row.parent:folderForFile.get(id)?.folder??null;
+        const targetFolder=moving?input.folder:oldFolder;
+        if(moving&&guardFolder(targetFolder,false,true))return json(res,404,{error:'Folder unavailable.'});
+        const targetKind=folderKindOf(owner,targetFolder);
+        const itemKind=folderItem?folderKindOf(owner,id):null;
+        if(delegated){
+          if(folderItem){
+            if(itemKind&&!scopeForLibraryOperation(delegatedScopes,itemKind))return json(res,403,{error:'Library management permission is required.'});
+            if(!itemKind&&!delegatedScopes.has('files_write'))return json(res,403,{error:'File write permission is required.'});
+          }else{
+            const oldKind=folderKindOf(owner,oldFolder);
+            if(!delegatedScopes.has('files_write')&&!(oldKind&&scopeForLibraryOperation(delegatedScopes,oldKind))&&!(targetKind&&targetKind!=='library'&&scopeForLibraryOperation(delegatedScopes,targetKind))){
+              return json(res,403,{error:'File write permission is required.'});
+            }
+          }
+        }
+        let adoptedKind=null;
+        if(targetKind){
+          if(folderItem)return json(res,422,{error:'Libraries cannot contain subfolders.'});
+          const detected=detectLibraryFile(firstBytes(row),name??unpack(row,false).name);
+          if(targetKind==='library'){
+            if(!detected)return json(res,422,{error:'This file type is not supported inside a library.'});
+            if(delegated&&!scopeForLibraryOperation(delegatedScopes,detected.kind)&&!delegatedScopes.has('files_write'))return json(res,403,{error:'Library management permission is required.'});
+            adoptedKind=detected.kind;
+          }else if(detected?.kind!==targetKind){
+            return json(res,422,{error:targetKind==='photos'?'Photo libraries accept supported photos and videos only.':libraryLabels[targetKind]+' accepts matching '+targetKind+' files only.'});
+          }
+        }
         if(moving){
           const trail=destination(owner,input.folder);
           if(!trail||guardFolder(input.folder,false,true))return json(res,404,{error:'Folder unavailable.'});
@@ -657,24 +799,50 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
             if(mount&&input.replace){remove.run(owner,input.replace);transfers.remove.run(owner,input.replace);}
             unlinkFile.run(id);
             if(input.folder)linkFile.run(id,input.folder);
+            if(adoptedKind)setFolderKind(owner,input.folder,adoptedKind);
+            if(oldFolder!==input.folder)resetIfEmptyLibrary(owner,oldFolder);
           }
         }
         if(name){
-          const data=!folderItem&&transfers.byId.get(owner,id)?.committed?Buffer.alloc(0):unpack(row,true).data;
+          const data=folderItem?unpack(row,true).data:transfers.byId.get(owner,id)?.committed?Buffer.alloc(0):unpack(row,true).data;
           const table=folderItem?'user_folders':'user_files';
           db.prepare('UPDATE '+table+' SET envelope=? WHERE owner=? AND id=?').run(pack(owner,id,name,data,row.size),owner,id);
         }
-        return json(res,200,{ok:true});
+        return json(res,200,{ok:true,...(adoptedKind?{folderKind:adoptedKind}:{})});
       });
     }
     const folder=input?.folder??null;
-    if(foldersRoute&&input.kind!==undefined&&input.kind!=='photos'&&input.kind!=='regular')return json(res,422,{error:'Invalid folder type.'});
-    const bytes=foldersRoute?(input.kind==='photos'?photoMarker:Buffer.alloc(0)):Buffer.from(typeof input.content==='string'?input.content:'','base64');
+    if(foldersRoute&&input.kind!==undefined&&input.kind!=='regular'&&!isLibraryKind(input.kind))return json(res,422,{error:'Invalid folder type.'});
+    const folderCreateKind=foldersRoute&&isLibraryKind(input.kind)?input.kind:null;
+    if(delegated){
+      if(foldersRoute){
+        if(folderCreateKind&&!scopeForLibraryOperation(delegatedScopes,folderCreateKind))return json(res,403,{error:folderCreateKind==='photos'?'Manage photo libraries permission is required.':'Library management permission is required.'});
+        if(!folderCreateKind&&!delegatedScopes.has('files_write'))return json(res,403,{error:'Read and write account files permission is required.'});
+      }else{
+        const targetKind=folder?folderKindOf(owner,folder):null;
+        if(!targetKind&&!delegatedScopes.has('files_write'))return json(res,403,{error:'Read and write account files permission is required.'});
+        if(targetKind&&targetKind!=='library'&&!delegatedScopes.has('files_write')&&!scopeForLibraryOperation(delegatedScopes,targetKind))return json(res,403,{error:'File write or library management permission is required.'});
+        if(targetKind==='library'&&!delegatedScopes.has('files_write')&&!allLibraryManageScopes.some(s=>delegatedScopes.has(s)))return json(res,403,{error:'Library management permission is required.'});
+      }
+    }
+    const bytes=foldersRoute?(folderCreateKind?libraryMarker(folderCreateKind):Buffer.alloc(0)):Buffer.from(typeof input.content==='string'?input.content:'','base64');
     if(!foldersRoute&&(!bytes.length||bytes.length>fileLimit||bytes.toString('base64')!==input.content)){
       return json(res,413,{error:'File exceeds 2 MB or is invalid.'});
     }
     if(guardFolder(folder,false,true))return json(res,404,{error:'Folder unavailable.'});
-    if(isPhotoFolder(owner,folder)&&(foldersRoute||!mediaType(bytes,name)))return json(res,422,{error:'Photo libraries accept supported photos and videos only.'});
+    const targetKind=folder?folderKindOf(owner,folder):null;
+    let adoptedKind=null;
+    if(targetKind){
+      if(foldersRoute)return json(res,422,{error:'Libraries cannot contain subfolders.'});
+      const detected=detectLibraryFile(bytes,name);
+      if(targetKind==='library'){
+        if(!detected)return json(res,422,{error:'This file type is not supported inside a library.'});
+        if(delegated&&!scopeForLibraryOperation(delegatedScopes,detected.kind)&&!delegatedScopes.has('files_write'))return json(res,403,{error:'Library management permission is required.'});
+        adoptedKind=detected.kind;
+      }else if(detected?.kind!==targetKind){
+        return json(res,422,{error:targetKind==='photos'?'Photo libraries accept supported photos and videos only.':libraryLabels[targetKind]+' accepts matching '+targetKind+' files only.'});
+      }
+    }
     if(foldersRoute&&!delegated&&secure.hidden(owner,name))return json(res,409,{error:'Open the matching folder from New folder.'});
     let protection;
     if(foldersRoute&&input.secure!==undefined){
@@ -701,9 +869,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         }
         insert.run(next,owner,Date.now(),bytes.length,pack(owner,next,name,bytes));
         if(folder) linkFile.run(next,folder);
+        if(adoptedKind)setFolderKind(owner,folder,adoptedKind);
       }
       db.exec('COMMIT');
-      return json(res,201,{id:next});
+      return json(res,201,{id:next,...(adoptedKind?{folderKind:adoptedKind}:{})});
     } catch(error){db.exec('ROLLBACK');if(error.status)return json(res,error.status,{error:error.message});throw error;}
   };
   return Object.assign(handle,{
