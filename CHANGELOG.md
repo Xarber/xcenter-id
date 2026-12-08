@@ -3,6 +3,21 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.5 · 2026-12-08
+
+Development
+
+### ZIP libraries, Finder library icons, .library/.folder suffixes and viewer polish
+
+- **ZIP libraries without extraction**. Store ZIP archives in libraries and browse entry names, sizes, compression methods and timestamps from a strictly bounded central-directory preview — archives are never expanded on the server.
+- **Finder library icons and .library / .folder conversions**. Library folders display distinct per-kind icons in Finder; creating or renaming with .library or .folder converts between regular folders and libraries while removing the suffix cleanly once Finder completes the operation.
+
+### Fixes & Improvements
+
+- Replace ordinary file lists with the library viewer across web, desktop and native while keeping uploads, rename, share, move, delete and photo container views intact.
+- Hide New note and Record audio controls inside empty generic libraries until content sets the library kind.
+- Add a wrap/horizontal-scroll toggle for code library previews, consistent mobile file-browser control spacing, post-rotation photo carousel realignment, Finder uploads into libraries, and Browseable flag support on app-container folders.
+
 ## 1.9.4 · 2026-12-08
 
 Development

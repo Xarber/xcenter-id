@@ -1,4 +1,49 @@
 {
+  "1.9.5": {
+    "revision": "7ce7b5cf3175463d0bdd94d3e94ecc22ed17dc26",
+    "commits": [
+      {
+        "id": "9653ffb0624f6e117531ac6eef256cf5526e1de5",
+        "title": "chore(release): prepare version 1.9.4",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "1709d3c168131c900649e7395b6294f0eae68fae",
+        "title": "docs(queue): add library follow-up requirements",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "3beab398d75e60b4a3e5025db2dd80bfc36c6a10",
+        "title": "docs(queue): use library suffix for Finder creation",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "9911a2f2013f24e8bd0ee8e94bd2fe4b64d7b29c",
+        "title": "chore(agents): vendor UADS into the repository",
+        "detail": "Changed areas: AGENTS.md, UADS.md."
+      },
+      {
+        "id": "0bd54057ed96da98dbdf3eaf6cb1432ecf498675",
+        "title": "feat(libraries): ZIP previews, viewer actions, Finder icons and Browseable folders",
+        "detail": "- Add ZIP libraries with bounded central-directory parsing (EOCD only, entry\n  and size caps, traversal/NUL/control-name rejection, no payload extraction)\n  served via ?zip=1 for account and app-container files.\n- Replace file lists with library viewers on web/desktop/native, add rename,\n  share, move and delete actions, an empty generic-library state, and a\n  persisted wrap/scroll toggle for code previews.\n- Detect <Name>.library Finder folder creation as a generic library request\n  and render per-kind library folder icons in Finder and the macOS bundle.\n- Accept a Browseable flag on app-container folder PATCH so libraries and\n  regular folders can be exposed or hidden with the existing visibility and\n  authorization rules.\n- Enforce the library's detected kind on Finder-style chunked uploads and\n  realign the web photo carousel after rotation and viewport changes."
+      },
+      {
+        "id": "1684986331fcf531d3fb45e02d3a1a9efa875e57",
+        "title": "test(libraries): cover Finder uploads, ZIP safety and folder visibility",
+        "detail": "Add regression coverage for Finder-style reserve/chunk/commit uploads into\nlibraries (kind adoption plus mixed-type rejection without leaked\ntransfers), app-container folder Browseable toggling with authorization\nchecks, and the library listing rules that hide non-Browseable folders."
+      },
+      {
+        "id": "63f64b67996b576204c1bd0018f10953b0a3fe96",
+        "title": "feat(libraries,finder,mobile): finish 1.9.5 review fixes and .library/.folder conversion",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, services/api."
+      },
+      {
+        "id": "7ce7b5cf3175463d0bdd94d3e94ecc22ed17dc26",
+        "title": "fix(finder): keep temporary suffix alias across MKCOL/MOVE follow-up lookups",
+        "detail": "Changed areas: apps/desktop."
+      }
+    ]
+  },
   "1.9.4": {
     "revision": "64feb64a44ab35c54fbda2c9d1ca41d711a7f9df",
     "commits": [
