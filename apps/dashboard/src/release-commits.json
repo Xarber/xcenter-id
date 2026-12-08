@@ -1,4 +1,34 @@
 {
+  "1.9.3": {
+    "revision": "dae0209cda160347e2f066cca4fa7e98939020e6",
+    "commits": [
+      {
+        "id": "9d1b14a9a3a418e76cad856457481df916c6eb7a",
+        "title": "docs(release): record immersive media preview",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "af424e65162489331a45abb8468f03aa3a1ab608",
+        "title": "docs(queue): record immersive rollout and deferred timeline fix",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "666c29cb855e4a514cbb4986511b709bfc058206",
+        "title": "docs(queue): track Finder volume presentation requests",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "0bc4a59e720900181419b31faf391b7da8db6a0c",
+        "title": "feat(desktop): add custom WebDAV volume icon and unprefixed mount names",
+        "detail": "Changed areas: apps/desktop, docs/DESKTOP.md."
+      },
+      {
+        "id": "dae0209cda160347e2f066cca4fa7e98939020e6",
+        "title": "feat(media): restore gesture crop/trim editor and align seek timeline",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/PHOTO_LIBRARIES.md, services/api."
+      }
+    ]
+  },
   "1.9.2": {
     "revision": "0d910b224ef11cf5c5c0a9db8e79dedd92e003a2",
     "commits": [

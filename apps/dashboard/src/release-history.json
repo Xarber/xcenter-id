@@ -1,5 +1,27 @@
 [
   {
+    "version": "1.9.3",
+    "date": "2026-12-08",
+    "revision": "dae0209cda160347e2f066cca4fa7e98939020e6",
+    "title": "Gesture media editor and volume icons",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Gesture crop and trim editor",
+        "Crop photos and videos directly with corner and edge handles, aspect ratio presets, and a filmstrip trim timeline."
+      ],
+      [
+        "devices",
+        "Custom macOS volume icon",
+        "Display the X-Center ID icon directly on mounted macOS account volumes and simplify volume names to the account username."
+      ]
+    ],
+    "fixes": [
+      "Align the video seek timeline thumb with the filled track across Safari and Chromium."
+    ]
+  },
+  {
     "version": "1.9.2",
     "date": "2026-12-07",
     "revision": "0d910b224ef11cf5c5c0a9db8e79dedd92e003a2",

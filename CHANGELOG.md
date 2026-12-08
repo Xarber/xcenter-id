@@ -3,6 +3,19 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.3 · 2026-12-08
+
+Development
+
+### Gesture media editor and volume icons
+
+- **Gesture crop and trim editor**. Crop photos and videos directly with corner and edge handles, aspect ratio presets, and a filmstrip trim timeline.
+- **Custom macOS volume icon**. Display the X-Center ID icon directly on mounted macOS account volumes and simplify volume names to the account username.
+
+### Fixes & Improvements
+
+- Align the video seek timeline thumb with the filled track across Safari and Chromium.
+
 ## 1.9.2 · 2026-12-07
 
 Development
