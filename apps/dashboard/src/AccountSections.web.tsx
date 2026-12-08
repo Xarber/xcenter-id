@@ -459,7 +459,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           {state?.breadcrumbs.map(item=><a key={item.id} href={folderPath(item.id)} {...folderTarget(item.id)} data-file-target={dropTarget===item.id||undefined} onClick={event=>{event.preventDefault();goTo(item.id);}} aria-current={item.id===folder?'page':undefined}>{item.name}</a>)}
         </nav>
         <div className="xc-file-toolbar-actions">
-        {!specializedLibrary&&(selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(picked.length===selectable.length?[]:selectable)}>{selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All'}</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>Cancel</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>Select</button>)}
+        {selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(picked.length===selectable.length?[]:selectable)}>{selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All'}</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>Cancel</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>Select</button>}
 
         {secureHere&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
           onClick={()=>manageFolder(secureHere)}><Settings2 size={18}/></button>}
@@ -469,9 +469,14 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         </div>
       </div>
       {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(value=>!value)}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
+      {specializedLibrary&&renaming&&state?.files.some(f=>f.id===renaming.id)&&<div className="xc-inline-form" style={{marginBottom:10}}>
+        <File size={18}/>
+        {nameField('File name',renaming.name,name=>change(()=>api('files/'+renaming.id,{name},'PATCH'),'File renamed.'),()=>setRenaming(null))}
+      </div>}
       {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={state?.files??[]} mediaBase="/account/files" apiPrefix="files" canEdit={!busy}
+        selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
         onDownload={item=>window.location.assign('/account/files/'+item.id)}
-        onRename={item=>setRenaming(item)}
+        onRename={item=>{setCreating(false);setRenaming(item);}}
         onShare={item=>void api('friends').then(result=>{
           const friends:( {id:string;username:string}[])=result.friends??[];
           showContext('Share '+item.name,friends.length?'Choose a friend.':'Find or invite a friend from Friends.',

@@ -858,14 +858,15 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         </View>
         {photoLibrary&&<View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>{paragraph('Photo library · '+photoItems.length+' photos')}{button(favoritesOnly?'All photos':'Favorites only',()=>setFavoritesOnly(value=>!value))}</View>}
         {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files" request={api} canEdit={!busy}
+          selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
           onDownload={item=>void shareDownload('files/'+item.id,item.name,token).catch(report)}
           onRename={item=>{setThumbnailName(item.name);setThumbnailAction({item,action:'rename'});}}
-          onShare={item=>setThumbnailAction({item,action:'share'})}
+          onShare={item=>{setThumbnailAction({item,action:'share'});if(!friends.length)void api('friends').then(r=>setFriends(r.friends??[])).catch(report);}}
           onMove={item=>chooseMove(item,false)}
           onDelete={item=>confirm('Remove file?','This permanently removes the file.',()=>run(()=>mutate('files/'+item.id,{},'DELETE'),'File removed.'))}
           onCreateNote={async(name,noteContent)=>{const b64=btoa(unescape(encodeURIComponent(noteContent)));await api('files',{name,folder,content:b64},'POST');await refreshFiles();}}
           onRefresh={refreshFiles} colors={colors}/>}
-        {!specializedLibrary&&<View style={styles.actions}>{selection.selection?<>{button(selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All',()=>selection.select(picked.length===selectable.length?[]:selectable),selection.working)}{button('Cancel',selection.cancel,selection.working)}<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{picked.length} selected</Text></>:button('Select',()=>{setCreatingFolder(false);setRenameEntry(null);setSharing('');selection.select([]);},!selectable.length||busy)}</View>}
+        <View style={styles.actions}>{selection.selection?<>{button(selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All',()=>selection.select(picked.length===selectable.length?[]:selectable),selection.working)}{button('Cancel',selection.cancel,selection.working)}<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{picked.length} selected</Text></>:button('Select',()=>{setCreatingFolder(false);setRenameEntry(null);setSharing('');selection.select([]);},!selectable.length||busy)}</View>
         {selection.selection&&<View style={styles.actions}>
           {button('Move',()=>{setMoveTarget(folder);void api('files/destinations').then(result=>{setFileDestinations(result.folders);setBulkAction('move');}).catch(report);},!canMutate||selection.working)}
           {button('Share',()=>setBulkAction('share'),!filesOnly||!!files?.breadcrumbs.some(item=>item.secure)||selection.working)}
@@ -926,7 +927,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {photoLibrary&&favoritesOnly&&!photoItems.length&&paragraph('No favorite photos.')}
         {thumbnailAction&&<Modal visible onRequestClose={()=>setThumbnailAction(null)} presentationStyle="pageSheet">
           <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:12}}>
-            <Text accessibilityRole="header" style={{color:colors.ink,fontSize:21,fontWeight:'700'}}>{thumbnailAction.action==='rename'?'Rename photo':'Share photo'}</Text>
+            <Text accessibilityRole="header" style={{color:colors.ink,fontSize:21,fontWeight:'700'}}>{thumbnailAction.action==='rename'?'Rename file':'Share file'}</Text>
             {thumbnailAction.action==='rename'?<><TextInput accessibilityLabel="File name" value={thumbnailName} onChangeText={setThumbnailName} maxLength={160} style={{color:colors.ink,borderColor:colors.line,borderWidth:1,borderRadius:8,padding:12}}/>{button('Save',()=>run(async()=>{await api('files/'+thumbnailAction.item.id,{name:thumbnailName.trim()},'PATCH');setThumbnailAction(null);await refreshFiles();}),busy||!thumbnailName.trim())}</>:friends.length?friends.map(friend=><View key={friend.id}>{button('Share with @'+friend.username,()=>run(async()=>{await api('files/shared',{file:thumbnailAction.item.id,friend:friend.id});setThumbnailAction(null);},'Access granted.'))}</View>):paragraph('No friends available.')}
             {button('Cancel',()=>setThumbnailAction(null))}
           </ScrollView></SafeAreaView>

@@ -1,20 +1,20 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,Share,Text,TextInput,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer} from 'expo-video';
 import {useEvent} from 'expo';
 import * as Clipboard from 'expo-clipboard';
 import {accountHost} from './native-account';
-import {durationLabel,libraryLabel,type LibraryKind} from './media-library';
+import {buildZipTree,durationLabel,libraryLabel,type LibraryKind,type ZipEntry} from './media-library';
 import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
 
 export type NativeLibraryEntry={id:string;name:string;size:number};
-type ZipEntry={name:string;size:number;compressedSize:number;method:string;encrypted:boolean;directory:boolean;modified:string|null};
 
-export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,onDownload,onDelete,onRename,onShare,onMove,onCreateNote,onRefresh,colors}:{
+export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onRename,onShare,onMove,onCreateNote,onRefresh,colors}:{
   kind:LibraryKind;items:NativeLibraryEntry[];token:string;mediaPathPrefix:string;apiPathPrefix:string;
   request:(path:string,data?:object,method?:string)=>Promise<any>;canEdit:boolean;
+  selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
   onDownload:(item:NativeLibraryEntry)=>void;onDelete?:(item:NativeLibraryEntry)=>void;
   onRename?:(item:NativeLibraryEntry)=>void;onShare?:(item:NativeLibraryEntry)=>void;onMove?:(item:NativeLibraryEntry)=>void;
   onCreateNote?:(name:string,content:string)=>Promise<void>;onRefresh:()=>Promise<unknown>;colors:Pick<DashboardTheme,'ink'|'muted'|'accent'|'soft'|'danger'|'panel'|'line'>;
@@ -38,8 +38,18 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const [newNote,setNewNote]=useState(false);
   const [noteName,setNoteName]=useState('');
   const [wrapCode,setWrapCode]=useState(true);
+  const [copied,setCopied]=useState(false);
+  const copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const [expandedZip,setExpandedZip]=useState<Set<string>>(()=>new Set());
   const [zip,setZip]=useState<{entries:ZipEntry[];total:number}|null>(null);
   const [zipError,setZipError]=useState('');
+
+  useEffect(()=>{
+    setCopied(false);
+    if(copyTimer.current){clearTimeout(copyTimer.current);copyTimer.current=null;}
+    setExpandedZip(new Set());
+  },[active?.id]);
+  useEffect(()=>()=>{if(copyTimer.current)clearTimeout(copyTimer.current);},[]);
 
   useEffect(()=>{
     if(kind!=='zip'||!active){setZip(null);setZipError('');return;}
@@ -99,7 +109,8 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
 
     {!items.length?<Text style={{color:colors.muted}}>No files in this {libraryLabel(kind).toLowerCase()}.</Text>:<>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>
-        {items.map(item=><Pressable key={item.id} accessibilityRole="button" onPress={()=>setSelected(item.id)} style={{paddingHorizontal:12,paddingVertical:8,borderRadius:10,borderWidth:1,borderColor:active?.id===item.id?colors.accent:colors.line,backgroundColor:active?.id===item.id?colors.soft:colors.panel}}>
+        {items.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking} onPress={()=>selection?onToggleSelect?.(item.id):setSelected(item.id)} style={{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:12,paddingVertical:8,borderRadius:10,borderWidth:1,borderColor:selection?(selection.has(item.id)?colors.accent:colors.line):active?.id===item.id?colors.accent:colors.line,backgroundColor:selection?(selection.has(item.id)?colors.soft:colors.panel):active?.id===item.id?colors.soft:colors.panel}}>
+          {selection&&<View style={{width:18,height:18,borderRadius:5,borderWidth:1.5,borderColor:selection.has(item.id)?colors.accent:colors.muted,backgroundColor:selection.has(item.id)?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{selection.has(item.id)&&<Ionicons name="checkmark" size={12} color="#fff"/>}</View>}
           <Text numberOfLines={1} style={{color:colors.ink,fontWeight:active?.id===item.id?'700':'400',maxWidth:180}}>{item.name}</Text>
         </Pressable>)}
       </ScrollView>
@@ -111,7 +122,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           {canEdit&&onRename&&<Pressable accessibilityRole="button" accessibilityLabel="Rename" onPress={()=>onRename(active)} style={{padding:8}}><Ionicons name="pencil-outline" size={18} color={colors.accent}/></Pressable>}
           {onShare&&<Pressable accessibilityRole="button" accessibilityLabel="Share" onPress={()=>onShare(active)} style={{padding:8}}><Ionicons name="share-social-outline" size={18} color={colors.accent}/></Pressable>}
           {canEdit&&onMove&&<Pressable accessibilityRole="button" accessibilityLabel="Move" onPress={()=>onMove(active)} style={{padding:8}}><Ionicons name="folder-open-outline" size={18} color={colors.accent}/></Pressable>}
-          {kind==='code'&&<Pressable accessibilityRole="button" accessibilityLabel="Copy code" onPress={()=>{void Clipboard.setStringAsync(text);setStatus('Copied.');}} style={{padding:8}}><Ionicons name="copy-outline" size={18} color={colors.accent}/></Pressable>}
+          {kind==='code'&&<Pressable accessibilityRole="button" accessibilityLabel={copied?'Copied code':'Copy code'} onPress={()=>{void Clipboard.setStringAsync(text);setCopied(true);if(copyTimer.current)clearTimeout(copyTimer.current);copyTimer.current=setTimeout(()=>setCopied(false),2000);}} style={{padding:8}}><Ionicons name={copied?'checkmark':'copy-outline'} size={18} color={colors.accent}/></Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="Download" onPress={()=>onDownload(active)} style={{padding:8}}><Ionicons name="share-outline" size={18} color={colors.accent}/></Pressable>
           {onDelete&&<Pressable accessibilityRole="button" accessibilityLabel="Delete" onPress={()=>onDelete(active)} style={{padding:8}}><Ionicons name="trash-outline" size={18} color="#dc2626"/></Pressable>}
         </View>
@@ -143,11 +154,18 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           {zipError?<Text style={{color:colors.danger}}>{zipError}</Text>:!zip?<Text style={{color:colors.muted}}>Reading archive…</Text>:<>
             <Text style={{color:colors.muted}}>{zip.total} {zip.total===1?'entry':'entries'} · archives are listed without being extracted.</Text>
             <ScrollView style={{maxHeight:300}}>
-              {zip.entries.map((entry,index)=><View key={index} style={{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:6,borderBottomWidth:1,borderBottomColor:colors.line}}>
-                <Ionicons name={entry.directory?'folder-outline':'document-outline'} size={16} color={colors.accent}/>
+              {buildZipTree(zip.entries,expandedZip).map(row=>row.directory?<Pressable key={row.key} accessibilityRole="button" accessibilityState={{expanded:row.expanded}} onPress={()=>setExpandedZip(prev=>{const next=new Set(prev);if(next.has(row.path))next.delete(row.path);else next.add(row.path);return next;})} style={{flexDirection:'row',alignItems:'center',gap:6,paddingVertical:6,paddingLeft:row.depth*16,borderBottomWidth:1,borderBottomColor:colors.line}}>
+                <Ionicons name={row.hasChildren?(row.expanded?'chevron-down':'chevron-forward'):'remove-outline'} size={14} color={colors.muted}/>
+                <Ionicons name="folder-outline" size={16} color={colors.accent}/>
                 <View style={{flex:1}}>
-                  <Text selectable numberOfLines={2} style={{color:colors.ink,fontFamily:'monospace',fontSize:12}}>{entry.name}</Text>
-                  <Text style={{color:colors.muted,fontSize:11}}>{entry.directory?'Folder':formatBytes(entry.size)+' · '+formatBytes(entry.compressedSize)+' compressed · '+entry.method}{entry.encrypted?' · encrypted':''}{entry.modified?' · '+entry.modified.replace('T',' '):''}</Text>
+                  <Text numberOfLines={1} style={{color:colors.ink,fontFamily:'monospace',fontSize:12,fontWeight:'700'}}>{row.name}</Text>
+                  {row.modified&&<Text style={{color:colors.muted,fontSize:11}}>{row.modified.replace('T',' ')}</Text>}
+                </View>
+              </Pressable>:<View key={row.key} style={{flexDirection:'row',alignItems:'center',gap:6,paddingVertical:6,paddingLeft:row.depth*16+20,borderBottomWidth:1,borderBottomColor:colors.line}}>
+                <Ionicons name="document-outline" size={16} color={colors.accent}/>
+                <View style={{flex:1}}>
+                  <Text selectable numberOfLines={2} style={{color:colors.ink,fontFamily:'monospace',fontSize:12}}>{row.name}</Text>
+                  <Text style={{color:colors.muted,fontSize:11}}>{formatBytes(row.size)+' · '+formatBytes(row.compressedSize)+' compressed · '+row.method}{row.encrypted?' · encrypted':''}{row.modified?' · '+row.modified.replace('T',' '):''}</Text>
                 </View>
               </View>)}
             </ScrollView>
@@ -161,8 +179,13 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             <Pressable accessibilityRole="button" disabled={saving} onPress={()=>{setDraft(text);setEditing(false);}} style={{paddingHorizontal:14,paddingVertical:10,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.ink}}>Cancel</Text></Pressable>
           </View>
         </View>:<View style={{gap:8}}>
-          <ScrollView horizontal={kind==='code'&&!wrapCode} style={{maxHeight:260,backgroundColor:colors.soft,borderRadius:8,padding:10}}>
-            <Text selectable style={{color:colors.ink,fontFamily:kind==='code'?'monospace':undefined}}>{text||'Empty file'}</Text>
+          <ScrollView horizontal={kind==='code'&&!wrapCode} contentContainerStyle={{paddingBottom:14}} style={{maxHeight:260,backgroundColor:colors.soft,borderRadius:8,padding:10}}>
+            {kind==='code'?<View style={{gap:2,paddingBottom:8}}>
+              {(text||'Empty file').split('\n').map((line,idx)=><View key={idx} style={{flexDirection:'row',alignItems:'flex-start',gap:10}}>
+                <Text style={{width:34,textAlign:'right',color:colors.muted,fontFamily:'monospace',borderRightWidth:1,borderRightColor:colors.line,paddingRight:8}}>{idx+1}</Text>
+                <Text selectable style={{color:colors.ink,fontFamily:'monospace',flexShrink:wrapCode?1:0}}>{line}</Text>
+              </View>)}
+            </View>:<Text selectable style={{color:colors.ink}}>{text||'Empty file'}</Text>}
           </ScrollView>
           {canEdit&&<Pressable accessibilityRole="button" onPress={()=>{setDraft(text);setEditing(true);}} style={{alignSelf:'flex-start',paddingHorizontal:12,paddingVertical:8,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.accent,fontWeight:'600'}}>Edit</Text></Pressable>}
         </View>)}

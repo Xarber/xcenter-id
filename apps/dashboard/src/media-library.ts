@@ -67,3 +67,51 @@ export function encodeWav(samples:Float32Array,sampleRate=44100){
 export type Crop={x:number;y:number;width:number;height:number};
 export const entireCrop:Crop={x:0,y:0,width:1,height:1};
 export type MediaEdit={kind:'crop';crop:Crop}|{kind:'trim';start:number;end:number;crop:Crop}|{kind:'frame';time:number};
+
+export type ZipEntry={name:string;size:number;compressedSize:number;method:string;encrypted:boolean;directory:boolean;modified:string|null};
+export type ZipTreeRow={key:string;name:string;path:string;depth:number;directory:boolean;hasChildren:boolean;expanded:boolean;size:number;compressedSize:number;method:string;encrypted:boolean;modified:string|null};
+
+type ZipNode={name:string;path:string;directory:boolean;size:number;compressedSize:number;method:string;encrypted:boolean;modified:string|null;children:Map<string,ZipNode>};
+
+/** Flatten central-directory ZIP entries into an expandable folder tree. */
+export function buildZipTree(entries:ZipEntry[],expanded:ReadonlySet<string>):ZipTreeRow[]{
+  const root:Map<string,ZipNode>=new Map();
+  function folderAt(map:Map<string,ZipNode>,seg:string,path:string){
+    let node=map.get('d:'+seg);
+    if(!node){
+      node={name:seg,path,directory:true,size:0,compressedSize:0,method:'—',encrypted:false,modified:null,children:new Map()};
+      map.set('d:'+seg,node);
+    }
+    return node;
+  }
+  for(const entry of entries){
+    const raw=entry.name.replace(/\/+$/,'');
+    const parts=raw.split('/').filter(Boolean);
+    if(!parts.length)continue;
+    let level=root,acc='';
+    for(let i=0;i<parts.length;i++){
+      const seg=parts[i];
+      acc=acc?acc+'/'+seg:seg;
+      const leaf=i===parts.length-1;
+      if(!leaf||entry.directory){
+        const dir=folderAt(level,seg,acc);
+        if(leaf&&entry.directory&&entry.modified&&!dir.modified)dir.modified=entry.modified;
+        level=dir.children;
+      }else{
+        level.set('f:'+seg,{name:seg,path:acc,directory:false,size:entry.size,compressedSize:entry.compressedSize,method:entry.method,encrypted:entry.encrypted,modified:entry.modified,children:new Map()});
+      }
+    }
+  }
+  const rows:ZipTreeRow[]=[];
+  function walk(map:Map<string,ZipNode>,depth:number){
+    const list=[...map.values()].sort((a,b)=>(Number(b.directory)-Number(a.directory))||a.name.localeCompare(b.name));
+    for(const node of list){
+      const hasChildren=node.children.size>0;
+      const isExpanded=node.directory&&expanded.has(node.path);
+      rows.push({key:(node.directory?'d:':'f:')+node.path,name:node.name,path:node.path,depth,directory:node.directory,hasChildren,expanded:isExpanded,size:node.size,compressedSize:node.compressedSize,method:node.method,encrypted:node.encrypted,modified:node.modified});
+      if(isExpanded&&hasChildren)walk(node.children,depth+1);
+    }
+  }
+  walk(root,0);
+  return rows;
+}

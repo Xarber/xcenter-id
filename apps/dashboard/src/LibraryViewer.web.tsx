@@ -1,14 +1,14 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
-import {Archive,BookOpen,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Mic,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Trash2,Volume2,VolumeX,WrapText} from 'lucide-react';
-import {durationLabel,encodeWav,libraryLabel,type LibraryKind} from './media-library';
+import {Archive,BookOpen,Check,ChevronDown,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Mic,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Trash2,Volume2,VolumeX,WrapText} from 'lucide-react';
+import {buildZipTree,durationLabel,encodeWav,libraryLabel,type LibraryKind,type ZipEntry} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
 
 export type LibraryEntry={id:string;name:string;size:number};
-type ZipEntry={name:string;size:number;compressedSize:number;method:string;encrypted:boolean;directory:boolean;modified:string|null};
 
-export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,onDownload,onDelete,onRename,onShare,onMove,onCreateFile,onRefresh}:{
+export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onRename,onShare,onMove,onCreateFile,onRefresh}:{
   kind:LibraryKind;items:LibraryEntry[];mediaBase:string;apiPrefix:string;canEdit:boolean;
+  selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
   onDownload:(item:LibraryEntry)=>void;onDelete?:(item:LibraryEntry)=>void;
   onRename?:(item:LibraryEntry)=>void;onShare?:(item:LibraryEntry)=>void;onMove?:(item:LibraryEntry)=>void;
   onCreateFile?:(name:string,bytes:Uint8Array)=>Promise<void>;onRefresh:()=>Promise<unknown>;
@@ -41,8 +41,17 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,on
   const [noteTitle,setNoteTitle]=useState('');
 
   const [wrapCode,setWrapCode]=useState(()=>{try{return localStorage.getItem('xc-code-wrap')!=='off';}catch{return true;}});
+  const [copied,setCopied]=useState(false);
+  const copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const [expandedZip,setExpandedZip]=useState<Set<string>>(()=>new Set());
   const [zip,setZip]=useState<{entries:ZipEntry[];total:number}|null>(null);
   const [zipError,setZipError]=useState('');
+  useEffect(()=>{
+    setCopied(false);
+    if(copyTimer.current){clearTimeout(copyTimer.current);copyTimer.current=null;}
+    setExpandedZip(new Set());
+  },[active?.id]);
+  useEffect(()=>()=>{if(copyTimer.current)clearTimeout(copyTimer.current);},[]);
   useEffect(()=>{
     if(kind!=='zip'||!active){setZip(null);setZipError('');return;}
     setZip(null);setZipError('');
@@ -175,10 +184,16 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,on
     {!items.length?<p>No files in this {libraryLabel(kind).toLowerCase()}.</p>:<div className="xc-library-split">
       <ul className="xc-library-list" aria-label={libraryLabel(kind)+' files'}>
         {items.map(item=><li key={item.id}>
-          <button type="button" aria-current={active?.id===item.id?'true':undefined} onClick={()=>setSelected(item.id)}>
+          {selection?<button type="button" className="xc-file-selection-choice" aria-pressed={selection.has(item.id)} disabled={selectionWorking} onClick={()=>onToggleSelect?.(item.id)}>
+            <span className={selection.has(item.id)?'xc-file-selection-mark selected':'xc-file-selection-mark'} aria-hidden="true">{selection.has(item.id)&&<Check size={13}/>}</span>
+            <span className="xc-stack" style={{gap:2,minWidth:0,flex:1}}>
+              <strong>{item.name}</strong>
+              <small>{formatBytes(item.size)}</small>
+            </span>
+          </button>:<button type="button" aria-current={active?.id===item.id?'true':undefined} onClick={()=>setSelected(item.id)}>
             <strong>{item.name}</strong>
             <small>{formatBytes(item.size)}</small>
-          </button>
+          </button>}
         </li>)}
       </ul>
 
@@ -190,7 +205,12 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,on
             {canEdit&&onRename&&<button type="button" className="xc-file-icon" aria-label={'Rename '+active.name} title="Rename" onClick={()=>onRename(active)}><Pencil size={16}/></button>}
             {onShare&&<button type="button" className="xc-file-icon" aria-label={'Share '+active.name} title="Share" onClick={()=>onShare(active)}><Share2 size={16}/></button>}
             {canEdit&&onMove&&<button type="button" className="xc-file-icon" aria-label={'Move '+active.name} title="Move" onClick={()=>onMove(active)}><FolderInput size={16}/></button>}
-            {kind==='code'&&<button type="button" className="xc-file-icon" aria-label="Copy code" title="Copy" onClick={()=>{void navigator.clipboard?.writeText(text);setStatus('Copied to clipboard.');}}><Copy size={16}/></button>}
+            {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={copied?'Copied code':'Copy code'} title={copied?'Copied':'Copy'} onClick={()=>{
+              void navigator.clipboard?.writeText(text);
+              setCopied(true);
+              if(copyTimer.current)clearTimeout(copyTimer.current);
+              copyTimer.current=setTimeout(()=>setCopied(false),2000);
+            }}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}
             <button type="button" className="xc-file-icon" aria-label={'Download '+active.name} title="Download" onClick={()=>onDownload(active)}><Download size={16}/></button>
             {onDelete&&<button type="button" className="xc-file-icon" aria-label={'Delete '+active.name} title="Delete" onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
           </div>
@@ -232,12 +252,18 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,on
             <div className="xc-zip-scroll">
               <table className="xc-zip-table">
                 <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col">Compressed</th><th scope="col">Method</th><th scope="col">Modified</th></tr></thead>
-                <tbody>{zip.entries.map((entry,index)=><tr key={index}>
-                  <td title={entry.name} className="xc-zip-name">{entry.directory?<Folder size={14} aria-hidden="true"/>:<FileText size={14} aria-hidden="true"/>}<span>{entry.name}</span>{entry.encrypted&&<small>encrypted</small>}</td>
-                  <td>{entry.directory?'—':formatBytes(entry.size)}</td>
-                  <td>{entry.directory?'—':formatBytes(entry.compressedSize)}</td>
-                  <td>{entry.method}</td>
-                  <td>{entry.modified?entry.modified.replace('T',' '):'—'}</td>
+                <tbody>{buildZipTree(zip.entries,expandedZip).map(row=><tr key={row.key}>
+                  <td title={row.path} className="xc-zip-name" style={{paddingLeft:10+row.depth*18}}>
+                    {row.directory?<button type="button" className="xc-zip-folder-toggle" aria-expanded={row.expanded} onClick={()=>setExpandedZip(prev=>{const next=new Set(prev);if(next.has(row.path))next.delete(row.path);else next.add(row.path);return next;})}>
+                      {row.hasChildren?(row.expanded?<ChevronDown size={14} aria-hidden="true"/>:<ChevronRight size={14} aria-hidden="true"/>):<span style={{width:14,display:'inline-block'}}/>}
+                      <Folder size={14} aria-hidden="true"/><span>{row.name}</span>
+                    </button>:<><span style={{width:14,display:'inline-block'}}/><FileText size={14} aria-hidden="true"/><span>{row.name}</span></>}
+                    {row.encrypted&&<small>encrypted</small>}
+                  </td>
+                  <td>{row.directory?'—':formatBytes(row.size)}</td>
+                  <td>{row.directory?'—':formatBytes(row.compressedSize)}</td>
+                  <td>{row.method}</td>
+                  <td>{row.modified?row.modified.replace('T',' '):'—'}</td>
                 </tr>)}</tbody>
               </table>
             </div>
@@ -245,7 +271,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,on
         </div>}
 
         {(kind==='notes'||kind==='code')&&(loadingText?<p>Loading…</p>:editing?<div className="xc-stack">
-          <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor':undefined} rows={14} value={draft} onChange={e=>setDraft(e.currentTarget.value)}/>
+          <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={14} value={draft} onChange={e=>setDraft(e.currentTarget.value)}/>
           <div className="xc-actions">
             <button type="button" className="xc-button xc-primary" disabled={saving} onClick={()=>void saveNote()}>Save</button>
             <button type="button" className="xc-button xc-secondary" disabled={saving} onClick={()=>{setDraft(text);setEditing(false);}}>Cancel</button>
