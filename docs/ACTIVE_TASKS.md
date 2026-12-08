@@ -1116,5 +1116,5 @@ The user reports the recent library implementation is working, but asks that its
 - **AUTHN-290 — Queued.** Add consistent spacing between file-browser controls on native mobile.
 - **AUTHN-291 — Queued.** Enable Finder file uploads into libraries while enforcing the library’s detected content kind and rejecting mixed kinds.
 - **AUTHN-292 — Queued.** Recalculate carousel geometry after orientation/viewport changes so landscape preview controls remain correctly aligned after rotation.
-- **AUTHN-293 — Queued.** Allow Finder to create a library by creating a folder named with the `xclibrary_<Library Name>` prefix. Validate and normalize the name safely, create an empty generic library, and expose an ordinary display name without the prefix.
+- **AUTHN-293 — Queued.** Allow Finder to create a library by creating a folder named `<Library Name>.library`. Recognize the suffix as a library-creation request, validate and normalize the name safely, create an empty generic library, and remove `.library` from the displayed and persisted library name once creation succeeds.
 - **AUTHN-294 — Queued.** Verify that app-container libraries and their files support the Browseable flag with the existing visibility and authorization rules; implement only any missing support.
