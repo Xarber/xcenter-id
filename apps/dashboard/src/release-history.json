@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.9.6",
+    "date": "2026-12-08",
+    "revision": "2c41a8488a6ce2a37d8f6e438fec8b1f3c2c3923",
+    "title": "Library multi-select, expandable ZIP trees and code preview polish",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Multi-select and expandable ZIP folder trees",
+        "Select, move, share, download and delete multiple items inside music, recordings, notes, PDFs, code and ZIP libraries, and browse ZIP archives as an expandable nested folder tree."
+      ]
+    ],
+    "fixes": [
+      "Fix the rename action in music, recordings, notes, code and ZIP libraries so clicking the pencil opens the inline file rename editor.",
+      "Keep unwrapped code previews and textareas scrolling horizontally inside the stage instead of widening the container, separate the line-number column with border and bottom padding, and show a checkmark for two seconds when copying code."
+    ]
+  },
+  {
     "version": "1.9.5",
     "date": "2026-12-08",
     "revision": "7ce7b5cf3175463d0bdd94d3e94ecc22ed17dc26",

@@ -3,6 +3,19 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.6 · 2026-12-08
+
+Development
+
+### Library multi-select, expandable ZIP trees and code preview polish
+
+- **Multi-select and expandable ZIP folder trees**. Select, move, share, download and delete multiple items inside music, recordings, notes, PDFs, code and ZIP libraries, and browse ZIP archives as an expandable nested folder tree.
+
+### Fixes & Improvements
+
+- Fix the rename action in music, recordings, notes, code and ZIP libraries so clicking the pencil opens the inline file rename editor.
+- Keep unwrapped code previews and textareas scrolling horizontally inside the stage instead of widening the container, separate the line-number column with border and bottom padding, and show a checkmark for two seconds when copying code.
+
 ## 1.9.5 · 2026-12-08
 
 Development

@@ -1,4 +1,19 @@
 {
+  "1.9.6": {
+    "revision": "2c41a8488a6ce2a37d8f6e438fec8b1f3c2c3923",
+    "commits": [
+      {
+        "id": "203c8343d86695fd79671c58ce08f0de2098713e",
+        "title": "chore(release): prepare version 1.9.5",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "2c41a8488a6ce2a37d8f6e438fec8b1f3c2c3923",
+        "title": "feat(libraries): add library multi-select, ZIP folder tree, copy feedback, rename and code overflow fixes",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md."
+      }
+    ]
+  },
   "1.9.5": {
     "revision": "7ce7b5cf3175463d0bdd94d3e94ecc22ed17dc26",
     "commits": [
