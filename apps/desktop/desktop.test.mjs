@@ -146,6 +146,7 @@ test('saved account cookies are strictly first-party and never become a differen
   });
   const discovered=await accounts.discover();
   assert.deepEqual(discovered.accounts.map(account=>account.id),['owner-a','owner-b']);
+  assert.equal(volumeLabel('alice'),'alice');
   assert.equal(volumeLabel('.valid'),'X-Center-ID-.valid');
   const second=discovered.accounts[1];
   cookies=[make('__Host-authnjs',secretB),make('__Host-authnjs-switcher',secretA)];
@@ -278,6 +279,31 @@ test('folder icon sidecars are read-only, respect visibility, and never shadow r
   const children=await (await call('/App','PROPFIND',{Depth:'1'})).text();
   assert.doesNotMatch(children,/\._Icon/);
   assert.equal((await call('/App/._Icon%0D')).status,404);
+  assert.equal(committed,0);
+});
+
+test('volume icon sidecars are read-only and never shadow real root files',async t=>{
+  let committed=0;
+  let realVolumeIcon=false;
+  const server=createServer(finderHandler({
+    password:'fixture',
+    list:async id=>id?{folders:[],files:[]}:{folders:[],files:realVolumeIcon?[{id:'cccccccc-cccc-4ccc-accc-cccccccccccc',name:'.VolumeIcon.icns',size:4}]:[]},
+    download:async()=>new Response('real'),
+    iconMetadata:async item=>item.root?{root:Buffer.from('root-meta'),volumeIcon:Buffer.from('icns-bytes')}:null,
+    write:{put:async()=>{committed++;},move:async()=>{committed++;},remove:async()=>{committed++;}},
+  })).listen(0,'127.0.0.1');
+  await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const auth='Basic '+Buffer.from('xcenter:fixture').toString('base64');
+  const call=(path,method='GET',headers={},body)=>fetch(base+path,{method,headers:{authorization:auth,...headers},body});
+  const listing=await (await call('/','PROPFIND',{Depth:'1'})).text();
+  assert.match(listing,/\.VolumeIcon\.icns/);assert.match(listing,/\._\./);
+  assert.equal(await (await call('/._.')).text(),'root-meta');
+  assert.equal(await (await call('/.VolumeIcon.icns')).text(),'icns-bytes');
+  assert.equal((await call('/.VolumeIcon.icns','PUT',{},'bad')).status,403);
+  assert.equal((await call('/._.','PUT',{},'bad')).status,403);
+  realVolumeIcon=true;
+  assert.equal(await (await call('/.VolumeIcon.icns')).text(),'real');
   assert.equal(committed,0);
 });
 

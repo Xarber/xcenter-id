@@ -1,6 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #import <AppKit/AppKit.h>
+#import <ImageIO/ImageIO.h>
 #import <copyfile.h>
+
+static BOOL writeVolumeIcns(NSImage *image, NSString *outputPath) {
+    NSURL *url = [NSURL fileURLWithPath:outputPath];
+    CGImageDestinationRef dest = CGImageDestinationCreateWithURL((__bridge CFURLRef)url, CFSTR("com.apple.icns"), 1, NULL);
+    if (!dest) return NO;
+    NSRect rect = NSMakeRect(0, 0, image.size.width > 0 ? image.size.width : 512, image.size.height > 0 ? image.size.height : 512);
+    CGImageRef cg = [image CGImageForProposedRect:&rect context:nil hints:nil];
+    BOOL ok = NO;
+    if (cg) {
+        CGImageDestinationAddImage(dest, cg, NULL);
+        ok = CGImageDestinationFinalize(dest);
+    }
+    CFRelease(dest);
+    return ok;
+}
 
 static NSImage *protectedFolderIcon(NSString *symbol, NSString *destination) {
     NSImage *folder = [NSWorkspace.sharedWorkspace iconForFile:destination];
@@ -33,7 +49,7 @@ int main(void) {
             NSURL *url = [NSURL fileURLWithPath:target isDirectory:YES];
             NSData *bookmark = [url bookmarkDataWithOptions:NSURLBookmarkCreationSuitableForBookmarkFile includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
             if (!bookmark || ![NSURL writeBookmarkData:bookmark toURL:[NSURL fileURLWithPath:destination] options:0 error:nil]) return 1;
-        } else if (![kind isEqualToString:@"folder"]) return 2;
+        } else if (![kind isEqualToString:@"folder"] && ![kind isEqualToString:@"volume"]) return 2;
         if ([request[@"clear"] boolValue] && [kind isEqualToString:@"folder"]) return [NSWorkspace.sharedWorkspace setIcon:nil forFile:destination options:0] ? 0 : 1;
         NSImage *image = nil;
         if ([request[@"icon"] isKindOfClass:NSString.class]) {
@@ -50,10 +66,15 @@ int main(void) {
         if (image && ![NSWorkspace.sharedWorkspace setIcon:image forFile:destination options:0]) return 1;
         if ([request[@"metadata"] boolValue]) {
             NSString *sidecar = [destination stringByAppendingString:@".metadata"];
-            NSString *icon = [destination stringByAppendingPathComponent:@"Icon\r"];
-            NSString *resource = [destination stringByAppendingString:@".resource"];
-            if (!image || copyfile(destination.fileSystemRepresentation, sidecar.fileSystemRepresentation, NULL, COPYFILE_PACK|COPYFILE_METADATA) ||
-                copyfile(icon.fileSystemRepresentation, resource.fileSystemRepresentation, NULL, COPYFILE_PACK|COPYFILE_METADATA)) return 1;
+            if (!image || copyfile(destination.fileSystemRepresentation, sidecar.fileSystemRepresentation, NULL, COPYFILE_PACK|COPYFILE_METADATA)) return 1;
+            if ([kind isEqualToString:@"volume"]) {
+                NSString *icns = [destination stringByAppendingString:@".icns"];
+                if (!writeVolumeIcns(image, icns)) return 1;
+            } else {
+                NSString *icon = [destination stringByAppendingPathComponent:@"Icon\r"];
+                NSString *resource = [destination stringByAppendingString:@".resource"];
+                if (copyfile(icon.fileSystemRepresentation, resource.fileSystemRepresentation, NULL, COPYFILE_PACK|COPYFILE_METADATA)) return 1;
+            }
         }
         return 0;
     }

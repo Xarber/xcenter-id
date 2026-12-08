@@ -19,7 +19,7 @@ const run = promisify(execFile);
 const readMethods = 'OPTIONS, PROPFIND, HEAD, GET';
 const writeMethods = readMethods + ', LOCK, UNLOCK, MKCOL, PUT, MOVE, DELETE, PROPPATCH';
 
-const root = {directory: true, name: 'X-Center ID Files'};
+const root = {directory: true, name: 'X-Center ID Files', root: true};
 const escape = text => String(text).replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
 })[character]);
@@ -148,9 +148,18 @@ export function finderHandler({password, list, download, write, protectedFolders
     response.once('close', () => controller.abort());
     try {
       const synthetic=(name,data)=>({name,size:data.length,metadata:data,directory:false});
-      async function iconChildren(entry){
+      async function iconChildren(entry,names=new Set()){
         const icon=entry.directory&&iconMetadata?await iconMetadata(entry):null;
-        return icon?[synthetic('Icon\r',Buffer.alloc(0)),synthetic('._Icon\r',icon.resource)].filter(item=>!iconRemoved(entry.id,item.name)):[];
+        if(!icon)return [];
+        const items=[];
+        if(entry.root){
+          if(icon.root&&!names.has('._.')&&!iconRemoved(undefined,'._.'))items.push(synthetic('._.',icon.root));
+          if(icon.volumeIcon&&!names.has('.volumeicon.icns')&&!iconRemoved(undefined,'.VolumeIcon.icns'))items.push(synthetic('.VolumeIcon.icns',icon.volumeIcon));
+          return items;
+        }
+        if(icon.resource&&!iconRemoved(entry.id,'Icon\r'))items.push(synthetic('Icon\r',Buffer.alloc(0)));
+        if(icon.resource&&!iconRemoved(entry.id,'._Icon\r'))items.push(synthetic('._Icon\r',icon.resource));
+        return items;
       }
       async function actualChildren(entry,refresh=false){
         return directoryEntries(await lookup.get(entry.id,controller.signal,refresh),protectedFolders);
@@ -163,24 +172,30 @@ export function finderHandler({password, list, download, write, protectedFolders
         for(const child of actual){
           if(!child.directory||names.has(('._'+child.name).normalize('NFC').toLowerCase()))continue;
           const icon=await iconMetadata(child);
-          if(icon&&!iconRemoved(entry.id,'._'+child.name))result.push(synthetic('._'+child.name,icon.folder));
+          if(icon?.folder&&!iconRemoved(entry.id,'._'+child.name))result.push(synthetic('._'+child.name,icon.folder));
         }
-        return [...result,...await iconChildren(entry)];
+        return [...result,...await iconChildren(entry,names)];
       }
       async function locate(parts) {
         let entry=root, parent=null;
         for(const name of parts){
           if(!entry?.directory)return {};
           parent=entry;
-          if(iconMetadata&&['Icon\r','._Icon\r'].includes(name)){
+          if(iconMetadata&&!entry.root&&['Icon\r','._Icon\r'].includes(name)){
             entry=(await iconChildren(entry)).find(child=>child.name===name);continue;
           }
           const children=await actualChildren(entry);
-          entry=children.find(child=>child.name===name);
+          const existing=children.find(child=>child.name===name);
+          if(!existing&&entry.root&&iconMetadata&&['._.','.VolumeIcon.icns'].includes(name)&&!children.some(child=>child.name.normalize('NFC').toLowerCase()===name.normalize('NFC').toLowerCase())){
+            const icon=await iconMetadata(entry);
+            const data=name==='._.'?icon?.root:icon?.volumeIcon;
+            if(data){entry=iconRemoved(undefined,name)?{...synthetic(name,data),suppressed:true}:synthetic(name,data);continue;}
+          }
+          entry=existing;
           if(!entry&&iconMetadata&&name.startsWith('._')&&!children.some(child=>child.name.normalize('NFC').toLowerCase()===name.normalize('NFC').toLowerCase())){
             const folder=children.find(child=>child.directory&&child.name===name.slice(2));
             const icon=folder?await iconMetadata(folder):null;
-            if(icon)entry=iconRemoved(parent.id,name)?{...synthetic(name,icon.folder),suppressed:true}:synthetic(name,icon.folder);
+            if(icon?.folder)entry=iconRemoved(parent.id,name)?{...synthetic(name,icon.folder),suppressed:true}:synthetic(name,icon.folder);
           }
         }
         return {entry,parent};

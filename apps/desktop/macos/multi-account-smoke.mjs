@@ -64,7 +64,7 @@ const send=async(address,options)=>{
 const integration=createFinderIntegration({cookies},async path=>{openLocation=path;return '';},{
   send,showApproval:async()=>{},onError:error=>results.push(error.message),onMounts:count=>{activeMounts=count;}
 });
-const volumeA='/Volumes/X-Center-ID-'+alpha,volumeB='/Volumes/X-Center-ID-'+beta;
+const volumeA='/Volumes/'+alpha,volumeB='/Volumes/'+beta;
 let closed=false;
 try{
   await integration.start();await integration.openFiles();
@@ -92,11 +92,13 @@ try{
     await mkdir(lockLocal);await mkdir(hiddenLocal);
     await nativeFinderIcon({destination:lockLocal,kind:'folder',fallback:'secure'});
     await nativeFinderIcon({destination:hiddenLocal,kind:'folder',fallback:'hidden'});
-    const {stdout:secureIcons}=await run('/usr/bin/swift',['-e',script,lockLocal,join(volumeA,'Vault'),hiddenLocal,join(volumeA,'Revealed')]);
-    const [localLock,mountedLock,localHidden,mountedHidden]=secureIcons.trim().split('\n');
+    const {stdout:secureIcons}=await run('/usr/bin/swift',['-e',script,lockLocal,join(volumeA,'Vault'),hiddenLocal,join(volumeA,'Revealed'),expected,volumeA,volumeB]);
+    const [localLock,mountedLock,localHidden,mountedHidden,localBrand,mountedVolA,mountedVolB]=secureIcons.trim().split('\n');
     assert.equal(localLock,mountedLock);assert.equal(localHidden,mountedHidden);assert.notEqual(localLock,localHidden);
+    assert.equal(mountedVolA,localBrand,'First mounted volume must render the custom X-Center ID volume icon');
+    assert.equal(mountedVolB,localBrand,'Second mounted volume must render the custom X-Center ID volume icon');
     assert.ok(!(await readdir(volumeB)).includes('Revealed'));
-    console.log('Verified actual Finder app, secure and revealed-hidden folder icons on isolated account volumes.');
+    console.log('Verified actual Finder volume, app, secure and revealed-hidden folder icons on isolated account volumes.');
   }finally{await rm(expected,{recursive:true,force:true});}
   const record=join(volumeA,'Fixture App','posts','one.json');
   assert.deepEqual(JSON.parse(await readFile(record,'utf8')),{hello:'world'});

@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const helper=process.resourcesPath&&!process.defaultApp?join(process.resourcesPath,'xid-icon'):fileURLToPath(new URL('./macos/xid-icon',import.meta.url));
+const defaultVolumeIcon=process.resourcesPath&&!process.defaultApp?join(process.resourcesPath,'authnjs-512.png'):fileURLToPath(new URL('../dashboard/public/authnjs-512.png',import.meta.url));
 const limit=2*1024*1024;
 export async function loadIcon(request,icon){
   if(!icon||typeof icon!=='string')return null;
@@ -54,9 +55,29 @@ export function createFinderShortcuts(request){
 
 // Generate genuine AppleDouble metadata using macOS itself. This contains
 // only a generated icon; account files and secure folder names never touch disk.
-export function createFinderIconMetadata(request){
+export function createFinderIconMetadata(request,{volumeIcon=defaultVolumeIcon}={}){
   const cache=new Map();
   return async entry=>{
+    if(entry.root){
+      if(!cache.has('volume')){
+        if(cache.size>=32)cache.delete(cache.keys().next().value);
+        const work=(async()=>{
+          const temporary=await mkdtemp(join(tmpdir(),'xid-vol-meta-'));
+          try{
+            const destination=join(temporary,'volume');
+            await mkdir(destination,{mode:0o700});
+            const png=await readFile(volumeIcon);
+            if(!png.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))||png.length>limit)return null;
+            await nativeFinderIcon({destination,icon:png.toString('base64'),kind:'volume',metadata:true});
+            const [root,icns]=await Promise.all([readFile(destination+'.metadata'),readFile(destination+'.icns')]);
+            if(root.length>4096||icns.length>limit)return null;
+            return {root,volumeIcon:icns};
+          }finally{await rm(temporary,{recursive:true,force:true});}
+        })().catch(()=>{cache.delete('volume');return null;});
+        cache.set('volume',work);
+      }
+      return cache.get('volume');
+    }
     const fallback=entry.hidden?'hidden':entry.secure?'secure':entry.appContainer?'app':null;
     if(!fallback)return null;
     const key=entry.appContainer&&entry.icon?entry.icon:fallback;
