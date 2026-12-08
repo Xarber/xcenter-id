@@ -3,7 +3,7 @@ import Skeleton from './Skeleton.web';
 import LibraryViewer from './LibraryViewer.web';
 import {useAppFileEdits} from './app-file-edits';
 import {useConfirmDialog,useDialog} from './dialog-model';
-import { BookOpen, Code2, File, FileText, FileUp, Folder, FolderPlus, Image as PhotoIcon, Library, Mic, Music, Pencil, Plus, Replace, Trash2, Settings2, X } from 'lucide-react';
+import { Archive, BookOpen, Code2, File, FileText, FileUp, Folder, FolderPlus, Image as PhotoIcon, Library, Mic, Music, Pencil, Plus, Replace, Trash2, Settings2, X } from 'lucide-react';
 import { useAppFileContainer, useAppRecordEditor, useContainerFiles, type AppFileContainer as Container, type ContainerFolder } from './account-file-containers';
 import { isLibraryKind, libraryAccept, libraryLabel } from './media-library';
 import AppIcon from './AppIcon.web';
@@ -41,6 +41,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
   const activeCrumb=files?.breadcrumbs?.at(-1);
   const folderKind=activeCrumb?.kind;
   const anyLibrary=isLibraryKind(folderKind);
+  const specializedLibrary=anyLibrary&&folderKind!=='photos';
   const canWriteFiles=!service&&!!app.canManage;
 
   function folderIcon(item:ContainerFolder){
@@ -51,6 +52,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
       case 'notes':return <FileText size={18} aria-label="Notes library"/>;
       case 'pdfs':return <BookOpen size={18} aria-label="PDF library"/>;
       case 'code':return <Code2 size={18} aria-label="Code library"/>;
+      case 'zip':return <Archive size={18} aria-label="ZIP library"/>;
       case 'library':return <Library size={18} aria-label="Library"/>;
       default:return <Folder size={18}/>;
     }
@@ -123,7 +125,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
       <button className="xc-button xc-secondary" type="button" onClick={()=>setRenamingFolder(null)}>Cancel</button>
     </form>}
     {editor.message&&<p role="status">{editor.message}</p>}
-    {!anyLibrary&&<>
+    {!specializedLibrary&&<>
     <table className="xc-file-table"><thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col"><span className="xc-sr">Actions</span></th></tr></thead>
       <tbody>
         {canWriteFiles&&!anyLibrary&&!collection&&<tr><td colSpan={3}>{creatingFolder?<form className="xc-file-name-form" onSubmit={event=>{
@@ -189,7 +191,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
     </div>)}
     {folder?.nextCursor && <button className="xc-button xc-secondary" disabled={loading} onClick={() => void more()}>Load more</button>}
     {!collection&&files?.nextCursor&&<button className="xc-button xc-secondary" onClick={()=>void moreFiles()}>Load more files</button>}
-    {!loading&&!anyLibrary&&!folder?.collections.length&&!folder?.records.length&&(collection||files&&!files.files.length&&!(files.folders?.length))&&<p>This folder is empty.</p>}
+    {!loading&&!specializedLibrary&&!folder?.collections.length&&!folder?.records.length&&(collection||files&&!files.files.length&&!(files.folders?.length))&&<p>This folder is empty.</p>}
     {(loading||!collection&&!files&&!failure) && <Skeleton kind="files" card={false} label="Loading folder"/>}
     {(error||failure||edits.failure) && <p role="alert">{error||failure||edits.failure}</p>}
   </section>;

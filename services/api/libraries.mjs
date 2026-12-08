@@ -161,7 +161,7 @@ export function readZipDirectory(bytes){
   const floor=Math.max(0,bytes.length-65557);
   let eocd=-1;
   for(let offset=bytes.length-22;offset>=floor;offset--){
-    if(bytes.readUInt32LE(offset)===0x06054b50){eocd=offset;break;}
+    if(bytes.readUInt32LE(offset)===0x06054b50&&offset+22+bytes.readUInt16LE(offset+20)===bytes.length){eocd=offset;break;}
   }
   if(eocd<0)return {error:'This ZIP archive has no readable central directory.'};
   const disk=bytes.readUInt16LE(eocd+4),directoryDisk=bytes.readUInt16LE(eocd+6);
@@ -171,11 +171,11 @@ export function readZipDirectory(bytes){
   if(total===0xffff||directorySize===0xffffffff||directoryOffset===0xffffffff)return {error:'ZIP64 archives are not supported.'};
   if(total>zipLimits.maxEntries)return {error:'This ZIP archive has too many entries to preview.'};
   if(directorySize>zipLimits.maxCentralDirectory)return {error:'This ZIP central directory is too large to preview.'};
-  if(directoryOffset+directorySize>bytes.length)return {error:'This ZIP archive is truncated.'};
+  if(directoryOffset+directorySize>eocd)return {error:'This ZIP archive is truncated.'};
   const entries=[];
-  let offset=directoryOffset;
+  let offset=directoryOffset,totalUncompressed=0;
   for(let index=0;index<total;index++){
-    if(offset+46>bytes.length||bytes.readUInt32LE(offset)!==0x02014b50)return {error:'This ZIP central directory is malformed.'};
+    if(offset+46>eocd||bytes.readUInt32LE(offset)!==0x02014b50)return {error:'This ZIP central directory is malformed.'};
     const flags=bytes.readUInt16LE(offset+8);
     const method=bytes.readUInt16LE(offset+10);
     const time=bytes.readUInt16LE(offset+12),date=bytes.readUInt16LE(offset+14);
@@ -183,12 +183,18 @@ export function readZipDirectory(bytes){
     const nameLength=bytes.readUInt16LE(offset+28),extraLength=bytes.readUInt16LE(offset+30),commentLength=bytes.readUInt16LE(offset+32);
     if(!nameLength||nameLength>zipLimits.maxName)return {error:'This ZIP archive contains an invalid entry name.'};
     const next=offset+46+nameLength+extraLength+commentLength;
-    if(next>bytes.length)return {error:'This ZIP central directory is malformed.'};
+    if(next>eocd)return {error:'This ZIP central directory is malformed.'};
     const name=bytes.subarray(offset+46,offset+46+nameLength).toString('utf8');
-    if(/[\u0000-\u001f\u007f\\]/.test(name)||name.startsWith('/')||/(^|\/)\.\.(\/|$)/.test(name)){
+    if(/[\u0000-\u001f\u007f\\]/.test(name)||name.startsWith('/')||/^[A-Za-z]:/.test(name)||/(^|\/)\.\.(\/|$)/.test(name)){
       return {error:'This ZIP archive contains an unsafe entry path.'};
     }
     const directory=name.endsWith('/');
+    if(!directory){
+      totalUncompressed+=size;
+      if(totalUncompressed>4*1024*1024*1024||(compressedSize>0&&size/compressedSize>250&&size>10*1024*1024)){
+        return {error:'This ZIP archive exceeds safe expansion limits.'};
+      }
+    }
     entries.push({name,size:directory?0:size,compressedSize:directory?0:compressedSize,
       method:method===0?'stored':method===8?'deflate':'method '+method,
       encrypted:!!(flags&1),directory,modified:zipDate(date,time)});
@@ -214,4 +220,14 @@ export function scopeForLibraryOperation(grantedScopes,requiredKind){
   if(requiredKind==='library')return allLibraryManageScopes.some(scope=>grantedScopes.has(scope));
   const scope=libraryManageScope[requiredKind];
   return !!scope&&grantedScopes.has(scope);
+}
+
+export function parseFolderSuffix(rawName,normalize){
+  if(!rawName)return {name:rawName,targetKind:null,suffix:null};
+  for(const [suffix,targetKind] of [['.library','library'],['.folder','regular']]){
+    if(rawName.toLowerCase().endsWith(suffix)){
+      return {name:normalize(rawName.slice(0,-suffix.length).trim()),targetKind,suffix};
+    }
+  }
+  return {name:rawName,targetKind:null,suffix:null};
 }

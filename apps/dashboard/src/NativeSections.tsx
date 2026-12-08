@@ -688,7 +688,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const specializedLibrary=isLibraryKind(folderKind)&&folderKind!=='photos';
       const anyLibrary=isLibraryKind(folderKind);
       const folderIconName=(item:Entry):React.ComponentProps<typeof Ionicons>['name']=>
-        item.hidden?'eye-off-outline':item.secure?'lock-closed-outline':item.kind==='photos'?'images-outline':item.kind==='music'?'musical-notes-outline':item.kind==='recordings'?'mic-outline':item.kind==='notes'?'document-text-outline':item.kind==='pdfs'?'book-outline':item.kind==='code'?'code-slash-outline':item.kind==='library'?'library-outline':'folder-outline';
+        item.hidden?'eye-off-outline':item.secure?'lock-closed-outline':item.kind==='photos'?'images-outline':item.kind==='music'?'musical-notes-outline':item.kind==='recordings'?'mic-outline':item.kind==='notes'?'document-text-outline':item.kind==='pdfs'?'book-outline':item.kind==='code'?'code-slash-outline':item.kind==='zip'?'archive-outline':item.kind==='library'?'library-outline':'folder-outline';
       const photoItems=(files?.files??[]).filter(item=>!favoritesOnly||item.favorite);
       const selectable:SelectionItem[]=[...(files?.folders??[]).map(item=>({...item,folder:true})),...photoItems];
       const picked=selectable.filter(item=>selection.selection?.has(item.id));

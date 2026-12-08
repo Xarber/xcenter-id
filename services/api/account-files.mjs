@@ -11,7 +11,7 @@ import {openSecureFolders} from './secure-folders.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
 import {photoRendition} from './photo-rendition.mjs';
 import {photoExtension,videoExtension,mediaType} from './photo-library.mjs';
-import {allLibraryManageScopes,detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,libraryManageScope,libraryMarker,parseLibraryMarker,readZipDirectory,scopeForLibraryOperation} from './libraries.mjs';
+import {allLibraryManageScopes,detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,libraryManageScope,libraryMarker,parseFolderSuffix,parseLibraryMarker,readZipDirectory,scopeForLibraryOperation} from './libraries.mjs';
 import {processMedia} from './media-rendition.mjs';
 import {createFinderAccess} from './finder-access.mjs';
 
@@ -712,51 +712,60 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         return json(res,200,{ok:true});
       });
     }
+    function convertFolderType(id,requestedKind){
+      const currentKind=folderKindOf(owner,id);
+      if(requestedKind==='regular'){
+        if(delegated&&currentKind&&!scopeForLibraryOperation(delegatedScopes,currentKind))return [403,{error:'Library management permission is required.'}];
+        if(delegated&&!currentKind&&!delegatedScopes.has('files_write'))return [403,{error:'File write permission is required.'}];
+        setFolderKind(owner,id,'regular');
+        return [200,{ok:true,kind:'regular'}];
+      }
+      if(children.get(owner,id)||pendingTransferForFolder.get(owner,id))return [409,{error:'Remove subfolders or finish uploads before converting.'}];
+      const entries=forFolder.all(owner,id).map(({id:file})=>{
+        const entry=select.get(owner,file);
+        return entry?{id:file,detectedKind:detectLibraryFile(firstBytes(entry),unpack(entry,false).name)?.kind??null}:{id:file,detectedKind:null};
+      });
+      let resolved=requestedKind;
+      if(requestedKind==='library'){
+        const conversion=folderConversionTarget(entries);
+        if(conversion.error)return [422,{error:conversion.error}];
+        resolved=conversion.kind;
+      }else{
+        for(const entry of entries){
+          if(entry.detectedKind!==requestedKind)return [422,{error:requestedKind==='photos'?'This folder contains files other than supported photos.':'Converting to library is unavailable due to mixed or incompatible file types.'}];
+        }
+      }
+      if(delegated&&!scopeForLibraryOperation(delegatedScopes,resolved))return [403,{error:resolved==='photos'?'Manage photo libraries permission is required.':'Library management permission is required.'}];
+      setFolderKind(owner,id,resolved);
+      return [200,{ok:true,kind:resolved}];
+    }
     if(rename&&folderItem&&Object.hasOwn(input??{},'kind')){
       if(mount||(input.kind!=='regular'&&!isLibraryKind(input.kind))||Object.keys(input).some(key=>key!=='kind'))return json(res,422,{error:'Choose a valid folder type in the account manager.'});
       return transaction(()=>{
         const row=folderById.get(owner,id);
         if(!row||guardFolder(id,false,true))return json(res,404,{error:'Folder unavailable.'});
-        const currentKind=folderKindOf(owner,id);
-        if(input.kind==='regular'){
-          if(delegated&&currentKind&&!scopeForLibraryOperation(delegatedScopes,currentKind))return json(res,403,{error:'Library management permission is required.'});
-          if(delegated&&!currentKind&&!delegatedScopes.has('files_write'))return json(res,403,{error:'File write permission is required.'});
-          setFolderKind(owner,id,'regular');
-          return json(res,200,{ok:true,kind:'regular'});
-        }
-        if(children.get(owner,id)||pendingTransferForFolder.get(owner,id))return json(res,409,{error:'Remove subfolders or finish uploads before converting.'});
-        const entries=forFolder.all(owner,id).map(({id:file})=>{
-          const entry=select.get(owner,file);
-          return entry?{id:file,detectedKind:detectLibraryFile(firstBytes(entry),unpack(entry,false).name)?.kind??null}:{id:file,detectedKind:null};
-        });
-        let resolved=input.kind;
-        if(input.kind==='library'){
-          const conversion=folderConversionTarget(entries);
-          if(conversion.error)return json(res,422,{error:conversion.error});
-          resolved=conversion.kind;
-        }else{
-          for(const entry of entries){
-            if(entry.detectedKind!==input.kind)return json(res,422,{error:input.kind==='photos'?'This folder contains files other than supported photos.':'Converting to library is unavailable due to mixed or incompatible file types.'});
-          }
-        }
-        if(delegated&&!scopeForLibraryOperation(delegatedScopes,resolved))return json(res,403,{error:resolved==='photos'?'Manage photo libraries permission is required.':'Library management permission is required.'});
-        setFolderKind(owner,id,resolved);
-        return json(res,200,{ok:true,kind:resolved});
+        const [status,body]=convertFolderType(id,input.kind);
+        return json(res,status,body);
       });
     }
-    const name=nameOf(input?.name);
+    const rawName=nameOf(input?.name);
     const moving=rename&&input&&Object.hasOwn(input,'folder');
-    if((!moving||Object.hasOwn(input,'name'))&&!name)return json(res,422,{error:'Choose a valid name.'});
+    if((!moving||Object.hasOwn(input,'name'))&&!rawName)return json(res,422,{error:'Choose a valid name.'});
+    const renameSuffix=rename&&folderItem&&rawName?parseFolderSuffix(rawName,nameOf):null;
+    if(renameSuffix?.suffix&&!renameSuffix.name)return json(res,422,{error:'Choose a name before '+renameSuffix.suffix+'.'});
+    const name=renameSuffix?renameSuffix.name:rawName;
     if(rename){
       return transaction(()=>{
         const row=folderItem?folderById.get(owner,id):select.get(owner,id);
         if(!row||(folderItem?guardFolder(id,false,true):guardFile(id,false,true)))return json(res,404,{error:'File or folder unavailable.'});
         if(mount){
           const targetFolder=moving?input.folder:folderItem?row.parent:folderForFile.get(id)?.folder??null;
-          const targetName=name??unpack(row,false).name;
+          const existingName=unpack(row,false).name;
+          const authName=rawName??existingName;
+          const cleanTargetName=name??existingName;
           if(req.headers['if-match']!==revision(row))return json(res,409,{error:'File changed. Refresh Finder.'});
-          if(folderItem&&!finder.authorizeMutation(mount,req,id,'rename',JSON.stringify([targetFolder,targetName])))return json(res,403,{error:'Confirm the folder operation.'});
-          const conflict=matching(owner,targetFolder,targetName,id,mount);
+          if(folderItem&&!finder.authorizeMutation(mount,req,id,'rename',JSON.stringify([targetFolder,authName])))return json(res,403,{error:'Confirm the folder operation.'});
+          const conflict=matching(owner,targetFolder,cleanTargetName,id,mount);
           if(conflict){
             const existing=select.get(owner,conflict.id);
             if(folderItem||!existing||guardFile(existing.id)||input.replace!==existing.id||input.revision!==revision(existing))
@@ -816,17 +825,33 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
             if(oldFolder!==input.folder)resetIfEmptyLibrary(owner,oldFolder);
           }
         }
-        if(name){
-          const data=folderItem?unpack(row,true).data:transfers.byId.get(owner,id)?.committed?Buffer.alloc(0):unpack(row,true).data;
-          const table=folderItem?'user_folders':'user_files';
-          db.prepare('UPDATE '+table+' SET envelope=? WHERE owner=? AND id=?').run(pack(owner,id,name,data,row.size),owner,id);
+        let convertedKind=null;
+        if(folderItem&&renameSuffix?.targetKind){
+          const [convStatus,convBody]=convertFolderType(id,renameSuffix.targetKind);
+          if(convStatus!==200)return json(res,convStatus,convBody);
+          convertedKind=convBody.kind;
         }
-        return json(res,200,{ok:true,...(adoptedKind?{folderKind:adoptedKind}:{})});
+        if(name){
+          const refreshed=folderItem?folderById.get(owner,id):row;
+          const data=folderItem?unpack(refreshed,true).data:transfers.byId.get(owner,id)?.committed?Buffer.alloc(0):unpack(row,true).data;
+          const table=folderItem?'user_folders':'user_files';
+          db.prepare('UPDATE '+table+' SET envelope=? WHERE owner=? AND id=?').run(pack(owner,id,name,data,refreshed.size),owner,id);
+        }
+        return json(res,200,{ok:true,...(adoptedKind?{folderKind:adoptedKind}:{}),...(convertedKind?{kind:convertedKind}:{})});
       });
     }
     const folder=input?.folder??null;
     if(foldersRoute&&input.kind!==undefined&&input.kind!=='regular'&&!isLibraryKind(input.kind))return json(res,422,{error:'Invalid folder type.'});
-    const folderCreateKind=foldersRoute&&isLibraryKind(input.kind)?input.kind:null;
+    let createName=name;
+    let folderCreateKind=foldersRoute&&isLibraryKind(input.kind)?input.kind:null;
+    if(foldersRoute&&createName){
+      const createSuffix=parseFolderSuffix(createName,nameOf);
+      if(createSuffix.suffix){
+        if(!createSuffix.name)return json(res,422,{error:'Choose a name before '+createSuffix.suffix+'.'});
+        createName=createSuffix.name;
+        if(createSuffix.targetKind==='library'&&input.kind===undefined)folderCreateKind='library';
+      }
+    }
     if(delegated){
       if(foldersRoute){
         if(folderCreateKind&&!scopeForLibraryOperation(delegatedScopes,folderCreateKind))return json(res,403,{error:folderCreateKind==='photos'?'Manage photo libraries permission is required.':'Library management permission is required.'});
@@ -856,7 +881,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         return json(res,422,{error:targetKind==='photos'?'Photo libraries accept supported photos and videos only.':libraryLabels[targetKind]+' accepts matching '+targetKind+' files only.'});
       }
     }
-    if(foldersRoute&&!delegated&&secure.hidden(owner,name))return json(res,409,{error:'Open the matching folder from New folder.'});
+    if(foldersRoute&&!delegated&&secure.hidden(owner,createName))return json(res,409,{error:'Open the matching folder from New folder.'});
     let protection;
     if(foldersRoute&&input.secure!==undefined){
       if(delegated||!secure.trusted(req,identity))return json(res,403,{error:'Create the secure folder in the account manager.'});
@@ -868,13 +893,13 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     db.exec('BEGIN IMMEDIATE');
     try{
       const breadcrumbs=destination(owner,folder);
-      if(!breadcrumbs||guardFolder(folder)||!delegated&&foldersRoute&&secure.hidden(owner,name)||mount&&matching(owner,folder,name,null,mount)){db.exec('ROLLBACK');return json(res,404,{error:'Folder unavailable.'});}
+      if(!breadcrumbs||guardFolder(folder)||!delegated&&foldersRoute&&secure.hidden(owner,createName)||mount&&matching(owner,folder,createName,null,mount)){db.exec('ROLLBACK');return json(res,404,{error:'Folder unavailable.'});}
       const next=protection?.id??randomUUID();
       if(foldersRoute){
         if(breadcrumbs.length>=8||folderCount.get(owner).total>=100){
           db.exec('ROLLBACK');return json(res,409,{error:'Folder limit reached.'});
         }
-        folderInsert.run(next,owner,folder,Date.now(),pack(owner,next,name,bytes,0));
+        folderInsert.run(next,owner,folder,Date.now(),pack(owner,next,createName,bytes,0));
         if(protection)secure.insert(owner,protection);
       } else {
         if(bytes.length>remaining(owner)){

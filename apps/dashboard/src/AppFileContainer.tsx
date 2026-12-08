@@ -37,7 +37,7 @@ export default function AppFileContainer({ app, token, colors, back, service, in
   const canWriteFiles=!service&&!!app.canManage;
 
   const folderIconName=(item:ContainerFolder):React.ComponentProps<typeof Ionicons>['name']=>
-    item.kind==='photos'?'images-outline':item.kind==='music'?'musical-notes-outline':item.kind==='recordings'?'mic-outline':item.kind==='notes'?'document-text-outline':item.kind==='pdfs'?'book-outline':item.kind==='code'?'code-slash-outline':item.kind==='library'?'library-outline':'folder-outline';
+    item.kind==='photos'?'images-outline':item.kind==='music'?'musical-notes-outline':item.kind==='recordings'?'mic-outline':item.kind==='notes'?'document-text-outline':item.kind==='pdfs'?'book-outline':item.kind==='code'?'code-slash-outline':item.kind==='zip'?'archive-outline':item.kind==='library'?'library-outline':'folder-outline';
 
   const action = (label: string, onPress: () => void, icon: React.ComponentProps<typeof Ionicons>['name'],menu?:{text:string;onPress:()=>void;style?:'destructive'}[]) =>
     <Pressable accessibilityRole="button" disabled={loading||busy||edits.busy} onPress={onPress}
@@ -76,6 +76,7 @@ export default function AppFileContainer({ app, token, colors, back, service, in
     {!collection&&anyLibrary&&folderKind&&folderKind!=='photos'&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token}
       mediaPathPrefix={'/account/'+filePath} apiPathPrefix={filePath} request={request} canEdit={canWriteFiles&&!edits.busy}
       onDownload={item=>{setDownloadError('');void shareDownload(filePath+'/'+item.id,item.name,token).catch(()=>setDownloadError('Could not download this file.'));}}
+      onRename={canWriteFiles?item=>edits.setRename({file:item,name:item.name}):undefined}
       onDelete={canWriteFiles?item=>showDialog('Permanently delete '+item.name+'?',undefined,[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>void edits.change(item,'DELETE',{})}],):undefined}
       onRefresh={async()=>{reload();}} colors={colors}/>}
     {app.canManage&&!service&&!folderId&&action('New record',()=>editor.create(collection),'add-outline')}

@@ -26,7 +26,7 @@ import { AdminSupport } from './Support.web';
 import { accountMessage } from './account-locale';
 import type { Friend } from './friends-model';
 import { formatBytes, storageCategories } from './storage-summary';
-import { BookOpen, Code2, FileText, Image as PhotoIcon, Library, Mic, Music, Ellipsis, Share2, Star, StarOff, ChevronLeft, ChevronRight, Database, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, EyeOff, LockKeyhole, Settings2, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
+import { Archive, BookOpen, Code2, FileText, Image as PhotoIcon, Library, Mic, Music, Ellipsis, Share2, Star, StarOff, ChevronLeft, ChevronRight, Database, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, EyeOff, LockKeyhole, Settings2, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
 import { Fragment as FileTableRows, useEffect, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent, type MouseEvent } from 'react';
 import { AccountApiError, api, fileAsBase64, type Account } from './web-account';
 
@@ -338,6 +338,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       case 'notes':return <FileText size={18} aria-label="Notes library"/>;
       case 'pdfs':return <BookOpen size={18} aria-label="PDF library"/>;
       case 'code':return <Code2 size={18} aria-label="Code library"/>;
+      case 'zip':return <Archive size={18} aria-label="ZIP library"/>;
       case 'library':return <Library size={18} aria-label="Library"/>;
       default:return <Folder size={18}/>;
     }
