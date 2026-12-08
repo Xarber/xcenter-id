@@ -511,6 +511,28 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     assert.equal(fin.json().folderKind,'pdfs');
     assert.equal((await portal('/'+docId,'DELETE',{})).status,200);
     assert.equal((await portal('?folder='+docFolder)).json().breadcrumbs.at(-1).kind,'library');
+
+    // Library folders honour Browseable for account holders: hidden folders and
+    // their files stay unreachable until the app or dashboard exposes them.
+    const hidden=await app('/folders','POST',photoToken,{name:'Hidden library',kind:'library',browseable:false});
+    assert.equal(hidden.status,201);
+    const hiddenId=hidden.json().id;
+    const hiddenFile=await app('/uploads','POST',photoToken,{name:'secret.jpg',size:jpg.length,folder:hiddenId,browseable:true});
+    assert.equal(hiddenFile.status,201);
+    const hiddenFileId=hiddenFile.json().id;
+    assert.equal((await app('/uploads/'+hiddenFileId,'PUT',photoToken,{position:0,content:jpg.toString('base64')})).status,200);
+    assert.equal((await app('/uploads/'+hiddenFileId,'POST',photoToken,{})).status,201);
+    assert.equal((await portal('?folder='+hiddenId)).status,404);
+    assert.ok(!(await portal('')).json().folders.some(folder=>folder.id===hiddenId));
+    assert.equal((await app('/folders/'+hiddenId,'PATCH',basicToken,{browseable:true})).status,403);
+    assert.equal((await app('/folders/'+hiddenId,'PATCH',photoToken,{browseable:'yes'})).status,422);
+    assert.equal((await app('/folders/'+hiddenId,'PATCH',photoToken,{browseable:true})).status,200);
+    const shown=await portal('?folder='+hiddenId);
+    assert.equal(shown.status,200);
+    assert.equal(shown.json().breadcrumbs.at(-1).browseable,true);
+    assert.ok(shown.json().files.some(file=>file.id===hiddenFileId));
+    assert.equal((await app('/folders/'+hiddenId,'PATCH',photoToken,{browseable:false})).status,200);
+    assert.equal((await portal('?folder='+hiddenId)).status,404);
     assert.equal((await app('/folders/'+folderId+'?recursive=1','DELETE',photoToken)).status,200);
     }finally{await new Promise(resolve=>server.close(resolve));data.close();registry.close();}
   }finally{rmSync(dir,{recursive:true,force:true});}

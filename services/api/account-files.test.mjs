@@ -802,6 +802,21 @@ test('unified libraries auto-detect kind by bytes, reset when emptied, block mix
     assert.equal((await call('/'+noteId,'PATCH',{text:'# Updated\n'})).status,200);
     assert.equal((await (await call('/'+noteId+'?text=1')).json()).content,'# Updated\n');
 
+    // Finder uploads reserve, stream chunks and commit. The commit enforces the
+    // library's kind and rejects a different type without leaving a transfer.
+    assert.equal((await call('','POST',{name:'finder.png',folder:lib,content:jpg.toString('base64')})).status,422);
+    assert.equal((await call('/'+noteId,'DELETE',{})).status,200);
+    assert.equal((await (await call('?folder='+lib)).json()).breadcrumbs.at(-1).kind,'library');
+    const reserved=await call('/uploads','POST',{name:'finder.pdf',size:pdf.length,folder:lib});
+    assert.equal(reserved.status,201);
+    const finderId=(await reserved.json()).id;
+    assert.equal((await call('/uploads/'+finderId,'PUT',{position:0,content:pdf.toString('base64')})).status,200);
+    const committed=await call('/uploads/'+finderId,'POST',{});
+    assert.equal(committed.status,201);
+    const committedBody=await committed.json();
+    assert.equal(committedBody.folderKind,'pdfs');
+    assert.equal((await call('/'+committedBody.id,'DELETE',{})).status,200);
+
     // Mixed regular folder blocks conversion with warning footprint and succeeds once clean.
     const mixed=(await (await call('/folders','POST',{name:'Mixed'})).json()).id;
     await call('','POST',{name:'a.txt',folder:mixed,content:note.toString('base64')});
