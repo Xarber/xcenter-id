@@ -36,3 +36,8 @@ As of 1.9.1 crop and trim are temporarily disabled in the gallery and API while 
 
 ### Immersive media preview
 Tap the full-screen photo or video to hide viewer and playback controls and fit the media to the whole viewport without cropping. Tap again to restore controls; playback is controlled by its explicit play/pause button.
+
+### Gesture media editor and Safari seek alignment (1.9.3)
+Crop and trim editing is re-enabled across the API and first-party web, desktop, and native interfaces with a direct-manipulation editor (`media-editor.ts`, `MediaEditor.web.tsx`, and `MediaEditor.tsx`). Photos and videos render inside an aspect-matched frame overlaid with a darkened outer mask, a 3×3 rule-of-thirds grid, a draggable crop box, eight corner/edge handles (pointer and `PanResponder` gestures plus keyboard/accessibility adjustments), and aspect presets (`Free`, `Original`, `1:1`, `4:3`, `16:9`). Video editing provides a compact filmstrip timeline with draggable start/end trim handles, a clamped playhead, and segment preview playback alongside `Export current frame`. Originals remain untouched and edits save as new library copies.
+
+Web video playback (`MediaPlayer.web.tsx` and `account-web.css`) resets default input padding/borders on `.xc-media-seek` and aligns the filled track gradient (`calc(progress * (100% - 14px) + 7px)`) to the 14 px thumb center for WebKit/Safari and Chromium. Selection checkboxes retain `z-index: 1` above loaded gallery thumbnails.

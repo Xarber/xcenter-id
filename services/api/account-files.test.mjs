@@ -679,7 +679,14 @@ test('photo libraries keep original image bytes and enforce the folder type on e
   assert.equal((await call('/'+id,'PATCH',{favorite:false})).status,200);
   assert.equal((await (await call('?folder='+folder)).json()).files[0].favorite,false);
   assert.equal((await call('/'+id+'?preview=full','GET',undefined,'fixture=other')).status,404);
-  assert.equal((await call('/'+id,'PATCH',{mediaEdit:{kind:'crop',crop:{x:.1,y:.1,width:.5,height:.5}}})).status,503);
+  const crop=await call('/'+id,'PATCH',{mediaEdit:{kind:'crop',crop:{x:.1,y:.1,width:.5,height:.5}}});
+  assert.equal(crop.status,201,await crop.clone().text());
+  const cropped=(await crop.json()).id;
+  const cropBytes=Buffer.from(await (await call('/'+cropped)).arrayBuffer());
+  const croppedInfo=await sharp(cropBytes).metadata();
+  assert.equal(croppedInfo.width,10);assert.equal(croppedInfo.height,6);
+  assert.deepEqual(Buffer.from(await (await call('/'+id)).arrayBuffer()),original);
+  assert.equal((await call('/'+id,'PATCH',{mediaEdit:{kind:'crop',crop:{x:.8,y:0,width:.5,height:1}}})).status,422);
   const {execFileSync}=await import('node:child_process');
   let video;
   try{video=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=64x48:r=10:d=2','-c:v','libx264','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1'],{timeout:10000,maxBuffer:1024*1024});}catch{}
@@ -694,7 +701,7 @@ test('photo libraries keep original image bytes and enforce the folder type on e
     assert.equal(ranged.status,206);assert.deepEqual(Buffer.from(await ranged.arrayBuffer()),video.subarray(0,32));
     assert.equal((await call('/'+videoId+'?media=1','GET',undefined,'fixture=other')).status,404);
     const frame=await call('/'+videoId,'PATCH',{mediaEdit:{kind:'frame',time:1}});assert.equal(frame.status,201,await frame.clone().text());
-    const trimmed=await call('/'+videoId,'PATCH',{mediaEdit:{kind:'trim',start:.2,end:1.2,crop:{x:0,y:0,width:.5,height:1}}});assert.equal(trimmed.status,503,await trimmed.clone().text());
+    const trimmed=await call('/'+videoId,'PATCH',{mediaEdit:{kind:'trim',start:.2,end:1.2,crop:{x:0,y:0,width:.5,height:1}}});assert.equal(trimmed.status,201,await trimmed.clone().text());
     assert.deepEqual(Buffer.from(await (await call('/'+videoId)).arrayBuffer()),video);
   }
   assert.equal((await call('/folders/'+folder,'PATCH',{name:'Renamed'})).status,200);

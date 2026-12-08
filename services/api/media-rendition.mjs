@@ -43,7 +43,7 @@ export async function processMedia(original,options,type='video/mp4'){
         if(!video||!validNumber(options.start,0,duration)||!validNumber(options.end,0,duration)||options.end-options.start<.05)throw Error('Invalid trim');
         args.push('-ss',String(options.start),'-t',String(options.end-options.start));
       }
-      if(options.crop){const c=normalizedCrop(options.crop);args.push('-vf',`crop=trunc(iw*${c.width}/2)*2:trunc(ih*${c.height}/2)*2:trunc(iw*${c.x}/2)*2:trunc(ih*${c.y}/2)*2`);}
+      if(options.crop){const c=normalizedCrop(options.crop);args.push('-vf',`crop=min(iw-trunc(iw*${c.x}/2)*2\\,max(2\\,trunc(iw*${c.width}/2)*2)):min(ih-trunc(ih*${c.y}/2)*2\\,max(2\\,trunc(ih*${c.height}/2)*2)):trunc(iw*${c.x}/2)*2:trunc(ih*${c.y}/2)*2`);}
       if(video)args.push('-map','0:v:0','-map','0:a:0?','-c:v','libx264','-pix_fmt','yuv420p','-preset','veryfast','-c:a','aac','-movflags','+faststart');
     }
     await run('ffmpeg',[...args,'-fs',String(maxBytes+1),'-y',output],{timeout:preview||frame?15000:120000,killSignal:'SIGKILL',maxBuffer:65536});
