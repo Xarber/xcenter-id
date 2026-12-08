@@ -3,6 +3,21 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.4 · 2026-12-08
+
+Development
+
+### Unified libraries, container folders, landscape viewer and longer native sessions
+
+- **Unified auto-detected libraries**. Toggle Library on any new or converted folder to support photos, music, recordings, notes, PDFs and code with dedicated built-in viewers, automatic detection from file contents, reset on empty, and mixed-type warnings.
+- **Folders and libraries in app containers**. Organize files inside app data containers with folders and libraries, and grant apps separate Manage photo libraries and per-kind library permissions.
+- **Rounded volume and DMG icon**. Use the rounded glass Electron bundle icon for mounted macOS WebDAV volumes and the macOS DMG installer.
+
+### Fixes & Improvements
+
+- Keep native X-Center ID sessions signed in with an independent 30-day rolling lifetime instead of expiring with the browser sign-in session.
+- Add landscape orientation support to media previews and fix mobile MediaEditor safe areas, freeform handle resizing, and touch text-selection callouts.
+
 ## 1.9.3 · 2026-12-08
 
 Development

@@ -1,4 +1,19 @@
 {
+  "1.9.4": {
+    "revision": "64feb64a44ab35c54fbda2c9d1ca41d711a7f9df",
+    "commits": [
+      {
+        "id": "d62bb3addb5abf2626ad9b7eebb627c825758ec8",
+        "title": "chore(release): prepare version 1.9.3",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "64feb64a44ab35c54fbda2c9d1ca41d711a7f9df",
+        "title": "feat(libraries,mobile,desktop): unified libraries, container folders, landscape editor, and long-lived native sessions",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/PHOTO_LIBRARIES.md, docs/operations and 1 more."
+      }
+    ]
+  },
   "1.9.3": {
     "revision": "dae0209cda160347e2f066cca4fa7e98939020e6",
     "commits": [
