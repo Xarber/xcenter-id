@@ -11,7 +11,7 @@ import {openSecureFolders} from './secure-folders.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
 import {photoRendition} from './photo-rendition.mjs';
 import {photoExtension,videoExtension,mediaType} from './photo-library.mjs';
-import {allLibraryManageScopes,detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,libraryManageScope,libraryMarker,parseLibraryMarker,scopeForLibraryOperation} from './libraries.mjs';
+import {allLibraryManageScopes,detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,libraryManageScope,libraryMarker,parseLibraryMarker,readZipDirectory,scopeForLibraryOperation} from './libraries.mjs';
 import {processMedia} from './media-rendition.mjs';
 import {createFinderAccess} from './finder-access.mjs';
 
@@ -240,6 +240,18 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const content=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
     if(!await authorized()||guard())return json(res,404,{error:'File unavailable.'});
     return json(res,200,{content:content.toString('utf8'),mime:detected.mime,kind:detected.kind});
+  }
+
+  async function zipPreview(res,row,authorized,guard){
+    const detected=detectLibraryFile(firstBytes(row),unpack(row,false).name);
+    if(detected?.kind!=='zip')return json(res,415,{error:'ZIP preview unavailable.'});
+    if(row.size>256*1024*1024)return json(res,422,{error:'ZIP archives over 256 MB cannot be previewed.'});
+    const transfer=transfers.byId.get(row.owner,row.id);
+    const content=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+    if(!await authorized()||guard())return json(res,404,{error:'File unavailable.'});
+    const directory=readZipDirectory(content);
+    if(directory.error)return json(res,422,{error:directory.error});
+    return json(res,200,{...directory,name:unpack(row,false).name});
   }
 
   async function streamMedia(req,res,row,authorized,guard){
@@ -583,6 +595,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const parentKind=folderKindOf(owner,folderForFile.get(id)?.folder);
       if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&parentKind==='photos')return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
       if(!delegated&&!mount&&!finderView&&query.get('text')==='1'&&['notes','code'].includes(parentKind??''))return textPreview(res,row,stillAuthorized,()=>guardFile(id));
+      if(!delegated&&!mount&&!finderView&&query.get('zip')==='1'&&parentKind==='zip')return zipPreview(res,row,stillAuthorized,()=>guardFile(id));
       if(!delegated&&!mount&&!finderView&&query.get('media')==='1'&&isLibraryKind(parentKind))return streamMedia(req,res,row,stillAuthorized,()=>guardFile(id));
       if(!metadata)return download(res,row);
       const entry=await describe(owner,id);

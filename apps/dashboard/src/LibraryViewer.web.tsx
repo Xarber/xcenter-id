@@ -1,14 +1,16 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
-import {BookOpen,Code2,Copy,Download,FileText,Library,Mic,Music,Pause,Play,Plus,SkipBack,SkipForward,Square,Trash2,Volume2,VolumeX} from 'lucide-react';
+import {Archive,BookOpen,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Mic,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Trash2,Volume2,VolumeX,WrapText} from 'lucide-react';
 import {durationLabel,encodeWav,libraryLabel,type LibraryKind} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
 
 export type LibraryEntry={id:string;name:string;size:number};
+type ZipEntry={name:string;size:number;compressedSize:number;method:string;encrypted:boolean;directory:boolean;modified:string|null};
 
-export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,onDownload,onDelete,onCreateFile,onRefresh}:{
+export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,onDownload,onDelete,onRename,onShare,onMove,onCreateFile,onRefresh}:{
   kind:LibraryKind;items:LibraryEntry[];mediaBase:string;apiPrefix:string;canEdit:boolean;
   onDownload:(item:LibraryEntry)=>void;onDelete?:(item:LibraryEntry)=>void;
+  onRename?:(item:LibraryEntry)=>void;onShare?:(item:LibraryEntry)=>void;onMove?:(item:LibraryEntry)=>void;
   onCreateFile?:(name:string,bytes:Uint8Array)=>Promise<void>;onRefresh:()=>Promise<unknown>;
 }){
   const [selected,setSelected]=useState<string>('');
@@ -37,6 +39,26 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,on
   const [saving,setSaving]=useState(false);
   const [creatingNote,setCreatingNote]=useState(false);
   const [noteTitle,setNoteTitle]=useState('');
+
+  const [wrapCode,setWrapCode]=useState(()=>{try{return localStorage.getItem('xc-code-wrap')!=='off';}catch{return true;}});
+  const [zip,setZip]=useState<{entries:ZipEntry[];total:number}|null>(null);
+  const [zipError,setZipError]=useState('');
+  useEffect(()=>{
+    if(kind!=='zip'||!active){setZip(null);setZipError('');return;}
+    setZip(null);setZipError('');
+    const controller=new AbortController();
+    void api(apiPrefix+'/'+active.id+'?zip=1',undefined,'GET',controller.signal)
+      .then((res:{entries?:ZipEntry[];total?:number;error?:string})=>{
+        if(controller.signal.aborted)return;
+        if(res.error)setZipError(res.error);else setZip({entries:res.entries??[],total:res.total??0});
+      })
+      .catch(error=>{if(!controller.signal.aborted)setZipError(error instanceof Error?error.message:'Could not read this archive.');});
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPrefix]);
+
+  function toggleWrap(){
+    setWrapCode(value=>{const next=!value;try{localStorage.setItem('xc-code-wrap',next?'on':'off');}catch{}return next;});
+  }
 
   useEffect(()=>{
     if(!active||(kind!=='notes'&&kind!=='code'))return;
@@ -125,16 +147,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,on
       <Library size={22} aria-hidden="true"/>
       <div className="xc-stack" style={{gap:4,flex:1}}>
         <strong>Empty library</strong>
-        <p style={{margin:0}}>Upload any file (photo, video, music, voice recording, note, PDF, or code). The library adapts automatically to your first file&apos;s type until emptied.</p>
-        {canEdit&&onCreateFile&&<div className="xc-actions" style={{marginTop:4}}>
-          <button type="button" className="xc-button xc-secondary" onClick={()=>{setNoteTitle('Quick note');setCreatingNote(true);}}><FileText size={16}/> New note</button>
-          <button type="button" className="xc-button xc-secondary" onClick={recording?()=>void finishRecording():()=>void startRecording()}>{recording?<><Square size={16}/> Stop &amp; save ({durationLabel(recSeconds)})</>:<><Mic size={16}/> Record audio</>}</button>
-        </div>}
-        {creatingNote&&<form className="xc-inline-form" onSubmit={e=>{e.preventDefault();void createNewNote();}}>
-          <input aria-label="Note name" value={noteTitle} onChange={e=>setNoteTitle(e.currentTarget.value)} maxLength={120} required/>
-          <button className="xc-button xc-primary" disabled={saving}>Create</button>
-          <button type="button" className="xc-button xc-secondary" onClick={()=>setCreatingNote(false)}>Cancel</button>
-        </form>}
+        <p style={{margin:0}}>Add any file (photo, video, music, voice recording, note, PDF, code, or ZIP archive) with the upload control. The library adapts automatically to your first file&apos;s type until it is emptied.</p>
         {!!status&&<p role="alert" style={{margin:0}}>{status}</p>}
       </div>
     </div>;
@@ -145,7 +158,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,on
 
   return <section className="xc-library-viewer" aria-label={libraryLabel(kind)}>
     <div className="xc-library-bar">
-      <span>{kind==='music'?<Music size={17}/>:kind==='recordings'?<Mic size={17}/>:kind==='pdfs'?<BookOpen size={17}/>:kind==='code'?<Code2 size={17}/>:<FileText size={17}/>} {libraryLabel(kind)} · {items.length} {items.length===1?'item':'items'}</span>
+      <span>{kind==='music'?<Music size={17}/>:kind==='recordings'?<Mic size={17}/>:kind==='pdfs'?<BookOpen size={17}/>:kind==='code'?<Code2 size={17}/>:kind==='zip'?<Archive size={17}/>:<FileText size={17}/>} {libraryLabel(kind)} · {items.length} {items.length===1?'item':'items'}</span>
       <div className="xc-actions">
         {canEdit&&onCreateFile&&kind==='notes'&&<button type="button" className="xc-button xc-secondary" onClick={()=>setCreatingNote(v=>!v)}><Plus size={16}/> New note</button>}
         {canEdit&&onCreateFile&&kind==='recordings'&&<button type="button" className={'xc-button '+(recording?'xc-primary':'xc-secondary')} onClick={recording?()=>void finishRecording():()=>void startRecording()}>
@@ -173,6 +186,10 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,on
         <header className="xc-library-stage-head">
           <strong title={active.name}>{active.name}</strong>
           <div className="xc-actions">
+            {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={wrapCode?'Use horizontal scrolling':'Wrap long lines'} title={wrapCode?'Horizontal scrolling':'Wrap lines'} aria-pressed={wrapCode} onClick={toggleWrap}><WrapText size={16}/></button>}
+            {canEdit&&onRename&&<button type="button" className="xc-file-icon" aria-label={'Rename '+active.name} title="Rename" onClick={()=>onRename(active)}><Pencil size={16}/></button>}
+            {onShare&&<button type="button" className="xc-file-icon" aria-label={'Share '+active.name} title="Share" onClick={()=>onShare(active)}><Share2 size={16}/></button>}
+            {canEdit&&onMove&&<button type="button" className="xc-file-icon" aria-label={'Move '+active.name} title="Move" onClick={()=>onMove(active)}><FolderInput size={16}/></button>}
             {kind==='code'&&<button type="button" className="xc-file-icon" aria-label="Copy code" title="Copy" onClick={()=>{void navigator.clipboard?.writeText(text);setStatus('Copied to clipboard.');}}><Copy size={16}/></button>}
             <button type="button" className="xc-file-icon" aria-label={'Download '+active.name} title="Download" onClick={()=>onDownload(active)}><Download size={16}/></button>
             {onDelete&&<button type="button" className="xc-file-icon" aria-label={'Delete '+active.name} title="Delete" onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
@@ -209,6 +226,24 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,on
           </div>
         </div>}
 
+        {kind==='zip'&&<div className="xc-zip-viewer">
+          {zipError?<p role="alert">{zipError}</p>:!zip?<p>Reading archive…</p>:<>
+            <p className="xc-muted">{zip.total} {zip.total===1?'entry':'entries'} · archives are listed without being extracted.</p>
+            <div className="xc-zip-scroll">
+              <table className="xc-zip-table">
+                <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col">Compressed</th><th scope="col">Method</th><th scope="col">Modified</th></tr></thead>
+                <tbody>{zip.entries.map((entry,index)=><tr key={index}>
+                  <td title={entry.name} className="xc-zip-name">{entry.directory?<Folder size={14} aria-hidden="true"/>:<FileText size={14} aria-hidden="true"/>}<span>{entry.name}</span>{entry.encrypted&&<small>encrypted</small>}</td>
+                  <td>{entry.directory?'—':formatBytes(entry.size)}</td>
+                  <td>{entry.directory?'—':formatBytes(entry.compressedSize)}</td>
+                  <td>{entry.method}</td>
+                  <td>{entry.modified?entry.modified.replace('T',' '):'—'}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </>}
+        </div>}
+
         {(kind==='notes'||kind==='code')&&(loadingText?<p>Loading…</p>:editing?<div className="xc-stack">
           <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor':undefined} rows={14} value={draft} onChange={e=>setDraft(e.currentTarget.value)}/>
           <div className="xc-actions">
@@ -216,7 +251,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,on
             <button type="button" className="xc-button xc-secondary" disabled={saving} onClick={()=>{setDraft(text);setEditing(false);}}>Cancel</button>
           </div>
         </div>:<div className="xc-stack">
-          {kind==='code'?<pre className="xc-code-view"><code>{text.split('\n').map((line,idx)=><span key={idx} className="xc-code-line"><span className="xc-code-num">{idx+1}</span>{line}</span>)}</code></pre>:
+          {kind==='code'?<pre className={'xc-code-view '+(wrapCode?'xc-code-wrap':'xc-code-scroll')}><code>{text.split('\n').map((line,idx)=><span key={idx} className="xc-code-line"><span className="xc-code-num">{idx+1}</span>{line}</span>)}</code></pre>:
             <pre className="xc-note-view">{text}</pre>}
           {canEdit&&<div><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button></div>}
         </div>)}

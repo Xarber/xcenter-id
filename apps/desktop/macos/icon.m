@@ -50,6 +50,22 @@ static NSImage *protectedFolderIcon(NSString *symbol, NSString *destination) {
     return result;
 }
 
+static NSImage *libraryFolderIcon(NSString *symbol, NSString *destination) {
+    NSImage *folder = [NSWorkspace.sharedWorkspace iconForFile:destination];
+    NSImage *glyph = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
+    if (!folder || !glyph) return nil;
+    NSImage *result = [[NSImage alloc] initWithSize:NSMakeSize(512, 512)];
+    [result lockFocus];
+    [folder drawInRect:NSMakeRect(0, 0, 512, 512)];
+    NSRect badgeBounds = NSMakeRect(128, 83, 256, 256);
+    [[NSColor colorWithSRGBRed:0.20 green:0.19 blue:0.52 alpha:0.94] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:badgeBounds xRadius:42 yRadius:42] fill];
+    NSImage *whiteGlyph = [glyph imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[NSColor.whiteColor]]];
+    [whiteGlyph drawInRect:NSMakeRect(158, 113, 196, 196)];
+    [result unlockFocus];
+    return result;
+}
+
 int main(void) {
     @autoreleasepool {
         NSData *input = [[NSFileHandle fileHandleWithStandardInput] readDataToEndOfFile];
@@ -82,8 +98,14 @@ int main(void) {
         }
         if (!image) {
             NSDictionary *symbols = @{@"person":@"person.crop.circle.fill",@"app":@"app.fill",@"secure":@"lock.fill",@"hidden":@"eye.slash.fill"};
-            NSString *symbol = symbols[request[@"fallback"] ?: @""];
-            if ([request[@"fallback"] isEqual:@"secure"] || [request[@"fallback"] isEqual:@"hidden"]) image = protectedFolderIcon(symbol, destination);
+            NSDictionary *libraries = @{@"library":@"square.stack.3d.up.fill",@"library-photos":@"photo.fill",
+                @"library-music":@"music.note",@"library-recordings":@"waveform",@"library-notes":@"note.text",
+                @"library-pdfs":@"doc.text.fill",@"library-code":@"chevron.left.forwardslash.chevron.right",
+                @"library-zip":@"archivebox.fill"};
+            NSString *fallback = request[@"fallback"] ?: @"";
+            NSString *symbol = symbols[fallback];
+            if ([fallback hasPrefix:@"library"]) image = libraryFolderIcon(libraries[fallback] ?: @"square.stack.3d.up.fill", destination);
+            else if ([fallback isEqual:@"secure"] || [fallback isEqual:@"hidden"]) image = protectedFolderIcon(symbol, destination);
             else if (symbol) image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:@"Folder"];
         }
         if (image && ![NSWorkspace.sharedWorkspace setIcon:image forFile:destination options:0]) return 1;

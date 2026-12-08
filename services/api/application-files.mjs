@@ -4,7 +4,7 @@ import {pipeline} from 'node:stream/promises';
 import {appendTransferChunk, openFileTransfers, uploadChunkSize, uploadIdleMs} from './file-transfers.mjs';
 import {fileName, readFileInput, fileDownloadHeaders} from './file-input.mjs';
 import {openFileDigests} from './file-digests.mjs';
-import {detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,scopeForLibraryOperation} from './libraries.mjs';
+import {detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,readZipDirectory,scopeForLibraryOperation} from './libraries.mjs';
 import {photoExtension,videoExtension,mediaType} from './photo-library.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
 import {photoRendition} from './photo-rendition.mjs';
@@ -64,6 +64,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
   ) SELECT max(depth) AS depth FROM tree`);
   const folderInsert=db.prepare('INSERT INTO app_file_folders(id,client,owner,parent,created,browseable,envelope) VALUES(?,?,?,?,?,?,?)');
   const folderUpdate=db.prepare('UPDATE app_file_folders SET envelope=? WHERE owner=? AND client=? AND id=?');
+  const folderVisibility=db.prepare('UPDATE app_file_folders SET browseable=? WHERE owner=? AND client=? AND id=?');
   const folderMove=db.prepare('UPDATE app_file_folders SET parent=? WHERE owner=? AND client=? AND id=?');
   const folderDelete=db.prepare('DELETE FROM app_file_folders WHERE owner=? AND client=? AND id=?');
   const folderForFile=db.prepare('SELECT folder FROM app_file_folder_links WHERE file=?');
@@ -165,6 +166,9 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
   function folderKindOf(owner,client,id){
     const row=id&&uuid.test(id)&&folderRow.get(owner,client,id);
     return row?openFolder(row).kind??null:null;
+  }
+  function setFolderBrowseable(owner,client,id,browseable){
+    folderVisibility.run(Number(browseable),owner,client,id);
   }
   function setFolderKind(owner,client,id,kind){
     const row=folderRow.get(owner,client,id);
@@ -282,6 +286,17 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           const content=Buffer.concat([...transfers.read(transfer)]);
           if(!await live())return respond(403,{error:'File authorization changed.'});
           return respond(200,{content:content.toString('utf8'),mime:detected.mime,kind:detected.kind});
+        }
+        if(dashboard&&url.searchParams.get('zip')==='1'&&parentKind==='zip'){
+          const {transfer,metadata}=committed(row);
+          const detected=detectLibraryFile(transfers.read(transfer).next().value,metadata.name);
+          if(detected?.kind!=='zip')return respond(415,{error:'ZIP preview unavailable.'});
+          if(row.size>256*1024*1024)return respond(422,{error:'ZIP archives over 256 MB cannot be previewed.'});
+          const content=Buffer.concat([...transfers.read(transfer)]);
+          if(!await live())return respond(403,{error:'File authorization changed.'});
+          const directory=readZipDirectory(content);
+          if(directory.error)return respond(422,{error:directory.error});
+          return respond(200,{...directory,name:metadata.name});
         }
         if(dashboard&&url.searchParams.get('media')==='1'&&isLibraryKind(parentKind)){
           const {transfer,metadata}=committed(row);
@@ -410,6 +425,11 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             const target=folderRow.get(owner,client,folderIdRoute);
             if(!target)return [404,{error:'Folder unavailable.'}];
             const meta=openFolder(target);
+            if(Object.hasOwn(input??{},'browseable')){
+              if(typeof input.browseable!=='boolean')return [422,{error:'Invalid folder visibility.'}];
+              if(!dashboard&&meta.kind&&!checkScope(meta.kind))return [403,{error:'Library management permission is required.'}];
+              setFolderBrowseable(owner,client,folderIdRoute,input.browseable);
+            }
             if(Object.hasOwn(input??{},'kind')){
               if(input.kind!=='regular'&&!isLibraryKind(input.kind))return [422,{error:'Invalid folder type.'}];
               if(input.kind==='regular'){

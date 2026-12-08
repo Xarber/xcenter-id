@@ -271,7 +271,11 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
         }
         if(recordId(folder))throw forbidden();
         if(await reveal(folder,name,signal))return {revealed:true};
-        const result=await json('/folders',{method:'POST',body:{name,folder:folder??null},signal});
+        // Creating "<Name>.library" in Finder requests a library named "<Name>".
+        const library=name.toLowerCase().endsWith('.library');
+        const folderName=library?name.slice(0,-'.library'.length).trim():name;
+        if(library&&!folderName)throw problem(422,'Choose a name before .library.');
+        const result=await json('/folders',{method:'POST',body:{name:folderName,folder:folder??null,...(library?{kind:'library'}:{})},signal});
         createdFolders.add(result.id);
         return result;
       },

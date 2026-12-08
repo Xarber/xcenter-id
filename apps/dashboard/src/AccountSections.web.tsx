@@ -171,6 +171,30 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
     setViewPhoto(id);setSharing('');setConfirm('');
     requestAnimationFrame(()=>{const track=photoTrack.current;const index=photoItems.findIndex(file=>file.id===id);if(track&&index>=0)track.scrollLeft=index*track.clientWidth;});
   }
+  // Rotation and viewport changes resize each slide, so realign the carousel to
+  // the photo that is currently open instead of keeping the old pixel offset.
+  useEffect(()=>{
+    if(!viewPhoto)return;
+    let frame=0;
+    const align=()=>{
+      cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(()=>{
+        const track=photoTrack.current;
+        if(!track)return;
+        const index=photoItems.findIndex(file=>file.id===viewPhoto);
+        if(index>=0)track.scrollLeft=index*track.clientWidth;
+      });
+    };
+    window.addEventListener('resize',align);
+    window.addEventListener('orientationchange',align);
+    window.visualViewport?.addEventListener('resize',align);
+    return ()=>{
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize',align);
+      window.removeEventListener('orientationchange',align);
+      window.visualViewport?.removeEventListener('resize',align);
+    };
+  },[viewPhoto,photoItems.length]);
   const secureHere=state?.breadcrumbs.at(-1);
   const folderKind=secureHere?.kind;
   const photoLibrary=folderKind==='photos';
@@ -434,7 +458,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           {state?.breadcrumbs.map(item=><a key={item.id} href={folderPath(item.id)} {...folderTarget(item.id)} data-file-target={dropTarget===item.id||undefined} onClick={event=>{event.preventDefault();goTo(item.id);}} aria-current={item.id===folder?'page':undefined}>{item.name}</a>)}
         </nav>
         <div className="xc-file-toolbar-actions">
-        {selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(picked.length===selectable.length?[]:selectable)}>{selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All'}</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>Cancel</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>Select</button>}
+        {!specializedLibrary&&(selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(picked.length===selectable.length?[]:selectable)}>{selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All'}</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>Cancel</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>Select</button>)}
 
         {secureHere&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
           onClick={()=>manageFolder(secureHere)}><Settings2 size={18}/></button>}
@@ -446,6 +470,14 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(value=>!value)}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
       {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={state?.files??[]} mediaBase="/account/files" apiPrefix="files" canEdit={!busy}
         onDownload={item=>window.location.assign('/account/files/'+item.id)}
+        onRename={item=>setRenaming(item)}
+        onShare={item=>void api('friends').then(result=>{
+          const friends:( {id:string;username:string}[])=result.friends??[];
+          showContext('Share '+item.name,friends.length?'Choose a friend.':'Find or invite a friend from Friends.',
+            [...friends.map(friend=>({text:'Share with @'+friend.username,onPress:()=>change(async()=>{await api('files/shared',{file:item.id,friend:friend.id});},'Access granted.')})),
+             {text:'Cancel',style:'cancel' as const}]);
+        }).catch(error=>setStatus(notice(error)))}
+        onMove={item=>chooseMove({...item,folder:false})}
         onDelete={item=>void confirmAction('Permanently remove '+item.name+'?').then(ok=>{if(ok)change(()=>api('files/'+item.id,{},'DELETE'),'File removed.');})}
         onCreateFile={createLibraryFile} onRefresh={load}/>}
       {selection.selection&&<div className="xc-file-selection-bar" aria-label="Selection actions">
@@ -465,6 +497,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
           <div className="xc-actions"><button type="button" className="xc-button xc-secondary" disabled={selection.working} onClick={()=>setBulkAction(null)}>Cancel</button><button className="xc-button xc-primary" disabled={selection.working}>{bulkAction==='move'?'Move':'Share'}</button></div>
         </form>
       </dialog>}
+      {!specializedLibrary&&<>
       <table className={photoLibrary?"xc-file-table xc-photo-library":"xc-file-table"}>
         <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col" className="xc-file-date">Added</th><th scope="col"><span className="xc-sr">Actions</span></th></tr></thead>
         <tbody>
@@ -540,6 +573,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         </FileTableRows>)}
         </tbody>
       </table>
+      </>}
       {photoLibrary&&favoritesOnly&&!photoItems.length&&<div className="xc-empty">No favorite photos.</div>}
       {!specializedLibrary&&transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">This folder is empty.</div>}
     </>}

@@ -6,14 +6,17 @@ import {useEvent} from 'expo';
 import * as Clipboard from 'expo-clipboard';
 import {accountHost} from './native-account';
 import {durationLabel,libraryLabel,type LibraryKind} from './media-library';
+import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
 
 export type NativeLibraryEntry={id:string;name:string;size:number};
+type ZipEntry={name:string;size:number;compressedSize:number;method:string;encrypted:boolean;directory:boolean;modified:string|null};
 
-export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,onDownload,onDelete,onCreateNote,onRefresh,colors}:{
+export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,onDownload,onDelete,onRename,onShare,onMove,onCreateNote,onRefresh,colors}:{
   kind:LibraryKind;items:NativeLibraryEntry[];token:string;mediaPathPrefix:string;apiPathPrefix:string;
   request:(path:string,data?:object,method?:string)=>Promise<any>;canEdit:boolean;
   onDownload:(item:NativeLibraryEntry)=>void;onDelete?:(item:NativeLibraryEntry)=>void;
+  onRename?:(item:NativeLibraryEntry)=>void;onShare?:(item:NativeLibraryEntry)=>void;onMove?:(item:NativeLibraryEntry)=>void;
   onCreateNote?:(name:string,content:string)=>Promise<void>;onRefresh:()=>Promise<unknown>;colors:Pick<DashboardTheme,'ink'|'muted'|'accent'|'soft'|'danger'|'panel'|'line'>;
 }){
   const [selected,setSelected]=useState('');
@@ -34,6 +37,20 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const [status,setStatus]=useState('');
   const [newNote,setNewNote]=useState(false);
   const [noteName,setNoteName]=useState('');
+  const [wrapCode,setWrapCode]=useState(true);
+  const [zip,setZip]=useState<{entries:ZipEntry[];total:number}|null>(null);
+  const [zipError,setZipError]=useState('');
+
+  useEffect(()=>{
+    if(kind!=='zip'||!active){setZip(null);setZipError('');return;}
+    setZip(null);setZipError('');
+    let cancelled=false;
+    void request(apiPathPrefix+'/'+active.id+'?zip=1').then((res:{entries?:ZipEntry[];total?:number;error?:string})=>{
+      if(cancelled)return;
+      if(res.error)setZipError(res.error);else setZip({entries:res.entries??[],total:res.total??0});
+    }).catch(e=>{if(!cancelled)setZipError(e instanceof Error?e.message:'Could not read this archive.');});
+    return ()=>{cancelled=true;};
+  },[active?.id,kind,apiPathPrefix]);
 
   useEffect(()=>{
     if(!active||(kind!=='notes'&&kind!=='code'))return;
@@ -90,6 +107,10 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       {active&&<View style={{padding:12,borderRadius:12,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel,gap:10}}>
         <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8}}>
           <Text numberOfLines={1} style={{flex:1,color:colors.ink,fontWeight:'700'}}>{active.name}</Text>
+          {kind==='code'&&<Pressable accessibilityRole="button" accessibilityLabel={wrapCode?'Use horizontal scrolling':'Wrap long lines'} accessibilityState={{selected:wrapCode}} onPress={()=>setWrapCode(v=>!v)} style={{padding:8}}><Ionicons name="text-outline" size={18} color={colors.accent}/></Pressable>}
+          {canEdit&&onRename&&<Pressable accessibilityRole="button" accessibilityLabel="Rename" onPress={()=>onRename(active)} style={{padding:8}}><Ionicons name="pencil-outline" size={18} color={colors.accent}/></Pressable>}
+          {onShare&&<Pressable accessibilityRole="button" accessibilityLabel="Share" onPress={()=>onShare(active)} style={{padding:8}}><Ionicons name="share-social-outline" size={18} color={colors.accent}/></Pressable>}
+          {canEdit&&onMove&&<Pressable accessibilityRole="button" accessibilityLabel="Move" onPress={()=>onMove(active)} style={{padding:8}}><Ionicons name="folder-open-outline" size={18} color={colors.accent}/></Pressable>}
           {kind==='code'&&<Pressable accessibilityRole="button" accessibilityLabel="Copy code" onPress={()=>{void Clipboard.setStringAsync(text);setStatus('Copied.');}} style={{padding:8}}><Ionicons name="copy-outline" size={18} color={colors.accent}/></Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="Download" onPress={()=>onDownload(active)} style={{padding:8}}><Ionicons name="share-outline" size={18} color={colors.accent}/></Pressable>
           {onDelete&&<Pressable accessibilityRole="button" accessibilityLabel="Delete" onPress={()=>onDelete(active)} style={{padding:8}}><Ionicons name="trash-outline" size={18} color="#dc2626"/></Pressable>}
@@ -118,6 +139,21 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           </View>
         </View>}
 
+        {kind==='zip'&&<View style={{gap:8,padding:12,borderRadius:10,backgroundColor:colors.soft}}>
+          {zipError?<Text style={{color:colors.danger}}>{zipError}</Text>:!zip?<Text style={{color:colors.muted}}>Reading archive…</Text>:<>
+            <Text style={{color:colors.muted}}>{zip.total} {zip.total===1?'entry':'entries'} · archives are listed without being extracted.</Text>
+            <ScrollView style={{maxHeight:300}}>
+              {zip.entries.map((entry,index)=><View key={index} style={{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:6,borderBottomWidth:1,borderBottomColor:colors.line}}>
+                <Ionicons name={entry.directory?'folder-outline':'document-outline'} size={16} color={colors.accent}/>
+                <View style={{flex:1}}>
+                  <Text selectable numberOfLines={2} style={{color:colors.ink,fontFamily:'monospace',fontSize:12}}>{entry.name}</Text>
+                  <Text style={{color:colors.muted,fontSize:11}}>{entry.directory?'Folder':formatBytes(entry.size)+' · '+formatBytes(entry.compressedSize)+' compressed · '+entry.method}{entry.encrypted?' · encrypted':''}{entry.modified?' · '+entry.modified.replace('T',' '):''}</Text>
+                </View>
+              </View>)}
+            </ScrollView>
+          </>}
+        </View>}
+
         {(kind==='notes'||kind==='code')&&(editing?<View style={{gap:8}}>
           <TextInput multiline value={draft} onChangeText={setDraft} style={{minHeight:180,textAlignVertical:'top',color:colors.ink,borderWidth:1,borderColor:colors.line,borderRadius:8,padding:10,fontFamily:kind==='code'?'monospace':undefined}}/>
           <View style={{flexDirection:'row',gap:8}}>
@@ -125,7 +161,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             <Pressable accessibilityRole="button" disabled={saving} onPress={()=>{setDraft(text);setEditing(false);}} style={{paddingHorizontal:14,paddingVertical:10,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.ink}}>Cancel</Text></Pressable>
           </View>
         </View>:<View style={{gap:8}}>
-          <ScrollView style={{maxHeight:260,backgroundColor:colors.soft,borderRadius:8,padding:10}}>
+          <ScrollView horizontal={kind==='code'&&!wrapCode} style={{maxHeight:260,backgroundColor:colors.soft,borderRadius:8,padding:10}}>
             <Text selectable style={{color:colors.ink,fontFamily:kind==='code'?'monospace':undefined}}>{text||'Empty file'}</Text>
           </ScrollView>
           {canEdit&&<Pressable accessibilityRole="button" onPress={()=>{setDraft(text);setEditing(true);}} style={{alignSelf:'flex-start',paddingHorizontal:12,paddingVertical:8,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.accent,fontWeight:'600'}}>Edit</Text></Pressable>}

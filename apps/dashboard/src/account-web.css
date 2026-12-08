@@ -614,8 +614,19 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-pdf-viewer iframe{width:100%;height:560px;border:1px solid var(--line);border-radius:10px;background:#fff}
 .xc-note-view,.xc-code-view{margin:0;padding:12px;border-radius:10px;border:1px solid var(--line);background:#8080800c;max-height:460px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:.88rem;line-height:1.5}
 .xc-code-view,.xc-code-editor{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;overflow-x:auto}
+.xc-code-view.xc-code-wrap{white-space:pre-wrap;word-break:break-word;overflow-x:hidden}
+.xc-code-view.xc-code-scroll{white-space:pre;overflow-x:auto}
 .xc-code-line{display:block}
 .xc-code-num{display:inline-block;width:3.2em;color:var(--muted);user-select:none}
+.xc-zip-viewer{display:grid;gap:8px;min-width:0}
+.xc-zip-viewer .xc-muted{color:var(--muted);margin:0;font-size:.86rem}
+.xc-zip-scroll{overflow:auto;max-height:460px;border:1px solid var(--line);border-radius:10px}
+.xc-zip-table{width:100%;border-collapse:collapse;font-size:.84rem}
+.xc-zip-table th,.xc-zip-table td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+.xc-zip-table thead th{position:sticky;top:0;background:var(--surface);font-weight:600;color:var(--muted)}
+.xc-zip-name{display:flex;align-items:center;gap:6px;max-width:32ch}
+.xc-zip-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xc-zip-name small{color:var(--muted);font-size:.72rem}
 @media (max-width:720px){
   .xc-library-split{grid-template-columns:minmax(0,1fr)}
   .xc-pdf-viewer iframe{height:400px}

@@ -83,6 +83,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
     {!collection&&anyLibrary&&folderKind&&folderKind!=='photos'&&<LibraryViewer kind={folderKind} items={files?.files??[]}
       mediaBase={'/account/'+filePath} apiPrefix={filePath} canEdit={canWriteFiles&&!edits.busy}
       onDownload={item=>window.location.assign('/account/'+filePath+'/'+item.id)}
+      onRename={canWriteFiles?item=>edits.setRename({file:item,name:item.name}):undefined}
       onDelete={canWriteFiles?item=>void confirmAction('Permanently remove '+item.name+'?').then(ok=>{if(ok)void edits.change(item,'DELETE',{});}):undefined}
       onCreateFile={canWriteFiles?async(name,bytes)=>{const copy=new Uint8Array(bytes.byteLength);copy.set(bytes);const blob=new Blob([copy.buffer]);edits.uploadFiles([{name,size:blob.size,read:(o,s)=>fileAsBase64(blob.slice(o,o+s))}],folderId);}:undefined}
       onRefresh={async()=>{reload();}}/>}
@@ -122,6 +123,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
       <button className="xc-button xc-secondary" type="button" onClick={()=>setRenamingFolder(null)}>Cancel</button>
     </form>}
     {editor.message&&<p role="status">{editor.message}</p>}
+    {!anyLibrary&&<>
     <table className="xc-file-table"><thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col"><span className="xc-sr">Actions</span></th></tr></thead>
       <tbody>
         {canWriteFiles&&!anyLibrary&&!collection&&<tr><td colSpan={3}>{creatingFolder?<form className="xc-file-name-form" onSubmit={event=>{
@@ -178,6 +180,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
         </td></tr>})}
       </tbody>
     </table>
+    </>}
     {edits.transfer.rows.map(row=><div className="xc-file-actions xc-transfer" key={row.key}>
       <span>{row.finishing?'Saving ': 'Replacing '}{row.name}</span>
       <progress aria-label={'Replacing '+row.name} max={row.size||1} value={row.sent}/>

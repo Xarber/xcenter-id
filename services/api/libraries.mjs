@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {mediaType} from './photo-library.mjs';
 
-export const libraryKinds=['photos','music','recordings','notes','pdfs','code'];
+export const libraryKinds=['photos','music','recordings','notes','pdfs','code','zip'];
 const markers=new Map([
   ['library',Buffer.from('xid:library:v1')],
   ['photos',Buffer.from('xid:photos:v1')],
@@ -10,6 +10,7 @@ const markers=new Map([
   ['notes',Buffer.from('xid:notes:v1')],
   ['pdfs',Buffer.from('xid:pdfs:v1')],
   ['code',Buffer.from('xid:code:v1')],
+  ['zip',Buffer.from('xid:zip:v1')],
 ]);
 
 export const libraryLabels={
@@ -20,6 +21,7 @@ export const libraryLabels={
   notes:'Notes library',
   pdfs:'PDF library',
   code:'Code library',
+  zip:'ZIP library',
 };
 
 export const libraryManageScope={
@@ -29,6 +31,7 @@ export const libraryManageScope={
   notes:'manage_note_libraries',
   pdfs:'manage_pdf_libraries',
   code:'manage_code_libraries',
+  zip:'manage_zip_libraries',
 };
 
 export const allLibraryManageScopes=Object.values(libraryManageScope);
@@ -40,6 +43,7 @@ export const libraryPermissions={
   manage_note_libraries:['Manage note libraries','Create, edit, convert and remove note libraries in your account or app folders.'],
   manage_pdf_libraries:['Manage PDF libraries','Create, edit, convert and remove PDF libraries in your account or app folders.'],
   manage_code_libraries:['Manage code libraries','Create, edit, convert and remove code libraries in your account or app folders.'],
+  manage_zip_libraries:['Manage ZIP libraries','Create, remove and browse ZIP libraries in your account or app folders without expanding archives.'],
 };
 
 export function isLibraryKind(kind){
@@ -85,6 +89,11 @@ export function detectLibraryFile(bytes,name=''){
   // 1. PDFs (%PDF- in initial header)
   const head=bytes.subarray(0,Math.min(1024,bytes.length));
   if(head.indexOf('%PDF-')!==-1)return {kind:'pdfs',mime:'application/pdf'};
+  // 2. ZIP archives are inspected, never extracted.
+  const zipSignature=bytes.length>=4?ascii(0,4):'';
+  if(zipSignature==='PK\x03\x04'||zipSignature==='PK\x05\x06'||zipSignature==='PK\x07\x08'){
+    return {kind:'zip',mime:'application/zip'};
+  }
   // 2. Recordings (WAV, CAF, AMR, Ogg Opus, audio-only WebM)
   if(bytes.length>=12&&ascii(0,4)==='RIFF'&&ascii(8,12)==='WAVE')return {kind:'recordings',mime:'audio/wav'};
   if(bytes.length>=4&&ascii(0,4)==='caff')return {kind:'recordings',mime:'audio/x-caf'};
@@ -134,6 +143,58 @@ export function detectLibraryFile(bytes,name=''){
     }
   }
   return null;
+}
+
+const zipLimits={maxEntries:5000,maxCentralDirectory:4*1024*1024,maxName:1024};
+
+function zipDate(date,time){
+  const year=1980+((date>>9)&0x7f),month=(date>>5)&0x0f,day=date&0x1f;
+  if(!month||!day||month>12||day>31)return null;
+  const pad=n=>String(n).padStart(2,'0');
+  return year+'-'+pad(month)+'-'+pad(day)+'T'+pad((time>>11)&0x1f)+':'+pad((time>>5)&0x3f)+':'+pad((time&0x1f)*2);
+}
+
+// Reads only the ZIP central directory. Archive payloads are never expanded,
+// so a crafted archive cannot exhaust CPU, memory or disk on the server.
+export function readZipDirectory(bytes){
+  if(!bytes?.length||bytes.length<22)return {error:'This ZIP archive is too small to inspect.'};
+  const floor=Math.max(0,bytes.length-65557);
+  let eocd=-1;
+  for(let offset=bytes.length-22;offset>=floor;offset--){
+    if(bytes.readUInt32LE(offset)===0x06054b50){eocd=offset;break;}
+  }
+  if(eocd<0)return {error:'This ZIP archive has no readable central directory.'};
+  const disk=bytes.readUInt16LE(eocd+4),directoryDisk=bytes.readUInt16LE(eocd+6);
+  const diskEntries=bytes.readUInt16LE(eocd+8),total=bytes.readUInt16LE(eocd+10);
+  const directorySize=bytes.readUInt32LE(eocd+12),directoryOffset=bytes.readUInt32LE(eocd+16);
+  if(disk||directoryDisk||diskEntries!==total)return {error:'Multi-disk ZIP archives are not supported.'};
+  if(total===0xffff||directorySize===0xffffffff||directoryOffset===0xffffffff)return {error:'ZIP64 archives are not supported.'};
+  if(total>zipLimits.maxEntries)return {error:'This ZIP archive has too many entries to preview.'};
+  if(directorySize>zipLimits.maxCentralDirectory)return {error:'This ZIP central directory is too large to preview.'};
+  if(directoryOffset+directorySize>bytes.length)return {error:'This ZIP archive is truncated.'};
+  const entries=[];
+  let offset=directoryOffset;
+  for(let index=0;index<total;index++){
+    if(offset+46>bytes.length||bytes.readUInt32LE(offset)!==0x02014b50)return {error:'This ZIP central directory is malformed.'};
+    const flags=bytes.readUInt16LE(offset+8);
+    const method=bytes.readUInt16LE(offset+10);
+    const time=bytes.readUInt16LE(offset+12),date=bytes.readUInt16LE(offset+14);
+    const compressedSize=bytes.readUInt32LE(offset+20),size=bytes.readUInt32LE(offset+24);
+    const nameLength=bytes.readUInt16LE(offset+28),extraLength=bytes.readUInt16LE(offset+30),commentLength=bytes.readUInt16LE(offset+32);
+    if(!nameLength||nameLength>zipLimits.maxName)return {error:'This ZIP archive contains an invalid entry name.'};
+    const next=offset+46+nameLength+extraLength+commentLength;
+    if(next>bytes.length)return {error:'This ZIP central directory is malformed.'};
+    const name=bytes.subarray(offset+46,offset+46+nameLength).toString('utf8');
+    if(/[\u0000-\u001f\u007f\\]/.test(name)||name.startsWith('/')||/(^|\/)\.\.(\/|$)/.test(name)){
+      return {error:'This ZIP archive contains an unsafe entry path.'};
+    }
+    const directory=name.endsWith('/');
+    entries.push({name,size:directory?0:size,compressedSize:directory?0:compressedSize,
+      method:method===0?'stored':method===8?'deflate':'method '+method,
+      encrypted:!!(flags&1),directory,modified:zipDate(date,time)});
+    offset=next;
+  }
+  return {entries,total};
 }
 
 export function folderConversionTarget(entries){

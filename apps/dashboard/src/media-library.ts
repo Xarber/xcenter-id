@@ -1,9 +1,9 @@
 export const isVideo=(name:string)=>/\.(mp4|m4v|mov|webm)$/i.test(name);
 export const isGif=(name:string)=>/\.gif$/i.test(name);
-export type LibraryKind='library'|'photos'|'music'|'recordings'|'notes'|'pdfs'|'code';
+export type LibraryKind='library'|'photos'|'music'|'recordings'|'notes'|'pdfs'|'code'|'zip';
 
 export function isLibraryKind(kind?:string|null):kind is LibraryKind{
-  return kind==='library'||kind==='photos'||kind==='music'||kind==='recordings'||kind==='notes'||kind==='pdfs'||kind==='code';
+  return kind==='library'||kind==='photos'||kind==='music'||kind==='recordings'||kind==='notes'||kind==='pdfs'||kind==='code'||kind==='zip';
 }
 
 export function libraryLabel(kind?:string|null){
@@ -14,6 +14,7 @@ export function libraryLabel(kind?:string|null){
     case 'notes':return 'Notes library';
     case 'pdfs':return 'PDF library';
     case 'code':return 'Code library';
+    case 'zip':return 'ZIP library';
     case 'library':return 'Library';
     default:return 'Folder';
   }
@@ -26,6 +27,7 @@ export function libraryAccept(kind?:string|null){
     case 'recordings':return 'audio/wav,audio/x-caf,audio/amr,audio/ogg,audio/webm,.wav,.caf,.amr,.opus,.weba';
     case 'notes':return 'text/plain,text/markdown,application/rtf,.txt,.md,.markdown,.rtf,.csv,.tsv,.log,.org';
     case 'pdfs':return 'application/pdf,.pdf';
+    case 'zip':return 'application/zip,application/x-zip-compressed,.zip';
     default:return undefined;
   }
 }
