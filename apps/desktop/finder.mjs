@@ -98,6 +98,30 @@ export function finderHandler({password, list, download, write, protectedFolders
   const methods=write?writeMethods:readMethods;
   const locks=new Map();
   const removedIcons=new Map();
+  const suffixAliases=new Map();
+  function stripFolderSuffix(name){
+    if(typeof name!=='string')return null;
+    for(const ext of ['.library','.folder']){
+      if(name.toLowerCase().endsWith(ext)){
+        const clean=name.slice(0,-ext.length).trim();
+        return clean||null;
+      }
+    }
+    return null;
+  }
+  function recordSuffixAlias(parentId,requestedName){
+    const clean=stripFolderSuffix(requestedName);
+    if(!clean)return;
+    if(suffixAliases.size>=256)suffixAliases.delete(suffixAliases.keys().next().value);
+    suffixAliases.set(JSON.stringify([parentId??null,requestedName]),{clean,expires:Date.now()+5000});
+  }
+  function resolveSuffixAlias(parentId,children,name){
+    const key=JSON.stringify([parentId??null,name]);
+    const alias=suffixAliases.get(key);
+    if(!alias)return undefined;
+    if(alias.expires<=Date.now()){suffixAliases.delete(key);return undefined;}
+    return children.find(child=>child.directory&&child.name===alias.clean);
+  }
   function iconRemoved(id,name){const key=JSON.stringify([id??null,name]);const expires=removedIcons.get(key);if(expires>Date.now())return true;removedIcons.delete(key);return false;}
   function removeIcon(id,name){if(removedIcons.size>=512)removedIcons.delete(removedIcons.keys().next().value);removedIcons.set(JSON.stringify([id??null,name]),Date.now()+180000);}
   const lookup=createListingCache(list);
@@ -185,7 +209,7 @@ export function finderHandler({password, list, download, write, protectedFolders
             entry=(await iconChildren(entry)).find(child=>child.name===name);continue;
           }
           const children=await actualChildren(entry);
-          const existing=children.find(child=>child.name===name);
+          const existing=children.find(child=>child.name===name)??resolveSuffixAlias(entry.id,children,name);
           if(!existing&&entry.root&&iconMetadata&&['._.','.VolumeIcon.icns'].includes(name)&&!children.some(child=>child.name.normalize('NFC').toLowerCase()===name.normalize('NFC').toLowerCase())){
             const icon=await iconMetadata(entry);
             const data=name==='._.'?icon?.root:icon?.volumeIcon;
@@ -193,7 +217,8 @@ export function finderHandler({password, list, download, write, protectedFolders
           }
           entry=existing;
           if(!entry&&iconMetadata&&name.startsWith('._')&&!children.some(child=>child.name.normalize('NFC').toLowerCase()===name.normalize('NFC').toLowerCase())){
-            const folder=children.find(child=>child.directory&&child.name===name.slice(2));
+            const targetName=name.slice(2);
+            const folder=children.find(child=>child.directory&&child.name===targetName)??resolveSuffixAlias(parent.id,children,targetName);
             const icon=folder?await iconMetadata(folder):null;
             if(icon?.folder)entry=iconRemoved(parent.id,name)?{...synthetic(name,icon.folder),suppressed:true}:synthetic(name,icon.folder);
           }
@@ -239,6 +264,7 @@ export function finderHandler({password, list, download, write, protectedFolders
           if(entry)return send(405);
           if(!parent)return send(409);
           await write.mkdir(parent.id,name,controller.signal);
+          recordSuffixAlias(parent.id,name);
           return send(201);
         }
         if(request.method==='PUT'){
@@ -275,6 +301,7 @@ export function finderHandler({password, list, download, write, protectedFolders
           if(target.entry&&request.headers.overwrite==='F')return send(412);
           if(target.entry?.id===entry.id)return send(204);
           await write.move(entry,target.parent.id,destination.at(-1),target.entry,controller.signal);
+          if(entry.directory)recordSuffixAlias(target.parent.id,destination.at(-1));
           locks.delete(key);return send(target.entry?204:201);
         }
         if(request.method==='PROPPATCH')return send(403);
