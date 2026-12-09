@@ -4258,3 +4258,66 @@ implementation.
 
 Artwork loading was confirmed working by the user
 and is not an outstanding defect.
+
+
+### 9 December — 1.9.12 synchronized production deployment
+
+Production API and web are synchronized at version 1.9.12.
+Mobile build: 57.
+API revision: 73ea607102f830a4a4b9e250701b3e02b5d1a1e1
+Web revision: 73ea607102f830a4a4b9e250701b3e02b5d1a1e1
+Previous revision: 5b73fd54fbe241473f8b60bd482cfcaf2e19d1ff
+
+Production container: xcenter-id-public-73ea607
+Production loopback port: 18938
+Retained rollback container: xcenter-id-public-5b73fd5
+Rollback loopback port: 18936
+
+Fresh database snapshot:
+/srv/xcenter/data/.xcenter-id-rollbacks/pre-dashboard-73ea607.zfc6pbei
+
+Nginx configuration backup:
+/srv/xcenter/infra/changes/pre-dashboard-73ea607.x23qu1gp
+
+Validated staging receipt:
+/srv/xcenter/data/.xcenter-id-releases/73ea607/staging-receipt.json
+
+Deployment validation:
+- All 108 committed API files verified.
+- All 37 exported web files verified.
+- Three previous static assets preserved.
+- Five targeted API regressions passed in server staging.
+- Independent favorites verified for all seven library kinds.
+- Existing legacy favorites migrated without loss in staging.
+- Live favorite migration and foreign keys verified.
+- Seven database integrity checks passed.
+- Existing authentication callback tables retained.
+- Public OIDC discovery verified.
+- Anonymous file and audio metadata access denied.
+- Default anti-framing protection retained.
+- Public HTML, JavaScript and CSS verified.
+- API and web deployed together for Electron compatibility.
+- Previous production container and mail services retained.
+
+Migrated favorite associations at deployment:
+1
+
+Native build workflow: 48384906760
+Desktop build workflow: 48384917127
+
+Outstanding acceptance and agentic work:
+- Repeated native editor Save/Cancel sessions.
+- All seven library favorite interfaces.
+- Persistent recording playback and system media controls.
+- Paused media-session expiry during native suspension.
+- Finder initiation latency diagnosis using installed desktop logs.
+- Windows build failure investigation.
+- Persistent navigation tabs, AUTHN-322.
+- Standalone iOS sharing, AUTHN-323.
+- Verified Electron dashboard bundles, AUTHN-320.
+- Existing archive import/export, offline downloads, lyrics,
+  icon, distribution, integration and review tasks.
+
+The Finder initiation delay is not yet fixed.
+The standalone iOS sharing defect is not yet fixed.
+All outstanding agentic tasks remain queued.
