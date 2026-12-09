@@ -3545,3 +3545,74 @@ acceptance.
 
 Offline availability (AUTHN-317) and synchronized lyrics
 (AUTHN-318) are deferred to the agentic model.
+
+
+### 9 December — Post-build music acceptance and library archive metadata
+
+User acceptance feedback from the 1.9.11 native build:
+
+- Embedded music artwork does not load.
+- Attempting to favorite music displays "Photo unavailable".
+- Move the music favorite button below the timeline, to the
+  left of the centered transport controls, opposite volume.
+- Provide background audio playback for voice recordings
+  as well as music.
+- When leaving a paused song or recording, remove the
+  persistent player indicator from the application header.
+- Preserve the header indicator and playback when leaving
+  an actively playing song or recording.
+- Return navigation must open the correct song or recording
+  without unexpectedly restarting playback.
+- Favorite state must be scoped to each individual library,
+  rather than a global collection of favorites.
+
+Production version mismatch at time of feedback:
+
+- Native and desktop artifacts: 1.9.11 / build 56.
+- Production API: 1.9.9 / f7f8dcd.
+- Production web: 1.9.10 / a63c801.
+
+The old API does not include the new music favorite mutation.
+The reported favorite error must be retested after deployment.
+Embedded artwork extraction already exists in API 1.9.9,
+so artwork loading must also be investigated independently.
+
+Do not consider the missing web deployment harmless:
+Electron loads the production dashboard, so an outdated
+production web revision means an outdated desktop UI.
+
+Current-release follow-up:
+- Complete synchronized API and web deployment.
+- Retest favorites and embedded artwork.
+- Correct the native audio control layout.
+- Extend persistent playback to recordings.
+- Correct paused-player header visibility.
+- Enforce library-scoped favorites, with an explicit
+  migration and regression tests where necessary.
+- Preserve current photo behavior and app-container security.
+
+Additional mandatory agentic requirement for the existing
+deferred .library import/export task:
+
+- Include favorite metadata in the archive manifest.
+- Preserve the association between each favorite and the
+  corresponding exported file within that library.
+- Restore favorite metadata during validated import.
+- Remap archive-local file references to newly created IDs.
+- Never import arbitrary account IDs, server file IDs,
+  credentials, permission grants or external library references.
+- An exported library must not contain favorite metadata
+  belonging to another library.
+- Import must remain transactional, permission-checked
+  and compatible with the supported archive versions.
+- Include photo and music favorites where supported.
+- Test archive round trips and malformed metadata.
+
+Retain the existing agentic queue, including offline files,
+word-synchronized lyrics, layered Apple icons, AltStore,
+Obtainium, main-branch integration and nightly releases.
+
+The current 1.9.11 build artifacts remain associated with
+release revision 5b73fd54fbe241473f8b60bd482cfcaf2e19d1ff.
+This documentation update does not increment the version
+or represent a new executable release.
