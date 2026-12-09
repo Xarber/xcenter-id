@@ -119,8 +119,11 @@ test('Finder app containers preserve visibility and file edit policy',async()=>{
   await assert.rejects(client.write.move({...listing.folders[0],directory:true},undefined,'renamed'),{status:403});
   async function* content(){yield Buffer.from('new');}
   await assert.rejects(client.write.put(app,'new',undefined,3,content()),{status:403});
-  await client.write.put(app,editable.name,editable,3,content());
-  assert.ok(calls.some(([path,method,body])=>path===base+'/uploads'&&method==='POST'&&body.replace===id&&body.size===3));
+  await assert.rejects(client.write.put(app,editable.name,editable,3,content()),{status:403});
+  await assert.rejects(client.write.put(app,readonly.name,readonly,3,content()),{status:403});
+  await assert.rejects(client.write.move(readonly,app,'Renamed readonly.txt'),{status:403});
+  await assert.rejects(client.write.move(editable,app,readonly.name,readonly),{status:403});
+  assert.ok(!calls.some(([path])=>path===base+'/uploads'));
   await client.write.move(editable,app,'Renamed.txt');
   await client.write.remove(editable);
   assert.ok(calls.some(([path,method,body])=>path===base+'/'+id&&method==='PUT'&&body.name==='Renamed.txt'));
