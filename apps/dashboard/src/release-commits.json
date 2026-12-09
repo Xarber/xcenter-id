@@ -1,4 +1,19 @@
 {
+  "1.9.9": {
+    "revision": "6d8eb01aa3d2114442cb323081744baf7f8403e7",
+    "commits": [
+      {
+        "id": "c7d40c3bf7e33325ced2fa61543c7896ac842063",
+        "title": "chore(release): prepare version 1.9.8",
+        "detail": "Synchronize marketing version and mobile build 53, generate the shared changelog, and document outstanding runtime verification and callback compatibility."
+      },
+      {
+        "id": "6d8eb01aa3d2114442cb323081744baf7f8403e7",
+        "title": "fix(libraries): refine fullscreen previews and restore Finder writes",
+        "detail": "Restore original selection actions, filename truncation, Finder provisional uploads and file duplication. Prevent new AppleDouble artifacts from reaching account storage.\n\nImprove audio presentation, embedded artwork, ZIP layout, web photo preloading, video poster quality and friend search. Add hierarchical destination browsing and content-aware OGG classification.\n\nImprove native fullscreen headers, keyboard layout, safe areas and Photos share-extension handling. Preserve native photo carousel offsets. LiveContainer-specific Photos behavior remains unverified."
+      }
+    ]
+  },
   "1.9.8": {
     "revision": "0674001fffb42e95815e859dc865168417746475",
     "commits": [

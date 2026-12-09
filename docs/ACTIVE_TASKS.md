@@ -1940,3 +1940,48 @@ have been approved by the user. Actual rendered layouts
 remain subject to acceptance testing.
 
 Target release: 1.9.9, mobile build 54.
+
+
+### 9 December — 1.9.9 release preparation
+
+Implementation revision: 6d8eb01aa3d2114442cb323081744baf7f8403e7
+
+Marketing version 1.9.9.
+iOS build 54; Android version code 54.
+
+Implementation preflight completed before release preparation:
+- TypeScript compilation.
+- JavaScript syntax validation.
+- Swift source parsing when the compiler was available.
+- Git diff validation.
+- Native photo viewer diff inspection.
+
+These checks do not establish physical-device behavior.
+
+The new iOS Photos share-extension preparation is included
+in the native build workflow. LiveContainer-specific media
+forwarding remains an acceptance item.
+
+The previous 1.9.8 desktop builds passed. Its four native
+jobs were cancelled. Do not treat those jobs as successful
+or reuse their incomplete artifacts.
+
+New native and desktop packaging is requested for 1.9.9.
+
+The legacy authentication callback remains the default,
+with xcenter-id supported alongside it.
+
+Outstanding acceptance:
+- Actual mounted Finder compatible and incompatible uploads.
+- Finder duplication and committed-file persistence.
+- Native PDF and editor safe areas in both orientations.
+- Hierarchical destination picker on all platforms.
+- Embedded audio artwork and fullscreen positioning.
+- Web photo preloading and video poster quality.
+- Direct-install versus LiveContainer Photos sharing.
+- Both authentication callback protocols.
+
+Existing AppleDouble files are not automatically deleted.
+Historical contribution reviews, secure library archive
+import/export and detailed standalone regression suites
+remain deferred.

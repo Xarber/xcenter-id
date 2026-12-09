@@ -3,6 +3,32 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.9 · 2026-12-09
+
+Development
+
+### Refined library previews and destination browsing
+
+- **Hierarchical destination browser**. Navigate nested folders with breadcrumbs, library icons, compatible destinations and a Move here action.
+- **Redesigned audio player**. Centered artwork, embedded track metadata, improved playback controls and compact volume adjustment.
+- **Improved photo previews**. Preload neighboring web photo previews and render higher-resolution first frames for videos.
+- **Native fullscreen editing**. More viewing space, compact keyboard dismissal and text actions at both ends of editable content.
+- **Photos sharing improvements**. Prefer original media file representations in the iOS share extension while preserving the existing file-sharing fallback.
+
+### Fixes & Improvements
+
+- Restore the original Move, Share, Download and Delete selection actions.
+- Truncate long filenames correctly in selected library file-list rows.
+- Correct ZIP fullscreen table alignment and spacing.
+- Restore provisional Finder upload compatibility and add file duplication support.
+- Keep new Finder AppleDouble metadata out of account file storage.
+- Use the rounded glassy Finder volume icon in the macOS menu bar.
+- Add searchable friend selection to web file-sharing dialogs.
+- Distinguish Ogg Opus recordings from Ogg music for incoming destination selection.
+- Improve native PDF viewport sizing and preview safe-area handling.
+- Hide redundant application headers during specialized native fullscreen previews.
+- Preserve the existing native photo carousel geometry and offset calculations.
+
 ## 1.9.8 · 2026-12-09
 
 Development
