@@ -461,11 +461,13 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         <div className="xc-file-toolbar-actions">
         {selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(picked.length===selectable.length?[]:selectable)}>{selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All'}</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>Cancel</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>Select</button>}
 
+        {!selection.selection&&<>
         {secureHere&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
           onClick={()=>manageFolder(secureHere)}><Settings2 size={18}/></button>}
         <label className="xc-file-icon" title={photoLibrary?"Add photos":anyLibrary?"Add to "+libraryLabel(folderKind).toLowerCase():"Upload files"}><FileUp size={19} aria-hidden="true"/>
           <input className="xc-sr" type="file" multiple accept={libraryAccept(folderKind)} aria-label={photoLibrary?"Add photos":anyLibrary?"Add files":"Upload files"} disabled={busy||!state} onChange={upload}/>
         </label>
+        </>}
         </div>
       </div>
       {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(value=>!value)}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
@@ -485,11 +487,19 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         onDelete={item=>void confirmAction('Permanently remove '+item.name+'?').then(ok=>{if(ok)change(()=>api('files/'+item.id,{},'DELETE'),'File removed.');})}
         onCreateFile={createLibraryFile} onRefresh={load}/>}
       {selection.selection&&<div className="xc-file-selection-bar" aria-label="Selection actions">
-        <span role="status">{picked.length} selected</span>
+        <span role="status" className="xc-selection-count">{picked.length} selected</span>
+        <details className="xc-selection-overflow">
+          <summary className="xc-file-icon" aria-label="Selection actions" title="Selection actions"><Ellipsis size={20}/></summary>
+          <div className="xc-selection-overflow-menu" onClick={event=>{
+            if((event.target as HTMLElement).closest('button:not(:disabled)'))
+              event.currentTarget.closest('details')?.removeAttribute('open');
+          }}>
         <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={()=>void api('files/destinations').then(result=>{setDestinations(result.folders);setBulkAction('move');}).catch(error=>setStatus(notice(error)))}>Move</button>
         <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||insideSecure||selection.working} onClick={()=>void api('friends').then(result=>{setFriends(result.friends);setBulkAction('share');}).catch(error=>setStatus(notice(error)))}>Share</button>
         <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||selection.working} onClick={()=>{for(const item of picked){const link=document.createElement('a');link.href='/account/'+selectionPath(item);link.download=item.name;document.body.append(link);link.click();link.remove();}}}>Download</button>
         <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={async()=>{if(await confirmAction('Permanently remove '+picked.length+' selected items and any folder contents?'))await applySelection('delete');}}>Delete</button>
+          </div>
+        </details>
         {picked.length>0&&!fileOnly&&<small>Share and Download are available for files.</small>}
         {picked.length>0&&!canMutateSelection&&<small>Open a secure folder to authorize moving or deleting it.</small>}
       </div>}

@@ -1,3 +1,7 @@
+import {
+  isNativeCallbackScheme,
+  legacyCallbackScheme
+} from './native-callback.mjs';
 import {approvalTarget} from './account-approval.mjs';
 import {html} from './oidc.mjs';
 import {createHash,randomBytes} from 'node:crypto';
@@ -21,33 +25,94 @@ export function openNativeDeviceHandoff(db,now=Date.now){
   if(!db.prepare('PRAGMA table_info(native_device_browsers)').all().some(field=>field.name==='target')){
     db.exec('ALTER TABLE native_device_browsers ADD COLUMN target TEXT');
   }
+  db.exec(`CREATE TABLE IF NOT EXISTS native_device_handoff_callbacks(
+    hash TEXT PRIMARY KEY
+      REFERENCES native_device_handoffs(hash) ON DELETE CASCADE,
+    scheme TEXT NOT NULL
+      CHECK(scheme IN ('authnjs-dashboard','xcenter-id'))
+  ) STRICT;
+
+  CREATE TABLE IF NOT EXISTS native_device_browser_callbacks(
+    hash TEXT PRIMARY KEY
+      REFERENCES native_device_browsers(hash) ON DELETE CASCADE,
+    scheme TEXT NOT NULL
+      CHECK(scheme IN ('authnjs-dashboard','xcenter-id'))
+  ) STRICT;`);
+
+  const putTicketCallback=db.prepare(
+    'INSERT INTO native_device_handoff_callbacks VALUES(?,?)'
+  );
+
+  const getTicketCallback=db.prepare(
+    'SELECT scheme FROM native_device_handoff_callbacks WHERE hash=?'
+  );
+
+  const putBrowserCallback=db.prepare(
+    'INSERT INTO native_device_browser_callbacks VALUES(?,?)'
+  );
+
   const putTicket=db.prepare('INSERT INTO native_device_handoffs VALUES(?,?,?,?)');
   const takeTicket=db.prepare('DELETE FROM native_device_handoffs WHERE hash=? AND expires>? RETURNING session,code');
   const putBrowser=db.prepare('INSERT INTO native_device_browsers VALUES(?,?,?,?)');
-  const findBrowser=db.prepare('SELECT session FROM native_device_browsers WHERE hash=? AND expires>? AND target IS ?');
+  const findBrowser=db.prepare(`SELECT b.session,
+    COALESCE(c.scheme,'authnjs-dashboard') AS callbackScheme
+    FROM native_device_browsers b
+    LEFT JOIN native_device_browser_callbacks c ON c.hash=b.hash
+    WHERE b.hash=? AND b.expires>? AND b.target IS ?`);
   const cleanTickets=db.prepare('DELETE FROM native_device_handoffs WHERE expires<=? OR session=?');
   const expireBrowsers=db.prepare('DELETE FROM native_device_browsers WHERE expires<=?');
   return {
-    issue(session,code){
-      if(!deviceCodePattern.test(code)&&!approvalTarget(code))return null;
+    issue(session,code,callbackScheme=legacyCallbackScheme){
+      if(!isNativeCallbackScheme(callbackScheme)||
+         !deviceCodePattern.test(code)&&!approvalTarget(code))
+        return null;
       const key=secret(), time=now();
       cleanTickets.run(time,session);
-      putTicket.run(hash(key),session,code,time+ticketLifetime);
+      const ticketHash=hash(key);
+
+      putTicket.run(ticketHash,session,code,time+ticketLifetime);
+
+      if(callbackScheme!==legacyCallbackScheme)
+        putTicketCallback.run(ticketHash,callbackScheme);
+
       return key;
     },
     exchange(ticket,validSession){
       if(typeof ticket!=='string'||!secretPattern.test(ticket))return null;
       const time=now();
-      const record=takeTicket.get(hash(ticket),time);
+      const ticketHash=hash(ticket);
+
+      // Read before consuming the ticket because deleting it
+      // also removes its callback preference.
+      const callbackScheme=
+        getTicketCallback.get(ticketHash)?.scheme??legacyCallbackScheme;
+
+      const record=takeTicket.get(ticketHash,time);
       if(!record||!validSession(record.session))return null;
       const key=secret();
       expireBrowsers.run(time);
-      putBrowser.run(hash(key),record.session,time+browserLifetime,approvalTarget(record.code)?record.code:null);
+      const browserHash=hash(key);
+
+      putBrowser.run(
+        browserHash,
+        record.session,
+        time+browserLifetime,
+        approvalTarget(record.code)?record.code:null
+      );
+
+      if(callbackScheme!==legacyCallbackScheme)
+        putBrowserCallback.run(browserHash,callbackScheme);
+
       return {code:record.code,key,maxAge:browserLifetime/1000};
     },
     browserSession(key,target=null){
       if(typeof key!=='string'||!secretPattern.test(key))return null;
       return findBrowser.get(hash(key),now(),target)?.session??null;
+    },
+
+    browserContext(key,target=null){
+      if(typeof key!=='string'||!secretPattern.test(key))return null;
+      return findBrowser.get(hash(key),now(),target)??null;
     },
   };
 }

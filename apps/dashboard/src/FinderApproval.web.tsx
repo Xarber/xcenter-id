@@ -1,3 +1,9 @@
+import {
+  nativeCallbackURL,
+  legacyCallbackScheme,
+  isNativeCallbackScheme,
+  type NativeCallbackScheme
+} from './native-callback';
 import Skeleton from './Skeleton.web';
 import {useEffect,useState} from 'react';
 import {startAuthentication,startRegistration} from '@simplewebauthn/browser';
@@ -5,7 +11,7 @@ import {api,AccountApiError} from './web-account';
 import Reauthenticate from './Reauthenticate.web';
 import {KeyRound,LockKeyhole} from 'lucide-react';
 
-type Approval={name:string;method:'pin'|'passkey';operation:'open'|'rename'|'delete'|'enroll';destination?:string;native?:boolean;desktop?:boolean};
+type Approval={name:string;method:'pin'|'passkey';operation:'open'|'rename'|'delete'|'enroll';destination?:string;native?:boolean;desktop?:boolean;callbackScheme?:NativeCallbackScheme};
 export default function FinderApproval({ticket,proof}:{ticket:string;proof?:string}){
   const [approval,setApproval]=useState<Approval|null>(null);
   const [pin,setPin]=useState('');
@@ -32,7 +38,18 @@ export default function FinderApproval({ticket,proof}:{ticket:string;proof?:stri
       }
       await api('files/finder',{action:'confirm',ticket,...auth,...credentials});
       setPin('');setDone(true);
-      if(approval.native)window.location.href='authnjs-dashboard://folder-approval?ticket='+encodeURIComponent(ticket);
+      if(approval.native){
+        const callbackScheme=approval.callbackScheme===undefined
+          ?legacyCallbackScheme
+          :approval.callbackScheme;
+
+        if(!isNativeCallbackScheme(callbackScheme))
+          throw new Error('Invalid authentication callback scheme.');
+
+        window.location.href=
+          nativeCallbackURL('folder-approval',callbackScheme)+
+          '?ticket='+encodeURIComponent(ticket);
+      }
     }catch(error){setError(error instanceof Error?error.message:'Could not unlock the folder.');}
     finally{setBusy(false);}
   }

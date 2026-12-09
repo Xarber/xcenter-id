@@ -1,3 +1,5 @@
+import {isAuthenticationCallback} from './native-callback';
+import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links';
 import ContainerPreferences from './ContainerPreferences';
 import {clearInterruptedPhotoImports} from './native-files';
 import {useDialog} from './dialog-model';
@@ -132,6 +134,8 @@ function NativeAccount() {
   const [startup,setStartup]=useState<{onboarded:string|null;seen:string|null}|null>(null);
   const [foreground,setForeground]=useState(AppState.currentState==='active');
   const [incomingVersion,setIncomingVersion]=useState<string|null>(null);
+  const [incomingPublicLink,setIncomingPublicLink]=useState<string|null>(null);
+  const lastPublicLink=useRef<{value:string;time:number}|null>(null);
   const [entryBusy,setEntryBusy]=useState(false);
   const [introStep,setIntroStep]=useState(0);
   const [developer,setDeveloper]=useState(false);
@@ -158,6 +162,34 @@ function NativeAccount() {
   },[]);
   useEffect(()=>{
     const update=(url:string)=>{
+      // Authentication responses belong to the active
+      // AuthSession transaction, not the dashboard router.
+      if(isAuthenticationCallback(url))return;
+
+      const linkedRelease=/^(?:authnjs-dashboard|xcenter-id):\/\/(?:\/)?changelog\/((?:authnjs-)?\d+\.\d+\.\d+)$/.exec(url)?.[1];
+
+      if(linkedRelease&&releaseByVersion(linkedRelease)){
+        setIncomingVersion(linkedRelease);
+        return;
+      }
+
+      if(url.toLowerCase().startsWith('xcenter-id:')){
+        const parsed=parseDesktopLink(url);
+        if(!parsed)return;
+
+        const now=Date.now();
+        const previous=lastPublicLink.current;
+
+        if(previous?.value===parsed.href&&now-previous.time<1500)
+          return;
+
+        lastPublicLink.current={value:parsed.href,time:now};
+        setIncomingPublicLink(parsed.href);
+        return;
+      }
+
+      // Never send the existing private callback URLs
+      // through the public navigation handler.
       const version=/^authnjs-dashboard:\/\/(?:\/)?changelog\/((?:authnjs-)?\d+\.\d+\.\d+)$/.exec(url)?.[1];
       if(version&&releaseByVersion(version))setIncomingVersion(version);
     };
@@ -184,6 +216,107 @@ function NativeAccount() {
       setReleaseNotes(incomingVersion);setIncomingVersion(null);
     }
   },[loading,pending,foreground,incomingVersion,startup]);
+  useEffect(()=>{
+    if(!incomingPublicLink||
+       loading||pending||entryBusy||locked||
+       !foreground||!token||!account?.profile||
+       startup||intro||releaseNotes)return;
+
+    const url=parseDesktopLink(incomingPublicLink);
+
+    setIncomingPublicLink(null);
+
+    if(!url)return;
+
+    closeSidebar();
+
+    if(isSignInLink(url)){
+      if(isBrowserAuthorization(url)){
+        showDialog(
+          'Sign-in requested',
+          'Review this authorization request in your browser.',
+          [
+            {text:'Cancel',style:'cancel'},
+            {text:'Review request',onPress:()=>{
+              void openBrowserAsync(url.href).catch(()=>{
+                setError('Could not open the authorization request.');
+              });
+            }}
+          ]
+        );
+        return;
+      }
+
+      const page=pages.find(candidate=>candidate[0]==='device-signin')!;
+
+      if(url.pathname==='/device'&&!url.searchParams.has('code')){
+        setTab(page);
+        return;
+      }
+
+      const request=url.pathname==='/device'
+        ?{code:url.searchParams.get('code')}
+        :{target:url.pathname};
+
+      const requestAccount=token;
+      const requestLink=url.href;
+
+      // Load an authenticated, session-bound review.
+      // Approval still requires an explicit user decision.
+      void nativeRequest('device/review',requestAccount,request)
+        .then(review=>{
+          if(activeRef.current!==requestAccount||
+             lastPublicLink.current?.value!==requestLink)return;
+
+          setRoutes([
+            ...sidebarNativeRoutes('device-signin','devices'),
+            {
+              ...nativeRoute('device-signin'),
+              detail:{kind:'device-review',review}
+            }
+          ]);
+        })
+        .catch(()=>{
+          if(activeRef.current===requestAccount&&
+             lastPublicLink.current?.value===requestLink)
+            setError('This sign-in request could not be opened or has expired.');
+        });
+
+      return;
+    }
+
+    const pageId=url.pathname==='/'?'dashboard':url.pathname.slice(1);
+    const page=pages.find(candidate=>candidate[0]===pageId);
+
+    if(page&&!url.search){
+      setTab(page);
+      return;
+    }
+
+    if(pageId==='changelog'){
+      setReleaseNotes('history');
+      return;
+    }
+
+    // Deep folder and documentation routes remain available
+    // in the browser until equivalent native routes are added.
+    showDialog(
+      'Open X-Center ID page',
+      'This page needs to open in your browser.',
+      [
+        {text:'Cancel',style:'cancel'},
+        {text:'Open page',onPress:()=>{
+          void openBrowserAsync(url.href).catch(()=>{
+            setError('Could not open this page.');
+          });
+        }}
+      ]
+    );
+  },[
+    incomingPublicLink,loading,pending,entryBusy,locked,
+    foreground,token,account?.profile,startup,intro,releaseNotes
+  ]);
+
   function acknowledge(){
     void AsyncStorage.setItem(seenReleaseKey,currentRelease.version).catch(()=>{});
   }

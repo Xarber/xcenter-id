@@ -481,8 +481,8 @@ export default function WebApp(){
   const mailRoute=/^mail\/[0-9a-f-]{36}$/.test(path);
   const next=path==='native-session'||path==='reauth'?window.location.pathname+window.location.search:
     new URLSearchParams(window.location.search).get('continue')??(friendReturn||(backupRoute||permissionRoute||mailRoute||profileSection?'/'+path:''));
-  const nativeReturn=/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}$/;
-  const finderContinuation=/^\/files#finder-approval=[A-Za-z0-9_-]{43}(?:&account=[a-z0-9._-]{3,24})?$/;
+  const nativeReturn=/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}(?:&callback_scheme=(?:authnjs-dashboard|xcenter-id))?$/;
+  const finderContinuation=/^\/files#finder-approval=[A-Za-z0-9_-]{43}(?:&account=[a-z0-9._-]{3,24})?(?:&callback_scheme=(?:authnjs-dashboard|xcenter-id))?$/;
   const finderTicket=path==='files'?new URLSearchParams(window.location.hash.slice(1)).get('finder-approval'):null;
   const finderAccount=path==='files'?new URLSearchParams(window.location.hash.slice(1)).get('account'):null;
   const fileContinuation=/^\/files(?:\?(?:folder=[0-9a-f-]{36}(?:&new=secure)?|new=secure))?$/;
@@ -679,7 +679,11 @@ export default function WebApp(){
       <button className="xc-button xc-secondary" disabled={busy} onClick={()=>{
         const target=path==='native-session'?window.location.pathname+window.location.search:continuation!;
         const params=new URL(target,window.location.origin).searchParams;setBusy(true);
-        void api('native/authorize',{challenge:params.get('challenge'),state:params.get('state')})
+        void api('native/authorize',{
+          challenge:params.get('challenge'),
+          state:params.get('state'),
+          callback_scheme:params.get('callback_scheme')??undefined
+        })
           .then(result=>window.location.assign(result.location)).catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
       }}>Return to the app</button>}
     <button className="xc-button xc-secondary" onClick={()=>window.location.reload()}>Check again</button>
@@ -689,7 +693,12 @@ export default function WebApp(){
 
   if(finderTicket&&/^[A-Za-z0-9_-]{43}$/.test(finderTicket)){
     if(finderAccount&&/^[a-z0-9._-]{3,24}$/.test(finderAccount)&&account.profile?.username!==finderAccount){
-      const destination='/files#finder-approval='+finderTicket+'&account='+finderAccount;
+      const callbackScheme=
+        folderApprovalParams.get('callback_scheme')==='xcenter-id'
+          ?'&callback_scheme=xcenter-id':'';
+
+      const destination='/files#finder-approval='+finderTicket+
+        '&account='+finderAccount+callbackScheme;
       return <main className="xc-setup"><Logo href="/dashboard"/><section className="xc-card xc-pad xc-stack">
         <h1>Choose the matching account</h1><p>This Finder request belongs to @{finderAccount}.</p>
         <AccountSwitcher entries={browserAccounts.filter(entry=>entry.username===finderAccount)} destination={destination}
@@ -704,13 +713,17 @@ export default function WebApp(){
     const params=new URLSearchParams(window.location.search);
     const challenge=params.get('challenge');
     const state=params.get('state');
-    const valid=!!challenge&&!!state&&nativeReturn.test('/native-session?challenge='+challenge+'&state='+state);
+    const valid=!!challenge&&!!state&&
+      nativeReturn.test(window.location.pathname+window.location.search);
     return <div className="xc-setup"><Logo href="/"/><section className="xc-card xc-pad xc-stack">
       <h1>Sign in to X-Center ID on your device</h1>
       <div className="xc-native-consent-account"><small>Signing in as</small><button className="xc-native-account-choice" aria-label="Switch account" onClick={()=>setSwitching(!switching)}><span className="xc-avatar">{account.profile.hasPicture?<img src="/account/avatar" alt=""/>:<UserRound size={20}/>}</span><span><strong>{account.profile.givenName} {account.profile.surname}</strong><small>@{account.profile.username}</small></span><ChevronRight size={20}/></button><TrustBadges verified={account.verified} admin={account.admin}/></div>
       {valid?<button className="xc-button xc-primary" disabled={busy} onClick={()=>{
         setBusy(true);
-        void api('native/authorize',{challenge,state}).then(({location})=>window.location.assign(location))
+        void api('native/authorize',{
+          challenge,state,
+          callback_scheme:params.get('callback_scheme')??undefined
+        }).then(({location})=>window.location.assign(location))
           .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
       }}>Return to the app <ArrowRight size={17}/></button>:<p>Start sign-in from the X-Center ID app.</p>}
       {valid&&!busy&&switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} destination={continuation??'/dashboard'} add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(continuation!):undefined} onError={setNotice}/>}
@@ -721,7 +734,7 @@ export default function WebApp(){
   if(path==='reauth')return <main className="xc-setup"><Logo href="/"/><Reauthenticate
     request={new URLSearchParams(window.location.search).get('request')??undefined}
     complete={()=>{const target=new URLSearchParams(window.location.search).get('continue');
-      window.location.assign(target&&/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}$/.test(target)?target:'/admin');}}/></main>;
+      window.location.assign(target&&/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}(?:&callback_scheme=(?:authnjs-dashboard|xcenter-id))?$/.test(target)?target:'/admin');}}/></main>;
   const profile=account.profile;
   if(!profile) return <div className="xc-setup"><Logo href="/"/><div className="xc-page-title">
     <span className="xc-pill"><Fingerprint size={15}/> Passkey saved</span><h1>Set up your profile</h1>
@@ -774,6 +787,13 @@ export default function WebApp(){
   else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><section className="xc-card xc-pad">
     <div className="xc-list-row xc-first-setting"><span>Mail app access</span><a className="xc-button xc-secondary" href="/mail-clients">Manage mail clients</a></div>
     {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>Desktop settings</strong><p>Finder access, background operation and launch at login.</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">Open desktop settings</a></div>}
+    {!isDesktopDashboard&&<div className="xc-list-row">
+      <div>
+        <strong>X-Center ID app</strong>
+        <p>Continue in the installed desktop or mobile app.</p>
+      </div>
+      <a className="xc-button xc-secondary" href="xcenter-id://settings">Open in app</a>
+    </div>}
     <ContainerPreferences/><div className="xc-list-row"><span>Feedback and support</span><a className="xc-button xc-secondary" href="/support">Contact support</a></div>
     <div className="xc-list-row"><div className="xc-row-head"><CircleHelp size={22}/><div><strong>Introduction</strong><p>See how your X-Center ID works.</p></div></div><button className="xc-button xc-secondary" onClick={()=>setIntro(true)}>View introduction</button></div>
     <div className="xc-list-row"><strong>Version history</strong><a className="xc-button xc-secondary" href="/changelog?from=settings">View changelog</a></div>

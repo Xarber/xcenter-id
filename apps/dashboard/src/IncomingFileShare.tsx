@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {requireNativeModule} from 'expo';
 import {ActivityIndicator,Alert,Modal,Pressable,ScrollView,Text,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {Ionicons} from '@expo/vector-icons';
@@ -8,6 +9,29 @@ import {nativeRequest} from './native-account';
 import {destinationLabels,type FolderDestination} from './file-destinations';
 import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
+
+type ForwardedDocument={
+  id:string;
+  uri?:string;
+  name?:string;
+  mime?:string;
+  error?:string;
+};
+
+type IncomingDocumentModule={
+  getPendingFile:()=>ForwardedDocument|null;
+  clearPendingFile:(id:string)=>void;
+};
+
+let incomingDocument:IncomingDocumentModule|null=null;
+
+try{
+  incomingDocument=requireNativeModule<IncomingDocumentModule>(
+    'XIDIncomingDocument'
+  );
+}catch{
+  // Android and earlier builds retain Expo Sharing.
+}
 
 type Destination=FolderDestination&{
   kind?:string|null;
@@ -53,20 +77,47 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
     clearSharedPayloads
   }=useIncomingShare();
 
+  const [forwarded,setForwarded]=useState<ForwardedDocument|null>(null);
+
+  useEffect(()=>{
+    if(!incomingDocument)return;
+
+    const refresh=()=>{
+      try{
+        const next=incomingDocument?.getPendingFile()??null;
+
+        setForwarded(previous=>
+          previous?.id===next?.id?previous:next
+        );
+      }catch{}
+    };
+
+    refresh();
+
+    const timer=setInterval(refresh,750);
+
+    return ()=>clearInterval(timer);
+  },[]);
+
+  const expoShare=sharedPayloads.length>0;
+  const localDocument=expoShare?null:forwarded;
+
   const payload=resolvedSharedPayloads.length===1
     ?resolvedSharedPayloads[0]:undefined;
 
-  const uri=payload?.contentUri??'';
-  const name=payload?.originalName??'';
-  const mime=payload?.contentMimeType??payload?.mimeType??'';
+  const uri=localDocument?.uri??payload?.contentUri??'';
+  const name=localDocument?.name??payload?.originalName??'';
+  const mime=localDocument?.mime??payload?.contentMimeType??payload?.mimeType??'';
 
-  const supported=!!payload&&
-    ['file','image','video','audio'].includes(payload.shareType)&&
+  const supported=(
+      !!localDocument&&!localDocument.error||
+      !!payload&&['file','image','video','audio'].includes(payload.shareType)
+    )&&
     uri.startsWith('file://')&&!!name&&
     !/[\\/\u0000-\u001f]/.test(name)&&
     name!=='.'&&name!=='..'&&name.length<=160;
 
-  const visible=sharedPayloads.length>0;
+  const visible=expoShare||!!localDocument;
   const [folders,setFolders]=useState<Destination[]>([]);
   const [destination,setDestination]=useState<string|null>(null);
   const [loading,setLoading]=useState(false);
@@ -120,8 +171,17 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
 
   const destinations=availableDestinations(folders,candidateKind(name,mime));
 
+  function clearIncoming(){
+    if(localDocument){
+      incomingDocument?.clearPendingFile(localDocument.id);
+      setForwarded(null);
+    }else{
+      clearSharedPayloads();
+    }
+  }
+
   function dismiss(){
-    if(!busy)clearSharedPayloads();
+    if(!busy)clearIncoming();
   }
 
   async function upload(){
@@ -178,7 +238,7 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
       await nativeRequest('files/uploads/'+id,token,{},'POST');
       id=undefined;
 
-      clearSharedPayloads();
+      clearIncoming();
       onUploaded();
       Alert.alert('Upload complete',name+' was saved to your files.');
     }catch(error){
@@ -211,9 +271,9 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
         </Text>
         <Text style={{color:colors.muted}}>Uploading to @{username}</Text>
 
-        {isResolving?<ActivityIndicator/>:
+        {expoShare&&isResolving?<ActivityIndicator/>:
           !supported?<Text style={{color:colors.ink}}>
-            {resolveError?.message??'Share one local file at a time. Text and web links are not supported here.'}
+            {localDocument?.error??resolveError?.message??'Share one local file at a time. Text and web links are not supported here.'}
           </Text>:<>
             <View style={{flexDirection:'row',alignItems:'center',gap:12,padding:14,borderRadius:12,backgroundColor:colors.panel}}>
               <Ionicons name="document-outline" size={26} color={colors.accent}/>

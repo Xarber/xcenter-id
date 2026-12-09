@@ -30,7 +30,7 @@ export default function MediaPlayer({id,token,onTime,onDuration,paused=false,imm
   useEffect(()=>{onTime(currentTime);onDuration(duration);},[currentTime,duration]);
   return <View style={{flex:1,minHeight:0}}>
     <Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?"Show preview controls":"Hide preview controls"} onPress={onToggleChrome}><View pointerEvents="none" style={{flex:1}}><VideoView player={player} style={{flex:1}} nativeControls={false} contentFit="contain" surfaceType="textureView" onFirstFrameRender={()=>setFirstFrame(true)}/>
-      {!firstFrame&&!!poster&&<View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+      {!firstFrame&&!!poster&&<View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Image source={{uri:poster}} resizeMode="contain" style={{width:'100%',height:'100%'}} accessible={false}/>
       </View>}
     </View></Pressable>

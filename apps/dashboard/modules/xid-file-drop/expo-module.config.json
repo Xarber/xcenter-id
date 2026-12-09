@@ -6,7 +6,11 @@
   "apple": {
     "modules": [
       "XIDFileDropModule",
-      "XIDPdfModule"
+      "XIDPdfModule",
+      "XIDIncomingDocumentModule"
+    ],
+    "appDelegateSubscribers": [
+      "XIDIncomingDocumentSubscriber"
     ]
   },
   "android": {

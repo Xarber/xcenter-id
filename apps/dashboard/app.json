@@ -3,12 +3,34 @@
     "name": "X-Center ID",
     "slug": "authnjs-dashboard",
     "version": "1.9.7",
-    "scheme": "authnjs-dashboard",
+    "scheme": [
+      "authnjs-dashboard",
+      "xcenter-id"
+    ],
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "buildNumber": "52",
-      "bundleIdentifier": "com.xarber.authnjs.dashboard"
+      "bundleIdentifier": "com.xarber.authnjs.dashboard",
+      "infoPlist": {
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "X-Center ID documents",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.image",
+              "public.movie",
+              "public.audio",
+              "public.text",
+              "public.source-code",
+              "com.adobe.pdf",
+              "public.zip-archive"
+            ]
+          }
+        ],
+        "LSSupportsOpeningDocumentsInPlace": false
+      }
     },
     "android": {
       "versionCode": 52,

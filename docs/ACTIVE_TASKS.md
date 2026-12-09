@@ -1192,3 +1192,399 @@ Remaining operational follow-ups:
 These operational issues were not modified during this release.
 Historical reviews, feature verification and secure library
 archive import/export remain deferred.
+
+
+### 9 December — 1.9.7 user acceptance findings
+
+User manually tested the deployed web dashboard, desktop and
+native mobile applications. Everything else appears to work,
+subject to remaining detailed verification and historical reviews.
+
+Target follow-up release: 1.9.8, mobile build 53.
+
+#### Desktop and web
+
+- Selection toolbar regression (AUTHN-301/302):
+  Selecting items inside a library removes the ellipsis overflow
+  control and causes toolbar buttons to overflow. Preserve the
+  responsive overflow menu in selection mode and ensure selection
+  cancellation remains accessible.
+
+#### Native mobile
+
+- Preview dialog presentation (AUTHN-303/304):
+  Share with friends and Move dialogs are not visible until the
+  user closes the current preview. Present these dialogs above
+  the active preview, preserving navigation and selection state.
+  Searchable friend selection also remains outstanding.
+
+- Keyboard and editor layout (AUTHN-301):
+  Add an explicit keyboard dismissal action to the native editor.
+  Respect safe-area and keyboard insets so Save and Cancel remain
+  accessible while typing, including multiline and landscape
+  editing.
+
+- Native PDF gestures (AUTHN-300):
+  Add pinch-to-zoom, document scrolling and panning while zoomed.
+  Prefer platform-native document interaction where practical.
+  Keep bounded memory usage, authenticated downloads and graceful
+  failure handling.
+
+- Incoming sharing (AUTHN-305):
+  User reports that incoming sharing does not work under
+  LiveContainer. Investigate share extension installation,
+  entitlements, payload delivery and hosting limitations.
+  Distinguish application defects from LiveContainer limitations.
+  Direct-install iOS and Android functionality remain unverified.
+
+- Landscape photo carousel (AUTHN-307):
+  Horizontal snapping and rotation now work correctly.
+  High-quality previews reload when switching between photos.
+  Cache previews with bounded, account-isolated storage and
+  recalculate vertical alignment when the selected item changes.
+  Preserve the working horizontal snapping implementation.
+
+#### Desktop Finder
+
+- Library uploads remain broken (AUTHN-306, highest priority):
+  Finder reported success when uploading TXT into a photo library
+  and an image into a notes library. The files disappeared after
+  reconnecting the volume.
+
+  A compatible photo upload also reported success but was not
+  observed in the dashboard. Uploading through X-Center ID works.
+
+  Finder must propagate actual server upload failures. It must
+  never acknowledge an incompatible or uncommitted real file as
+  a successful upload. Investigate transient metadata and
+  zero-byte probe handling, upload finalization and MOVE behavior.
+
+  Preserve working Finder deletion and rename operations.
+  Maintain strict app-container mutation restrictions.
+
+#### Preserved outstanding work
+
+- Secure .library archive import/export (AUTHN-309).
+- Historical Antigravity and NVIDIA contribution reviews
+  (AUTHN-310).
+- Remaining detailed regression and security verification.
+- Inactive automatic backup timer and appliance root capacity.
+- Reported dependency vulnerabilities.
+
+Do not mark untested edge cases verified solely because no
+additional user-facing defects were reported.
+
+
+### 9 December — desktop authorization link handling
+
+Target release: 1.9.8.
+
+- Accept external X-Center ID links in the Electron application.
+- Ordinary supported dashboard links should open the app directly.
+- Incoming authorization links should generate a local
+  notification titled "Sign-in requested". Clicking it must
+  open the exact authorization request for explicit review.
+- Preserve the complete authorization request, including its
+  state and other required protocol parameters.
+- Never grant consent automatically.
+- Never expose authorization parameters in notifications or logs.
+- Reject non-HTTPS targets, deceptive domains and invalid links.
+- Support cold starts and already-running instances.
+- Deduplicate repeated notifications for the same request.
+- Preserve app-initiated external browser authentication,
+  passkeys, account linking and existing callback handling.
+- Do not register as the operating system's default HTTPS browser.
+- Provide a custom-protocol browser-to-app handoff.
+- Investigate signed macOS associated domains separately:
+  ad-hoc preview builds cannot establish a trusted HTTPS
+  association merely by registering a URL scheme.
+- Evaluate an opt-in browser integration for transparent
+  interception of ordinary HTTPS links on unsupported platforms.
+- Preserve a browser fallback whenever the desktop app is
+  unavailable or notification delivery is unsupported.
+
+Status: URL parser and application-protocol packaging prepared.
+Main-process routing, notification delivery, browser handoff,
+authentication exclusions and platform verification pending.
+
+Native PDF follow-up: iOS PDFKit continuous document view,
+pinch zoom and panning implemented in source. Android gesture
+support and physical-device verification remain pending.
+
+
+### 9 December — cross-platform xcenter-id protocol
+
+Extend the application-specific URL protocol to iOS and Android,
+including ad-hoc and sideloaded builds wherever the host permits
+registration of guest application schemes.
+
+Supported examples:
+
+- xcenter-id://
+- xcenter-id://files
+- xcenter-id://settings
+- xcenter-id://devices
+- xcenter-id://device?code=ABC123
+- xcenter-id://open?url=<percent-encoded first-party HTTPS URL>
+
+Desktop packaging registers xcenter-id and the Electron main
+process handles initial launch, second-instance arguments and
+macOS open-url events.
+
+Incoming desktop authorization links generate a generic local
+notification. Clicking a device approval request opens the app.
+OAuth interactions that require browser state retain a browser
+fallback. No authorization parameters are shown in notifications.
+Pending notification state is bounded and expires after five
+minutes. Click delivery after process termination is not assumed.
+
+Native configuration registers xcenter-id in addition to the
+existing authnjs-dashboard callback protocol. Supported dashboard
+routes navigate inside the app. Incoming authorization links
+currently open an explicit review prompt with browser fallback;
+integration into the existing native approval screen is pending.
+
+Private passkey callbacks and browser-initiated authentication
+flows remain unchanged. Reject untrusted domains, unsupported
+routes, private handoff fragments and credential-bearing ordinary
+navigation links.
+
+Remaining:
+- Integrate incoming device links with the existing native
+  DeviceSignIn review component.
+- Add an explicit Open in X-Center ID browser handoff without
+  redirecting app-initiated browser authentication.
+- Verify installed protocol registration and notification clicks.
+- Verify LiveContainer guest scheme handling separately.
+- Never treat custom schemes as cryptographic proof of ownership.
+
+
+### 9 December — dual authentication callback compatibility
+
+Support both authnjs-dashboard:// and xcenter-id:// for the
+existing native authentication return routes.
+
+Required equivalent routes:
+- session
+- reauth
+- folder-approval
+- passkey-cleanup
+- device-review
+
+The initiating transaction selects its expected scheme.
+The server must return through the selected scheme and
+preserve existing state, proof, verifier, expiry, ticket,
+session and account-binding checks.
+
+Do not globally replace the legacy scheme or weaken exact
+callback validation. Do not treat either custom scheme as
+verified application ownership.
+
+Old installed versions must continue working. Keep the
+legacy scheme registered even when changing the preferred
+scheme to xcenter-id in a later migration.
+
+Batch 19:
+- Added native and server callback construction helpers.
+- Added exact native callback parsing.
+- Added selectable passkey cleanup callbacks.
+- Reserved authentication callbacks outside public navigation.
+- Added incoming account and application approval links.
+- Connected supported native approval links to the existing
+  authenticated device-review endpoint and review interface.
+
+Still pending:
+- Session/login callback negotiation.
+- Reauthentication callback negotiation.
+- Protected folder callback negotiation.
+- Device review return callback negotiation.
+- All installed-device and browser compatibility verification.
+
+The new scheme is not yet a complete replacement for the
+legacy authentication protocol.
+
+
+### 9 December — authentication callback integration
+
+Batch 20 connects the selected callback scheme to:
+
+- Native passkey sign-in and signup.
+- Browser-based native account authorization.
+- QR sign-in native continuation validation.
+- Protected folder approval and passkey enrollment.
+- Folder approval browser account switching.
+- Existing device-review redirect construction helper.
+
+Legacy clients continue using authnjs-dashboard. New code can
+explicitly select xcenter-id. The central default remains legacy.
+
+Native callback scheme selection does not replace state,
+PKCE verification, single-use authorization codes, folder
+ticket validation or server-side approval.
+
+No SecureStore keys, account identifiers or application
+bundle identifiers have been changed.
+
+Remaining callback integration:
+- Reauthentication request-bound scheme selection.
+- Legacy browser-based device-review scheme negotiation.
+- Check every remaining native-session and finder-approval
+  continuation validator for compatibility.
+- Verify old and new schemes before making xcenter-id default.
+
+Installed-device, browser and server verification remain
+outstanding.
+
+
+### 9 December — dual callback implementation complete in source
+
+Batch 21 integrates selectable native reauthentication and
+the existing browser-based device-review return callbacks.
+
+Both callback schemes are supported by the authentication
+implementation. The native callback default remains legacy
+until an explicit migration changes that preference.
+
+The reauthentication callback preference is bound to the
+server-side confirmation request. Device browser review
+preferences follow the one-time handoff ticket into its
+authenticated browser context.
+
+Protected folder callback preferences are bound to their
+server-side approval tickets. Existing folder status checks,
+account binding, credential verification and cancellation
+remain unchanged.
+
+The additional SQLite tables preserve the column layouts of
+existing confirmation and device handoff tables for rollback
+compatibility. Database migration and rollback behavior have
+not yet been verified.
+
+For a subsequent migration:
+- Change defaultCallbackScheme to publicCallbackScheme.
+- Keep the legacy scheme registered and accepted.
+- Retain the old-server and old-client compatibility paths.
+- Do not rename storage keys or unrelated application IDs.
+- Never route authentication returns as public dashboard links.
+- Verify both schemes against the real authentication flows.
+
+Current native device review continues to use the direct
+authenticated review API. The browser fallback is supported
+through openNativeDeviceBrowserReview.
+
+All new callback flows remain unverified on installed devices.
+
+
+### 9 December — Android native PDF interaction
+
+Added a native Android PdfRenderer document view with:
+- Continuous vertical page scrolling.
+- Pinch-to-zoom and horizontal panning.
+- Double-tap zoom.
+- Individual page dimensions.
+- Approximate rotation reading-position preservation.
+- Worker-thread rendering of visible pages.
+- A bounded 24 MiB bitmap cache.
+- A single outstanding rendering operation.
+- Validated private PDF cache paths.
+
+The Android reader supports documents up to 128 MiB and
+5000 pages. It is a raster document view, unlike the iOS
+PDFKit reader. Selectable PDF text and kinetic scrolling
+are not implemented in the Android reader.
+
+The external download option and existing authenticated
+PDF download remain available.
+
+Both native PDF implementations require compilation and
+physical-device verification.
+
+Batch 21 completed dual callback source integration and
+passed JavaScript syntax checks. The legacy callback scheme
+remains the default. Authentication runtime verification
+and SQLite migration/rollback verification remain pending.
+
+
+### 9 December — incoming document fallback and browser handoff
+
+Batch 23 stopped before applying changes because an existing
+cache-cleanup source anchor did not match. Batch 23A replaces
+that approach with cleanup inside the native document receiver.
+
+Added an iOS document-opening receiver independent of Expo
+Sharing. It accepts actual OS-delivered file URLs with
+security-scoped access or files in the standard Documents Inbox.
+
+Files are copied into private temporary storage, bounded to
+512 MiB and checked against available storage. Abandoned copies
+older than one hour are cleaned on receiver initialization.
+Pending documents expire after 30 minutes.
+
+One incoming document is supported at a time. Uploads use the
+existing authenticated destination picker and require explicit
+user confirmation. Public custom-protocol links cannot supply
+local file paths.
+
+LiveContainer compatibility remains unverified. Guest file
+forwarding must deliver a compatible OS file URL with the
+required access. Do not weaken the local-file access checks
+merely to accommodate an unverified forwarding implementation.
+
+Added an explicit Open in X-Center ID link to external account
+approval pages, excluding desktop-initiated sign-in and native
+browser review. Existing browser approval remains available.
+
+Added version-specific changelog links under both URL schemes.
+Fixed the React Native absoluteFillObject compatibility error.
+
+Remaining: native document delivery verification, LiveContainer
+verification, equivalent explicit handoff affordances for app
+authorization and ordinary dashboard pages, compilation
+corrections, release preparation and deployment.
+
+
+### 9 December — 1.9.8 final source preflight
+
+Batch 23A successfully implemented the iOS incoming-document
+fallback, explicit external account approval handoff and
+dual-protocol changelog links.
+
+The dashboard TypeScript compiler completed successfully
+with exit code 0 after correcting the video poster style.
+
+Batch 24 adds explicit browser-to-app handoff for delegated
+application approval requests and the web Settings page.
+
+Ordinary OAuth interactions remain in their originating
+browser. Desktop-initiated browser authentication is not
+automatically redirected into the desktop or mobile app.
+
+The shared xcenter-id protocol supports explicit links on
+desktop and native mobile. Automatic system-wide HTTPS
+association or browser interception is not implemented.
+A custom protocol alone cannot provide that capability.
+
+Finder upload acknowledgement now additionally binds
+unfinished temporary probes to the write lock and verifies
+the expected committed file identifier returned by the API.
+
+Release target remains 1.9.8, mobile build 53.
+
+Source implementation is not physical-device verification.
+Outstanding verification includes:
+- Real Finder uploads, including incompatible library files.
+- Native preview Share and Move presentation.
+- Keyboard dismissal, safe areas and editor layout.
+- PDFKit and Android PDF gesture behavior.
+- High-quality photo caching and vertical alignment.
+- Direct-install and LiveContainer incoming sharing.
+- Desktop protocol registration and notification delivery.
+- Native protocol registration and incoming authorization.
+- Both authentication callback schemes and database rollback.
+- Preservation of browser authentication initiated by the app.
+
+The legacy authentication callback remains the default.
+Both schemes remain registered.
+
+Secure .library archive import/export, historical contribution
+reviews and detailed regression suites remain deferred.

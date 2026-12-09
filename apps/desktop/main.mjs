@@ -1,4 +1,5 @@
-import {app, BrowserWindow, dialog, Menu, session, shell, Tray, nativeImage, ipcMain} from 'electron';
+import {app, BrowserWindow, dialog, Menu, session, shell, Tray, nativeImage, ipcMain, Notification} from 'electron';
+import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links.mjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {readFile,access} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -15,6 +16,11 @@ import {createProviderHost,nativeProviderControl} from './file-provider-host.mjs
 const offlinePage = fileURLToPath(new URL('./offline.html', import.meta.url));
 const mac = process.platform === 'darwin';
 let window;
+let deepLinksReady=false;
+const pendingDeepLinks=[];
+const signInNotifications=new Map();
+const signInLifetime=5*60*1000;
+const maxPendingLinks=8;
 let finder,cloudFinder,accountSession,tray,settingsWindow,preferencesPath;
 let preferences={runInBackground:true},finderStatus='Connecting account files…',quitting=false;
 const settingsPage=fileURLToPath(new URL('./desktop-settings.html',import.meta.url));
@@ -29,6 +35,107 @@ function showWindow(){
   if(window.isMinimized())window.restore();
   window.show();window.focus();
 }
+function openIncomingPage(url){
+  if(quitting)return;
+
+  // Full OAuth interactions must preserve the external
+  // browser's cookies and registered callback behavior.
+  if(isBrowserAuthorization(url)){
+    openExternal(url.href);
+    return;
+  }
+
+  showWindow();
+
+  if(window&&!window.isDestroyed())
+    void window.loadURL(url.href).catch(()=>undefined);
+}
+
+function presentSignInRequest(url){
+  if(quitting)return;
+
+  const key=url.href;
+
+  if(signInNotifications.has(key))return;
+
+  if(!Notification.isSupported()){
+    openIncomingPage(url);
+    return;
+  }
+
+  // Bound notification state to prevent unbounded memory use.
+  if(signInNotifications.size>=maxPendingLinks)return;
+
+  let notification;
+
+  const release=()=>{
+    const entry=signInNotifications.get(key);
+    if(!entry)return;
+    clearTimeout(entry.timer);
+    signInNotifications.delete(key);
+    try{entry.notification.close();}catch{}
+  };
+
+  const review=()=>{
+    if(!signInNotifications.has(key)||quitting)return;
+    release();
+    openIncomingPage(url);
+  };
+
+  try{
+    notification=new Notification({
+      title:'Sign-in requested',
+      body:'Click to review the authorization request.',
+      timeoutType:'never'
+    });
+
+    const timer=setTimeout(release,signInLifetime);
+    timer.unref?.();
+
+    signInNotifications.set(key,{notification,timer});
+
+    notification.once('click',review);
+    notification.once('failed',review);
+    notification.show();
+  }catch{
+    release();
+    openIncomingPage(url);
+  }
+}
+
+function handleIncomingLink(value){
+  if(typeof value!=='string'||
+     !value.toLowerCase().startsWith('xcenter-id:'))
+    return false;
+
+  const url=parseDesktopLink(value);
+
+  if(!url)return false;
+
+  if(!deepLinksReady){
+    if(pendingDeepLinks.length<maxPendingLinks&&
+       !pendingDeepLinks.includes(url.href))
+      pendingDeepLinks.push(url.href);
+
+    return true;
+  }
+
+  if(isSignInLink(url))presentSignInRequest(url);
+  else openIncomingPage(url);
+
+  return true;
+}
+
+function handleIncomingArguments(argv){
+  let handled=false;
+
+  for(const value of argv){
+    if(handleIncomingLink(value))handled=true;
+  }
+
+  return handled;
+}
+
 function hideToMenuBar(){
   settingsWindow?.hide();
   window?.hide();
@@ -230,10 +337,28 @@ function createWindow(accountSession,{hidden=false}={}) {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => {
-    if(accountSession)showWindow();
+  // Register before readiness to receive macOS cold-start URLs.
+  app.on('open-url',(event,value)=>{
+    event.preventDefault();
+    handleIncomingLink(value);
   });
+
+  app.on('second-instance',(_event,argv)=>{
+    if(!handleIncomingArguments(argv)&&deepLinksReady)
+      showWindow();
+  });
+
+  // Windows/Linux deliver the first link via command-line args.
+  handleIncomingArguments(process.argv);
+
   app.whenReady().then(async () => {
+    if(process.platform==='win32')
+      app.setAppUserModelId('it.xcenter.id.desktop');
+
+    // The packaged macOS bundle declares the protocol in Info.plist.
+    // Register the exact app-specific protocol on other platforms.
+    if(!mac&&!process.defaultApp)
+      app.setAsDefaultProtocolClient('xcenter-id');
     accountSession = session.fromPartition('persist:xcenter-id');
     accountSession.setPermissionCheckHandler(() => false);
     accountSession.setPermissionRequestHandler((_contents, _permission, finish) => finish(false));
@@ -308,9 +433,21 @@ else {
       }
     }
     setMenu();
-    const hidden=mac&&preferences.runInBackground&&app.getLoginItemSettings().wasOpenedAtLogin;
+    const hidden=pendingDeepLinks.length>0||
+      mac&&preferences.runInBackground&&app.getLoginItemSettings().wasOpenedAtLogin;
+
     createWindow(accountSession,{hidden});
-    if(hidden)app.dock?.hide();
+    if(hidden&&mac)app.dock?.hide();
+
+    deepLinksReady=true;
+
+    for(const value of pendingDeepLinks.splice(0)){
+      const url=parseDesktopLink(value);
+      if(!url)continue;
+      if(isSignInLink(url))presentSignInRequest(url);
+      else openIncomingPage(url);
+    }
+
     app.on('activate',showWindow);
   });
   app.on('window-all-closed', () => { if (!mac) app.quit(); });

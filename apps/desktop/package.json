@@ -44,7 +44,8 @@
       "finder-listing-cache.mjs",
       "file-provider-host.mjs",
       "file-provider-broker.mjs",
-      "file-provider-domain.mjs"
+      "file-provider-domain.mjs",
+      "deep-links.mjs"
     ],
     "artifactName": "X-Center-ID-${version}-${os}-${arch}.${ext}",
     "mac": {
@@ -104,6 +105,14 @@
           "path": "/Applications"
         }
       ]
-    }
+    },
+    "protocols": [
+      {
+        "name": "X-Center ID",
+        "schemes": [
+          "xcenter-id"
+        ]
+      }
+    ]
   }
 }

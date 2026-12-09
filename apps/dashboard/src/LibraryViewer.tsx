@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
-import {Pressable,ScrollView,Share,Text,TextInput,View,useColorScheme} from 'react-native';
+import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,useColorScheme,useWindowDimensions} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer} from 'expo-video';
 import {useEvent} from 'expo';
@@ -38,6 +39,14 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       :items.find(item=>item.id===initialFileId)?.id??items[0]?.id??'');
   },[items,initialFileId]);
   const dark=useColorScheme()==='dark';
+  const insets=useSafeAreaInsets();
+  const {height:windowHeight}=useWindowDimensions();
+  const [keyboardHeight,setKeyboardHeight]=useState(0);
+  useEffect(()=>{
+    const show=Keyboard.addListener('keyboardDidShow',event=>setKeyboardHeight(event.endCoordinates.height));
+    const hide=Keyboard.addListener('keyboardDidHide',()=>setKeyboardHeight(0));
+    return ()=>{show.remove();hide.remove();};
+  },[]);
   const tokenColor=(t:CodeTokenType)=>t==='keyword'?(dark?'#c4b5fd':'#7c3aed'):t==='string'?(dark?'#86efac':'#15803d'):t==='comment'?colors.muted:t==='number'?(dark?'#fcd34d':'#b45309'):t==='type'?(dark?'#7dd3fc':'#0369a1'):colors.ink;
 
   const audio=(kind==='music'||kind==='recordings')&&(mode==='preview'||!onOpenPreview);
@@ -107,6 +116,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     setSaving(true);setStatus('');
     try{
       await request(apiPathPrefix+'/'+active.id,{text:draft},'PATCH');
+      Keyboard.dismiss();
       setText(draft);setEditing(false);await onRefresh();
     }catch(e){setStatus(e instanceof Error?e.message:'Could not save file.');}
     finally{setSaving(false);}
@@ -216,11 +226,34 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
         </View>}
 
         {(kind==='notes'||kind==='code')&&(editing?<View style={{gap:8,flex:mode==='preview'?1:undefined}}>
-          <TextInput multiline value={draft} onChangeText={setDraft} style={{minHeight:mode==='preview'?320:180,flex:mode==='preview'?1:undefined,textAlignVertical:'top',color:colors.ink,borderWidth:1,borderColor:colors.line,borderRadius:8,padding:10,fontFamily:kind==='code'?'monospace':undefined}}/>
-          <View style={{flexDirection:'row',gap:8}}>
-            <Pressable accessibilityRole="button" disabled={saving} onPress={()=>void saveNote()} style={{paddingHorizontal:14,paddingVertical:10,borderRadius:10,backgroundColor:colors.accent}}><Text style={{color:'#fff',fontWeight:'600'}}>Save</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={saving} onPress={()=>{setDraft(text);setEditing(false);}} style={{paddingHorizontal:14,paddingVertical:10,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.ink}}>Cancel</Text></Pressable>
+          <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8}}>
+            <Text style={{color:colors.muted}}>Editing file</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Dismiss keyboard" onPress={()=>Keyboard.dismiss()} style={{flexDirection:'row',alignItems:'center',gap:6,padding:8}}>
+              <Ionicons name="chevron-down-outline" size={18} color={colors.accent}/>
+              <Text style={{color:colors.accent,fontWeight:'600'}}>Hide keyboard</Text>
+            </Pressable>
           </View>
+          <View style={{flexDirection:'row',gap:8,paddingBottom:Math.max(4,insets.bottom)}}>
+            <Pressable accessibilityRole="button" disabled={saving} onPress={()=>void saveNote()} style={{paddingHorizontal:14,paddingVertical:10,borderRadius:10,backgroundColor:colors.accent}}><Text style={{color:'#fff',fontWeight:'600'}}>Save</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={saving} onPress={()=>{Keyboard.dismiss();setDraft(text);setEditing(false);}} style={{paddingHorizontal:14,paddingVertical:10,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.ink}}>Cancel</Text></Pressable>
+          </View>
+          <TextInput multiline
+            accessibilityLabel="File contents"
+            value={draft}
+            onChangeText={setDraft}
+            scrollEnabled
+            style={{
+              minHeight:120,
+              height:mode==='preview'?Math.max(120,windowHeight-keyboardHeight-240):180,
+              textAlignVertical:'top',
+              color:colors.ink,
+              borderWidth:1,
+              borderColor:colors.line,
+              borderRadius:8,
+              padding:10,
+              fontFamily:kind==='code'?'monospace':undefined
+            }}
+          />
         </View>:<View style={{gap:8,flex:mode==='preview'?1:undefined}}>
           <ScrollView horizontal={kind==='code'&&!wrapCode} contentContainerStyle={{paddingBottom:16}} style={{maxHeight:mode==='preview'?undefined:260,flex:mode==='preview'?1:undefined,backgroundColor:colors.soft,borderRadius:8,padding:10}}>
             {kind==='code'?<View style={{gap:2,paddingBottom:8}}>

@@ -5,7 +5,7 @@ import {html} from './oidc.mjs';
 export const accountApprovalPath=/^\/account-approval\/([A-Za-z0-9_-]{43})$/;
 export const approvalTarget=path=>/^\/(?:account-approval|app-approval)\/[A-Za-z0-9_-]{43}$/.test(path);
 const cookieName='__Host-xid-account-approval';
-const nativeReturn=/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}$/;
+const nativeReturn=/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}(?:&callback_scheme=(?:authnjs-dashboard|xcenter-id))?$/;
 const desktopDestination=/^\/files(?:\?(?:folder=[0-9a-f-]{36}(?:&new=secure)?|new=secure))?$/;
 const browserId=value=>createHash('sha256').update(value).digest('base64url');
 const page=(res,status,content)=>html(res,content,status,'',true);
@@ -68,6 +68,11 @@ export function createAccountApprovalRoute({approvals,accounts,origin}){
       if(req.method==='GET')return page(res,200,`<h1>${entry.desktop?'Sign in to the X-Center ID desktop app?':'Sign in to X-Center ID on another device?'}</h1>
         <p>${entry.desktop?'Approve from this browser to finish signing in to the desktop app. Continue only if you started the request.':'This adds your account to the device that started the request. Continue only if you started it.'}</p>
         ${accountCard}
+        ${!entry.desktop&&!native
+          ?'<p><a class="action" href="'+escape(
+            'xcenter-id://open?url='+encodeURIComponent(origin+path)
+          )+'">Open in X-Center ID</a></p>'
+          :''}
         <form method="post"><input type="hidden" name="proof" value="${proof}">
         <p><button name="action" value="approve" type="submit">Approve sign-in</button><button name="action" value="cancel" type="submit">Cancel</button></p></form>`);
       if(req.method!=='POST'||req.headers.origin!==origin)return page(res,403,'<h1>Could not verify the request</h1>');
@@ -78,11 +83,11 @@ export function createAccountApprovalRoute({approvals,accounts,origin}){
         !approvals.pending(entry))return page(res,409,'<h1>Approval could not be confirmed</h1>');
       if(input.get('action')==='cancel'){
         entry.result={denied:true};
-        return native?returnToNativeReview(res):res.writeHead(303,{Location:'/devices','Cache-Control':'no-store'}).end();
+        return native?returnToNativeReview(res,native.callbackScheme):res.writeHead(303,{Location:'/devices','Cache-Control':'no-store'}).end();
       }
       if(input.get('action')!=='approve')return page(res,422,'<h1>Choose how to proceed</h1>');
       entry.result={owner:active.owner,source:active.hash};
-      if(native)return returnToNativeReview(res);
+      if(native)return returnToNativeReview(res,native.callbackScheme);
       return page(res,200,'<h1>Sign-in approved</h1><p>'+ (entry.desktop?'Return to the X-Center ID desktop app.':'Return to the device where you started.')+'</p><a class="action" href="/devices">Done</a>');
     }
     if(path==='/account-approval/status'&&req.method==='GET'){

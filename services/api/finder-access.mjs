@@ -1,3 +1,7 @@
+import {
+  isNativeCallbackScheme,
+  legacyCallbackScheme
+} from './native-callback.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 
 const tokenPattern=/^[A-Za-z0-9_-]{43}$/;
@@ -53,13 +57,19 @@ export function createFinderAccess({secure,accounts,trail,folderName,now=Date.no
     const native=accounts.nativeCurrent?.(req);
     const desktop=typeof action==='string'&&action.startsWith('desktop-')&&secure.web(req,identity);
     if(desktop||native&&native.hash===identity.hash&&native.owner===identity.owner){
+      const callbackScheme=desktop||input.callback_scheme===undefined
+        ?legacyCallbackScheme:input.callback_scheme;
+
+      if(!isNativeCallbackScheme(callbackScheme))
+        throw problem(422,'Invalid authentication callback scheme.');
+
       if(action===(desktop?'desktop-enroll':'native-enroll')){
         const folder=input.folder??null;
         const ids=folder===null?[]:typeof folder==='string'&&folderPattern.test(folder)&&trail(identity.owner,folder);
         if(!ids||secure.access(req,identity,ids))throw problem(404,'Folder unavailable.');
         if(approvals.size>=1000)throw problem(429,'Too many pending approvals.');
         const ticket=random();
-        approvals.set(digest(ticket),{native:true,desktop,enroll:true,mount:{source:identity.hash,identity},folder,
+        approvals.set(digest(ticket),{native:true,desktop,enroll:true,callbackScheme,mount:{source:identity.hash,identity},folder,
           operation:'open',method:'passkey',expires:now()+lifetime});
         return {ticket};
       }
@@ -70,7 +80,7 @@ export function createFinderAccess({secure,accounts,trail,folderName,now=Date.no
           secure.access(req,identity,ids.slice(0,-1)))throw problem(404,'Folder unavailable.');
         if(approvals.size>=1000)throw problem(429,'Too many pending approvals.');
         const ticket=random();
-        approvals.set(digest(ticket),{native:true,desktop,mount:{source:identity.hash,identity},folder,
+        approvals.set(digest(ticket),{native:true,desktop,callbackScheme,mount:{source:identity.hash,identity},folder,
           operation:'open',method:lock.method,lockVersion:lockVersion(lock),expires:now()+lifetime});
         return {ticket};
       }
@@ -133,7 +143,7 @@ export function createFinderAccess({secure,accounts,trail,folderName,now=Date.no
     const lock=secure.lock(identity.owner,approval.folder);
     if(approval.enroll){
       if(approval.approved)throw problem(409,'Folder approval expired.');
-      if(action==='info')return {method:'passkey',operation:'enroll',native:!approval.desktop,desktop:!!approval.desktop,name:approval.folder?folderName(identity.owner,approval.folder):'New secure folder'};
+      if(action==='info')return {method:'passkey',operation:'enroll',native:!approval.desktop,desktop:!!approval.desktop,callbackScheme:approval.callbackScheme??legacyCallbackScheme,name:approval.folder?folderName(identity.owner,approval.folder):'New secure folder'};
       if(action==='cancel'){approvals.delete(digest(input.ticket));return {ok:true};}
       if(action==='options'){
         const result=await secure.handle(req,approval.mount.identity,'enroll',approval.folder?{folder:approval.folder}:{},id=>trail(identity.owner,id));
@@ -154,7 +164,10 @@ export function createFinderAccess({secure,accounts,trail,folderName,now=Date.no
         const ids=parent?trail(identity.owner,parent):[];
         if(!ids||secure.access(req,approval.mount.identity,ids))throw problem(404,'Destination unavailable.');
       }
-      return {method:approval.method,operation:approval.operation,name:folderName(identity.owner,approval.folder),native:!!approval.native&&!approval.desktop,desktop:!!approval.desktop,...(approval.destination?{destination:destinationLabel(identity.owner,approval.destination)}:{})};
+      return {method:approval.method,operation:approval.operation,name:folderName(identity.owner,approval.folder),native:!!approval.native&&!approval.desktop,desktop:!!approval.desktop,
+        ...(approval.native&&!approval.desktop
+          ?{callbackScheme:approval.callbackScheme??legacyCallbackScheme}:{}
+        ),...(approval.destination?{destination:destinationLabel(identity.owner,approval.destination)}:{})};
     }
     if(action==='cancel'){approvals.delete(digest(input.ticket));return {ok:true};}
     if(action==='options'&&approval.method==='passkey'){

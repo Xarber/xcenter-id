@@ -211,15 +211,9 @@ export function finderHandler({password, list, download, write, protectedFolders
       }
       async function listedChildren(entry){
         const actual=await actualChildren(entry,!iconRemoved(entry.id,'Icon\r')&&!iconRemoved(entry.id,'._Icon\r'));
-        const extras=[];
-        if(isLibraryFolder(entry)){
-          const existingNames=new Set(actual.map(c=>c.name));
-          for(const [k,item] of zeroProbes){
-            if(item.expires<=Date.now()){zeroProbes.delete(k);continue;}
-            if(item.parentId===entry.id&&!existingNames.has(item.name))extras.push(item);
-          }
-        }
-        const merged=[...actual,...extras];
+        // Upload probes are protocol state, not committed files.
+        // Never advertise them in directory listings.
+        const merged=actual;
         if(!iconMetadata)return merged;
         const names=new Set(merged.map(child=>child.name.normalize('NFC').toLowerCase()));
         const result=[...merged];
@@ -288,7 +282,15 @@ export function finderHandler({password, list, download, write, protectedFolders
           request.resume();
           const lock=lockAt(path);
           if(!lock||request.headers['lock-token']!=='<'+lock.token+'>')return send(409);
-          locks.delete(key);return send(204);
+          locks.delete(key);
+          const probeKey=transientKey(parent?.id,name);
+          if(lock.pendingUpload||
+             entry?.probe||
+             liveTransient(zeroProbes,probeKey)){
+            zeroProbes.delete(probeKey);
+            return send(422);
+          }
+          return send(204);
         }
         if(!permitted(request,path))return send(423);
         if(request.method==='MKCOL'){
@@ -318,17 +320,30 @@ export function finderHandler({password, list, download, write, protectedFolders
           }
           if(isLibraryFolder(parent)&&size===0&&(!entry||entry.probe)){
             request.resume();
-            if(zeroProbes.size>=128)zeroProbes.delete(zeroProbes.keys().next().value);
-            const probe={id:'probe:'+randomUUID(),name,parentId:parent.id,size:0,created:Date.now(),revision:randomUUID(),directory:false,probe:true,expires:Date.now()+60_000};
+            // A preliminary empty PUT is only accepted under an active
+            // write lock. An ordinary empty-file upload must fail.
+            if(!lock)return send(422);
+            for(const [probeKey,probe] of zeroProbes){
+              if(probe.expires<=Date.now())zeroProbes.delete(probeKey);
+            }
+            if(zeroProbes.size>=128&&!entry?.probe)return send(507);
+            const probe={id:'probe:'+randomUUID(),name,parentId:parent.id,size:0,created:Date.now(),revision:randomUUID(),directory:false,probe:true,expires:lock.expires};
             zeroProbes.set(transientKey(parent.id,name),probe);
-            if(lock)lock.revision=probe.revision;
+            lock.pendingUpload=true;
+            lock.revision=probe.revision;
             return send(entry?204:201);
           }
           const realEntry=entry?.probe?undefined:entry;
-          if(entry?.probe)zeroProbes.delete(transientKey(parent.id,name));
+          // The server validates the actual bytes and commits the transfer.
+          // Keep the probe until that operation has genuinely succeeded.
           await write.put(parent.id,name,realEntry,size,request,controller.signal);
-          if(lock)lock.revision=(await locate(path)).entry?.revision??null;
-          return send(entry?204:201);
+          zeroProbes.delete(transientKey(parent.id,name));
+          lookup.invalidate();
+          if(lock){
+            lock.pendingUpload=false;
+            lock.revision=(await locate(path)).entry?.revision??null;
+          }
+          return send(realEntry?204:201);
         }
         request.resume();
         if(!entry)return send(404);
@@ -352,16 +367,18 @@ export function finderHandler({password, list, download, write, protectedFolders
           if(!target.parent)return send(409);
           if(target.entry&&request.headers.overwrite==='F')return send(412);
           if(target.entry?.id===entry.id)return send(204);
-          if(entry.ephemeral||entry.probe){
+          // An unfinished upload cannot become a real file via MOVE.
+          if(entry.probe||target.entry?.probe)return send(409);
+          if(entry.ephemeral){
             const nextName=destination.at(-1);
             if(target.parent.id!==parent?.id||
-              target.entry&&!(target.entry.ephemeral||target.entry.probe)||
-              entry.ephemeral&&!isFinderNoise(nextName))return send(409);
-            const map=entry.ephemeral?ephemeralFiles:zeroProbes;
-            map.delete(transientKey(parent?.id,name));
-            map.set(transientKey(target.parent.id,nextName),{...entry,name:nextName,parentId:target.parent.id,revision:randomUUID()});
+              target.entry&&!target.entry.ephemeral||
+              !isFinderNoise(nextName))return send(409);
+            ephemeralFiles.delete(transientKey(parent?.id,name));
+            ephemeralFiles.set(transientKey(target.parent.id,nextName),{...entry,name:nextName,parentId:target.parent.id,revision:randomUUID()});
             locks.delete(key);return send(target.entry?204:201);
           }
+          if(target.entry?.ephemeral)return send(409);
           await write.move(entry,target.parent.id,destination.at(-1),target.entry,controller.signal);
           if(entry.directory)recordSuffixAlias(target.parent.id,destination.at(-1));
           locks.delete(key);return send(target.entry?204:201);
@@ -391,7 +408,8 @@ export function finderHandler({password, list, download, write, protectedFolders
       }
       if (request.method === 'HEAD') return send(range ? 206 : 200, headers);
       if(entry.metadata)return send(range?206:200,headers,range?entry.metadata.subarray(range.start,range.end+1):entry.metadata);
-      if(entry.ephemeral||entry.probe){
+      if(entry.probe)return send(409);
+      if(entry.ephemeral){
         const buf=entry.data??Buffer.alloc(0);
         return send(range?206:200,headers,range?buf.subarray(range.start,range.end+1):buf);
       }

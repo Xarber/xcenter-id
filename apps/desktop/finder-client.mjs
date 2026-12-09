@@ -157,7 +157,12 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
 
   async function call(path,options={}){
     if(closed)throw problem(401,'Finder disconnected.');
-    return request(path,{...options,mount:token});
+    const response=await request(path,{...options,mount:token});
+    if(!response.ok){
+      const body=await response.json().catch(()=>undefined);
+      throw problem(response.status,body?.error??'Account file operation failed.',body);
+    }
+    return response;
   }
   const manage=(action,body={},signal)=>call('/account/files/finder',{method:'POST',body:{action,...body},signal}).then(r=>r.json());
   const json=(path,options)=>call('/account/files'+path,options).then(r=>r.json());
@@ -305,7 +310,11 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
           }
           if(buffer.length)await append(buffer);
           if(position!==size)throw problem(400,'File upload was interrupted.');
-          return await upload('/uploads/'+transfer.id,{method:'POST',body:entry?{replace,revision:entry.revision}:{},signal});
+          const committed=await upload('/uploads/'+transfer.id,{method:'POST',body:entry?{replace,revision:entry.revision}:{},signal});
+          const expectedId=replace??transfer.id;
+          if(!committed||committed.id!==expectedId)
+            throw problem(502,'The server did not confirm the upload.');
+          return committed;
         }catch(error){
           if(transfer)await upload('/uploads/'+transfer.id,{method:'DELETE',signal:AbortSignal.timeout(3000)}).catch(()=>{});
           throw error;

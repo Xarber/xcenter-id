@@ -17,6 +17,13 @@ class XIDPdfModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("XIDPdf")
 
+    View(XIDPdfView::class) {
+      Events("onFailure")
+      Prop("uri") { view: XIDPdfView, uri: String ->
+        view.openDocument(uri)
+      }
+    }
+
     AsyncFunction("renderPage") { uri: String, index: Int ->
       val context = appContext.reactContext
         ?: throw IllegalStateException("Application unavailable.")

@@ -1,3 +1,8 @@
+import {
+  isNativeCallbackScheme,
+  nativeCallbackURL,
+  legacyCallbackScheme
+} from './native-callback.mjs';
 import {openStorageDefaults,validDefaultScope,validStorageCapacity} from './storage-defaults.mjs';
 import {approvalTarget} from './account-approval.mjs';
 import {openMailCredentials} from './mail-credentials.mjs';
@@ -140,6 +145,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const mailCredentials=openMailCredentials(database);
   const inbound=openInboundVerification(database,{enabled:inboundVerification});
   const native = openNativeSession(db);
+
+  db.exec(`CREATE TABLE IF NOT EXISTS native_confirmation_callbacks(
+    code TEXT PRIMARY KEY
+      REFERENCES native_confirmations(code) ON DELETE CASCADE,
+    scheme TEXT NOT NULL
+      CHECK(scheme IN ('authnjs-dashboard','xcenter-id'))
+  ) STRICT;`);
   db.exec('CREATE TABLE IF NOT EXISTS email_signin_disabled(owner TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE) STRICT');
   const emailSignIn=openEmailSignIn(db,{send:sendVerification,incoming:inboundVerification,secret:profileKey??randomBytes(32),
     eligible:(owner,address,method)=>available(owner)&&eligibleCodeAddress(owner,address)&&emailSignIn.selected(owner)===address&&emailSignIn.methodEnabled(owner,method),
@@ -431,8 +443,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     if(typeof request!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(request))return null;
     const desktop=desktopConfirmations.get(digest(request));
     if(desktop&&!desktop.approved&&desktop.expires>now()&&lookupSession.get(desktop.hash,now())&&available(desktop.owner))return {...desktop,desktop:true};
-    const row=q(`SELECT s.hash,s.owner FROM native_confirmations c JOIN account_sessions s ON c.hash=s.hash
-      WHERE c.code=? AND c.expires>? AND s.expires>?`).get(digest(request),now(),now());
+    const row=q(`SELECT s.hash,s.owner,
+      COALESCE(cb.scheme,'authnjs-dashboard') AS callbackScheme
+      FROM native_confirmations c
+      JOIN account_sessions s ON c.hash=s.hash
+      LEFT JOIN native_confirmation_callbacks cb ON cb.code=c.code
+      WHERE c.code=? AND c.expires>? AND s.expires>?`
+    ).get(digest(request),now(),now());
     return row&&native.accepts(row.hash)&&available(row.owner)?row:null;
   }
 
@@ -640,7 +657,17 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     }
     if(pathname==='/account/device/browser'){
       requireCondition(active&&nativeRequest(req),401,'Use the signed-in account manager.');
-      const {code,target}=await body(req);
+      const input=await body(req);
+      const {code,target}=input;
+
+      const callbackScheme=input.callback_scheme===undefined
+        ?legacyCallbackScheme:input.callback_scheme;
+
+      requireCondition(
+        isNativeCallbackScheme(callbackScheme),
+        422,'Invalid authentication callback scheme.'
+      );
+
       const entered=typeof code==='string'&&/^\d{6}$/.test(code);
       if(entered)limitDeviceCodeLookup(active.owner);
       const review=typeof target==='string'&&approvalTarget(target)?target:
@@ -648,7 +675,10 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       requireCondition(typeof review==='string'&&(deviceCodePattern.test(review)||approvalTarget(review)),422,'Enter a valid device code.');
       const current=session(req);
       requireCondition(current?.hash===active.hash,401,'Sign in first.');
-      return {url:origin+'/device/native#'+deviceHandoff.issue(active.hash,review)};
+      return {
+        url:origin+'/device/native#'+
+          deviceHandoff.issue(active.hash,review,callbackScheme)
+      };
     }
     if(pathname==='/account/device/browser/exchange'){
       requireCondition(req.headers.origin===origin&&req.headers['x-authnjs-request']==='device-review',403,'Invalid device request.');
@@ -698,9 +728,39 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     }
     if(pathname==='/account/reauth/native'){
       requireCondition(active&&nativeRequest(req),401,'Use the signed-in account manager.');
-      q('DELETE FROM native_confirmations WHERE expires<=? OR hash=?').run(now(),active.hash);
+      const callbackScheme=input.callback_scheme===undefined
+        ?legacyCallbackScheme:input.callback_scheme;
+
+      requireCondition(
+        isNativeCallbackScheme(callbackScheme),
+        422,'Invalid authentication callback scheme.'
+      );
+
       const code=token();
-      q('INSERT INTO native_confirmations VALUES(?,?,?)').run(digest(code),active.hash,now()+120_000);
+      const codeHash=digest(code);
+
+      db.exec('BEGIN IMMEDIATE');
+
+      try{
+        q('DELETE FROM native_confirmations WHERE expires<=? OR hash=?')
+          .run(now(),active.hash);
+
+        q('DELETE FROM native_confirmation_callbacks WHERE code NOT IN (SELECT code FROM native_confirmations)')
+          .run();
+
+        q('INSERT INTO native_confirmations VALUES(?,?,?)')
+          .run(codeHash,active.hash,now()+120_000);
+
+        if(callbackScheme!==legacyCallbackScheme)
+          q('INSERT INTO native_confirmation_callbacks VALUES(?,?)')
+            .run(codeHash,callbackScheme);
+
+        db.exec('COMMIT');
+      }catch(error){
+        db.exec('ROLLBACK');
+        throw error;
+      }
+
       return {url:origin+'/reauth?request='+code,state:code};
     }
     if(pathname==='/account/admin/account-status'){
@@ -779,7 +839,12 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       const source=active??session(req,true);
       requireCondition(source && req.headers.origin===origin,401,'Sign in to X-Center ID first.');
       limitChallenges();
-      const location=native.issue(source.hash,input.challenge,input.state);
+      const location=native.issue(
+        source.hash,
+        input.challenge,
+        input.state,
+        input.callback_scheme
+      );
       requireCondition(location,422,'Invalid app sign-in request.');
       return {location};
     }
@@ -1020,7 +1085,17 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
           db.exec('COMMIT');
         }catch(error){db.exec('ROLLBACK');throw error;}
         if(target.desktop)desktopConfirmations.get(digest(challenge.request)).approved=true;
-        return {ok:true,...(target.desktop?{desktopConfirmed:true}:challenge.target?{returnTo:'authnjs-dashboard://reauth?state='+challenge.request}:{})};
+        return {
+          ok:true,
+          ...(target.desktop
+            ?{desktopConfirmed:true}
+            :challenge.target
+              ?{returnTo:nativeCallbackURL(
+                'reauth',
+                target.callbackScheme??legacyCallbackScheme
+              )+'?state='+challenge.request}
+              :{})
+        };
       }
       db.exec('BEGIN IMMEDIATE');
       try{
@@ -1181,8 +1256,18 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       catch(error){if(error instanceof AccountError)return false;throw error;}
     },
     deviceBrowserSession(req,target){
-      const key=deviceHandoff.browserSession(cookie(req,deviceCookie),target);
-      return key&&native.accepts(key)?lookupSession.get(key,now()):null;
+      const context=deviceHandoff.browserContext(
+        cookie(req,deviceCookie),target
+      );
+
+      if(!context||!native.accepts(context.session))return null;
+
+      const active=lookupSession.get(context.session,now());
+
+      return active?{
+        ...active,
+        callbackScheme:context.callbackScheme
+      }:null;
     },
     profileBadges:owner=>available(owner)?badges(owner):{verified:false,admin:false},
     badgeForAddress(address) {

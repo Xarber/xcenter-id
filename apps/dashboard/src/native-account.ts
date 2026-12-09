@@ -1,3 +1,10 @@
+import {
+  nativeCallbackURL,
+  parseNativeCallback,
+  publicCallbackScheme,
+  defaultCallbackScheme,
+  type NativeCallbackScheme
+} from './native-callback';
 import { Platform } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
@@ -5,7 +12,6 @@ import { openAuthSessionAsync } from 'expo-web-browser';
 
 export const accountHost = 'https://id.xcenter.it';
 const sessionKey = 'authnjs.dashboard.nativeSession';
-const returnTo = 'authnjs-dashboard://session';
 
 export class AccountRequestError extends Error {
   constructor(readonly status:number,message:string) { super(message); }
@@ -28,18 +34,38 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
 }
 
 const randomSecret=()=>btoa(String.fromCharCode(...Crypto.getRandomBytes(32))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
-export async function nativePasskeySession(signUp=false,adding=false,qr=false,username?:string) {
+export async function nativePasskeySession(
+  signUp=false,
+  adding=false,
+  qr=false,
+  username?:string,
+  callbackScheme:NativeCallbackScheme=defaultCallbackScheme
+) {
+  const returnTo=nativeCallbackURL('session',callbackScheme);
   const verifier=randomSecret();
   const state=randomSecret();
   const base64=await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,verifier,{encoding:Crypto.CryptoEncoding.BASE64});
   const challenge=base64.replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
   const params=new URLSearchParams({challenge,state});
+
+  // Omit the new parameter for legacy compatibility.
+  if(callbackScheme===publicCallbackScheme)
+    params.set('callback_scheme',callbackScheme);
   const next='/native-session?'+params;
   const result=await openAuthSessionAsync(accountHost+(signUp?'/signup':'/signin')+'?continue='+encodeURIComponent(next)+(adding||qr||username?'&addAccount=1':'')+(qr?'&qr=1':'')+(username?'&username='+encodeURIComponent(username):''),returnTo);
   if(result.type!=='success')return null;
-  const callback=new URL(result.url);
-  const code=callback.searchParams.get('code');
-  if(callback.protocol!=='authnjs-dashboard:'||callback.host!=='session'||callback.pathname||callback.searchParams.get('state')!==state||!code){
+  const callback=parseNativeCallback(
+    result.url,'session',callbackScheme
+  );
+  const code=callback?.searchParams.get('code');
+
+  if(!callback||
+     callback.searchParams.get('state')!==state||
+     [...callback.searchParams.keys()].some(
+       key=>key!=='code'&&key!=='state'
+     )||
+     !code||
+     !/^[A-Za-z0-9_-]{43}$/.test(code)){
     throw new Error('Could not validate the X-Center ID return.');
   }
   const exchanged=await nativeRequest('native/exchange',undefined,{code,state,verifier});
@@ -50,13 +76,40 @@ export const readSession=()=>SecureStore.getItemAsync(sessionKey);
 export const saveSession=(token:string)=>SecureStore.setItemAsync(sessionKey,token,{keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY});
 export const clearSession=()=>SecureStore.deleteItemAsync(sessionKey);
 
-export async function nativeReauthenticate(token:string) {
-  const request=await nativeRequest('reauth/native',token,{});
-  const result=await openAuthSessionAsync(request.url,'authnjs-dashboard://reauth');
+export async function nativeReauthenticate(
+  token:string,
+  callbackScheme:NativeCallbackScheme=defaultCallbackScheme
+) {
+  const request=await nativeRequest(
+    'reauth/native',token,
+    callbackScheme===publicCallbackScheme
+      ?{callback_scheme:callbackScheme}:{}
+  );
+
+  const result=await openAuthSessionAsync(
+    request.url,
+    nativeCallbackURL('reauth',callbackScheme)
+  );
+
   if(result.type!=='success')return false;
-  const callback=new URL(result.url);
-  if(callback.protocol!=='authnjs-dashboard:'||callback.host!=='reauth'||callback.pathname||
-    callback.searchParams.get('state')!==request.state)throw new Error('Invalid confirmation return.');
+
+  const callback=parseNativeCallback(
+    result.url,'reauth',callbackScheme
+  );
+
+  if(!callback||
+     typeof request.state!=='string'||
+     !/^[A-Za-z0-9_-]{43}$/.test(request.state)||
+     callback.searchParams.get('state')!==request.state||
+     [...callback.searchParams.keys()].some(key=>key!=='state'))
+    throw new Error('Invalid confirmation return.');
+
+  // A callback is not itself proof of recent authentication.
+  const access=await nativeRequest('session/access',token);
+
+  if(!access.confirmed)
+    throw new Error('Identity confirmation was not completed.');
+
   return true;
 }
 
@@ -82,9 +135,61 @@ export async function saveStoredAccounts(value:StoredAccounts){
   await clearSession();
 }
 
-export async function cleanupNativePasskeys(receipt?:string){
+export async function cleanupNativePasskeys(receipt?:string,callbackScheme:NativeCallbackScheme=defaultCallbackScheme){
   if(!receipt||!/^[A-Za-z0-9_-]{43}$/.test(receipt))return;
   // The browser consumes a short-lived receipt containing only revoked IDs.
   // It has no access to the native account bearer.
-  await openAuthSessionAsync(accountHost+'/passkey-cleanup?native=1#'+receipt,'authnjs-dashboard://passkey-cleanup').catch(()=>{});
+  const callback=nativeCallbackURL('passkey-cleanup',callbackScheme);
+  const params=new URLSearchParams({
+    native:'1',
+    callback_scheme:callbackScheme
+  });
+  await openAuthSessionAsync(
+    accountHost+'/passkey-cleanup?'+params+'#'+receipt,
+    callback
+  ).catch(()=>{});
+}
+
+
+/**
+ * Compatibility browser review for older approval workflows.
+ * A true result means the review sheet returned successfully,
+ * not that the user approved the underlying authorization.
+ */
+export async function openNativeDeviceBrowserReview(
+  token:string,
+  target:{code:string}|{target:string},
+  callbackScheme:NativeCallbackScheme=defaultCallbackScheme
+):Promise<boolean>{
+  const request=await nativeRequest('device/browser',token,{
+    ...target,
+    ...(callbackScheme===publicCallbackScheme
+      ?{callback_scheme:callbackScheme}:{})
+  });
+
+  const destination=new URL(request.url);
+
+  if(destination.origin!==accountHost||
+     destination.pathname!=='/device/native'||
+     destination.search||
+     destination.username||
+     destination.password||
+     !/^#[A-Za-z0-9_-]{43}$/.test(destination.hash))
+    throw new Error('Invalid device review location.');
+
+  const result=await openAuthSessionAsync(
+    destination.href,
+    nativeCallbackURL('device-review',callbackScheme)
+  );
+
+  if(result.type!=='success')return false;
+
+  const callback=parseNativeCallback(
+    result.url,'device-review',callbackScheme
+  );
+
+  if(!callback||callback.search)
+    throw new Error('Invalid device review return.');
+
+  return true;
 }

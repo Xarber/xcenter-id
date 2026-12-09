@@ -468,7 +468,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       if(!remote)return provider.interactionFinished(req,res,result,options);
       remote.result=result.error?result:{login:{accountId:active.owner,ts:Math.floor(active.created/1000),remember:false},...result};
       if(native)return native.respond({approved:!result.error});
-      if(nativeDevice)return returnToNativeReview(res);
+      if(nativeDevice)return returnToNativeReview(res,nativeDevice.callbackScheme);
       return render(res,(result.error?'<h1>Request declined</h1>':'<h1>App sign-in approved</h1><p>Return to the device where you started.</p>')+
         '<a class="action" href="/devices">Done</a>',200,'',true);
     };
@@ -832,6 +832,11 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       <span class="avatar">${brand?.icon?`<img alt="" src="${escape(brand.iconUrl??'data:image/png;base64,'+brand.icon)}">`:visual?glyph(visual):escape(title.slice(0,2).toUpperCase())}</span></div>
       <h1>${incremental?'Authorize logging back into '+escape(title)+'?':'Link '+escape(title)+' to X-Center ID'}</h1>
       ${device||remote?'<p>You’re approving sign-in on your other device. Continue only if you started the request.</p>':''}
+      ${remote&&!nativeDevice&&!native
+        ?'<p><a class="action" href="'+escape(
+          'xcenter-id://open?url='+encodeURIComponent(issuer+path)
+        )+'">Open in X-Center ID</a></p>'
+        :''}
       ${incremental?`<p>${escape(title)} is already linked to your X-Center ID. Review its permissions before continuing.</p>`:''}
       ${brand?.description?`<p>${escape(brand.description)}</p>`:''}
       ${brand?.local?'<p role="alert">Unsecure app. Its hosting domain has not been verified. Continue only if you trust this installation.</p>':''}

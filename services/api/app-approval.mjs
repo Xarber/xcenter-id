@@ -1,3 +1,7 @@
+import {
+  nativeCallbackURL,
+  legacyCallbackScheme
+} from './native-callback.mjs';
 import {createHash,randomBytes,randomInt} from 'node:crypto';
 import {toQR} from 'toqr';
 
@@ -62,6 +66,11 @@ export function approvalJson(res,value,status=200){
 }
 
 
-export function returnToNativeReview(res){
-  return res.writeHead(303,{Location:'authnjs-dashboard://device-review','Cache-Control':'no-store'}).end();
+export function returnToNativeReview(
+  res,callbackScheme=legacyCallbackScheme
+){
+  return res.writeHead(303,{
+    Location:nativeCallbackURL('device-review',callbackScheme),
+    'Cache-Control':'no-store'
+  }).end();
 }

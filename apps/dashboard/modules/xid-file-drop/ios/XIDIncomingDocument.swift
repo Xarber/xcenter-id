@@ -1,0 +1,311 @@
+import ExpoModulesCore
+import Foundation
+import UIKit
+import UniformTypeIdentifiers
+
+private final class IncomingDocumentStore {
+  static let shared = IncomingDocumentStore()
+
+  private let lock = NSLock()
+  private var pending: [String: String]?
+  private var pendingDirectory: URL?
+  private var copying = false
+  private var expires = Date.distantPast
+
+  private let maximumBytes = 512 * 1024 * 1024
+  private let lifetime: TimeInterval = 30 * 60
+
+  private init() {
+    // Remove only abandoned copies owned by this receiver.
+    // Keep recent files intact.
+    let manager = FileManager.default
+
+    guard let cache = manager.urls(
+      for: .cachesDirectory,
+      in: .userDomainMask
+    ).first,
+    let items = try? manager.contentsOfDirectory(
+      at: cache,
+      includingPropertiesForKeys: [
+        .contentModificationDateKey,
+        .isDirectoryKey,
+        .isSymbolicLinkKey
+      ]
+    ) else { return }
+
+    for item in items {
+      let name = item.lastPathComponent
+      let prefix = "xid-incoming-"
+
+      guard name.hasPrefix(prefix),
+            UUID(uuidString: String(name.dropFirst(prefix.count))) != nil,
+            let values = try? item.resourceValues(forKeys: [
+              .contentModificationDateKey,
+              .isDirectoryKey,
+              .isSymbolicLinkKey
+            ]),
+            values.isDirectory == true,
+            values.isSymbolicLink != true,
+            let modified = values.contentModificationDate,
+            Date().timeIntervalSince(modified) > 3600 else {
+        continue
+      }
+
+      try? manager.removeItem(at: item)
+    }
+  }
+
+  func current() -> [String: String]? {
+    lock.lock()
+    defer { lock.unlock() }
+
+    if expires < Date() {
+      clearLocked()
+    }
+
+    return pending
+  }
+
+  private func clearLocked() {
+    if let directory = pendingDirectory {
+      try? FileManager.default.removeItem(at: directory)
+    }
+
+    pending = nil
+    pendingDirectory = nil
+  }
+
+  func clear(_ identifier: String) {
+    lock.lock()
+    defer { lock.unlock() }
+
+    guard pending?["id"] == identifier else { return }
+    clearLocked()
+  }
+
+  func receive(_ source: URL) -> Bool {
+    guard source.isFileURL,
+          source.host == nil ||
+          source.host == "" ||
+          source.host == "localhost" else {
+      return false
+    }
+
+    lock.lock()
+
+    if expires < Date() {
+      clearLocked()
+    }
+
+    if copying || pending != nil {
+      lock.unlock()
+      return false
+    }
+
+    copying = true
+    lock.unlock()
+
+    let scoped = source.startAccessingSecurityScopedResource()
+
+    DispatchQueue.global(qos: .userInitiated).async {
+      defer {
+        if scoped {
+          source.stopAccessingSecurityScopedResource()
+        }
+
+        self.lock.lock()
+        self.copying = false
+        self.lock.unlock()
+      }
+
+      let identifier = UUID().uuidString
+      var destinationDirectory: URL?
+
+      do {
+        let manager = FileManager.default
+
+        guard let documents = manager.urls(
+          for: .documentDirectory,
+          in: .userDomainMask
+        ).first,
+        let cache = manager.urls(
+          for: .cachesDirectory,
+          in: .userDomainMask
+        ).first else {
+          throw CocoaError(.fileReadNoPermission)
+        }
+
+        let inbox = documents
+          .appendingPathComponent("Inbox", isDirectory: true)
+          .standardizedFileURL
+          .resolvingSymlinksInPath()
+
+        let original = source.standardizedFileURL
+        let canonical = original.resolvingSymlinksInPath()
+
+        guard scoped ||
+              canonical.deletingLastPathComponent().path == inbox.path else {
+          throw CocoaError(.fileReadNoPermission)
+        }
+
+        let values = try original.resourceValues(forKeys: [
+          .isRegularFileKey,
+          .isSymbolicLinkKey,
+          .fileSizeKey
+        ])
+
+        guard values.isRegularFile == true,
+              values.isSymbolicLink != true,
+              let expectedSize = values.fileSize,
+              expectedSize >= 0,
+              expectedSize <= self.maximumBytes else {
+          throw CocoaError(.fileReadUnknown)
+        }
+
+        let name = source.lastPathComponent
+
+        guard !name.isEmpty,
+              name != ".",
+              name != "..",
+              name.count <= 160,
+              !name.contains("/"),
+              !name.contains("\\"),
+              name.rangeOfCharacter(from: .controlCharacters) == nil else {
+          throw CocoaError(.fileReadInvalidFileName)
+        }
+
+        let available = try cache.resourceValues(
+          forKeys: [.volumeAvailableCapacityForImportantUsageKey]
+        ).volumeAvailableCapacityForImportantUsage
+
+        guard available.map({
+          $0 >= Int64(expectedSize) + 32 * 1024 * 1024
+        }) ?? true else {
+          throw CocoaError(.fileWriteOutOfSpace)
+        }
+
+        let directory = cache.appendingPathComponent(
+          "xid-incoming-" + identifier,
+          isDirectory: true
+        )
+
+        destinationDirectory = directory
+
+        try manager.createDirectory(
+          at: directory,
+          withIntermediateDirectories: false,
+          attributes: [.posixPermissions: 0o700]
+        )
+
+        let destination = directory.appendingPathComponent("payload")
+
+        guard manager.createFile(
+          atPath: destination.path,
+          contents: nil,
+          attributes: [.posixPermissions: 0o600]
+        ) else {
+          throw CocoaError(.fileWriteUnknown)
+        }
+
+        let input = try FileHandle(forReadingFrom: canonical)
+        defer { try? input.close() }
+
+        let output = try FileHandle(forWritingTo: destination)
+        defer { try? output.close() }
+
+        var received = 0
+
+        while let chunk = try input.read(upToCount: 65536),
+              !chunk.isEmpty {
+          received += chunk.count
+
+          guard received <= expectedSize,
+                received <= self.maximumBytes else {
+            throw CocoaError(.fileReadUnknown)
+          }
+
+          try output.write(contentsOf: chunk)
+        }
+
+        guard received == expectedSize else {
+          throw CocoaError(.fileReadUnknown)
+        }
+
+        try output.synchronize()
+
+        let mime = UTType(
+          filenameExtension: source.pathExtension
+        )?.preferredMIMEType ?? "application/octet-stream"
+
+        self.lock.lock()
+
+        self.pendingDirectory = directory
+        self.pending = [
+          "id": identifier,
+          "uri": destination.absoluteString,
+          "name": name,
+          "mime": mime
+        ]
+        self.expires = Date().addingTimeInterval(self.lifetime)
+
+        self.lock.unlock()
+
+      } catch {
+        if let directory = destinationDirectory {
+          try? FileManager.default.removeItem(at: directory)
+        }
+
+        self.lock.lock()
+
+        self.pending = [
+          "id": identifier,
+          "error": "The shared document could not be opened safely. Try sharing it through Files or selecting it inside X-Center ID."
+        ]
+        self.expires = Date().addingTimeInterval(self.lifetime)
+
+        self.lock.unlock()
+      }
+    }
+
+    return true
+  }
+}
+
+public final class XIDIncomingDocumentSubscriber:
+  ExpoAppDelegateSubscriber {
+
+  public func application(
+    _ app: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {
+    IncomingDocumentStore.shared.receive(url)
+  }
+
+  public func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions:
+      [UIApplication.LaunchOptionsKey: Any]? = nil
+  ) -> Bool {
+    if let url = launchOptions?[.url] as? URL,
+       url.isFileURL {
+      _ = IncomingDocumentStore.shared.receive(url)
+    }
+
+    return true
+  }
+}
+
+public final class XIDIncomingDocumentModule: Module {
+  public func definition() -> ModuleDefinition {
+    Name("XIDIncomingDocument")
+
+    Function("getPendingFile") {
+      IncomingDocumentStore.shared.current()
+    }
+
+    Function("clearPendingFile") { (id: String) in
+      IncomingDocumentStore.shared.clear(id)
+    }
+  }
+}

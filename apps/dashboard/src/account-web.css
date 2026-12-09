@@ -657,3 +657,56 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
   .xc-library-split{grid-template-columns:minmax(0,1fr)}
   .xc-pdf-viewer iframe{height:400px}
 }
+
+
+/* Selection overflow: 1.9.8 */
+.xc-file-selection-bar{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  min-width:0;
+  max-width:100%;
+  gap:8px;
+}
+.xc-selection-count{
+  flex:1 1 80px;
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.xc-selection-overflow{
+  flex:0 0 auto;
+  position:relative;
+  max-width:100%;
+}
+.xc-selection-overflow summary{
+  list-style:none;
+  cursor:pointer;
+}
+.xc-selection-overflow summary::-webkit-details-marker{
+  display:none;
+}
+.xc-selection-overflow-menu{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  min-width:130px;
+  max-width:100%;
+  padding:6px 0;
+}
+.xc-selection-overflow-menu .xc-button{
+  width:100%;
+  white-space:normal;
+}
+.xc-file-selection-bar>small{
+  flex:1 0 100%;
+  overflow-wrap:anywhere;
+}
+[data-selecting="true"] .xc-file-toolbar{
+  flex-wrap:wrap;
+  min-width:0;
+}
+[data-selecting="true"] .xc-file-toolbar-actions{
+  flex-wrap:wrap;
+  min-width:0;
+  max-width:100%;
+}

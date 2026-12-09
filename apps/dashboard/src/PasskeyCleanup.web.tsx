@@ -1,3 +1,8 @@
+import {
+  nativeCallbackURL,
+  legacyCallbackScheme,
+  publicCallbackScheme
+} from './native-callback';
 import {useEffect,useRef,useState} from 'react';
 import {KeyRound} from 'lucide-react';
 import {api} from './web-account';
@@ -19,7 +24,20 @@ export default function PasskeyCleanup(){
     }catch{setStatus('manual');}
   }
   useEffect(()=>{if(/^[A-Za-z0-9_-]{43}$/.test(receipt))void clean();},[receipt]);
-  const returnToApp=()=>window.location.assign(native?'authnjs-dashboard://passkey-cleanup':'/signin');
+  const requestedCallback=
+    new URLSearchParams(window.location.search)
+      .get('callback_scheme');
+
+  const callbackScheme=
+    requestedCallback===publicCallbackScheme
+      ?publicCallbackScheme
+      :legacyCallbackScheme;
+
+  const returnToApp=()=>window.location.assign(
+    native
+      ?nativeCallbackURL('passkey-cleanup',callbackScheme)
+      :'/signin'
+  );
   return <main className="xc-setup"><section className="xc-card xc-pad xc-stack">
     <span className="xc-symbol xc-lavender"><KeyRound/></span>
     <h1>Remove saved passkeys</h1>

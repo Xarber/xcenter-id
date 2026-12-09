@@ -1,6 +1,6 @@
-import {useEffect,useState} from 'react';
-import {ActivityIndicator,Image,Pressable,ScrollView,Text,View,useWindowDimensions} from 'react-native';
-import {requireNativeModule} from 'expo';
+import {useEffect,useState,type ComponentType} from 'react';
+import {ActivityIndicator,Image,Pressable,ScrollView,Text,View,Platform,useWindowDimensions,type ViewStyle} from 'react-native';
+import {requireNativeModule,requireNativeView} from 'expo';
 import {fetch} from 'expo/fetch';
 import {Directory,File,Paths} from 'expo-file-system';
 import {randomUUID} from 'expo-crypto';
@@ -20,6 +20,20 @@ type PdfModule={
 
 let pdf:PdfModule|null=null;
 try{pdf=requireNativeModule<PdfModule>('XIDPdf');}catch{}
+
+type NativeReaderProps={
+  uri:string;
+  style?:ViewStyle;
+  onFailure:(event:{nativeEvent:{message:string}})=>void;
+};
+
+let NativeReader:ComponentType<NativeReaderProps>|undefined;
+
+if(Platform.OS==='ios'||Platform.OS==='android'){
+  try{
+    NativeReader=requireNativeView<NativeReaderProps>('XIDPdf');
+  }catch{}
+}
 
 const maxBytes=128*1024*1024;
 
@@ -136,7 +150,7 @@ export default function NativePdfPreview({
   },[path,token]);
 
   useEffect(()=>{
-    if(!pdf||!uri)return;
+    if(!pdf||!uri||NativeReader)return;
     let canceled=false;
 
     setRendering(true);
@@ -183,7 +197,15 @@ export default function NativePdfPreview({
 
     {loading?<ActivityIndicator accessibilityLabel="Downloading PDF"/>:null}
 
-    {uri&&<>
+    {uri&&NativeReader&&!error&&
+      <NativeReader
+        key={uri}
+        uri={uri}
+        style={{flex:1,minHeight:0,width:'100%'}}
+        onFailure={event=>setError(event.nativeEvent.message)}
+      />}
+
+    {uri&&!NativeReader&&<>
       <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8}}>
         {button('Previous',()=>setIndex(i=>Math.max(0,i-1)),rendering||index===0)}
         <Text style={{color:colors.ink,fontWeight:'600'}}>
