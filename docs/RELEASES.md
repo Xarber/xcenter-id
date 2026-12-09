@@ -105,3 +105,69 @@ The current marketing version is 1.4.0 on web, desktop, iOS and Android. Native 
 ### 1.5.0 (6 December) and 1.5.1 follow-up
 
 Web/API 1.5.0 is live at `b3c0662`; native build 39. [Source quality](https://github.com/Xarber/xcenter-id/actions/runs/47696642937) passed. [Native matrix](https://github.com/Xarber/xcenter-id/actions/runs/47696646215) and [desktop matrix](https://github.com/Xarber/xcenter-id/actions/runs/47696648849) were in progress at last check. All 36 dashboard, 76 API and 16 desktop tests passed; 31 staging tests passed and structural UADS validation passed. 1.5.1 (native build 40) refines the library into a dense grid and adds an in-app protected 2048px rendition viewer. TypeScript, 36 dashboard tests, 14 focused file API tests, and actual desktop/mobile Chromium fixture gallery and Previous/Next viewer checks passed. Native physical device tests remain outstanding.
+
+### 9 December — 1.9.7 fullscreen libraries and native sharing
+
+Production web/API revision
+`a63d8d6261fdd658417e608ea3b8d4f5576f0c92`
+was deployed successfully on loopback port 18930 using
+`xcenter-id-public-a63d8d6`.
+
+The existing runtime image and dependencies were reused.
+The isolated candidate passed revision, OIDC discovery and
+anonymous file denial checks. Nginx validated and the external
+public revision matched the deployed revision. The default
+anti-framing policy remained DENY for anonymous file responses.
+
+All seven pre-cutover SQLite snapshots passed quick_check.
+
+Rollback:
+- Previous container: `xcenter-id-public-f7aa27b` on port 18928.
+- Database snapshots:
+  `/srv/xcenter/data/.xcenter-id-rollbacks/pre-dashboard-a63d8d6.63g0fjsn`
+- Saved Nginx configurations:
+  `/srv/xcenter/infra/changes/pre-dashboard-a63d8d6.una7350a`
+
+Restore the saved proxy configurations and validate/reload Nginx
+to return to the previous application revision. Do not restore
+database snapshots without assessing subsequent live writes.
+
+SMTP and IMAP were unchanged.
+
+The native build workflow completed successfully:
+- iOS unsigned device IPA
+- iOS simulator
+- Android APK
+- Android AAB
+
+Native marketing version 1.9.7, build 52.
+Build receipt:
+https://github.com/Xarber/xcenter-id/actions/runs/48252422478
+
+The initial desktop workflow failed because an existing test
+expected app-container file replacement to remain permitted.
+The test was updated to enforce the new overwrite prohibition
+while preserving permitted rename and deletion assertions.
+
+Corrected desktop revision: `fb2807f`.
+Build receipt:
+https://github.com/Xarber/xcenter-id/actions/runs/48260093723
+
+Desktop workflow status at receipt capture: success
+
+- macOS Intel: success
+- macOS Apple Silicon: success
+- Windows: success
+- Linux: success
+
+Remaining limitations:
+- Authenticated feature acceptance and physical-device runtime
+  verification remain deferred.
+- iOS share-extension installation and App Group behavior
+  remain unverified despite successful compilation.
+- Finder library mutations require real mount verification.
+- Secure .library archive import/export remains deferred.
+- Historical Antigravity and NVIDIA contribution reviews remain
+  deferred by user request.
+- Appliance root storage remains critically low.
+- Automatic backup timer scheduling requires attention.

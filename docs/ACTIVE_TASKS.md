@@ -1139,7 +1139,7 @@ The user reports the Antigravity implementation works as intended; re-verify the
 - **AUTHN-307 — Implemented viewport-based correction; verification deferred.** Correct mobile landscape photo carousel snapping after rotation and scroll completion so exactly one photo occupies the viewport and the offset aligns to the selected item.
 - **AUTHN-308 — Implemented poster loading; verification deferred.** Show a video’s first frame immediately when opened in a photo library before playback starts. Keep playback paused until the user explicitly presses Play; cover platform decoder/loading states gracefully.
 - **AUTHN-309 — Deferred.** Add full-library download as a `.library` archive with manifest metadata (library kind, names, item paths, sizes, hashes and relevant safe metadata). Uploading a `.library` file into regular account files should securely import it as a library. Validate archive structure and paths, limits, compression ratios, entry counts, uncompressed sizes, and available quota before extraction; extract only in a bounded isolated server operation and prevent traversal, symlinks, and ZIP bombs.
-- **AUTHN-310 — Historical review deferred; deployment and builds pending.** Re-verify the changes from the first Antigravity library batch through the latest library implementation, then perform a code review of the complete NVIDIA-model contribution. Determine exact source commits/ranges before review; report scope and findings, fix confirmed issues, and add regression coverage. Once implementation and review fixes are complete, deploy to production and start the native mobile and desktop build workflows. Preserve a rollback and verify release/deployment evidence under the current UADS.
+- **AUTHN-310 — Historical review deferred; production deployed and all mobile builds succeeded. Desktop rebuild submitted.** Re-verify the changes from the first Antigravity library batch through the latest library implementation, then perform a code review of the complete NVIDIA-model contribution. Determine exact source commits/ranges before review; report scope and findings, fix confirmed issues, and add regression coverage. Once implementation and review fixes are complete, deploy to production and start the native mobile and desktop build workflows. Preserve a rollback and verify release/deployment evidence under the current UADS.
 
 
 ### 9 December — version 1.9.7 implementation checkpoint
@@ -1170,3 +1170,25 @@ PDF, sharing, navigation and container restrictions.
 - Production deployment and build submission receipts remain
   pending. Source implementation does not establish runtime
   correctness.
+
+
+### 9 December — 1.9.7 deployment receipt
+
+Production deployment completed at revision `a63d8d6`.
+All four mobile builds succeeded. Corrected desktop builds
+were dispatched at `fb2807f`.
+
+Desktop status at receipt capture: success
+
+See docs/RELEASES.md and the production operations runbook
+for rollback paths and build receipts.
+
+Remaining operational follow-ups:
+- Investigate inactive or unscheduled automatic backups.
+- Address appliance root filesystem capacity.
+- Review the four reported default-branch dependency
+  vulnerabilities (two high and two moderate).
+
+These operational issues were not modified during this release.
+Historical reviews, feature verification and secure library
+archive import/export remain deferred.

@@ -365,3 +365,69 @@ Live revision `bcb1aead542668e4098261f96dd9b7acba01f3da` on 18906. Staging passe
 ### 8 December — 1.9.3 volume icon, gesture editor and seek alignment
 
 Live revision `d62bb3addb5abf2626ad9b7eebb627c825758ec8` serves on loopback `18922` (`xcenter-id-public-d62bb3a`, `Restarts=0`). Staging on `18921` inside `xcenter-id-photo-runtime:1.9.0` passed `35/35` API checks including `runtime HEVC decoder`. Validated 7 pre-cutover SQLite snapshots (`PRAGMA quick_check`) under `/srv/xcenter/data/.xcenter-id-rollbacks/pre-dashboard-d62bb3a.JCRAiV` and saved pre-cutover Nginx configs under `/srv/xcenter/infra/changes/pre-dashboard-d62bb3a/`. Live HTTPS checks passed for `/revision.txt`, OIDC issuer discovery, anonymous `/account/files` (`401`) and `/account/admin/accounts` (`403`), and Chromium `/changelog/1.9.3` (0 page errors). Superseded `xcenter-id-public-66d3a54` stopped; `xcenter-id-public-9d1b14a` on `18920` retained as sole running rollback.
+
+### 9 December — 1.9.7 fullscreen libraries and native sharing
+
+Production web/API revision
+`a63d8d6261fdd658417e608ea3b8d4f5576f0c92`
+was deployed successfully on loopback port 18930 using
+`xcenter-id-public-a63d8d6`.
+
+The existing runtime image and dependencies were reused.
+The isolated candidate passed revision, OIDC discovery and
+anonymous file denial checks. Nginx validated and the external
+public revision matched the deployed revision. The default
+anti-framing policy remained DENY for anonymous file responses.
+
+All seven pre-cutover SQLite snapshots passed quick_check.
+
+Rollback:
+- Previous container: `xcenter-id-public-f7aa27b` on port 18928.
+- Database snapshots:
+  `/srv/xcenter/data/.xcenter-id-rollbacks/pre-dashboard-a63d8d6.63g0fjsn`
+- Saved Nginx configurations:
+  `/srv/xcenter/infra/changes/pre-dashboard-a63d8d6.una7350a`
+
+Restore the saved proxy configurations and validate/reload Nginx
+to return to the previous application revision. Do not restore
+database snapshots without assessing subsequent live writes.
+
+SMTP and IMAP were unchanged.
+
+The native build workflow completed successfully:
+- iOS unsigned device IPA
+- iOS simulator
+- Android APK
+- Android AAB
+
+Native marketing version 1.9.7, build 52.
+Build receipt:
+https://github.com/Xarber/xcenter-id/actions/runs/48252422478
+
+The initial desktop workflow failed because an existing test
+expected app-container file replacement to remain permitted.
+The test was updated to enforce the new overwrite prohibition
+while preserving permitted rename and deletion assertions.
+
+Corrected desktop revision: `fb2807f`.
+Build receipt:
+https://github.com/Xarber/xcenter-id/actions/runs/48260093723
+
+Desktop workflow status at receipt capture: success
+
+- macOS Intel: success
+- macOS Apple Silicon: success
+- Windows: success
+- Linux: success
+
+Remaining limitations:
+- Authenticated feature acceptance and physical-device runtime
+  verification remain deferred.
+- iOS share-extension installation and App Group behavior
+  remain unverified despite successful compilation.
+- Finder library mutations require real mount verification.
+- Secure .library archive import/export remains deferred.
+- Historical Antigravity and NVIDIA contribution reviews remain
+  deferred by user request.
+- Appliance root storage remains critically low.
+- Automatic backup timer scheduling requires attention.
