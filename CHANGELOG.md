@@ -3,6 +3,24 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.12 · 2026-12-09
+
+Development
+
+### Individual library favorites and persistent recording playback
+
+- **Favorites in every library**. Keep independent favorite lists in Photos, Music, Recordings, Notes, PDF, Code and ZIP libraries, preserving existing photo and music favorites.
+- **Persistent voice recording playback**. Continue listening to recordings after leaving their preview, with system media controls and an active playback indicator.
+- **Finder initiation diagnostics**. Measure request arrival, mutation queue waits, directory lookup and upload timing using bounded anonymous diagnostic logs.
+
+### Fixes & Improvements
+
+- Position the native audio favorite button opposite the volume controls.
+- Hide the audio indicator while playback is paused and restore it when playback resumes.
+- Clear inactive system media controls after five minutes while retaining playback position.
+- Improve repeated note and code editing sessions and separate completed saves from file-list refreshes.
+- Keep favorite metadata scoped to the individual library membership.
+
 ## 1.9.11 · 2026-12-09
 
 Development

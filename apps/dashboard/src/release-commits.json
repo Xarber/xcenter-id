@@ -1,4 +1,29 @@
 {
+  "1.9.12": {
+    "revision": "09749316c7777bf014c6b01d71c74b1675773f97",
+    "commits": [
+      {
+        "id": "5b73fd54fbe241473f8b60bd482cfcaf2e19d1ff",
+        "title": "chore(release): prepare version 1.9.11",
+        "detail": "Synchronize web, desktop and native marketing versions and mobile build 56. Generate shared release history and record outstanding signed-device acceptance."
+      },
+      {
+        "id": "d8c05acabe1597fa09d62bfb28cd38039d24a5db",
+        "title": "docs(queue): record music acceptance and library favorite metadata",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "934c523a49a0c71d4e2db0ea84c71f6c0c9091cc",
+        "title": "docs(release): record synchronized 1.9.11 production deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "09749316c7777bf014c6b01d71c74b1675773f97",
+        "title": "feat(libraries): add per-library favorites and persistent recording playback",
+        "detail": "Preserve legacy favorites, refine editor lifecycle and media inactivity handling, and add privacy-bounded Finder initiation diagnostics."
+      }
+    ]
+  },
   "1.9.11": {
     "revision": "431840edea7f833602ea9d65e5d1f9190048ae7c",
     "commits": [

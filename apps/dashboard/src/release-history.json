@@ -1,5 +1,36 @@
 [
   {
+    "version": "1.9.12",
+    "date": "2026-12-09",
+    "revision": "09749316c7777bf014c6b01d71c74b1675773f97",
+    "title": "Individual library favorites and persistent recording playback",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Favorites in every library",
+        "Keep independent favorite lists in Photos, Music, Recordings, Notes, PDF, Code and ZIP libraries, preserving existing photo and music favorites."
+      ],
+      [
+        "storage",
+        "Persistent voice recording playback",
+        "Continue listening to recordings after leaving their preview, with system media controls and an active playback indicator."
+      ],
+      [
+        "storage",
+        "Finder initiation diagnostics",
+        "Measure request arrival, mutation queue waits, directory lookup and upload timing using bounded anonymous diagnostic logs."
+      ]
+    ],
+    "fixes": [
+      "Position the native audio favorite button opposite the volume controls.",
+      "Hide the audio indicator while playback is paused and restore it when playback resumes.",
+      "Clear inactive system media controls after five minutes while retaining playback position.",
+      "Improve repeated note and code editing sessions and separate completed saves from file-list refreshes.",
+      "Keep favorite metadata scoped to the individual library membership."
+    ]
+  },
+  {
     "version": "1.9.11",
     "date": "2026-12-09",
     "revision": "431840edea7f833602ea9d65e5d1f9190048ae7c",
