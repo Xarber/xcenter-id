@@ -2019,3 +2019,243 @@ resolution instead.
 The successful 1.9.8 native retry workflow is 48281604010.
 The earlier cancelled workflow must not be used as evidence
 that all 1.9.8 native packaging failed.
+
+
+### 9 December — 1.9.9 production deployment receipt
+
+Version 1.9.9, mobile build 54.
+
+Production web/API revision: `f7f8dcdebe245fb1e8e5e2a485ba3bfecc443b62`.
+Live container: `xcenter-id-public-f7f8dcd`.
+Loopback port: 18934.
+Previous release retained: `xcenter-id-public-c7d40c3`.
+
+Production revision, OIDC discovery, anonymous file
+and audio metadata denial, default anti-framing
+protection and Nginx configuration all passed.
+
+Zero container restarts at cutover.
+SMTP and IMAP services unchanged.
+
+All seven SQLite databases backed up and validated.
+Database snapshot: `/srv/xcenter/data/.xcenter-id-rollbacks/pre-dashboard-f7f8dcd.cn05_ijy`.
+Proxy backup: `/srv/xcenter/infra/changes/pre-dashboard-f7f8dcd.h8y5b4m4`.
+
+Isolated media runtime validation passed:
+- Embedded title, artist and album extraction.
+- Embedded JPEG album artwork extraction.
+- Gallery video poster: 320 x 180.
+- Full video poster: 1920 x 1080.
+- FFmpeg and FFprobe 8.1.4.
+
+Corrected desktop regression suite: 17/17 passed.
+
+Build receipts:
+
+- [Workflow 48291679801](https://github.com/Xarber/xcenter-id/actions/runs/48291679801)
+  - Revision: `f7f8dcdebe245fb1e8e5e2a485ba3bfecc443b62`
+  - ios (simulator): in_progress
+  - ios (device): success
+  - android (aab): in_progress
+  - android (apk): in_progress
+  - [authnjs-ios-device-f7f8dcdebe245fb1e8e5e2a485ba3bfecc443b62](https://github.com/Xarber/xcenter-id/actions/runs/48291679801/artifacts/16277962858)
+- [Workflow 48292958304](https://github.com/Xarber/xcenter-id/actions/runs/48292958304)
+  - Revision: `4fbb4639d2fc518529e3f66c7b3900639794200b`
+  - macOS Intel: success
+  - macOS Apple Silicon: success
+  - Windows: success
+  - Linux: success
+  - [X-Center-ID-desktop-linux-x64-4fbb4639d2fc518529e3f66c7b3900639794200b](https://github.com/Xarber/xcenter-id/actions/runs/48292958304/artifacts/16279777606)
+  - [X-Center-ID-desktop-mac-x64-4fbb4639d2fc518529e3f66c7b3900639794200b](https://github.com/Xarber/xcenter-id/actions/runs/48292958304/artifacts/16279707578)
+  - [X-Center-ID-desktop-windows-x64-4fbb4639d2fc518529e3f66c7b3900639794200b](https://github.com/Xarber/xcenter-id/actions/runs/48292958304/artifacts/16279166740)
+  - [X-Center-ID-desktop-mac-arm64-4fbb4639d2fc518529e3f66c7b3900639794200b](https://github.com/Xarber/xcenter-id/actions/runs/48292958304/artifacts/16276993261)
+
+Successful packaging jobs: 5/8.
+
+Physical-device and mounted Finder acceptance remain
+outstanding. Native photo carousel offsets are preserved.
+
+Direct Photos sharing through LiveContainer remains
+unverified separately from the native share extension.
+
+Operational follow-up: root storage remains constrained,
+the backup timer is inactive, and older rollback
+containers remain running against shared state.
+
+No existing rollback containers or backups were deleted.
+
+
+## Agentic model — distribution and branch maintenance
+
+Explicitly requested by the user on 9 December 2026.
+
+Read AGENTS.md, the complete applicable UADS instructions,
+the documentation index and existing release conventions
+before beginning. Reconcile this queue with any existing
+task identifiers and dependencies.
+
+### AUTHN-311 — AltStore distribution source
+
+Priority: P1
+Status: Queued for agentic implementation
+
+Create an official X-Center ID AltStore-compatible source.
+
+Requirements:
+- Inspect and follow the current AltStore source specification.
+- Publish valid source JSON using an approved HTTPS location.
+- Include real application identifiers, icon, screenshots,
+  descriptions, developer information and version metadata.
+- Generate source version entries from verified release data.
+- Include release dates, changelogs, minimum supported OS,
+  correct IPA sizes and direct download URLs.
+- Preserve the existing application bundle identifier.
+- Support appropriate stable and nightly distribution channels.
+- Do not use expiring GitHub Actions artifacts as permanent
+  installation URLs.
+- Publish only appropriate device IPA builds.
+- Never substitute simulator builds for device installation.
+- Document actual signing, sideloading and entitlement
+  limitations, including share-extension compatibility.
+- Do not claim AltStore PAL distribution without meeting
+  its applicable requirements.
+- Validate the source against supported AltStore clients.
+- Add a documented Add to AltStore action where appropriate.
+
+Deliverables:
+- Published and validated source URL.
+- Stable and nightly installation documentation.
+- Automated source updates from successful release workflows.
+
+### AUTHN-312 — Obtainium distribution support
+
+Priority: P1
+Status: Queued for agentic implementation
+
+Create and document an official Obtainium-compatible
+distribution method for X-Center ID on Android.
+
+Requirements:
+- Inspect the current Obtainium supported source formats.
+- Provide working GitHub release discovery and, where
+  appropriate, an importable Obtainium configuration.
+- Publish actual installable APK assets, not only AAB files.
+- Ensure APK names and release filtering select the correct
+  architecture, variant and distribution channel.
+- Preserve the Android package identifier.
+- Use consistent signing for installable Android updates.
+- Secure signing keys in approved protected secrets.
+- Never commit signing keys, passwords or credentials.
+- Ensure Android versionCode increases monotonically.
+- Support stable and nightly update channels.
+- Document any required migration if previous preview
+  builds use a different signing identity.
+- Verify that Obtainium detects the intended APK update.
+- Provide clear installation and update instructions.
+
+Deliverables:
+- Official Obtainium-compatible source/import URL.
+- Stable and nightly configuration instructions.
+- Verified release discovery and Android update behavior.
+
+### AUTHN-313 — Synchronize testing into main
+
+Priority: P1
+Status: Queued for agentic implementation
+
+The user explicitly requests merging all outstanding testing
+changes into main because main is becoming outdated.
+
+Requirements:
+- Fetch both branches and inspect their complete divergence.
+- Review commits unique to main and commits unique to testing.
+- Preserve legitimate main-only changes.
+- Include the completed 1.9.9 implementation, desktop fix
+  and subsequent approved distribution infrastructure.
+- Preserve commit history rather than replacing main.
+- Resolve conflicts deliberately and document decisions.
+- Do not force-push either branch.
+- Do not bypass repository branch protection.
+- Use an appropriate merge or pull request workflow.
+- Preserve the user's unsigned-commit preference.
+- Verify version synchronization and generated changelogs.
+- Identify any workflows triggered by updating main.
+- Avoid unintended production deployments or duplicate
+  publishing jobs.
+- Keep testing available for future development.
+
+Deliverables:
+- Successfully synchronized main branch.
+- Merge commit or pull request receipt.
+- Verification that required testing changes are included.
+- A documented future branch and release strategy.
+
+### AUTHN-314 — Automated nightly releases
+
+Priority: P1
+Status: Queued for agentic implementation
+
+Create automated nightly GitHub releases after synchronizing
+main and establishing distribution infrastructure.
+
+Suggested default: build nightlies from main, with testing
+remaining the development branch. Document the selected
+policy and avoid mixing stable and development channels.
+
+Requirements:
+- Scheduled nightly workflow with manual dispatch support.
+- Reuse the existing native and desktop build workflows
+  wherever practical rather than duplicating build logic.
+- Resolve the exact source revision for each nightly.
+- Run mandatory build and security checks before publishing.
+- Publish nightly builds as GitHub prereleases.
+- Include iOS device IPA and Android APK.
+- Include Android AAB and iOS simulator builds as separately
+  identified assets where useful.
+- Include macOS Apple Silicon, macOS Intel, Windows x64
+  and Linux x64 distributions.
+- Publish permanent release asset download links.
+- Generate SHA-256 checksums and build provenance metadata.
+- Include complete nightly changelogs and source revisions.
+- Maintain monotonic Android version codes and appropriate
+  iOS build numbers without corrupting marketing versions.
+- Update AltStore and Obtainium distribution metadata only
+  after the referenced release assets are available.
+- Skip redundant nightly builds when there are no relevant
+  source changes, unless manually requested.
+- Use concurrency controls to prevent overlapping publication.
+- Never publish an incomplete or failed build as successful.
+- Preserve stable releases and existing release history.
+- Define a conservative retention policy before deleting
+  any old release or artifact.
+- Do not automatically deploy nightly web/API builds to
+  the production server.
+- Review repository visibility and distribution permissions
+  before publishing public source URLs.
+- If repository access prevents public downloads, obtain
+  approval for a separate authorized distribution location.
+- Do not expose private repository contents or secrets.
+
+Deliverables:
+- Working automated nightly release workflow.
+- First successful nightly GitHub prerelease.
+- Verified downloadable assets and checksums.
+- Updated AltStore and Obtainium distribution sources.
+- Documentation for stable versus nightly channels.
+
+### Agentic execution order
+
+1. Inspect existing distribution, signing and branch policies.
+2. Implement AltStore/Obtainium source generation and
+   nightly release infrastructure in testing.
+3. Validate workflows and perform required authorized checks.
+4. Reconcile and merge testing into main.
+5. Produce the first verified nightly release.
+6. Publish and verify the corresponding source metadata.
+7. Document installation URLs and ongoing release procedures.
+
+These tasks are queued, not completed.
+
+Existing deferred secure library archive import/export,
+historical contribution reviews and expanded acceptance
+testing remain in the queue.
