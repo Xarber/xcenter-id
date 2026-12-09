@@ -1,4 +1,29 @@
 {
+  "1.9.10": {
+    "revision": "808da73a3ac8b7581f098efe948f8615552a94c4",
+    "commits": [
+      {
+        "id": "f7f8dcdebe245fb1e8e5e2a485ba3bfecc443b62",
+        "title": "chore(release): prepare version 1.9.9",
+        "detail": "Synchronize marketing version and mobile build 54, and record outstanding installed-device acceptance."
+      },
+      {
+        "id": "4fbb4639d2fc518529e3f66c7b3900639794200b",
+        "title": "fix(finder): preserve read-only synthetic icon sidecars",
+        "detail": "Reject writes to synthetic folder and volume icon metadata while retaining ordinary AppleDouble interception. Preserve existing regression tests."
+      },
+      {
+        "id": "9d44f6f8cdcc2e0aa793f4ff2ba79845d553ad5d",
+        "title": "docs(release): record 1.9.9 and queue distribution infrastructure",
+        "detail": "Queue AltStore sources, Obtainium support, main synchronization and automated nightly GitHub releases for agentic implementation."
+      },
+      {
+        "id": "808da73a3ac8b7581f098efe948f8615552a94c4",
+        "title": "fix(libraries): refine native previews and Finder upload transactions",
+        "detail": "Use a bounded internally scrolling native text editor, redesign native audio, reposition PDF actions and enlarge the menu bar icon.\n\nSupport provisional WebDAV lock sequences and chunked account uploads while preserving server validation. Add regression coverage for the reported Finder sequence.\n\nImprove standalone iOS sharing diagnostics and file representation handling. App Group signing compatibility remains subject to device acceptance."
+      }
+    ]
+  },
   "1.9.9": {
     "revision": "6d8eb01aa3d2114442cb323081744baf7f8403e7",
     "commits": [

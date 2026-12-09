@@ -2424,3 +2424,31 @@ LiveContainer Photos sharing is independently broken in
 LiveContainer itself, according to user acceptance.
 
 Proceed with 1.9.10, mobile build 55, packaging.
+
+
+### 9 December — 1.9.10 release preparation
+
+Implementation revision: 808da73a3ac8b7581f098efe948f8615552a94c4
+
+Marketing version 1.9.10.
+iOS build 55; Android version code 55.
+
+Original and expanded desktop regression suites passed.
+TypeScript, JavaScript syntax and iOS template preparation
+passed before release preparation.
+
+Outstanding installed-device acceptance:
+- Compatible Finder uploads into Notes and Music.
+- Incompatible Markdown upload into Photos.
+- Finder duplication and committed content persistence.
+- Native fullscreen editor and keyboard behavior.
+- Native audio artwork, controls and landscape layout.
+- PDF external-opening action accessibility.
+- Standalone iOS sharing with the user's signing method.
+- Revised macOS menu bar icon size.
+
+Production API source is unchanged in this release.
+
+Distribution tasks AUTHN-311 through AUTHN-314 remain
+queued for the agentic model, alongside previously deferred
+archive, historical review and infrastructure tasks.

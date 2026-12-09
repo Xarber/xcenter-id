@@ -3,6 +3,28 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.10 · 2026-12-09
+
+Development
+
+### Native media previews and Finder write compatibility
+
+- **Native audio player**. Centered album artwork, track metadata, timeline and compact playback controls.
+- **Fullscreen text editing**. A bounded, internally scrolling text editor that adapts to the available keyboard-safe viewport.
+- **Improved Finder uploads**. Support preliminary lock sequences and chunked uploads while retaining server-side validation.
+
+### Fixes & Improvements
+
+- Position the PDF external-opening action above the document viewport.
+- Increase the rounded glassy macOS menu bar icon size.
+- Improve iOS sharing file-representation handling and distinguish shared-storage failures.
+- Correct Finder Content-Length validation.
+- Preserve provisional resources across WebDAV lock release and reacquisition.
+- Remove rejected provisional upload resources.
+- Preserve synthetic Finder icon read-only behavior.
+- Add regression coverage for Finder upload and duplication transactions.
+- Preserve the working native photo viewer and hierarchical destination browser.
+
 ## 1.9.9 · 2026-12-09
 
 Development
