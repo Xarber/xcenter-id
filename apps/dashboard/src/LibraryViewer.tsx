@@ -1,6 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,useColorScheme,useWindowDimensions} from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,useColorScheme,InputAccessoryView,Platform} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer} from 'expo-video';
 import {useEvent} from 'expo';
@@ -21,10 +20,11 @@ export type LibraryPreviewArgs={
   onRefresh:()=>Promise<unknown>;
 };
 
-export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onDownload,onDelete,onRename,onShare,onMove,onCreateNote,onRefresh,colors}:{
+export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onDownload,onDelete,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack}:{
   kind:LibraryKind;items:NativeLibraryEntry[];token:string;mediaPathPrefix:string;apiPathPrefix:string;
   request:(path:string,data?:object,method?:string)=>Promise<any>;canEdit:boolean;
   mode?:'list'|'preview';initialFileId?:string;
+  onBack?:()=>void;
   selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
   onOpenPreview?:(item:NativeLibraryEntry)=>void;
   onDownload:(item:NativeLibraryEntry)=>void;onDelete?:(item:NativeLibraryEntry)=>void;
@@ -39,14 +39,21 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       :items.find(item=>item.id===initialFileId)?.id??items[0]?.id??'');
   },[items,initialFileId]);
   const dark=useColorScheme()==='dark';
-  const insets=useSafeAreaInsets();
-  const {height:windowHeight}=useWindowDimensions();
-  const [keyboardHeight,setKeyboardHeight]=useState(0);
+  const [editorHeight,setEditorHeight]=useState(180);
+  const [keyboardVisible,setKeyboardVisible]=useState(false);
+
   useEffect(()=>{
-    const show=Keyboard.addListener('keyboardDidShow',event=>setKeyboardHeight(event.endCoordinates.height));
-    const hide=Keyboard.addListener('keyboardDidHide',()=>setKeyboardHeight(0));
+    const show=Keyboard.addListener(
+      'keyboardDidShow',()=>setKeyboardVisible(true)
+    );
+
+    const hide=Keyboard.addListener(
+      'keyboardDidHide',()=>setKeyboardVisible(false)
+    );
+
     return ()=>{show.remove();hide.remove();};
   },[]);
+
   const tokenColor=(t:CodeTokenType)=>t==='keyword'?(dark?'#c4b5fd':'#7c3aed'):t==='string'?(dark?'#86efac':'#15803d'):t==='comment'?colors.muted:t==='number'?(dark?'#fcd34d':'#b45309'):t==='type'?(dark?'#7dd3fc':'#0369a1'):colors.ink;
 
   const audio=(kind==='music'||kind==='recordings')&&(mode==='preview'||!onOpenPreview);
@@ -59,6 +66,12 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const [text,setText]=useState('');
   const [draft,setDraft]=useState('');
   const [editing,setEditing]=useState(false);
+
+  const accessoryId='xid-editor-'+(active?.id??'file');
+
+  useEffect(()=>{
+    setEditorHeight(180);
+  },[active?.id,editing]);
   const [saving,setSaving]=useState(false);
   const [status,setStatus]=useState('');
   const [newNote,setNewNote]=useState(false);
@@ -122,6 +135,49 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     finally{setSaving(false);}
   }
 
+  function editorActions(){
+    return <View style={{flexDirection:'row',gap:8}}>
+      <Pressable
+        accessibilityRole="button"
+        disabled={saving}
+        onPress={()=>void saveNote()}
+        style={{
+          paddingHorizontal:14,paddingVertical:9,
+          borderRadius:10,backgroundColor:colors.accent
+        }}>
+        <Text style={{color:'#fff',fontWeight:'600'}}>Save</Text>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        disabled={saving}
+        onPress={()=>{
+          Keyboard.dismiss();
+          setDraft(text);
+          setEditing(false);
+        }}
+        style={{
+          paddingHorizontal:14,paddingVertical:9,
+          borderRadius:10,backgroundColor:colors.soft
+        }}>
+        <Text style={{color:colors.ink}}>Cancel</Text>
+      </Pressable>
+    </View>;
+  }
+
+  function editButton(){
+    return canEdit&&<Pressable
+      accessibilityRole="button"
+      onPress={()=>{setDraft(text);setEditing(true);}}
+      style={{
+        alignSelf:'flex-start',
+        paddingHorizontal:12,paddingVertical:8,
+        borderRadius:10,backgroundColor:colors.soft
+      }}>
+      <Text style={{color:colors.accent,fontWeight:'600'}}>Edit</Text>
+    </Pressable>;
+  }
+
   if(kind==='library'){
     return <View style={{padding:14,borderRadius:12,borderWidth:1,borderColor:colors.line,backgroundColor:colors.soft,gap:8}}>
       <View style={{flexDirection:'row',alignItems:'center',gap:8}}><Ionicons name="library-outline" size={20} color={colors.accent}/><Text style={{color:colors.ink,fontWeight:'700'}}>Empty library</Text></View>
@@ -129,7 +185,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     </View>;
   }
 
-  return <View style={{gap:12,flex:mode==='preview'?1:undefined}}>
+  return <View style={{gap:12,flex:mode==='preview'?1:undefined,minHeight:0}}>
     {mode==='list'&&<View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}>
       <Text style={{color:colors.ink,fontWeight:'700'}}>{libraryLabel(kind)} · {items.length}</Text>
       {canEdit&&onCreateNote&&kind==='notes'&&<Pressable accessibilityRole="button" onPress={()=>setNewNote(v=>!v)} style={{paddingHorizontal:12,paddingVertical:8,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.accent,fontWeight:'600'}}>New note</Text></Pressable>}
@@ -162,8 +218,16 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
         </Pressable>)}
       </ScrollView>}
 
-      {active&&<View style={{padding:12,borderRadius:mode==='preview'?0:12,borderWidth:mode==='preview'?0:1,borderColor:colors.line,backgroundColor:colors.panel,gap:10,flex:mode==='preview'?1:undefined}}>
-        <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8}}>
+      {active&&<View style={{padding:12,borderRadius:mode==='preview'?0:12,borderWidth:mode==='preview'?0:1,borderColor:colors.line,backgroundColor:colors.panel,gap:10,flex:mode==='preview'?1:undefined,minHeight:0}}>
+        <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:4,minWidth:0}}>
+          {onBack&&<Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to library"
+            onPress={onBack}
+            hitSlop={8}
+            style={{padding:6}}>
+            <Ionicons name="chevron-back" size={22} color={colors.accent}/>
+          </Pressable>}
           {renamingInline?<>
             <TextInput autoFocus accessibilityLabel="File name" maxLength={160} value={renameDraft} onChangeText={setRenameDraft} style={{flex:1,minWidth:0,color:colors.ink,borderWidth:1,borderColor:colors.line,borderRadius:8,paddingHorizontal:10,paddingVertical:8}}/>
             <Pressable accessibilityRole="button" accessibilityLabel="Confirm rename" disabled={renamingBusy||!renameDraft.trim()} onPress={()=>{const next=renameDraft.trim();if(!next||!onRename)return;setRenamingBusy(true);void Promise.resolve(onRename(active,next)).then(()=>setRenamingInline(false)).catch(e=>setStatus(e instanceof Error?e.message:'Could not rename file.')).finally(()=>setRenamingBusy(false));}} style={{padding:8}}><Ionicons name="checkmark-outline" size={20} color={colors.accent}/></Pressable>
@@ -225,26 +289,24 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           </>}
         </View>}
 
-        {(kind==='notes'||kind==='code')&&(editing?<View style={{gap:8,flex:mode==='preview'?1:undefined}}>
-          <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8}}>
-            <Text style={{color:colors.muted}}>Editing file</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Dismiss keyboard" onPress={()=>Keyboard.dismiss()} style={{flexDirection:'row',alignItems:'center',gap:6,padding:8}}>
-              <Ionicons name="chevron-down-outline" size={18} color={colors.accent}/>
-              <Text style={{color:colors.accent,fontWeight:'600'}}>Hide keyboard</Text>
-            </Pressable>
-          </View>
-          <View style={{flexDirection:'row',gap:8,paddingBottom:Math.max(4,insets.bottom)}}>
-            <Pressable accessibilityRole="button" disabled={saving} onPress={()=>void saveNote()} style={{paddingHorizontal:14,paddingVertical:10,borderRadius:10,backgroundColor:colors.accent}}><Text style={{color:'#fff',fontWeight:'600'}}>Save</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={saving} onPress={()=>{Keyboard.dismiss();setDraft(text);setEditing(false);}} style={{paddingHorizontal:14,paddingVertical:10,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.ink}}>Cancel</Text></Pressable>
-          </View>
-          <TextInput multiline
+        {(kind==='notes'||kind==='code')&&(editing?<View style={{gap:8}}>
+          {editorActions()}
+
+          <TextInput
+            multiline
             accessibilityLabel="File contents"
             value={draft}
             onChangeText={setDraft}
-            scrollEnabled
+            inputAccessoryViewID={Platform.OS==='ios'?accessoryId:undefined}
+            scrollEnabled={editorHeight>=24000}
+            onContentSizeChange={event=>{
+              const height=event.nativeEvent.contentSize.height;
+              if(Number.isFinite(height)&&height>0)
+                setEditorHeight(Math.max(180,Math.min(24000,Math.ceil(height)+20)));
+            }}
             style={{
-              minHeight:120,
-              height:mode==='preview'?Math.max(120,windowHeight-keyboardHeight-240):180,
+              minHeight:180,
+              height:editorHeight,
               textAlignVertical:'top',
               color:colors.ink,
               borderWidth:1,
@@ -254,7 +316,42 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
               fontFamily:kind==='code'?'monospace':undefined
             }}
           />
+
+          {editorActions()}
+
+          {Platform.OS==='ios'&&
+            <InputAccessoryView nativeID={accessoryId}>
+              <View style={{
+                height:32,
+                justifyContent:'center',
+                alignItems:'flex-end',
+                paddingHorizontal:12,
+                backgroundColor:colors.panel,
+                borderTopWidth:1,
+                borderTopColor:colors.line
+              }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Dismiss keyboard"
+                  hitSlop={5}
+                  onPress={()=>Keyboard.dismiss()}
+                  style={{flexDirection:'row',alignItems:'center',gap:5}}>
+                  <Ionicons name="chevron-down-outline" size={16} color={colors.accent}/>
+                  <Text style={{color:colors.accent,fontSize:13,fontWeight:'600'}}>Done</Text>
+                </Pressable>
+              </View>
+            </InputAccessoryView>}
+
+          {Platform.OS==='android'&&keyboardVisible&&
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss keyboard"
+              onPress={()=>Keyboard.dismiss()}
+              style={{alignSelf:'flex-end',padding:6}}>
+              <Ionicons name="chevron-down-outline" size={18} color={colors.accent}/>
+            </Pressable>}
         </View>:<View style={{gap:8,flex:mode==='preview'?1:undefined}}>
+          {editButton()}
           <ScrollView horizontal={kind==='code'&&!wrapCode} contentContainerStyle={{paddingBottom:16}} style={{maxHeight:mode==='preview'?undefined:260,flex:mode==='preview'?1:undefined,backgroundColor:colors.soft,borderRadius:8,padding:10}}>
             {kind==='code'?<View style={{gap:2,paddingBottom:8}}>
               {(text||'Empty file').split('\n').map((line,idx)=><View key={idx} style={{flexDirection:'row',alignItems:'flex-start',gap:10}}>
@@ -265,7 +362,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
               </View>)}
             </View>:<Text selectable style={{color:colors.ink}}>{text||'Empty file'}</Text>}
           </ScrollView>
-          {canEdit&&<Pressable accessibilityRole="button" onPress={()=>{setDraft(text);setEditing(true);}} style={{alignSelf:'flex-start',paddingHorizontal:12,paddingVertical:8,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.accent,fontWeight:'600'}}>Edit</Text></Pressable>}
+          {editButton()}
         </View>)}
 
         {!!status&&<Text style={{color:colors.muted}}>{status}</Text>}

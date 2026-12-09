@@ -2,7 +2,8 @@ import {useEffect, useRef, useState,type ReactNode} from 'react';
 import {BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Platform, useWindowDimensions} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {Ionicons} from '@expo/vector-icons';
-import {destinationLabels,type FolderDestination} from './file-destinations';
+import {destinationFile,type FolderDestination} from './file-destinations';
+import DestinationPicker from './DestinationPicker';
 import {accountHost} from './native-account';
 import {ScreenStack, ScreenStackItem} from 'react-native-screens';
 import NativeSections, {type NativeSectionsProps} from './NativeSections';
@@ -16,7 +17,10 @@ import {nativeRequest} from './native-account';
 type Route = {key:string;title:string;folder:string|null;app?:Container;collection?:string;preview?:LibraryPreviewArgs};
 const root:Route = {key:'files',title:'Your files',folder:null};
 
-export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'|'fileNavigation'>&{onDepthChange?:(depth:number)=>void}){
+export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'|'fileNavigation'>&{
+  onDepthChange?:(depth:number)=>void;
+  onPreviewChange?:(visible:boolean)=>void;
+}){
   const [screens,setScreens]=useState([root]);
   const [previewAction,setPreviewAction]=useState<{
     key:string;
@@ -37,6 +41,16 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
   },[current.key]);
   useEffect(()=>{props.onDepthChange?.(screens.length);},[screens.length,props.onDepthChange]);
   useEffect(()=>()=>props.onDepthChange?.(1),[props.onDepthChange]);
+
+  const fullscreenPreview=!!current.preview;
+
+  useEffect(()=>{
+    props.onPreviewChange?.(fullscreenPreview);
+  },[fullscreenPreview,props.onPreviewChange]);
+
+  useEffect(()=>{
+    return ()=>props.onPreviewChange?.(false);
+  },[props.onPreviewChange]);
   const previousFolder=useRef<string|null>(null);
   const [refreshRevision,setRefreshRevision]=useState(0);
   useEffect(()=>{
@@ -71,14 +85,19 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
     <ScreenStackItem key={screen.key} screenId={screen.key} stackPresentation="push"
       gestureEnabled={index>0} fullScreenSwipeEnabled={index>0&&screen.preview?.kind!=='pdfs'}
       onDismissed={({nativeEvent})=>pop(screen.key,nativeEvent.dismissCount)}
-      headerConfig={{title:screen.title,backgroundColor:props.colors.panel,color:props.colors.accent,titleColor:props.colors.ink}}
+      headerConfig={{
+        title:screen.title,
+        hidden:!!screen.preview,
+        backgroundColor:props.colors.panel,
+        color:props.colors.accent,
+        titleColor:props.colors.ink
+      }}
       contentStyle={{backgroundColor:props.colors.background}}>
-      <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined} enabled={!!screen.preview}>
       <FileScreenSurface
         nativePdf={screen.preview?.kind==='pdfs'}
         preview={!!screen.preview}
       >
-        {screen.preview?<LibraryViewer mode="preview" initialFileId={screen.preview.item.id} kind={screen.preview.kind} items={screen.preview.items}
+        {screen.preview?<LibraryViewer mode="preview" onBack={()=>pop(screen.key)} initialFileId={screen.preview.item.id} kind={screen.preview.kind} items={screen.preview.items}
           token={screen.preview.token} mediaPathPrefix={screen.preview.mediaPathPrefix} apiPathPrefix={screen.preview.apiPathPrefix}
           request={screen.preview.request} canEdit={screen.preview.canEdit} onDownload={screen.preview.onDownload}
           onRename={screen.preview.onRename?async(item,name)=>{
@@ -107,7 +126,6 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
             openPreview:preview=>setScreens(items=>pushFileScreen(items,{key:'preview:'+preview.item.id,title:preview.item.name,folder:screen.folder,preview})),
           }}/>}
       </FileScreenSurface>
-      </KeyboardAvoidingView>
       {screen.preview&&current.key===screen.key&&previewAction?.key===screen.key&&
         <PreviewActionDialog
           key={previewAction.kind+':'+previewAction.item.id}
@@ -144,7 +162,6 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
 }){
   const [friends,setFriends]=useState<PreviewFriend[]>([]);
   const [destinations,setDestinations]=useState<FolderDestination[]>([]);
-  const [target,setTarget]=useState<string|null>(folder);
   const [query,setQuery]=useState('');
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
@@ -170,7 +187,10 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
     return ()=>{active=false;};
   },[kind,preview.request]);
 
-  async function submit(friend?:string){
+  async function submit(
+    friend?:string,
+    destination:string|null=null
+  ){
     if(busy||loading)return;
     setBusy(true);
     setError('');
@@ -180,8 +200,12 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
         await preview.request('files/shared',{file:item.id,friend});
         close();
       }else{
-        if(target===folder)return;
-        await preview.request('files/'+item.id,{folder:target},'PATCH');
+        if(destination===folder)return;
+        await preview.request(
+          'files/'+item.id,
+          {folder:destination},
+          'PATCH'
+        );
         moved();
       }
     }catch(error){
@@ -266,32 +290,18 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
                   </Pressable>
                 ):<Text style={{color:colors.muted}}>No matching friends.</Text>
               ):(
-                [{id:null,label:'Your files'},...destinationLabels(destinations)].map(destination=>
-                  <Pressable
-                    key={destination.id??'root'}
-                    accessibilityRole="radio"
-                    accessibilityState={{checked:target===destination.id}}
-                    disabled={busy}
-                    onPress={()=>setTarget(destination.id)}
-                    style={rowStyle}
-                  >
-                    <Ionicons name="folder-outline" size={22} color={colors.accent}/>
-                    <Text style={{flex:1,color:colors.ink}}>{destination.label}</Text>
-                    {target===destination.id&&<Ionicons name="checkmark-circle" size={22} color={colors.accent}/>}
-                  </Pressable>
-                )
+                <DestinationPicker
+                  colors={colors}
+                  folders={destinations}
+                  items={[destinationFile(item,preview.kind)]}
+                  current={folder}
+                  busy={busy||loading}
+                  onConfirm={destination=>void submit(undefined,destination)}
+                />
               )}
             </ScrollView>}
           {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
           {busy&&<ActivityIndicator/>}
-          {kind==='move'&&<Pressable
-            accessibilityRole="button"
-            disabled={busy||loading||target===folder}
-            onPress={()=>void submit()}
-            style={{padding:14,alignItems:'center',borderRadius:10,backgroundColor:colors.accent,opacity:busy||loading||target===folder?0.6:1}}
-          >
-            <Text style={{color:'#fff',fontWeight:'700'}}>Move</Text>
-          </Pressable>}
           <Pressable accessibilityRole="button" disabled={busy} onPress={close} style={{padding:12,alignItems:'center'}}>
             <Text style={{color:colors.accent}}>Cancel</Text>
           </Pressable>
@@ -308,15 +318,21 @@ function FileScreenSurface({nativePdf,preview,children}:{
   children:ReactNode;
 }){
   if(nativePdf){
-    return <SafeAreaView edges={['bottom','left','right']} style={{flex:1,minHeight:0}}>
+    // Native PDFView requires a bounded viewport. SafeAreaView
+    // calculates its actual dimensions in either orientation.
+    return <SafeAreaView
+      edges={['top','bottom','left','right']}
+      style={{flex:1,minHeight:0}}>
       {children}
     </SafeAreaView>;
   }
 
-  return <ScrollView
-    contentInsetAdjustmentBehavior="automatic"
+  const scroll=<ScrollView
+    style={{flex:1,minHeight:0}}
+    contentInsetAdjustmentBehavior={preview?'never':'automatic'}
+    automaticallyAdjustKeyboardInsets={preview&&Platform.OS==='ios'}
     keyboardShouldPersistTaps="handled"
-    keyboardDismissMode="interactive"
+    keyboardDismissMode={Platform.OS==='ios'?'interactive':'on-drag'}
     contentContainerStyle={{
       padding:preview?0:18,
       gap:12,
@@ -325,4 +341,12 @@ function FileScreenSurface({nativePdf,preview,children}:{
   >
     {children}
   </ScrollView>;
+
+  if(!preview)return scroll;
+
+  return <SafeAreaView
+    edges={['top','bottom','left','right']}
+    style={{flex:1,minHeight:0}}>
+    {scroll}
+  </SafeAreaView>;
 }

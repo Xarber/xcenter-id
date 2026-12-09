@@ -77,6 +77,7 @@ function NativeAccount() {
   const drawer=useRef<DrawerLayoutMethods|null>(null);
   const [sidebarOpen,setSidebarOpen]=useState(false);
   const [fileDepth,setFileDepth]=useState(1);
+  const [filePreviewVisible,setFilePreviewVisible]=useState(false);
   const [sharedUploadRevision,setSharedUploadRevision]=useState(0);
   const {width:windowWidth}=useWindowDimensions();
   const closeSidebar=()=>drawer.current?.closeDrawer();
@@ -556,18 +557,24 @@ function NativeAccount() {
           navigate={(id,client)=>{const next=pages.find(page=>page[0]===id);if(next)pushTab(next,client);}}/>}
         {error&&!signedOut&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{error}</Text>}</>}
   </ScrollView>;};
-  const screen=<SafeAreaView edges={showTabs?['top','left','right']:undefined}
+  const fullscreenFilePreview=
+    showTabs&&selectedTab==='files'&&filePreviewVisible;
+
+  const screen=<SafeAreaView edges={
+    fullscreenFilePreview?[]:
+      showTabs?['top','left','right']:undefined
+  }
     style={[styles.screen,{backgroundColor:signedOut?'#101c36':colors.background}]}>
     <StatusBar barStyle={signedOut||dark?'light-content':'dark-content'}/>
     {signedOut&&<SignInSky animate={!reducedMotion&&foreground}/>}
-    <View style={styles.header}>
+    {!fullscreenFilePreview&&<View style={styles.header}>
       {showTabs&&<Pressable accessibilityLabel="Open page sidebar" accessibilityRole="button"
         accessibilityState={{expanded:sidebarOpen}} onPress={()=>drawer.current?.openDrawer()} style={{padding:10}}>
         <Ionicons name="menu-outline" size={26} color={colors.accent}/>
       </Pressable>}
       <Ionicons name="id-card-outline" color={signedOut?'#a9c6ff':colors.accent} size={28}/>
       <Text style={[styles.brand,{color:signedOut?'#f5f8ff':colors.ink}]}>X-Center ID</Text>
-    </View>
+    </View>}
     <ReleaseNotes mode={releaseNotes} rows={releaseRows} colors={colors} developer={developer}
       close={()=>openRelease(null)} open={openRelease} back={releaseBack?()=>{setReleaseNotes(releaseBack);setReleaseBack(null);}:()=>openRelease(null)}/>
     {token&&account&&!locked&&!releaseNotes&&
@@ -600,6 +607,7 @@ function NativeAccount() {
       }}}
     >{selectedTab===id?(id==='files'&&account&&token?<NativeFileStack key={(account.id??token)+':'+sharedUploadRevision}
       account={account} token={token} colors={colors} reload={()=>load(token)} onDepthChange={setFileDepth}
+      onPreviewChange={setFilePreviewVisible}
       expired={()=>void load(token).catch(()=>setError('Could not check your account.'))}
       passkeys={()=>void openPasskeyEnrollment()} permissionClient="" navigate={()=>{}}
     />:<ScreenStack style={{flex:1}}>{routes.map((item,index)=><ScreenStackItem

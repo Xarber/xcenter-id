@@ -24,7 +24,8 @@ import ListPages from './ListPages';
 import {useListPage} from './list-page';
 import {useDialog} from './dialog-model';
 import type {useFileTransfers} from './file-transfers';
-import {destinationLabels,type FolderDestination} from './file-destinations';
+import {destinationFile,type FolderDestination} from './file-destinations';
+import DestinationPicker from './DestinationPicker';
 import type { AppFileContainer as Container } from './account-file-containers';
 import NativeAdminInventory from './NativeAdminInventory';
 import { Surface, SurfaceTitle, SymbolTile, type DashboardTheme } from './native-surfaces';
@@ -866,17 +867,27 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             <ScrollView contentContainerStyle={{padding:20,gap:10}}>
               {movingFile&&<>
                 <Text accessibilityRole="header" style={{fontSize:21,fontWeight:'700',color:colors.ink}}>Move {movingFile.name}</Text>
-                {[{id:null,label:'Your files'},...destinationLabels(fileDestinations,movingFile.folder?movingFile.id:undefined)].map(item=>
-                  <Pressable key={item.id??'root'} accessibilityRole="radio" accessibilityState={{checked:moveTarget===item.id}} onPress={()=>setMoveTarget(item.id)}
-                    style={{minHeight:46,justifyContent:'center',paddingHorizontal:10,backgroundColor:moveTarget===item.id?colors.soft:colors.panel}}>
-                    <Text style={{color:colors.ink}}>{item.label}</Text>
-                  </Pressable>)}
-                <View style={styles.actions}>{button('Cancel',()=>setMovingFile(null))}
-                  {button('Move',()=>run(async()=>{
-                    await mutate('files/'+(movingFile.folder?'folders/':'')+movingFile.id,{folder:moveTarget},'PATCH');
+                <DestinationPicker
+                  colors={colors}
+                  folders={fileDestinations}
+                  items={[destinationFile(
+                    movingFile.folder?movingFile:
+                      files?.files.find(file=>file.id===movingFile.id)??movingFile,
+                    folderKind
+                  )]}
+                  current={folder}
+                  busy={busy}
+                  onCancel={()=>setMovingFile(null)}
+                  onConfirm={target=>run(async()=>{
+                    await mutate(
+                      'files/'+(movingFile.folder?'folders/':'')+movingFile.id,
+                      {folder:target},
+                      'PATCH'
+                    );
                     if(movingFile.id===folder)leaveCurrentFolder();
                     setMovingFile(null);
-                  },'Item moved.'),busy||folder===moveTarget)}</View>
+                  },'Item moved.')}
+                />
               </>}
             </ScrollView>
           </SafeAreaView>
@@ -917,8 +928,14 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:12}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:21,fontWeight:'700'}}>{bulkAction==='move'?'Move selected items':'Share selected files'}</Text>
             {bulkAction==='move'?<>
-              {[{id:null,label:'Your files'},...destinationLabels(fileDestinations,picked.filter(item=>item.folder).map(item=>item.id))].map(item=><Pressable key={item.id??'root'} accessibilityRole="radio" accessibilityState={{checked:moveTarget===item.id}} disabled={selection.working} onPress={()=>setMoveTarget(item.id)} style={{minHeight:44,justifyContent:'center',backgroundColor:moveTarget===item.id?colors.soft:colors.panel}}><Text style={{color:colors.ink}}>{item.label}</Text></Pressable>)}
-              {button('Move',()=>void applyBulk('move',moveTarget).catch(report),selection.working||moveTarget===folder)}
+              <DestinationPicker
+                colors={colors}
+                folders={fileDestinations}
+                items={picked.map(item=>destinationFile(item,folderKind))}
+                current={folder}
+                busy={selection.working}
+                onConfirm={target=>void applyBulk('move',target).catch(report)}
+              />
             </>:friends.length?friends.map(friend=><Pressable key={friend.id} accessibilityRole="button" disabled={selection.working} onPress={()=>void applyBulk('share',friend.id).catch(report)} style={{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:10,paddingHorizontal:12,minHeight:48,borderRadius:10,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel}}>
               {friend.avatar?<Image source={{uri:accountHost+friend.avatar}} style={{width:32,height:32,borderRadius:16}}/>:<Ionicons name="person-circle-outline" size={32} color={colors.muted}/>}
               <Text style={{color:colors.ink,fontWeight:'600',flex:1}}>@{friend.username}</Text>
@@ -1490,7 +1507,23 @@ function NativePhotoViewer({items,selected,token,close,select,download,folder,se
         <ScrollView keyboardShouldPersistTaps="handled">
         {action==='menu'?<>{(!isVideo(item.name)||mediaDuration>0)&&choice('Edit media','crop-outline',()=>setAction('edit'))}{isVideo(item.name)&&mediaDuration>0&&choice('Export current frame','image-outline',()=>void mutate({mediaEdit:{kind:'frame',time:mediaTime} satisfies MediaEdit}))}{!secure&&choice('Share with friend','person-add-outline',fetchFriends)}{choice('Rename','pencil-outline',()=>{setName(item.name);setAction('rename');})}{choice('Move','folder-open-outline',fetchDestinations)}{choice('Delete','trash-outline',()=>setAction('delete'))}</>:
         action==='rename'?<><TextInput accessibilityLabel="File name" value={name} onChangeText={setName} style={{color:'#edf3ff',borderWidth:1,borderColor:'#39465d',padding:10,borderRadius:8}}/>{choice('Save','checkmark-outline',()=>{if(name.trim())void mutate({name:name.trim()});})}</>:
-        action==='move'?<>{[{id:null,label:'Your files'},...destinationLabels(destinations)].map(entry=><View key={entry.id??'root'}>{choice((target===entry.id?'✓ ':'')+entry.label,'folder-outline',()=>setTarget(entry.id))}</View>)}{choice('Move','checkmark-outline',()=>{if(target!==folder)void mutate({folder:target},'PATCH',true);})}</>:
+        action==='move'?<DestinationPicker
+          colors={{
+            ink:'#edf3ff',
+            muted:'#aab9cf',
+            accent:'#b7caff',
+            panel:'#202b3c',
+            soft:'#334054',
+            line:'#39465d'
+          }}
+          folders={destinations}
+          items={[{id:item.id,libraryKind:'photos'}]}
+          current={folder}
+          busy={busy}
+          onConfirm={destination=>void mutate(
+            {folder:destination},'PATCH',true
+          )}
+        />:
         action==='friend'?people.length?people.map(person=><Pressable key={person.id} disabled={busy} accessibilityRole="button" onPress={()=>void mutate({friend:person.id},'friend')} style={{flexDirection:'row',alignItems:'center',gap:10,padding:12,minHeight:48,borderBottomWidth:1,borderColor:'#39465d'}}>
           {person.avatar?<Image source={{uri:accountHost+person.avatar}} style={{width:28,height:28,borderRadius:14}}/>:<Ionicons name="person-circle-outline" size={28} color="#edf3ff"/>}
           <Text style={{color:'#edf3ff',flex:1}}>@{person.username}</Text>

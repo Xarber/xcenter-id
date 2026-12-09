@@ -6,7 +6,9 @@ import {Ionicons} from '@expo/vector-icons';
 import {File} from 'expo-file-system';
 import {useIncomingShare} from 'expo-sharing';
 import {nativeRequest} from './native-account';
-import {destinationLabels,type FolderDestination} from './file-destinations';
+import {eligibleDestinations,type FolderDestination,type DestinationItem} from './file-destinations';
+import DestinationPicker from './DestinationPicker';
+import {isLibraryKind} from './media-library';
 import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
 
@@ -49,24 +51,6 @@ function candidateKind(name:string,mime:string){
   if(mime.startsWith('image/')&&/\.(jpe?g|png|gif|webp|heic|heif|avif|tiff?|bmp)$/i.test(name))return 'photos';
   if(mime.startsWith('video/')&&/\.(mp4|m4v|mov|webm)$/i.test(name))return 'photos';
   return null;
-}
-
-function availableDestinations(folders:Destination[],kind:string|null){
-  const byId=new Map(folders.map(folder=>[folder.id,folder]));
-  return destinationLabels(folders).filter(label=>{
-    let current=byId.get(label.id);
-    if(!current)return false;
-    if(current.kind&&(!kind||
-      (current.kind!=='library'&&current.kind!==kind)))return false;
-    const visited=new Set<string>();
-    while(current){
-      if(visited.has(current.id)||current.secure||current.hidden)return false;
-      visited.add(current.id);
-      if(!current.parent)return true;
-      current=byId.get(current.parent);
-    }
-    return false;
-  });
 }
 
 export default function IncomingFileShare({token,username,colors,onUploaded}:{
@@ -119,12 +103,14 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
 
   const visible=expoShare||!!localDocument;
   const [folders,setFolders]=useState<Destination[]>([]);
-  const [destination,setDestination]=useState<string|null>(null);
   const [loading,setLoading]=useState(false);
   const [busy,setBusy]=useState(false);
   const [progress,setProgress]=useState(0);
   const [failure,setFailure]=useState('');
   const [size,setSize]=useState(0);
+  const [oggKind,setOggKind]=useState<
+    'recordings'|'music'|null
+  >(null);
   const [ready,setReady]=useState(false);
   const uploadController=useRef<AbortController|null>(null);
 
@@ -132,44 +118,94 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
 
   useEffect(()=>{
     if(!supported)return;
+
     const controller=new AbortController();
+
     setReady(false);
-    setDestination(null);
+    setOggKind(null);
     setFolders([]);
     setProgress(0);
     setFailure('');
     setLoading(true);
 
-    try{
-      const file=new File(uri);
-      if(!file.exists||!Number.isSafeInteger(file.size)||file.size<0){
-        throw new Error('The shared file is no longer available.');
-      }
-      setSize(file.size);
-    }catch(error){
-      setFailure(error instanceof Error?error.message:'File unavailable.');
-      setLoading(false);
-      return ()=>controller.abort();
-    }
+    void (async()=>{
+      try{
+        const file=new File(uri);
 
-    void nativeRequest('files/destinations',token,undefined,'GET',controller.signal)
-      .then(result=>{
+        if(!file.exists||
+           !Number.isSafeInteger(file.size)||
+           file.size<0)
+          throw new Error('The shared file is no longer available.');
+
+        if(controller.signal.aborted)return;
+
+        setSize(file.size);
+
+        if(/\.(ogg|oga|opus)$/i.test(name)||
+           /(?:ogg|opus)/i.test(mime)){
+          const handle=file.open();
+
+          try{
+            const bytes=await handle.readBytes(
+              Math.min(file.size,128)
+            );
+
+            if(controller.signal.aborted)return;
+
+            const header=String.fromCharCode(...bytes);
+
+            if(header.startsWith('OggS')){
+              setOggKind(
+                bytes.length>=36&&header.includes('OpusHead')
+                  ?'recordings':'music'
+              );
+            }
+          }finally{
+            handle.close();
+          }
+        }
+
+        if(controller.signal.aborted)return;
+
+        const result=await nativeRequest(
+          'files/destinations',
+          token,
+          undefined,
+          'GET',
+          controller.signal
+        );
+
         if(!controller.signal.aborted){
           setFolders(result.folders??[]);
           setReady(true);
         }
-      })
-      .catch(error=>{
-        if(!controller.signal.aborted)setFailure(error.message);
-      })
-      .finally(()=>{
+      }catch(error){
+        if(!controller.signal.aborted)
+          setFailure(
+            error instanceof Error
+              ?error.message:'File unavailable.'
+          );
+      }finally{
         if(!controller.signal.aborted)setLoading(false);
-      });
+      }
+    })();
 
     return ()=>controller.abort();
-  },[uri,name,supported,token]);
+  },[uri,name,mime,supported,token]);
 
-  const destinations=availableDestinations(folders,candidateKind(name,mime));
+  const ogg=/\.(ogg|oga|opus)$/i.test(name)||
+    /(?:ogg|opus)/i.test(mime);
+
+  const detected=ogg?oggKind:candidateKind(name,mime);
+
+  const incomingItems:DestinationItem[]=[{
+    libraryKind:isLibraryKind(detected)
+      ?detected:null
+  }];
+
+  const destinations=eligibleDestinations(
+    folders,incomingItems,true
+  );
 
   function clearIncoming(){
     if(localDocument){
@@ -184,7 +220,7 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
     if(!busy)clearIncoming();
   }
 
-  async function upload(){
+  async function upload(destination:string|null){
     if(busy||loading||!supported||!ready||uploadController.current)return;
     if(destination!==null&&!destinations.some(folder=>folder.id===destination))return;
 
@@ -285,20 +321,17 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
 
             <Text style={{color:colors.ink,fontWeight:'700'}}>Choose a destination</Text>
             {loading?<ActivityIndicator/>:
-              [{id:null,label:'Your files'},...destinations].map(folder=>
-                <Pressable key={folder.id??'root'} accessibilityRole="radio"
-                  accessibilityState={{checked:destination===folder.id}}
-                  disabled={busy} onPress={()=>setDestination(folder.id)}
-                  style={{
-                    flexDirection:'row',alignItems:'center',gap:10,
-                    padding:12,minHeight:48,borderRadius:10,
-                    backgroundColor:destination===folder.id?colors.soft:colors.panel
-                  }}>
-                  <Ionicons name="folder-outline" size={20} color={colors.accent}/>
-                  <Text style={{color:colors.ink,flex:1}}>{folder.label}</Text>
-                  {destination===folder.id&&<Ionicons name="checkmark-circle" size={22} color={colors.accent}/>}
-                </Pressable>
-              )}
+              <DestinationPicker
+                key={uri}
+                colors={colors}
+                folders={folders}
+                items={incomingItems}
+                incoming
+                busy={busy||!ready}
+                actionLabel="Upload here"
+                onConfirm={destination=>void upload(destination)}
+              />
+            }
           </>}
 
         {!!failure&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{failure}</Text>}
@@ -307,7 +340,6 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
           {progress>=1?'Saving file…':`Uploading… ${Math.round(progress*100)}%`}
         </Text>:null}
 
-        {supported&&button('Upload file',()=>void upload(),true,busy||loading||!ready)}
         {button('Cancel',dismiss,false,busy)}
       </ScrollView>
     </SafeAreaView>

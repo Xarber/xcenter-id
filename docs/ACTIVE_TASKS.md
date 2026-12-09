@@ -1624,3 +1624,319 @@ Deferred work remains:
 Native and desktop build workflows are requested as part of
 release preparation. Their results and production deployment
 must be recorded separately after actual confirmation.
+
+
+### 9 December — 1.9.9 acceptance follow-up
+
+User acceptance feedback from deployed 1.9.8.
+
+P0 — Finder upload regression:
+- Restore new compatible-file uploads inside libraries.
+- Restore file duplication.
+- Existing-file renaming works.
+- Moving an existing file out of a library and back works.
+- Moving a TXT file into a library failed.
+- Investigate visible ._<filename> AppleDouble artifacts.
+- Do not report uncommitted uploads as successful.
+- Preserve incompatible-file rejection and app-container
+  upload, overwrite and folder-creation prohibitions.
+- Test actual mounted Finder workflows, not only mock HTTP.
+
+Web and desktop:
+- Filename ellipsis in selected LIBRARY FILE LIST rows,
+  not an overflow menu for selection actions.
+- Restore Move, Share, Download and Delete buttons.
+- Avoid an expanding overflow menu that shifts content.
+- Audio fullscreen artwork and metadata in the middle.
+- Timeline above previous/play/pause/next controls.
+- Compact right-aligned volume slider.
+- Music artwork and artist/title when available.
+- Centered music or microphone fallback for recordings.
+- Fullscreen playback controls aligned to the bottom.
+- ZIP table immediately beneath the archive summary.
+- Correct name-cell and other column alignment.
+- Preload adjacent photo previews before selection and
+  display them while dragging the carousel.
+- Improve video first-frame poster quality.
+- Add searchable friend selection to web sharing.
+- Use the rounded glassy Finder volume icon as the macOS
+  menu bar icon rather than the square application icon.
+
+Native mobile:
+- Keep PDF external-opening button above the navigation bar.
+- Respect all safe areas in portrait and landscape across
+  all library item preview types.
+- Add Edit at the top as well as bottom of text previews.
+- Provide Save and Cancel at both ends of editable content.
+- Do not pin Save and Cancel above the keyboard.
+- Keep the entire editable text reachable above the keyboard.
+- Provide a short keyboard accessory toolbar for dismissal.
+- Preserve the now-working native photo carousel unchanged.
+- Preserve the now-working native Move and Share dialogs.
+
+All platforms:
+- Compatible destination filtering for move operations.
+- Display correct per-kind library icons.
+- Replace flat destination lists with a hierarchical folder
+  browser, breadcrumbs/back navigation, and Move here.
+- Support ordinary nested folders and multi-item selections.
+- Preserve authorization and protected-folder boundaries.
+- Server-side content validation remains authoritative.
+
+Incoming sharing:
+- File sharing works on both cold and warm starts.
+- OGG was incorrectly offered a Music library destination,
+  then correctly rejected by the server.
+- Regular-folder upload worked.
+- Align incoming-share media classification with server
+  library classification, including Audio/recordings.
+- Sharing a photo directly from Photos failed on both cold
+  and warm starts.
+- Investigate actual incoming photo attachment types, URI
+  resolution and LiveContainer forwarding behavior.
+
+Batch 29:
+- Restore original web selection actions.
+- Correct selected library filename truncation.
+- Rearrange web audio playback controls and timeline.
+- Add centered fallback artwork and a volume slider.
+- Correct ZIP table name-cell structure and top alignment.
+
+Embedded artwork and artist/title extraction are still
+pending. The fallback uses the actual filename, not invented
+metadata.
+
+Target release 1.9.9, proposed mobile build 54.
+Do not bump versions or dispatch builds until the follow-up
+implementation is complete.
+
+
+### 9 December — acceptance clarification and fullscreen corrections
+
+User clarified that AppleDouble artifacts appear in the WEB
+account file list, not only in Finder. They must not be
+persisted into account storage. Existing files are not
+automatically deleted.
+
+The user approved the audio layout illustration.
+
+All mobile fullscreen library previews should hide redundant
+application headers, especially in landscape, and calculate
+their layout using actual safe-area and viewport dimensions.
+
+DO NOT modify native photo library carousel offsets or
+orientation calculations. The user confirmed these work
+correctly.
+
+Batch 30:
+- Restore Finder's provisional empty-file handshake.
+- Permit preliminary PUT requests before a write lock.
+- Keep provisional resources local to Finder.
+- Preserve actual server upload receipt validation.
+- Add validated account-file COPY support.
+- Intercept new AppleDouble metadata in regular account
+  folders and libraries.
+- Add privacy-preserving Finder mutation diagnostics.
+- Hide the duplicate native library stack header.
+- Add a compact back control to the preview toolbar.
+- Calculate portrait/landscape safe areas through the
+  existing native safe-area system.
+- Remove artificial PDF minimum height.
+- Add top and bottom Edit, Save and Cancel actions.
+- Replace guessed keyboard-height subtraction with native
+  keyboard insets and measured text content size.
+- Add a compact iOS keyboard accessory toolbar.
+
+Actual mounted Finder verification remains required. An
+unlocked preliminary empty PUT is provisional, and cannot
+be represented as a committed account file. macOS behavior
+when it abandons that preliminary transaction remains
+subject to verification.
+
+The Android keyboard dismissal fallback is not yet a
+keyboard-attached accessory toolbar.
+
+Existing photo offsets, native photo navigation and the
+working native Share/Move presentation were not changed.
+
+
+### 9 December — web media performance and sharing refinements
+
+Batch 30 passed JavaScript syntax, TypeScript and diff checks.
+NativeSections.tsx remained unchanged.
+
+Batch 31:
+- Honor the full-resolution video poster request.
+- Keep ordinary video thumbnails at 320 pixels.
+- Render fullscreen first frames at up to 1920 pixels
+  without intentionally upscaling small source videos.
+- Pass detected video format to the media renderer.
+- Cache up to six web photo renditions in viewer memory,
+  with a 16 MiB encoded-character budget.
+- Preload full-resolution adjacent static photos and video
+  posters before selection.
+- Reuse cached first frames in the web video player.
+- Add friend search to all account file sharing dialogs.
+- Use the existing glassy Finder volume image in the macOS
+  menu bar, with a Retina-sized image representation.
+- Classify Ogg Opus incoming shares as recordings instead
+  of music by examining their initial file bytes.
+
+The web rendition cache is scoped to the open viewer and its
+current authorized file listing. No persistent media cache
+or cross-account storage is added.
+
+Animated GIF neighbors still use thumbnails until selected
+to avoid starting several large animations simultaneously.
+
+A newly opened or uncached preview still requires a server
+request. Instant availability cannot be guaranteed before
+that request finishes.
+
+No changes to native photo carousel offsets, dimensions,
+rotation or swipe calculations.
+
+Outstanding:
+- Real embedded audio artwork and metadata extraction.
+- Cross-platform hierarchical destination picker.
+- Match other incoming format classification to the server.
+- Diagnose direct Photos sharing and attachment forwarding.
+- Installed Finder upload and duplication verification.
+- Physical-device fullscreen and keyboard verification.
+- Collect final 1.9.8 build receipts.
+
+
+### 9 December — approved hierarchical destination browser
+
+The user approved the illustrated destination browser:
+breadcrumbs/back navigation, library-specific icons,
+nested folder rows, destination summary and Move here.
+
+Batch 32 implements shared destination filtering and
+matching web/desktop and native browser components.
+
+Integrated into individual and bulk account moves,
+fullscreen library preview moves, photo action moves
+and incoming native file uploads.
+
+Stored file eligibility uses the server-provided
+libraryKind, falling back to the known source library
+only when that classification is absent.
+
+Folders cannot move into themselves, descendants or
+specialized libraries. Mixed file selections cannot
+move into single-kind libraries. Unknown file types
+remain eligible for ordinary folders.
+
+Incoming uploads exclude protected and hidden folder
+trees. The account API's existing authorization and
+mutation validation remain authoritative.
+
+Fixed asynchronous OGG header reading and the accidental
+extra regex escape from Batch 31. Ogg Opus and other
+Ogg streams are distinguished using their contents.
+
+Native photo viewer changes are limited to the Move
+action interface. Carousel offsets, orientation and
+swipe calculations must remain unchanged.
+
+1.9.8 desktop: all four jobs passed.
+1.9.8 native: all four jobs cancelled, not passed.
+Do not report cancelled builds as successful.
+
+Remaining: TypeScript validation, embedded music
+metadata/artwork, direct Photos sharing, installed
+Finder verification and native fullscreen acceptance.
+
+
+### 9 December — embedded audio metadata and Photos sharing
+
+Batch 32 applied the hierarchical destination picker to
+seven selection locations. TypeScript reported three errors
+related to library kind validation and inferred incoming
+destination item types.
+
+Batch 33:
+- Correct the runtime library kind type guard and explicitly
+  type incoming destination items.
+- Add an authenticated account audio metadata endpoint.
+- Reuse the existing FFmpeg/FFprobe runtime.
+- Extract embedded title, artist, album and attached artwork.
+- Limit processing to one audio metadata request at a time,
+  input up to 32 MiB and JPEG artwork up to 1 MiB.
+- Recheck authorization and file revision after extraction.
+- Display centered artwork and real music metadata in the
+  approved web/desktop audio layout.
+- Keep filename and icon fallbacks for unsupported formats,
+  large tracks and missing artwork or tags.
+- Preserve playback volume across selected tracks.
+- Prefer Photos media representations before generic URLs.
+- Copy temporary media files while the provider grants access.
+- Keep existing loadItem/Data/UIImage fallback behavior.
+- Show a visible failure instead of silently dismissing the
+  share extension when no usable item can be prepared.
+- Persist the Expo template patch as a tracked script.
+- Run the script before iOS prebuild in native CI.
+
+Local iOS build preparation:
+  npm run prepare:ios-sharing
+  npx expo prebuild --platform ios --no-install
+
+The audio metadata route currently covers account libraries,
+not app-container-specific metadata routes. No external
+artwork lookup, persistent metadata cache or new dependency
+is introduced.
+
+The Photos correction addresses the application's own share
+extension. LiveContainer uses its own forwarding mechanism
+and still needs a real-device acceptance check. Its forwarding
+behavior must not be assumed identical to the native extension.
+
+Native photo carousel geometry and offset calculations
+remain unchanged.
+
+Remaining: compilation validation, mandatory build checks,
+Finder mounted-volume verification, Photos sharing acceptance,
+release preparation and production deployment.
+
+
+### 9 December — final 1.9.9 corrections
+
+The user approved the audio presentation layout and noted
+that the remaining direct Photos sharing problem may be
+specific to LiveContainer.
+
+Batch 33 successfully applied the native share-extension
+template preparation script. JavaScript syntax and Swift
+source parsing passed. TypeScript reported one redundant
+library-kind comparison, corrected in Batch 34.
+
+Batch 34 connects specialized native fullscreen preview
+visibility to the application shell, hiding the outer
+branding header in addition to the native stack header.
+
+Fullscreen library safe-area padding is delegated to the
+inner preview surface to avoid duplicate inset calculations.
+Normal application header and safe-area behavior are restored
+when the preview closes.
+
+The separate native photo carousel and its positioning,
+rotation, swipe and offset calculations are unchanged.
+
+The native bottom tab bar remains managed by its existing
+navigation component. Its actual fullscreen safe-area
+behavior requires installed-device verification.
+
+Direct Photos sharing must be tested separately for:
+- Directly installed X-Center ID with its own share extension.
+- X-Center ID running as a LiveContainer guest.
+
+Do not attribute the failure definitively to either component
+until this comparison has been performed. Preserve the
+currently working incoming file reception and upload flow.
+
+The audio layout and hierarchical destination picker designs
+have been approved by the user. Actual rendered layouts
+remain subject to acceptance testing.
+
+Target release: 1.9.9, mobile build 54.

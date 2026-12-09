@@ -365,8 +365,25 @@ else {
     if(mac){
       preferencesPath=join(app.getPath('userData'),'desktop-preferences.json');
       preferences=await readDesktopPreferences(preferencesPath);
-      const brand=await readFile(brandPath);
-      tray=new Tray(nativeImage.createFromBuffer(brand).resize({width:18,height:18}));
+      const volumeIconPath=
+        process.resourcesPath&&!process.defaultApp
+          ?join(process.resourcesPath,'volume-icon.png')
+          :fileURLToPath(new URL('./macos/volume-icon.png',import.meta.url));
+
+      const volumeImage=nativeImage.createFromBuffer(
+        await readFile(volumeIconPath)
+      );
+
+      if(volumeImage.isEmpty())
+        throw new Error('Finder volume icon is unavailable.');
+
+      const trayImage=nativeImage.createFromBuffer(
+        volumeImage.resize({width:36,height:36}).toPNG(),
+        {scaleFactor:2}
+      );
+
+      trayImage.setTemplateImage(false);
+      tray=new Tray(trayImage);
       tray.on('click',()=>updateTray());
       configureSettings();
       const openFinderPath = async path => {

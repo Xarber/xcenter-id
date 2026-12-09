@@ -2,7 +2,7 @@ export const isVideo=(name:string)=>/\.(mp4|m4v|mov|webm)$/i.test(name);
 export const isGif=(name:string)=>/\.gif$/i.test(name);
 export type LibraryKind='library'|'photos'|'music'|'recordings'|'notes'|'pdfs'|'code'|'zip';
 
-export function isLibraryKind(kind?:string|null):kind is LibraryKind{
+export function isLibraryKind(kind?:unknown):kind is LibraryKind{
   return kind==='library'||kind==='photos'||kind==='music'||kind==='recordings'||kind==='notes'||kind==='pdfs'||kind==='code'||kind==='zip';
 }
 

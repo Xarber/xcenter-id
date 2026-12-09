@@ -17,7 +17,7 @@ import {createFinderIconMetadata} from './finder-icons.mjs';
 
 const run = promisify(execFile);
 const readMethods = 'OPTIONS, PROPFIND, HEAD, GET';
-const writeMethods = readMethods + ', LOCK, UNLOCK, MKCOL, PUT, MOVE, DELETE, PROPPATCH';
+const writeMethods = readMethods + ', LOCK, UNLOCK, MKCOL, PUT, COPY, MOVE, DELETE, PROPPATCH';
 
 const root = {directory: true, name: 'X-Center ID Files', root: true};
 const escape = text => String(text).replace(/[&<>"']/g, character => ({
@@ -101,7 +101,20 @@ export function finderHandler({password, list, download, write, protectedFolders
   const suffixAliases=new Map();
   const libraryKinds=new Set(['library','photos','music','recordings','notes','pdfs','code','zip']);
   const isLibraryFolder=e=>!!(e?.directory&&e.kind&&libraryKinds.has(e.kind));
-  const isFinderNoise=name=>name==='.DS_Store'||name.startsWith('._');
+  const isFinderNoise=name=>
+    typeof name==='string'&&
+    (name==='.DS_Store'||name.startsWith('._'));
+
+  const isAccountFolder=entry=>
+    !!entry?.directory&&(
+      entry.root||
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.id??'')
+    );
+
+  const isAccountFile=entry=>
+    !!entry&&!entry.directory&&
+    !entry.metadata&&!entry.ephemeral&&!entry.probe&&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.id??'');
   const ephemeralFiles=new Map();
   const zeroProbes=new Map();
   function transientKey(parentId,name){return JSON.stringify([parentId??null,name]);}
@@ -175,6 +188,22 @@ export function finderHandler({password, list, download, write, protectedFolders
   const expected = Buffer.from('Basic ' + Buffer.from('xcenter:' + password).toString('base64'));
   return async (request, response) => {
     const send = (status, headers = {}, body) => response.writeHead(status, {'Cache-Control': 'no-store', ...headers}).end(body);
+
+    if(['LOCK','UNLOCK','PUT','COPY','MOVE','DELETE','MKCOL'].includes(request.method)){
+      response.once('finish',()=>{
+        const bytes=Number(request.headers['content-length']??0);
+
+        console.info(
+          'Finder mutation',
+          request.method,
+          response.statusCode,
+          'bytes='+(
+            Number.isSafeInteger(bytes)&&bytes>=0
+              ?bytes:0
+          )
+        );
+      });
+    }
     if (request.headers.host !== '127.0.0.1:' + request.socket.localPort || request.headers.origin) return send(403);
     const authorization = Buffer.from(request.headers.authorization || '');
     if (authorization.length !== expected.length || !timingSafeEqual(authorization, expected)) {
@@ -211,9 +240,28 @@ export function finderHandler({password, list, download, write, protectedFolders
       }
       async function listedChildren(entry){
         const actual=await actualChildren(entry,!iconRemoved(entry.id,'Icon\r')&&!iconRemoved(entry.id,'._Icon\r'));
-        // Upload probes are protocol state, not committed files.
-        // Never advertise them in directory listings.
-        const merged=actual;
+        const probes=[];
+
+        if(isLibraryFolder(entry)){
+          const existingNames=new Set(
+            actual.map(child=>child.name.normalize('NFC').toLowerCase())
+          );
+
+          for(const [key,item] of zeroProbes){
+            if(item.expires<=Date.now()){
+              zeroProbes.delete(key);
+              continue;
+            }
+
+            if(item.parentId===entry.id&&
+               !existingNames.has(item.name.normalize('NFC').toLowerCase()))
+              probes.push(item);
+          }
+        }
+
+        // Provisional entries are visible only inside Finder
+        // while the macOS write transaction is in progress.
+        const merged=[...actual,...probes];
         if(!iconMetadata)return merged;
         const names=new Set(merged.map(child=>child.name.normalize('NFC').toLowerCase()));
         const result=[...merged];
@@ -235,7 +283,10 @@ export function finderHandler({password, list, download, write, protectedFolders
           const children=await actualChildren(entry);
           const existing=children.find(child=>child.name===name)
             ??resolveSuffixAlias(entry.id,children,name)
-            ??(isLibraryFolder(entry)?(liveTransient(zeroProbes,transientKey(entry.id,name))??liveTransient(ephemeralFiles,transientKey(entry.id,name))):undefined);
+            ??(isAccountFolder(entry)
+               ?(liveTransient(zeroProbes,transientKey(entry.id,name))??
+                 liveTransient(ephemeralFiles,transientKey(entry.id,name)))
+               :undefined);
           if(!existing&&entry.root&&iconMetadata&&['._.','.VolumeIcon.icns'].includes(name)&&!children.some(child=>child.name.normalize('NFC').toLowerCase()===name.normalize('NFC').toLowerCase())){
             const icon=await iconMetadata(entry);
             const data=name==='._.'?icon?.root:icon?.volumeIcon;
@@ -254,16 +305,32 @@ export function finderHandler({password, list, download, write, protectedFolders
       const changing=!['HEAD','GET','PROPFIND'].includes(request.method);
       if(changing)return await serialized(async()=>{
         if(controller.signal.aborted)return;
-        const mutating=['MKCOL','PUT','MOVE','DELETE'].includes(request.method);
+        const mutating=['MKCOL','PUT','COPY','MOVE','DELETE'].includes(request.method);
         if(mutating)lookup.invalidate();
         try{
         const {entry,parent}=await locate(path);
         const name=path.at(-1), key=keyFor(path);
         if(!name)return send(403);
         if(entry?.metadata){
-          // Finder may remove synthetic icon sidecars before removing a directory.
-          // Acknowledge the virtual operation without touching user data.
-          if(request.method==='DELETE'){removeIcon(parent?.id,name);if(parent?.secure&&['Icon\r','._Icon\r'].includes(name))await write.cancelOpen?.(parent.id);return send(204);}return send(403);
+          // Never upload synthetic Finder icon data to
+          // ordinary account storage.
+          if(request.method==='PUT'&&
+             isAccountFolder(parent)&&
+             isFinderNoise(name)){
+            await readLimited(request,512*1024);
+            return send(204);
+          }
+
+          if(request.method==='DELETE'){
+            removeIcon(parent?.id,name);
+
+            if(parent?.secure&&['Icon\r','._Icon\r'].includes(name))
+              await write.cancelOpen?.(parent.id);
+
+            return send(204);
+          }
+
+          return send(403);
         }
         if(request.method==='LOCK'){
           request.resume();
@@ -310,7 +377,10 @@ export function finderHandler({password, list, download, write, protectedFolders
           if(lock&&lock.revision!==(entry?.revision??null))return send(412);
           if(request.headers['if-none-match']==='*'&&entry)return send(412);
           if(request.headers['if-match']&&request.headers['if-match']!=='*'&&request.headers['if-match']!=='"'+entry?.revision+'"')return send(412);
-          if(isLibraryFolder(parent)&&isFinderNoise(name)&&(!entry||entry.ephemeral)){
+          if(isAccountFolder(parent)&&isFinderNoise(name)){
+            // Do not silently overwrite an already persisted
+            // file. Existing artifacts require explicit cleanup.
+            if(entry&&!entry.ephemeral)return send(409);
             const data=await readLimited(request,512*1024);
             if(ephemeralFiles.size>=256)ephemeralFiles.delete(ephemeralFiles.keys().next().value);
             const item={id:'ephemeral:'+randomUUID(),name,parentId:parent.id,size:data.length,data,created:Date.now(),revision:randomUUID(),directory:false,ephemeral:true,expires:Date.now()+600_000};
@@ -320,17 +390,19 @@ export function finderHandler({password, list, download, write, protectedFolders
           }
           if(isLibraryFolder(parent)&&size===0&&(!entry||entry.probe)){
             request.resume();
-            // A preliminary empty PUT is only accepted under an active
-            // write lock. An ordinary empty-file upload must fail.
-            if(!lock)return send(422);
+            // macOS may send the preliminary empty PUT before
+            // requesting a lock, or without requesting one.
+            // Keep it local until the real upload is committed.
             for(const [probeKey,probe] of zeroProbes){
               if(probe.expires<=Date.now())zeroProbes.delete(probeKey);
             }
             if(zeroProbes.size>=128&&!entry?.probe)return send(507);
-            const probe={id:'probe:'+randomUUID(),name,parentId:parent.id,size:0,created:Date.now(),revision:randomUUID(),directory:false,probe:true,expires:lock.expires};
+            const probe={id:'probe:'+randomUUID(),name,parentId:parent.id,size:0,created:Date.now(),revision:randomUUID(),directory:false,probe:true,expires:lock?.expires??Date.now()+300_000};
             zeroProbes.set(transientKey(parent.id,name),probe);
-            lock.pendingUpload=true;
-            lock.revision=probe.revision;
+            if(lock){
+              lock.pendingUpload=true;
+              lock.revision=probe.revision;
+            }
             return send(entry?204:201);
           }
           const realEntry=entry?.probe?undefined:entry;
@@ -343,7 +415,7 @@ export function finderHandler({password, list, download, write, protectedFolders
             lock.pendingUpload=false;
             lock.revision=(await locate(path)).entry?.revision??null;
           }
-          return send(realEntry?204:201);
+          return send(entry?204:201);
         }
         request.resume();
         if(!entry)return send(404);
@@ -353,7 +425,7 @@ export function finderHandler({password, list, download, write, protectedFolders
           await write.remove(entry,controller.signal);
           locks.delete(key);return send(204);
         }
-        if(request.method==='MOVE'){
+        if(request.method==='MOVE'||request.method==='COPY'){
           let destination;
           try{
             if(typeof request.headers.destination!=='string')return send(400);
@@ -366,8 +438,49 @@ export function finderHandler({password, list, download, write, protectedFolders
           if(target.entry?.metadata)return send(403);
           if(!target.parent)return send(409);
           if(target.entry&&request.headers.overwrite==='F')return send(412);
-          if(target.entry?.id===entry.id)return send(204);
-          // An unfinished upload cannot become a real file via MOVE.
+          if(target.entry?.id===entry.id)
+            return send(request.method==='COPY'?403:204);
+
+          const targetName=destination.at(-1);
+
+          if(request.method==='COPY'){
+            // No app-container copying, directory copying,
+            // virtual metadata copying or probe copying.
+            if(!isAccountFile(entry)||
+               !isAccountFolder(target.parent)||
+               isFinderNoise(targetName)||
+               target.entry&&!isAccountFile(target.entry))
+              return send(403);
+
+            if(!Number.isSafeInteger(entry.size)||entry.size<0)
+              return send(409);
+
+            const upstream=await download(
+              entry.id,controller.signal,entry
+            );
+
+            if(!upstream.ok||!upstream.body)
+              return send(502);
+
+            await write.put(
+              target.parent.id,
+              targetName,
+              target.entry,
+              entry.size,
+              Readable.fromWeb(upstream.body),
+              controller.signal
+            );
+
+            return send(target.entry?204:201);
+          }
+
+          // A real user file must not be renamed into a
+          // synthetic metadata sidecar by Finder.
+          if(!entry.ephemeral&&isFinderNoise(targetName))
+            return send(409);
+
+          // An unfinished upload cannot become a real file
+          // merely by renaming it.
           if(entry.probe||target.entry?.probe)return send(409);
           if(entry.ephemeral){
             const nextName=destination.at(-1);
@@ -408,7 +521,7 @@ export function finderHandler({password, list, download, write, protectedFolders
       }
       if (request.method === 'HEAD') return send(range ? 206 : 200, headers);
       if(entry.metadata)return send(range?206:200,headers,range?entry.metadata.subarray(range.start,range.end+1):entry.metadata);
-      if(entry.probe)return send(409);
+      if(entry.probe)return send(200,headers,Buffer.alloc(0));
       if(entry.ephemeral){
         const buf=entry.data??Buffer.alloc(0);
         return send(range?206:200,headers,range?buf.subarray(range.start,range.end+1):buf);

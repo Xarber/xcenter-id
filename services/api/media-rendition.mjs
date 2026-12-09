@@ -37,7 +37,24 @@ export async function processMedia(original,options,type='video/mp4'){
     const output=join(directory,'output'+extension);
     const args=['-nostdin','-v','error','-protocol_whitelist','file,pipe','-threads','2','-filter_threads','2','-f',format,'-i',source];
     if(frame){if(!validNumber(options.time,0,duration))throw Error('Invalid time');args.push('-ss',String(Math.min(options.time,Math.max(0,duration-.025))));}
-    if(preview||frame){if(preview)args.push('-vf','scale=320:320:force_original_aspect_ratio=decrease');args.push('-frames:v','1','-an','-q:v','3');}
+    if(preview||frame){
+      if(preview){
+        const maximum=options.full===true?1920:320;
+        const width=Math.max(1,Math.min(maximum,track.width));
+        const height=Math.max(1,Math.min(maximum,track.height));
+
+        args.push(
+          '-vf',
+          `scale=${width}:${height}:force_original_aspect_ratio=decrease`
+        );
+      }
+
+      args.push(
+        '-frames:v','1',
+        '-an','-q:v',
+        preview&&options.full===true?'2':'3'
+      );
+    }
     else{
       if(options.kind==='trim'){
         if(!video||!validNumber(options.start,0,duration)||!validNumber(options.end,0,duration)||options.end-options.start<.05)throw Error('Invalid trim');

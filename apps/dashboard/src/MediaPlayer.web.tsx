@@ -1,25 +1,19 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {Play,Pause,Volume2,VolumeX} from 'lucide-react';
 import {durationLabel} from './media-library';
-export default function MediaPlayer({id,onTime,onDuration,paused=false,immersive=false,onToggleChrome}:{immersive?:boolean;onToggleChrome?:()=>void;paused?:boolean;id:string;onTime:(time:number)=>void;onDuration:(duration:number)=>void}){
+import {
+  useWebPhotoRendition,
+  type WebPhotoCache
+} from './web-photo-rendition.web';
+export default function MediaPlayer({id,onTime,onDuration,paused=false,immersive=false,onToggleChrome,cache}:{cache?:WebPhotoCache;immersive?:boolean;onToggleChrome?:()=>void;paused?:boolean;id:string;onTime:(time:number)=>void;onDuration:(duration:number)=>void}){
   const video=useRef<HTMLVideoElement>(null);
   const [playing,setPlaying]=useState(false),[time,setTime]=useState(0),[duration,setDuration]=useState(0),[muted,setMuted]=useState(false),[error,setError]=useState('');
-  const [poster,setPoster]=useState('');
-  useEffect(()=>{
-    const controller=new AbortController();
-    setPoster('');
-    void fetch('/account/files/'+encodeURIComponent(id)+'?preview=full',{
-      credentials:'same-origin',cache:'no-store',signal:controller.signal
-    }).then(response=>{
-      if(!response.ok)throw new Error('Preview unavailable.');
-      return response.json();
-    }).then(result=>{
-      if(!controller.signal.aborted&&typeof result?.preview==='string'){
-        setPoster('data:image/jpeg;base64,'+result.preview);
-      }
-    }).catch(()=>{});
-    return ()=>controller.abort();
-  },[id]);
+  const rendition=useWebPhotoRendition(id,true,cache);
+
+  const poster=rendition?.preview
+    ?'data:image/jpeg;base64,'+rendition.preview
+    :'';
+
   useEffect(()=>()=>video.current?.pause(),[]);
   useEffect(()=>{if(paused)video.current?.pause();},[paused]);
   const progress=duration>0?Math.min(1,Math.max(0,time/duration)):0;

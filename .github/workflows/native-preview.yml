@@ -32,6 +32,7 @@ jobs:
           cache: npm
           cache-dependency-path: apps/dashboard/package-lock.json
       - run: npm ci
+      - run: npm run prepare:ios-sharing
       - run: npx expo prebuild --platform ios --no-install
       - run: pod install --project-directory=ios
       - name: Build unsigned release

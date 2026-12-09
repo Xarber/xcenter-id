@@ -13,6 +13,10 @@ import {photoRendition} from './photo-rendition.mjs';
 import {photoExtension,videoExtension,mediaType} from './photo-library.mjs';
 import {allLibraryManageScopes,detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,libraryManageScope,libraryMarker,parseFolderSuffix,parseLibraryMarker,readZipDirectory,scopeForLibraryOperation} from './libraries.mjs';
 import {processMedia} from './media-rendition.mjs';
+import {
+  readAudioMetadata,
+  audioMetadataLimit
+} from './audio-metadata.mjs';
 import {createFinderAccess} from './finder-access.mjs';
 
 const fileLimit = 2 * 1024 * 1024;
@@ -163,7 +167,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const transfer=transfers.byId.get(row.owner,row.id);
       const original=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
       const video=type?.startsWith('video/');
-      const result=video?await processMedia(original,{kind:'preview',full}):null;
+      const result=video?await processMedia(original,{kind:'preview',full},type):null;
       const content=result?.bytes??await photoRendition(original,full);
       const current=select.get(row.owner,row.id);
       if(!await authorized()||guard()||!current||revision(current)!==revision(row))return json(res,404,{error:'Photo unavailable.'});
@@ -230,6 +234,55 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       try{await pipeline(Readable.from(transfers.read(transfer)),res);}
       catch{res.destroy();}
     }else res.end(file.data);
+  }
+
+  let audioMetadataCount=0;
+
+  async function audioPreviewMetadata(res,row,authorized,guard){
+    const detected=detectLibraryFile(
+      firstBytes(row),
+      unpack(row,false).name
+    );
+
+    if(!detected||!['music','recordings'].includes(detected.kind))
+      return json(res,415,{error:'Audio metadata unavailable.'});
+
+    if(row.size>audioMetadataLimit)
+      return json(res,200,{});
+
+    if(audioMetadataCount>=1)
+      return json(res,429,{error:'Audio metadata is temporarily busy.'});
+
+    audioMetadataCount++;
+
+    try{
+      if(!await authorized()||guard())
+        return json(res,404,{error:'File unavailable.'});
+
+      const transfer=transfers.byId.get(row.owner,row.id);
+
+      const original=transfer?.committed
+        ?Buffer.concat([...transfers.read(transfer)])
+        :unpack(row,true).data;
+
+      const metadata=await readAudioMetadata(
+        original,
+        detected.mime,
+        detected.kind==='music'
+      ).catch(()=>({}));
+
+      const current=select.get(row.owner,row.id);
+
+      if(!await authorized()||
+         guard()||
+         !current||
+         revision(current)!==revision(row))
+        return json(res,404,{error:'File unavailable.'});
+
+      return json(res,200,metadata);
+    }finally{
+      audioMetadataCount--;
+    }
   }
 
   async function textPreview(res,row,authorized,guard){
@@ -596,6 +649,13 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&parentKind==='photos')return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
       if(!delegated&&!mount&&!finderView&&query.get('text')==='1'&&['notes','code'].includes(parentKind??''))return textPreview(res,row,stillAuthorized,()=>guardFile(id));
       if(!delegated&&!mount&&!finderView&&query.get('zip')==='1'&&parentKind==='zip')return zipPreview(res,row,stillAuthorized,()=>guardFile(id));
+      if(!delegated&&!mount&&!finderView&&
+         query.get('audioMetadata')==='1'&&
+         ['music','recordings'].includes(parentKind??''))
+        return audioPreviewMetadata(
+          res,row,stillAuthorized,()=>guardFile(id)
+        );
+
       if(!delegated&&!mount&&!finderView&&query.get('media')==='1'&&isLibraryKind(parentKind))return streamMedia(req,res,row,stillAuthorized,()=>guardFile(id));
       if(!metadata)return download(res,row);
       const entry=await describe(owner,id);

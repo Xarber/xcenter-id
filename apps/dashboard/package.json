@@ -6,7 +6,8 @@
     "test": "node --test src/*.test.mjs",
     "start": "expo start",
     "typecheck": "tsc --noEmit",
-    "export:web": "expo export --platform web && node scripts/prepare-web.mjs"
+    "export:web": "expo export --platform web && node scripts/prepare-web.mjs",
+    "prepare:ios-sharing": "node scripts/prepare-ios-sharing.mjs"
   },
   "license": "AGPL-3.0-only",
   "type": "module",

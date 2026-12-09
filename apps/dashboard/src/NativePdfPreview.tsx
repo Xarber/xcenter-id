@@ -190,7 +190,7 @@ export default function NativePdfPreview({
   const pageWidth=Math.max(160,windowWidth-40)*zoom;
   const pageHeight=page?pageWidth*page.height/page.width:0;
 
-  return <View style={{gap:10,flex:1,minHeight:200}}>
+  return <View style={{gap:6,flex:1,minHeight:0}}>
     {!pdf?<Text style={{color:colors.muted}}>
       Inline PDF rendering is unavailable in this build.
     </Text>:null}

@@ -23,6 +23,61 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const [time,setTime]=useState(0);
   const [duration,setDuration]=useState(0);
   const [muted,setMuted]=useState(false);
+  const [volume,setVolume]=useState(1);
+
+  const [audioDetails,setAudioDetails]=useState<{
+    id:string;
+    title?:string;
+    artist?:string;
+    album?:string;
+    artwork?:string;
+  }|null>(null);
+
+  const trackDetails=audioDetails?.id===active?.id
+    ?audioDetails:null;
+
+  useEffect(()=>{
+    setAudioDetails(null);
+
+    if(!active||kind!=='music')return;
+
+    // Account files support this authenticated metadata
+    // endpoint. Other file-container routes retain fallback.
+    if(apiPrefix!=='files')return;
+
+    const controller=new AbortController();
+    const id=active.id;
+
+    void api(
+      apiPrefix+'/'+id+'?audioMetadata=1',
+      undefined,
+      'GET',
+      controller.signal
+    ).then(result=>{
+      if(controller.signal.aborted)return;
+
+      const tag=(value:unknown)=>
+        typeof value==='string'
+          ?value.slice(0,300):undefined;
+
+      setAudioDetails({
+        id,
+        title:tag(result.title),
+        artist:tag(result.artist),
+        album:tag(result.album),
+        artwork:typeof result.artwork==='string'&&
+          result.artwork.length<=1400000&&
+          /^[A-Za-z0-9+/]+={0,2}$/.test(result.artwork)
+            ?result.artwork:undefined
+      });
+    }).catch(()=>{});
+
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPrefix]);
+
+  useEffect(()=>{
+    if(audioRef.current)audioRef.current.volume=volume;
+  },[volume,active?.id]);
   useEffect(()=>{setPlaying(false);setTime(0);setDuration(0);},[active?.id]);
 
   // Recorder state (recordings & empty library)
@@ -244,23 +299,64 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
         </header>
 
         {audio&&<div className="xc-audio-card">
+          <div className="xc-audio-presentation">
+            <div className="xc-audio-artwork" aria-hidden="true">
+              {kind==='music'&&trackDetails?.artwork?
+                <img
+                  src={'data:image/jpeg;base64,'+trackDetails.artwork}
+                  alt=""
+                />:
+                kind==='music'?<Music size={72}/>:<Mic size={72}/>}
+            </div>
+
+            <div className="xc-audio-track-details">
+              <strong className="xc-audio-title">
+                {kind==='music'&&trackDetails?.title
+                  ?trackDetails.title
+                  :active.name.replace(/\.[^.]+$/,'')}
+              </strong>
+
+              {kind==='music'&&
+                (trackDetails?.artist||trackDetails?.album)&&
+                <span className="xc-audio-artist">
+                  {[trackDetails.artist,trackDetails.album]
+                    .filter(Boolean).join(' · ')}
+                </span>}
+            </div>
+          </div>
           <audio ref={audioRef} src={mediaBase+'/'+active.id+'?media=1'} preload="metadata" muted={muted}
             onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onEnded={()=>stepTrack(1)}
             onTimeUpdate={e=>setTime(e.currentTarget.currentTime)}
-            onLoadedMetadata={e=>setDuration(e.currentTarget.duration||0)}
+            onLoadedMetadata={e=>{
+              e.currentTarget.volume=volume;
+              const seconds=e.currentTarget.duration;
+              setDuration(Number.isFinite(seconds)?seconds:0);
+            }}
             onError={()=>setStatus('This audio format could not be played in this browser.')}/>
-          <div className="xc-audio-controls">
-            <button type="button" className="xc-photo-control" aria-label="Previous track" onClick={()=>stepTrack(-1)}><SkipBack size={18}/></button>
-            <button type="button" className="xc-photo-control" aria-label={playing?'Pause':'Play'} onClick={()=>{const a=audioRef.current;if(!a)return;if(a.paused)void a.play().catch(()=>{});else a.pause();}}>{playing?<Pause size={20}/>:<Play size={20}/>}</button>
-            <button type="button" className="xc-photo-control" aria-label="Next track" onClick={()=>stepTrack(1)}><SkipForward size={18}/></button>
-            <button type="button" className="xc-photo-control" aria-label={muted?'Unmute':'Mute'} onClick={()=>setMuted(m=>!m)}>{muted?<VolumeX size={18}/>:<Volume2 size={18}/>}</button>
-          </div>
           <div className="xc-media-controls">
             <span>{durationLabel(time)}</span>
             <input className="xc-media-seek" type="range" min={0} max={duration||1} step={0.1} value={Math.min(time,duration||1)}
               aria-label="Audio seek" style={{'--seek-fill':`calc(${fill/100} * (100% - 14px) + 7px)`} as CSSProperties}
               onChange={e=>{const t=Number(e.currentTarget.value);if(audioRef.current)audioRef.current.currentTime=t;setTime(t);}}/>
             <span>{durationLabel(duration)}</span>
+          </div>
+          <div className="xc-audio-controls">
+            <button type="button" className="xc-photo-control" aria-label="Previous track" onClick={()=>stepTrack(-1)}><SkipBack size={18}/></button>
+            <button type="button" className="xc-photo-control" aria-label={playing?'Pause':'Play'} onClick={()=>{const a=audioRef.current;if(!a)return;if(a.paused)void a.play().catch(()=>{});else a.pause();}}>{playing?<Pause size={20}/>:<Play size={20}/>}</button>
+            <button type="button" className="xc-photo-control" aria-label="Next track" onClick={()=>stepTrack(1)}><SkipForward size={18}/></button>
+            <div className="xc-audio-volume">
+              <button type="button" className="xc-photo-control"
+                aria-label={muted?'Unmute':'Mute'}
+                onClick={()=>setMuted(m=>!m)}>
+                {muted||volume===0?<VolumeX size={18}/>:<Volume2 size={18}/>}
+              </button>
+              <input type="range" min={0} max={1} step={0.01}
+                value={muted?0:volume} aria-label="Volume"
+                onChange={event=>{
+                  setVolume(Number(event.currentTarget.value));
+                  setMuted(false);
+                }}/>
+            </div>
           </div>
         </div>}
 
@@ -281,11 +377,13 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
                 <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col">Compressed</th><th scope="col">Method</th><th scope="col">Modified</th></tr></thead>
                 <tbody>{buildZipTree(zip.entries,expandedZip).map(row=><tr key={row.key}>
                   <td title={row.path} className="xc-zip-name" style={{paddingLeft:10+row.depth*18}}>
+                    <div className="xc-zip-name-content">
                     {row.directory?<button type="button" className="xc-zip-folder-toggle" aria-expanded={row.expanded} onClick={()=>setExpandedZip(prev=>{const next=new Set(prev);if(next.has(row.path))next.delete(row.path);else next.add(row.path);return next;})}>
                       {row.hasChildren?(row.expanded?<ChevronDown size={14} aria-hidden="true"/>:<ChevronRight size={14} aria-hidden="true"/>):<span style={{width:14,display:'inline-block'}}/>}
                       <Folder size={14} aria-hidden="true"/><span>{row.name}</span>
                     </button>:<><span style={{width:14,display:'inline-block'}}/><FileText size={14} aria-hidden="true"/><span>{row.name}</span></>}
                     {row.encrypted&&<small>encrypted</small>}
+                    </div>
                   </td>
                   <td>{row.directory?'—':formatBytes(row.size)}</td>
                   <td>{row.directory?'—':formatBytes(row.compressedSize)}</td>
