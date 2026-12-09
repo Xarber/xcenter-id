@@ -312,15 +312,6 @@ export function finderHandler({password, list, download, write, protectedFolders
         const name=path.at(-1), key=keyFor(path);
         if(!name)return send(403);
         if(entry?.metadata){
-          // Never upload synthetic Finder icon data to
-          // ordinary account storage.
-          if(request.method==='PUT'&&
-             isAccountFolder(parent)&&
-             isFinderNoise(name)){
-            await readLimited(request,512*1024);
-            return send(204);
-          }
-
           if(request.method==='DELETE'){
             removeIcon(parent?.id,name);
 

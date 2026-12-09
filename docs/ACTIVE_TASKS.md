@@ -1985,3 +1985,37 @@ Existing AppleDouble files are not automatically deleted.
 Historical contribution reviews, secure library archive
 import/export and detailed standalone regression suites
 remain deferred.
+
+
+### 9 December — 1.9.9 desktop build correction
+
+Initial desktop workflow 48291684554 failed on all four
+platforms because synthetic folder and volume icon sidecars
+incorrectly accepted PUT requests with HTTP 204.
+
+Restored the original HTTP 403 read-only behavior for
+synthetic icon metadata. Existing regression assertions
+remain unchanged.
+
+Ordinary AppleDouble interception remains separate from
+synthetic icon handling. No existing user files are deleted.
+
+The mandatory local desktop test suite passed before
+committing this correction.
+
+Native workflow 48291679801 remains associated with the
+original 1.9.9 release revision f7f8dcd. The desktop
+correction does not modify native, web or API source.
+
+A replacement desktop workflow will build the corrective
+revision without another marketing version increment.
+
+Initial isolated staging passed all seven SQLite snapshot
+checks and HTTP readiness checks, but the synthetic media
+validation script used an incorrect hard-coded Sharp
+internal module path. Resume staging using Node package
+resolution instead.
+
+The successful 1.9.8 native retry workflow is 48281604010.
+The earlier cancelled workflow must not be used as evidence
+that all 1.9.8 native packaging failed.
