@@ -1,4 +1,24 @@
 {
+  "1.9.7": {
+    "revision": "4be23abee0ed5cc7079bb6fa11961e4668b5e3dc",
+    "commits": [
+      {
+        "id": "f7aa27babba6242f40243dcd6c83d2876246a811",
+        "title": "chore(release): prepare version 1.9.6",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "bc0d567a0aab346e6c40cfbd99a8ac381e9d463a",
+        "title": "docs(queue): record library preview and review follow-up",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "4be23abee0ed5cc7079bb6fa11961e4668b5e3dc",
+        "title": "feat(libraries): add fullscreen previews and native file sharing",
+        "detail": "Complete native PDF rendering, incoming sharing, video posters, inline rename, navigation and app-container restrictions. Include Finder and landscape paging corrections. Runtime verification and secure library archive import/export remain deferred."
+      }
+    ]
+  },
   "1.9.6": {
     "revision": "2c41a8488a6ce2a37d8f6e438fec8b1f3c2c3923",
     "commits": [

@@ -33,3 +33,6 @@ X-Center ID is a passkey-first identity and consent service with an Expo account
 - [UADS verification baseline](UADS_REQUIREMENTS.md) describes the current manifest and quality checks.
 
 The last tree containing the retired AuthNJS server, website and developer examples is `3bdca936ebd56fbbbce8bf169e0b5d781f860996`. The rewritten branches exclude historical account records, logs, keys and private configuration. Keep pre-rewrite clones and backups private. Use `apps/dashboard` to develop the replacement locally.
+
+
+- [Library previews and incoming sharing](features/library-previews-and-sharing.md) — fullscreen viewers, native PDFs, incoming files and container mutation restrictions.

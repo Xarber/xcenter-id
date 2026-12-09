@@ -1129,14 +1129,44 @@ Implemented across `feat/library-followup-8dec` (`eager-forest` worktree) and re
 ### Library preview, sharing, Finder import/export, and review — queued 9 December
 The user reports the Antigravity implementation works as intended; re-verify the affected library code during this queued batch. The user also requested a code review covering all changes since the first Antigravity batch and a review of the entire NVIDIA-model code contribution. Identify those exact commit ranges and authorship before reviewing; record findings with file/line references and fix actionable issues. After implementation and review fixes, deploy production and start the native mobile and desktop builds.
 
-- **AUTHN-300 — Queued.** Fix authenticated PDF preview on X-Center: `X-Frame-Options: DENY` currently prevents inline PDF display. Use a safe same-origin preview route or PDF renderer so every page can be viewed in-app, with proper authorization, pagination, zoom, and no weakening of download response security.
-- **AUTHN-301 — Queued.** Ensure every library kind has a full-screen preview path. Provide a true full-screen editing workspace for editable text/note files. Add syntax coloring for supported source formats using a safe renderer that does not execute content.
-- **AUTHN-302 — Queued.** Replace the separate web/desktop library rename row with inline editing of the existing filename in the header; while editing, replace other header actions with Confirm and Cancel. Preserve native behavior or align it where appropriate.
-- **AUTHN-303 — Queued.** On native mobile, show a simple library file list with a right chevron; tapping a row opens its full-screen viewer/editor as a pushed navigation route so back-swipe works. Keep library browsing and navigation stack behavior consistent with folder browsing.
-- **AUTHN-304 — Queued.** Improve friend selection while sharing a library item. Prefer a searchable/selectable friend list modeled on folder settings and show each friend’s profile photo; retain usability for long friend lists and match the photo-library share flow.
-- **AUTHN-305 — Queued.** Add a system share-target flow for apps sharing a file to X-Center ID. Let the signed-in user choose an eligible account-files destination; exclude app containers and libraries that cannot accept the incoming file kind. Enforce eligibility, authorization, quotas, and content validation on the server as well as in the picker.
-- **AUTHN-306 — Queued.** Fix Finder/WebDAV mutations inside library folders: upload, rename, and delete currently fail although library-level edits work. Preserve detected-kind rules, folder/library state, Browseable behavior, and authorization.
-- **AUTHN-307 — Queued.** Correct mobile landscape photo carousel snapping after rotation and scroll completion so exactly one photo occupies the viewport and the offset aligns to the selected item.
-- **AUTHN-308 — Queued.** Show a video’s first frame immediately when opened in a photo library before playback starts. Keep playback paused until the user explicitly presses Play; cover platform decoder/loading states gracefully.
-- **AUTHN-309 — Queued.** Add full-library download as a `.library` archive with manifest metadata (library kind, names, item paths, sizes, hashes and relevant safe metadata). Uploading a `.library` file into regular account files should securely import it as a library. Validate archive structure and paths, limits, compression ratios, entry counts, uncompressed sizes, and available quota before extraction; extract only in a bounded isolated server operation and prevent traversal, symlinks, and ZIP bombs.
-- **AUTHN-310 — Queued.** Re-verify the changes from the first Antigravity library batch through the latest library implementation, then perform a code review of the complete NVIDIA-model contribution. Determine exact source commits/ranges before review; report scope and findings, fix confirmed issues, and add regression coverage. Once implementation and review fixes are complete, deploy to production and start the native mobile and desktop build workflows. Preserve a rollback and verify release/deployment evidence under the current UADS.
+- **AUTHN-300 — Implemented in source; proxy cutover and runtime verification pending.** Fix authenticated PDF preview on X-Center: `X-Frame-Options: DENY` currently prevents inline PDF display. Use a safe same-origin preview route or PDF renderer so every page can be viewed in-app, with proper authorization, pagination, zoom, and no weakening of download response security.
+- **AUTHN-301 — Implemented in source; verification deferred.** Ensure every library kind has a full-screen preview path. Provide a true full-screen editing workspace for editable text/note files. Add syntax coloring for supported source formats using a safe renderer that does not execute content.
+- **AUTHN-302 — Implemented in source; verification deferred.** Replace the separate web/desktop library rename row with inline editing of the existing filename in the header; while editing, replace other header actions with Confirm and Cancel. Preserve native behavior or align it where appropriate.
+- **AUTHN-303 — Implemented in source; native verification deferred.** On native mobile, show a simple library file list with a right chevron; tapping a row opens its full-screen viewer/editor as a pushed navigation route so back-swipe works. Keep library browsing and navigation stack behavior consistent with folder browsing.
+- **AUTHN-304 — Implemented avatar-based selection; verification deferred.** Improve friend selection while sharing a library item. Prefer a searchable/selectable friend list modeled on folder settings and show each friend’s profile photo; retain usability for long friend lists and match the photo-library share flow.
+- **AUTHN-305 — Implemented single-file sharing in source; native verification deferred.** Add a system share-target flow for apps sharing a file to X-Center ID. Let the signed-in user choose an eligible account-files destination; exclude app containers and libraries that cannot accept the incoming file kind. Enforce eligibility, authorization, quotas, and content validation on the server as well as in the picker.
+- **AUTHN-306 — Attempted Finder correction; runtime verification deferred.** Fix Finder/WebDAV mutations inside library folders: upload, rename, and delete currently fail although library-level edits work. Preserve detected-kind rules, folder/library state, Browseable behavior, and authorization.
+- **AUTHN-307 — Implemented viewport-based correction; verification deferred.** Correct mobile landscape photo carousel snapping after rotation and scroll completion so exactly one photo occupies the viewport and the offset aligns to the selected item.
+- **AUTHN-308 — Implemented poster loading; verification deferred.** Show a video’s first frame immediately when opened in a photo library before playback starts. Keep playback paused until the user explicitly presses Play; cover platform decoder/loading states gracefully.
+- **AUTHN-309 — Deferred.** Add full-library download as a `.library` archive with manifest metadata (library kind, names, item paths, sizes, hashes and relevant safe metadata). Uploading a `.library` file into regular account files should securely import it as a library. Validate archive structure and paths, limits, compression ratios, entry counts, uncompressed sizes, and available quota before extraction; extract only in a bounded isolated server operation and prevent traversal, symlinks, and ZIP bombs.
+- **AUTHN-310 — Historical review deferred; deployment and builds pending.** Re-verify the changes from the first Antigravity library batch through the latest library implementation, then perform a code review of the complete NVIDIA-model contribution. Determine exact source commits/ranges before review; report scope and findings, fix confirmed issues, and add regression coverage. Once implementation and review fixes are complete, deploy to production and start the native mobile and desktop build workflows. Preserve a rollback and verify release/deployment evidence under the current UADS.
+
+
+### 9 December — version 1.9.7 implementation checkpoint
+
+Recovered Antigravity's implementation and integrated subsequent
+PDF, sharing, navigation and container restrictions.
+
+- Users may rename or delete eligible existing app-container files.
+  Uploading, overwriting, creating folders and modifying file
+  metadata are application-only. Developer database-record
+  management remains separate.
+- Native incoming sharing accepts one file per operation.
+  Protected destinations are excluded by the picker. Existing
+  server authorization, library validation and quotas apply.
+- iOS share-extension signing and App Group compatibility with
+  sideloaded IPAs remain unverified.
+- Native PDF previews render individual pages using PDFKit and
+  Android PdfRenderer with a 128 MiB document limit.
+- Video posters use the existing bounded rendition endpoint;
+  decoder behavior remains unverified.
+- Finder transient operations and library mutations require
+  real macOS mount verification.
+- Secure .library archive import/export remains queued under
+  AUTHN-309. No unbounded archive extraction has been added.
+- Per user instruction, standalone tests, runtime verification
+  and historical Antigravity/NVIDIA code reviews are deferred.
+  Existing build workflow checks remain unchanged.
+- Production deployment and build submission receipts remain
+  pending. Source implementation does not establish runtime
+  correctness.

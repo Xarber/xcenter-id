@@ -3,6 +3,25 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.7 · 2026-12-09
+
+Development
+
+### Fullscreen libraries, PDF reading and native sharing
+
+- **Fullscreen library workspaces**. Open library files in dedicated preview screens, edit notes and code, and view syntax-colored source code.
+- **Native PDF reader**. Navigate PDF pages inside the mobile app with zoom controls and an external download fallback.
+- **Save shared files**. Receive individual files from supported system share sheets and choose an eligible account-files destination.
+
+### Fixes & Improvements
+
+- Edit library file names directly in the preview toolbar.
+- Display profile photos in library friend selection.
+- Request the first video frame while playback remains paused.
+- Use measured viewport widths for landscape photo paging.
+- Restrict app-container file mutations to permitted existing-file rename and deletion operations.
+- Handle transient Finder metadata operations separately from stored library contents.
+
 ## 1.9.6 · 2026-12-08
 
 Development

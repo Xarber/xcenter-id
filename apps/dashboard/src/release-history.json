@@ -1,5 +1,37 @@
 [
   {
+    "version": "1.9.7",
+    "date": "2026-12-09",
+    "revision": "4be23abee0ed5cc7079bb6fa11961e4668b5e3dc",
+    "title": "Fullscreen libraries, PDF reading and native sharing",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Fullscreen library workspaces",
+        "Open library files in dedicated preview screens, edit notes and code, and view syntax-colored source code."
+      ],
+      [
+        "storage",
+        "Native PDF reader",
+        "Navigate PDF pages inside the mobile app with zoom controls and an external download fallback."
+      ],
+      [
+        "storage",
+        "Save shared files",
+        "Receive individual files from supported system share sheets and choose an eligible account-files destination."
+      ]
+    ],
+    "fixes": [
+      "Edit library file names directly in the preview toolbar.",
+      "Display profile photos in library friend selection.",
+      "Request the first video frame while playback remains paused.",
+      "Use measured viewport widths for landscape photo paging.",
+      "Restrict app-container file mutations to permitted existing-file rename and deletion operations.",
+      "Handle transient Finder metadata operations separately from stored library contents."
+    ]
+  },
+  {
     "version": "1.9.6",
     "date": "2026-12-08",
     "revision": "2c41a8488a6ce2a37d8f6e438fec8b1f3c2c3923",
