@@ -1,6 +1,10 @@
 import {useEffect, useRef, useState,type ReactNode} from 'react';
-import {BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Platform, useWindowDimensions} from 'react-native';
-import {SafeAreaView} from 'react-native-safe-area-context';
+import {Alert, BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Platform, useWindowDimensions} from 'react-native';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets
+} from 'react-native-safe-area-context';
 import {Ionicons} from '@expo/vector-icons';
 import {destinationFile,type FolderDestination} from './file-destinations';
 import DestinationPicker from './DestinationPicker';
@@ -13,6 +17,12 @@ import type {AppFileContainer as Container} from './account-file-containers';
 import {useFileTransfers} from './file-transfers';
 import {pushFileScreen} from './native-navigation';
 import {nativeRequest} from './native-account';
+import {shareDownload} from './native-files';
+import {
+  readMusicLibrary,
+  type MusicReturnRequest,
+  type PersistentMusicController
+} from './native-music';
 
 type Route = {key:string;title:string;folder:string|null;app?:Container;collection?:string;preview?:LibraryPreviewArgs};
 const root:Route = {key:'files',title:'Your files',folder:null};
@@ -20,6 +30,9 @@ const root:Route = {key:'files',title:'Your files',folder:null};
 export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'|'fileNavigation'>&{
   onDepthChange?:(depth:number)=>void;
   onPreviewChange?:(visible:boolean)=>void;
+  music?:PersistentMusicController;
+  musicReturn?:MusicReturnRequest|null;
+  onMusicReturnHandled?:(nonce:number)=>void;
 }){
   const [screens,setScreens]=useState([root]);
   const [previewAction,setPreviewAction]=useState<{
@@ -78,6 +91,152 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
     });
     return ()=>subscription.remove();
   },[current.key,screens.length]);
+  const musicReturnRef=useRef(props.onMusicReturnHandled);
+  musicReturnRef.current=props.onMusicReturnHandled;
+
+  const controllerRef=useRef(props.music);
+  controllerRef.current=props.music;
+
+  useEffect(()=>{
+    const pendingTarget=props.musicReturn;
+
+    if(!scopeReady||!pendingTarget)return;
+
+    const target:MusicReturnRequest=pendingTarget;
+
+    const abort=new AbortController();
+    const token=props.token;
+
+    const request=(path:string,data?:object,method?:string)=>
+      nativeRequest(path,token,data,method);
+
+    function report(error:unknown){
+      Alert.alert(
+        'Music library',
+        error instanceof Error
+          ?error.message:'Could not complete the action.'
+      );
+    }
+
+    void readMusicLibrary(
+      token,target.libraryId,abort.signal
+    ).then(listing=>{
+      if(abort.signal.aborted)return;
+
+      // Playback may advance while the library lookup
+      // is in progress. Follow the actual live track.
+      const playing=controllerRef.current?.state;
+
+      if(!playing||playing.libraryId!==target.libraryId)
+        throw new Error('The music session has changed.');
+
+      const selected=listing.files.find(
+        item=>item.id===playing.track.id
+      );
+
+      if(!selected)
+        throw new Error('The playing track is no longer available.');
+
+      const previewKey='preview:'+selected.id;
+
+      async function refresh(){
+        const latest=await readMusicLibrary(
+          token,target.libraryId
+        );
+
+        setRefreshRevision(value=>value+1);
+
+        setScreens(routes=>routes.map(route=>{
+          if(route.key!==previewKey||!route.preview)
+            return route;
+
+          return {
+            ...route,
+            preview:{
+              ...route.preview,
+              items:latest.files
+            }
+          };
+        }));
+
+        await controllerRef.current?.revalidate();
+      }
+
+      const preview:LibraryPreviewArgs={
+        item:selected,
+        items:listing.files,
+        kind:'music',
+        musicLibraryId:target.libraryId,
+        resumeExistingMusic:true,
+        token,
+        mediaPathPrefix:'/account/files',
+        apiPathPrefix:'files',
+        request,
+        canEdit:true,
+
+        onDownload:item=>{
+          void shareDownload(
+            'files/'+item.id,item.name,token
+          ).catch(report);
+        },
+
+        onRename:async(item,name)=>{
+          await request(
+            'files/'+item.id,{name},'PATCH'
+          );
+          await refresh();
+        },
+
+        onDelete:item=>{
+          Alert.alert(
+            'Remove file?',
+            'This permanently removes the file.',
+            [
+              {text:'Cancel',style:'cancel'},
+              {
+                text:'Delete',
+                style:'destructive',
+                onPress:()=>{
+                  void request(
+                    'files/'+item.id,{},'DELETE'
+                  ).then(async()=>{
+                    pop(previewKey);
+                    setRefreshRevision(value=>value+1);
+                    await controllerRef.current?.revalidate();
+                  }).catch(report);
+                }
+              }
+            ]
+          );
+        },
+
+        onRefresh:refresh
+      };
+
+      setScreens([
+        root,
+        ...listing.breadcrumbs.map(item=>({
+          key:'folder:'+item.id,
+          title:item.name,
+          folder:item.id
+        })),
+        {
+          key:previewKey,
+          title:selected.name,
+          folder:target.libraryId,
+          preview
+        }
+      ]);
+    }).catch(error=>{
+      if(!abort.signal.aborted)report(error);
+    }).finally(()=>{
+      if(!abort.signal.aborted)
+        musicReturnRef.current?.(target.nonce);
+    });
+
+    return ()=>abort.abort();
+  },[scopeReady,props.musicReturn,props.token]);
+
   if(!scopeReady)return <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:12}}>
     {scopeError?<><Text style={{color:props.colors.ink}}>{scopeError}</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)}><Text style={{color:props.colors.accent}}>Try again</Text></Pressable></>:<ActivityIndicator accessibilityLabel="Opening files"/>}
   </View>;
@@ -92,14 +251,21 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
         color:props.colors.accent,
         titleColor:props.colors.ink
       }}
-      contentStyle={{backgroundColor:props.colors.background}}>
+      contentStyle={{
+        backgroundColor:screen.preview
+          ?props.colors.panel
+          :props.colors.background
+      }}>
       <FileScreenSurface
-        nativePdf={screen.preview?.kind==='pdfs'}
         boundedText={screen.preview?.kind==='notes'||screen.preview?.kind==='code'}
-        boundedAudio={screen.preview?.kind==='music'||screen.preview?.kind==='recordings'}
         preview={!!screen.preview}
+        backgroundColor={props.colors.panel}
       >
-        {screen.preview?<LibraryViewer mode="preview" onBack={()=>pop(screen.key)} initialFileId={screen.preview.item.id} kind={screen.preview.kind} items={screen.preview.items}
+        {screen.preview?<LibraryViewer mode="preview"
+          music={props.music}
+          musicLibraryId={screen.preview.musicLibraryId}
+          resumeExistingMusic={screen.preview.resumeExistingMusic}
+          onBack={()=>pop(screen.key)} initialFileId={screen.preview.item.id} kind={screen.preview.kind} items={screen.preview.items}
           token={screen.preview.token} mediaPathPrefix={screen.preview.mediaPathPrefix} apiPathPrefix={screen.preview.apiPathPrefix}
           request={screen.preview.request} canEdit={screen.preview.canEdit} onDownload={screen.preview.onDownload}
           onRename={screen.preview.onRename?async(item,name)=>{
@@ -115,8 +281,8 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
                 }};
             }));
           }:undefined}
-          onShare={screen.preview.onShare?item=>setPreviewAction({key:screen.key,kind:'share',item}):undefined}
-          onMove={screen.preview.onMove?item=>setPreviewAction({key:screen.key,kind:'move',item}):undefined}
+          onShare={screen.preview.onShare||screen.preview.musicLibraryId?item=>setPreviewAction({key:screen.key,kind:'share',item}):undefined}
+          onMove={screen.preview.onMove||screen.preview.musicLibraryId?item=>setPreviewAction({key:screen.key,kind:'move',item}):undefined}
           onDelete={screen.preview.onDelete} onRefresh={screen.preview.onRefresh} colors={props.colors}/> :
         screen.app?<AppFileContainer app={screen.app} token={props.token} colors={props.colors} initialCollection={screen.collection}
           openCollection={collection=>setScreens(items=>pushFileScreen(items,{...screen,key:JSON.stringify(['collection',screen.app!.client,collection]),title:collection,collection}))}
@@ -141,6 +307,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
             setPreviewAction(null);
             pop(screen.key);
             setRefreshRevision(value=>value+1);
+            void controllerRef.current?.revalidate();
           }}
         />}
     </ScreenStackItem>)}</ScreenStack>;
@@ -314,55 +481,109 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
 }
 
 
-function FileScreenSurface({
-  nativePdf,
+function FullscreenPreviewViewport({
   boundedText,
-  boundedAudio,
-  preview,
+  backgroundColor,
   children
 }:{
-  nativePdf:boolean;
   boundedText:boolean;
-  boundedAudio:boolean;
-  preview:boolean;
+  backgroundColor:string;
   children:ReactNode;
 }){
-  if(nativePdf||boundedText||boundedAudio){
-    return <SafeAreaView
-      edges={['top','bottom','left','right']}
-      style={{flex:1,minHeight:0}}>
+  const insets=useSafeAreaInsets();
+
+  useEffect(()=>{
+    // Anonymous geometry diagnostics. Never include a
+    // file name, document contents or account identifier.
+    console.info('Fullscreen preview safe area',{
+      top:insets.top,
+      bottom:insets.bottom,
+      left:insets.left,
+      right:insets.right
+    });
+  },[
+    insets.top,
+    insets.bottom,
+    insets.left,
+    insets.right
+  ]);
+
+  const layoutStyle={
+    flex:1,
+    minHeight:0,
+    minWidth:0,
+    backgroundColor
+  };
+
+  return <SafeAreaView
+    edges={['top','bottom','left','right']}
+    mode="padding"
+    style={layoutStyle}
+  >
+    <View
+      style={{flex:1,minHeight:0,minWidth:0}}
+      onLayout={({nativeEvent})=>{
+        const {width,height}=nativeEvent.layout;
+
+        console.info('Fullscreen preview viewport',{
+          width:Math.round(width),
+          height:Math.round(height)
+        });
+      }}
+    >
       {boundedText?
         <KeyboardAvoidingView
           behavior={Platform.OS==='ios'?'padding':undefined}
-          style={{flex:1,minHeight:0}}>
+          style={{flex:1,minHeight:0,minWidth:0}}>
           {children}
         </KeyboardAvoidingView>:
-        <View style={{flex:1,minHeight:0}}>
+        <View style={{flex:1,minHeight:0,minWidth:0}}>
           {children}
         </View>}
-    </SafeAreaView>;
+    </View>
+  </SafeAreaView>;
+}
+
+function FileScreenSurface({
+  boundedText,
+  preview,
+  backgroundColor,
+  children
+}:{
+  boundedText:boolean;
+  preview:boolean;
+  backgroundColor:string;
+  children:ReactNode;
+}){
+  if(preview){
+    return <SafeAreaProvider
+      style={{
+        flex:1,
+        minHeight:0,
+        minWidth:0,
+        backgroundColor
+      }}
+    >
+      <FullscreenPreviewViewport
+        boundedText={boundedText}
+        backgroundColor={backgroundColor}
+      >
+        {children}
+      </FullscreenPreviewViewport>
+    </SafeAreaProvider>;
   }
 
-  const scroll=<ScrollView
+  // Ordinary folder browsing retains its original scrolling.
+  return <ScrollView
     style={{flex:1,minHeight:0}}
-    contentInsetAdjustmentBehavior={preview?'never':'automatic'}
-    automaticallyAdjustKeyboardInsets={preview&&Platform.OS==='ios'}
+    contentInsetAdjustmentBehavior="automatic"
     keyboardShouldPersistTaps="handled"
     keyboardDismissMode={Platform.OS==='ios'?'interactive':'on-drag'}
     contentContainerStyle={{
-      padding:preview?0:18,
-      gap:12,
-      flexGrow:preview?1:undefined
+      padding:18,
+      gap:12
     }}
   >
     {children}
   </ScrollView>;
-
-  if(!preview)return scroll;
-
-  return <SafeAreaView
-    edges={['top','bottom','left','right']}
-    style={{flex:1,minHeight:0}}>
-    {scroll}
-  </SafeAreaView>;
 }

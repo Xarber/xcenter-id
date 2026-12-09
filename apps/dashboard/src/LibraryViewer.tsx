@@ -6,13 +6,21 @@ import {useEvent} from 'expo';
 import * as Clipboard from 'expo-clipboard';
 import {accountHost} from './native-account';
 import NativePdfPreview from './NativePdfPreview';
+import type {PersistentMusicController} from './native-music';
 import {buildZipTree,durationLabel,highlightCodeLine,libraryLabel,type CodeTokenType,type LibraryKind,type ZipEntry} from './media-library';
 import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
 
-export type NativeLibraryEntry={id:string;name:string;size:number};
+export type NativeLibraryEntry={
+  id:string;
+  name:string;
+  size:number;
+  favorite?:boolean;
+};
 export type LibraryPreviewArgs={
   item:NativeLibraryEntry;kind:LibraryKind;items:NativeLibraryEntry[];
+  musicLibraryId?:string;
+  resumeExistingMusic?:boolean;
   token:string;mediaPathPrefix:string;apiPathPrefix:string;
   request:(path:string,data?:object,method?:string)=>Promise<any>;canEdit:boolean;
   onDownload:(item:NativeLibraryEntry)=>void;onDelete?:(item:NativeLibraryEntry)=>void;
@@ -20,10 +28,13 @@ export type LibraryPreviewArgs={
   onRefresh:()=>Promise<unknown>;
 };
 
-export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onDownload,onDelete,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack}:{
+export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onDownload,onDelete,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false}:{
   kind:LibraryKind;items:NativeLibraryEntry[];token:string;mediaPathPrefix:string;apiPathPrefix:string;
   request:(path:string,data?:object,method?:string)=>Promise<any>;canEdit:boolean;
   mode?:'list'|'preview';initialFileId?:string;
+  music?:PersistentMusicController;
+  musicLibraryId?:string;
+  resumeExistingMusic?:boolean;
   onBack?:()=>void;
   selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
   onOpenPreview?:(item:NativeLibraryEntry)=>void;
@@ -32,7 +43,68 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   onCreateNote?:(name:string,content:string)=>Promise<void>;onRefresh:()=>Promise<unknown>;colors:Pick<DashboardTheme,'ink'|'muted'|'accent'|'soft'|'danger'|'panel'|'line'>;
 }){
   const [selected,setSelected]=useState(initialFileId??'');
-  const active=items.find(i=>i.id===selected)??items[0];
+  const managed=!!(
+    mode==='preview'&&
+    kind==='music'&&
+    apiPathPrefix==='files'&&
+    music&&musicLibraryId
+  );
+
+  const [preparingMusic,setPreparingMusic]=useState(
+    managed&&!resumeExistingMusic
+  );
+
+  const managedState=managed&&!preparingMusic&&
+    music?.state?.libraryId===musicLibraryId
+      ?music.state:null;
+
+  const active=managedState?.track??
+    items.find(i=>i.id===selected)??items[0];
+
+  const musicRef=useRef(music);
+  musicRef.current=music;
+
+  useEffect(()=>{
+    if(
+      !managed||
+      !musicLibraryId||
+      !initialFileId||
+      resumeExistingMusic
+    ){
+      setPreparingMusic(false);
+      return;
+    }
+
+    const controller=musicRef.current;
+    if(!controller)return;
+
+    const abort=new AbortController();
+
+    setPreparingMusic(true);
+
+    void controller.start(
+      musicLibraryId,
+      items,
+      initialFileId,
+      false,
+      abort.signal
+    ).catch(error=>{
+      if(!abort.signal.aborted)
+        setStatus(
+          error instanceof Error
+            ?error.message
+            :'Could not prepare music playback.'
+        );
+    }).finally(()=>{
+      if(!abort.signal.aborted)
+        setPreparingMusic(false);
+    });
+
+    return ()=>abort.abort();
+  },[
+    managed,musicLibraryId,initialFileId,token,
+    resumeExistingMusic
+  ]);
   useEffect(()=>{
     setSelected(previous=>items.some(item=>item.id===previous)
       ?previous
@@ -56,12 +128,81 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const tokenColor=(t:CodeTokenType)=>t==='keyword'?(dark?'#c4b5fd':'#7c3aed'):t==='string'?(dark?'#86efac':'#15803d'):t==='comment'?colors.muted:t==='number'?(dark?'#fcd34d':'#b45309'):t==='type'?(dark?'#7dd3fc':'#0369a1'):colors.ink;
 
   const audio=(kind==='music'||kind==='recordings')&&(mode==='preview'||!onOpenPreview);
-  const player=useVideoPlayer(audio&&active?{uri:accountHost+mediaPathPrefix+'/'+active.id+'?media=1',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},useCaching:false}:null,p=>{p.timeUpdateEventInterval=.25;});
-  const {isPlaying}=useEvent(player,'playingChange',{isPlaying:player.playing});
-  const {currentTime}=useEvent(player,'timeUpdate',{currentTime:0,currentLiveTimestamp:null,currentOffsetFromLive:null,bufferedPosition:0});
-  const duration=player.duration||0;
+  const player=useVideoPlayer(audio&&active&&!managed?{uri:accountHost+mediaPathPrefix+'/'+active.id+'?media=1',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},useCaching:false}:null,p=>{p.timeUpdateEventInterval=.25;});
+  const {isPlaying:localPlaying}=useEvent(
+    player,'playingChange',{isPlaying:player.playing}
+  );
+  const {currentTime:localTime}=useEvent(
+    player,'timeUpdate',{
+      currentTime:0,
+      currentLiveTimestamp:null,
+      currentOffsetFromLive:null,
+      bufferedPosition:0
+    }
+  );
+
+  const isPlaying=managed
+    ?!!managedState?.status.playing:localPlaying;
+
+  const currentTime=managed
+    ?managedState?.status.currentTime??0:localTime;
+
+  const duration=managed
+    ?managedState?.status.duration??0:player.duration||0;
   const [trackWidth,setTrackWidth]=useState(1);
-  const [volume,setVolume]=useState(1);
+  const [localVolume,setLocalVolume]=useState(1);
+  const volume=managed
+    ?managedState?.status.volume??localVolume
+    :localVolume;
+
+  function setVolume(value:number|((previous:number)=>number)){
+    const next=Math.max(0,Math.min(
+      1,typeof value==='function'?value(volume):value
+    ));
+
+    if(managed){
+      if(managedState)
+        musicRef.current?.volume(next);
+    }else{
+      setLocalVolume(next);
+    }
+  }
+
+  function togglePlayback(){
+    if(managed){
+      const controller=musicRef.current;
+
+      if(
+        !controller||!musicLibraryId||!active||
+        preparingMusic
+      )return;
+
+      if(managedState){
+        if(isPlaying)controller.pause();
+        else controller.resume();
+      }else{
+        void controller.start(
+          musicLibraryId,items,active.id,true
+        ).catch(error=>setStatus(
+          error instanceof Error
+            ?error.message:'Could not play music.'
+        ));
+      }
+    }else{
+      if(isPlaying)player.pause();
+      else{
+        musicRef.current?.pause();
+        player.play();
+      }
+    }
+  }
+
+  function seekPlayback(position:number){
+    if(managed){
+      if(managedState)
+        musicRef.current?.seek(position);
+    }else player.currentTime=position;
+  }
   const [volumeWidth,setVolumeWidth]=useState(80);
   const {width:screenWidth,height:screenHeight}=useWindowDimensions();
 
@@ -76,19 +217,20 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const requestRef=useRef(request);
   requestRef.current=request;
 
-  const details=audioDetails?.id===active?.id
-    ?audioDetails:null;
+  const details=managed
+    ?managedState?.details??null
+    :audioDetails?.id===active?.id?audioDetails:null;
 
   useEffect(()=>{
-    player.volume=volume;
-  },[player,volume,active?.id]);
+    if(!managed)player.volume=localVolume;
+  },[player,localVolume,active?.id,managed]);
 
   useEffect(()=>{
     let cancelled=false;
 
     setAudioDetails(null);
 
-    if(!audio||!active||kind!=='music'||apiPathPrefix!=='files')
+    if(managed||!audio||!active||kind!=='music'||apiPathPrefix!=='files')
       return;
 
     const id=active.id;
@@ -114,7 +256,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     }).catch(()=>{});
 
     return ()=>{cancelled=true;};
-  },[audio,active?.id,kind,apiPathPrefix,token]);
+  },[audio,active?.id,kind,apiPathPrefix,token,managed]);
 
   const coverSize=Math.min(
     280,
@@ -126,6 +268,73 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     setVolume(
       Math.max(0,Math.min(1,x/volumeWidth))
     );
+  }
+
+  const musicFavorites=kind==='music'&&apiPathPrefix==='files';
+
+  const [favoritesOnly,setFavoritesOnly]=useState(false);
+  const [favoriteBusy,setFavoriteBusy]=useState<string|null>(null);
+
+  const [favoriteOverrides,setFavoriteOverrides]=
+    useState<Record<string,boolean>>({});
+
+  useEffect(()=>{
+    setFavoritesOnly(false);
+    setFavoriteOverrides({});
+    setFavoriteBusy(null);
+  },[token,kind,apiPathPrefix]);
+
+  function isFavorite(item:NativeLibraryEntry){
+    return favoriteOverrides[item.id]??!!item.favorite;
+  }
+
+  const visibleItems=musicFavorites&&favoritesOnly&&!selection
+    ?items.filter(isFavorite)
+    :items;
+
+  async function toggleMusicFavorite(item:NativeLibraryEntry){
+    if(!musicFavorites||!canEdit||favoriteBusy)return;
+
+    const id=item.id;
+    const favorite=!isFavorite(item);
+
+    setFavoriteBusy(id);
+    setStatus('');
+
+    try{
+      await requestRef.current(
+        'files/'+id,
+        {favorite},
+        'PATCH'
+      );
+
+      setFavoriteOverrides(previous=>({
+        ...previous,[id]:favorite
+      }));
+
+      try{
+        await onRefresh();
+        await musicRef.current?.revalidate();
+
+        if(managed){
+          setFavoriteOverrides(previous=>{
+            const next={...previous};
+            delete next[id];
+            return next;
+          });
+        }
+      }catch{
+        setStatus('Favorite updated. Could not refresh the library.');
+      }
+    }catch(error){
+      setStatus(
+        error instanceof Error
+          ?error.message
+          :'Could not update favorite.'
+      );
+    }finally{
+      setFavoriteBusy(null);
+    }
   }
 
   const [text,setText]=useState('');
@@ -181,6 +390,13 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   },[active?.id,kind,apiPathPrefix]);
 
   function stepTrack(delta:number){
+    if(managed){
+      if(!managedState)return;
+      if(delta<0)musicRef.current?.previous();
+      else musicRef.current?.next();
+      return;
+    }
+
     if(!items.length||!active)return;
     const idx=items.findIndex(i=>i.id===active.id);
     const next=items[(idx+delta+items.length)%items.length];
@@ -189,34 +405,92 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
 
   async function saveNote(){
     if(!active||saving)return;
-    setSaving(true);setStatus('');
+
+    const id=active.id;
+    const content=draft;
+
+    setSaving(true);
+    setStatus('');
+
     try{
-      await request(apiPathPrefix+'/'+active.id,{text:draft},'PATCH');
+      await requestRef.current(
+        apiPathPrefix+'/'+id,
+        {text:content},
+        'PATCH'
+      );
+
+      console.info('Library editor action: save committed');
+
       Keyboard.dismiss();
-      setText(draft);setEditing(false);await onRefresh();
-    }catch(e){setStatus(e instanceof Error?e.message:'Could not save file.');}
-    finally{setSaving(false);}
+      setText(content);
+      setEditing(false);
+
+      try{
+        await onRefresh();
+      }catch{
+        setStatus('Saved. Could not refresh the file list.');
+      }
+    }catch(error){
+      console.info('Library editor action: save failed');
+
+      setStatus(
+        error instanceof Error
+          ?error.message
+          :'Could not save file.'
+      );
+    }finally{
+      setSaving(false);
+    }
+  }
+
+  function readOnlyText(fileName:string){
+    return (
+      kind==='code'?<View style={{gap:2,paddingBottom:8}}>
+              {(text||'Empty file').split('\n').map((line,idx)=><View key={idx} style={{flexDirection:'row',alignItems:'flex-start',gap:10}}>
+                <Text style={{width:34,textAlign:'right',color:colors.muted,fontFamily:'monospace',borderRightWidth:1,borderRightColor:colors.line,paddingRight:8}}>{idx+1}</Text>
+                <Text selectable style={{color:colors.ink,fontFamily:'monospace',flexShrink:wrapCode?1:0}}>
+                  {highlightCodeLine(line,fileName).map((tok,tIdx)=><Text key={tIdx} style={{color:tokenColor(tok.type),fontWeight:tok.type==='keyword'?'700':'400'}}>{tok.text}</Text>)}
+                </Text>
+              </View>)}
+            </View>:<Text selectable style={{color:colors.ink}}>{text||'Empty file'}</Text>
+    );
   }
 
   function editorActions(){
-    return <View style={{flexDirection:'row',gap:8}}>
+    return <View style={{
+      flexDirection:'row',
+      alignItems:'center',
+      gap:8,
+      minHeight:44,
+      flexShrink:0
+    }}>
       <Pressable
         accessibilityRole="button"
         disabled={saving}
-        onPress={()=>void saveNote()}
+        accessibilityState={{disabled:saving,busy:saving}}
+        hitSlop={6}
+        onPress={()=>{
+          console.info('Library editor action: save pressed');
+          void saveNote();
+        }}
         style={{
           paddingHorizontal:14,paddingVertical:9,
           borderRadius:10,backgroundColor:colors.accent
         }}>
-        <Text style={{color:'#fff',fontWeight:'600'}}>Save</Text>
+        <Text style={{color:'#fff',fontWeight:'600'}}>
+          {saving?'Saving…':'Save'}
+        </Text>
       </Pressable>
 
       <Pressable
         accessibilityRole="button"
         disabled={saving}
+        hitSlop={6}
         onPress={()=>{
+          console.info('Library editor action: cancel pressed');
           Keyboard.dismiss();
           setDraft(text);
+          setStatus('');
           setEditing(false);
         }}
         style={{
@@ -231,7 +505,13 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   function editButton(){
     return canEdit&&<Pressable
       accessibilityRole="button"
-      onPress={()=>{setDraft(text);setEditing(true);}}
+      hitSlop={6}
+      onPress={()=>{
+        console.info('Library editor action: edit pressed');
+        setStatus('');
+        setDraft(text);
+        setEditing(true);
+      }}
       style={{
         alignSelf:'flex-start',
         paddingHorizontal:12,paddingVertical:8,
@@ -248,11 +528,50 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     </View>;
   }
 
-  return <View style={{gap:12,flex:mode==='preview'?1:undefined,minHeight:0}}>
+  return <View style={{
+    gap:12,
+    flex:mode==='preview'?1:undefined,
+    minHeight:0,
+    minWidth:0
+  }}>
     {mode==='list'&&<View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}>
       <Text style={{color:colors.ink,fontWeight:'700'}}>{libraryLabel(kind)} · {items.length}</Text>
       {canEdit&&onCreateNote&&kind==='notes'&&<Pressable accessibilityRole="button" onPress={()=>setNewNote(v=>!v)} style={{paddingHorizontal:12,paddingVertical:8,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.accent,fontWeight:'600'}}>New note</Text></Pressable>}
     </View>}
+    {mode==='list'&&onOpenPreview&&musicFavorites&&
+      <View style={{
+        flexDirection:'row',
+        alignItems:'center',
+        justifyContent:'space-between'
+      }}>
+        <Text style={{color:colors.muted}}>
+          {visibleItems.length} tracks
+        </Text>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{selected:favoritesOnly}}
+          onPress={()=>setFavoritesOnly(value=>!value)}
+          style={{
+            flexDirection:'row',
+            alignItems:'center',
+            gap:7,
+            padding:10,
+            borderRadius:10,
+            backgroundColor:colors.soft
+          }}
+        >
+          <Ionicons
+            name={favoritesOnly?'star':'star-outline'}
+            color={colors.accent}
+            size={18}
+          />
+          <Text style={{color:colors.accent,fontWeight:'600'}}>
+            {favoritesOnly?'All songs':'Favorites only'}
+          </Text>
+        </Pressable>
+      </View>}
+
     {mode==='list'&&newNote&&onCreateNote&&<View style={{gap:8,padding:10,borderRadius:10,borderWidth:1,borderColor:colors.line}}>
       <TextInput placeholder="Note name (note.md)" placeholderTextColor={colors.muted} value={noteName} onChangeText={setNoteName} style={{color:colors.ink,borderWidth:1,borderColor:colors.line,borderRadius:8,padding:10}}/>
       <View style={{flexDirection:'row',gap:8}}>
@@ -262,7 +581,12 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     </View>}
 
     {!items.length?<Text style={{color:colors.muted}}>No files in this {libraryLabel(kind).toLowerCase()}.</Text>:mode==='list'&&onOpenPreview?<View style={{borderRadius:12,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel,overflow:'hidden'}}>
-      {items.map((item,idx)=><Pressable key={item.id} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking}
+      {musicFavorites&&favoritesOnly&&!visibleItems.length&&
+        <Text style={{color:colors.muted,padding:14}}>
+          No favorite songs.
+        </Text>}
+
+      {visibleItems.map((item,idx)=><Pressable key={item.id} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking}
         onPress={()=>selection?onToggleSelect?.(item.id):onOpenPreview(item)}
         style={{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingVertical:12,minHeight:48,borderTopWidth:idx?1:0,borderTopColor:colors.line}}>
         {selection?<View style={{width:20,height:20,borderRadius:6,borderWidth:1.5,borderColor:selection.has(item.id)?colors.accent:colors.muted,backgroundColor:selection.has(item.id)?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{selection.has(item.id)&&<Ionicons name="checkmark" size={13} color="#fff"/>}</View>
@@ -271,6 +595,13 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           <Text numberOfLines={1} style={{color:colors.ink,fontWeight:'600'}}>{item.name}</Text>
           <Text style={{color:colors.muted,fontSize:12}}>{formatBytes(item.size)}</Text>
         </View>
+        {!selection&&musicFavorites&&isFavorite(item)&&
+          <Ionicons
+            name="star"
+            accessibilityLabel="Favorite song"
+            size={17}
+            color={colors.accent}
+          />}
         {!selection&&<Ionicons name="chevron-forward" size={18} color={colors.muted}/>}
       </Pressable>)}
     </View>:<>
@@ -282,7 +613,14 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       </ScrollView>}
 
       {active&&<View style={{padding:12,borderRadius:mode==='preview'?0:12,borderWidth:mode==='preview'?0:1,borderColor:colors.line,backgroundColor:colors.panel,gap:10,flex:mode==='preview'?1:undefined,minHeight:0}}>
-        <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:4,minWidth:0}}>
+        <View style={{
+          flexDirection:'row',
+          alignItems:'center',
+          justifyContent:'space-between',
+          gap:4,
+          minWidth:0,
+          flexShrink:0
+        }}>
           {onBack&&<Pressable
             accessibilityRole="button"
             accessibilityLabel="Back to library"
@@ -306,6 +644,12 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             {onDelete&&<Pressable accessibilityRole="button" accessibilityLabel="Delete" onPress={()=>onDelete(active)} style={{padding:8}}><Ionicons name="trash-outline" size={18} color="#dc2626"/></Pressable>}
           </>}
         </View>
+
+        {!!status&&<Text
+          accessibilityRole="alert"
+          style={{color:colors.muted,flexShrink:0}}>
+          {status}
+        </Text>}
 
         {audio&&<View style={{
           flex:mode==='preview'?1:undefined,
@@ -348,15 +692,46 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
                 />}
             </View>
 
-            <Text numberOfLines={2} style={{
-              color:colors.ink,
-              fontSize:18,
-              fontWeight:'700',
-              textAlign:'center'
+            <View style={{
+              flexDirection:'row',
+              alignItems:'center',
+              justifyContent:'center',
+              gap:10,
+              maxWidth:'100%'
             }}>
-              {details?.title||
-                active.name.replace(/\.[^.]+$/,'')}
-            </Text>
+              <Text numberOfLines={2} style={{
+                color:colors.ink,
+                fontSize:18,
+                fontWeight:'700',
+                textAlign:'center',
+                flexShrink:1
+              }}>
+                {details?.title||
+                  active.name.replace(/\.[^.]+$/,'')}
+              </Text>
+
+              {musicFavorites&&<Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isFavorite(active)
+                    ?'Remove from favorites'
+                    :'Add to favorites'
+                }
+                accessibilityState={{
+                  selected:isFavorite(active),
+                  disabled:!canEdit||!!favoriteBusy
+                }}
+                disabled={!canEdit||!!favoriteBusy}
+                hitSlop={8}
+                onPress={()=>void toggleMusicFavorite(active)}
+              >
+                <Ionicons
+                  name={isFavorite(active)?'star':'star-outline'}
+                  color={colors.accent}
+                  size={23}
+                />
+              </Pressable>}
+            </View>
 
             {kind==='music'&&(details?.artist||details?.album)&&
               <Text numberOfLines={1} style={{
@@ -384,13 +759,13 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
                 Math.max(1,e.nativeEvent.layout.width)
               )}
               onPress={e=>{
-                player.currentTime=Math.max(
+                seekPlayback(Math.max(
                   0,
                   Math.min(
                     duration,
                     e.nativeEvent.locationX/trackWidth*duration
                   )
-                );
+                ));
               }}
               style={{flex:1,height:28,justifyContent:'center'}}>
               <View pointerEvents="none" style={{
@@ -439,7 +814,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
 
               <Pressable accessibilityRole="button"
                 accessibilityLabel={isPlaying?'Pause':'Play'}
-                onPress={()=>isPlaying?player.pause():player.play()}
+                onPress={togglePlayback}
                 style={{
                   width:46,height:46,borderRadius:23,
                   backgroundColor:colors.accent,
@@ -527,10 +902,25 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           onDownload={()=>onDownload(active)}
         />}
 
-        {kind==='zip'&&<View style={{gap:8,padding:12,borderRadius:10,backgroundColor:colors.soft}}>
+        {kind==='zip'&&<View style={{
+          gap:8,
+          padding:12,
+          borderRadius:10,
+          backgroundColor:colors.soft,
+          flex:mode==='preview'?1:undefined,
+          minHeight:0,
+          minWidth:0
+        }}>
           {zipError?<Text style={{color:colors.danger}}>{zipError}</Text>:!zip?<Text style={{color:colors.muted}}>Reading archive…</Text>:<>
             <Text style={{color:colors.muted}}>{zip.total} {zip.total===1?'entry':'entries'} · archives are listed without being extracted.</Text>
-            <ScrollView style={{maxHeight:300}}>
+            <ScrollView
+              style={mode==='preview'
+                ?{flex:1,minHeight:0,minWidth:0}
+                :{maxHeight:300}}
+              contentContainerStyle={{paddingBottom:8}}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator
+            >
               {buildZipTree(zip.entries,expandedZip).map(row=>row.directory?<Pressable key={row.key} accessibilityRole="button" accessibilityState={{expanded:row.expanded}} onPress={()=>setExpandedZip(prev=>{const next=new Set(prev);if(next.has(row.path))next.delete(row.path);else next.add(row.path);return next;})} style={{flexDirection:'row',alignItems:'center',gap:6,paddingVertical:6,paddingLeft:row.depth*16,borderBottomWidth:1,borderBottomColor:colors.line}}>
                 <Ionicons name={row.hasChildren?(row.expanded?'chevron-down':'chevron-forward'):'remove-outline'} size={14} color={colors.muted}/>
                 <Ionicons name="folder-outline" size={16} color={colors.accent}/>
@@ -578,7 +968,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             }}
           />
 
-          {editorActions()}
+
 
           {Platform.OS==='ios'&&
             <InputAccessoryView nativeID={accessoryId}>
@@ -611,27 +1001,41 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
               style={{alignSelf:'flex-end',padding:6}}>
               <Ionicons name="chevron-down-outline" size={18} color={colors.accent}/>
             </Pressable>}
-        </View>:<View style={{gap:8,flex:mode==='preview'?1:undefined}}>
+        </View>:<View style={{
+          gap:8,
+          flex:mode==='preview'?1:undefined,
+          minHeight:0,
+          minWidth:0
+        }}>
           {editButton()}
           <ScrollView
-            style={{flex:mode==='preview'?1:undefined,minHeight:0}}
+            style={{
+              ...(mode==='preview'
+                ?{flex:1,minHeight:0}
+                :{maxHeight:260}),
+              minWidth:0,
+              backgroundColor:colors.soft,
+              borderRadius:8
+            }}
+            contentContainerStyle={{
+              padding:10,
+              paddingBottom:16
+            }}
             keyboardShouldPersistTaps="handled"
-            nestedScrollEnabled>
-          <ScrollView horizontal={kind==='code'&&!wrapCode} contentContainerStyle={{paddingBottom:16}} style={{maxHeight:mode==='preview'?undefined:260,flex:mode==='preview'?1:undefined,backgroundColor:colors.soft,borderRadius:8,padding:10}}>
-            {kind==='code'?<View style={{gap:2,paddingBottom:8}}>
-              {(text||'Empty file').split('\n').map((line,idx)=><View key={idx} style={{flexDirection:'row',alignItems:'flex-start',gap:10}}>
-                <Text style={{width:34,textAlign:'right',color:colors.muted,fontFamily:'monospace',borderRightWidth:1,borderRightColor:colors.line,paddingRight:8}}>{idx+1}</Text>
-                <Text selectable style={{color:colors.ink,fontFamily:'monospace',flexShrink:wrapCode?1:0}}>
-                  {highlightCodeLine(line,active.name).map((tok,tIdx)=><Text key={tIdx} style={{color:tokenColor(tok.type),fontWeight:tok.type==='keyword'?'700':'400'}}>{tok.text}</Text>)}
-                </Text>
-              </View>)}
-            </View>:<Text selectable style={{color:colors.ink}}>{text||'Empty file'}</Text>}
+          >
+            {kind==='code'&&!wrapCode?
+              <ScrollView
+                horizontal
+                nestedScrollEnabled
+                showsHorizontalScrollIndicator
+                keyboardShouldPersistTaps="handled"
+              >
+                {readOnlyText(active.name)}
+              </ScrollView>:
+              readOnlyText(active.name)}
           </ScrollView>
-          </ScrollView>
-          {editButton()}
         </View>)}
 
-        {!!status&&<Text style={{color:colors.muted}}>{status}</Text>}
       </View>}
     </>}
   </View>;

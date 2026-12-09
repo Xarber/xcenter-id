@@ -7,7 +7,10 @@
     "start": "expo start",
     "typecheck": "tsc --noEmit",
     "export:web": "expo export --platform web && node scripts/prepare-web.mjs",
-    "prepare:ios-sharing": "node scripts/prepare-ios-sharing.mjs"
+    "prepare:ios-sharing": "node scripts/prepare-ios-sharing.mjs && node scripts/prepare-ios-share-presentation.mjs",
+    "prepare:ios-audio": "node scripts/prepare-ios-audio.mjs",
+    "prepare:ios-music-feedback": "node scripts/prepare-ios-music-feedback.mjs",
+    "prepare:android-music-feedback": "node scripts/prepare-android-music-feedback.mjs"
   },
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -19,6 +22,7 @@
     "@react-native-community/datetimepicker": "9.2.1",
     "@simplewebauthn/browser": "^14.0.0",
     "expo": "~58.1.1",
+    "expo-audio": "~58.0.12",
     "expo-auth-session": "~58.0.20",
     "expo-camera": "~58.0.14",
     "expo-clipboard": "~58.0.4",

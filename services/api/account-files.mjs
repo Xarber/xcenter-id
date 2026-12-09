@@ -30,6 +30,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         size INTEGER NOT NULL,envelope BLOB NOT NULL) STRICT;
     CREATE INDEX IF NOT EXISTS user_files_owner ON user_files(owner,created);
     CREATE TABLE IF NOT EXISTS user_photo_favorites(file TEXT PRIMARY KEY REFERENCES user_files(id) ON DELETE CASCADE) STRICT;
+    CREATE TABLE IF NOT EXISTS user_music_favorites(file TEXT PRIMARY KEY REFERENCES user_files(id) ON DELETE CASCADE) STRICT;
     CREATE TABLE IF NOT EXISTS user_folders(
       id TEXT PRIMARY KEY,owner TEXT NOT NULL,parent TEXT REFERENCES user_folders(id),
       created INTEGER NOT NULL,size INTEGER NOT NULL DEFAULT 0,envelope BLOB NOT NULL
@@ -361,6 +362,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     return [...children.all(owner,folder),...forFolder.all(owner,folder).map(({id})=>select.get(owner,id))]
       .find(row=>row.id!==except&&(!secure.lock(owner,row.id)?.hidden_key||secure.canReveal(mount.identity,row.id))&&unpack(row,false).name.normalize('NFC').toLowerCase()===folded);
   }
+  const finderUploadBatchSize=4;
+
   async function upload(req,res,owner,id,client,authorized,folderAccess,fileAccess,mount,delegatedScopes=null){
     if(id&&['GET','DELETE'].includes(req.method)){
       const row=transfers.byId.get(owner,id);
@@ -374,7 +377,14 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       return json(res,405,{error:'Method unavailable.'});
     }
     let input;
-    try{input=await readInput(req,req.method==='PUT'?Math.ceil(uploadChunkSize/3)*4+1024:4096);}
+    try{
+      const maximumBody=req.method==='PUT'
+        ?Math.ceil(uploadChunkSize/3)*4*
+          (mount?finderUploadBatchSize:1)+4096
+        :4096;
+
+      input=await readInput(req,maximumBody);
+    }
     catch{return json(res,422,{error:'Invalid upload request.'});}
     if(!await authorized())return json(res,403,{error:'Your upload authorization is no longer active.'});
     const [status,result]=transaction(()=>{
@@ -405,7 +415,11 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const next=randomUUID();
         transfers.begin.run(next,owner,folder,Date.now(),size,pack(owner,next,name,Buffer.alloc(0),size),client);
         if(mount&&input.replace)transfers.bind.run(input.replace,next);
-        return [201,{id:next,chunkSize:uploadChunkSize}];
+        return [201,{
+          id:next,
+          chunkSize:uploadChunkSize,
+          ...(mount?{maxBatchChunks:finderUploadBatchSize}:{})
+        }];
       }
       const row=id&&transfers.byId.get(owner,id);
       if(!row||row.client!==client||transfers.isExpired(row)||
@@ -452,7 +466,138 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         transfers.complete.run(id);
         return [201,{id,...(adoptedKind?{folderKind:adoptedKind}:{})}];
       }
-      return appendTransferChunk(transfers,row,input,hasDiskRoom);
+      if(!mount){
+        if(input?.chunks!==undefined)
+          return [422,{error:'Batch uploads require a Finder connection.'}];
+
+        return appendTransferChunk(
+          transfers,row,input,hasDiskRoom
+        );
+      }
+
+      const batched=input?.chunks!==undefined;
+      const chunks=batched?input.chunks:[input];
+
+      if(
+        !Array.isArray(chunks)||
+        !chunks.length||
+        chunks.length>finderUploadBatchSize||
+        chunks.some(chunk=>
+          !chunk||
+          typeof chunk!=='object'||
+          !Number.isSafeInteger(chunk.position)||
+          typeof chunk.content!=='string'||
+          chunk.content.length>
+            Math.ceil(uploadChunkSize/3)*4
+        )||
+        (batched&&(
+          input.position!==undefined||
+          input.content!==undefined
+        ))
+      ){
+        return [422,{error:'Invalid upload batch.'}];
+      }
+
+      for(let index=1;index<chunks.length;index++){
+        if(
+          chunks[index].position!==
+          chunks[index-1].position+uploadChunkSize
+        ){
+          return [422,{error:'Upload batch is out of order.'}];
+        }
+      }
+
+      db.exec('SAVEPOINT finder_upload_batch');
+
+      try{
+        let received=row.received;
+
+        for(const chunk of chunks){
+          const current=transfers.byId.get(owner,id);
+
+          if(
+            !current||
+            current.client!==client||
+            current.committed
+          ){
+            db.exec('ROLLBACK TO finder_upload_batch');
+            db.exec('RELEASE finder_upload_batch');
+
+            return [409,{error:'Upload state changed.'}];
+          }
+
+          const result=appendTransferChunk(
+            transfers,current,chunk,hasDiskRoom
+          );
+
+          if(result[0]!==200){
+            db.exec('ROLLBACK TO finder_upload_batch');
+            db.exec('RELEASE finder_upload_batch');
+
+            return result;
+          }
+
+          // Use the canonical server-side classifier as
+          // soon as the first complete storage chunk is
+          // available. The final commit still repeats
+          // all existing content and permission checks.
+          if(chunk.position===0&&current.received===0){
+            const folderKind=current.folder
+              ?folderKindOf(owner,current.folder)
+              :null;
+
+            if(folderKind&&isLibraryKind(folderKind)){
+              const uploadName=unpack({
+                ...current,
+                envelope:current.metadata
+              },false).name;
+
+              const bytes=Buffer.from(
+                chunk.content,'base64'
+              );
+
+              const detected=detectLibraryFile(
+                bytes,uploadName
+              );
+
+              if(
+                !detected||
+                (
+                  folderKind!=='library'&&
+                  detected.kind!==folderKind
+                )
+              ){
+                db.exec('ROLLBACK TO finder_upload_batch');
+                db.exec('RELEASE finder_upload_batch');
+
+                return [422,{
+                  error:
+                    folderKind==='library'
+                      ?'This file type is not supported inside a library.'
+                      :libraryLabels[folderKind]+
+                        ' accepts matching files only.'
+                }];
+              }
+            }
+          }
+
+          received=transfers.byId.get(owner,id).received;
+        }
+
+        db.exec('RELEASE finder_upload_batch');
+
+        return batched
+          ?[200,{received}]
+          :[200,{
+            received:
+              chunks[0].position+
+              Buffer.from(chunks[0].content,'base64').length
+          }];
+      }catch(error){
+        db.exec('ROLLBACK TO finder_upload_batch');
+        db.exec('RELEASE finder_upload_batch');
+        throw error;
+      }
     });
     return json(res,status,result);
   }
@@ -612,7 +757,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           if(!entry)continue;
           const row=select.get(owner,id);
           const libraryKind=!mount&&!finderView&&!delegated?detectLibraryFile(firstBytes(row),entry.name)?.kind??null:undefined;
-          files.push(mount?{...entry,revision:revision(row)}:!delegated?{...entry,...(folderKind==='photos'?{favorite:!!db.prepare('SELECT 1 FROM user_photo_favorites WHERE file=?').get(id)}:{}),...(libraryKind!==undefined?{libraryKind}:{})}:entry);
+          files.push(mount?{...entry,revision:revision(row)}:!delegated?{...entry,...(folderKind==='photos'?{favorite:!!db.prepare('SELECT 1 FROM user_photo_favorites WHERE file=?').get(id)}:folderKind==='music'&&!finderView?{favorite:!!db.prepare('SELECT 1 FROM user_music_favorites WHERE file=?').get(id)}:{}),...(libraryKind!==undefined?{libraryKind}:{})}:entry);
         }
         if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
         const deniedAfter=guardFolder(location,true,true);
@@ -747,7 +892,23 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(mount||(delegated&&!delegatedScopes.has('manage_photo_libraries')))return json(res,403,{error:'Manage photo libraries permission is required.'});
       if(typeof input.favorite!=='boolean'||Object.keys(input).length!==1)return json(res,422,{error:'Invalid favorite request.'});
       return transaction(()=>{
-        if(!select.get(owner,id)||guardFile(id,false,true)||!isPhotoFolder(owner,folderForFile.get(id)?.folder))return json(res,404,{error:'Photo unavailable.'});
+        if(!select.get(owner,id)||guardFile(id,false,true))
+          return json(res,404,{error:'File unavailable.'});
+
+        const parent=folderForFile.get(id)?.folder;
+
+        if(!delegated&&!mount&&!finderView&&folderKindOf(owner,parent)==='music'){
+          if(input.favorite)
+            db.prepare('INSERT OR IGNORE INTO user_music_favorites VALUES(?)').run(id);
+          else
+            db.prepare('DELETE FROM user_music_favorites WHERE file=?').run(id);
+
+          return json(res,200,{ok:true});
+        }
+
+        if(!isPhotoFolder(owner,parent))
+          return json(res,404,{error:'Photo unavailable.'});
+
         if(input.favorite)db.prepare('INSERT OR IGNORE INTO user_photo_favorites VALUES(?)').run(id);
         else db.prepare('DELETE FROM user_photo_favorites WHERE file=?').run(id);
         return json(res,200,{ok:true});

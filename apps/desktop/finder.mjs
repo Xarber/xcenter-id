@@ -304,6 +304,9 @@ export function finderHandler({password, list, download, write, protectedFolders
   return async (request, response) => {
     const send = (status, headers = {}, body) => response.writeHead(status, {'Cache-Control': 'no-store', ...headers}).end(body);
 
+    const mutationStarted=performance.now();
+    let chunkedReceiveMs;
+    let upstreamWriteMs;
     let mutationFolderKind='unknown';
     let mutationResource='unknown';
     let mutationPhase='request';
@@ -330,7 +333,10 @@ export function finderHandler({password, list, download, write, protectedFolders
           'received='+(measuredBytes??'unknown'),
           'folder='+mutationFolderKind,
           'resource='+mutationResource,
-          'phase='+mutationPhase
+          'phase='+mutationPhase,
+          'elapsedMs='+Math.round(performance.now()-mutationStarted),
+          'receiveMs='+(chunkedReceiveMs??'unknown'),
+          'upstreamMs='+(upstreamWriteMs??'unknown')
         );
       });
     }
@@ -562,8 +568,14 @@ export function finderHandler({password, list, download, write, protectedFolders
 
               mutationPhase='receive-chunked';
 
+              const receiveStarted=performance.now();
+
               buffered=await spoolChunkedUpload(
                 request,controller.signal
+              );
+
+              chunkedReceiveMs=Math.round(
+                performance.now()-receiveStarted
               );
 
               size=buffered.size;
@@ -616,6 +628,7 @@ export function finderHandler({password, list, download, write, protectedFolders
             const realEntry=entry?.probe?undefined:entry;
 
             mutationPhase='server-upload';
+            const upstreamStarted=performance.now();
 
             // The server still validates actual file bytes,
             // permissions, library type and storage quota.
@@ -627,6 +640,10 @@ export function finderHandler({password, list, download, write, protectedFolders
               size,
               buffered?buffered.chunks():request,
               controller.signal
+            );
+
+            upstreamWriteMs=Math.round(
+              performance.now()-upstreamStarted
             );
 
             measuredBytes=size;

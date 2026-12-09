@@ -2587,3 +2587,933 @@ Previous hashed assets retained.
 The existing bind-mounted web directory now serves the new web revision.
 Its directory name still corresponds to the original API deployment.
 Use the independent web deployment receipt for web revision and rollback provenance.
+
+
+### 9 December — 1.9.11 acceptance follow-up
+
+Target marketing version 1.9.11; mobile build 56.
+
+User-confirmed 1.9.10 acceptance:
+- Bounded note editor and text scrolling work.
+- Portrait and landscape work.
+- Native audio presentation works.
+- External Finder uploads now work but can be very slow.
+- Internal Finder copying and file management work perfectly.
+- Incompatible library files are rejected.
+- No new AppleDouble artifacts observed on the website.
+- Everything else works fine.
+
+Preserve all of these successful behaviors.
+
+#### P0 — Native preview interaction and safe areas
+
+- Hide the actual native bottom tab bar in specialized
+  fullscreen file previews.
+- Restore it when returning to the ordinary file browser.
+- Respect system safe areas and keyboard bounds.
+- Do not change the working independent photo viewer offsets.
+- Remove the redundant bottom Save/Cancel button pair.
+- Diagnose why the top Save and Cancel actions do not work.
+- Verify Save persists the exact edited content.
+- Verify Cancel discards the draft without changing the file.
+- Keep the bounded, internally scrolling text editor.
+- Ensure music playback controls are completely visible
+  and tappable in portrait and landscape.
+
+#### P1 — Persistent music library playback system
+
+Implement a genuine account-scoped music playback system
+rather than a screen-local audio file preview.
+
+Native playback:
+- Keep playback alive after closing the track preview,
+  navigating elsewhere in the dashboard or backgrounding
+  the application.
+- Use a single persistent playback controller.
+- Evaluate the installed Expo Audio and Expo Video versions
+  and their supported background playback APIs.
+- Prefer an appropriate audio playback implementation
+  without unnecessarily changing working video playback.
+- Configure iOS background audio and the Android foreground
+  media playback service where required.
+- Publish accurate Now Playing title, artist, album,
+  embedded artwork, duration, elapsed time and playback state.
+- Support play, pause, seek, previous and next through
+  the operating system and supported headphone controls.
+- Handle audio interruption and route changes properly.
+- Do not promise playback after force termination.
+
+In-app music navigation:
+- Add a small music indicator at the top right of the
+  X-Center ID header whenever a music session exists.
+- Show a subtle animated waveform while playing.
+- Show an appropriate stationary state while paused.
+- Respect reduced-motion accessibility preferences.
+- Tapping returns to the exact active track and its library.
+- Restore the existing player and position without
+  restarting playback.
+- Keep previous/next and automatic track advancement
+  within the originating music library.
+- Never traverse into another library automatically.
+- Reconcile deleted, moved and inaccessible tracks safely.
+- Do not expose protected-library contents after access
+  has been revoked.
+- Clear playback and system media metadata when signing
+  out or switching to a different account.
+
+Music favorites:
+- Implement server-backed per-account music favorites.
+- Follow the existing photo favorites authorization,
+  persistence and interface conventions.
+- Add appropriate favorite controls and filtering to
+  the music library and active music preview.
+- Synchronize favorites across native, web and desktop.
+- Use system media feedback commands where supported.
+- On iOS evaluate MPRemoteCommandCenter.likeCommand
+  and MPFeedbackCommand active-state synchronization.
+- On Android use supported media-session custom commands.
+- System UI decides which controls it can display.
+- Do not introduce duplicate competing Now Playing sessions.
+- Do not publish private artwork or authentication tokens
+  through public URLs.
+
+Existing web and desktop audio presentation must remain
+working. Native persistent playback is the primary new
+player requirement.
+
+#### P0 — Standalone iOS incoming sharing
+
+Confirmed error:
+"Shared app storage is unavailable. The app and its share
+extension must be signed with compatible App Group
+entitlements."
+
+User tested both:
+- Keep app extensions (use main profile).
+- Independently signed extension.
+
+Neither standalone signing configuration resolved the issue.
+
+LiveContainer incoming file forwarding works separately.
+LiveContainer's own Photos sharing problem is independent.
+
+Required investigation:
+- Inspect the configured App Group identifier in both
+  main-app and share-extension Info.plist files.
+- Compare generated, embedded-profile and effective signed
+  App Group entitlements.
+- Determine whether the signing process rewrites or removes
+  group identifiers, or whether the group is unavailable.
+- Use a compatible authorized App Group where possible.
+- Retain the successful LiveContainer forwarding path.
+- Do not bypass iOS sandbox restrictions.
+- Never transmit arbitrary attachment contents through
+  unbounded custom URL scheme payloads.
+- Never silently upload files to a public staging service.
+
+User requests that selecting X-Center ID in the share
+sheet transition into the app's import and destination
+flow rather than showing the Cancel/Post social composer.
+
+Replace the default composition UI with an appropriate
+minimal import interface. Use supported handoff mechanisms.
+Where automatic containing-app launch is unavailable,
+provide an explicit, usable import continuation fallback.
+
+Do not mark sharing fixed until a standalone signed app
+receives Photos and Files attachments successfully.
+
+#### P1 — External Finder upload latency
+
+External files now copy successfully, but Finder can show
+zero bytes copied and an indeterminate remaining time
+for a long period. Speed is inconsistent.
+
+- Measure chunked input reception, upload transaction
+  initialization, chunk submission and commit latency.
+- Investigate serialized WebDAV requests, listing refreshes,
+  network round trips and transfer chunk sizing.
+- Avoid repeated requests and unnecessary full-file buffering
+  where the exact length is already known.
+- Preserve bounded private temporary storage where needed.
+- Improve feedback without acknowledging uncommitted content
+  as successfully uploaded.
+- Reject obviously incompatible file extensions early where
+  the server's canonical supported-format policy allows it.
+- Continue validating actual content before committing.
+- Preserve app-container restrictions and icon protection.
+- Preserve successful internal COPY, MOVE and rename.
+- Do not persist AppleDouble files.
+
+Batch 44 begins targeted native tab-bar correction and
+Finder timing instrumentation. Remaining implementation
+requires inspection of the exact current source.
+
+Existing agentic tasks AUTHN-311 through AUTHN-316 remain
+queued, including distribution, main merge, nightly releases,
+layered iOS icons and synchronized production web releases.
+
+No release bump or deployment performed in this batch.
+
+
+### 9 December — Shared fullscreen viewport correction
+
+Additional user acceptance findings:
+- Native ZIP preview table occupies only half the screen.
+- The lighter fullscreen preview background extends below
+  the native navigation bar and then stops prematurely.
+- The user observes the same lower viewport cutoff across
+  all specialized fullscreen previews.
+- Code editing has the same unresponsive action problem
+  as Notes.
+
+The shared parent geometry is therefore a primary suspect,
+rather than independent safe-area failures in each viewer.
+
+Batch 44 passed TypeScript and all 18 desktop tests.
+Its final diff check found only trailing whitespace after
+removing the bottom editor action pair.
+
+Batch 45:
+- Retains native tab-bar hiding for specialized previews.
+- Creates one screen-local safe-area provider and bounded
+  fullscreen viewport for PDF, ZIP, Music, Recordings,
+  Notes and Code.
+- Keeps ordinary folder scrolling separate.
+- Removes the ZIP table's 300-point limit in fullscreen.
+- Gives ZIP entries an independent vertical scroll surface.
+- Preserves the bounded internally scrolling text editor.
+- Removes duplicate bottom Edit and Save/Cancel actions.
+- Keeps editor status and operation feedback accessible.
+- Distinguishes committed saves from refresh failures.
+- Adds anonymous safe-area, layout and editor-action
+  diagnostics.
+
+Preserve the independent photo carousel and its exact
+working offsets. Do not modify its layout.
+
+The shared viewport and action corrections require
+installed-device acceptance. A parent hit-testing problem
+is suspected but not yet established.
+
+Continue the persistent music system using an Expo
+SDK-compatible audio dependency. Expo Audio was not
+installed in the 1.9.10 application.
+
+The standalone iOS App Group authorization failure and
+external Finder upload latency investigation remain open.
+
+No production deployment or version increment in this batch.
+
+
+## Agentic model — offline availability and music lyrics
+
+Explicitly requested by the user on 9 December 2026.
+
+Batch 45 passed TypeScript, all 18 desktop regression
+tests and diff validation. Expo Audio 58.0.12 was
+installed successfully using the Expo SDK installer.
+
+Shared fullscreen viewport, ZIP sizing and editor
+interaction corrections are ready for device validation.
+
+Native persistent music playback remains part of the
+current 1.9.11 implementation. The following larger
+features are queued separately for the agentic model.
+
+### AUTHN-317 — Persistent offline file availability
+
+Priority: P1
+Status: Queued for agentic implementation
+
+Implement first-class offline availability for account
+files, particularly Music libraries.
+
+User-facing requirements:
+- Add Keep Downloaded / Make available offline actions
+  to individual account files and libraries.
+- Support downloading an entire music library.
+- Provide progress, cancellation and retry.
+- Show a clear downloaded indicator.
+- Distinguish downloaded, downloading, stale and failed
+  states.
+- Add a downloaded-only view or filter.
+- Provide Remove Download without deleting cloud files.
+- Keep ordinary external file exports separate from
+  managed offline copies.
+- Add local storage usage and management settings.
+- Support explicit user-controlled Wi-Fi-only downloads.
+
+Persistent storage:
+- Store managed downloads in durable application-private
+  storage, not merely the evictable preview cache.
+- Track account, file ID, library ID, revision, size,
+  integrity digest and download completion state.
+- Commit downloads atomically after successful validation.
+- Never expose incomplete files as available offline.
+- Use bounded streaming downloads, cancellation,
+  appropriate quotas and resumable transfers where safe.
+- Refresh stale local copies after server revisions change.
+- Preserve the previous complete copy during replacement.
+- Handle renamed, moved and deleted files correctly.
+- Prevent path traversal, symlink misuse and filename
+  collisions.
+- Prevent managed offline files from being uploaded again
+  accidentally.
+
+Offline application behavior:
+- Support reopening previously downloaded content after
+  application restart without network connectivity.
+- Cache only the metadata required for offline navigation.
+- Show offline status and last successful synchronization.
+- Distinguish unavailable remote files from deleted files.
+- Do not require a successful network refresh merely to
+  play an authorized, already downloaded track.
+- Preserve the current account and library boundaries.
+
+Music integration:
+- Prioritize local files over network streaming.
+- Preserve normal playlist navigation while offline.
+- Download embedded artwork and track metadata.
+- Include lyrics when available and caching is permitted.
+- Integrate with the persistent playback controller.
+- Keep next/previous within the originating library.
+- Handle non-downloaded tracks gracefully while offline.
+- Allow background playback of downloaded songs.
+
+Security:
+- Keep offline stores isolated by account.
+- Preserve authorization and secure-folder policies.
+- Define explicit offline authentication and revocation
+  semantics before allowing access to protected content.
+- Default to excluding secure, hidden, delegated and
+  app-container content unless a reviewed policy
+  explicitly supports it.
+- Do not treat cached authorization as permanent access.
+- Recognize that remote revocation cannot be detected
+  immediately while disconnected.
+- Use appropriate at-rest protection and platform
+  data-protection facilities.
+- Remove or lock private cached content when signing out
+  or switching accounts, according to the reviewed policy.
+- Prevent sensitive copies from entering device backups
+  unintentionally.
+- Never bypass server-side access restrictions.
+- Never store credentials inside download manifests.
+
+Platform implementation:
+- Native: use durable app-private filesystem storage.
+- Desktop: use an isolated application-managed store
+  with an authenticated renderer/main-process interface.
+- Web/PWA: evaluate OPFS or IndexedDB, persistent-storage
+  requests, browser quotas and eviction limitations.
+- Keep platform-specific filesystem code separate.
+- Avoid globally caching authenticated API responses
+  through the production service worker.
+
+Acceptance:
+- Download individual tracks and complete libraries.
+- Enable airplane mode and restart the native app.
+- Play downloaded songs with artwork and metadata.
+- Seek and skip within the downloaded library.
+- Remove downloads without modifying remote files.
+- Verify account isolation, stale revisions, interrupted
+  downloads and quota handling.
+- Verify protected content never leaks across accounts.
+
+Coordinate with AUTHN-318 for offline lyrics availability
+and with the persistent music playback system.
+
+### AUTHN-318 — Apple Music-style synchronized lyrics
+
+Priority: P1
+Status: Queued for agentic implementation
+
+Implement an optional lyrics mode in the Music library
+player, including genuine word-by-word and syllable-level
+synchronization where source timing data exists.
+
+Visual and interaction requirements:
+- Apple Music-inspired large, readable typography.
+- Smooth automatic scrolling to the active line.
+- Progressive word or syllable highlighting.
+- Subtle active-line scaling and surrounding-line blur.
+- Smooth seeking by tapping a timed lyric line.
+- Correct synchronization after seeking, pausing,
+  resuming and changing playback speed.
+- Lyrics toggle returning to the existing artwork view.
+- Preserve timeline and playback controls.
+- Respect safe areas, orientation and reduced motion.
+- Support translations, romanization, right-to-left text,
+  background vocals and multiple singers when supplied.
+- Per-song timing offset adjustment.
+- Manual scrolling without fighting automatic scrolling.
+- Preserve the existing working audio presentation.
+
+Research and reusable implementations:
+- Apple Music Like Lyrics:
+  https://github.com/amll-dev/applemusic-like-lyrics
+- AMLL TTML database:
+  https://github.com/amll-dev/amll-ttml-db
+- LRCLIB API:
+  https://lrclib.net/docs
+- Chroma / spoti.pw:
+  https://github.com/skopevoj/spoti.pw
+  https://chroma.pw/
+
+AMLL provides React bindings and TTML parsing with
+Apple Music-style lyrics rendering. Its library is
+AGPL-3.0-only; review licensing against the project
+before integration.
+
+Evaluate AMLL directly for web and Electron. Do not
+assume DOM-based React bindings work in React Native.
+Use an appropriate native renderer sharing the same
+normalized lyric model and playback clock.
+
+Chroma is a useful interaction and implementation
+reference, but the currently published source is under
+PolyForm Strict and newer development is private.
+Do not reuse restricted code. Older releases through
+v0.21.1 retain GPL-3.0 licensing; inspect the exact
+historical revision and compatibility before any reuse.
+
+Lyrics resolution:
+- Detect embedded synchronized or plain lyrics first.
+- Support manually imported TTML, LRC, enhanced LRC,
+  and other documented timed-text formats.
+- Associate imported lyrics with an existing music file.
+- Do not add incompatible arbitrary files to music
+  libraries or weaken their content classification.
+- Automatically resolve lyrics using track title, artist,
+  album, duration and ISRC when available.
+- Prefer matching authorized word/syllable-timed sources.
+- Evaluate AMLL TTML and current LRCLIB Lyricsfile APIs.
+- Fall back to line-timed LRC and then plain lyrics.
+- Never misrepresent estimated timings as original
+  word-synchronized data.
+- Support selecting another source or correcting matches.
+- Handle instrumental tracks and unavailable lyrics.
+- Preserve source attribution and provider provenance.
+- Verify exact track/version matching using duration.
+- Avoid automatically matching live, remastered or
+  extended versions to incompatible timestamps.
+
+Provider security and privacy:
+- Use documented and authorized provider interfaces.
+- Review API terms, lyric-content rights, attribution,
+  licensing and permitted offline caching separately.
+- Open-source renderer licensing does not automatically
+  grant rights to the lyrics it displays.
+- Never require extraction of private Spotify or
+  Apple Music credentials.
+- Do not bypass provider authentication or access limits.
+- Send only necessary track metadata after an appropriate
+  user-facing privacy setting or consent.
+- Never send private audio files, library contents,
+  account identifiers or X-Center credentials.
+- Use fixed provider allowlists, bounded responses,
+  timeouts and rate limits.
+- Sanitize all lyrics and treat provider data as untrusted.
+- Disable external entities and network resolution when
+  parsing TTML/XML.
+- Validate time ranges, text size and nesting depth.
+
+Persistence:
+- Cache lyrics by account, track identity and revision
+  where the source permits caching.
+- Store provider attribution and user timing adjustments.
+- Keep locally imported lyrics available offline.
+- Coordinate offline retention with AUTHN-317.
+- Do not cache unrelated private account responses.
+
+Acceptance:
+- Verify genuine per-word timing against a known fixture.
+- Verify line-synced and plain-text fallbacks.
+- Verify seeking by tapping a timed lyric line.
+- Verify playback synchronization after interruptions.
+- Verify translations and complex Unicode text.
+- Verify offline playback with permitted cached lyrics.
+- Verify portrait, landscape and desktop layouts.
+- Preserve existing background playback and favorites.
+
+Neither AUTHN-317 nor AUTHN-318 blocks the current
+1.9.11 release. Their implementation is deferred to
+the agentic model after the persistent music controller
+and remaining acceptance corrections are established.
+
+
+### 9 December — Persistent music implementation foundation
+
+Batch 46 completed successfully. Offline availability
+(AUTHN-317) and synchronized lyrics (AUTHN-318) are queued.
+
+Batch 47 implements:
+- Independent user_music_favorites SQLite table with
+  cascading file deletion.
+- Music favorite state in authorized account listings.
+- Personal Music library favorite mutations using the
+  existing authenticated file PATCH route.
+- Existing photo favorite permission behavior retained.
+- Native Music library favorites filter, row indicators
+  and song-title favorite control.
+- Explicit Expo Audio background playback configuration.
+- Reusable native-music.ts account-scoped playlist
+  controller using the installed native playlist APIs.
+- Scoped playback sources, pause/resume, previous/next,
+  seeking, volume and metadata retrieval.
+- Session generation checks and cleanup on account
+  scope change.
+
+The persistent controller is not yet connected to the
+application or LibraryViewer. Existing playback remains
+active until that integration is completed.
+
+Next integration:
+- Mount the controller above native navigation.
+- Bind it to the authenticated, unlocked account lifecycle.
+- Validate eligible personal Music library scope.
+- Exclude protected, hidden, delegated and app-container
+  content from persistent playback unless separately
+  reviewed.
+- Connect the fullscreen player and header waveform.
+- Restore the active track through fresh authorized
+  navigation without restarting playback.
+- Reconcile moved, deleted and revoked tracks.
+- Integrate web/Electron music favorites.
+- Validate authenticated system artwork loading using
+  private local storage or a supported native bridge.
+- Implement supported system favorite feedback commands.
+
+The public Expo Audio lock-screen options support next
+and previous, but do not expose a favorite command.
+System artwork and favorite feedback therefore remain
+open integration tasks.
+
+The API now has an additive SQLite schema change.
+Use isolated staging and fresh production backups before
+deploying it, even though no existing table is replaced.
+
+TypeScript and API syntax validation passed. Runtime
+authorization and installed-device acceptance remain
+necessary before marking the new music features complete.
+
+No version increment, build dispatch or deployment
+performed in Batch 47.
+
+
+### 9 December — Persistent music integration validation
+
+The first Batch 48 attempt stopped before writing files
+because a web toolbar patch matched two code-only buttons
+instead of one.
+
+The corrected Batch 48 applied all six source changes and
+created MusicIndicator.tsx. TypeScript subsequently found
+one nullable navigation target captured by a nested
+refresh function.
+
+Batch 49 captures the validated request as a non-null
+MusicReturnRequest and completes the TypeScript and
+desktop regression validation.
+
+Integrated source features:
+- Account-level persistent native playlist controller.
+- Music playback survives ordinary preview closure
+  and native tab navigation.
+- Library-specific previous and next track navigation.
+- Native background playback and system media controls.
+- Animated now-playing header indicator.
+- Freshly authorized return-to-track navigation.
+- Native, web and desktop server-backed music favorites.
+- Music favorites filtering and row indicators.
+- Account-scope cleanup and foreground reconciliation.
+
+The persistent controller is restricted to ordinary
+personal Music libraries. Secure and hidden library
+ancestors are excluded from persistent playback.
+
+Remaining work:
+- Validate music favorites API authorization at runtime.
+- Complete system Now Playing artwork integration.
+- Complete system favorite feedback commands.
+- Review queue races, track changes during return navigation,
+  account switching and stale favorite state.
+- Verify native background playback, interruptions and
+  system player behavior on installed devices.
+- Investigate standalone iOS App Group signing and
+  supported share-extension presentation.
+- Investigate external Finder upload latency.
+- Package 1.9.11 / mobile build 56.
+- Stage the additive database schema and deploy API/web.
+
+The independent photo carousel and its working offsets
+remain unchanged.
+
+Offline availability and synchronized lyrics remain
+queued for the agentic model as AUTHN-317 and AUTHN-318.
+
+No version increment, build dispatch or deployment
+performed by Batch 49.
+
+
+### 9 December — Private system artwork and playback consistency
+
+Batch 49 passed TypeScript, API syntax validation,
+all 18 desktop regression tests and git diff validation.
+
+Batch 50 adds private local JPEG artwork for system
+Now Playing metadata.
+
+Artwork is bounded to 1 MiB, decoded from the existing
+authenticated metadata response, stored in a dedicated
+app-private cache and removed on track or account changes.
+Stale files are removed when the account controller mounts
+or changes scope.
+
+The iOS Expo Audio artwork loader is patched reproducibly
+before prebuild to support file URLs. The patch checks
+the installed Expo Audio version and exact source anchor.
+The native preview workflow executes it after npm ci.
+
+Android retains its existing URL-based artwork loader,
+which can read the application-owned local file URL.
+Installed-device validation is still required on both
+platforms.
+
+No artwork URLs are made public, and account tokens are
+not embedded in the artwork URI.
+
+Playback preparation now supports cancellation when a
+preview closes. Player controls are scoped to the current
+library session during preparation.
+
+Returning from the header indicator resolves the actual
+playing track after the authorized library lookup and
+attaches to the existing playlist without selecting an
+older captured track or restarting playback.
+
+The existing generic-library integration fixture now
+checks music favorite persistence and denies delegated
+favorite mutations.
+
+System favorite feedback commands remain outstanding.
+They require a native event bridge and synchronization
+with committed server favorite state.
+
+Standalone iOS sharing, Finder transfer optimization
+and installed-device acceptance also remain outstanding.
+
+Offline downloads and synchronized lyrics remain
+AUTHN-317 and AUTHN-318.
+
+No release increment, build dispatch or deployment
+performed in Batch 50.
+
+
+### 9 December — Native iOS music favorite feedback
+
+Batch 50 recovery confirmed all implementation markers,
+TypeScript, Swift parser, targeted music favorites API
+regression, all 18 desktop tests and git diff validation.
+
+Batch 51:
+- Adds reproducible Expo Audio iOS playlist favorite
+  feedback integration using MPRemoteCommandCenter.
+- Keeps the existing Now Playing session.
+- Associates favorite actions with the active track
+  index and playlist instance.
+- Disables repeated favorite commands while a request
+  is pending.
+- Uses the authenticated account file PATCH API.
+- Revalidates personal library membership and secure
+  or hidden ancestor restrictions before mutations.
+- Synchronizes committed favorite state back to the
+  system feedback command.
+- Rejects native queue mappings with different counts.
+- Removes stale artwork during new artwork loading.
+- Discards metadata responses belonging to a song that
+  is no longer active.
+- Applies the native patch automatically in CI.
+- Verifies patch idempotence.
+
+The Apple system decides whether to display feedback
+controls in each Now Playing surface. The command
+implementation cannot force a favorite button to appear.
+
+The native request requires delivery to the JavaScript
+runtime. Actual device testing must confirm behavior
+while locked, backgrounded and during track changes.
+A Swift parser pass does not establish native compilation.
+
+The Android custom favorite action remains outstanding.
+Its existing MediaSession callback and shared object
+interfaces are collected for the next implementation.
+
+Remaining:
+- Android system favorite command.
+- Installed-device music acceptance.
+- Standalone iOS App Group and sharing interface.
+- Finder external upload latency and early format rejection.
+- Version 1.9.11, mobile build 56.
+- Isolated API staging and synchronized production release.
+
+Offline availability and synchronized lyrics remain
+AUTHN-317 and AUTHN-318.
+
+No release increment, build dispatch or deployment
+performed by Batch 51.
+
+
+### 9 December — Native Android music favorite feedback
+
+Batch 51 completed successfully:
+- iOS native feedback patch applied and idempotent.
+- TypeScript passed.
+- Swift parser passed for all three modified Swift files.
+- Music favorites API regression passed.
+- All 18 desktop regressions passed.
+- Git diff validation passed.
+
+Batch 52 implements Android system favorite feedback
+through the existing Expo Audio Media3 session.
+
+The Android implementation:
+- Uses the same server-backed music favorite mutation
+  and committed-state synchronization as iOS.
+- Adds native filled and unfilled heart command icons.
+- Preserves previous, play/pause and next controls.
+- Uses an additional media button rather than replacing
+  an existing transport action.
+- Adds a favorite action to older Android expanded
+  playback notifications.
+- Identifies the active native playlist and track index.
+- Rejects stale session, index and favorite-state actions.
+- Rejects untrusted external media-controller feedback.
+- Prevents duplicate feedback requests while pending.
+- Clears stale feedback state on track transitions.
+- Prevents artwork from a previous track appearing
+  when a different album cover is loading.
+- Rejects stale asynchronous artwork callbacks.
+- Applies the version-checked native patch after npm ci
+  in Android preview builds.
+- Verifies patch idempotence.
+
+Android controls are subject to operating-system
+media-button layout and controller argument delivery.
+The exact Android system UI decides which extra controls
+are visible.
+
+The Kotlin changes require an actual Gradle compilation
+and installed-device testing. TypeScript validation and
+successful dependency preparation do not prove that the
+native Android implementation compiles or functions.
+
+The iOS implementation likewise requires actual Xcode
+compilation and installed-device validation.
+
+Remaining current-release work:
+- Review native build and runtime compatibility.
+- Improve Finder external transfer latency.
+- Reject incompatible library uploads as early as the
+  canonical file classification safely allows.
+- Investigate standalone iOS signing and replace the
+  default share composer where supported.
+- Package 1.9.11 / mobile build 56.
+- Stage the additive music favorites database schema.
+- Deploy API and web alongside desktop and native builds.
+
+AUTHN-317 offline availability and AUTHN-318 synchronized
+lyrics remain queued for the agentic model.
+
+No version increment, build dispatch or deployment
+performed by Batch 52.
+
+
+### 9 December — Bounded Finder upload batching
+
+Batch 52 completed successfully:
+- Android native feedback patch applied and idempotent.
+- TypeScript passed.
+- Music favorites API regression passed.
+- All 18 desktop regressions passed.
+- Git diff validation passed.
+
+Batch 53:
+- Preserves the existing 512 KiB encrypted storage chunks.
+- Advertises up to four chunks per request only to an
+  authenticated Finder mount.
+- Bounds each batch to the existing proxy body capacity.
+- Keeps the original single-chunk protocol compatible.
+- Uses SQLite savepoints to roll back failed batches.
+- Reuses the existing appendTransferChunk validator.
+- Validates the first complete storage chunk with the
+  canonical library classifier before accepting the rest.
+- Retains all final commit validation and authorization.
+- Replaces repeated Buffer.concat operations with a
+  fixed-size upload assembly buffer.
+- Requires exact server acknowledgements.
+- Retains cancellation and failure cleanup.
+- Records anonymous initialization, submission, commit
+  and total transfer timings.
+
+For a 20 MiB file the negotiated protocol reduces the
+upload API request count from 42 to 12, excluding separate
+WebDAV and listing requests.
+
+The encrypted storage format, library classifier and
+application-container write policy remain unchanged.
+
+Desktop mock-server regressions cover batching, legacy
+fallback, exact content, invalid acknowledgements,
+interrupted transfers and app-container restrictions.
+
+Existing Finder replacement and unified-library API
+regressions are retained. The new server batch path
+still requires its own real integration fixture, including
+savepoint rollback and unauthorized batching denial.
+
+Real mounted Finder performance remains unverified.
+The unknown-length WebDAV spool is intentionally retained.
+A provisional zero-byte Finder entry may still appear
+before actual content becomes available for classification.
+
+The standalone iOS App Group authorization failure
+remains unresolved. The current share-extension source
+is collected for the next correction.
+
+System music controls still require native compilation
+and device acceptance.
+
+Offline availability and synchronized lyrics remain
+queued as AUTHN-317 and AUTHN-318.
+
+No release increment, build dispatch or deployment
+performed by Batch 53.
+
+
+### 9 December — Finder server validation and automatic share presentation
+
+Batch 53 passed both targeted API regressions and all
+23 desktop tests.
+
+Batch 54 adds a real SQLite-backed Finder batch test
+covering:
+- Negotiated upload capability.
+- Existing encrypted storage chunk format.
+- Savepoint rollback of partially accepted batches.
+- Correct replay of already submitted chunks.
+- Rejection of incomplete commits.
+- Exact downloaded file contents.
+- Denial of Finder-only batching to ordinary clients.
+- Compatibility with ordinary single-chunk uploads.
+- Early rejection of incompatible library contents.
+- Cleanup without creating a visible account file.
+
+The iOS share extension now uses a minimal custom
+UIViewController instead of SLComposeServiceViewController.
+The text composer and Post/Cancel controls are removed.
+
+The extension prepares the shared payload automatically,
+once per invocation, and checks App Group container access
+before attempting to load the attachment.
+
+An unsuccessful shared metadata write prevents app handoff.
+The existing Expo callback and actual file representation
+handling remain intact.
+
+The presentation patch is reapplied through the existing
+prepare:ios-sharing command in clean CI builds.
+
+A read-only audit-ios-share-signing.py utility inspects
+the final signed application and Share Extension, including
+their configured App Group identifiers, code-signing
+entitlements and available provisioning profiles.
+
+The actual standalone installation's signing issue is
+NOT considered fixed. LiveContainer acceptance does not
+prove standalone App Group access.
+
+No entitlement bypass, public attachment URL, credential
+sharing or insecure pasteboard transfer was introduced.
+
+Automatically foregrounding the containing app continues
+to use the existing Expo handoff behavior. This is not a
+guaranteed public iOS Share Extension capability and must
+be tested on installed devices.
+
+Remaining acceptance:
+- Audit a final signed standalone app and extension.
+- Confirm automatic sharing presentation in Photos and Files.
+- Confirm actual shared-container access on the device.
+- Confirm real Finder upload performance.
+- Compile and validate both native music integrations.
+- Prepare synchronized 1.9.11 / mobile build 56 release.
+- Stage and deploy the API and web changes.
+
+Offline availability and synchronized lyrics remain
+AUTHN-317 and AUTHN-318.
+
+No release increment, build dispatch or deployment
+performed by Batch 54.
+
+
+### 9 December — 1.9.11 implementation preflight
+
+Batch 54 completed successfully:
+- Three targeted SQLite-backed API regressions passed.
+- Real Finder batch storage, rollback, replay, exact
+  content and early incompatible-file rejection passed.
+- All 23 desktop regression tests passed.
+- TypeScript passed.
+- Automatic iOS share presentation preparation and
+  idempotence passed.
+- Share controller Swift parsing passed.
+- Git diff validation passed.
+
+The 1.9.11 implementation includes:
+- Shared native fullscreen viewport and safe-area handling.
+- Native bottom tab-bar hiding during specialized previews.
+- Expanded fullscreen ZIP table.
+- Bounded note and code editors with one action pair.
+- Improved editor action feedback.
+- Account-scoped persistent native music playback.
+- Background music playback and native media sessions.
+- Library-specific previous and next track navigation.
+- Animated now-playing header indicator and return navigation.
+- Private system player artwork.
+- Server-backed personal Music favorites across platforms.
+- Native iOS and Android system favorite commands.
+- Bounded Finder upload batching with legacy fallback.
+- Early canonical library content rejection.
+- Minimal automatic iOS share-extension presentation.
+- Read-only final signed App Group entitlement auditor.
+
+Batch 55 repeats the narrow release preflight before
+committing the implementation and preparing build 56.
+
+Outstanding device acceptance:
+- Fullscreen touch interaction and system safe areas.
+- Persistent playback, system artwork and remote controls.
+- Native system favorite action visibility and delivery.
+- Real Finder upload latency on the mounted volume.
+- Standalone sharing and actual shared-container access.
+
+The installed standalone iOS signing failure remains
+unresolved. No final signed app was supplied for auditing.
+Removing the composer does not grant App Group access.
+
+Native Swift parser and TypeScript checks are not a
+substitute for actual Xcode and Gradle compilation.
+
+Agentic tasks AUTHN-311 through AUTHN-318 remain queued.
+Offline files and synchronized lyrics are not implemented
+in this release.
+
+The music favorites schema and Finder protocol changes
+require isolated API staging before production deployment.
+
+Do not deploy the new API merely because local source
+validation has succeeded. Preserve existing database
+contents, authentication behavior, mail services and
+rollback routes.

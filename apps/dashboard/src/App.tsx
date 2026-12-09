@@ -27,6 +27,11 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AccountEntry } from '@authnjs/expo';
 import { sample } from './sample';
 import NativeFileStack from './NativeFileStack';
+import MusicIndicator from './MusicIndicator';
+import {
+  usePersistentMusic,
+  type MusicReturnRequest
+} from './native-music';
 import IncomingFileShare from './IncomingFileShare';
 import NativeSections, { type NativeSection } from './NativeSections';
 import AppBackups from './AppBackups';
@@ -125,6 +130,19 @@ function NativeAccount() {
   const [token,setToken]=useState<string|null>(null);
   const [account,setAccount]=useState<Account|null>(null);
   const [locked,setLocked]=useState(false);
+
+  const music=usePersistentMusic(
+    token&&account&&!locked?token:null
+  );
+
+  const [musicReturn,setMusicReturn]=
+    useState<MusicReturnRequest|null>(null);
+
+  const musicReturnNonce=useRef(0);
+
+  useEffect(()=>{
+    setMusicReturn(null);
+  },[token,locked]);
   const [emailLock,setEmailLock]=useState(false);
   const [loading,setLoading]=useState(true);
   const [pending,setPending]=useState(false);
@@ -574,6 +592,27 @@ function NativeAccount() {
       </Pressable>}
       <Ionicons name="id-card-outline" color={signedOut?'#a9c6ff':colors.accent} size={28}/>
       <Text style={[styles.brand,{color:signedOut?'#f5f8ff':colors.ink}]}>X-Center ID</Text>
+      {showTabs&&music.state&&
+        <MusicIndicator
+          playing={music.state.status.playing}
+          reducedMotion={reducedMotion}
+          color={colors.accent}
+          background={colors.soft}
+          onPress={()=>{
+            const current=music.state;
+            if(!current)return;
+
+            closeSidebar();
+            setTab(pageById.files);
+            setSampleMode(false);
+
+            setMusicReturn({
+              libraryId:current.libraryId,
+              trackId:current.track.id,
+              nonce:++musicReturnNonce.current
+            });
+          }}
+        />}
     </View>}
     <ReleaseNotes mode={releaseNotes} rows={releaseRows} colors={colors} developer={developer}
       close={()=>openRelease(null)} open={openRelease} back={releaseBack?()=>{setReleaseNotes(releaseBack);setReleaseBack(null);}:()=>openRelease(null)}/>
@@ -583,6 +622,7 @@ function NativeAccount() {
         onUploaded={()=>setSharedUploadRevision(value=>value+1)}
         colors={colors}/>}
     {showTabs ? <Tabs.Host
+      tabBarHidden={fullscreenFilePreview}
       colorScheme={dark?'dark':'light'}
       nativeContainerStyle={{backgroundColor:colors.background}}
       ios={{tabBarTintColor:colors.accent,tabBarMinimizeBehavior:'never'}}
@@ -608,6 +648,11 @@ function NativeAccount() {
     >{selectedTab===id?(id==='files'&&account&&token?<NativeFileStack key={(account.id??token)+':'+sharedUploadRevision}
       account={account} token={token} colors={colors} reload={()=>load(token)} onDepthChange={setFileDepth}
       onPreviewChange={setFilePreviewVisible}
+      music={music}
+      musicReturn={musicReturn}
+      onMusicReturnHandled={nonce=>setMusicReturn(
+        current=>current?.nonce===nonce?null:current
+      )}
       expired={()=>void load(token).catch(()=>setError('Could not check your account.'))}
       passkeys={()=>void openPasskeyEnrollment()} permissionClient="" navigate={()=>{}}
     />:<ScreenStack style={{flex:1}}>{routes.map((item,index)=><ScreenStackItem

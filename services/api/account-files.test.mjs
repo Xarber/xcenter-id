@@ -773,6 +773,108 @@ test('unified libraries auto-detect kind by bytes, reset when emptied, block mix
       body:body?JSON.stringify(body):undefined,
     });
 
+    // Music favorites remain personal account metadata.
+    {
+      const libraryResponse=await call(
+        '/folders','POST',{
+          name:'Music favorites fixture',
+          kind:'library'
+        }
+      );
+      assert.equal(
+        libraryResponse.status,201,
+        await libraryResponse.clone().text()
+      );
+
+      const musicFolder=(await libraryResponse.json()).id;
+
+      const uploaded=await call('','POST',{
+        folder:musicFolder,
+        name:'favorite-fixture.mp3',
+        content:mp3.toString('base64')
+      });
+
+      assert.equal(
+        uploaded.status,201,
+        await uploaded.clone().text()
+      );
+
+      const song=(await uploaded.json()).id;
+
+      const listing=async()=>{
+        const result=await call('?folder='+musicFolder);
+        assert.equal(result.status,200);
+        return result.json();
+      };
+
+      assert.equal(
+        (await listing()).breadcrumbs.at(-1).kind,
+        'music'
+      );
+
+      assert.equal(
+        (await listing()).files.find(file=>file.id===song).favorite,
+        false
+      );
+
+      assert.equal(
+        (await call('/'+song,'PATCH',{favorite:true})).status,
+        200
+      );
+
+      assert.equal(
+        (await listing()).files.find(file=>file.id===song).favorite,
+        true
+      );
+
+      assert.equal(
+        (await call('/'+song,'PATCH',{favorite:'yes'})).status,
+        422
+      );
+
+      for(const token of ['write-only','music-mgr','photo-mgr']){
+        const denied=await app(
+          '/'+song,'PATCH',token,{favorite:false}
+        );
+
+        assert.ok(
+          [403,404].includes(denied.status),
+          'Delegated favorite mutation must be denied'
+        );
+      }
+
+      assert.equal(
+        (await listing()).files.find(file=>file.id===song).favorite,
+        true
+      );
+
+      assert.equal(
+        (await call('/'+song,'PATCH',{favorite:false})).status,
+        200
+      );
+
+      assert.equal(
+        (await listing()).files.find(file=>file.id===song).favorite,
+        false
+      );
+
+      assert.equal(
+        (await call('/'+song,'DELETE',{})).status,
+        200
+      );
+
+      assert.equal((await listing()).files.length,0);
+
+      assert.equal(
+        (await call('/folders/'+musicFolder,'DELETE',{})).status,
+        200
+      );
+
+      console.log(
+        'Verified personal music favorites and delegated access denial.'
+      );
+    }
+
     // Empty generic library adopts first uploaded file kind and resets when emptied.
     const lib=(await (await call('/folders','POST',{name:'Unified',kind:'library'})).json()).id;
     assert.equal((await (await call('?folder='+lib)).json()).breadcrumbs.at(-1).kind,'library');
@@ -853,4 +955,372 @@ test('unified libraries auto-detect kind by bytes, reset when emptied, block mix
   }finally{
     await new Promise(resolve=>server.close(resolve));
   }
+});
+
+
+test('Finder batches preserve encrypted bytes and roll back invalid chunks',async t=>{
+  const accounts={
+    current:req=>req.headers.cookie
+      ?{owner:'owner',hash:'session'}
+      :null,
+    allowsMutation:req=>req.headers.origin===origin
+  };
+
+  const handler=createAccountFiles({
+    database:':memory:',
+    key:randomBytes(32),
+    accounts,
+    origin
+  });
+
+  const server=createServer(
+    (req,res)=>void handler(
+      req,res,new URL(req.url,origin).pathname
+    )
+  ).listen(0,'127.0.0.1');
+
+  await once(server,'listening');
+
+  t.after(()=>new Promise(
+    resolve=>server.close(resolve)
+  ));
+
+  const base='http://127.0.0.1:'+
+    server.address().port+'/account/files';
+
+  const call=(path,method='GET',body,mount)=>fetch(
+    base+path,{
+      method,
+      headers:{
+        cookie:'fixture=account',
+        origin,
+        'x-authnjs-request':'account-consent',
+        'content-type':'application/json',
+        ...(mount?{'x-xid-finder-mount':mount}:{})
+      },
+      body:body===undefined
+        ?undefined:JSON.stringify(body)
+    }
+  );
+
+  const mount=(await(
+    await call('/finder','POST',{action:'start'})
+  ).json()).token;
+
+  assert.equal(typeof mount,'string');
+
+  const chunkSize=512*1024;
+  const bytes=randomBytes(chunkSize*2+17);
+
+  const created=await call(
+    '/uploads','POST',{
+      name:'batch-fixture.bin',
+      size:bytes.length
+    },
+    mount
+  );
+
+  assert.equal(
+    created.status,201,
+    await created.clone().text()
+  );
+
+  const transfer=await created.json();
+
+  assert.equal(transfer.chunkSize,chunkSize);
+  assert.equal(transfer.maxBatchChunks,4);
+
+  const route='/uploads/'+transfer.id;
+
+  const chunks=[
+    {
+      position:0,
+      content:bytes.subarray(
+        0,chunkSize
+      ).toString('base64')
+    },
+    {
+      position:chunkSize,
+      content:bytes.subarray(
+        chunkSize,chunkSize*2
+      ).toString('base64')
+    },
+    {
+      position:chunkSize*2,
+      content:bytes.subarray(
+        chunkSize*2
+      ).toString('base64')
+    }
+  ];
+
+  const received=async()=>{
+    const result=await call(
+      route,'GET',undefined,mount
+    );
+
+    assert.equal(result.status,200);
+
+    return (await result.json()).received;
+  };
+
+  assert.equal(await received(),0);
+
+  // The first chunk is valid, but the second is not.
+  // Both must be rolled back together.
+
+  const invalid=await call(
+    route,'PUT',{
+      chunks:[
+        chunks[0],
+        {
+          position:chunkSize,
+          content:'YQ=='
+        }
+      ]
+    },
+    mount
+  );
+
+  assert.equal(
+    invalid.status,422,
+    await invalid.clone().text()
+  );
+
+  assert.equal(await received(),0);
+
+  // Retrying the first chunk proves that the rollback
+  // removed the encrypted chunk as well as its offset.
+
+  const first=await call(
+    route,'PUT',{
+      chunks:chunks.slice(0,2)
+    },
+    mount
+  );
+
+  assert.equal(
+    first.status,200,
+    await first.clone().text()
+  );
+
+  assert.equal(
+    (await first.json()).received,
+    chunkSize*2
+  );
+
+  assert.equal(await received(),chunkSize*2);
+
+  // A repeated identical batch must not duplicate
+  // content or change the received offset.
+
+  const replay=await call(
+    route,'PUT',{
+      chunks:chunks.slice(0,2)
+    },
+    mount
+  );
+
+  assert.equal(replay.status,200);
+
+  assert.equal(
+    (await replay.json()).received,
+    chunkSize*2
+  );
+
+  // A transfer cannot commit before every byte exists.
+
+  assert.equal(
+    (await call(
+      route,'POST',{},mount
+    )).status,
+    409
+  );
+
+  const last=await call(
+    route,'PUT',chunks[2],mount
+  );
+
+  assert.equal(last.status,200);
+
+  assert.equal(
+    (await last.json()).received,
+    bytes.length
+  );
+
+  const committed=await call(
+    route,'POST',{},mount
+  );
+
+  assert.equal(
+    committed.status,201,
+    await committed.clone().text()
+  );
+
+  assert.equal(
+    (await committed.json()).id,
+    transfer.id
+  );
+
+  const downloaded=await call(
+    '/'+transfer.id
+  );
+
+  assert.equal(downloaded.status,200);
+
+  assert.deepEqual(
+    Buffer.from(await downloaded.arrayBuffer()),
+    bytes
+  );
+
+  // Ordinary account uploads are not granted the
+  // Finder-specific batch capability.
+
+  const ordinary=await call(
+    '/uploads','POST',{
+      name:'ordinary-fixture.txt',
+      size:3
+    }
+  );
+
+  assert.equal(ordinary.status,201);
+
+  const ordinaryTransfer=await ordinary.json();
+
+  assert.equal(
+    ordinaryTransfer.maxBatchChunks,
+    undefined
+  );
+
+  const ordinaryRoute='/uploads/'+ordinaryTransfer.id;
+
+  assert.equal(
+    (await call(
+      ordinaryRoute,'PUT',{
+        chunks:[
+          {
+            position:0,
+            content:'YWJj'
+          }
+        ]
+      }
+    )).status,
+    422
+  );
+
+  assert.equal(
+    (await call(
+      ordinaryRoute,'PUT',{
+        position:0,
+        content:'YWJj'
+      }
+    )).status,
+    200
+  );
+
+  assert.equal(
+    (await call(
+      ordinaryRoute,'POST',{}
+    )).status,
+    201
+  );
+
+  // Use the ordinary library creation and upload
+  // routes to establish a genuine Notes library.
+
+  const folderResponse=await call(
+    '/folders','POST',{
+      name:'Finder library validation fixture',
+      kind:'library'
+    }
+  );
+
+  assert.equal(folderResponse.status,201);
+
+  const folder=(await folderResponse.json()).id;
+
+  const note=await call(
+    '','POST',{
+      folder,
+      name:'existing.md',
+      content:Buffer.from(
+        '# Notes fixture'
+      ).toString('base64')
+    }
+  );
+
+  assert.equal(
+    note.status,201,
+    await note.clone().text()
+  );
+
+  const listing=await call(
+    '?folder='+folder
+  );
+
+  assert.equal(
+    (await listing.json()).breadcrumbs.at(-1).kind,
+    'notes'
+  );
+
+  // The first submitted chunk of an incompatible file
+  // must be rejected before the final commit request.
+
+  const badTransfer=await call(
+    '/uploads','POST',{
+      name:'incompatible.md',
+      size:32,
+      folder
+    },
+    mount
+  );
+
+  assert.equal(badTransfer.status,201);
+
+  const badId=(await badTransfer.json()).id;
+  const badRoute='/uploads/'+badId;
+
+  const rejected=await call(
+    badRoute,'PUT',{
+      position:0,
+      content:Buffer.alloc(32).toString('base64')
+    },
+    mount
+  );
+
+  assert.equal(
+    rejected.status,422,
+    await rejected.clone().text()
+  );
+
+  const rejectedState=await call(
+    badRoute,'GET',undefined,mount
+  );
+
+  assert.equal(
+    (await rejectedState.json()).received,
+    0
+  );
+
+  assert.equal(
+    (await call(
+      badRoute,'DELETE',undefined,mount
+    )).status,
+    200
+  );
+
+  const finalListing=await call(
+    '?folder='+folder
+  );
+
+  assert.deepEqual(
+    (await finalListing.json()).files.map(
+      file=>file.name
+    ),
+    ['existing.md']
+  );
+
+  console.log(
+    'Verified real Finder batch storage, rollback, replay, '+
+    'legacy compatibility and early library rejection.'
+  );
 });

@@ -33,6 +33,8 @@ jobs:
           cache-dependency-path: apps/dashboard/package-lock.json
       - run: npm ci
       - run: npm run prepare:ios-sharing
+      - run: npm run prepare:ios-audio
+      - run: npm run prepare:ios-music-feedback
       - run: npx expo prebuild --platform ios --no-install
       - run: pod install --project-directory=ios
       - name: Build unsigned release
@@ -105,6 +107,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: npm ci
+      - run: npm run prepare:android-music-feedback
       - run: npx expo prebuild --platform android --no-install
       - name: Build signed release
         env:

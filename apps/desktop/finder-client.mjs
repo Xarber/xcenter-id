@@ -287,37 +287,231 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
         return result;
       },
       async put(folder,name,entry,size,stream,signal){
-        if(recordId(folder))return putRecord(folder,name,entry,size,stream,signal);
+        if(recordId(folder))
+          return putRecord(folder,name,entry,size,stream,signal);
+
         if(containerId(folder))throw forbidden();
+
+        if(!Number.isSafeInteger(size)||size<0)
+          throw problem(400,'Invalid file size.');
+
         let transfer;
-        const base='/account/files';
-        const upload=json;
         const replace=entry?.id;
+        const started=performance.now();
+
+        let initializeMs=0;
+        let submitMs=0;
+        let commitMs=0;
+        let requestCount=0;
+        let batchSize=1;
+        let position=0;
+        let sent=false;
+
         try{
-          transfer=await upload('/uploads',{method:'POST',body:{name,size,folder:folder??null,...(entry?{replace,revision:entry.revision}:{})},signal});
-          let position=0,buffer=Buffer.alloc(0);
-          async function append(bytes){
-            await upload('/uploads/'+transfer.id,{method:'PUT',body:{position,content:bytes.toString('base64')},signal});
-            position+=bytes.length;
+          const initializeStarted=performance.now();
+
+          transfer=await json('/uploads',{
+            method:'POST',
+            body:{
+              name,
+              size,
+              folder:folder??null,
+              ...(entry?{
+                replace,
+                revision:entry.revision
+              }:{})
+            },
+            signal
+          });
+
+          initializeMs=Math.round(
+            performance.now()-initializeStarted
+          );
+
+          if(
+            !transfer||
+            typeof transfer.id!=='string'||
+            !Number.isSafeInteger(transfer.chunkSize)||
+            transfer.chunkSize<1||
+            transfer.chunkSize>1024*1024
+          ){
+            throw problem(502,'Invalid upload configuration.');
           }
-          for await(const data of stream){
-            buffer=Buffer.concat([buffer,data]);
-            if(position+buffer.length>size)throw problem(400,'File size changed.');
-            while(buffer.length>=transfer.chunkSize){
-              await append(buffer.subarray(0,transfer.chunkSize));
-              buffer=buffer.subarray(transfer.chunkSize);
+
+          const chunkSize=transfer.chunkSize;
+
+          // Old servers omit maxBatchChunks.
+          // Keep the encoded request under the proxy limit.
+          batchSize=
+            Number.isSafeInteger(transfer.maxBatchChunks)&&
+            transfer.maxBatchChunks>1
+              ?Math.max(1,Math.min(
+                4,
+                transfer.maxBatchChunks,
+                Math.floor((2*1024*1024)/chunkSize)
+              ))
+              :1;
+
+          const buffer=Buffer.alloc(chunkSize);
+          let buffered=0;
+          let total=0;
+
+          let queued=[];
+          let queuedBytes=0;
+
+          async function flush(){
+            if(!queued.length)return;
+
+            signal?.throwIfAborted();
+
+            const submitting=queued;
+            const expected=position+queuedBytes;
+
+            const uploadStarted=performance.now();
+
+            requestCount++;
+
+            const result=await json(
+              '/uploads/'+transfer.id,
+              {
+                method:'PUT',
+                body:submitting.length===1
+                  ?submitting[0]
+                  :{chunks:submitting},
+                signal
+              }
+            );
+
+            submitMs+=performance.now()-uploadStarted;
+
+            if(result?.received!==expected)
+              throw problem(
+                502,
+                'The server did not confirm the upload offset.'
+              );
+
+            position=expected;
+            queued=[];
+            queuedBytes=0;
+          }
+
+          async function append(bytes){
+            if(!bytes.length)return;
+
+            queued.push({
+              position:position+queuedBytes,
+              content:bytes.toString('base64')
+            });
+
+            queuedBytes+=bytes.length;
+
+            if(queued.length>=batchSize)
+              await flush();
+          }
+
+          for await(const input of stream){
+            signal?.throwIfAborted();
+
+            const data=Buffer.isBuffer(input)
+              ?input:Buffer.from(input);
+
+            total+=data.length;
+
+            if(total>size)
+              throw problem(400,'File size changed.');
+
+            let offset=0;
+
+            while(offset<data.length){
+              const count=Math.min(
+                chunkSize-buffered,
+                data.length-offset
+              );
+
+              data.copy(
+                buffer,buffered,offset,offset+count
+              );
+
+              buffered+=count;
+              offset+=count;
+
+              if(buffered===chunkSize){
+                await append(buffer);
+                buffered=0;
+              }
             }
           }
-          if(buffer.length)await append(buffer);
-          if(position!==size)throw problem(400,'File upload was interrupted.');
-          const committed=await upload('/uploads/'+transfer.id,{method:'POST',body:entry?{replace,revision:entry.revision}:{},signal});
+
+          if(total!==size)
+            throw problem(400,'File upload was interrupted.');
+
+          if(buffered)
+            await append(buffer.subarray(0,buffered));
+
+          await flush();
+
+          if(position!==size)
+            throw problem(400,'File upload was interrupted.');
+
+          signal?.throwIfAborted();
+
+          const commitStarted=performance.now();
+
+          const committed=await json(
+            '/uploads/'+transfer.id,
+            {
+              method:'POST',
+              body:entry
+                ?{replace,revision:entry.revision}
+                :{},
+              signal
+            }
+          );
+
+          commitMs=Math.round(
+            performance.now()-commitStarted
+          );
+
           const expectedId=replace??transfer.id;
+
           if(!committed||committed.id!==expectedId)
-            throw problem(502,'The server did not confirm the upload.');
+            throw problem(
+              502,
+              'The server did not confirm the upload.'
+            );
+
+          sent=true;
+
           return committed;
         }catch(error){
-          if(transfer)await upload('/uploads/'+transfer.id,{method:'DELETE',signal:AbortSignal.timeout(3000)}).catch(()=>{});
+          if(transfer?.id){
+            await json(
+              '/uploads/'+transfer.id,
+              {
+                method:'DELETE',
+                signal:AbortSignal.timeout(3000)
+              }
+            ).catch(()=>{});
+          }
+
           throw error;
+        }finally{
+          // Anonymous performance information only.
+          // Never log paths, credentials, names or content.
+          console.info(
+            'Finder upstream transfer',
+            'result='+(sent?'committed':'failed'),
+            'size='+size,
+            'confirmed='+position,
+            'batch='+batchSize,
+            'requests='+requestCount,
+            'initializeMs='+initializeMs,
+            'submitMs='+Math.round(submitMs),
+            'commitMs='+commitMs,
+            'elapsedMs='+Math.round(
+              performance.now()-started
+            )
+          );
         }
       },
       async remove(entry,signal){

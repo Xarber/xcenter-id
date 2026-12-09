@@ -1,10 +1,10 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
-import {Archive,BookOpen,Check,ChevronDown,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
+import {Archive,BookOpen,Check,ChevronDown,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
 import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,libraryLabel,type LibraryKind,type ZipEntry} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
 
-export type LibraryEntry={id:string;name:string;size:number};
+export type LibraryEntry={id:string;name:string;size:number;favorite?:boolean};
 
 export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onRename,onShare,onMove,onCreateFile,onRefresh}:{
   kind:LibraryKind;items:LibraryEntry[];mediaBase:string;apiPrefix:string;canEdit:boolean;
@@ -84,6 +84,50 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const [recording,setRecording]=useState(false);
   const [recSeconds,setRecSeconds]=useState(0);
   const [status,setStatus]=useState('');
+
+  const musicFavorites=kind==='music'&&apiPrefix==='files';
+  const [favoritesOnly,setFavoritesOnly]=useState(false);
+  const [favoriteBusy,setFavoriteBusy]=useState(false);
+
+  const [favoriteOverrides,setFavoriteOverrides]=
+    useState<Record<string,boolean>>({});
+
+  function isFavorite(item:LibraryEntry){
+    return favoriteOverrides[item.id]??!!item.favorite;
+  }
+
+  const visibleItems=musicFavorites&&favoritesOnly&&!selection
+    ?items.filter(isFavorite):items;
+
+  async function toggleFavorite(item:LibraryEntry){
+    if(!canEdit||favoriteBusy||!musicFavorites)return;
+
+    const favorite=!isFavorite(item);
+
+    setFavoriteBusy(true);
+    setStatus('');
+
+    try{
+      await api(
+        apiPrefix+'/'+item.id,
+        {favorite},
+        'PATCH'
+      );
+
+      setFavoriteOverrides(previous=>({
+        ...previous,[item.id]:favorite
+      }));
+
+      await onRefresh();
+    }catch(error){
+      setStatus(
+        error instanceof Error
+          ?error.message:'Could not update favorite.'
+      );
+    }finally{
+      setFavoriteBusy(false);
+    }
+  }
   const recorderRef=useRef<{stop:()=>Promise<Uint8Array>} | null>(null);
 
   // Text / Note / Code editor state
@@ -235,6 +279,15 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     <div className="xc-library-bar">
       <span>{kind==='music'?<Music size={17}/>:kind==='recordings'?<Mic size={17}/>:kind==='pdfs'?<BookOpen size={17}/>:kind==='code'?<Code2 size={17}/>:kind==='zip'?<Archive size={17}/>:<FileText size={17}/>} {libraryLabel(kind)} · {items.length} {items.length===1?'item':'items'}</span>
       <div className="xc-actions">
+        {musicFavorites&&<button
+          type="button"
+          className="xc-button xc-secondary"
+          aria-pressed={favoritesOnly}
+          onClick={()=>setFavoritesOnly(value=>!value)}
+        >
+          <Star size={16} fill={favoritesOnly?'currentColor':'none'}/>
+          {favoritesOnly?'All songs':'Favorites only'}
+        </button>}
         {canEdit&&onCreateFile&&kind==='notes'&&<button type="button" className="xc-button xc-secondary" onClick={()=>setCreatingNote(v=>!v)}><Plus size={16}/> New note</button>}
         {canEdit&&onCreateFile&&kind==='recordings'&&<button type="button" className={'xc-button '+(recording?'xc-primary':'xc-secondary')} onClick={recording?()=>void finishRecording():()=>void startRecording()}>
           {recording?<><Square size={16}/> Stop &amp; save ({durationLabel(recSeconds)})</>:<><Mic size={16}/> Record audio</>}
@@ -249,7 +302,9 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
 
     {!items.length?<p>No files in this {libraryLabel(kind).toLowerCase()}.</p>:<div className="xc-library-split">
       <ul className="xc-library-list" aria-label={libraryLabel(kind)+' files'}>
-        {items.map(item=><li key={item.id}>
+        {musicFavorites&&favoritesOnly&&!visibleItems.length&&
+          <li><small>No favorite songs.</small></li>}
+        {visibleItems.map(item=><li key={item.id}>
           {selection?<button type="button" className="xc-file-selection-choice" aria-pressed={selection.has(item.id)} disabled={selectionWorking} onClick={()=>onToggleSelect?.(item.id)}>
             <span className={selection.has(item.id)?'xc-file-selection-mark selected':'xc-file-selection-mark'} aria-hidden="true">{selection.has(item.id)&&<Check size={13}/>}</span>
             <span className="xc-stack" style={{gap:2,minWidth:0,flex:1}}>
@@ -258,7 +313,9 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
             </span>
           </button>:<button type="button" aria-current={active?.id===item.id?'true':undefined} onClick={()=>setSelected(item.id)}>
             <strong>{item.name}</strong>
-            <small>{formatBytes(item.size)}</small>
+            <small>{formatBytes(item.size)}
+              {musicFavorites&&isFavorite(item)?' · Favorite':''}
+            </small>
           </button>}
         </li>)}
       </ul>
@@ -281,6 +338,20 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
           </form>:<>
             <strong title={active.name}>{active.name}</strong>
             <div className="xc-actions">
+              {musicFavorites&&<button
+                type="button"
+                className="xc-file-icon"
+                aria-label={isFavorite(active)
+                  ?'Remove from favorites':'Add to favorites'}
+                aria-pressed={isFavorite(active)}
+                title={isFavorite(active)
+                  ?'Remove from favorites':'Add to favorites'}
+                disabled={!canEdit||favoriteBusy}
+                onClick={()=>void toggleFavorite(active)}
+              >
+                <Star size={17} fill={isFavorite(active)
+                  ?'currentColor':'none'}/>
+              </button>}
               {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={wrapCode?'Use horizontal scrolling':'Wrap long lines'} title={wrapCode?'Horizontal scrolling':'Wrap lines'} aria-pressed={wrapCode} onClick={toggleWrap}><WrapText size={16}/></button>}
               {onRename&&<button type="button" className="xc-file-icon" aria-label={'Rename '+active.name} title="Rename" onClick={()=>{setRenameDraft(active.name);setRenamingInline(true);}}><Pencil size={16}/></button>}
               {onShare&&<button type="button" className="xc-file-icon" aria-label={'Share '+active.name} title="Share" onClick={()=>onShare(active)}><Share2 size={16}/></button>}
