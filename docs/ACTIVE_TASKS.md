@@ -3616,3 +3616,57 @@ The current 1.9.11 build artifacts remain associated with
 release revision 5b73fd54fbe241473f8b60bd482cfcaf2e19d1ff.
 This documentation update does not increment the version
 or represent a new executable release.
+
+
+### 9 December — 1.9.11 synchronized production deployment
+
+Production API and web are synchronized at version 1.9.11.
+Mobile build: 56.
+API revision: 5b73fd54fbe241473f8b60bd482cfcaf2e19d1ff
+Web revision: 5b73fd54fbe241473f8b60bd482cfcaf2e19d1ff
+Previous API revision: f7f8dcdebe245fb1e8e5e2a485ba3bfecc443b62
+Previous web revision: a63c8015389dce1666b07854ddc8091441d69336
+
+Production container: xcenter-id-public-5b73fd5
+Production loopback port: 18936
+Retained rollback container: xcenter-id-public-f7f8dcd
+Rollback loopback port: 18934
+
+Fresh database snapshot:
+/srv/xcenter/data/.xcenter-id-rollbacks/pre-dashboard-5b73fd5.l9m61hwc
+
+Nginx configuration backup:
+/srv/xcenter/infra/changes/pre-dashboard-5b73fd5.xo7jxa3w
+
+Validated isolated staging receipt:
+/srv/xcenter/data/.xcenter-id-releases/5b73fd5/staging-receipt.json
+
+Deployment validation:
+- Seven database integrity checks passed.
+- Music favorites schema and foreign keys verified.
+- Existing native authentication callback tables retained.
+- Finder batching and replacement regressions passed in staging.
+- Public OIDC discovery verified.
+- Anonymous file and audio metadata access denied.
+- Default anti-framing protection retained.
+- Public HTML, JavaScript and CSS verified.
+- API and web deployed together for Electron compatibility.
+- Previous production container and mail services retained.
+
+Server storage recovery completed by cancelling the stalled
+Ollama refresh, archiving its inactive revision and removing
+the verified obsolete download cache. The active Ollama
+installation was preserved. The temporary refresh hold
+requires future infrastructure maintenance.
+
+Latest user acceptance remains outstanding:
+- Retest music artwork and favorites against the new API.
+- Relocate the favorite button opposite volume controls.
+- Extend persistent playback to recordings.
+- Hide the header player after leaving paused audio.
+- Enforce per-library favorite associations.
+- Preserve favorites in future .library archive exports/imports.
+- Verify standalone iOS signing and shared App Group access.
+
+All previously queued agentic tasks remain outstanding
+unless separately marked complete.
