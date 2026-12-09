@@ -2568,3 +2568,22 @@ Deliverables:
 - Independent API and web revision receipts.
 - Verified public HTML and asset checks.
 - Documented rollback procedure.
+
+
+### 9 December — 1.9.10 web-only deployment
+
+Marketing version 1.9.10, mobile build 55.
+
+Web revision: `a63c8015389dce1666b07854ddc8091441d69336`.
+API revision: `f7f8dcdebe245fb1e8e5e2a485ba3bfecc443b62`.
+Container: `xcenter-id-public-f7f8dcd`.
+Previous web backup: `/srv/xcenter/data/.xcenter-id-rollbacks/pre-web-a63c801.huttpp4b`.
+
+Public HTML references, JavaScript and CSS verified against the prepared export.
+OIDC discovery, anonymous access denial and anti-framing protection passed.
+No API restart, database migration or Nginx change.
+Previous hashed assets retained.
+
+The existing bind-mounted web directory now serves the new web revision.
+Its directory name still corresponds to the original API deployment.
+Use the independent web deployment receipt for web revision and rollback provenance.
