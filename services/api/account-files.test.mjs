@@ -875,6 +875,198 @@ test('unified libraries auto-detect kind by bytes, reset when emptied, block mix
       );
     }
 
+
+    // Each individual library has an independent favorite
+    // list, including libraries of the same kind.
+    {
+      const fixtures=[
+        ['photos','fixture.jpg',jpg],
+        ['music','fixture.mp3',mp3],
+        ['recordings','fixture.wav',wav],
+        ['notes','fixture.md',note],
+        ['pdfs','fixture.pdf',pdf],
+        ['code','fixture.js',Buffer.from('const value=42;\n')],
+        ['zip','fixture.zip',Buffer.concat([
+          Buffer.from([0x50,0x4b,0x05,0x06]),
+          Buffer.alloc(18)
+        ])]
+      ];
+
+      async function createLibrary(name){
+        const result=await call('/folders','POST',{
+          name,kind:'library'
+        });
+
+        assert.equal(
+          result.status,201,
+          await result.clone().text()
+        );
+
+        return (await result.json()).id;
+      }
+
+      async function upload(folder,name,bytes){
+        const result=await call('','POST',{
+          folder,name,content:bytes.toString('base64')
+        });
+
+        assert.equal(
+          result.status,201,
+          await result.clone().text()
+        );
+
+        return (await result.json()).id;
+      }
+
+      async function listing(folder){
+        const result=await call('?folder='+folder);
+
+        assert.equal(result.status,200);
+
+        return result.json();
+      }
+
+      async function favorite(folder,id){
+        return (await listing(folder)).files.find(
+          file=>file.id===id
+        )?.favorite;
+      }
+
+      for(const [kind,name,bytes] of fixtures){
+        const first=await createLibrary(kind+' favorites A');
+        const second=await createLibrary(kind+' favorites B');
+
+        const firstFile=await upload(first,'a-'+name,bytes);
+        const secondFile=await upload(second,'b-'+name,bytes);
+
+        assert.equal(
+          (await listing(first)).breadcrumbs.at(-1).kind,
+          kind
+        );
+
+        assert.equal(await favorite(first,firstFile),false);
+        assert.equal(await favorite(second,secondFile),false);
+
+        assert.equal(
+          (await call('/'+firstFile,'PATCH',{favorite:true})).status,
+          200
+        );
+
+        assert.equal(await favorite(first,firstFile),true);
+        assert.equal(await favorite(second,secondFile),false);
+
+        assert.equal(
+          await favorite(second,firstFile),undefined
+        );
+
+        assert.equal(
+          (await call(
+            '/'+firstFile,'PATCH',
+            {favorite:false},'fixture=other'
+          )).status,
+          404
+        );
+
+        assert.equal(await favorite(first,firstFile),true);
+
+        // A rename must preserve the existing association.
+        assert.equal(
+          (await call(
+            '/'+firstFile,'PATCH',{name:'renamed-'+name}
+          )).status,
+          200
+        );
+
+        assert.equal(await favorite(first,firstFile),true);
+
+        // Moving to the same folder is not a new membership.
+        assert.equal(
+          (await call(
+            '/'+firstFile,'PATCH',{folder:first}
+          )).status,
+          200
+        );
+
+        assert.equal(await favorite(first,firstFile),true);
+
+        // A real move does not favorite the file in another
+        // library. The old association must disappear.
+        assert.equal(
+          (await call(
+            '/'+firstFile,'PATCH',{folder:second}
+          )).status,
+          200
+        );
+
+        assert.equal(
+          await favorite(first,firstFile),undefined
+        );
+
+        assert.equal(
+          await favorite(second,firstFile),false
+        );
+
+        assert.equal(
+          await favorite(second,secondFile),false
+        );
+
+        assert.equal(
+          (await call(
+            '/'+firstFile,'PATCH',{favorite:true}
+          )).status,
+          200
+        );
+
+        assert.equal(
+          await favorite(second,firstFile),true
+        );
+
+        assert.equal(
+          (await call(
+            '/'+firstFile,'PATCH',{favorite:false}
+          )).status,
+          200
+        );
+
+        assert.equal(
+          await favorite(second,firstFile),false
+        );
+
+        assert.equal(
+          (await call(
+            '/'+firstFile,'DELETE',{}
+          )).status,
+          200
+        );
+
+        assert.equal(
+          (await call(
+            '/'+secondFile,'DELETE',{}
+          )).status,
+          200
+        );
+
+        assert.equal(
+          (await call(
+            '/folders/'+first,'DELETE',{}
+          )).status,
+          200
+        );
+
+        assert.equal(
+          (await call(
+            '/folders/'+second,'DELETE',{}
+          )).status,
+          200
+        );
+
+        console.log(
+          'Independent library favorite associations verified:',
+          kind
+        );
+      }
+    }
+
     // Empty generic library adopts first uploaded file kind and resets when emptied.
     const lib=(await (await call('/folders','POST',{name:'Unified',kind:'library'})).json()).id;
     assert.equal((await (await call('?folder='+lib)).json()).breadcrumbs.at(-1).kind,'library');
@@ -1323,4 +1515,339 @@ test('Finder batches preserve encrypted bytes and roll back invalid chunks',asyn
     'Verified real Finder batch storage, rollback, replay, '+
     'legacy compatibility and early library rejection.'
   );
+});
+
+
+test('Library favorites migrate existing memberships without duplication',async t=>{
+  const {DatabaseSync}=await import('node:sqlite');
+  const {mkdtemp,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const sharp=(await import('sharp')).default;
+
+  const directory=await mkdtemp(
+    join(tmpdir(),'xid-favorite-migration-')
+  );
+
+  const database=join(directory,'account-files.sqlite');
+  const key=randomBytes(32);
+  const servers=[];
+
+  t.after(async()=>{
+    for(const server of servers){
+      server.closeAllConnections();
+      await new Promise(resolve=>server.close(resolve));
+    }
+
+    await rm(directory,{recursive:true,force:true});
+  });
+
+  const accounts={
+    current:req=>({
+      owner:req.headers.cookie==='fixture=other'
+        ?'other':'owner',
+      hash:req.headers.cookie??'fixture=owner'
+    }),
+    allowsMutation:req=>req.headers.origin===origin
+  };
+
+  async function start(){
+    const handler=createAccountFiles({
+      database,key,accounts,origin
+    });
+
+    const server=createServer((req,res)=>{
+      void handler(
+        req,res,new URL(req.url,origin).pathname
+      ).catch(error=>{
+        if(!res.headersSent)
+          res.writeHead(500).end(error.message);
+        else
+          res.destroy();
+      });
+    }).listen(0,'127.0.0.1');
+
+    servers.push(server);
+    await once(server,'listening');
+
+    return (
+      path,
+      method='GET',
+      body,
+      cookie='fixture=owner'
+    )=>fetch(
+      'http://127.0.0.1:'+server.address().port+
+      '/account/files'+path,
+      {
+        method,
+        headers:{
+          cookie,origin,
+          'x-authnjs-request':'account-consent',
+          'content-type':'application/json'
+        },
+        body:body===undefined
+          ?undefined:JSON.stringify(body)
+      }
+    );
+  }
+
+  let call=await start();
+
+  async function createLibrary(name,kind){
+    const result=await call('/folders','POST',{
+      name,kind
+    });
+
+    assert.equal(
+      result.status,201,
+      await result.clone().text()
+    );
+
+    return (await result.json()).id;
+  }
+
+  async function upload(folder,name,bytes){
+    const result=await call('','POST',{
+      folder,name,content:bytes.toString('base64')
+    });
+
+    assert.equal(
+      result.status,201,
+      await result.clone().text()
+    );
+
+    return (await result.json()).id;
+  }
+
+  async function favorite(folder,id){
+    const result=await call('?folder='+folder);
+
+    assert.equal(result.status,200);
+
+    return (await result.json()).files.find(
+      file=>file.id===id
+    )?.favorite;
+  }
+
+  const jpg=await sharp({
+    create:{
+      width:12,height:10,
+      channels:3,background:'#2655a0'
+    }
+  }).jpeg().toBuffer();
+
+  const mp3=Buffer.concat([
+    Buffer.from('ID3\x03\x00\x00\x00\x00\x00\x00'),
+    Buffer.alloc(16)
+  ]);
+
+  const photos=await createLibrary('Photos fixture','photos');
+  const music=await createLibrary('Music fixture','music');
+  const otherMusic=await createLibrary('Another music library','music');
+  const notes=await createLibrary('Notes fixture','notes');
+
+  const photo=await upload(photos,'photo.jpg',jpg);
+  const song=await upload(music,'song.mp3',mp3);
+  const otherSong=await upload(otherMusic,'other.mp3',mp3);
+  const note=await upload(notes,'note.md',Buffer.from('# Fixture\n'));
+
+  for(const id of [photo,song]){
+    const result=await call('/'+id,'PATCH',{favorite:true});
+
+    assert.equal(result.status,200);
+  }
+
+  // Reconstruct the legacy metadata schema in this
+  // disposable fixture database only. Never operate
+  // on a production database.
+  {
+    const db=new DatabaseSync(database);
+
+    try{
+      db.exec('PRAGMA foreign_keys=ON; BEGIN IMMEDIATE;');
+
+      for(const name of [
+        'user_photo_favorites_membership_insert',
+        'user_photo_favorites_membership_delete',
+        'user_music_favorites_membership_insert',
+        'user_music_favorites_membership_delete',
+        'user_favorite_membership_removed'
+      ]){
+        db.exec('DROP TRIGGER IF EXISTS '+name);
+      }
+
+      db.exec(`
+        DROP TABLE user_library_favorites;
+        DROP INDEX user_file_membership;
+        COMMIT;
+      `);
+
+      assert.equal(
+        db.prepare(
+          'SELECT count(*) AS total FROM user_photo_favorites'
+        ).get().total,1
+      );
+
+      assert.equal(
+        db.prepare(
+          'SELECT count(*) AS total FROM user_music_favorites'
+        ).get().total,1
+      );
+    }finally{
+      db.close();
+    }
+  }
+
+  // Opening the database with the new runtime must
+  // migrate existing legacy favorites automatically.
+  call=await start();
+
+  assert.equal(await favorite(photos,photo),true);
+  assert.equal(await favorite(music,song),true);
+  assert.equal(await favorite(otherMusic,otherSong),false);
+  assert.equal(await favorite(notes,note),false);
+
+  assert.equal(
+    (await call('/'+note,'PATCH',{favorite:true})).status,
+    200
+  );
+
+  // A second initialization must not duplicate rows
+  // or discard favorites for newly supported kinds.
+  call=await start();
+
+  assert.equal(await favorite(photos,photo),true);
+  assert.equal(await favorite(music,song),true);
+  assert.equal(await favorite(notes,note),true);
+
+  {
+    const db=new DatabaseSync(database);
+
+    try{
+      db.exec('PRAGMA foreign_keys=ON;');
+
+      assert.equal(
+        db.prepare(
+          'SELECT count(*) AS total FROM user_library_favorites'
+        ).get().total,3
+      );
+
+      // Exercise the compatibility triggers using
+      // the original legacy-table mutation protocol.
+      db.prepare(
+        'DELETE FROM user_music_favorites WHERE file=?'
+      ).run(song);
+    }finally{
+      db.close();
+    }
+  }
+
+  assert.equal(await favorite(music,song),false);
+  assert.equal(await favorite(photos,photo),true);
+
+  {
+    const db=new DatabaseSync(database);
+
+    try{
+      db.exec('PRAGMA foreign_keys=ON;');
+
+      db.prepare(
+        'INSERT INTO user_music_favorites VALUES(?)'
+      ).run(song);
+    }finally{
+      db.close();
+    }
+  }
+
+  assert.equal(await favorite(music,song),true);
+
+  assert.equal(
+    (await call(
+      '/'+song,'PATCH',{folder:otherMusic}
+    )).status,
+    200
+  );
+
+  assert.equal(await favorite(music,song),undefined);
+  assert.equal(await favorite(otherMusic,song),false);
+  assert.equal(await favorite(otherMusic,otherSong),false);
+
+  assert.equal(
+    (await call('/'+song,'PATCH',{favorite:true})).status,
+    200
+  );
+
+  assert.equal(
+    (await call(
+      '/'+song,'PATCH',{favorite:false},'fixture=other'
+    )).status,
+    404
+  );
+
+  assert.equal(await favorite(otherMusic,song),true);
+
+  assert.equal(
+    (await call(
+      '/folders/'+notes,'PATCH',{kind:'regular'}
+    )).status,
+    200
+  );
+
+  assert.equal(
+    (await call(
+      '/folders/'+notes,'PATCH',{kind:'library'}
+    )).status,
+    200
+  );
+
+  assert.equal(await favorite(notes,note),false);
+
+  // Reopening the database must never revive the
+  // favorite removed by a move or conversion.
+  call=await start();
+
+  assert.equal(await favorite(notes,note),false);
+  assert.equal(await favorite(otherMusic,song),true);
+  assert.equal(await favorite(photos,photo),true);
+
+  const db=new DatabaseSync(database);
+
+  try{
+    db.exec('PRAGMA foreign_keys=ON;');
+
+    assert.deepEqual(
+      db.prepare(
+        'PRAGMA foreign_key_check(user_library_favorites)'
+      ).all(),[]
+    );
+
+    const associations=db.prepare(`
+      SELECT owner,library,file,kind
+      FROM user_library_favorites
+      ORDER BY file
+    `).all();
+
+    assert.equal(associations.length,2);
+
+    assert.ok(associations.some(row=>
+      row.owner==='owner'&&
+      row.library===photos&&
+      row.file===photo&&
+      row.kind==='photos'
+    ));
+
+    assert.ok(associations.some(row=>
+      row.owner==='owner'&&
+      row.library===otherMusic&&
+      row.file===song&&
+      row.kind==='music'
+    ));
+
+    console.log(
+      'Verified legacy favorites migration, repeated startup, '+
+      'compatibility writes, membership isolation and foreign keys.'
+    );
+  }finally{
+    db.close();
+  }
 });

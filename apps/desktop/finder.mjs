@@ -16,6 +16,7 @@ import {createListingCache} from './finder-listing-cache.mjs';
 import {validEntryId} from './finder-entries.mjs';
 import {openFinderClient} from './finder-client.mjs';
 import {createFinderIconMetadata} from './finder-icons.mjs';
+import {createFinderTimingLog} from './finder-timing.mjs';
 
 const run = promisify(execFile);
 const readMethods = 'OPTIONS, PROPFIND, HEAD, GET';
@@ -96,7 +97,7 @@ function decodePath(value,metadata=false) {
   return path;
 }
 
-export function finderHandler({password, list, download, write, protectedFolders=false, mountPath='',isAuthorized=()=>true,iconMetadata}) {
+export function finderHandler({password, list, download, write, protectedFolders=false, mountPath='',isAuthorized=()=>true,iconMetadata,trace}) {
   const methods=write?writeMethods:readMethods;
   const locks=new Map();
   const removedIcons=new Map();
@@ -293,6 +294,9 @@ export function finderHandler({password, list, download, write, protectedFolders
     return true;
   }
   let pending=Promise.resolve();
+
+  const tracePrefix=randomBytes(6).toString('hex');
+  let traceSequence=0;
   async function serialized(task){
     const ready=pending;
     let release;
@@ -305,6 +309,27 @@ export function finderHandler({password, list, download, write, protectedFolders
     const send = (status, headers = {}, body) => response.writeHead(status, {'Cache-Control': 'no-store', ...headers}).end(body);
 
     const mutationStarted=performance.now();
+    const traceId=tracePrefix+'-'+(++traceSequence);
+    let queueMs=0;
+    let lookupMs=0;
+    let listingMs=0;
+    let listingCalls=0;
+    let authenticated=false;
+
+    function timing(stage,extra={}){
+      if(!trace||!authenticated)return;
+
+      try{
+        trace({
+          id:traceId,
+          method:request.method,
+          stage,
+          elapsedMs:performance.now()-mutationStarted,
+          ...extra
+        });
+      }catch{}
+    }
+
     let chunkedReceiveMs;
     let upstreamWriteMs;
     let mutationFolderKind='unknown';
@@ -346,6 +371,48 @@ export function finderHandler({password, list, download, write, protectedFolders
       return send(401, {'WWW-Authenticate': 'Basic realm="X-Center ID Files"'});
     }
     if(!await Promise.resolve(isAuthorized()).catch(()=>false))return send(401);
+
+    authenticated=true;
+
+    const declaredBytes=Number(request.headers['content-length']??0);
+
+    const framing=request.headers['content-length']!==undefined
+      ?'length'
+      :request.headers['transfer-encoding']==='chunked'
+        ?'chunked':'none';
+
+    timing('arrival',{
+      bytes:Number.isSafeInteger(declaredBytes)&&declaredBytes>=0
+        ?declaredBytes:0,
+      framing
+    });
+
+    timing('authenticated');
+
+    response.once('finish',()=>{
+      timing('finished',{
+        status:response.statusCode,
+        queueMs,
+        lookupMs,
+        listingMs,
+        listingCalls,
+        receiveMs:chunkedReceiveMs,
+        upstreamMs:upstreamWriteMs,
+        received:measuredBytes,
+        framing
+      });
+    });
+
+    response.once('close',()=>{
+      if(!response.writableFinished){
+        timing('disconnected',{
+          queueMs,lookupMs,listingMs,listingCalls,
+          receiveMs:chunkedReceiveMs,
+          upstreamMs:upstreamWriteMs
+        });
+      }
+    });
+
     if (request.method === 'OPTIONS') return send(200, {DAV: write?'1, 2':'1', Allow: methods, 'MS-Author-Via': 'DAV'});
     if (!methods.split(', ').includes(request.method)) return send(405, {Allow: methods});
     let path;
@@ -372,7 +439,20 @@ export function finderHandler({password, list, download, write, protectedFolders
         return items;
       }
       async function actualChildren(entry,refresh=false){
-        return directoryEntries(await lookup.get(entry.id,controller.signal,refresh),protectedFolders);
+        const started=performance.now();
+
+        listingCalls++;
+
+        try{
+          return directoryEntries(
+            await lookup.get(
+              entry.id,controller.signal,refresh
+            ),
+            protectedFolders
+          );
+        }finally{
+          listingMs+=performance.now()-started;
+        }
       }
       async function listedChildren(entry){
         const actual=await actualChildren(entry,!iconRemoved(entry.id,'Icon\r')&&!iconRemoved(entry.id,'._Icon\r'));
@@ -439,12 +519,28 @@ export function finderHandler({password, list, download, write, protectedFolders
         return {entry,parent};
       }
       const changing=!['HEAD','GET','PROPFIND'].includes(request.method);
+      const queuedAt=performance.now();
+
+      if(changing)timing('queue-enter');
+
       if(changing)return await serialized(async()=>{
+        queueMs=performance.now()-queuedAt;
+
+        timing('queue-acquired',{queueMs});
+
         if(controller.signal.aborted)return;
         const mutating=['MKCOL','PUT','COPY','MOVE','DELETE'].includes(request.method);
         if(mutating)lookup.invalidate();
         try{
+        const lookupStarted=performance.now();
         const {entry,parent}=await locate(path);
+
+        lookupMs+=performance.now()-lookupStarted;
+
+        timing('lookup-complete',{
+          queueMs,lookupMs,listingMs,listingCalls
+        });
+
         const name=path.at(-1), key=keyFor(path);
 
         mutationFolderKind=
@@ -762,7 +858,15 @@ export function finderHandler({password, list, download, write, protectedFolders
         return send(405);
         }finally{if(mutating)lookup.invalidate();}
       });
+      const lookupStarted=performance.now();
       const {entry}=await locate(path);
+
+      lookupMs+=performance.now()-lookupStarted;
+
+      timing('lookup-complete',{
+        lookupMs,listingMs,listingCalls
+      });
+
       if(!entry||entry.suppressed)return send(404);
       if (request.method === 'PROPFIND') {
         request.resume();
@@ -884,7 +988,7 @@ export function createFinderIntegration(session, openPath, {showApproval,notifyR
     });
     try{await client.list(undefined,AbortSignal.timeout(15000));}
     catch(error){await client.close();throw error;}
-    const server=createServer(finderHandler({password,list:client.list,download:client.download,write:client.write,protectedFolders:true,mountPath,iconMetadata:createFinderIconMetadata(account.request),isAuthorized:async()=>!current?.retired&&(await accountStore.tokens()).includes(account.cookie)}));
+    const server=createServer(finderHandler({password,list:client.list,download:client.download,write:client.write,protectedFolders:true,mountPath,iconMetadata:createFinderIconMetadata(account.request),isAuthorized:async()=>!current?.retired&&(await accountStore.tokens()).includes(account.cookie),trace:createFinderTimingLog()}));
     current={...account,client,server};
     active.set(account.id,current);
     try{

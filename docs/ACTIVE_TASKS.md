@@ -3670,3 +3670,591 @@ Latest user acceptance remains outstanding:
 
 All previously queued agentic tasks remain outstanding
 unless separately marked complete.
+
+
+### 9 December — 1.9.12 acceptance corrections
+
+Production API and web 1.9.11 are live at revision
+5b73fd54fbe241473f8b60bd482cfcaf2e19d1ff.
+
+User acceptance after synchronized deployment:
+- Finder file operations work.
+- Finder transfer throughput is now good.
+- Favorites work.
+- Native share composer is removed successfully.
+- Other tested functionality appears working.
+
+Remaining defects and requested improvements:
+
+Finder initiation latency:
+- Approximately five minutes can pass between pasting
+  a file into Finder and visible transfer progress.
+- Once the transfer starts, it completes very quickly.
+- Investigate WebDAV request arrival, directory listing,
+  serialization, LOCK/UNLOCK handling, provisional
+  zero-byte entries, request body receipt and HTTP
+  timeout behavior separately from transfer throughput.
+- Use timestamped anonymous diagnostics to identify
+  the actual five-minute delay.
+- Do not weaken write authorization, revision checks,
+  library content classification or lock ownership.
+- Preserve the working upload batching and existing
+  Finder file operations.
+
+Native note and code editors:
+- Save and Cancel work during the first editing cycle,
+  but subsequent editing attempts fail.
+- Reproduce at least three consecutive Edit/Save cycles
+  and three consecutive Edit/Cancel cycles.
+- Test both with the keyboard visible and dismissed.
+- Check keyboard accessory lifecycle, hit testing,
+  saving state, request completion and preview refresh.
+- Preserve the bounded internally scrolling text input.
+- No duplicate bottom Save/Cancel actions.
+
+Navigation persistence, all platforms:
+- Switching primary bottom-bar tabs must not reset
+  previously loaded pages to their root.
+- Retain each tab's independent navigation history,
+  folder selection, list scroll position and appropriate
+  in-progress UI state.
+- Mount tabs lazily on first visit, then preserve them.
+- Back gestures and hardware back must affect only
+  the currently active navigation stack.
+- Do not allow inactive tabs to intercept touches,
+  consume hardware back events or display modals.
+- Account switches, logout, security lock and revoked
+  access must still discard protected navigation state.
+- Inactive tabs must not retain unauthorized secure
+  folder contents or continue unauthorized operations.
+- Apply equivalent behavior to native, responsive web
+  and Electron navigation.
+
+Music and recordings:
+- Investigate artwork loading if still reproducible
+  against the synchronized production API.
+- Relocate the favorite button opposite volume.
+- Preserve background playback for ordinary authorized
+  Music libraries and add it for voice recordings.
+- Hide the application header player while paused,
+  without unnecessarily losing the playback position.
+- Preserve correct return navigation for playing audio.
+- Keep favorites scoped to individual libraries.
+- Future .library exports/imports must preserve
+  appropriate favorite associations.
+
+Standalone iOS sharing:
+- Automatic preparation interface is accepted.
+- The standalone installation still reports that
+  shared App Group storage is unavailable.
+- LiveContainer Files sharing works.
+- Standalone sharing remains broken for all file types.
+- Inspect the final signed application and extension,
+  including effective provisioning authorization.
+- Do not attempt to bypass App Group isolation or
+  weaken private attachment handling.
+
+Electron bundled dashboard:
+- Ship a complete web dashboard bundle in desktop
+  distributions.
+- Compare packaged, locally downloaded and hosted
+  dashboard versions using explicit version metadata.
+- Select the newest compatible verified bundle.
+- If the packaged/local bundle is newer than hosted,
+  prefer the local bundle.
+- If hosted is newer, download and validate the
+  complete release before activating it.
+- Store downloaded bundles in managed application
+  storage, with atomic activation and a last-known-good
+  rollback bundle.
+- Never trust arbitrary remote file paths, executable
+  paths or unverified update origins.
+- Validate a release manifest, file hashes, limits and
+  compatibility before activation.
+- Preserve the exact existing trusted authentication
+  origin, passkeys, cookies, navigation allowlist,
+  renderer isolation and IPC authorization.
+- Do not relax Electron security settings, disable
+  webSecurity or enable renderer Node.js access.
+- Do not intercept or cache authentication, API,
+  user-file or OAuth requests as static bundle assets.
+- Never substitute an incompatible UI merely because
+  its semantic version is numerically newer.
+- Preserve backend API compatibility and independently
+  deployed web revisions.
+- Avoid replacing a running UI during unsaved edits.
+- Include update failure, corrupted bundle, downgrade,
+  offline startup and authentication regression tests.
+
+This work expands AUTHN-316's synchronized release
+requirement. Synchronized production deployments
+remain mandatory even when Electron gains its own
+verified dashboard bundle.
+
+Existing agentic tasks, including offline downloads,
+synchronized lyrics, layered Apple icons, AltStore,
+Obtainium, main integration, nightly releases and
+.library archive support, remain queued.
+
+Batch 66 implements only:
+- Hide the paused music header indicator.
+- Move the existing native favorite button to the
+  lower left, opposite the volume controls.
+
+The other requirements remain pending implementation.
+No production deployment or version increment is
+performed by this batch.
+
+
+### 9 December — Refined audio acceptance and universal favorites
+
+User clarification after Batch 66:
+
+- Missing music artwork is already fixed. Do not treat
+  this as an outstanding defect.
+- The persistent audio indicator must represent both
+  songs and voice recordings.
+- The indicator must disappear whenever audio is paused.
+- Resuming playback must make the indicator reappear.
+- Keep the system media player available temporarily
+  after pausing, then clear it after prolonged inactivity.
+- Preserve playback position when clearing system controls.
+- Restore system controls on resumed playback.
+- Provide favorites for every supported library kind,
+  not just Photos and Music.
+
+Batch 66 passed TypeScript and diff validation.
+All eight 1.9.11 native/desktop build jobs succeeded.
+
+Batch 67:
+- Extends persistent native audio to ordinary personal
+  Music and Recordings libraries.
+- Retains secure, hidden, delegated and app-container
+  playback restrictions.
+- Returns from the header indicator to the correct
+  recording or music preview.
+- Uses a five-minute initial paused-media-session timeout.
+- Cancels expiry when audio resumes.
+- Clears controls without destroying the playback queue.
+- Reconciles elapsed time when the app returns to foreground.
+- Clears timers on account lock, logout and session disposal.
+- Preserves the working embedded artwork implementation.
+- Keeps current system favorite feedback restricted to
+  supported Music mutations pending universal favorites.
+
+The five-minute timeout is an initial implementation
+choice, not a user-specified duration. Exact expiry while
+the operating system has suspended the JavaScript runtime
+requires native lifecycle validation and possibly native
+timers.
+
+The following work is assigned to the agentic model with
+explicit acceptance criteria.
+
+#### AUTHN-319 — Favorites for every individual library
+
+Implement favorites for every supported specialized
+library kind, including photos, music, recordings,
+notes, code, PDFs and ZIP archives. Any other library
+kind added in future must be able to use the same
+favorite infrastructure.
+
+Requirements:
+- Scope associations to an authorized account, library
+  and file, not just a globally identified file.
+- Preserve all existing Photo and Music favorite data.
+- Define migration and compatibility with older clients.
+- Do not expose another account's favorite metadata.
+- Enforce actual file membership and library permissions.
+- Define move, copy, delete and empty-library semantics.
+- Do not carry favorites accidentally into another
+  library when moving or duplicating files.
+- Provide consistent favorite actions and library-local
+  filtering on native, web and Electron.
+- Retain working music artwork and player controls.
+- Enable recording system favorite feedback once
+  authorized recording favorite mutations are supported.
+- Include favorite metadata in future .library exports.
+- Restore archive-local associations transactionally
+  after validating and remapping imported file IDs.
+- Never import account credentials or permission grants.
+- Cover migration, cross-library isolation, delegated
+  access, deleted files, and archive round trips.
+
+#### AUTHN-320 — Verified Electron dashboard bundles
+
+Implement the newest-compatible-bundle architecture
+requested by the user. This is assigned to the agentic
+model because it affects the authentication trust boundary.
+
+- Package the complete web dashboard with every desktop
+  distribution.
+- Select the newest compatible packaged, cached or
+  hosted release.
+- Prefer the local bundle if it is newer than hosted.
+- Download newer hosted bundles into private managed
+  storage and activate them atomically after validation.
+- Use explicit release and protocol compatibility metadata.
+- Preserve a last-known-good bundle for rollback.
+- Preserve HTTPS origin, WebAuthn/passkeys, cookies,
+  redirects, renderer isolation and IPC authorization.
+- Never disable webSecurity or enable renderer Node.js.
+- Never intercept authentication or account API calls as
+  static assets.
+- Verify trusted update manifests, hashes, file sizes,
+  traversal protection and update origin.
+- Preserve unsaved edits and active user operations.
+- Test corrupt packages, rollback, unavailable network,
+  API incompatibility, and security-sensitive sign-in flows.
+
+Retain AUTHN-316 synchronized production web deployment.
+Local desktop bundle support does not replace that task.
+
+#### AUTHN-321 — Native audio inactivity and lifecycle validation
+
+Validate the persistent audio implementation on real
+iOS and Android devices, including both Music and
+Recordings.
+
+- Header visible only while audio is playing.
+- Header reappears when playback resumes.
+- Lock-screen or system media controls remain available
+  briefly after pausing.
+- Clear system controls after five minutes of inactivity.
+- Do not lose the current track or playback position.
+- Re-register metadata, artwork and transport controls
+  upon resuming.
+- No stale timeout may clear a newer or resumed session.
+- Pause timeout must work correctly when the JavaScript
+  runtime is suspended or the app is backgrounded.
+- If necessary, implement native iOS/Android inactivity
+  deadlines using the existing reproducible native
+  preparation system.
+- Validate playback authorization, account switching,
+  locking and app termination.
+- Retain library-specific previous/next navigation.
+- Review whether periodic foreground state publication
+  causes unnecessary whole-app rerenders.
+
+Existing editor, persistent-tab navigation, Finder
+initiation latency and standalone iOS signing issues
+remain open.
+
+Electron bundle updates and universal favorites are
+queued, not implemented by Batch 67.
+
+No production modifications, new builds or release
+increment performed.
+
+
+### 9 December — Clarified individual library favorites
+
+AUTHN-319 is promoted to the current 1.9.12
+implementation scope.
+
+Every library kind supports favorites.
+Every individual library has an independent favorite list.
+Two libraries of the same kind do not share favorite state.
+
+Use library-local file associations, preserve existing
+Photo and Music favorites, and support future archive
+serialization without requiring a global favorites list.
+
+Actual .library import/export remains deferred to
+the agentic model, including serialization and restoration
+of the individual library's favorite associations.
+
+Electron bundle updating remains assigned to AUTHN-320.
+
+Batch 67 passed TypeScript and diff validation.
+Persistent recording playback and paused audio controls
+are implemented, pending installed-device validation.
+
+Batch 68 addresses repeated native editor lifecycle issues:
+- Fresh text input identity for each editing session.
+- Remove potentially stale native input accessory instances.
+- Retain a compact keyboard-dismiss action.
+- Separate committed Save requests from listing refresh.
+- Prevent overlapping Save submissions.
+- Preserve the bounded internally scrolling editor.
+
+The editor correction requires repeated device acceptance.
+The favorites storage migration and cross-platform controls
+are the next implementation steps.
+
+
+### 9 December — Library-local favorite associations
+
+AUTHN-319 implementation advanced in Batch 69.
+
+All seven existing specialized library kinds support
+favorites: Photos, Music, Recordings, Notes, PDFs,
+Code and ZIP.
+
+Favorite associations are stored by account, library,
+file and current library kind. The association depends
+on actual file membership.
+
+- Existing valid Photo and Music favorites are migrated.
+- Legacy tables are retained and compatible favorite
+  mutations are mirrored.
+- Rename preserves favorites.
+- Same-folder operations preserve favorites.
+- Moving to another library removes the old association.
+- Duplicated files do not automatically become favorites.
+- Removing membership removes the corresponding favorite.
+- Converting away from a specialized library clears its
+  obsolete favorite associations.
+- Cross-account and delegated authorization remain checked.
+- Existing delegated Photo management remains supported.
+- No new app-container favorite permissions are granted.
+
+Native and web specialized library viewers now expose
+favorite controls and library-local filtering.
+The existing photo viewers remain unchanged.
+
+Voice recordings can also use the existing native system
+favorite feedback integration.
+
+Actual .library import/export remains deferred. It must
+serialize only the exported library's associations and
+restore them after archive-local file ID remapping.
+
+Remaining acceptance:
+- Existing database migration against production snapshots.
+- Repeated application initialization and migration safety.
+- Verify old-runtime rollback compatibility, including
+  membership-changing operations and legacy favorites.
+- Native and web favorite controls for every library kind.
+- Library navigation and filter isolation.
+- Native recording favorite system action.
+
+The move and conversion behavior is an explicit initial
+implementation choice: favorite state is library-local,
+rather than automatically following a file to another
+library.
+
+No release increment, build dispatch or production
+modification is performed in this batch.
+
+
+### 9 December — Persistent tab lifecycle and Finder initiation diagnostics
+
+Batch 69 passed TypeScript, four API regression tests
+and all 23 desktop tests.
+
+Independent favorites were verified for all seven
+specialized library kinds.
+
+Batch 70 passed all five targeted API regressions,
+including the persistent SQLite migration fixture.
+
+Verified:
+- Existing Photo and Music favorites survive migration.
+- Repeated initialization does not duplicate associations.
+- Legacy favorite insert/delete compatibility.
+- Library membership isolation.
+- Conversion cleanup and foreign-key integrity.
+
+Production snapshot migration remains a separate
+mandatory staging check.
+
+Finder initiation diagnostics record authenticated
+request timings, serialized mutation queue delays,
+target resolution, listing durations, body receipt,
+upstream writes and disconnects.
+
+Diagnostics are bounded to approximately 512 KiB per
+file, with one retained previous file, and exclude
+file names, paths, account IDs, credentials and contents.
+
+Real macOS Finder mounts record diagnostics in:
+~/Library/Logs/X-Center ID/finder-timing.log
+
+The arrival record is emitted after successful account
+authorization, with elapsed time measured from the
+original request handler entry.
+
+Existing successful Finder upload protocol and lock
+lifetimes are intentionally unchanged.
+
+No real mounted Finder latency trace has yet been
+captured using the new instrumentation.
+
+#### AUTHN-322 — Persistent independent navigation tabs
+
+Assign to the agentic model as a cohesive cross-platform
+navigation and security lifecycle change.
+
+The current native App explicitly renders only the
+selected tab's content. Changing the selected tab
+unmounts NativeFileStack and other previously loaded
+screens. The root route state is also replaced by setTab.
+
+NativeFileStack currently resets secure-folder access on
+mount and unmount. Removing the conditional mount alone
+would therefore change existing protection behavior.
+
+Requirements:
+- Mount ordinary tab contents lazily on first visit.
+- Keep visited ordinary tabs loaded while switching.
+- Retain each tab's independent navigation history.
+- Preserve folder location, scroll position and
+  appropriate unsaved ordinary editing state.
+- Restore the previous Files location instead of root.
+- Apply equivalent behavior to all primary tabs.
+- Apply on iOS, Android, web and Electron.
+- Do not let inactive tabs intercept hardware Back,
+  gestures, keyboard interaction or modal presentation.
+- Preserve currently working photo preview layout.
+- Preserve full-screen safe-area and editor corrections.
+- Keep active audio playback independent of tab lifetime.
+- Preserve music/recording header return navigation.
+- Do not pause active persistent audio simply because
+  the Files tab becomes inactive.
+- Account switch, sign-out and security lock must
+  discard all protected screen and navigation state.
+- Preserve secure-folder leave/reset authorization.
+- Hide or discard protected previews and cached contents
+  when their authorized scope is lost.
+- Revalidate folder access before restoring a protected
+  route or private preview.
+- Prevent stale requests or inactive screens from
+  modifying the current account's navigation.
+- Incoming shares should refresh the affected folder,
+  not unnecessarily reset the whole navigation stack.
+- Include repeat tab-switching, nested folders,
+  secure-folder revocation, hardware Back and account
+  switching acceptance tests.
+
+The entire persistent tab requirement remains open.
+Do not mark it complete based only on removing the
+selected-tab rendering conditional.
+
+The verified Electron dashboard updater remains assigned
+to its existing agentic task. Archive export/import,
+offline downloads and synchronized lyrics remain queued.
+
+Standalone iOS sharing still requires inspection of
+the final signed application and Share Extension.
+
+No version increment, build dispatch or production
+deployment performed by Batch 70 recovery.
+
+
+### 9 December — LiveContainer share extension comparison
+
+Batch 71 inspected the user's LiveContainer27 fork
+at revision e17c68568dd0941512c1b75e8e2f62c01bfb5e7d.
+
+Confirmed implementation differences:
+
+- LiveContainer LCSharedUtils dynamically resolves
+  team-specific SideStore/AltStore App Groups.
+- It prefers a usable store group with the Apps directory,
+  then another usable store group, cached group or
+  an entitlement-derived group.
+- LiveContainer uses security-scoped bookmarks for
+  shared-file forwarding.
+- Its custom launcher uses private native application
+  launching APIs.
+- X-Center ID Expo sharing resolves a fixed group from
+  Info.plist in both the app and Share Extension.
+- The default configured group is
+  group.com.xarber.authnjs.dashboard.
+- The current standalone failure occurs before attachment
+  processing, during the shared-container access check.
+
+#### AUTHN-323 — Sideload-compatible private share handoff
+
+Inspect the final effective signatures and provisioning
+profiles before choosing a storage-resolution fix.
+
+Implement consistent resolution of an authorized,
+dedicated X-Center ID App Group on both sides when
+signing changes its identifier.
+
+Do not blindly select the first available App Group.
+Do not place plaintext private files, account
+credentials or session data in a general sideload-store
+App Group.
+
+If the signing process provides no common authorized
+dedicated group, report that limitation accurately and
+investigate a supported alternative handoff.
+
+Evaluate security-scoped bookmark handoff where the
+provider permits persistent file access. Temporary
+Photos file representations must be preserved safely
+before the provider callback expires.
+
+Preserve the accepted automatic share presentation,
+existing LiveContainer Files forwarding, URL callbacks,
+app-container restrictions and destination picker.
+
+Do not blindly transplant LiveContainer private
+framework launching behavior into the normal release.
+Evaluate platform compatibility and supported fallback
+presentation separately.
+
+Acceptance:
+- Standalone sharing from Photos.
+- Standalone sharing from Files.
+- Retain extensions using main-profile signing.
+- Separately provisioned Share Extension.
+- Correct shared-container resolution in both targets.
+- No unauthorized private-file storage.
+- Safe handling when group access is unavailable.
+- Existing LiveContainer Files forwarding still works.
+- No stale handoff or unintended account upload.
+
+Batch 72 is an entitlement audit and source findings
+record only. The standalone sharing defect remains
+unresolved until effective signing and device behavior
+are verified.
+
+
+### 9 December — 1.9.12 pre-release validation
+
+Preparing version 1.9.12, mobile build 57.
+
+Completed source implementation:
+- Independent favorites for all seven library kinds.
+- Migration of existing Photo and Music favorites.
+- Recording playback through the persistent native audio
+  controller, including system favorite feedback.
+- Favorite button opposite volume controls.
+- Header audio indicator visible only during playback.
+- Five-minute paused media-session inactivity timeout.
+- Editor lifecycle and repeated Save/Cancel corrections.
+- Bounded anonymous Finder initiation timing diagnostics.
+
+Recorded validation from Batch 70 recovery:
+- TypeScript passed.
+- Five targeted API regressions passed.
+- All 25 desktop tests passed.
+- Disposable persistent SQLite favorites migration passed.
+- Diagnostic privacy and HTTP lifecycle tests passed.
+
+Batch 72 found no relevant IPA files on the Mac.
+The actual signed App Group entitlements are not verified.
+
+Still outstanding:
+- Production snapshot favorites migration validation.
+- Synchronized API and web staging/deployment.
+- Installed-device acceptance of repeated editor actions.
+- Recording background playback and system controls.
+- Media inactivity expiry during native suspension.
+- Real Finder initiation latency capture.
+- Persistent navigation tabs, AUTHN-322.
+- Standalone iOS sharing, AUTHN-323.
+- Verified Electron dashboard bundles, AUTHN-320.
+- All other previously queued agentic tasks.
+
+Do not claim that the Finder delay or standalone
+sharing issue has been fixed. This release adds
+Finder diagnostics and preserves the existing sharing
+implementation.
+
+Artwork loading was confirmed working by the user
+and is not an outstanding defect.

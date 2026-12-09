@@ -592,7 +592,7 @@ function NativeAccount() {
       </Pressable>}
       <Ionicons name="id-card-outline" color={signedOut?'#a9c6ff':colors.accent} size={28}/>
       <Text style={[styles.brand,{color:signedOut?'#f5f8ff':colors.ink}]}>X-Center ID</Text>
-      {showTabs&&music.state&&
+      {showTabs&&music.state?.status.playing&&
         <MusicIndicator
           playing={music.state.status.playing}
           reducedMotion={reducedMotion}

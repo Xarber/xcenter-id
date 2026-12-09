@@ -165,7 +165,8 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
       const preview:LibraryPreviewArgs={
         item:selected,
         items:listing.files,
-        kind:'music',
+        kind:listing.breadcrumbs.at(-1)?.kind==='recordings'
+          ?'recordings':'music',
         musicLibraryId:target.libraryId,
         resumeExistingMusic:true,
         token,

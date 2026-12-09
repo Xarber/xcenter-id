@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,useColorScheme,InputAccessoryView,Platform,Image,useWindowDimensions} from 'react-native';
+import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,useColorScheme,Platform,Image,useWindowDimensions} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer} from 'expo-video';
 import {useEvent} from 'expo';
@@ -45,7 +45,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const [selected,setSelected]=useState(initialFileId??'');
   const managed=!!(
     mode==='preview'&&
-    kind==='music'&&
+    (kind==='music'||kind==='recordings')&&
     apiPathPrefix==='files'&&
     music&&musicLibraryId
   );
@@ -270,7 +270,8 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     );
   }
 
-  const musicFavorites=kind==='music'&&apiPathPrefix==='files';
+  const libraryFavorites=
+    kind!=='library'&&kind!=='photos'&&apiPathPrefix==='files';
 
   const [favoritesOnly,setFavoritesOnly]=useState(false);
   const [favoriteBusy,setFavoriteBusy]=useState<string|null>(null);
@@ -288,12 +289,12 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     return favoriteOverrides[item.id]??!!item.favorite;
   }
 
-  const visibleItems=musicFavorites&&favoritesOnly&&!selection
+  const visibleItems=libraryFavorites&&favoritesOnly&&!selection
     ?items.filter(isFavorite)
     :items;
 
-  async function toggleMusicFavorite(item:NativeLibraryEntry){
-    if(!musicFavorites||!canEdit||favoriteBusy)return;
+  async function toggleLibraryFavorite(item:NativeLibraryEntry){
+    if(!libraryFavorites||!canEdit||favoriteBusy)return;
 
     const id=item.id;
     const favorite=!isFavorite(item);
@@ -341,7 +342,8 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const [draft,setDraft]=useState('');
   const [editing,setEditing]=useState(false);
 
-  const accessoryId='xid-editor-'+(active?.id??'file');
+  const [editorCycle,setEditorCycle]=useState(0);
+  const savingRef=useRef(false);
 
 
   const [saving,setSaving]=useState(false);
@@ -404,11 +406,12 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   }
 
   async function saveNote(){
-    if(!active||saving)return;
+    if(!active||savingRef.current||!editing)return;
 
     const id=active.id;
     const content=draft;
 
+    savingRef.current=true;
     setSaving(true);
     setStatus('');
 
@@ -423,13 +426,18 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
 
       Keyboard.dismiss();
       setText(content);
+      setDraft(content);
       setEditing(false);
 
-      try{
-        await onRefresh();
-      }catch{
-        setStatus('Saved. Could not refresh the file list.');
-      }
+      // The write is committed. A subsequent listing
+      // refresh must not keep the editor controls locked.
+      void Promise.resolve()
+        .then(()=>onRefresh())
+        .catch(()=>{
+          console.info(
+            'Library editor action: saved, refresh failed'
+          );
+        });
     }catch(error){
       console.info('Library editor action: save failed');
 
@@ -439,6 +447,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           :'Could not save file.'
       );
     }finally{
+      savingRef.current=false;
       setSaving(false);
     }
   }
@@ -489,6 +498,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
         onPress={()=>{
           console.info('Library editor action: cancel pressed');
           Keyboard.dismiss();
+          if(savingRef.current)return;
           setDraft(text);
           setStatus('');
           setEditing(false);
@@ -509,7 +519,9 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       onPress={()=>{
         console.info('Library editor action: edit pressed');
         setStatus('');
+        if(savingRef.current)return;
         setDraft(text);
+        setEditorCycle(value=>value+1);
         setEditing(true);
       }}
       style={{
@@ -538,14 +550,14 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       <Text style={{color:colors.ink,fontWeight:'700'}}>{libraryLabel(kind)} · {items.length}</Text>
       {canEdit&&onCreateNote&&kind==='notes'&&<Pressable accessibilityRole="button" onPress={()=>setNewNote(v=>!v)} style={{paddingHorizontal:12,paddingVertical:8,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.accent,fontWeight:'600'}}>New note</Text></Pressable>}
     </View>}
-    {mode==='list'&&onOpenPreview&&musicFavorites&&
+    {mode==='list'&&onOpenPreview&&libraryFavorites&&
       <View style={{
         flexDirection:'row',
         alignItems:'center',
         justifyContent:'space-between'
       }}>
         <Text style={{color:colors.muted}}>
-          {visibleItems.length} tracks
+          {visibleItems.length} items
         </Text>
 
         <Pressable
@@ -567,7 +579,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             size={18}
           />
           <Text style={{color:colors.accent,fontWeight:'600'}}>
-            {favoritesOnly?'All songs':'Favorites only'}
+            {favoritesOnly?'All files':'Favorites only'}
           </Text>
         </Pressable>
       </View>}
@@ -581,9 +593,9 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     </View>}
 
     {!items.length?<Text style={{color:colors.muted}}>No files in this {libraryLabel(kind).toLowerCase()}.</Text>:mode==='list'&&onOpenPreview?<View style={{borderRadius:12,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel,overflow:'hidden'}}>
-      {musicFavorites&&favoritesOnly&&!visibleItems.length&&
+      {libraryFavorites&&favoritesOnly&&!visibleItems.length&&
         <Text style={{color:colors.muted,padding:14}}>
-          No favorite songs.
+          No favorites in this library.
         </Text>}
 
       {visibleItems.map((item,idx)=><Pressable key={item.id} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking}
@@ -595,10 +607,10 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           <Text numberOfLines={1} style={{color:colors.ink,fontWeight:'600'}}>{item.name}</Text>
           <Text style={{color:colors.muted,fontSize:12}}>{formatBytes(item.size)}</Text>
         </View>
-        {!selection&&musicFavorites&&isFavorite(item)&&
+        {!selection&&libraryFavorites&&isFavorite(item)&&
           <Ionicons
             name="star"
-            accessibilityLabel="Favorite song"
+            accessibilityLabel="Favorite file"
             size={17}
             color={colors.accent}
           />}
@@ -635,6 +647,24 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             <Pressable accessibilityRole="button" accessibilityLabel="Cancel rename" disabled={renamingBusy} onPress={()=>setRenamingInline(false)} style={{padding:8}}><Ionicons name="close-outline" size={20} color={colors.muted}/></Pressable>
           </>:<>
             <Text numberOfLines={1} style={{flex:1,color:colors.ink,fontWeight:'700'}}>{active.name}</Text>
+            {libraryFavorites&&!audio&&<Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isFavorite(active)
+                ?'Remove from favorites':'Add to favorites'}
+              accessibilityState={{
+                selected:isFavorite(active),
+                disabled:!canEdit||!!favoriteBusy
+              }}
+              disabled={!canEdit||!!favoriteBusy}
+              onPress={()=>void toggleLibraryFavorite(active)}
+              style={{padding:8}}
+            >
+              <Ionicons
+                name={isFavorite(active)?'star':'star-outline'}
+                size={20}
+                color={colors.accent}
+              />
+            </Pressable>}
             {kind==='code'&&<Pressable accessibilityRole="button" accessibilityLabel={wrapCode?'Use horizontal scrolling':'Wrap long lines'} accessibilityState={{selected:wrapCode}} onPress={()=>setWrapCode(v=>!v)} style={{padding:8}}><Ionicons name="text-outline" size={18} color={colors.accent}/></Pressable>}
             {onRename&&<Pressable accessibilityRole="button" accessibilityLabel="Rename" onPress={()=>{setRenameDraft(active.name);setRenamingInline(true);}} style={{padding:8}}><Ionicons name="pencil-outline" size={18} color={colors.accent}/></Pressable>}
             {onShare&&<Pressable accessibilityRole="button" accessibilityLabel="Share" onPress={()=>onShare(active)} style={{padding:8}}><Ionicons name="share-social-outline" size={18} color={colors.accent}/></Pressable>}
@@ -710,27 +740,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
                   active.name.replace(/\.[^.]+$/,'')}
               </Text>
 
-              {musicFavorites&&<Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  isFavorite(active)
-                    ?'Remove from favorites'
-                    :'Add to favorites'
-                }
-                accessibilityState={{
-                  selected:isFavorite(active),
-                  disabled:!canEdit||!!favoriteBusy
-                }}
-                disabled={!canEdit||!!favoriteBusy}
-                hitSlop={8}
-                onPress={()=>void toggleMusicFavorite(active)}
-              >
-                <Ionicons
-                  name={isFavorite(active)?'star':'star-outline'}
-                  color={colors.accent}
-                  size={23}
-                />
-              </Pressable>}
+
             </View>
 
             {kind==='music'&&(details?.artist||details?.album)&&
@@ -796,7 +806,34 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             gap:8,
             minHeight:46
           }}>
-            <View style={{flex:1}}/>
+            <View style={{
+              flex:1,
+              flexDirection:'row',
+              alignItems:'center',
+              justifyContent:'flex-start'
+            }}>
+              {libraryFavorites&&<Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isFavorite(active)
+                    ?'Remove from favorites'
+                    :'Add to favorites'
+                }
+                accessibilityState={{
+                  selected:isFavorite(active),
+                  disabled:!canEdit||!!favoriteBusy
+                }}
+                disabled={!canEdit||!!favoriteBusy}
+                hitSlop={8}
+                onPress={()=>void toggleLibraryFavorite(active)}
+              >
+                <Ionicons
+                  name={isFavorite(active)?'star':'star-outline'}
+                  color={colors.accent}
+                  size={23}
+                />
+              </Pressable>}
+            </View>
 
             <View style={{
               flexDirection:'row',
@@ -951,7 +988,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             accessibilityLabel="File contents"
             value={draft}
             onChangeText={setDraft}
-            inputAccessoryViewID={Platform.OS==='ios'?accessoryId:undefined}
+            key={'editor-'+active.id+'-'+editorCycle}
             scrollEnabled
             underlineColorAndroid="transparent"
             style={{
@@ -970,36 +1007,23 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
 
 
 
-          {Platform.OS==='ios'&&
-            <InputAccessoryView nativeID={accessoryId}>
-              <View style={{
-                height:32,
-                justifyContent:'center',
-                alignItems:'flex-end',
-                paddingHorizontal:12,
-                backgroundColor:colors.panel,
-                borderTopWidth:1,
-                borderTopColor:colors.line
-              }}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Dismiss keyboard"
-                  hitSlop={5}
-                  onPress={()=>Keyboard.dismiss()}
-                  style={{flexDirection:'row',alignItems:'center',gap:5}}>
-                  <Ionicons name="chevron-down-outline" size={16} color={colors.accent}/>
-                  <Text style={{color:colors.accent,fontSize:13,fontWeight:'600'}}>Done</Text>
-                </Pressable>
-              </View>
-            </InputAccessoryView>}
 
-          {Platform.OS==='android'&&keyboardVisible&&
+
+          {keyboardVisible&&
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Dismiss keyboard"
               onPress={()=>Keyboard.dismiss()}
-              style={{alignSelf:'flex-end',padding:6}}>
+              style={{
+                alignSelf:'flex-end',
+                minHeight:32,
+                paddingHorizontal:10,
+                flexDirection:'row',
+                alignItems:'center',
+                gap:5
+              }}>
               <Ionicons name="chevron-down-outline" size={18} color={colors.accent}/>
+              <Text style={{color:colors.accent,fontSize:13,fontWeight:'600'}}>Done</Text>
             </Pressable>}
         </View>:<View style={{
           gap:8,

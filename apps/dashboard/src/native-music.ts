@@ -35,6 +35,10 @@ export type MusicSessionState={
 
 type Session={
   libraryId:string;
+  kind:'music'|'recordings';
+  systemControlsActive:boolean;
+  pausedSince:number|null;
+  pausedTimer:ReturnType<typeof setTimeout>|null;
   tracks:MusicTrack[];
   playlist:AudioPlaylist;
   listeners:{remove():void}[];
@@ -48,6 +52,8 @@ type Session={
 };
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const systemAudioPauseTimeout=5*60_000;
 
 const lockScreenOptions={
   showNextTrack:true,
@@ -94,7 +100,10 @@ export async function readMusicLibrary(
     !Array.isArray(trail)||
     !trail.length||
     trail.at(-1)?.id!==libraryId||
-    trail.at(-1)?.kind!=='music'||
+    (
+      trail.at(-1)?.kind!=='music'&&
+      trail.at(-1)?.kind!=='recordings'
+    )||
     trail.some(item=>
       !uuid.test(item.id)||
       typeof item.name!=='string'||
@@ -104,7 +113,7 @@ export async function readMusicLibrary(
     !Array.isArray(files)
   ){
     throw new Error(
-      'This music library is unavailable for persistent playback.'
+      'This audio library is unavailable for persistent playback.'
     );
   }
 
@@ -173,6 +182,7 @@ function setSystemFavoriteState(
   force=false
 ){
   if(Platform.OS!=='ios'&&Platform.OS!=='android')return;
+  if(!current.systemControlsActive)return;
   if(current.favoriteRequestPending&&!force)return;
 
   const playlist=current.playlist as FeedbackPlaylist;
@@ -308,6 +318,11 @@ export function usePersistentMusic(token:string|null){
     session.current=null;
 
     if(previous){
+      if(previous.pausedTimer!==null)
+        clearTimeout(previous.pausedTimer);
+
+      previous.pausedTimer=null;
+      previous.systemControlsActive=false;
       previous.metadataRequest?.abort();
 
       for(const listener of previous.listeners){
@@ -334,6 +349,122 @@ export function usePersistentMusic(token:string|null){
     };
   },[token]);
 
+  function cancelPausedTimer(current:Session){
+    if(current.pausedTimer!==null){
+      clearTimeout(current.pausedTimer);
+      current.pausedTimer=null;
+    }
+  }
+
+  function activateSystemControls(current:Session){
+    if(
+      session.current!==current||
+      !scope.current||
+      current.systemControlsActive
+    )return;
+
+    const track=current.tracks[
+      current.playlist.currentIndex
+    ];
+
+    if(!track)return;
+
+    const details=current.metadataTrack===track.id
+      ?current.details:null;
+
+    cancelPausedTimer(current);
+    current.pausedSince=null;
+    current.systemControlsActive=true;
+
+    try{
+      current.playlist.setActiveForLockScreen(
+        true,
+        systemMetadata(
+          track,
+          details,
+          details?current.artworkFile?.uri:undefined
+        ),
+        lockScreenOptions
+      );
+
+      current.systemFavoriteKey=null;
+      setSystemFavoriteState(current,true);
+    }catch{
+      current.systemControlsActive=false;
+
+      console.info(
+        'Audio system media-session activation failed'
+      );
+    }
+  }
+
+  function syncSystemControls(
+    current:Session,
+    status:AudioPlaylistStatus
+  ){
+    if(session.current!==current)return;
+
+    if(status.playing){
+      cancelPausedTimer(current);
+      current.pausedSince=null;
+
+      activateSystemControls(current);
+      return;
+    }
+
+    if(!current.systemControlsActive)return;
+
+    if(current.pausedSince===null)
+      current.pausedSince=Date.now();
+
+    const remaining=systemAudioPauseTimeout-
+      (Date.now()-current.pausedSince);
+
+    if(remaining<=0){
+      cancelPausedTimer(current);
+
+      // Read the latest native state before clearing.
+      // A stale timer must never clear resumed audio.
+
+      if(
+        session.current!==current||
+        current.playlist.currentStatus.playing
+      ){
+        current.pausedSince=null;
+        return;
+      }
+
+      current.systemControlsActive=false;
+
+      try{
+        current.playlist.clearLockScreenControls();
+
+        current.systemFavoriteKey=null;
+
+        console.info(
+          'Audio system media session cleared after inactivity'
+        );
+      }catch{
+        current.systemControlsActive=true;
+        current.pausedSince=Date.now();
+      }
+
+      return;
+    }
+
+    if(current.pausedTimer===null){
+      current.pausedTimer=setTimeout(()=>{
+        current.pausedTimer=null;
+
+        if(session.current!==current)return;
+
+        syncSystemControls(
+          current,current.playlist.currentStatus
+        );
+      },remaining);
+    }
+  }
+
   function publish(
     current:Session,
     status:AudioPlaylistStatus
@@ -344,6 +475,7 @@ export function usePersistentMusic(token:string|null){
 
     if(!track)return;
 
+    syncSystemControls(current,status);
     setSystemFavoriteState(current);
 
     setState({
@@ -371,9 +503,11 @@ export function usePersistentMusic(token:string|null){
     current.details=null;
     removeArtwork(current);
 
-    current.playlist.updateLockScreenMetadata(
-      systemMetadata(track,null)
-    );
+    if(current.systemControlsActive){
+      current.playlist.updateLockScreenMetadata(
+        systemMetadata(track,null)
+      );
+    }
 
     publish(current,status);
 
@@ -408,11 +542,13 @@ export function usePersistentMusic(token:string|null){
         current,current.details.artwork
       );
 
-      current.playlist.updateLockScreenMetadata(
-        systemMetadata(
-          track,current.details,artworkUrl
-        )
-      );
+      if(current.systemControlsActive){
+        current.playlist.updateLockScreenMetadata(
+          systemMetadata(
+            track,current.details,artworkUrl
+          )
+        );
+      }
 
       publish(current,current.playlist.currentStatus);
     }).catch(()=>{
@@ -426,6 +562,8 @@ export function usePersistentMusic(token:string|null){
     current:Session,
     status:AudioPlaylistStatus
   ){
+    if(!current.systemControlsActive)return;
+
     const request=(
       status as AudioPlaylistStatus&{
         xidFavoriteRequest?:SystemFavoriteRequest
@@ -553,6 +691,8 @@ export function usePersistentMusic(token:string|null){
     // The freshly authorized server listing, not a stale
     // preview snapshot, defines the complete music queue.
     const tracks=listing.files;
+    const kind=listing.breadcrumbs.at(-1)?.kind==='recordings'
+      ?'recordings':'music';
 
     if(
       tracks.some(item=>!uuid.test(item.id))||
@@ -571,6 +711,7 @@ export function usePersistentMusic(token:string|null){
     // song when returning to the same playing entry.
     if(
       existing&&existing.libraryId===libraryId&&
+      existing.kind===kind&&
       existing.tracks.length===tracks.length&&
       existing.tracks.every(
         (item,i)=>item.id===tracks[i].id
@@ -583,7 +724,10 @@ export function usePersistentMusic(token:string|null){
         existing.playlist.skipTo(index);
       }
 
-      if(autoplay)existing.playlist.play();
+      if(autoplay){
+        activateSystemControls(existing);
+        existing.playlist.play();
+      }
 
       updateMetadata(
         existing,
@@ -630,6 +774,10 @@ export function usePersistentMusic(token:string|null){
 
     const current:Session={
       libraryId,
+      kind,
+      systemControlsActive:false,
+      pausedSince:null,
+      pausedTimer:null,
       tracks,
       playlist,
       listeners:[],
@@ -668,11 +816,16 @@ export function usePersistentMusic(token:string|null){
 
       playlist.skipTo(index);
 
+      current.systemControlsActive=true;
+
       playlist.setActiveForLockScreen(
         true,
         systemMetadata(tracks[index],null),
         lockScreenOptions
       );
+
+      current.systemFavoriteKey=null;
+      setSystemFavoriteState(current,true);
 
       updateMetadata(current,playlist.currentStatus);
 
@@ -700,6 +853,13 @@ export function usePersistentMusic(token:string|null){
         session.current!==current||
         scope.current!==credential
       )return;
+
+      if(
+        latest.breadcrumbs.at(-1)?.kind!==current.kind
+      ){
+        dispose();
+        return;
+      }
 
       const byId=new Map(
         latest.files.map(item=>[item.id,item])
@@ -740,7 +900,21 @@ export function usePersistentMusic(token:string|null){
     const subscription=AppState.addEventListener(
       'change',
       next=>{
-        if(next==='active')void revalidate();
+        if(next==='active'){
+          const current=session.current;
+
+          // React Native timers may be suspended while
+          // the application is backgrounded.
+          // Reconcile against elapsed wall-clock time.
+
+          if(current){
+            syncSystemControls(
+              current,current.playlist.currentStatus
+            );
+          }
+
+          void revalidate();
+        }
       }
     );
 
@@ -755,7 +929,12 @@ export function usePersistentMusic(token:string|null){
   }
 
   function resume(){
-    session.current?.playlist.play();
+    const current=session.current;
+
+    if(!current)return;
+
+    activateSystemControls(current);
+    current.playlist.play();
   }
 
   function next(){

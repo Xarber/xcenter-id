@@ -908,7 +908,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files" request={api} canEdit={!busy}
           selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
           onOpenPreview={fileNavigation.openPreview?(item)=>fileNavigation.openPreview!({item,kind:folderKind,items:files?.files??[],token,
-            musicLibraryId:folderKind==='music'&&folder&&
+            musicLibraryId:(folderKind==='music'||folderKind==='recordings')&&folder&&
               files?.breadcrumbs.at(-1)?.id===folder&&
               !files.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)
                 ?folder:undefined,

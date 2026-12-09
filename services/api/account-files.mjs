@@ -143,9 +143,169 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   function isPhotoFolder(owner,id){
     return folderKindOf(owner,id)==='photos';
   }
+
+  function supportsLibraryFavorites(kind){
+    return isLibraryKind(kind)&&kind!=='library';
+  }
+
+  // Each favorite belongs to one actual library membership.
+  // Legacy Photo and Music tables are retained for existing
+  // clients and previous runtime compatibility.
+
+  db.exec('BEGIN IMMEDIATE');
+
+  try{
+    const alreadyMigrated=!!db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_library_favorites'"
+    ).get();
+
+    db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS user_file_membership
+        ON user_file_folders(file,folder);
+
+      CREATE TABLE IF NOT EXISTS user_library_favorites(
+        owner TEXT NOT NULL,
+        library TEXT NOT NULL,
+        file TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        PRIMARY KEY(owner,library,file),
+        FOREIGN KEY(file,library)
+          REFERENCES user_file_folders(file,folder)
+          ON DELETE CASCADE
+      ) STRICT;
+
+      CREATE INDEX IF NOT EXISTS user_library_favorites_file
+        ON user_library_favorites(file);
+    `);
+
+    if(!alreadyMigrated){
+      const insertFavorite=db.prepare(
+        'INSERT OR IGNORE INTO user_library_favorites VALUES(?,?,?,?)'
+      );
+
+      for(const [kind,table] of [
+        ['photos','user_photo_favorites'],
+        ['music','user_music_favorites']
+      ]){
+        const entries=db.prepare(`
+          SELECT f.owner,f.id,link.folder
+          FROM ${table} favorite
+          JOIN user_files f ON f.id=favorite.file
+          JOIN user_file_folders link ON link.file=f.id
+          JOIN user_folders folder
+            ON folder.id=link.folder AND folder.owner=f.owner
+        `).all();
+
+        for(const entry of entries){
+          if(folderKindOf(entry.owner,entry.folder)!==kind)
+            continue;
+
+          insertFavorite.run(
+            entry.owner,entry.folder,entry.id,kind
+          );
+        }
+      }
+    }
+
+    // Mirror legacy favorite writes into the new membership
+    // table. This also handles older runtime favorite
+    // mutations if production is temporarily rolled back.
+
+    for(const [kind,table] of [
+      ['photos','user_photo_favorites'],
+      ['music','user_music_favorites']
+    ]){
+      db.exec(`
+        CREATE TRIGGER IF NOT EXISTS ${table}_membership_insert
+        AFTER INSERT ON ${table}
+        BEGIN
+          INSERT OR IGNORE INTO user_library_favorites(
+            owner,library,file,kind
+          )
+          SELECT f.owner,link.folder,f.id,'${kind}'
+          FROM user_files f
+          JOIN user_file_folders link ON link.file=f.id
+          JOIN user_folders folder
+            ON folder.id=link.folder AND folder.owner=f.owner
+          WHERE f.id=NEW.file;
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS ${table}_membership_delete
+        AFTER DELETE ON ${table}
+        BEGIN
+          DELETE FROM user_library_favorites
+          WHERE file=OLD.file AND kind='${kind}';
+        END;
+      `);
+    }
+
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS user_favorite_membership_removed
+      AFTER DELETE ON user_file_folders
+      BEGIN
+        DELETE FROM user_library_favorites
+        WHERE file=OLD.file AND library=OLD.folder;
+
+        DELETE FROM user_photo_favorites WHERE file=OLD.file;
+        DELETE FROM user_music_favorites WHERE file=OLD.file;
+      END;
+    `);
+
+    db.exec('COMMIT');
+  }catch(error){
+    db.exec('ROLLBACK');
+    throw error;
+  }
+
+  const getLibraryFavorite=db.prepare(`
+    SELECT 1 FROM user_library_favorites
+    WHERE owner=? AND library=? AND file=? AND kind=?
+  `);
+
+  const insertLibraryFavorite=db.prepare(`
+    INSERT OR IGNORE INTO user_library_favorites
+      (owner,library,file,kind)
+    VALUES(?,?,?,?)
+  `);
+
+  const removeLibraryFavorite=db.prepare(`
+    DELETE FROM user_library_favorites
+    WHERE owner=? AND library=? AND file=?
+  `);
+
+  function clearLibraryFavorites(owner,library){
+    for(const table of [
+      'user_photo_favorites',
+      'user_music_favorites'
+    ]){
+      db.prepare(`
+        DELETE FROM ${table}
+        WHERE file IN (
+          SELECT f.id FROM user_files f
+          JOIN user_file_folders link ON link.file=f.id
+          WHERE f.owner=? AND link.folder=?
+        )
+      `).run(owner,library);
+    }
+
+    db.prepare(`
+      DELETE FROM user_library_favorites
+      WHERE owner=? AND library=?
+    `).run(owner,library);
+  }
+
   function setFolderKind(owner,id,kind){
     const row=id&&folderById.get(owner,id);
     if(!row)return;
+
+    const previousKind=folderKindOf(owner,id);
+
+    if(
+      supportsLibraryFavorites(previousKind)&&
+      previousKind!==kind
+    ){
+      clearLibraryFavorites(owner,id);
+    }
     db.prepare('UPDATE user_folders SET envelope=? WHERE owner=? AND id=?').run(pack(owner,id,unpack(row,false).name,libraryMarker(kind),row.size),owner,id);
   }
   function resetIfEmptyLibrary(owner,folderId){
@@ -757,7 +917,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           if(!entry)continue;
           const row=select.get(owner,id);
           const libraryKind=!mount&&!finderView&&!delegated?detectLibraryFile(firstBytes(row),entry.name)?.kind??null:undefined;
-          files.push(mount?{...entry,revision:revision(row)}:!delegated?{...entry,...(folderKind==='photos'?{favorite:!!db.prepare('SELECT 1 FROM user_photo_favorites WHERE file=?').get(id)}:folderKind==='music'&&!finderView?{favorite:!!db.prepare('SELECT 1 FROM user_music_favorites WHERE file=?').get(id)}:{}),...(libraryKind!==undefined?{libraryKind}:{})}:entry);
+          files.push(mount?{...entry,revision:revision(row)}:!delegated?{...entry,...(!finderView&&supportsLibraryFavorites(folderKind)?{favorite:!!getLibraryFavorite.get(owner,folder,id,folderKind)}:{}),...(libraryKind!==undefined?{libraryKind}:{})}:entry);
         }
         if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
         const deniedAfter=guardFolder(location,true,true);
@@ -889,28 +1049,53 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       finally{previewCount--;}
     }
     if(rename&&!folderItem&&Object.hasOwn(input??{},'favorite')){
-      if(mount||(delegated&&!delegatedScopes.has('manage_photo_libraries')))return json(res,403,{error:'Manage photo libraries permission is required.'});
-      if(typeof input.favorite!=='boolean'||Object.keys(input).length!==1)return json(res,422,{error:'Invalid favorite request.'});
+      if(mount||finderView)
+        return json(res,403,{error:'Favorite metadata requires account access.'});
+
+      if(delegated&&!delegatedScopes.has('manage_photo_libraries'))
+        return json(res,403,{error:'Manage photo libraries permission is required.'});
+
+      if(typeof input.favorite!=='boolean'||Object.keys(input).length!==1)
+        return json(res,422,{error:'Invalid favorite request.'});
+
       return transaction(()=>{
         if(!select.get(owner,id)||guardFile(id,false,true))
           return json(res,404,{error:'File unavailable.'});
 
         const parent=folderForFile.get(id)?.folder;
+        const kind=folderKindOf(owner,parent);
 
-        if(!delegated&&!mount&&!finderView&&folderKindOf(owner,parent)==='music'){
+        if(!parent||!supportsLibraryFavorites(kind))
+          return json(res,404,{error:'Library file unavailable.'});
+
+        // Preserve the existing delegated Photo management
+        // behavior. Do not grant apps access to other kinds
+        // of personal favorite metadata.
+        if(delegated&&kind!=='photos')
+          return json(res,404,{error:'Library file unavailable.'});
+
+        if(input.favorite)
+          insertLibraryFavorite.run(owner,parent,id,kind);
+        else
+          removeLibraryFavorite.run(owner,parent,id);
+
+        const legacyTable=kind==='photos'
+          ?'user_photo_favorites'
+          :kind==='music'
+            ?'user_music_favorites'
+            :null;
+
+        if(legacyTable){
           if(input.favorite)
-            db.prepare('INSERT OR IGNORE INTO user_music_favorites VALUES(?)').run(id);
+            db.prepare(
+              'INSERT OR IGNORE INTO '+legacyTable+' VALUES(?)'
+            ).run(id);
           else
-            db.prepare('DELETE FROM user_music_favorites WHERE file=?').run(id);
-
-          return json(res,200,{ok:true});
+            db.prepare(
+              'DELETE FROM '+legacyTable+' WHERE file=?'
+            ).run(id);
         }
 
-        if(!isPhotoFolder(owner,parent))
-          return json(res,404,{error:'Photo unavailable.'});
-
-        if(input.favorite)db.prepare('INSERT OR IGNORE INTO user_photo_favorites VALUES(?)').run(id);
-        else db.prepare('DELETE FROM user_photo_favorites WHERE file=?').run(id);
         return json(res,200,{ok:true});
       });
     }
@@ -1040,8 +1225,13 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           }else{
             if(becomesProtected)clearFileShares.run(owner,id);
             if(mount&&input.replace){remove.run(owner,input.replace);transfers.remove.run(owner,input.replace);}
-            unlinkFile.run(id);
-            if(input.folder)linkFile.run(id,input.folder);
+            // A same-folder operation must not discard
+            // membership metadata. A real move removes the
+            // old association through the membership trigger.
+            if(oldFolder!==input.folder){
+              unlinkFile.run(id);
+              if(input.folder)linkFile.run(id,input.folder);
+            }
             if(adoptedKind)setFolderKind(owner,input.folder,adoptedKind);
             if(oldFolder!==input.folder)resetIfEmptyLibrary(owner,oldFolder);
           }
