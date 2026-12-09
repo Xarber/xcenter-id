@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,useColorScheme,InputAccessoryView,Platform} from 'react-native';
+import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,useColorScheme,InputAccessoryView,Platform,Image,useWindowDimensions} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer} from 'expo-video';
 import {useEvent} from 'expo';
@@ -39,7 +39,6 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       :items.find(item=>item.id===initialFileId)?.id??items[0]?.id??'');
   },[items,initialFileId]);
   const dark=useColorScheme()==='dark';
-  const [editorHeight,setEditorHeight]=useState(180);
   const [keyboardVisible,setKeyboardVisible]=useState(false);
 
   useEffect(()=>{
@@ -62,6 +61,72 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const {currentTime}=useEvent(player,'timeUpdate',{currentTime:0,currentLiveTimestamp:null,currentOffsetFromLive:null,bufferedPosition:0});
   const duration=player.duration||0;
   const [trackWidth,setTrackWidth]=useState(1);
+  const [volume,setVolume]=useState(1);
+  const [volumeWidth,setVolumeWidth]=useState(80);
+  const {width:screenWidth,height:screenHeight}=useWindowDimensions();
+
+  const [audioDetails,setAudioDetails]=useState<{
+    id:string;
+    title?:string;
+    artist?:string;
+    album?:string;
+    artwork?:string;
+  }|null>(null);
+
+  const requestRef=useRef(request);
+  requestRef.current=request;
+
+  const details=audioDetails?.id===active?.id
+    ?audioDetails:null;
+
+  useEffect(()=>{
+    player.volume=volume;
+  },[player,volume,active?.id]);
+
+  useEffect(()=>{
+    let cancelled=false;
+
+    setAudioDetails(null);
+
+    if(!audio||!active||kind!=='music'||apiPathPrefix!=='files')
+      return;
+
+    const id=active.id;
+
+    void requestRef.current(
+      apiPathPrefix+'/'+id+'?audioMetadata=1'
+    ).then(result=>{
+      if(cancelled)return;
+
+      const tag=(value:unknown)=>
+        typeof value==='string'?value.slice(0,300):undefined;
+
+      setAudioDetails({
+        id,
+        title:tag(result.title),
+        artist:tag(result.artist),
+        album:tag(result.album),
+        artwork:typeof result.artwork==='string'&&
+          result.artwork.length<=1400000&&
+          /^[A-Za-z0-9+/]+={0,2}$/.test(result.artwork)
+            ?result.artwork:undefined
+      });
+    }).catch(()=>{});
+
+    return ()=>{cancelled=true;};
+  },[audio,active?.id,kind,apiPathPrefix,token]);
+
+  const coverSize=Math.min(
+    280,
+    screenWidth*.56,
+    screenHeight*.33
+  );
+
+  function changeVolume(x:number){
+    setVolume(
+      Math.max(0,Math.min(1,x/volumeWidth))
+    );
+  }
 
   const [text,setText]=useState('');
   const [draft,setDraft]=useState('');
@@ -69,9 +134,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
 
   const accessoryId='xid-editor-'+(active?.id??'file');
 
-  useEffect(()=>{
-    setEditorHeight(180);
-  },[active?.id,editing]);
+
   const [saving,setSaving]=useState(false);
   const [status,setStatus]=useState('');
   const [newNote,setNewNote]=useState(false);
@@ -244,18 +307,215 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           </>}
         </View>
 
-        {audio&&<View style={{gap:8,padding:10,borderRadius:10,backgroundColor:colors.soft}}>
-          <View style={{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:16}}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Previous" onPress={()=>stepTrack(-1)}><Ionicons name="play-skip-back" size={22} color={colors.ink}/></Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={isPlaying?'Pause':'Play'} onPress={()=>isPlaying?player.pause():player.play()} style={{width:44,height:44,borderRadius:22,backgroundColor:colors.accent,alignItems:'center',justifyContent:'center'}}><Ionicons name={isPlaying?'pause':'play'} size={22} color="#fff"/></Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Next" onPress={()=>stepTrack(1)}><Ionicons name="play-skip-forward" size={22} color={colors.ink}/></Pressable>
+        {audio&&<View style={{
+          flex:mode==='preview'?1:undefined,
+          minHeight:0,
+          gap:10,
+          padding:8
+        }}>
+          <View style={{
+            flex:mode==='preview'?1:undefined,
+            minHeight:0,
+            justifyContent:'center',
+            alignItems:'center',
+            gap:8,
+            overflow:'hidden'
+          }}>
+            <View style={{
+              width:coverSize,
+              height:coverSize,
+              maxHeight:'70%',
+              borderRadius:18,
+              overflow:'hidden',
+              alignItems:'center',
+              justifyContent:'center',
+              backgroundColor:colors.soft
+            }}>
+              {kind==='music'&&details?.artwork?
+                <Image
+                  accessible={false}
+                  source={{
+                    uri:'data:image/jpeg;base64,'+details.artwork
+                  }}
+                  resizeMode="cover"
+                  style={{width:'100%',height:'100%'}}
+                />:
+                <Ionicons
+                  name={kind==='music'
+                    ?'musical-notes-outline':'mic-outline'}
+                  size={Math.min(72,coverSize*.45)}
+                  color={colors.accent}
+                />}
+            </View>
+
+            <Text numberOfLines={2} style={{
+              color:colors.ink,
+              fontSize:18,
+              fontWeight:'700',
+              textAlign:'center'
+            }}>
+              {details?.title||
+                active.name.replace(/\.[^.]+$/,'')}
+            </Text>
+
+            {kind==='music'&&(details?.artist||details?.album)&&
+              <Text numberOfLines={1} style={{
+                color:colors.muted,
+                textAlign:'center'
+              }}>
+                {[details.artist,details.album]
+                  .filter(Boolean).join(' · ')}
+              </Text>}
           </View>
-          <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
-            <Text style={{color:colors.muted,fontSize:12}}>{durationLabel(currentTime)}</Text>
-            <Pressable onLayout={e=>setTrackWidth(Math.max(1,e.nativeEvent.layout.width))} onPress={e=>{player.currentTime=Math.max(0,Math.min(duration,(e.nativeEvent.locationX/trackWidth)*duration));}} style={{flex:1,height:32,justifyContent:'center'}}>
-              <View style={{height:4,borderRadius:2,backgroundColor:colors.line}}><View style={{height:4,width:`${duration?Math.min(100,(currentTime/duration)*100):0}%`,backgroundColor:colors.accent}}/></View>
+
+          <View style={{
+            flexDirection:'row',
+            alignItems:'center',
+            gap:8
+          }}>
+            <Text style={{color:colors.muted,fontSize:12}}>
+              {durationLabel(currentTime)}
+            </Text>
+
+            <Pressable
+              accessibilityRole="adjustable"
+              accessibilityLabel="Playback position"
+              onLayout={e=>setTrackWidth(
+                Math.max(1,e.nativeEvent.layout.width)
+              )}
+              onPress={e=>{
+                player.currentTime=Math.max(
+                  0,
+                  Math.min(
+                    duration,
+                    e.nativeEvent.locationX/trackWidth*duration
+                  )
+                );
+              }}
+              style={{flex:1,height:28,justifyContent:'center'}}>
+              <View pointerEvents="none" style={{
+                height:4,
+                borderRadius:2,
+                backgroundColor:colors.line
+              }}>
+                <View style={{
+                  height:4,
+                  borderRadius:2,
+                  width:`${duration?Math.min(
+                    100,currentTime/duration*100
+                  ):0}%`,
+                  backgroundColor:colors.accent
+                }}/>
+              </View>
             </Pressable>
-            <Text style={{color:colors.muted,fontSize:12}}>{durationLabel(duration)}</Text>
+
+            <Text style={{color:colors.muted,fontSize:12}}>
+              {durationLabel(duration)}
+            </Text>
+          </View>
+
+          <View style={{
+            flexDirection:'row',
+            alignItems:'center',
+            justifyContent:'space-between',
+            gap:8,
+            minHeight:46
+          }}>
+            <View style={{flex:1}}/>
+
+            <View style={{
+              flexDirection:'row',
+              alignItems:'center',
+              justifyContent:'center',
+              gap:18
+            }}>
+              <Pressable accessibilityRole="button"
+                accessibilityLabel="Previous"
+                hitSlop={8}
+                onPress={()=>stepTrack(-1)}>
+                <Ionicons name="play-skip-back"
+                  size={23} color={colors.ink}/>
+              </Pressable>
+
+              <Pressable accessibilityRole="button"
+                accessibilityLabel={isPlaying?'Pause':'Play'}
+                onPress={()=>isPlaying?player.pause():player.play()}
+                style={{
+                  width:46,height:46,borderRadius:23,
+                  backgroundColor:colors.accent,
+                  alignItems:'center',
+                  justifyContent:'center'
+                }}>
+                <Ionicons name={isPlaying?'pause':'play'}
+                  size={24} color="#fff"/>
+              </Pressable>
+
+              <Pressable accessibilityRole="button"
+                accessibilityLabel="Next"
+                hitSlop={8}
+                onPress={()=>stepTrack(1)}>
+                <Ionicons name="play-skip-forward"
+                  size={23} color={colors.ink}/>
+              </Pressable>
+            </View>
+
+            <View style={{
+              flex:1,
+              flexDirection:'row',
+              justifyContent:'flex-end',
+              alignItems:'center',
+              gap:4
+            }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={volume===0?'Unmute':'Mute'}
+                onPress={()=>setVolume(v=>v===0?1:0)}>
+                <Ionicons
+                  name={volume===0?'volume-mute-outline':'volume-medium-outline'}
+                  size={18} color={colors.muted}/>
+              </Pressable>
+
+              <View
+                accessible
+                accessibilityRole="adjustable"
+                accessibilityLabel="Volume"
+                accessibilityValue={{
+                  min:0,max:100,now:Math.round(volume*100)
+                }}
+                accessibilityActions={[
+                  {name:'increment'},
+                  {name:'decrement'}
+                ]}
+                onAccessibilityAction={event=>{
+                  setVolume(v=>Math.max(0,Math.min(
+                    1,v+(event.nativeEvent.actionName==='increment'?.1:-.1)
+                  )));
+                }}
+                onLayout={event=>setVolumeWidth(
+                  Math.max(1,event.nativeEvent.layout.width)
+                )}
+                onStartShouldSetResponder={()=>true}
+                onResponderGrant={e=>changeVolume(e.nativeEvent.locationX)}
+                onResponderMove={e=>changeVolume(e.nativeEvent.locationX)}
+                style={{
+                  width:Math.min(80,screenWidth*.12),
+                  height:36,
+                  justifyContent:'center'
+                }}>
+                <View pointerEvents="none" style={{
+                  height:4,
+                  borderRadius:2,
+                  backgroundColor:colors.line
+                }}>
+                  <View style={{
+                    height:4,
+                    borderRadius:2,
+                    width:`${volume*100}%`,
+                    backgroundColor:colors.accent
+                  }}/>
+                </View>
+              </View>
+            </View>
           </View>
         </View>}
 
@@ -289,7 +549,11 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           </>}
         </View>}
 
-        {(kind==='notes'||kind==='code')&&(editing?<View style={{gap:8}}>
+        {(kind==='notes'||kind==='code')&&(editing?<View style={{
+          gap:8,
+          flex:mode==='preview'?1:undefined,
+          minHeight:0
+        }}>
           {editorActions()}
 
           <TextInput
@@ -298,15 +562,12 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             value={draft}
             onChangeText={setDraft}
             inputAccessoryViewID={Platform.OS==='ios'?accessoryId:undefined}
-            scrollEnabled={editorHeight>=24000}
-            onContentSizeChange={event=>{
-              const height=event.nativeEvent.contentSize.height;
-              if(Number.isFinite(height)&&height>0)
-                setEditorHeight(Math.max(180,Math.min(24000,Math.ceil(height)+20)));
-            }}
+            scrollEnabled
+            underlineColorAndroid="transparent"
             style={{
-              minHeight:180,
-              height:editorHeight,
+              ...(mode==='preview'
+                ?{flex:1,minHeight:0}
+                :{height:240}),
               textAlignVertical:'top',
               color:colors.ink,
               borderWidth:1,
@@ -352,6 +613,10 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             </Pressable>}
         </View>:<View style={{gap:8,flex:mode==='preview'?1:undefined}}>
           {editButton()}
+          <ScrollView
+            style={{flex:mode==='preview'?1:undefined,minHeight:0}}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled>
           <ScrollView horizontal={kind==='code'&&!wrapCode} contentContainerStyle={{paddingBottom:16}} style={{maxHeight:mode==='preview'?undefined:260,flex:mode==='preview'?1:undefined,backgroundColor:colors.soft,borderRadius:8,padding:10}}>
             {kind==='code'?<View style={{gap:2,paddingBottom:8}}>
               {(text||'Empty file').split('\n').map((line,idx)=><View key={idx} style={{flexDirection:'row',alignItems:'flex-start',gap:10}}>
@@ -361,6 +626,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
                 </Text>
               </View>)}
             </View>:<Text selectable style={{color:colors.ink}}>{text||'Empty file'}</Text>}
+          </ScrollView>
           </ScrollView>
           {editButton()}
         </View>)}

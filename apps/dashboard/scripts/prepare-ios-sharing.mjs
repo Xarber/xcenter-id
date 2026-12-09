@@ -71,6 +71,14 @@ source=source.slice(0,start)+String.raw`
       return await handleWebURL(provider)
     }
 
+    if provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
+      if let payload = await handleFile(
+        provider,type:.file,utType:.data
+      ) {
+        return payload
+      }
+    }
+
     if provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) {
       return await handleText(provider)
     }
@@ -86,7 +94,10 @@ source=source.slice(0,start)+String.raw`
     // Use the advertised concrete format when possible.
     // Avoid requesting a thumbnail or an unrelated URL.
     let identifier = provider.registeredTypeIdentifiers.first {
-      UTType($0)?.conforms(to: utType) ?? false
+      guard let candidate = UTType($0) else { return false }
+
+      return candidate.conforms(to: utType) &&
+        !candidate.conforms(to: .url)
     } ?? utType.identifier
 
     return await withCheckedContinuation { continuation in
@@ -117,7 +128,7 @@ replace(
   `  private func handleFile(_ provider: NSItemProvider, type: ShareType, utType: UTType) async -> SharePayload? {
     return await withCheckedContinuation { continuation in`,
   `  private func handleFile(_ provider: NSItemProvider, type: ShareType, utType: UTType) async -> SharePayload? {
-    if type == .image || type == .video {
+    if type == .image || type == .video || type == .audio || type == .file {
       if let payload = await loadMediaFileRepresentation(
         provider, type: type, utType: utType
       ) {
@@ -212,7 +223,11 @@ replace(
         // Photos cannot provide a usable representation.
         let alert = UIAlertController(
           title: "Unable to share",
-          message: "This item could not be opened. Try sharing one original file at a time, or save it to Files first.",
+          message: FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: self.appGroupId
+          ) == nil
+            ? "Shared app storage is unavailable. The app and its share extension must be signed with compatible App Group entitlements."
+            : "The shared storage is available, but this attachment could not be copied. Try an original file from Files.",
           preferredStyle: .alert
         )
 

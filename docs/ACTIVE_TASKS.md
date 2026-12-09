@@ -2259,3 +2259,168 @@ These tasks are queued, not completed.
 Existing deferred secure library archive import/export,
 historical contribution reviews and expanded acceptance
 testing remain in the queue.
+
+
+### 9 December — 1.9.10 acceptance follow-up
+
+Target marketing version 1.9.10; mobile build 55.
+
+User-confirmed working in 1.9.9:
+- Hierarchical destination browser.
+- Photo previews and caching.
+- Web and desktop audio player redesign.
+- Rounded glassy macOS menu bar icon.
+
+Preserve these features and existing native photo offsets.
+
+Outstanding corrections:
+- P0: Finder copying into libraries remains broken.
+  Capture actual mounted filesystem mutation traces before
+  changing the protocol again. Identify whether the failing
+  operation uses WebDAV or the native File Provider.
+  Preserve server content classification and committed-file
+  receipt checks, incompatible-file denial, synthetic icon
+  read-only behavior, and app-container restrictions.
+- P0: Standalone iOS sharing fails for both Photos and Files.
+  User signs using Keep app extensions (use main profile).
+  Investigate App Group availability, actual signed
+  entitlements, shared storage, attachment representations
+  and main-app handoff. Do not bypass sandbox restrictions.
+- LiveContainer Photos sharing also fails in LiveContainer
+  itself, independently of X-Center ID. Do not change the
+  working guest file reception unnecessarily.
+- Native fullscreen note editing scrolls incorrectly.
+  Use one bounded internally scrolling, non-resizing editor.
+- Native PDF external-opening button is obscured by the
+  system navigation bar. Move it above the PDF viewport.
+- Native audio player did not receive the approved web
+  redesign. Implement centered artwork and track metadata,
+  timeline and bottom playback controls.
+- Increase the glassy menu bar icon slightly.
+
+Batch 39 implements the native preview layout changes,
+native audio presentation, larger tray icon, improved generic
+iOS attachment loading and clearer share-extension errors.
+
+The shared App Group signing issue remains a hypothesis
+until the actual signed IPA and device behavior are checked.
+
+Finder mutation logic deliberately remains unchanged
+pending a real failed-copy trace.
+
+Distribution queue remains AUTHN-311 through AUTHN-314.
+Reuse the existing AUTHN-046 Android signing work and
+scripts/generate-altsource.py rather than generating a
+replacement signing identity or duplicating the generator.
+
+The recorded branch divergence before queue publication:
+main had one unique commit; testing had 300 unique commits.
+
+No merge, nightly release publication, production deployment
+or version increment is performed in this batch.
+
+
+### 9 December — Finder mounted-volume trace and correction
+
+Batch 39 applied native fullscreen editor, native audio,
+PDF action positioning, share-extension diagnostics and
+larger menu bar icon changes.
+
+The user approved the bounded editor illustration.
+
+Batch 39 TypeScript reported an unsupported TextInput
+nestedScrollEnabled property. Batch 40 removes it and the
+explicit scroll-indicator property while retaining internal
+native scrolling and the bounded editor layout.
+
+All eight 1.9.9 packaging jobs completed successfully.
+
+Mounted Finder acceptance:
+- MP3 into music library: failed.
+- Markdown into notes library: failed.
+- Markdown into photo library: failed, as expected.
+- Ordinary folder copy: produced a separate longer trace.
+
+The library diagnostic log confirms repeated:
+  PUT 201 with zero declared bytes
+  LOCK 200
+  UNLOCK 422
+  LOCK 201
+
+The ordinary folder sequence also contains PUT 411,
+showing that a PUT was rejected by the Content-Length
+validation before the server upload could proceed.
+
+Batch 40 separates WebDAV lock release from content commit.
+Provisional library files remain local across UNLOCK and
+subsequent LOCK, with bounded expiry and stable identity.
+
+Chunked account file PUT requests are measured using a
+private, immediately unlinked temporary file, with a
+512 MiB limit for unknown-length uploads. Existing
+known-length uploads retain their normal limits.
+
+Actual content is submitted through the existing
+server-validated upload protocol. The incompatible-library
+denial, commit receipt checks, application storage policies
+and synthetic icon protections are unchanged.
+
+New diagnostics report HTTP framing, measured byte count,
+folder kind, resource category and mutation phase without
+private names, paths, identifiers or credentials.
+
+The Finder correction still requires mounted-volume
+acceptance after packaging. The ordinary-folder trace
+alone does not establish that its final uploaded content
+persisted correctly.
+
+Production remains on 1.9.9. No deployment or version
+increment is performed in this batch.
+
+
+### 9 December — Finder protocol regression validation
+
+Batch 40 passed TypeScript and JavaScript syntax checks.
+The existing desktop suite stopped at 16/17 because an
+incorrectly escaped Content-Length regex rejected valid
+numeric headers with HTTP 400.
+
+Batch 41 corrected the regex without changing the existing
+lock, revision or synthetic icon assertions.
+
+The complete original desktop suite passed.
+
+Added finder-upload.test.mjs to retain the observed Finder
+write sequence as a narrow automated regression test:
+- Preliminary zero-byte library PUT.
+- Lock, unlock and relock without committing an empty file.
+- Chunked Notes and Music uploads.
+- Actual committed content readback.
+- Incompatible library rejection and provisional cleanup.
+- Unknown-length ordinary folder uploads.
+- AppleDouble metadata isolation.
+- Account-file COPY duplication and readback.
+
+The expanded desktop suite passed.
+
+The test uses synthetic content and a mock backend. It
+does not establish the real mounted macOS volume behavior
+or validate the actual server content classifier.
+
+Native TypeScript and share-extension preparation passed.
+Native photo offsets, approved web audio presentation,
+destination browsing and server authorization were not changed.
+
+Standalone iOS sharing now has improved file-representation
+fallbacks and diagnostics that distinguish unavailable shared
+App Group storage from attachment-copy failures.
+
+Compatibility with re-signing using Keep app extensions
+(use main profile) remains unverified. If the required
+App Group entitlement is unavailable, the signing issue
+must be addressed without bypassing iOS sandbox restrictions.
+
+LiveContainer Photos sharing is independently broken in
+LiveContainer itself, according to user acceptance.
+
+Proceed with 1.9.10, mobile build 55, packaging.

@@ -378,7 +378,7 @@ else {
         throw new Error('Finder volume icon is unavailable.');
 
       const trayImage=nativeImage.createFromBuffer(
-        volumeImage.resize({width:36,height:36}).toPNG(),
+        volumeImage.resize({width:42,height:42}).toPNG(),
         {scaleFactor:2}
       );
 

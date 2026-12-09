@@ -190,7 +190,10 @@ export default function NativePdfPreview({
   const pageWidth=Math.max(160,windowWidth-40)*zoom;
   const pageHeight=page?pageWidth*page.height/page.width:0;
 
-  return <View style={{gap:6,flex:1,minHeight:0}}>
+  return <View style={{gap:6,flex:1,minHeight:0,overflow:'hidden'}}>
+    <View style={{flexShrink:0,alignItems:'flex-start'}}>
+      {button('Download or open externally',onDownload)}
+    </View>
     {!pdf?<Text style={{color:colors.muted}}>
       Inline PDF rendering is unavailable in this build.
     </Text>:null}
@@ -233,6 +236,5 @@ export default function NativePdfPreview({
       {error}
     </Text>}
 
-    {button('Download or open externally',onDownload)}
   </View>;
 }

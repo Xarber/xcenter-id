@@ -9,6 +9,8 @@ import {promisify} from 'node:util';
 import {issuer} from './navigation.mjs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
+import {mkdtemp,open,unlink,rmdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {createFinderAccounts,sessionName,switcherName} from './finder-accounts.mjs';
 import {createListingCache} from './finder-listing-cache.mjs';
 import {validEntryId} from './finder-entries.mjs';
@@ -133,6 +135,119 @@ export function finderHandler({password, list, download, write, protectedFolders
     }
     return Buffer.concat(chunks);
   }
+  const maximumChunkedUpload=512*1024*1024;
+
+  async function spoolChunkedUpload(request,signal){
+    const directory=await mkdtemp(
+      join(tmpdir(),'xid-finder-upload-')
+    );
+
+    const filename=join(directory,'body');
+    let handle;
+    let size=0;
+
+    try{
+      handle=await open(filename,'wx+',0o600);
+
+      // macOS permits an open file descriptor to remain
+      // usable after its directory entry is removed.
+      // No named plaintext file remains during the upload.
+      await unlink(filename);
+      await rmdir(directory);
+
+      for await(const chunk of request.iterator({
+        destroyOnReturn:false
+      })){
+        if(signal.aborted)
+          throw Object.assign(
+            new Error('Upload interrupted.'),
+            {status:400}
+          );
+
+        if(size+chunk.length>maximumChunkedUpload)
+          throw Object.assign(
+            new Error('Chunked upload exceeds 512 MiB.'),
+            {status:413}
+          );
+
+        let offset=0;
+
+        while(offset<chunk.length){
+          const {bytesWritten}=await handle.write(
+            chunk,
+            offset,
+            chunk.length-offset,
+            size+offset
+          );
+
+          if(!bytesWritten)
+            throw new Error('Could not buffer upload.');
+
+          offset+=bytesWritten;
+        }
+
+        size+=chunk.length;
+      }
+
+      if(signal.aborted||!request.complete)
+        throw Object.assign(
+          new Error('Upload interrupted.'),
+          {status:400}
+        );
+
+      const file=handle;
+
+      return {
+        size,
+        async *chunks(){
+          let position=0;
+
+          while(position<size){
+            if(signal.aborted)
+              throw Object.assign(
+                new Error('Upload interrupted.'),
+                {status:400}
+              );
+
+            const buffer=Buffer.allocUnsafe(
+              Math.min(256*1024,size-position)
+            );
+
+            const {bytesRead}=await file.read(
+              buffer,0,buffer.length,position
+            );
+
+            if(!bytesRead)
+              throw new Error('Buffered upload was truncated.');
+
+            position+=bytesRead;
+            yield buffer.subarray(0,bytesRead);
+          }
+        },
+
+        async close(){
+          await file.close();
+        }
+      };
+    }catch(error){
+      request.resume();
+
+      if(handle)
+        await handle.close().catch(()=>{});
+
+      await unlink(filename).catch(()=>{});
+      await rmdir(directory).catch(()=>{});
+
+      if(error.code==='ENOSPC'||error.code==='EDQUOT')
+        throw Object.assign(
+          new Error('Insufficient local upload storage.'),
+          {status:507}
+        );
+
+      throw error;
+    }
+  }
+
   function stripFolderSuffix(name){
     if(typeof name!=='string')return null;
     for(const ext of ['.library','.folder']){
@@ -189,6 +304,11 @@ export function finderHandler({password, list, download, write, protectedFolders
   return async (request, response) => {
     const send = (status, headers = {}, body) => response.writeHead(status, {'Cache-Control': 'no-store', ...headers}).end(body);
 
+    let mutationFolderKind='unknown';
+    let mutationResource='unknown';
+    let mutationPhase='request';
+    let measuredBytes;
+
     if(['LOCK','UNLOCK','PUT','COPY','MOVE','DELETE','MKCOL'].includes(request.method)){
       response.once('finish',()=>{
         const bytes=Number(request.headers['content-length']??0);
@@ -200,7 +320,17 @@ export function finderHandler({password, list, download, write, protectedFolders
           'bytes='+(
             Number.isSafeInteger(bytes)&&bytes>=0
               ?bytes:0
-          )
+          ),
+          'framing='+(
+            request.headers['content-length']!==undefined
+              ?'length'
+              :request.headers['transfer-encoding']==='chunked'
+                ?'chunked':'none'
+          ),
+          'received='+(measuredBytes??'unknown'),
+          'folder='+mutationFolderKind,
+          'resource='+mutationResource,
+          'phase='+mutationPhase
         );
       });
     }
@@ -310,6 +440,17 @@ export function finderHandler({password, list, download, write, protectedFolders
         try{
         const {entry,parent}=await locate(path);
         const name=path.at(-1), key=keyFor(path);
+
+        mutationFolderKind=
+          isLibraryFolder(parent)?parent.kind:
+          isAccountFolder(parent)?'regular':'other';
+
+        mutationResource=
+          entry?.metadata?'icon':
+          entry?.ephemeral?'metadata':
+          entry?.probe?'provisional':
+          entry?'existing':'new';
+
         if(!name)return send(403);
         if(entry?.metadata){
           if(request.method==='DELETE'){
@@ -341,13 +482,22 @@ export function finderHandler({password, list, download, write, protectedFolders
           const lock=lockAt(path);
           if(!lock||request.headers['lock-token']!=='<'+lock.token+'>')return send(409);
           locks.delete(key);
-          const probeKey=transientKey(parent?.id,name);
-          if(lock.pendingUpload||
-             entry?.probe||
-             liveTransient(zeroProbes,probeKey)){
-            zeroProbes.delete(probeKey);
-            return send(422);
+
+          const probe=liveTransient(
+            zeroProbes,
+            transientKey(parent?.id,name)
+          );
+
+          if(probe){
+            // Finder can unlock and relock an empty
+            // provisional resource before sending its data.
+            probe.expires=Date.now()+300_000;
+
+            mutationPhase='release-provisional-lock';
+          }else{
+            mutationPhase='release-lock';
           }
+
           return send(204);
         }
         if(!permitted(request,path))return send(423);
@@ -362,8 +512,26 @@ export function finderHandler({password, list, download, write, protectedFolders
         if(request.method==='PUT'){
           if(entry?.directory)return send(405);
           if(!parent)return send(409);
-          const size=Number(request.headers['content-length']);
-          if(!Number.isSafeInteger(size)||size<0)return send(411);
+          const rawLength=request.headers['content-length'];
+
+          const chunked=rawLength===undefined&&
+            request.headers['transfer-encoding']?.toLowerCase()==='chunked';
+
+          if(rawLength===undefined&&!chunked){
+            mutationPhase='missing-length';
+            return send(411);
+          }
+
+          if(rawLength!==undefined&&
+             !/^\d+$/.test(rawLength))
+            return send(400);
+
+          let size=rawLength===undefined
+            ?undefined:Number(rawLength);
+
+          if(size!==undefined&&
+             (!Number.isSafeInteger(size)||size<0))
+            return send(400);
           const lock=lockAt(path);
           if(lock&&lock.revision!==(entry?.revision??null))return send(412);
           if(request.headers['if-none-match']==='*'&&entry)return send(412);
@@ -372,41 +540,127 @@ export function finderHandler({password, list, download, write, protectedFolders
             // Do not silently overwrite an already persisted
             // file. Existing artifacts require explicit cleanup.
             if(entry&&!entry.ephemeral)return send(409);
+            mutationPhase='local-metadata';
+
             const data=await readLimited(request,512*1024);
+            measuredBytes=data.length;
+
             if(ephemeralFiles.size>=256)ephemeralFiles.delete(ephemeralFiles.keys().next().value);
             const item={id:'ephemeral:'+randomUUID(),name,parentId:parent.id,size:data.length,data,created:Date.now(),revision:randomUUID(),directory:false,ephemeral:true,expires:Date.now()+600_000};
             ephemeralFiles.set(transientKey(parent.id,name),item);
             if(lock)lock.revision=item.revision;
             return send(entry?204:201);
           }
-          if(isLibraryFolder(parent)&&size===0&&(!entry||entry.probe)){
-            request.resume();
-            // macOS may send the preliminary empty PUT before
-            // requesting a lock, or without requesting one.
-            // Keep it local until the real upload is committed.
-            for(const [probeKey,probe] of zeroProbes){
-              if(probe.expires<=Date.now())zeroProbes.delete(probeKey);
+          let buffered;
+
+          try{
+            if(chunked){
+              if(!isAccountFolder(parent)){
+                mutationPhase='unsupported-framing';
+                return send(411);
+              }
+
+              mutationPhase='receive-chunked';
+
+              buffered=await spoolChunkedUpload(
+                request,controller.signal
+              );
+
+              size=buffered.size;
+              measuredBytes=size;
+
+              if(!await Promise.resolve(isAuthorized()).catch(()=>false))
+                return send(401);
             }
-            if(zeroProbes.size>=128&&!entry?.probe)return send(507);
-            const probe={id:'probe:'+randomUUID(),name,parentId:parent.id,size:0,created:Date.now(),revision:randomUUID(),directory:false,probe:true,expires:lock?.expires??Date.now()+300_000};
-            zeroProbes.set(transientKey(parent.id,name),probe);
-            if(lock){
-              lock.pendingUpload=true;
-              lock.revision=probe.revision;
+
+            if(isLibraryFolder(parent)&&
+               size===0&&(!entry||entry.probe)){
+              request.resume();
+
+              for(const [probeKey,probe] of zeroProbes){
+                if(probe.expires<=Date.now())
+                  zeroProbes.delete(probeKey);
+              }
+
+              if(zeroProbes.size>=128&&!entry?.probe)
+                return send(507);
+
+              // Repeated preliminary writes retain the
+              // provisional resource's identity and ETag.
+              const probe=entry?.probe?entry:{
+                id:'probe:'+randomUUID(),
+                name,
+                parentId:parent.id,
+                size:0,
+                created:Date.now(),
+                revision:randomUUID(),
+                directory:false,
+                probe:true
+              };
+
+              probe.expires=lock?.expires??Date.now()+300_000;
+
+              zeroProbes.set(
+                transientKey(parent.id,name),probe
+              );
+
+              if(lock)
+                lock.revision=probe.revision;
+
+              measuredBytes=0;
+              mutationPhase='provisional';
+
+              return send(entry?204:201);
             }
+
+            const realEntry=entry?.probe?undefined:entry;
+
+            mutationPhase='server-upload';
+
+            // The server still validates actual file bytes,
+            // permissions, library type and storage quota.
+            // write.put still checks the committed-file ID.
+            await write.put(
+              parent.id,
+              name,
+              realEntry,
+              size,
+              buffered?buffered.chunks():request,
+              controller.signal
+            );
+
+            measuredBytes=size;
+
+            zeroProbes.delete(
+              transientKey(parent.id,name)
+            );
+
+            lookup.invalidate();
+
+            if(lock)
+              lock.revision=(await locate(path)).entry?.revision??null;
+
+            mutationPhase='committed';
+
             return send(entry?204:201);
+          }catch(error){
+            mutationPhase='upload-failed';
+
+            // A rejected upload must not leave a provisional
+            // resource pretending to be a completed file.
+            if(entry?.probe){
+              zeroProbes.delete(
+                transientKey(parent.id,name)
+              );
+
+              if(lock)lock.revision=null;
+            }
+
+            throw error;
+          }finally{
+            if(buffered)
+              await buffered.close().catch(()=>{});
           }
-          const realEntry=entry?.probe?undefined:entry;
-          // The server validates the actual bytes and commits the transfer.
-          // Keep the probe until that operation has genuinely succeeded.
-          await write.put(parent.id,name,realEntry,size,request,controller.signal);
-          zeroProbes.delete(transientKey(parent.id,name));
-          lookup.invalidate();
-          if(lock){
-            lock.pendingUpload=false;
-            lock.revision=(await locate(path)).entry?.revision??null;
-          }
-          return send(entry?204:201);
         }
         request.resume();
         if(!entry)return send(404);

@@ -95,6 +95,8 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
       contentStyle={{backgroundColor:props.colors.background}}>
       <FileScreenSurface
         nativePdf={screen.preview?.kind==='pdfs'}
+        boundedText={screen.preview?.kind==='notes'||screen.preview?.kind==='code'}
+        boundedAudio={screen.preview?.kind==='music'||screen.preview?.kind==='recordings'}
         preview={!!screen.preview}
       >
         {screen.preview?<LibraryViewer mode="preview" onBack={()=>pop(screen.key)} initialFileId={screen.preview.item.id} kind={screen.preview.kind} items={screen.preview.items}
@@ -312,18 +314,32 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
 }
 
 
-function FileScreenSurface({nativePdf,preview,children}:{
+function FileScreenSurface({
+  nativePdf,
+  boundedText,
+  boundedAudio,
+  preview,
+  children
+}:{
   nativePdf:boolean;
+  boundedText:boolean;
+  boundedAudio:boolean;
   preview:boolean;
   children:ReactNode;
 }){
-  if(nativePdf){
-    // Native PDFView requires a bounded viewport. SafeAreaView
-    // calculates its actual dimensions in either orientation.
+  if(nativePdf||boundedText||boundedAudio){
     return <SafeAreaView
       edges={['top','bottom','left','right']}
       style={{flex:1,minHeight:0}}>
-      {children}
+      {boundedText?
+        <KeyboardAvoidingView
+          behavior={Platform.OS==='ios'?'padding':undefined}
+          style={{flex:1,minHeight:0}}>
+          {children}
+        </KeyboardAvoidingView>:
+        <View style={{flex:1,minHeight:0}}>
+          {children}
+        </View>}
     </SafeAreaView>;
   }
 
