@@ -59,10 +59,18 @@ test('Finder timing records contain only anonymous allowed fields',async t=>{
   assert.ok(!content.includes('private'));
   assert.ok(!content.includes('secret'));
 
-  assert.equal(
-    (await stat(file)).mode&0o777,
-    0o600
-  );
+  // Windows exposes synthetic POSIX mode bits.
+  // Keep the strict privacy assertion on Unix systems.
+  const info=await stat(file);
+
+  assert.ok(info.isFile());
+
+  if(process.platform!=='win32'){
+    assert.equal(
+      info.mode&0o777,
+      0o600
+    );
+  }
 });
 
 test('Finder timing instrumentation records actual HTTP request lifecycle',async t=>{

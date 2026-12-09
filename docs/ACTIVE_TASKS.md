@@ -4321,3 +4321,45 @@ Outstanding acceptance and agentic work:
 The Finder initiation delay is not yet fixed.
 The standalone iOS sharing defect is not yet fixed.
 All outstanding agentic tasks remain queued.
+
+
+### 9 December — 1.9.12 Windows build validation correction
+
+Batch 75 successfully deployed synchronized API and
+web version 1.9.12 at revision
+73ea607102f830a4a4b9e250701b3e02b5d1a1e1.
+
+Live favorite migration preserved all existing associations.
+Seven database integrity checks passed.
+Public HTML, JavaScript, CSS, OIDC discovery and anonymous
+access restrictions were verified.
+
+Desktop build run 48384917127:
+- macOS Apple Silicon passed.
+- macOS Intel passed.
+- Linux passed.
+- Windows failed one diagnostic filesystem permission test.
+
+Windows job 148592658203 reported 438 rather than 384
+when comparing POSIX mode bits. All other 24 tests passed.
+
+Batch 76 adjusts the test to account for Windows
+filesystem permission semantics while retaining strict
+0600 validation on Unix systems and all anonymous-data
+allowlist assertions on every platform.
+
+No application runtime, authorization, logging behavior,
+API, web bundle or release version is changed.
+
+Dispatch a replacement desktop build from the corrected
+commit. Existing successful desktop artifacts remain valid.
+
+The native workflow remains associated with the original
+1.9.12 release revision.
+
+The actual Finder initiation delay remains unresolved.
+Collect the persistent timing log from the new macOS
+desktop build after reproducing the delayed transfer.
+
+No additional production deployment is required for
+this test-only correction.
