@@ -1,9 +1,9 @@
 import {useEffect,useState} from 'react';
-import {Pressable,Text,View} from 'react-native';
+import {Image,Pressable,StyleSheet,Text,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer,VideoView} from 'expo-video';
 import {useEvent} from 'expo';
-import {accountHost} from './native-account';
+import {accountHost,nativeRequest} from './native-account';
 import {durationLabel} from './media-library';
 export default function MediaPlayer({id,token,onTime,onDuration,paused=false,immersive=false,onToggleChrome}:{immersive?:boolean;onToggleChrome?:()=>void;paused?:boolean;id:string;token:string;onTime:(time:number)=>void;onDuration:(duration:number)=>void}){
   const player=useVideoPlayer({uri:accountHost+'/account/files/'+id+'?media=1',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},useCaching:false},p=>{p.timeUpdateEventInterval=.2;});
@@ -11,11 +11,29 @@ export default function MediaPlayer({id,token,onTime,onDuration,paused=false,imm
   const {currentTime}=useEvent(player,'timeUpdate',{currentTime:0,currentLiveTimestamp:null,currentOffsetFromLive:null,bufferedPosition:0});
   const status=useEvent(player,'statusChange',{status:player.status});
   const [muted,setMuted]=useState(false),[width,setWidth]=useState(1);
+  const [poster,setPoster]=useState('');
+  const [firstFrame,setFirstFrame]=useState(false);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setPoster('');
+    setFirstFrame(false);
+    void nativeRequest('files/'+id+'?preview=full',token,undefined,'GET',controller.signal)
+      .then(result=>{
+        if(!controller.signal.aborted&&typeof result?.preview==='string'){
+          setPoster('data:image/jpeg;base64,'+result.preview);
+        }
+      }).catch(()=>{});
+    return ()=>controller.abort();
+  },[id,token]);
   const duration=player.duration||0;
   useEffect(()=>{if(paused)player.pause();},[paused,player]);
   useEffect(()=>{onTime(currentTime);onDuration(duration);},[currentTime,duration]);
   return <View style={{flex:1,minHeight:0}}>
-    <Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?"Show preview controls":"Hide preview controls"} onPress={onToggleChrome}><View pointerEvents="none" style={{flex:1}}><VideoView player={player} style={{flex:1}} nativeControls={false} contentFit="contain" surfaceType="textureView"/></View></Pressable>
+    <Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?"Show preview controls":"Hide preview controls"} onPress={onToggleChrome}><View pointerEvents="none" style={{flex:1}}><VideoView player={player} style={{flex:1}} nativeControls={false} contentFit="contain" surfaceType="textureView" onFirstFrameRender={()=>setFirstFrame(true)}/>
+      {!firstFrame&&!!poster&&<View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+        <Image source={{uri:poster}} resizeMode="contain" style={{width:'100%',height:'100%'}} accessible={false}/>
+      </View>}
+    </View></Pressable>
     {!immersive&&<View style={{flexDirection:'row',alignItems:'center',gap:10,padding:10}}>
       <Pressable accessibilityRole="button" accessibilityLabel={isPlaying?'Pause':'Play'} onPress={()=>isPlaying?player.pause():player.play()}><Ionicons name={isPlaying?'pause':'play'} size={26} color="white"/></Pressable>
       <Text style={{color:'white'}}>{durationLabel(currentTime)}</Text>

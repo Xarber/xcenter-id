@@ -20,7 +20,26 @@
     "plugins": [
       "expo-web-browser",
       "expo-secure-store",
-      "expo-sharing",
+      [
+        "expo-sharing",
+        {
+          "ios": {
+            "enabled": true,
+            "activationRule": {
+              "supportsFileWithMaxCount": 1,
+              "supportsImageWithMaxCount": 1,
+              "supportsMovieWithMaxCount": 1,
+              "supportsAttachmentsWithMaxCount": 1
+            }
+          },
+          "android": {
+            "enabled": true,
+            "singleShareMimeTypes": [
+              "*/*"
+            ]
+          }
+        }
+      ],
       [
         "expo-camera",
         {

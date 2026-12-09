@@ -1,1 +1,18 @@
-{"platforms":["apple","android"],"apple":{"modules":["XIDFileDropModule"]},"android":{"modules":["it.xcenter.id.drop.XIDFileDropModule"]}}
+{
+  "platforms": [
+    "apple",
+    "android"
+  ],
+  "apple": {
+    "modules": [
+      "XIDFileDropModule",
+      "XIDPdfModule"
+    ]
+  },
+  "android": {
+    "modules": [
+      "it.xcenter.id.drop.XIDFileDropModule",
+      "it.xcenter.id.drop.XIDPdfModule"
+    ]
+  }
+}

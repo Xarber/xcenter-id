@@ -99,6 +99,27 @@ export function finderHandler({password, list, download, write, protectedFolders
   const locks=new Map();
   const removedIcons=new Map();
   const suffixAliases=new Map();
+  const libraryKinds=new Set(['library','photos','music','recordings','notes','pdfs','code','zip']);
+  const isLibraryFolder=e=>!!(e?.directory&&e.kind&&libraryKinds.has(e.kind));
+  const isFinderNoise=name=>name==='.DS_Store'||name.startsWith('._');
+  const ephemeralFiles=new Map();
+  const zeroProbes=new Map();
+  function transientKey(parentId,name){return JSON.stringify([parentId??null,name]);}
+  function liveTransient(map,key){
+    const item=map.get(key);
+    if(!item)return undefined;
+    if(item.expires<=Date.now()){map.delete(key);return undefined;}
+    return item;
+  }
+  async function readLimited(stream,maxBytes){
+    const chunks=[];let total=0;
+    for await(const chunk of stream){
+      total+=chunk.length;
+      if(total>maxBytes)throw Object.assign(new Error('File too large.'),{status:413});
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+  }
   function stripFolderSuffix(name){
     if(typeof name!=='string')return null;
     for(const ext of ['.library','.folder']){
@@ -190,9 +211,18 @@ export function finderHandler({password, list, download, write, protectedFolders
       }
       async function listedChildren(entry){
         const actual=await actualChildren(entry,!iconRemoved(entry.id,'Icon\r')&&!iconRemoved(entry.id,'._Icon\r'));
-        if(!iconMetadata)return actual;
-        const names=new Set(actual.map(child=>child.name.normalize('NFC').toLowerCase()));
-        const result=[...actual];
+        const extras=[];
+        if(isLibraryFolder(entry)){
+          const existingNames=new Set(actual.map(c=>c.name));
+          for(const [k,item] of zeroProbes){
+            if(item.expires<=Date.now()){zeroProbes.delete(k);continue;}
+            if(item.parentId===entry.id&&!existingNames.has(item.name))extras.push(item);
+          }
+        }
+        const merged=[...actual,...extras];
+        if(!iconMetadata)return merged;
+        const names=new Set(merged.map(child=>child.name.normalize('NFC').toLowerCase()));
+        const result=[...merged];
         for(const child of actual){
           if(!child.directory||names.has(('._'+child.name).normalize('NFC').toLowerCase()))continue;
           const icon=await iconMetadata(child);
@@ -209,7 +239,9 @@ export function finderHandler({password, list, download, write, protectedFolders
             entry=(await iconChildren(entry)).find(child=>child.name===name);continue;
           }
           const children=await actualChildren(entry);
-          const existing=children.find(child=>child.name===name)??resolveSuffixAlias(entry.id,children,name);
+          const existing=children.find(child=>child.name===name)
+            ??resolveSuffixAlias(entry.id,children,name)
+            ??(isLibraryFolder(entry)?(liveTransient(zeroProbes,transientKey(entry.id,name))??liveTransient(ephemeralFiles,transientKey(entry.id,name))):undefined);
           if(!existing&&entry.root&&iconMetadata&&['._.','.VolumeIcon.icns'].includes(name)&&!children.some(child=>child.name.normalize('NFC').toLowerCase()===name.normalize('NFC').toLowerCase())){
             const icon=await iconMetadata(entry);
             const data=name==='._.'?icon?.root:icon?.volumeIcon;
@@ -276,13 +308,33 @@ export function finderHandler({password, list, download, write, protectedFolders
           if(lock&&lock.revision!==(entry?.revision??null))return send(412);
           if(request.headers['if-none-match']==='*'&&entry)return send(412);
           if(request.headers['if-match']&&request.headers['if-match']!=='*'&&request.headers['if-match']!=='"'+entry?.revision+'"')return send(412);
-          await write.put(parent.id,name,entry,size,request,controller.signal);
+          if(isLibraryFolder(parent)&&isFinderNoise(name)&&(!entry||entry.ephemeral)){
+            const data=await readLimited(request,512*1024);
+            if(ephemeralFiles.size>=256)ephemeralFiles.delete(ephemeralFiles.keys().next().value);
+            const item={id:'ephemeral:'+randomUUID(),name,parentId:parent.id,size:data.length,data,created:Date.now(),revision:randomUUID(),directory:false,ephemeral:true,expires:Date.now()+600_000};
+            ephemeralFiles.set(transientKey(parent.id,name),item);
+            if(lock)lock.revision=item.revision;
+            return send(entry?204:201);
+          }
+          if(isLibraryFolder(parent)&&size===0&&(!entry||entry.probe)){
+            request.resume();
+            if(zeroProbes.size>=128)zeroProbes.delete(zeroProbes.keys().next().value);
+            const probe={id:'probe:'+randomUUID(),name,parentId:parent.id,size:0,created:Date.now(),revision:randomUUID(),directory:false,probe:true,expires:Date.now()+60_000};
+            zeroProbes.set(transientKey(parent.id,name),probe);
+            if(lock)lock.revision=probe.revision;
+            return send(entry?204:201);
+          }
+          const realEntry=entry?.probe?undefined:entry;
+          if(entry?.probe)zeroProbes.delete(transientKey(parent.id,name));
+          await write.put(parent.id,name,realEntry,size,request,controller.signal);
           if(lock)lock.revision=(await locate(path)).entry?.revision??null;
           return send(entry?204:201);
         }
         request.resume();
         if(!entry)return send(404);
         if(request.method==='DELETE'){
+          if(entry.ephemeral){ephemeralFiles.delete(transientKey(parent?.id,name));locks.delete(key);return send(204);}
+          if(entry.probe){zeroProbes.delete(transientKey(parent?.id,name));locks.delete(key);return send(204);}
           await write.remove(entry,controller.signal);
           locks.delete(key);return send(204);
         }
@@ -300,6 +352,16 @@ export function finderHandler({password, list, download, write, protectedFolders
           if(!target.parent)return send(409);
           if(target.entry&&request.headers.overwrite==='F')return send(412);
           if(target.entry?.id===entry.id)return send(204);
+          if(entry.ephemeral||entry.probe){
+            const nextName=destination.at(-1);
+            if(target.parent.id!==parent?.id||
+              target.entry&&!(target.entry.ephemeral||target.entry.probe)||
+              entry.ephemeral&&!isFinderNoise(nextName))return send(409);
+            const map=entry.ephemeral?ephemeralFiles:zeroProbes;
+            map.delete(transientKey(parent?.id,name));
+            map.set(transientKey(target.parent.id,nextName),{...entry,name:nextName,parentId:target.parent.id,revision:randomUUID()});
+            locks.delete(key);return send(target.entry?204:201);
+          }
           await write.move(entry,target.parent.id,destination.at(-1),target.entry,controller.signal);
           if(entry.directory)recordSuffixAlias(target.parent.id,destination.at(-1));
           locks.delete(key);return send(target.entry?204:201);
@@ -329,6 +391,10 @@ export function finderHandler({password, list, download, write, protectedFolders
       }
       if (request.method === 'HEAD') return send(range ? 206 : 200, headers);
       if(entry.metadata)return send(range?206:200,headers,range?entry.metadata.subarray(range.start,range.end+1):entry.metadata);
+      if(entry.ephemeral||entry.probe){
+        const buf=entry.data??Buffer.alloc(0);
+        return send(range?206:200,headers,range?buf.subarray(range.start,range.end+1):buf);
+      }
       const upstream = await download(entry.id, controller.signal,entry);
       const source = Readable.fromWeb(upstream.body);
       response.writeHead(range ? 206 : 200, {'Cache-Control': 'no-store', ...headers});

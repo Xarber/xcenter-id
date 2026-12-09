@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
-import {Archive,BookOpen,Check,ChevronDown,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Mic,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Trash2,Volume2,VolumeX,WrapText} from 'lucide-react';
-import {buildZipTree,durationLabel,encodeWav,libraryLabel,type LibraryKind,type ZipEntry} from './media-library';
+import {Archive,BookOpen,Check,ChevronDown,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
+import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,libraryLabel,type LibraryKind,type ZipEntry} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
 
@@ -10,7 +10,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   kind:LibraryKind;items:LibraryEntry[];mediaBase:string;apiPrefix:string;canEdit:boolean;
   selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
   onDownload:(item:LibraryEntry)=>void;onDelete?:(item:LibraryEntry)=>void;
-  onRename?:(item:LibraryEntry)=>void;onShare?:(item:LibraryEntry)=>void;onMove?:(item:LibraryEntry)=>void;
+  onRename?:(item:LibraryEntry,name:string)=>Promise<unknown>;onShare?:(item:LibraryEntry)=>void;onMove?:(item:LibraryEntry)=>void;
   onCreateFile?:(name:string,bytes:Uint8Array)=>Promise<void>;onRefresh:()=>Promise<unknown>;
 }){
   const [selected,setSelected]=useState<string>('');
@@ -43,6 +43,10 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const [wrapCode,setWrapCode]=useState(()=>{try{return localStorage.getItem('xc-code-wrap')!=='off';}catch{return true;}});
   const [copied,setCopied]=useState(false);
   const copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const [fullscreen,setFullscreen]=useState(false);
+  const [renamingInline,setRenamingInline]=useState(false);
+  const [renameDraft,setRenameDraft]=useState('');
+  const [renamingBusy,setRenamingBusy]=useState(false);
   const [expandedZip,setExpandedZip]=useState<Set<string>>(()=>new Set());
   const [zip,setZip]=useState<{entries:ZipEntry[];total:number}|null>(null);
   const [zipError,setZipError]=useState('');
@@ -50,7 +54,14 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     setCopied(false);
     if(copyTimer.current){clearTimeout(copyTimer.current);copyTimer.current=null;}
     setExpandedZip(new Set());
+    setRenamingInline(false);
   },[active?.id]);
+  useEffect(()=>{
+    if(!fullscreen)return;
+    const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setFullscreen(false);};
+    window.addEventListener('keydown',onKey);
+    return ()=>window.removeEventListener('keydown',onKey);
+  },[fullscreen]);
   useEffect(()=>()=>{if(copyTimer.current)clearTimeout(copyTimer.current);},[]);
   useEffect(()=>{
     if(kind!=='zip'||!active){setZip(null);setZipError('');return;}
@@ -197,23 +208,39 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
         </li>)}
       </ul>
 
-      {active&&<div className="xc-library-stage">
+      {active&&<div className={fullscreen?'xc-library-stage xc-fullscreen':'xc-library-stage'} role={fullscreen?'dialog':undefined} aria-modal={fullscreen||undefined} aria-label={fullscreen?active.name:undefined}>
         <header className="xc-library-stage-head">
-          <strong title={active.name}>{active.name}</strong>
-          <div className="xc-actions">
-            {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={wrapCode?'Use horizontal scrolling':'Wrap long lines'} title={wrapCode?'Horizontal scrolling':'Wrap lines'} aria-pressed={wrapCode} onClick={toggleWrap}><WrapText size={16}/></button>}
-            {canEdit&&onRename&&<button type="button" className="xc-file-icon" aria-label={'Rename '+active.name} title="Rename" onClick={()=>onRename(active)}><Pencil size={16}/></button>}
-            {onShare&&<button type="button" className="xc-file-icon" aria-label={'Share '+active.name} title="Share" onClick={()=>onShare(active)}><Share2 size={16}/></button>}
-            {canEdit&&onMove&&<button type="button" className="xc-file-icon" aria-label={'Move '+active.name} title="Move" onClick={()=>onMove(active)}><FolderInput size={16}/></button>}
-            {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={copied?'Copied code':'Copy code'} title={copied?'Copied':'Copy'} onClick={()=>{
-              void navigator.clipboard?.writeText(text);
-              setCopied(true);
-              if(copyTimer.current)clearTimeout(copyTimer.current);
-              copyTimer.current=setTimeout(()=>setCopied(false),2000);
-            }}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}
-            <button type="button" className="xc-file-icon" aria-label={'Download '+active.name} title="Download" onClick={()=>onDownload(active)}><Download size={16}/></button>
-            {onDelete&&<button type="button" className="xc-file-icon" aria-label={'Delete '+active.name} title="Delete" onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
-          </div>
+          {renamingInline?<form className="xc-inline-rename" onSubmit={event=>{
+            event.preventDefault();
+            const next=renameDraft.trim();
+            if(!next||!onRename||renamingBusy)return;
+            setRenamingBusy(true);
+            void Promise.resolve().then(()=>onRename(active,next))
+              .then(()=>setRenamingInline(false))
+              .catch(error=>setStatus(error instanceof Error?error.message:'Could not rename file.'))
+              .finally(()=>setRenamingBusy(false));
+          }}>
+            <input autoFocus aria-label="File name" maxLength={160} required value={renameDraft} onChange={e=>setRenameDraft(e.currentTarget.value)} onKeyDown={e=>{if(e.key==='Escape')setRenamingInline(false);}}/>
+            <button type="submit" className="xc-file-icon" aria-label="Confirm rename" title="Confirm" disabled={renamingBusy||!renameDraft.trim()}><Check size={16}/></button>
+            <button type="button" className="xc-file-icon" aria-label="Cancel rename" title="Cancel" disabled={renamingBusy} onClick={()=>setRenamingInline(false)}><X size={16}/></button>
+          </form>:<>
+            <strong title={active.name}>{active.name}</strong>
+            <div className="xc-actions">
+              {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={wrapCode?'Use horizontal scrolling':'Wrap long lines'} title={wrapCode?'Horizontal scrolling':'Wrap lines'} aria-pressed={wrapCode} onClick={toggleWrap}><WrapText size={16}/></button>}
+              {onRename&&<button type="button" className="xc-file-icon" aria-label={'Rename '+active.name} title="Rename" onClick={()=>{setRenameDraft(active.name);setRenamingInline(true);}}><Pencil size={16}/></button>}
+              {onShare&&<button type="button" className="xc-file-icon" aria-label={'Share '+active.name} title="Share" onClick={()=>onShare(active)}><Share2 size={16}/></button>}
+              {canEdit&&onMove&&<button type="button" className="xc-file-icon" aria-label={'Move '+active.name} title="Move" onClick={()=>onMove(active)}><FolderInput size={16}/></button>}
+              {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={copied?'Copied code':'Copy code'} title={copied?'Copied':'Copy'} onClick={()=>{
+                void navigator.clipboard?.writeText(text);
+                setCopied(true);
+                if(copyTimer.current)clearTimeout(copyTimer.current);
+                copyTimer.current=setTimeout(()=>setCopied(false),2000);
+              }}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}
+              <button type="button" className="xc-file-icon" aria-label={fullscreen?'Exit full screen':'Full screen'} title={fullscreen?'Exit full screen':'Full screen'} aria-pressed={fullscreen} onClick={()=>setFullscreen(v=>!v)}>{fullscreen?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
+              <button type="button" className="xc-file-icon" aria-label={'Download '+active.name} title="Download" onClick={()=>onDownload(active)}><Download size={16}/></button>
+              {onDelete&&<button type="button" className="xc-file-icon" aria-label={'Delete '+active.name} title="Delete" onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
+            </div>
+          </>}
         </header>
 
         {audio&&<div className="xc-audio-card">
@@ -271,15 +298,15 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
         </div>}
 
         {(kind==='notes'||kind==='code')&&(loadingText?<p>Loading…</p>:editing?<div className="xc-stack">
-          <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={14} value={draft} onChange={e=>setDraft(e.currentTarget.value)}/>
+          <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={fullscreen?24:14} value={draft} onChange={e=>setDraft(e.currentTarget.value)}/>
           <div className="xc-actions">
             <button type="button" className="xc-button xc-primary" disabled={saving} onClick={()=>void saveNote()}>Save</button>
             <button type="button" className="xc-button xc-secondary" disabled={saving} onClick={()=>{setDraft(text);setEditing(false);}}>Cancel</button>
           </div>
         </div>:<div className="xc-stack">
-          {kind==='code'?<pre className={'xc-code-view '+(wrapCode?'xc-code-wrap':'xc-code-scroll')}><code>{text.split('\n').map((line,idx)=><span key={idx} className="xc-code-line"><span className="xc-code-num">{idx+1}</span>{line}</span>)}</code></pre>:
+          {kind==='code'?<pre className={'xc-code-view '+(wrapCode?'xc-code-wrap':'xc-code-scroll')}><code>{text.split('\n').map((line,idx)=><span key={idx} className="xc-code-line"><span className="xc-code-num">{idx+1}</span><span>{highlightCodeLine(line,active.name).map((tok,tIdx)=>tok.type==='plain'?tok.text:<span key={tIdx} className={'xc-tok-'+tok.type}>{tok.text}</span>)}</span></span>)}</code></pre>:
             <pre className="xc-note-view">{text}</pre>}
-          {canEdit&&<div><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button></div>}
+          {canEdit&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
         </div>)}
         {!!status&&<p role="status">{status}</p>}
       </div>}

@@ -115,3 +115,90 @@ export function buildZipTree(entries:ZipEntry[],expanded:ReadonlySet<string>):Zi
   walk(root,0);
   return rows;
 }
+
+const clientCodeExt=/\.(?:js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|kts|swift|c|cpp|cc|h|hpp|m|mm|cs|php|sh|bash|zsh|sql|html|css|scss|less|json|yaml|yml|toml|xml|ini|conf|env|lock)$/i;
+const clientNoteExt=/\.(?:txt|md|markdown|rtf|csv|tsv|log|org)$/i;
+
+/** Infer library kind from client-side magic bytes and filename for upload eligibility filtering. */
+export function detectClientFileKind(bytes:Uint8Array,name:string):LibraryKind|null{
+  if(!bytes?.length)return null;
+  const ascii=(start:number,end:number)=>String.fromCharCode(...bytes.subarray(start,Math.min(bytes.length,end)));
+  const headText=ascii(0,1024);
+  if(headText.includes('%PDF-'))return 'pdfs';
+  if(bytes.length>=4&&bytes[0]===0x50&&bytes[1]===0x4b&&((bytes[2]===0x03&&bytes[3]===0x04)||(bytes[2]===0x05&&bytes[3]===0x06)||(bytes[2]===0x07&&bytes[3]===0x08)))return 'zip';
+  if(bytes.length>=12&&ascii(0,4)==='RIFF'&&ascii(8,12)==='WAVE')return 'recordings';
+  if(bytes.length>=4&&ascii(0,4)==='caff')return 'recordings';
+  if(bytes.length>=5&&ascii(0,5)==='#!AMR')return 'recordings';
+  if(bytes.length>=36&&ascii(0,4)==='OggS'&&headText.includes('OpusHead'))return 'recordings';
+  if((bytes[0]===0xff&&bytes[1]===0xd8)||(bytes[0]===0x89&&bytes[1]===0x50)||(ascii(0,4)==='RIFF'&&ascii(8,12)==='WEBP')||(ascii(0,4)==='GIF8')||/\.(?:mp4|m4v|mov|webm|heic|heif|png|jpe?g|webp|gif|bmp|tiff?)$/i.test(name)){
+    return 'photos';
+  }
+  if(ascii(0,3)==='ID3'||ascii(0,4)==='fLaC'||(ascii(0,4)==='FORM'&&(ascii(8,12)==='AIFF'||ascii(8,12)==='AIFC'))||(ascii(4,8)==='ftyp'&&(ascii(8,12)==='M4A '||ascii(8,12)==='M4B '))||ascii(0,4)==='OggS')return 'music';
+  if(clientCodeExt.test(name))return 'code';
+  if(clientNoteExt.test(name)||!/\.[A-Za-z0-9]{1,8}$/.test(name))return 'notes';
+  return null;
+}
+
+/** Whether a folder can receive all incoming shared files. */
+export function isFolderEligibleForUpload(folderKind:string|null|undefined,incomingKinds:(LibraryKind|null)[]){
+  if(!folderKind)return true;
+  if(incomingKinds.some(k=>!k))return false;
+  if(folderKind==='library')return new Set(incomingKinds).size===1;
+  return incomingKinds.every(k=>k===folderKind);
+}
+
+export type CodeTokenType='plain'|'keyword'|'string'|'comment'|'number'|'type';
+export type CodeToken={text:string;type:CodeTokenType};
+
+const keywordSets=new Set([
+  'async','await','break','case','catch','class','const','continue','default','defer','delete','do','else','enum','export','extends','false','finally','for','from','fun','func','function','go','if','import','in','interface','is','let','match','mut','new','nil','null','package','private','pub','public','return','select','self','static','struct','super','switch','this','throw','true','try','type','typeof','undefined','val','var','void','while','with','yield','def','elif','except','lambda','None','True','False','SELECT','FROM','WHERE','INSERT','INTO','VALUES','UPDATE','DELETE','CREATE','TABLE','JOIN','ORDER','BY','GROUP','LIMIT',
+]);
+
+/** Tokenize one line of code into safe syntax-highlighting spans. */
+export function highlightCodeLine(line:string,filename:string):CodeToken[]{
+  const ext=(filename.split('.').pop()??'').toLowerCase();
+  if(!['js','mjs','cjs','ts','tsx','jsx','py','rb','go','rs','java','kt','kts','swift','c','cpp','cc','h','hpp','m','mm','cs','php','sh','bash','zsh','sql','json','css','scss','yaml','yml','toml','html','xml'].includes(ext)){
+    return [{text:line,type:'plain'}];
+  }
+  const tokens:CodeToken[]=[];
+  const push=(text:string,type:CodeTokenType)=>{
+    if(!text)return;
+    const prev=tokens.at(-1);
+    if(prev&&prev.type===type)prev.text+=text;
+    else tokens.push({text,type});
+  };
+  let i=0;
+  const hashComment=['py','rb','sh','bash','zsh','yaml','yml','toml'].includes(ext);
+  while(i<line.length){
+    const ch=line[i];
+    if(ch==='/'&&line[i+1]==='/'){push(line.slice(i),'comment');break;}
+    if(ch==='/'&&line[i+1]==='*'){
+      const end=line.indexOf('*/',i+2);
+      const stop=end<0?line.length:end+2;
+      push(line.slice(i,stop),'comment');i=stop;continue;
+    }
+    if(hashComment&&ch==='#'){push(line.slice(i),'comment');break;}
+    if(ext==='sql'&&ch==='-'&&line[i+1]==='-'){push(line.slice(i),'comment');break;}
+    if(ch==='"'||ch==="'"||ch==='`'){
+      let j=i+1;
+      while(j<line.length&&line[j]!==ch){
+        if(line[j]==='\\')j+=2;
+        else j++;
+      }
+      const stop=Math.min(line.length,j+1);
+      push(line.slice(i,stop),'string');i=stop;continue;
+    }
+    if(/[0-9]/.test(ch)&&(i===0||!/[A-Za-z0-9_$]/.test(line[i-1]))){
+      const match=/^(?:0x[0-9a-fA-F_]+|[0-9][0-9_]*(?:\.[0-9_]+)?)/.exec(line.slice(i));
+      if(match){push(match[0],'number');i+=match[0].length;continue;}
+    }
+    if(/[A-Za-z_$]/.test(ch)){
+      const match=/^[A-Za-z_$][A-Za-z0-9_$]*/.exec(line.slice(i));
+      const word=match?.[0]??ch;
+      const type=keywordSets.has(word)?'keyword':/^[A-Z][A-Za-z0-9_]*$/.test(word)?'type':'plain';
+      push(word,type);i+=word.length;continue;
+    }
+    push(ch,'plain');i++;
+  }
+  return tokens.length?tokens:[{text:line,type:'plain'}];
+}

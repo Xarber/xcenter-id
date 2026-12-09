@@ -1,3 +1,4 @@
+import type {LibraryPreviewArgs} from './LibraryViewer';
 import MediaPlayer from './MediaPlayer';
 import MediaEditor from './MediaEditor';
 import LibraryViewer from './LibraryViewer';
@@ -76,6 +77,7 @@ export type NativeSectionsProps = {
     folder:string|null;
     openFolder:(id:string|null,name?:string)=>void;
     openContainer:(app:Container)=>void;
+    openPreview?:(args:LibraryPreviewArgs)=>void;
     transfers:ReturnType<typeof useFileTransfers>;
     active:boolean;
     refreshRevision:number;
@@ -859,8 +861,9 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {photoLibrary&&<View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>{paragraph('Photo library · '+photoItems.length+' photos')}{button(favoritesOnly?'All photos':'Favorites only',()=>setFavoritesOnly(value=>!value))}</View>}
         {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files" request={api} canEdit={!busy}
           selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
+          onOpenPreview={fileNavigation.openPreview?(item)=>fileNavigation.openPreview!({item,kind:folderKind,items:files?.files??[],token,mediaPathPrefix:'/account/files',apiPathPrefix:'files',request:api,canEdit:!busy,onDownload:(f:any)=>void shareDownload('files/'+f.id,f.name,token).catch(report),onRename:(f:any,name:string)=>api('files/'+f.id,{name},'PATCH').then(()=>refreshFiles()),onShare:(f:any)=>{setThumbnailAction({item:f,action:'share'});if(!friends.length)void api('friends').then(r=>setFriends(r.friends??[])).catch(report);},onMove:(f:any)=>chooseMove(f,false),onDelete:(f:any)=>confirm('Remove file?','This permanently removes the file.',()=>run(()=>mutate('files/'+f.id,{},'DELETE'),'File removed.')),onRefresh:refreshFiles}):undefined}
           onDownload={item=>void shareDownload('files/'+item.id,item.name,token).catch(report)}
-          onRename={item=>{setThumbnailName(item.name);setThumbnailAction({item,action:'rename'});}}
+          onRename={(item,name)=>api('files/'+item.id,{name},'PATCH').then(()=>refreshFiles())}
           onShare={item=>{setThumbnailAction({item,action:'share'});if(!friends.length)void api('friends').then(r=>setFriends(r.friends??[])).catch(report);}}
           onMove={item=>chooseMove(item,false)}
           onDelete={item=>confirm('Remove file?','This permanently removes the file.',()=>run(()=>mutate('files/'+item.id,{},'DELETE'),'File removed.'))}
@@ -881,7 +884,10 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {bulkAction==='move'?<>
               {[{id:null,label:'Your files'},...destinationLabels(fileDestinations,picked.filter(item=>item.folder).map(item=>item.id))].map(item=><Pressable key={item.id??'root'} accessibilityRole="radio" accessibilityState={{checked:moveTarget===item.id}} disabled={selection.working} onPress={()=>setMoveTarget(item.id)} style={{minHeight:44,justifyContent:'center',backgroundColor:moveTarget===item.id?colors.soft:colors.panel}}><Text style={{color:colors.ink}}>{item.label}</Text></Pressable>)}
               {button('Move',()=>void applyBulk('move',moveTarget).catch(report),selection.working||moveTarget===folder)}
-            </>:friends.length?friends.map(friend=><View key={friend.id}>{button('Share with @'+friend.username,()=>void applyBulk('share',friend.id).catch(report),selection.working)}</View>):paragraph('Invite a friend from Friends.')}
+            </>:friends.length?friends.map(friend=><Pressable key={friend.id} accessibilityRole="button" disabled={selection.working} onPress={()=>void applyBulk('share',friend.id).catch(report)} style={{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:10,paddingHorizontal:12,minHeight:48,borderRadius:10,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel}}>
+              {friend.avatar?<Image source={{uri:accountHost+friend.avatar}} style={{width:32,height:32,borderRadius:16}}/>:<Ionicons name="person-circle-outline" size={32} color={colors.muted}/>}
+              <Text style={{color:colors.ink,fontWeight:'600',flex:1}}>@{friend.username}</Text>
+            </Pressable>):paragraph('Invite a friend from Friends.')}
             {button('Cancel',()=>setBulkAction(null),selection.working)}
           </ScrollView></SafeAreaView>
         </Modal>}
@@ -928,7 +934,10 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {thumbnailAction&&<Modal visible onRequestClose={()=>setThumbnailAction(null)} presentationStyle="pageSheet">
           <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:12}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:21,fontWeight:'700'}}>{thumbnailAction.action==='rename'?'Rename file':'Share file'}</Text>
-            {thumbnailAction.action==='rename'?<><TextInput accessibilityLabel="File name" value={thumbnailName} onChangeText={setThumbnailName} maxLength={160} style={{color:colors.ink,borderColor:colors.line,borderWidth:1,borderRadius:8,padding:12}}/>{button('Save',()=>run(async()=>{await api('files/'+thumbnailAction.item.id,{name:thumbnailName.trim()},'PATCH');setThumbnailAction(null);await refreshFiles();}),busy||!thumbnailName.trim())}</>:friends.length?friends.map(friend=><View key={friend.id}>{button('Share with @'+friend.username,()=>run(async()=>{await api('files/shared',{file:thumbnailAction.item.id,friend:friend.id});setThumbnailAction(null);},'Access granted.'))}</View>):paragraph('No friends available.')}
+            {thumbnailAction.action==='rename'?<><TextInput accessibilityLabel="File name" value={thumbnailName} onChangeText={setThumbnailName} maxLength={160} style={{color:colors.ink,borderColor:colors.line,borderWidth:1,borderRadius:8,padding:12}}/>{button('Save',()=>run(async()=>{await api('files/'+thumbnailAction.item.id,{name:thumbnailName.trim()},'PATCH');setThumbnailAction(null);await refreshFiles();}),busy||!thumbnailName.trim())}</>:friends.length?friends.map(friend=><Pressable key={friend.id} accessibilityRole="button" disabled={busy} onPress={()=>run(async()=>{await api('files/shared',{file:thumbnailAction.item.id,friend:friend.id});setThumbnailAction(null);},'Access granted.')} style={{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:10,paddingHorizontal:12,minHeight:48,borderRadius:10,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel}}>
+              {friend.avatar?<Image source={{uri:accountHost+friend.avatar}} style={{width:32,height:32,borderRadius:16}}/>:<Ionicons name="person-circle-outline" size={32} color={colors.muted}/>}
+              <Text style={{color:colors.ink,fontWeight:'600',flex:1}}>@{friend.username}</Text>
+            </Pressable>):paragraph('No friends available.')}
             {button('Cancel',()=>setThumbnailAction(null))}
           </ScrollView></SafeAreaView>
         </Modal>}
@@ -1315,6 +1324,8 @@ function NativePhotoPreview({id,name='',token,color,full=false,onDetails}:{id:st
 
 function NativePhotoViewer({items,selected,token,close,select,download,folder,secure,refresh,favoritesOnly}:{favoritesOnly:boolean;items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;folder:string|null;secure:boolean;refresh:()=>Promise<unknown>}){
   const {width,height}=useWindowDimensions(),landscape=width>height,list=useRef<FlatList<Entry>>(null);
+  const [viewerWidth,setViewerWidth]=useState(0);
+  const pageWidth=viewerWidth||width;
   const index=Math.max(0,items.findIndex(item=>item.id===selected)),item=items[index];
   const [immersive,setImmersive]=useState(false);
   const toggleImmersive=()=>setImmersive(value=>!value);
@@ -1323,7 +1334,7 @@ function NativePhotoViewer({items,selected,token,close,select,download,folder,se
   const [mediaTime,setMediaTime]=useState(0),[mediaDuration,setMediaDuration]=useState(0);
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[name,setName]=useState('');
   const [destinations,setDestinations]=useState<FolderDestination[]>([]),[target,setTarget]=useState<string|null>(folder);
-  const [people,setPeople]=useState<{id:string;username:string}[]>([]);
+  const [people,setPeople]=useState<Friend[]>([]);
   useEffect(()=>{setDetails({});setAction(null);setError('');setMediaTime(0);setMediaDuration(0);},[selected]);
   if(!item)return null;
   const control=(label:string,icon:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void,caption?:string)=> <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} style={({pressed})=>({minWidth:48,height:48,paddingHorizontal:caption?18:0,borderRadius:16,backgroundColor:pressed?'#334054':'#202b3c',alignItems:'center',justifyContent:'center',flexDirection:'row',gap:7})}><View><Ionicons name={icon} size={23} color={label==='Delete photo'?'#ff9c9c':'#edf3ff'}/>{label==='Unfavorite'&&<View style={{position:'absolute',left:1,top:11,width:22,height:2,backgroundColor:'#edf3ff',transform:[{rotate:'-45deg'}]}}/>}</View>{caption&&<Text style={{color:'#edf3ff',fontWeight:'600'}}>{caption}</Text>}</Pressable>;
@@ -1345,11 +1356,13 @@ function NativePhotoViewer({items,selected,token,close,select,download,folder,se
         <View style={{flex:1,minWidth:0,alignItems:'center'}}><Text numberOfLines={1} style={{color:'#edf3ff',fontWeight:'700'}}>{item.name}</Text>{!landscape&&details.shootTime&&<Text numberOfLines={1} style={{color:'#aebdd7',fontSize:12}}>{details.shootTime}</Text>}{!landscape&&details.location&&<Text numberOfLines={1} style={{color:'#aebdd7',fontSize:12}}>{details.location}</Text>}</View>
         {control('Photo options','ellipsis-horizontal',()=>setAction(action?null:'menu'))}
       </View>}
-      <FlatList key={'pager-'+Math.round(width)} ref={list} horizontal pagingEnabled data={items} extraData={immersive} keyExtractor={file=>file.id} initialScrollIndex={index}
-        getItemLayout={(_data,i)=>({length:width,offset:width*i,index:i})} showsHorizontalScrollIndicator={false}
+      <View style={{flex:1}} onLayout={e=>{const next=e.nativeEvent.layout.width;if(next>0&&Math.abs(next-viewerWidth)>1)setViewerWidth(next);}}>
+      <FlatList key={'pager-'+Math.round(pageWidth)} ref={list} horizontal pagingEnabled snapToInterval={pageWidth} snapToAlignment="start" decelerationRate="fast" data={items} extraData={immersive} keyExtractor={file=>file.id} initialScrollIndex={index}
+        getItemLayout={(_data,i)=>({length:pageWidth,offset:pageWidth*i,index:i})} showsHorizontalScrollIndicator={false}
         initialNumToRender={2} maxToRenderPerBatch={3} windowSize={3} style={{flex:1}} scrollEnabled={!action}
-        onMomentumScrollEnd={event=>{const next=items[Math.round(event.nativeEvent.contentOffset.x/width)];if(next)select(next.id);}}
-        renderItem={({item:file,index:i})=><View style={{width,flex:1,justifyContent:'center'}}>{Math.abs(i-index)<=1&&(i===index&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} token={token} paused={!!action} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?"Show preview controls":"Hide preview controls"} onPress={toggleImmersive}><NativePhotoPreview id={file.id} name={file.name} token={token} color="#a5bdff" full={i===index} onDetails={value=>{if(i===index)setDetails(value);}}/></Pressable>)}</View>}/>
+        onMomentumScrollEnd={event=>{const next=items[Math.round(event.nativeEvent.contentOffset.x/pageWidth)];if(next)select(next.id);}}
+        renderItem={({item:file,index:i})=><View style={{width:pageWidth,flex:1,justifyContent:'center'}}>{Math.abs(i-index)<=1&&(i===index&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} token={token} paused={!!action} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?"Show preview controls":"Hide preview controls"} onPress={toggleImmersive}><NativePhotoPreview id={file.id} name={file.name} token={token} color="#a5bdff" full={i===index} onDetails={value=>{if(i===index)setDetails(value);}}/></Pressable>)}</View>}/>
+      </View>
       {!immersive&&<>{!landscape&&<FlatList horizontal data={items} keyExtractor={file=>file.id} showsHorizontalScrollIndicator={false} style={{flexGrow:0,height:58,marginVertical:10}} contentContainerStyle={{gap:5,paddingHorizontal:14}}
         renderItem={({item:file,index:i})=><Pressable accessibilityRole="button" accessibilityLabel={'View '+file.name} accessibilityState={{selected:i===index}} onPress={()=>go(i)} style={{width:52,height:52,borderRadius:7,borderWidth:i===index?2:0,borderColor:'#a5bdff',overflow:'hidden'}}><NativePhotoPreview id={file.id} name={file.name} token={token} color="#a5bdff"/></Pressable>}/>}
       <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:18,paddingBottom:landscape?2:6}}>
@@ -1362,7 +1375,10 @@ function NativePhotoViewer({items,selected,token,close,select,download,folder,se
         {action==='menu'?<>{(!isVideo(item.name)||mediaDuration>0)&&choice('Edit media','crop-outline',()=>setAction('edit'))}{isVideo(item.name)&&mediaDuration>0&&choice('Export current frame','image-outline',()=>void mutate({mediaEdit:{kind:'frame',time:mediaTime} satisfies MediaEdit}))}{!secure&&choice('Share with friend','person-add-outline',fetchFriends)}{choice('Rename','pencil-outline',()=>{setName(item.name);setAction('rename');})}{choice('Move','folder-open-outline',fetchDestinations)}{choice('Delete','trash-outline',()=>setAction('delete'))}</>:
         action==='rename'?<><TextInput accessibilityLabel="File name" value={name} onChangeText={setName} style={{color:'#edf3ff',borderWidth:1,borderColor:'#39465d',padding:10,borderRadius:8}}/>{choice('Save','checkmark-outline',()=>{if(name.trim())void mutate({name:name.trim()});})}</>:
         action==='move'?<>{[{id:null,label:'Your files'},...destinationLabels(destinations)].map(entry=><View key={entry.id??'root'}>{choice((target===entry.id?'✓ ':'')+entry.label,'folder-outline',()=>setTarget(entry.id))}</View>)}{choice('Move','checkmark-outline',()=>{if(target!==folder)void mutate({folder:target},'PATCH',true);})}</>:
-        action==='friend'?people.length?people.map(person=><View key={person.id}>{choice('@'+person.username,'person-outline',()=>void mutate({friend:person.id},'friend'))}</View>):<Text style={{color:'#edf3ff'}}>No friends available.</Text>:
+        action==='friend'?people.length?people.map(person=><Pressable key={person.id} disabled={busy} accessibilityRole="button" onPress={()=>void mutate({friend:person.id},'friend')} style={{flexDirection:'row',alignItems:'center',gap:10,padding:12,minHeight:48,borderBottomWidth:1,borderColor:'#39465d'}}>
+          {person.avatar?<Image source={{uri:accountHost+person.avatar}} style={{width:28,height:28,borderRadius:14}}/>:<Ionicons name="person-circle-outline" size={28} color="#edf3ff"/>}
+          <Text style={{color:'#edf3ff',flex:1}}>@{person.username}</Text>
+        </Pressable>):<Text style={{color:'#edf3ff'}}>No friends available.</Text>:
         <><Text style={{color:'#edf3ff',padding:12}}>Delete this photo permanently?</Text>{choice('Delete','trash-outline',()=>void mutate({},'DELETE',true))}</>}
         {choice('Cancel','close-outline',()=>setAction(null))}
         </ScrollView>

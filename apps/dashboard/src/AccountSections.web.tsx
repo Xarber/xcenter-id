@@ -469,20 +469,18 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         </div>
       </div>
       {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(value=>!value)}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
-      {specializedLibrary&&renaming&&state?.files.some(f=>f.id===renaming.id)&&<div className="xc-inline-form" style={{marginBottom:10}}>
-        <File size={18}/>
-        {nameField('File name',renaming.name,name=>change(()=>api('files/'+renaming.id,{name},'PATCH'),'File renamed.'),()=>setRenaming(null))}
-      </div>}
       {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={state?.files??[]} mediaBase="/account/files" apiPrefix="files" canEdit={!busy}
         selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
         onDownload={item=>window.location.assign('/account/files/'+item.id)}
-        onRename={item=>{setCreating(false);setRenaming(item);}}
-        onShare={item=>void api('friends').then(result=>{
-          const friends:( {id:string;username:string}[])=result.friends??[];
-          showContext('Share '+item.name,friends.length?'Choose a friend.':'Find or invite a friend from Friends.',
-            [...friends.map(friend=>({text:'Share with @'+friend.username,onPress:()=>change(async()=>{await api('files/shared',{file:item.id,friend:friend.id});},'Access granted.')})),
-             {text:'Cancel',style:'cancel' as const}]);
-        }).catch(error=>setStatus(notice(error)))}
+        onRename={async(item,name)=>{
+          setBusy(true);
+          try{
+            await api('files/'+item.id,{name},'PATCH');
+            await load();
+            setStatus('File renamed.');
+          }finally{setBusy(false);}
+        }}
+        onShare={item=>{setFriends([]);setThumbnailAction({id:item.id,name:item.name,action:'share'});void api('friends').then(result=>setFriends(result.friends??[])).catch(error=>setStatus(notice(error)));}}
         onMove={item=>chooseMove({...item,folder:false})}
         onDelete={item=>void confirmAction('Permanently remove '+item.name+'?').then(ok=>{if(ok)change(()=>api('files/'+item.id,{},'DELETE'),'File removed.');})}
         onCreateFile={createLibraryFile} onRefresh={load}/>}
@@ -496,12 +494,19 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         {picked.length>0&&!canMutateSelection&&<small>Open a secure folder to authorize moving or deleting it.</small>}
       </div>}
       {bulkAction&&selection.selection&&<dialog ref={bulkDialog} className="xc-intro xc-release-dialog" aria-label={bulkAction==='move'?'Move selected items':'Share selected files'} onCancel={event=>{event.preventDefault();if(!selection.working)setBulkAction(null);}}>
-        <form className="xc-stack" onSubmit={event=>{event.preventDefault();const target=String(new FormData(event.currentTarget).get('target')??'');if(bulkAction==='move'&&(target||null)===folder)return;void applySelection(bulkAction,target||null);}}>
-          <label>{bulkAction==='move'?'Destination':'Friend'}<select name="target" required={bulkAction==='share'} defaultValue={bulkAction==='move'?(folder??''):''}>
-            {bulkAction==='move'?<><option value="">Your files</option>{destinationLabels(destinations,picked.filter(item=>item.folder).map(item=>item.id)).map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</>:<><option value="">Choose a friend</option>{friends.map(friend=><option key={friend.id} value={friend.id}>@{friend.username}</option>)}</>}
+        {bulkAction==='move'?<form className="xc-stack" onSubmit={event=>{event.preventDefault();const target=String(new FormData(event.currentTarget).get('target')??'');if((target||null)===folder)return;void applySelection('move',target||null);}}>
+          <label>Destination<select name="target" defaultValue={folder??''}>
+            <option value="">Your files</option>{destinationLabels(destinations,picked.filter(item=>item.folder).map(item=>item.id)).map(item=><option key={item.id} value={item.id}>{item.label}</option>)}
           </select></label>
-          <div className="xc-actions"><button type="button" className="xc-button xc-secondary" disabled={selection.working} onClick={()=>setBulkAction(null)}>Cancel</button><button className="xc-button xc-primary" disabled={selection.working}>{bulkAction==='move'?'Move':'Share'}</button></div>
-        </form>
+          <div className="xc-actions"><button type="button" className="xc-button xc-secondary" disabled={selection.working} onClick={()=>setBulkAction(null)}>Cancel</button><button className="xc-button xc-primary" disabled={selection.working}>Move</button></div>
+        </form>:<div className="xc-stack">
+          <h2>Share selected files</h2>
+          <div className="xc-share-friend-list">{friends.length?friends.map(friend=><button key={friend.id} type="button" className="xc-button xc-secondary xc-share-friend-row" disabled={selection.working} onClick={()=>void applySelection('share',friend.id)}>
+            <span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={18}/>}</span>
+            <span className="xc-identity-label"><strong>@{friend.username}</strong><TrustBadges compact verified={friend.verified} admin={friend.admin}/></span>
+          </button>):<p>No friends available.</p>}</div>
+          <div className="xc-actions"><button type="button" className="xc-button xc-secondary" disabled={selection.working} onClick={()=>setBulkAction(null)}>Cancel</button></div>
+        </div>}
       </dialog>}
       {!specializedLibrary&&<>
       <table className={photoLibrary?"xc-file-table xc-photo-library":"xc-file-table"}>
@@ -583,12 +588,15 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       {photoLibrary&&favoritesOnly&&!photoItems.length&&<div className="xc-empty">No favorite photos.</div>}
       {!specializedLibrary&&transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">This folder is empty.</div>}
     </>}
-    {thumbnailAction&&<dialog ref={thumbnailDialog} className="xc-intro xc-release-dialog" aria-label={thumbnailAction.action==='rename'?'Rename photo':'Share photo'} onCancel={event=>{event.preventDefault();setThumbnailAction(null);}}>
-      <h2>{thumbnailAction.action==='rename'?'Rename photo':'Share photo'}</h2>
-      {thumbnailAction.action==='rename'?<form className="xc-stack" onSubmit={event=>{event.preventDefault();const name=String(new FormData(event.currentTarget).get('name')??'').trim();if(name)change(async()=>{await api('files/'+thumbnailAction.id,{name},'PATCH');setThumbnailAction(null);},'Photo renamed.');}}>
+    {thumbnailAction&&<dialog ref={thumbnailDialog} className="xc-intro xc-release-dialog" aria-label={thumbnailAction.action==='rename'?'Rename file':'Share file'} onCancel={event=>{event.preventDefault();setThumbnailAction(null);}}>
+      <h2>{thumbnailAction.action==='rename'?'Rename file':'Share file'}</h2>
+      {thumbnailAction.action==='rename'?<form className="xc-stack" onSubmit={event=>{event.preventDefault();const name=String(new FormData(event.currentTarget).get('name')??'').trim();if(name)change(async()=>{await api('files/'+thumbnailAction.id,{name},'PATCH');setThumbnailAction(null);},'File renamed.');}}>
         <label>File name<input name="name" defaultValue={thumbnailAction.name} required maxLength={160}/></label>
         <button className="xc-button xc-primary" disabled={busy}>Save</button>
-      </form>:<div className="xc-stack">{friends.length?friends.map(friend=><button key={friend.id} className="xc-button xc-secondary" disabled={busy} onClick={()=>change(async()=>{await api('files/shared',{file:thumbnailAction.id,friend:friend.id});setThumbnailAction(null);},'Access granted.')}>Share with @{friend.username}</button>):<p>No friends available.</p>}</div>}
+      </form>:<div className="xc-share-friend-list">{friends.length?friends.map(friend=><button key={friend.id} type="button" className="xc-button xc-secondary xc-share-friend-row" disabled={busy} onClick={()=>change(async()=>{await api('files/shared',{file:thumbnailAction.id,friend:friend.id});setThumbnailAction(null);},'Access granted.')}>
+        <span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={18}/>}</span>
+        <span className="xc-identity-label"><strong>@{friend.username}</strong><TrustBadges compact verified={friend.verified} admin={friend.admin}/></span>
+      </button>):<p>No friends available.</p>}</div>}
       <button className="xc-button xc-secondary" onClick={()=>setThumbnailAction(null)}>Cancel</button>
     </dialog>}
     {photoLibrary&&viewPhoto&&photoItems.some(file=>file.id===viewPhoto)&&<dialog ref={photoDialog} className="xc-photo-viewer" data-immersive={immersive} tabIndex={-1} aria-label="Photo preview" onCancel={event=>{event.preventDefault();if(photoAction)setPhotoAction(null);else if(immersive)setImmersive(false);else setViewPhoto(null);}} onKeyDown={event=>{if(!photoAction&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();scrollPhoto(photoIndex+(event.key==='ArrowLeft'?-1:1));}}}>
@@ -610,7 +618,7 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         {photoAction==='menu'?<><button disabled={!!currentPhoto&&isVideo(currentPhoto.name)&&!mediaDuration} onClick={()=>setPhotoAction('edit')}><Pencil/>Edit media</button>{currentPhoto&&isVideo(currentPhoto.name)&&<button disabled={!mediaDuration||photoBusy} onClick={()=>saveMedia({kind:'frame',time:mediaTime})}>Export current frame</button>}<button onClick={()=>{setPhotoName(currentPhoto?.name??'');setPhotoAction('rename');}}><Pencil/>Rename</button><button onClick={()=>{setPhotoTarget(folder??'');setPhotoAction('move');void api('files/destinations').then(r=>setDestinations(r.folders)).catch(e=>setPhotoError(notice(e)));}}><FolderInput/>Move</button>{!insideSecure&&<button onClick={()=>{setFriends([]);setPhotoAction('friend');void api('friends').then(r=>setFriends(r.friends)).catch(e=>setPhotoError(notice(e)));}}><UserRound/>Share with friend</button>}<button onClick={()=>setPhotoAction('delete')}><Trash2/>Delete</button></>:
         photoAction==='rename'?<><label>File name<input value={photoName} onChange={e=>setPhotoName(e.target.value)}/></label><button disabled={photoBusy||!photoName.trim()} onClick={()=>void photoMutation({name:photoName.trim()})}><Check/>Save</button></>:
         photoAction==='move'?<><label>Destination<select value={photoTarget} onChange={e=>setPhotoTarget(e.target.value)}><option value="">Your files</option>{destinationLabels(destinations).map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button disabled={photoBusy||photoTarget===(folder??'')} onClick={()=>void photoMutation({folder:photoTarget||null},true)}><FolderInput/>Move</button></>:
-        photoAction==='friend'?<>{friends.length?friends.map(friend=><button key={friend.id} disabled={photoBusy} onClick={()=>void photoMutation({friend:friend.id},false,'friend')}><UserRound/>@{friend.username}</button>):<p>No friends available.</p>}</>:
+        photoAction==='friend'?<div className="xc-share-friend-list">{friends.length?friends.map(friend=><button key={friend.id} disabled={photoBusy} onClick={()=>void photoMutation({friend:friend.id},false,'friend')}><span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={16}/>}</span>@{friend.username}</button>):<p>No friends available.</p>}</div>:
         <><p>Delete this photo permanently?</p><button className="xc-photo-danger" disabled={photoBusy} onClick={()=>void photoMutation({},true,'DELETE')}><Trash2/>Delete</button></>}
         <button onClick={()=>setPhotoAction(null)}><X/>Cancel</button>
       </div>}

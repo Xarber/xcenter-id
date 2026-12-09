@@ -368,6 +368,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         return row?respond(200,{id:row.id,size:row.size,received:row.received,chunkSize:uploadChunkSize,committed:!!row.committed}):respond(404,hidden);
       }
       if(folderRoute){
+        if(dashboard&&req.method!=='GET')return respond(403,{error:'Only the application can manage its own folders.'});
         if(owner===serviceOwner)return respond(403,{error:'Use an account app link to manage container folders.'});
         if(req.method==='DELETE'&&folderIdRoute){
           if(!await live())return respond(403,{error:'File authorization changed.'});
@@ -504,6 +505,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         return respond(405,{error:'Method unavailable.'});
       }
       if(readOnly)return respond(405,{error:'Upload operations are unavailable in this view.'});
+      if(dashboard&&uploading)return respond(403,{error:'Only the application can upload or overwrite files in its container.'});
       if(req.method==='DELETE'&&(fileId||uploadId)){
         if(uploading){
           if(!pending())return respond(404,hidden);
@@ -528,6 +530,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
       catch{return respond(422,{error:'Invalid file request.'});}
       if(!await live())return respond(403,{error:'File authorization changed.'});
       if(fileId&&Object.hasOwn(input??{},'mediaEdit')){
+        if(dashboard)return respond(403,{error:'Only the application can add or edit media in its container.'});
         const row=file.get(owner,client,fileId,Number(dashboard));
         const parent=row&&folderForFile.get(fileId)?.folder;
         if(!row||folderKindOf(owner,client,parent)!=='photos')return respond(404,hidden);
@@ -563,6 +566,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
       const [status,value]=transaction(()=>{
         if(fileId){
           if(Object.hasOwn(input??{},'favorite')){
+            if(dashboard)return [403,{error:'Only the application can modify file metadata in its container.'}];
             const row=file.get(owner,client,fileId,Number(dashboard));
             if(!row||folderKindOf(owner,client,folderForFile.get(fileId)?.folder)!=='photos')return [404,hidden];
             if(!dashboard&&!checkScope('photos'))return [403,{error:'Manage photo libraries permission is required.'}];
@@ -572,6 +576,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             return [200,{ok:true}];
           }
           if(Object.hasOwn(input??{},'text')){
+            if(dashboard)return [403,{error:'Users can rename or delete editable files, not overwrite container contents.'}];
             const row=file.get(owner,client,fileId,Number(dashboard));
             const parent=row&&folderForFile.get(fileId)?.folder;
             const pKind=folderKindOf(owner,client,parent);
@@ -597,6 +602,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             return [200,{ok:true}];
           }
           if(Object.hasOwn(input??{},'folder')){
+            if(dashboard)return [403,{error:'Only the application can move files between its folders.'}];
             const row=file.get(owner,client,fileId,0);
             if(!row)return [404,hidden];
             if(dashboard&&committed(row).metadata.editable!==true)return [405,{error:'This app file is read-only.'}];

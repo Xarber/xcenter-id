@@ -25,6 +25,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AccountEntry } from '@authnjs/expo';
 import { sample } from './sample';
 import NativeFileStack from './NativeFileStack';
+import IncomingFileShare from './IncomingFileShare';
 import NativeSections, { type NativeSection } from './NativeSections';
 import AppBackups from './AppBackups';
 import {isPrimaryTab,primaryTabFor,nativeRoute,nativeRouteKey,sidebarNativeRoutes,pushNativeRoute,dismissNativeRoute,nativeDetailTitles,type NativeDetail,type NativeRoute} from './native-navigation';
@@ -74,6 +75,7 @@ function NativeAccount() {
   const drawer=useRef<DrawerLayoutMethods|null>(null);
   const [sidebarOpen,setSidebarOpen]=useState(false);
   const [fileDepth,setFileDepth]=useState(1);
+  const [sharedUploadRevision,setSharedUploadRevision]=useState(0);
   const {width:windowWidth}=useWindowDimensions();
   const closeSidebar=()=>drawer.current?.closeDrawer();
   useEffect(()=>{
@@ -435,6 +437,11 @@ function NativeAccount() {
     </View>
     <ReleaseNotes mode={releaseNotes} rows={releaseRows} colors={colors} developer={developer}
       close={()=>openRelease(null)} open={openRelease} back={releaseBack?()=>{setReleaseNotes(releaseBack);setReleaseBack(null);}:()=>openRelease(null)}/>
+    {token&&account&&!locked&&!releaseNotes&&
+      <IncomingFileShare key={token} token={token}
+        username={account.profile?.username??'Account'}
+        onUploaded={()=>setSharedUploadRevision(value=>value+1)}
+        colors={colors}/>}
     {showTabs ? <Tabs.Host
       colorScheme={dark?'dark':'light'}
       nativeContainerStyle={{backgroundColor:colors.background}}
@@ -458,7 +465,7 @@ function NativeAccount() {
         normal:{tabBarItemIconColor:colors.muted,tabBarItemTitleFontColor:colors.muted},
         selected:{tabBarItemIconColor:colors.accent,tabBarItemTitleFontColor:colors.accent},
       }}}
-    >{selectedTab===id?(id==='files'&&account&&token?<NativeFileStack key={account.id??token}
+    >{selectedTab===id?(id==='files'&&account&&token?<NativeFileStack key={(account.id??token)+':'+sharedUploadRevision}
       account={account} token={token} colors={colors} reload={()=>load(token)} onDepthChange={setFileDepth}
       expired={()=>void load(token).catch(()=>setError('Could not check your account.'))}
       passkeys={()=>void openPasskeyEnrollment()} permissionClient="" navigate={()=>{}}

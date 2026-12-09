@@ -283,14 +283,13 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
       },
       async put(folder,name,entry,size,stream,signal){
         if(recordId(folder))return putRecord(folder,name,entry,size,stream,signal);
+        if(containerId(folder))throw forbidden();
         let transfer;
-        const app=containerId(folder);
-        if(app&&(!entry?.editable||containerId(entry.id)?.[1]!==app[1]))throw forbidden();
-        const base=app?appPath(folder):'/account/files';
-        const upload=app?(path,options)=>appJson(base+path,options):json;
-        const replace=app?containerId(entry.id)[2]:entry?.id;
+        const base='/account/files';
+        const upload=json;
+        const replace=entry?.id;
         try{
-          transfer=await upload('/uploads',{method:'POST',body:app?{replace,size}:{name,size,folder:folder??null,...(entry?{replace,revision:entry.revision}:{})},signal});
+          transfer=await upload('/uploads',{method:'POST',body:{name,size,folder:folder??null,...(entry?{replace,revision:entry.revision}:{})},signal});
           let position=0,buffer=Buffer.alloc(0);
           async function append(bytes){
             await upload('/uploads/'+transfer.id,{method:'PUT',body:{position,content:bytes.toString('base64')},signal});
@@ -306,7 +305,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
           }
           if(buffer.length)await append(buffer);
           if(position!==size)throw problem(400,'File upload was interrupted.');
-          return await upload('/uploads/'+transfer.id,{method:'POST',body:app?{}:entry?{replace,revision:entry.revision}:{},signal});
+          return await upload('/uploads/'+transfer.id,{method:'POST',body:entry?{replace,revision:entry.revision}:{},signal});
         }catch(error){
           if(transfer)await upload('/uploads/'+transfer.id,{method:'DELETE',signal:AbortSignal.timeout(3000)}).catch(()=>{});
           throw error;
