@@ -36,3 +36,6 @@ The last tree containing the retired AuthNJS server, website and developer examp
 
 
 - [Library previews and incoming sharing](features/library-previews-and-sharing.md) — fullscreen viewers, native PDFs, incoming files and container mutation restrictions.
+
+
+- [Library interaction fixes and cross-platform links](features/library-interactions-and-deep-links.md) — 1.9.8 library follow-up, URL protocol and callback compatibility.

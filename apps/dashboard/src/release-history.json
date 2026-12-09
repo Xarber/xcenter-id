@@ -1,5 +1,51 @@
 [
   {
+    "version": "1.9.8",
+    "date": "2026-12-09",
+    "revision": "0674001fffb42e95815e859dc865168417746475",
+    "title": "Native document gestures, library fixes and universal app protocol",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Native PDF interaction",
+        "Read PDFs with continuous page scrolling, pinch zoom and panning on iOS and Android."
+      ],
+      [
+        "security",
+        "Cross-platform X-Center ID links",
+        "Open supported account pages and authorization requests using the xcenter-id URL protocol on desktop and mobile."
+      ],
+      [
+        "security",
+        "Desktop authorization notifications",
+        "Receive local sign-in request notifications and open the corresponding authorization review."
+      ],
+      [
+        "security",
+        "Compatible authentication callbacks",
+        "Support the new xcenter-id authentication callbacks alongside the existing authnjs-dashboard callbacks."
+      ],
+      [
+        "storage",
+        "Incoming document reception",
+        "Support an additional iOS document-opening mechanism alongside system share extension delivery."
+      ]
+    ],
+    "fixes": [
+      "Keep bulk library actions inside an overflow menu instead of overflowing the available toolbar width.",
+      "Present native Share and Move dialogs from the active file preview.",
+      "Add searchable friend selection to native file preview sharing.",
+      "Make editor Save and Cancel controls easier to access while the keyboard is open.",
+      "Provide an explicit native keyboard dismissal action.",
+      "Cache high-quality photo renditions and recalculate vertical carousel alignment.",
+      "Require successful server upload receipts before acknowledging committed Finder files.",
+      "Reject unfinished upload probes and prevent them from appearing as committed library files.",
+      "Preserve browser-based authentication initiated by the desktop and mobile applications.",
+      "Correct video poster positioning for the installed React Native version."
+    ]
+  },
+  {
     "version": "1.9.7",
     "date": "2026-12-09",
     "revision": "4be23abee0ed5cc7079bb6fa11961e4668b5e3dc",

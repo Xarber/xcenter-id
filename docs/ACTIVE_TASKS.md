@@ -1588,3 +1588,39 @@ Both schemes remain registered.
 
 Secure .library archive import/export, historical contribution
 reviews and detailed regression suites remain deferred.
+
+
+### 9 December — version 1.9.8 release preparation
+
+Implementation revision: 0674001fffb42e95815e859dc865168417746475
+
+Marketing version 1.9.8; iOS build 53; Android version code 53.
+
+Batch 24 preflight passed:
+- Dashboard TypeScript compilation.
+- JavaScript syntax checks for all twelve changed or new modules.
+- Swift source parsing for PDFKit and incoming document modules.
+- Git diff whitespace validation.
+
+The implementation and release-preparation commits are unsigned.
+
+Runtime acceptance is still required. Swift parsing is not
+equivalent to native compilation, and successful packaging
+does not establish real-device authentication, Finder or
+LiveContainer functionality.
+
+Keep authnjs-dashboard as the default authentication callback
+until the subsequent explicit migration. Preserve support
+for both callback protocols.
+
+Deferred work remains:
+- Secure .library archive import/export.
+- Historical Antigravity and NVIDIA contribution reviews.
+- Detailed regression suites.
+- Transparent HTTPS-domain association or browser interception.
+- Operational backup timer and appliance root-storage follow-up.
+- Previously reported dependency vulnerabilities.
+
+Native and desktop build workflows are requested as part of
+release preparation. Their results and production deployment
+must be recorded separately after actual confirmation.

@@ -1,4 +1,29 @@
 {
+  "1.9.8": {
+    "revision": "0674001fffb42e95815e859dc865168417746475",
+    "commits": [
+      {
+        "id": "a63d8d6261fdd658417e608ea3b8d4f5576f0c92",
+        "title": "chore(release): prepare version 1.9.7",
+        "detail": "Synchronize marketing version and mobile build 52, generate shared changelog, and record outstanding verification and deferred archive work."
+      },
+      {
+        "id": "fb2807f185586f85f2c56535be558b32e3a8792f",
+        "title": "test(finder): enforce app-container overwrite prohibition",
+        "detail": "Require rejection of new uploads and replacements while preserving permitted rename and deletion operations."
+      },
+      {
+        "id": "5109b26f2febe16da43fb40c40114af170abe300",
+        "title": "docs(release): record 1.9.7 deployment and build receipts",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "0674001fffb42e95815e859dc865168417746475",
+        "title": "feat(account): add cross-platform links and library interaction fixes",
+        "detail": "Address 1.9.7 acceptance findings, including Finder upload acknowledgements, preview action dialogs, keyboard layout, responsive selection actions, photo caching, and native PDF interaction.\n\nRegister xcenter-id across desktop and native mobile, add desktop authorization notifications and explicit browser handoffs, and support both authentication callback schemes. Preserve legacy defaults and browser-initiated authentication.\n\nAdd the native incoming document fallback. Installed-device verification, LiveContainer compatibility, historical contribution reviews, and secure library archives remain outstanding."
+      }
+    ]
+  },
   "1.9.7": {
     "revision": "4be23abee0ed5cc7079bb6fa11961e4668b5e3dc",
     "commits": [

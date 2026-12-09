@@ -3,6 +3,31 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.8 · 2026-12-09
+
+Development
+
+### Native document gestures, library fixes and universal app protocol
+
+- **Native PDF interaction**. Read PDFs with continuous page scrolling, pinch zoom and panning on iOS and Android.
+- **Cross-platform X-Center ID links**. Open supported account pages and authorization requests using the xcenter-id URL protocol on desktop and mobile.
+- **Desktop authorization notifications**. Receive local sign-in request notifications and open the corresponding authorization review.
+- **Compatible authentication callbacks**. Support the new xcenter-id authentication callbacks alongside the existing authnjs-dashboard callbacks.
+- **Incoming document reception**. Support an additional iOS document-opening mechanism alongside system share extension delivery.
+
+### Fixes & Improvements
+
+- Keep bulk library actions inside an overflow menu instead of overflowing the available toolbar width.
+- Present native Share and Move dialogs from the active file preview.
+- Add searchable friend selection to native file preview sharing.
+- Make editor Save and Cancel controls easier to access while the keyboard is open.
+- Provide an explicit native keyboard dismissal action.
+- Cache high-quality photo renditions and recalculate vertical carousel alignment.
+- Require successful server upload receipts before acknowledging committed Finder files.
+- Reject unfinished upload probes and prevent them from appearing as committed library files.
+- Preserve browser-based authentication initiated by the desktop and mobile applications.
+- Correct video poster positioning for the installed React Native version.
+
 ## 1.9.7 · 2026-12-09
 
 Development
