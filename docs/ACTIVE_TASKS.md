@@ -2452,3 +2452,119 @@ Production API source is unchanged in this release.
 Distribution tasks AUTHN-311 through AUTHN-314 remain
 queued for the agentic model, alongside previously deferred
 archive, historical review and infrastructure tasks.
+
+
+## Agentic model — native icon and synchronized releases
+
+Requested explicitly by the user on 9 December 2026.
+
+### AUTHN-315 — Genuine layered Apple Liquid Glass app icon
+
+Priority: P1
+Status: Queued for agentic implementation
+
+Create an official layered Apple Icon Composer .icon
+package for the X-Center ID iOS application.
+
+The user wants real system-rendered Liquid Glass effects,
+not a flattened PNG with a simulated glass effect.
+
+Requirements:
+- Preserve the existing X-Center ID brand and symbol.
+- Separate background, symbol and foreground layers.
+- Use native Icon Composer composition and glass effects.
+- Create appropriate default, dark, clear and tinted
+  appearances supported by the current Apple tooling.
+- Preserve correct readability, alignment and optical size.
+- Commit the editable .icon source and original layers.
+- Integrate the actual .icon package into the iOS Xcode
+  application target and supported asset compiler workflow.
+- Configure the correct app icon build setting.
+- Make integration persistent across clean Expo prebuild.
+- Use a supported config plugin or other reproducible
+  native build preparation mechanism.
+- Do not rely on manual edits to ignored generated projects.
+- Validate both device and simulator packaging.
+- Verify that the final device IPA contains the compiled
+  native icon resources, not just a flattened PNG.
+- Maintain appropriate fallback icons for older iOS
+  versions and existing supported platforms.
+- Preserve Android, web, desktop, Finder volume and
+  menu bar icons unless separately requested.
+- Preserve signing identities, bundle identifiers and
+  share-extension entitlements.
+- Verify actual Home Screen appearance on supported iOS
+  devices, including clear and tinted appearance modes.
+
+Official documentation:
+https://developer.apple.com/icon-composer/
+https://developer.apple.com/documentation/xcode/creating-your-app-icon-using-icon-composer
+
+Deliverables:
+- Editable layered .icon package.
+- Reproducible Expo/Xcode integration.
+- Successful native packaging.
+- Installed-device appearance verification.
+
+Do not mark this task complete solely because a PNG
+export resembles Liquid Glass.
+
+### AUTHN-316 — Keep production web synchronized with releases
+
+Priority: P0
+Status: Required release policy; automation queued
+
+The user explicitly requires the production web dashboard
+to remain up to date with every prepared release, even
+when the API source has not changed.
+
+The website, Electron desktop application and native mobile
+application must expose the same prepared marketing version
+for cross-platform acceptance testing.
+
+Requirements:
+- Include web export and production deployment in the
+  standard release process.
+- Never skip a web deployment merely because services/api
+  is unchanged.
+- Compare API and runtime dependencies independently from
+  web source and release metadata.
+- If the API is unchanged and remains compatible, deploy
+  only the web dashboard without unnecessary API restarts,
+  database migrations or Nginx configuration changes.
+- If the API changes, retain the established isolated
+  staging and rollback process before production cutover.
+- Publish complete HTML, JavaScript, CSS, assets, release
+  metadata and the exact web revision.
+- Stage and verify the exported bundle before publishing.
+- Publish referenced versioned assets before activating
+  the new HTML.
+- Preserve previously referenced assets for open clients.
+- Ensure stale browser caches do not prevent release updates.
+- Validate actual publicly served HTML and referenced
+  JavaScript/CSS, not merely revision.txt.
+- Retain an immediately usable previous web release.
+- Record web and API revisions independently.
+- Record the native and desktop build revisions separately
+  where corrective platform-only commits differ.
+- Avoid modifying running API code or database state for
+  web-only updates.
+- Add a repeatable, documented, concurrency-safe deployment
+  command and automate it in an approved release workflow.
+- Preserve existing authentication and anti-framing policies.
+- Do not publish arbitrary development pushes or nightly
+  builds to production automatically. This requirement
+  applies to deliberately prepared acceptance releases.
+
+This release policy applies immediately, including 1.9.10.
+
+Coordinate with AUTHN-311 through AUTHN-314 to ensure
+stable and nightly distribution do not accidentally trigger
+production deployment.
+
+Deliverables:
+- Synchronized production web release.
+- Reusable web-only deployment workflow.
+- Independent API and web revision receipts.
+- Verified public HTML and asset checks.
+- Documented rollback procedure.
