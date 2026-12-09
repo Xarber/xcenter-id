@@ -1,4 +1,29 @@
 {
+  "1.9.11": {
+    "revision": "431840edea7f833602ea9d65e5d1f9190048ae7c",
+    "commits": [
+      {
+        "id": "a63c8015389dce1666b07854ddc8091441d69336",
+        "title": "chore(release): prepare version 1.9.10",
+        "detail": "Synchronize marketing version and mobile build 55."
+      },
+      {
+        "id": "68ee57e68bf740384f3cb8457d55b31a87498860",
+        "title": "docs(release): queue layered iOS icons and synchronized web deployments",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "ca00d4199ec6e7f925b80f214972ece6e8787dec",
+        "title": "docs(release): record production web 1.9.10 deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "431840edea7f833602ea9d65e5d1f9190048ae7c",
+        "title": "feat(libraries): add persistent music playback and refine fullscreen previews",
+        "detail": "Add synchronized music favorites, native media controls, private artwork, fullscreen viewport corrections, bounded Finder upload batching and automatic iOS sharing presentation. Preserve app-container restrictions and existing photo behavior. Standalone App Group authorization and installed-device acceptance remain outstanding."
+      }
+    ]
+  },
   "1.9.10": {
     "revision": "808da73a3ac8b7581f098efe948f8615552a94c4",
     "commits": [

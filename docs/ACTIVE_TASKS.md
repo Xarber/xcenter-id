@@ -3517,3 +3517,31 @@ Do not deploy the new API merely because local source
 validation has succeeded. Preserve existing database
 contents, authentication behavior, mail services and
 rollback routes.
+
+
+### 9 December — 1.9.11 release candidate
+
+Marketing version: 1.9.11
+Native mobile build: 56
+Implementation revision: 431840edea7f833602ea9d65e5d1f9190048ae7c
+
+Prepare synchronized native, desktop and web builds.
+
+The release candidate includes an additive music
+favorites database schema and negotiated Finder batching.
+Stage the API against an isolated copy of the account
+databases before switching production routing.
+
+Current production before this release:
+- API: 1.9.9, revision f7f8dcd, loopback port 18934.
+- Web: 1.9.10, revision a63c801.
+
+Keep those independent revisions distinct.
+
+Standalone iOS sharing remains subject to final signed
+App Group access. System music behavior, fullscreen touch
+interaction and real Finder performance await device
+acceptance.
+
+Offline availability (AUTHN-317) and synchronized lyrics
+(AUTHN-318) are deferred to the agentic model.

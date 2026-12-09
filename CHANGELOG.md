@@ -3,6 +3,28 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.11 · 2026-12-09
+
+Development
+
+### Persistent music playback, favorites and fullscreen refinements
+
+- **Persistent native music player**. Keep music playing while browsing the app or using supported background media controls. Return to the active song from the animated header indicator.
+- **Music favorites**. Mark songs as favorites and filter personal Music libraries across native, web and desktop using synchronized account metadata.
+- **System music controls**. Publish track metadata and embedded artwork to supported system players, with library-specific transport and favorite feedback integrations.
+- **Faster Finder upload protocol**. Submit up to four existing encrypted storage chunks in a single request while preserving validation and compatibility with older servers.
+
+### Fixes & Improvements
+
+- Use a bounded, shared fullscreen viewport for native library previews.
+- Hide the native tab bar while specialized fullscreen previews are open.
+- Expand the native ZIP entry table to the available viewport.
+- Keep note and code editors internally scrolling, remove redundant bottom actions and improve save feedback.
+- Replace the iOS share composer with automatic file preparation and explicit shared-storage error reporting.
+- Validate incompatible Finder library content earlier and retain atomic upload rollback.
+- Add anonymous Finder transfer timing diagnostics.
+- Preserve the existing photo carousel, destination browser and app-container restrictions.
+
 ## 1.9.10 · 2026-12-09
 
 Development
