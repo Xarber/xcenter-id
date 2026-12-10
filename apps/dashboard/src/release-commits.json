@@ -1,4 +1,29 @@
 {
+  "1.9.13": {
+    "revision": "988a5ec5228447077fa1949711962d9f2438ed30",
+    "commits": [
+      {
+        "id": "73ea607102f830a4a4b9e250701b3e02b5d1a1e1",
+        "title": "chore(release): prepare version 1.9.12",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "2a64ed64e3eba0c098e388460aa7f285beb7ef4a",
+        "title": "docs(release): record synchronized 1.9.12 production deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "7c06cf81f85eedb7843f7e5c9551b7d16c02e84e",
+        "title": "test(desktop): account for Windows filesystem mode semantics",
+        "detail": "Changed areas: apps/desktop, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "988a5ec5228447077fa1949711962d9f2438ed30",
+        "title": "feat(desktop): add signed dashboard updates and refine media and sharing",
+        "detail": "Add canonical signed web bundles, persistent verification, automatic update trials and rollback, same-origin Electron rendering, bounded Finder transfers, persistent playback and library navigation, iOS sharing preparation, production backup repairs, and isolated CI signing. Preserve existing container authorization and record outstanding production and device acceptance."
+      }
+    ]
+  },
   "1.9.12": {
     "revision": "09749316c7777bf014c6b01d71c74b1675773f97",
     "commits": [

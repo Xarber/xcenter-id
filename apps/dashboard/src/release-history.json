@@ -1,5 +1,39 @@
 [
   {
+    "version": "1.9.13",
+    "date": "2026-12-10",
+    "revision": "988a5ec5228447077fa1949711962d9f2438ed30",
+    "title": "Desktop dashboard updates and persistent media",
+    "status": "Development",
+    "features": [
+      [
+        "desktop",
+        "Signed desktop dashboard updates",
+        "Introduce verified packaged and downloadable dashboard bundles, persistent update storage and automatic rollback. Production activation remains subject to deployment acceptance."
+      ],
+      [
+        "storage",
+        "Persistent media and library navigation",
+        "Refine persistent audio and recording playback, favorites-based playback queues, system media controls and independent library navigation."
+      ],
+      [
+        "storage",
+        "Improved Finder and iOS file handling",
+        "Improve concurrent Finder transfers and audio file handling, and expand iOS share-extension file representation support."
+      ]
+    ],
+    "fixes": [
+      "Preserve playback state and authorized file routes across navigation.",
+      "Improve web video integration with supported system media controls.",
+      "Reduce unnecessary serialization of unrelated Finder transfers.",
+      "Improve handling of MP3 files without optional ID3 metadata.",
+      "Strengthen iOS shared-container signing diagnostics.",
+      "Preserve app-container upload and overwrite restrictions.",
+      "Add verified automated desktop build signing infrastructure.",
+      "Restore automatic production SQLite backups."
+    ]
+  },
+  {
     "version": "1.9.12",
     "date": "2026-12-09",
     "revision": "09749316c7777bf014c6b01d71c74b1675773f97",

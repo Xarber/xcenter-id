@@ -1,6 +1,6 @@
 {
   "name": "@authnjs/dashboard",
-  "version": "1.9.12",
+  "version": "1.9.13",
   "main": "index.ts",
   "scripts": {
     "test": "node --test src/*.test.mjs",

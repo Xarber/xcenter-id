@@ -3,6 +3,27 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.13 · 2026-12-10
+
+Development
+
+### Desktop dashboard updates and persistent media
+
+- **Signed desktop dashboard updates**. Introduce verified packaged and downloadable dashboard bundles, persistent update storage and automatic rollback. Production activation remains subject to deployment acceptance.
+- **Persistent media and library navigation**. Refine persistent audio and recording playback, favorites-based playback queues, system media controls and independent library navigation.
+- **Improved Finder and iOS file handling**. Improve concurrent Finder transfers and audio file handling, and expand iOS share-extension file representation support.
+
+### Fixes & Improvements
+
+- Preserve playback state and authorized file routes across navigation.
+- Improve web video integration with supported system media controls.
+- Reduce unnecessary serialization of unrelated Finder transfers.
+- Improve handling of MP3 files without optional ID3 metadata.
+- Strengthen iOS shared-container signing diagnostics.
+- Preserve app-container upload and overwrite restrictions.
+- Add verified automated desktop build signing infrastructure.
+- Restore automatic production SQLite backups.
+
 ## 1.9.12 · 2026-12-09
 
 Development
