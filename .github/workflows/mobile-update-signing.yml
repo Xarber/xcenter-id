@@ -12,6 +12,15 @@ on:
         required: true
         type: string
 
+  workflow_call:
+    inputs:
+      native_run:
+        required: true
+        type: string
+      source_revision:
+        required: true
+        type: string
+
 permissions:
   contents: read
   actions: read

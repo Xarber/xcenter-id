@@ -71,10 +71,21 @@ verify_run \
   ".github/workflows/native-preview.yml" \
   "$NATIVE_RUN"
 
+SIGNING_WORKFLOW="$(jq -er '.path' "$WORK/signing-run.json")"
+
+case "$SIGNING_WORKFLOW" in
+  .github/workflows/mobile-update-signing.yml|.github/workflows/desktop-release.yml)
+    ;;
+  *)
+    echo "Unexpected signing workflow." >&2
+    exit 1
+    ;;
+esac
+
 verify_run \
   "$WORK/signing-run.json" \
   "$SIGNING_SHA" \
-  ".github/workflows/mobile-update-signing.yml" \
+  "$SIGNING_WORKFLOW" \
   "$SIGNING_RUN"
 
 NATIVE_ATTEMPT="$(jq -er \
@@ -84,6 +95,30 @@ NATIVE_ATTEMPT="$(jq -er \
 SIGNING_ATTEMPT="$(jq -er \
   '.run_attempt|tostring' \
   "$WORK/signing-run.json")"
+
+gh api \
+  "repos/$REPO/actions/runs/$SIGNING_RUN/attempts/$SIGNING_ATTEMPT/jobs?per_page=100" \
+  > "$WORK/signing-jobs.json"
+
+jq -e '
+  any(
+    .jobs[];
+    .status == "completed" and
+    .conclusion == "success" and
+    any(
+      .steps[];
+      .name == "Independently verify native artifacts and exports" and
+      .conclusion == "success"
+    ) and
+    any(
+      .steps[];
+      .name == "Sign verified mobile candidates" and
+      .conclusion == "success"
+    )
+  )
+' "$WORK/signing-jobs.json" >/dev/null
+
+echo "Protected signing job independently verified."
 
 NAME="X-Center-ID-signed-mobile-$NATIVE_SHA-$SIGNING_RUN-$SIGNING_ATTEMPT"
 

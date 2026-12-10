@@ -8421,3 +8421,26 @@ No mobile update pointer activated.
 No native rebuild required by these infrastructure changes.
 
 Agentic queue remains unchanged.
+
+
+### 10 December — Native and desktop OTA build acceptance
+
+- Native validation run 48521951879 passed all four jobs.
+- Compiled device, simulator, APK and AAB runtimes verified.
+- Native AirPlay, keyboard, media metadata and bookmark
+  sharing changes compiled successfully.
+- Independent desktop OTA run 48526392820 succeeded.
+- Full desktop installer rebuild intentionally skipped.
+- Canonical desktop sequence 3001 independently verified.
+- Complete API regression suite: 118 passed, one skipped.
+- Exact deployment source staged.
+- Existing Nginx configuration captured without modification.
+- New mobile signing workflow callable through registered
+  desktop release workflow.
+- Protected signing environment remains in force.
+- No main branch merge performed.
+- Artifact retrieval verifies actual successful signing job.
+- Installed-device OTA and receiver behavior remain unverified.
+
+Production remains unchanged.
+Agentic queue remains unchanged.

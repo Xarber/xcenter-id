@@ -8,6 +8,19 @@ on:
         required: false
         default: false
         type: boolean
+      mobile_signing:
+        description: Sign a verified native OTA candidate only
+        required: false
+        default: false
+        type: boolean
+      native_run:
+        description: Approved native build workflow run
+        required: false
+        type: string
+      source_revision:
+        description: Exact native build source revision
+        required: false
+        type: string
   push:
     branches: [testing]
     paths:
@@ -21,8 +34,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  mobile-signing:
+    if: github.ref == 'refs/heads/testing' && github.event_name == 'workflow_dispatch' && inputs.mobile_signing == true
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/mobile-update-signing.yml
+    with:
+      native_run: ${{ inputs.native_run }}
+      source_revision: ${{ inputs.source_revision }}
+
   export-dashboard:
-    if: github.ref == 'refs/heads/testing'
+    if: github.ref == 'refs/heads/testing' && (github.event_name != 'workflow_dispatch' || inputs.mobile_signing != true)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
