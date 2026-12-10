@@ -320,6 +320,23 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     });
     return;
   }
+  if(path.startsWith('/airplay-media/')){
+    if(!accountFiles||sandbox||externalSample||
+       forwardedOrigin!==origin||
+       req.headers['x-forwarded-proto']!=='https'){
+      return res.writeHead(404,{
+        'Cache-Control':'no-store'
+      }).end();
+    }
+
+    void accountFiles(req,res,path).catch(()=>{
+      if(!res.headersSent)
+        res.writeHead(503,{'Cache-Control':'no-store'});
+      res.end();
+    });
+
+    return;
+  }
   if(desktopBundleNamespace(path)){
     if(sandbox||externalSample||
        forwardedOrigin!==origin||

@@ -468,6 +468,117 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     return json(res,200,{...directory,name:unpack(row,false).name});
   }
 
+  // Ephemeral, video-only receiver capabilities.
+  // Never persist account tokens or playback secrets.
+
+  const airplayGrants=new Map();
+  const airplayLifetime=2*60*60*1000;
+  const airplayLimit=1024;
+
+  const airplayStreamLimit=32;
+
+  let activeAirplayStreams=0;
+
+  const playbackDigest=value=>
+    createHash('sha256').update(value).digest('hex');
+
+  function pruneAirplay(){
+    const now=Date.now();
+
+    for(const [key,grant] of airplayGrants){
+      if(grant.expires<=now||
+         !accounts.sessionActive?.(
+           grant.owner,grant.session
+         )){
+        airplayGrants.delete(key);
+      }
+    }
+  }
+
+  function videoForAirplay(owner,id){
+    const row=select.get(owner,id);
+
+    if(!row||protectedFile(owner,id))
+      return null;
+
+    if(folderKindOf(
+      owner,folderForFile.get(id)?.folder
+    )!=='photos')return null;
+
+    const detected=detectLibraryFile(
+      firstBytes(row),
+      unpack(row,false).name
+    );
+
+    return detected?.mime?.startsWith('video/')
+      ?row:null;
+  }
+
+  async function receiveAirplay(req,res,path){
+    const prefix='/airplay-media/';
+
+    const capability=path.startsWith(prefix)
+      ?path.slice(prefix.length)
+      :'';
+
+    const validCapability=
+      /^[A-Za-z0-9_-]{43}$/.test(capability);
+
+    res.setHeader('Referrer-Policy','no-referrer');
+
+    if(!validCapability||req.url!==path)
+      return json(res,404,{error:'Media unavailable.'});
+
+    if(!['GET','HEAD'].includes(req.method))
+      return json(res,405,{error:'Method unavailable.'});
+
+    const key=playbackDigest(capability);
+    const grant=airplayGrants.get(key);
+
+    const authorized=()=>{
+      if(!grant||
+         airplayGrants.get(key)!==grant||
+         grant.expires<=Date.now()||
+         !accounts.sessionActive?.(
+           grant.owner,grant.session
+         ))return false;
+
+      const current=videoForAirplay(
+        grant.owner,grant.id
+      );
+
+      return !!current&&
+        revision(current)===grant.revision;
+    };
+
+    if(!authorized()){
+      airplayGrants.delete(key);
+      return json(res,404,{error:'Media unavailable.'});
+    }
+
+    if(grant.active>=6||
+       activeAirplayStreams>=airplayStreamLimit){
+      res.setHeader('Retry-After','1');
+      return json(res,429,{error:'Media temporarily busy.'});
+    }
+
+    const row=select.get(grant.owner,grant.id);
+
+    grant.active++;
+    activeAirplayStreams++;
+
+    try{
+      await streamMedia(
+        req,res,row,
+        authorized,
+        ()=>!authorized()
+      );
+    }finally{
+      grant.active--;
+      activeAirplayStreams--;
+    }
+  }
+
   async function streamMedia(req,res,row,authorized,guard){
     const detected=detectLibraryFile(firstBytes(row),unpack(row,false).name);
     const type=detected?.mime;
@@ -488,6 +599,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
     if(!await authorized()||guard())return json(res,404,{error:'Media unavailable.'});
     res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(status===206?{'Content-Range':`bytes ${start}-${end}/${row.size}`}:{})});
+    if(req.method==='HEAD')return res.end();
+
     const transfer=transfers.byId.get(row.owner,row.id);
     const chunks=transfer?.committed?transfers.read(transfer):[unpack(row,true).data];
     async function* slice(){
@@ -763,6 +876,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   }
 
   const handle=async (req,res,path)=>{
+    if(path.startsWith('/airplay-media/'))
+      return receiveAirplay(req,res,path);
+
     const delegated=path.startsWith('/v1/');
     const shared=path==='/v1/files/shared'||path.startsWith('/v1/files/shared/');
     if(delegated&&shared&&req.method!=='GET')return json(res,405,{error:'Shared files are read-only.'});
@@ -904,6 +1020,110 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const folderItem=path.startsWith('/account/files/folders/');
     const id=path.slice(folderItem?'/account/files/folders/'.length:'/account/files/'.length);
     const individual=fileId.test(id);
+
+    if(query.has('airplay')){
+      const native=accounts.nativeCurrent?.(req);
+
+      if(!individual||folderItem||delegated||
+         mount||finderView||
+         query.get('airplay')!=='1'||
+         [...query.keys()].length!==1||
+         !native||native.owner!==owner||
+         typeof native.hash!=='string'||
+         req.headers['x-authnjs-request']!=='account-consent'||
+         !accounts.allowsMutation?.(req)){
+        return json(res,403,{
+          error:'AirPlay authorization unavailable.'
+        });
+      }
+
+      if(!['POST','DELETE'].includes(req.method))
+        return json(res,405,{
+          error:'Method unavailable.'
+        });
+
+      if(!accounts.sessionActive?.(
+        owner,native.hash
+      ))return json(res,403,{
+        error:'Account access changed.'
+      });
+
+      let input;
+
+      try{
+        input=await readInput(req,1024);
+      }catch{
+        return json(res,422,{
+          error:'Invalid playback request.'
+        });
+      }
+
+      if(!accounts.sessionActive(
+        owner,native.hash
+      ))return json(res,403,{
+        error:'Account access changed.'
+      });
+
+      pruneAirplay();
+
+      if(req.method==='DELETE'){
+        if(typeof input?.grant==='string'&&
+           /^[A-Za-z0-9_-]{43}$/.test(input.grant)){
+          const key=playbackDigest(input.grant);
+          const existing=airplayGrants.get(key);
+
+          if(existing?.owner===owner&&
+             existing.session===native.hash&&
+             existing.id===id){
+            airplayGrants.delete(key);
+          }
+        }
+
+        return json(res,200,{ok:true});
+      }
+
+      const row=videoForAirplay(owner,id);
+
+      if(!row)return json(res,404,{
+        error:'AirPlay is unavailable for this file.'
+      });
+
+      // Limit outstanding capabilities per session
+      // and across the server.
+
+      const sessionGrants=[...airplayGrants.values()]
+        .filter(grant=>
+          grant.owner===owner&&
+          grant.session===native.hash
+        );
+
+      if(sessionGrants.length>=8||
+         airplayGrants.size>=airplayLimit){
+        return json(res,429,{
+          error:'Too many active playback sessions.'
+        });
+      }
+
+      const grant=randomBytes(32).toString('base64url');
+
+      const expires=Date.now()+airplayLifetime;
+
+      airplayGrants.set(playbackDigest(grant),{
+        owner,
+        session:native.hash,
+        id,
+        revision:revision(row),
+        expires,
+        active:0
+      });
+
+      return json(res,201,{
+        grant,
+        expires,
+        path:'/airplay-media/'+grant
+      });
+    }
+
     if(req.method==='GET'){
       if(path==='/account/files'){
         const location=query.get('folder');

@@ -686,6 +686,14 @@ function FullscreenPreviewViewport({
 }){
   const insets=useSafeAreaInsets();
 
+  const viewportRef=useRef<
+    import('react').ComponentRef<typeof View>
+  >(null);
+
+  const [keyboardOffset,setKeyboardOffset]=useState(
+    insets.top
+  );
+
   useEffect(()=>{
     // Anonymous geometry diagnostics. Never include a
     // file name, document contents or account identifier.
@@ -715,9 +723,19 @@ function FullscreenPreviewViewport({
     style={layoutStyle}
   >
     <View
+      ref={viewportRef}
+      collapsable={false}
       style={{flex:1,minHeight:0,minWidth:0}}
       onLayout={({nativeEvent})=>{
         const {width,height}=nativeEvent.layout;
+
+        if(boundedText&&Platform.OS==='ios'){
+          viewportRef.current?.measureInWindow((_x,y)=>{
+            if(Number.isFinite(y)){
+              setKeyboardOffset(Math.max(0,y));
+            }
+          });
+        }
 
         console.info('Fullscreen preview viewport',{
           width:Math.round(width),
@@ -728,6 +746,9 @@ function FullscreenPreviewViewport({
       {boundedText?
         <KeyboardAvoidingView
           behavior={Platform.OS==='ios'?'padding':undefined}
+          keyboardVerticalOffset={
+            Platform.OS==='ios'?keyboardOffset:0
+          }
           style={{flex:1,minHeight:0,minWidth:0}}>
           {children}
         </KeyboardAvoidingView>:

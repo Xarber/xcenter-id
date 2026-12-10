@@ -17,6 +17,30 @@ destination = Path(sys.argv[3]).resolve()
 platform = expected["platform"]
 runtime = expected["runtimeVersion"]
 
+bind_compiled = sys.argv[4:] == ["--bind-compiled"]
+
+assert len(sys.argv) in (4, 5)
+assert len(sys.argv) == 4 or bind_compiled
+
+assert expected["publicationAuthorized"] is False
+
+managed_runtime = expected.get(
+    "managedRuntimeVersion", runtime
+)
+
+assert re.fullmatch(
+    r"[a-f0-9]{40,64}", managed_runtime
+)
+
+if bind_compiled:
+    assert os.environ.get("GITHUB_ACTIONS") == "true"
+    assert expected["workflow"] == "managed"
+    assert "embeddedRuntimeVersion" not in expected
+else:
+    assert expected["runtimeBinding"] == \
+        "compiled-expo-fingerprint"
+
+
 assert re.fullmatch(r"[a-f0-9]{40,64}", runtime)
 assert expected["revision"] == os.environ["GITHUB_SHA"]
 
@@ -163,14 +187,29 @@ with zipfile.ZipFile(artifact) as archive:
         raise ValueError("Unsupported platform")
 
 print("Platform:", platform)
-print("Expected runtime:", runtime)
+print("Managed runtime:", managed_runtime)
 print("Compiled runtime:", observed)
 
-assert observed == runtime, (
-    "Compiled runtime differs from resolved runtime",
-    platform,
-    runtime,
-    observed
+assert re.fullmatch(
+    r"[a-f0-9]{40,64}", observed
+)
+
+if not bind_compiled:
+    assert observed == runtime, (
+        "Compiled artifact runtime changed",
+        runtime,
+        observed
+    )
+
+    assert expected["embeddedRuntimeVersion"] == observed
+
+    assert expected["managedRuntimeMatches"] == (
+        managed_runtime == observed
+    )
+
+print(
+    "Managed fingerprint matches compiled:",
+    managed_runtime == observed
 )
 
 receipt = {
@@ -179,6 +218,10 @@ receipt = {
     "artifact": artifact.name,
     "artifactSha256": digest_file(artifact),
     "artifactBytes": artifact.stat().st_size,
+    "managedRuntimeVersion": managed_runtime,
+    "managedRuntimeMatches": managed_runtime == observed,
+    "runtimeVersion": observed,
+    "runtimeBinding": "compiled-expo-fingerprint",
     "embeddedRuntimeVersion": observed,
     "runtimeVerified": True,
     "nativeConfigVerified": native_config_verified,

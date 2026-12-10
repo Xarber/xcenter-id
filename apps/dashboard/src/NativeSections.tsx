@@ -1521,7 +1521,7 @@ function NativePhotoViewer({items,selected,token,close,select,download,folder,se
         getItemLayout={(_data,i)=>({length:pageWidth,offset:pageWidth*i,index:i})} showsHorizontalScrollIndicator={false}
         initialNumToRender={2} maxToRenderPerBatch={3} windowSize={3} style={{flex:1}} scrollEnabled={!action}
         onMomentumScrollEnd={event=>{const next=items[Math.round(event.nativeEvent.contentOffset.x/pageWidth)];if(next)select(next.id);}}
-        renderItem={({item:file,index:i})=><View style={{width:pageWidth,height:pageHeight,overflow:'hidden',alignItems:'stretch',justifyContent:'center'}}>{Math.abs(i-index)<=1&&(i===index&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} token={token}
+        renderItem={({item:file,index:i})=><View style={{width:pageWidth,height:pageHeight,overflow:'hidden',alignItems:'stretch',justifyContent:'center'}}>{Math.abs(i-index)<=1&&(i===index&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} name={file.name} token={token}
               allowBackgroundVideo={allowBackgroundVideo}
               onSessionStart={onVideoSessionStart} paused={!!action} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?"Show preview controls":"Hide preview controls"} onPress={toggleImmersive}><NativePhotoPreview
       key={token+':'+file.id}

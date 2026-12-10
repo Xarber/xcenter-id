@@ -8176,3 +8176,75 @@ Assignment boundary:
 - All existing deferred agentic features remain deferred.
 - This clarification does not authorize implementation
   of the other queued agentic features.
+
+
+### 10 December — Native AirPlay and sharing recovery
+
+User-confirmed acceptance:
+- Five concurrent Finder uploads succeed.
+- Keyboard Done button works.
+- Fullscreen rename title works.
+- Audio-only AirPlay works.
+- Video PiP and background playback work.
+- Tab navigation and editor retention acceptable.
+- Safari media artwork works.
+
+Current source implementation:
+- Fullscreen keyboard geometry and editor bottom inset.
+- Correct native View instance reference.
+- Preserve measurable native editor viewport.
+- Downward dismissal gesture on editor action bar.
+- Scoped video receiver playback capability.
+- Two-hour capability expiration.
+- Exact account session and video revision binding.
+- Revocation on preview teardown and session termination.
+- Protected and hidden folders excluded.
+- Support receiver GET, HEAD and byte-range requests.
+- Per-grant and global stream concurrency limits.
+- No account bearer credentials in playback URL.
+- Dedicated Nginx delivery location prepared.
+- Video system metadata includes filename and thumbnail.
+- Native audio and video local artwork support.
+
+Sharing:
+- LiveContainer-inspired dedicated App Group discovery.
+- Validate actual accessible container.
+- Prefer in-place original Photos file bookmark.
+- Use security-scoped bookmark handoff.
+- Atomically claim incoming bookmark in containing app.
+- Apply existing scoped file validation and private copy.
+- Retain existing Expo file-copy fallback.
+- Preserve working Files sharing.
+- Do not use unrelated SideStore or AltStore containers.
+
+Confirmed local validation:
+- Account file regressions: 19/19.
+- Dashboard regressions: 39/39.
+- Six native Swift files passed syntax parsing.
+- Native preparation is byte-for-byte idempotent.
+- TypeScript reference type corrected.
+
+OTA:
+- Retain compiled-runtime artifact binding.
+- Retain managed fingerprint as separate evidence.
+- Select exact IPA, simulator, APK and AAB filenames.
+- Distinct target runtime identities remain explicit.
+- Future update-only compatibility reuse remains gated.
+- Dispatch updated native validation matrix.
+
+Remaining acceptance and infrastructure:
+- Actual native compilation.
+- Actual AirPlay receiver playback and metadata.
+- Actual installed Photos sharing.
+- Common dedicated App Group signing authorization.
+- Production AirPlay API and Nginx deployment.
+- Production mobile OTA delivery.
+- Protected mobile signing workflow acceptance.
+- Compatible mobile update-only workflow.
+- Finder larger-batch pacing.
+
+A playback URL is a temporary bearer capability.
+Do not log, persist or expose it outside the intended
+playback session.
+
+Agentic queue remains unchanged.

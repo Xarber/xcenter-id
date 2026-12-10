@@ -3,10 +3,12 @@ import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer,VideoView,VideoAirPlayButton} from 'expo-video';
 import {useEvent} from 'expo';
+import {File,Paths} from 'expo-file-system';
+import {randomUUID} from 'expo-crypto';
 import {accountHost,nativeRequest} from './native-account';
 import {durationLabel} from './media-library';
-export default function MediaPlayer({id,token,onTime,onDuration,paused=false,immersive=false,onToggleChrome,allowBackgroundVideo=false,onSessionStart}:{allowBackgroundVideo?:boolean;onSessionStart?:()=>void;immersive?:boolean;onToggleChrome?:()=>void;paused?:boolean;id:string;token:string;onTime:(time:number)=>void;onDuration:(duration:number)=>void}){
-  const player=useVideoPlayer({uri:accountHost+'/account/files/'+id+'?media=1',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},useCaching:false},p=>{
+export default function MediaPlayer({id,name,token,onTime,onDuration,paused=false,immersive=false,onToggleChrome,allowBackgroundVideo=false,onSessionStart}:{allowBackgroundVideo?:boolean;onSessionStart?:()=>void;immersive?:boolean;onToggleChrome?:()=>void;paused?:boolean;id:string;name:string;token:string;onTime:(time:number)=>void;onDuration:(duration:number)=>void}){
+  const player=useVideoPlayer(null,p=>{
     p.timeUpdateEventInterval=.2;
     if(Platform.OS==='ios'){
       p.allowsExternalPlayback=allowBackgroundVideo;
@@ -58,18 +60,180 @@ export default function MediaPlayer({id,token,onTime,onDuration,paused=false,imm
   const [muted,setMuted]=useState(false),[width,setWidth]=useState(1);
   const [poster,setPoster]=useState('');
   const [firstFrame,setFirstFrame]=useState(false);
+  const [sourceReady,setSourceReady]=useState(false);
+  const [sourceError,setSourceError]=useState(false);
+  const [receiverReady,setReceiverReady]=useState(false);
+
+  const nameRef=useRef(name);
+  nameRef.current=name;
+
   useEffect(()=>{
-    const controller=new AbortController();
+    let disposed=false;
+    let artwork:File|undefined;
+    let grant:string|undefined;
+
+    const abort=new AbortController();
+
     setPoster('');
     setFirstFrame(false);
-    void nativeRequest('files/'+id+'?preview=full',token,undefined,'GET',controller.signal)
-      .then(result=>{
-        if(!controller.signal.aborted&&typeof result?.preview==='string'){
-          setPoster('data:image/jpeg;base64,'+result.preview);
+    setSourceReady(false);
+    setSourceError(false);
+    setReceiverReady(false);
+
+    const revoke=(value:string)=>{
+      void nativeRequest(
+        'files/'+id+'?airplay=1',
+        token,{grant:value},'DELETE'
+      ).catch(()=>{});
+    };
+
+    const loadArtwork=async()=>{
+      const controller=new AbortController();
+
+      const cancel=()=>controller.abort();
+
+      abort.signal.addEventListener(
+        'abort',cancel,{once:true}
+      );
+
+      const timeout=setTimeout(cancel,2500);
+
+      try{
+        const result=await nativeRequest(
+          'files/'+id+'?preview=full',
+          token,undefined,'GET',controller.signal
+        );
+
+        if(disposed||
+           typeof result?.preview!=='string'||
+           result.preview.length>2800000)return;
+
+        const binary=atob(result.preview);
+
+        if(binary.length>2*1024*1024||
+           binary.charCodeAt(0)!==0xff||
+           binary.charCodeAt(1)!==0xd8||
+           binary.charCodeAt(2)!==0xff)return;
+
+        setPoster(
+          'data:image/jpeg;base64,'+result.preview
+        );
+
+        artwork=new File(
+          Paths.cache,
+          'xid-video-artwork-'+randomUUID()+'.jpg'
+        );
+
+        artwork.create();
+
+        artwork.writeSync(
+          Uint8Array.from(
+            binary,c=>c.charCodeAt(0)
+          )
+        );
+      }catch{
+        try{
+          if(artwork?.exists)artwork.delete();
+        }catch{}
+
+        artwork=undefined;
+      }finally{
+        clearTimeout(timeout);
+
+        abort.signal.removeEventListener(
+          'abort',cancel
+        );
+      }
+    };
+
+    const prepareReceiver=async()=>{
+      if(Platform.OS!=='ios'||
+         !allowBackgroundVideo)return;
+
+      try{
+        const result=await nativeRequest(
+          'files/'+id+'?airplay=1',
+          token,{},'POST',abort.signal
+        );
+
+        if(typeof result?.grant!=='string'||
+           !/^[A-Za-z0-9_-]{43}$/.test(result.grant)||
+           result.path!=='/airplay-media/'+result.grant||
+           !Number.isFinite(result.expires)||
+           result.expires<=Date.now())return;
+
+        if(disposed){
+          revoke(result.grant);
+          return;
         }
-      }).catch(()=>{});
-    return ()=>controller.abort();
-  },[id,token]);
+
+        grant=result.grant;
+
+      }catch{
+        // Preserve ordinary private playback when a
+        // receiver grant cannot be issued.
+      }
+    };
+
+    void (async()=>{
+      await Promise.all([
+        loadArtwork(),
+        prepareReceiver()
+      ]);
+
+      if(disposed)return;
+
+      const metadata={
+        title:nameRef.current,
+        artwork:artwork?.uri
+      };
+
+      try{
+        if(grant){
+          player.allowsExternalPlayback=true;
+
+          await player.replaceAsync({
+            uri:accountHost+'/airplay-media/'+grant,
+            useCaching:false,
+            metadata
+          });
+
+          if(!disposed)setReceiverReady(true);
+
+        }else{
+          if(Platform.OS==='ios')
+            player.allowsExternalPlayback=false;
+
+          await player.replaceAsync({
+            uri:accountHost+'/account/files/'+id+'?media=1',
+            headers:{
+              Authorization:'Bearer '+token,
+              'X-AuthNJS-Native':'account-manager'
+            },
+            useCaching:false,
+            metadata
+          });
+        }
+
+        if(!disposed)setSourceReady(true);
+
+      }catch{
+        if(!disposed)setSourceError(true);
+      }
+    })();
+
+    return ()=>{
+      disposed=true;
+      abort.abort();
+
+      if(grant)revoke(grant);
+
+      try{
+        if(artwork?.exists)artwork.delete();
+      }catch{}
+    };
+  },[id,token,player,allowBackgroundVideo]);
+
   const duration=player.duration||0;
   useEffect(()=>{if(paused)player.pause();},[paused,player]);
   useEffect(()=>{onTime(currentTime);onDuration(duration);},[currentTime,duration]);
@@ -86,11 +250,11 @@ export default function MediaPlayer({id,token,onTime,onDuration,paused=false,imm
       </View>}
     </View></Pressable>
     {!immersive&&<View style={{flexDirection:'row',alignItems:'center',gap:10,padding:10}}>
-      <Pressable accessibilityRole="button" accessibilityLabel={isPlaying?'Pause':'Play'} onPress={()=>isPlaying?player.pause():player.play()}><Ionicons name={isPlaying?'pause':'play'} size={26} color="white"/></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={isPlaying?'Pause':'Play'} disabled={!sourceReady} onPress={()=>isPlaying?player.pause():player.play()}><Ionicons name={isPlaying?'pause':'play'} size={26} color="white"/></Pressable>
       <Text style={{color:'white'}}>{durationLabel(currentTime)}</Text>
       <Pressable accessibilityRole="adjustable" accessibilityLabel="Seek" accessibilityActions={[{name:'increment'},{name:'decrement'}]} onAccessibilityAction={event=>{player.currentTime=Math.max(0,Math.min(duration,currentTime+(event.nativeEvent.actionName==='increment'?5:-5)));}} onLayout={e=>setWidth(e.nativeEvent.layout.width)} onPress={e=>{player.currentTime=Math.max(0,Math.min(duration,e.nativeEvent.locationX/width*duration));}} style={{flex:1,justifyContent:'center',height:40}}><View style={{height:4,borderRadius:2,backgroundColor:'#4d5a72'}}><View pointerEvents="none" style={{height:4,width:`${duration?Math.min(100,currentTime/duration*100):0}%`,backgroundColor:'white'}}/></View></Pressable>
       <Text style={{color:'white'}}>{durationLabel(duration)}</Text>
-      {Platform.OS==='ios'&&allowBackgroundVideo&&
+      {Platform.OS==='ios'&&receiverReady&&
         <VideoAirPlayButton
           prioritizeVideoDevices
           tint="white"
@@ -99,6 +263,6 @@ export default function MediaPlayer({id,token,onTime,onDuration,paused=false,imm
           style={{width:32,height:32}}
         />}
       <Pressable accessibilityRole="button" accessibilityLabel={muted?'Unmute':'Mute'} onPress={()=>{player.muted=!muted;setMuted(!muted);}}><Ionicons name={muted?'volume-mute':'volume-high'} size={24} color="white"/></Pressable>
-    </View>}{status.status==='error'&&<Text accessibilityRole="alert" style={{color:'white'}}>This video format cannot be played on this device.</Text>}
+    </View>}{(sourceError||status.status==='error')&&<Text accessibilityRole="alert" style={{color:'white'}}>This video format cannot be played on this device.</Text>}
   </View>;
 }

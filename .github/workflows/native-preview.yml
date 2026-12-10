@@ -74,11 +74,19 @@ jobs:
           cd "$RUNNER_TEMP/output"
           shasum -a 256 AuthNJS-* > SHA256SUMS
       - name: Verify compiled OTA runtime
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          artifact=$(find "$RUNNER_TEMP/output" -maxdepth 1 -name 'AuthNJS-*' -type f -print)
-          test -f "$artifact"
-          python3 scripts/verify-mobile-artifact.py "$artifact" "$RUNNER_TEMP/ios-runtime.json" "$RUNNER_TEMP/output/mobile-runtime-receipt.json"
+          version=$(node -p 'require("./package.json").version')
+          case "$TARGET" in
+            device) artifact="$RUNNER_TEMP/output/AuthNJS-v$version-ios-unsigned.ipa" ;;
+            simulator) artifact="$RUNNER_TEMP/output/AuthNJS-v$version-ios-simulator.app.zip" ;;
+            *) exit 1 ;;
+          esac
+          test -s "$artifact"
+          echo "Verifying native artifact: $(basename "$artifact")"
+          python3 scripts/verify-mobile-artifact.py "$artifact" "$RUNNER_TEMP/ios-runtime.json" "$RUNNER_TEMP/output/mobile-runtime-receipt.json" --bind-compiled
           cd "$RUNNER_TEMP/output"
           shasum -a 256 AuthNJS-* mobile-runtime-receipt.json > SHA256SUMS
       - uses: actions/upload-artifact@v4
@@ -217,11 +225,19 @@ jobs:
           cd "$RUNNER_TEMP/output"
           sha256sum AuthNJS-* > SHA256SUMS
       - name: Verify compiled OTA runtime
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          artifact=$(find "$RUNNER_TEMP/output" -maxdepth 1 -name 'AuthNJS-*' -type f -print)
-          test -f "$artifact"
-          python3 scripts/verify-mobile-artifact.py "$artifact" "$RUNNER_TEMP/android-runtime.json" "$RUNNER_TEMP/output/mobile-runtime-receipt.json"
+          version=$(node -p 'require("./package.json").version')
+          case "$TARGET" in
+            apk) artifact="$RUNNER_TEMP/output/AuthNJS-v$version-android-universal.apk" ;;
+            aab) artifact="$RUNNER_TEMP/output/AuthNJS-v$version-android.aab" ;;
+            *) exit 1 ;;
+          esac
+          test -s "$artifact"
+          echo "Verifying native artifact: $(basename "$artifact")"
+          python3 scripts/verify-mobile-artifact.py "$artifact" "$RUNNER_TEMP/android-runtime.json" "$RUNNER_TEMP/output/mobile-runtime-receipt.json" --bind-compiled
           cd "$RUNNER_TEMP/output"
           sha256sum AuthNJS-* mobile-runtime-receipt.json > SHA256SUMS
       - uses: actions/upload-artifact@v4

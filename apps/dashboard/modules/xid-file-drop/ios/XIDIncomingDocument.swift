@@ -55,6 +55,100 @@ private final class IncomingDocumentStore {
     }
   }
 
+  func pollSharedBookmark() {
+    lock.lock()
+
+    let idle = !copying && pending == nil
+
+    lock.unlock()
+
+    guard idle,
+      let group = xidAuthorizedShareGroup(
+        configured: Bundle.main.object(
+          forInfoDictionaryKey: "ExpoShareIntoAppGroupId"
+        ) as? String
+      ),
+      let root = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: group
+      ) else { return }
+
+    let manager = FileManager.default
+
+    let pendingURL = root.appendingPathComponent(
+      "XIDIncomingBookmark.plist"
+    )
+
+    let claim = root.appendingPathComponent(
+      "xid-bookmark-claim-" + UUID().uuidString
+    )
+
+    // Atomic claim: repeated polling cannot consume the
+    // same incoming bookmark twice.
+
+    do {
+      try manager.moveItem(
+        at: pendingURL,
+        to: claim
+      )
+    } catch { return }
+
+    defer { try? manager.removeItem(at: claim) }
+
+    guard
+      let values = try? claim.resourceValues(forKeys: [
+        .isRegularFileKey,
+        .isSymbolicLinkKey,
+        .fileSizeKey
+      ]),
+      values.isRegularFile == true,
+      values.isSymbolicLink != true,
+      let size = values.fileSize,
+      size > 0,
+      size <= 128 * 1024,
+      let data = try? Data(contentsOf: claim),
+      data.count == size,
+      let decoded = try?
+        PropertyListSerialization.propertyList(
+          from: data,
+          options: [],
+          format: nil
+        ),
+      let record = decoded as? [String: Any],
+      let created = record["created"] as? Date,
+      Date().timeIntervalSince(created) >= -10,
+      Date().timeIntervalSince(created) <= 600,
+      let bookmark = record["bookmark"] as? Data,
+      !bookmark.isEmpty,
+      bookmark.count <= 120 * 1024 else { return }
+
+    var stale = false
+
+    guard let url = try? URL(
+      resolvingBookmarkData: bookmark,
+      options: [.withoutUI],
+      relativeTo: nil,
+      bookmarkDataIsStale: &stale
+    ),
+    !stale,
+    url.isFileURL else {
+      lock.lock()
+      if pending == nil && !copying {
+        pending = [
+          "id": UUID().uuidString,
+          "error": "The original shared file is no longer available."
+        ]
+        expires = Date().addingTimeInterval(lifetime)
+      }
+      lock.unlock()
+      return
+    }
+
+    // Existing receiver scopes the original, verifies
+    // the file and makes a private bounded copy.
+
+    _ = receive(url)
+  }
+
   func current() -> [String: String]? {
     lock.lock()
     defer { lock.unlock() }
@@ -301,7 +395,8 @@ public final class XIDIncomingDocumentModule: Module {
     Name("XIDIncomingDocument")
 
     Function("getPendingFile") {
-      IncomingDocumentStore.shared.current()
+      IncomingDocumentStore.shared.pollSharedBookmark()
+      return IncomingDocumentStore.shared.current()
     }
 
     Function("clearPendingFile") { (id: String) in

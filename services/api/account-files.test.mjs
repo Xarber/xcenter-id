@@ -2100,3 +2100,200 @@ test('Finder accepts a real MP3 without optional ID3 tags',async t=>{
     'Music library persistence and audio-only streaming.'
   );
 });
+
+test('AirPlay capability grants only one authorized video',async t=>{
+  let active=true;
+
+  const native={
+    owner:'owner',
+    hash:'session-fixture'
+  };
+
+  const identity={
+    current:req=>
+      active&&req.headers.authorization==='Bearer fixture'
+        ?native:null,
+    nativeCurrent:req=>
+      active&&
+      req.headers.authorization==='Bearer fixture'&&
+      req.headers['x-authnjs-native']==='account-manager'
+        ?native:null,
+    allowsMutation:req=>
+      req.headers.authorization==='Bearer fixture',
+    sessionActive:(owner,hash)=>
+      active&&owner===native.owner&&hash===native.hash
+  };
+
+  const handle=createAccountFiles({
+    database:':memory:',
+    key:randomBytes(32),
+    accounts:identity,
+    origin
+  });
+
+  const server=createServer((req,res)=>{
+    void handle(
+      req,res,new URL(req.url,origin).pathname
+    ).catch(()=>{
+      if(!res.headersSent)res.writeHead(500);
+      res.end();
+    });
+  }).listen(0,'127.0.0.1');
+
+  await once(server,'listening');
+
+  t.after(()=>new Promise(resolve=>
+    server.close(resolve)
+  ));
+
+  const base='http://127.0.0.1:'+server.address().port;
+
+  const call=(path,method='GET',body)=>
+    fetch(base+'/account/files'+path,{
+      method,
+      headers:{
+        authorization:'Bearer fixture',
+        'x-authnjs-native':'account-manager',
+        'x-authnjs-request':'account-consent',
+        'content-type':'application/json'
+      },
+      ...(body!==undefined
+        ?{body:JSON.stringify(body)}
+        :{})
+    });
+
+  const folderResponse=await call(
+    '/folders','POST',{
+      kind:'photos',name:'Videos'
+    }
+  );
+
+  assert.equal(
+    folderResponse.status,201,
+    await folderResponse.clone().text()
+  );
+
+  const {id:folder}=await folderResponse.json();
+
+  // Classification fixture, not a decodable movie.
+  const bytes=Buffer.concat([
+    Buffer.from([0,0,0,24]),
+    Buffer.from('ftypisom'),
+    Buffer.alloc(64,123)
+  ]);
+
+  const upload=await call('','POST',{
+    name:'video.mp4',
+    folder,
+    content:bytes.toString('base64')
+  });
+
+  assert.equal(
+    upload.status,201,
+    await upload.clone().text()
+  );
+
+  const {id}=await upload.json();
+
+  const route='/'+id+'?airplay=1';
+
+  const issue=async()=>{
+    const result=await call(route,'POST',{});
+
+    assert.equal(
+      result.status,201,
+      await result.clone().text()
+    );
+
+    return result.json();
+  };
+
+  const grant=await issue();
+
+  assert.match(grant.grant,/^[A-Za-z0-9_-]{43}$/);
+
+  assert.equal(
+    grant.path,'/airplay-media/'+grant.grant
+  );
+
+  const download=await fetch(base+grant.path);
+
+  assert.equal(download.status,200);
+
+  assert.deepEqual(
+    Buffer.from(await download.arrayBuffer()),
+    bytes
+  );
+
+  const range=await fetch(base+grant.path,{
+    headers:{Range:'bytes=0-11'}
+  });
+
+  assert.equal(range.status,206);
+
+  assert.deepEqual(
+    Buffer.from(await range.arrayBuffer()),
+    bytes.subarray(0,12)
+  );
+
+  const head=await fetch(base+grant.path,{
+    method:'HEAD'
+  });
+
+  assert.equal(head.status,200);
+  assert.equal(
+    Number(head.headers.get('content-length')),
+    bytes.length
+  );
+
+  assert.equal(
+    (await head.arrayBuffer()).byteLength,0
+  );
+
+  assert.equal(
+    (await fetch(base+grant.path+'?extra=1')).status,
+    404
+  );
+
+  assert.equal(
+    (await fetch(base+grant.path,{
+      method:'POST'
+    })).status,
+    405
+  );
+
+  assert.equal(
+    (await fetch(base+'/account/files/'+id)).status,
+    401
+  );
+
+  assert.equal(
+    (await call(route,'DELETE',{
+      grant:grant.grant
+    })).status,200
+  );
+
+  assert.equal(
+    (await fetch(base+grant.path)).status,404
+  );
+
+  const renamed=await issue();
+
+  assert.equal(
+    (await call('/'+id,'PATCH',{
+      name:'renamed.mp4'
+    })).status,200
+  );
+
+  assert.equal(
+    (await fetch(base+renamed.path)).status,404
+  );
+
+  const signedOut=await issue();
+
+  active=false;
+
+  assert.equal(
+    (await fetch(base+signedOut.path)).status,404
+  );
+});

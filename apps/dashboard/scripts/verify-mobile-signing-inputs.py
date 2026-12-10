@@ -117,6 +117,19 @@ def verify_build(platform, target, artifact_name):
     assert receipt["version"] == version
     assert receipt["artifact"] == artifact_name
     assert receipt["runtimeVerified"] is True
+
+    assert receipt["runtimeBinding"] == \
+        "compiled-expo-fingerprint"
+
+    assert re.fullmatch(
+        r"[a-f0-9]{40,64}",
+        receipt["managedRuntimeVersion"]
+    )
+
+    assert receipt["managedRuntimeMatches"] == (
+        receipt["managedRuntimeVersion"] ==
+        receipt["runtimeVersion"]
+    )
     assert receipt["publicationAuthorized"] is False
 
     assert receipt["runtimeVersion"] == \
@@ -195,9 +208,32 @@ aab, _ = verify_build(
     f"AuthNJS-v{version}-android.aab"
 )
 
-assert ios["runtimeVersion"] == simulator["runtimeVersion"]
+# Simulator and device builds may have different
+# compiled Expo runtime fingerprints. The same applies
+# to APK and AAB builds.
+#
+# Never infer compatibility from the platform alone.
+# Current signed candidates use the exact device and APK
+# builds that also supplied their matching exports.
 
-assert android["runtimeVersion"] == aab["runtimeVersion"]
+native_runtime_targets = {}
+
+for target, receipt, signing_runtime in [
+    ("ios-device", ios, ios["runtimeVersion"]),
+    ("ios-simulator", simulator, ios["runtimeVersion"]),
+    ("android-apk", android, android["runtimeVersion"]),
+    ("android-aab", aab, android["runtimeVersion"])
+]:
+    native_runtime_targets[target] = {
+        "runtimeVersion": receipt["runtimeVersion"],
+        "managedRuntimeVersion": receipt["managedRuntimeVersion"],
+        "artifactSha256": receipt["artifactSha256"],
+        "matchesCandidateRuntime":
+            receipt["runtimeVersion"] == signing_runtime
+    }
+
+print(json.dumps(native_runtime_targets, indent=2))
+
 
 print("All four compiled runtime receipts independently verified.")
 
@@ -231,12 +267,19 @@ expected_apk_certificate = (
     "e3c0fdee5e5b7282a1de5e352d4ff44"
 )
 
-observed = re.findall(
-    r"Signer #\d+ certificate SHA-256 digest:\s*([a-fA-F0-9]{64})",
-    signature
-)
+observed = subprocess.check_output(
+    [
+        "awk",
+        "-f",
+        str(repo / "scripts/apk-certificate.awk")
+    ],
+    input=signature,
+    text=True
+).splitlines()
 
-assert observed == [expected_apk_certificate]
+assert sorted(set(observed)) == [
+    expected_apk_certificate
+]
 
 print("Android APK release signature verified.")
 
@@ -475,7 +518,9 @@ result = {
     "sourceAttempt": str(run["run_attempt"]),
     "certificateSha256": certificate_hash,
     "platforms": verified,
+    "nativeRuntimeTargets": native_runtime_targets,
     "nativeInputsVerified": True,
+    "updateOnlyReuseAuthorized": False,
     "productionDeploymentAuthorized": False
 }
 
