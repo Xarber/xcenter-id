@@ -2109,19 +2109,39 @@ test('AirPlay capability grants only one authorized video',async t=>{
     hash:'session-fixture'
   };
 
+  const browser={
+    owner:'owner',
+    hash:'browser-fixture'
+  };
+
+  let browserActive=true;
+
   const identity={
-    current:req=>
-      active&&req.headers.authorization==='Bearer fixture'
-        ?native:null,
+    current:req=>{
+      if(active&&
+         req.headers.authorization==='Bearer fixture')
+        return native;
+
+      if(browserActive&&
+         req.headers.cookie==='fixture=browser')
+        return browser;
+
+      return null;
+    },
     nativeCurrent:req=>
       active&&
       req.headers.authorization==='Bearer fixture'&&
       req.headers['x-authnjs-native']==='account-manager'
         ?native:null,
     allowsMutation:req=>
-      req.headers.authorization==='Bearer fixture',
+      req.headers.authorization==='Bearer fixture'||
+      req.headers.origin===origin,
+
     sessionActive:(owner,hash)=>
-      active&&owner===native.owner&&hash===native.hash
+      owner==='owner'&&(
+        active&&hash===native.hash||
+        browserActive&&hash===browser.hash
+      )
   };
 
   const handle=createAccountFiles({
@@ -2289,6 +2309,118 @@ test('AirPlay capability grants only one authorized video',async t=>{
     (await fetch(base+renamed.path)).status,404
   );
 
+  const webCall=(
+    method='POST',
+    body={},
+    headers={}
+  )=>fetch(base+'/account/files'+route,{
+    method,
+
+    headers:{
+      cookie:'fixture=browser',
+      origin,
+      'x-authnjs-request':'account-consent',
+      'content-type':'application/json',
+      ...headers
+    },
+
+    body:JSON.stringify(body)
+  });
+
+  // Cross-origin issuance is forbidden.
+  assert.equal(
+    (await webCall('POST',{},{
+      origin:'https://example.invalid'
+    })).status,
+    403
+  );
+
+  // The account-consent header remains mandatory.
+  assert.equal(
+    (await webCall('POST',{},{
+      'x-authnjs-request':'invalid'
+    })).status,
+    403
+  );
+
+  // Browser authorization cannot masquerade as native.
+  assert.equal(
+    (await webCall('POST',{},{
+      'x-authnjs-native':'account-manager'
+    })).status,
+    403
+  );
+
+  const browserResponse=await webCall();
+
+  assert.equal(
+    browserResponse.status,
+    201,
+    await browserResponse.clone().text()
+  );
+
+  const browserGrant=await browserResponse.json();
+
+  assert.equal(
+    browserGrant.path,
+    '/airplay-media/'+browserGrant.grant
+  );
+
+  // Receiver needs no account authentication.
+  const browserRange=await fetch(
+    base+browserGrant.path,
+    {headers:{Range:'bytes=0-11'}}
+  );
+
+  assert.equal(browserRange.status,206);
+
+  assert.deepEqual(
+    Buffer.from(await browserRange.arrayBuffer()),
+    bytes.subarray(0,12)
+  );
+
+  // Another session cannot revoke this capability.
+  assert.equal(
+    (await call(route,'DELETE',{
+      grant:browserGrant.grant
+    })).status,
+    200
+  );
+
+  assert.equal(
+    (await fetch(base+browserGrant.path)).status,
+    200
+  );
+
+  // The issuing browser can revoke its own grant.
+  assert.equal(
+    (await webCall('DELETE',{
+      grant:browserGrant.grant
+    })).status,
+    200
+  );
+
+  assert.equal(
+    (await fetch(base+browserGrant.path)).status,
+    404
+  );
+
+  const webLogoutResponse=await webCall();
+
+  assert.equal(webLogoutResponse.status,201);
+
+  const webLogoutGrant=
+    await webLogoutResponse.json();
+
+  browserActive=false;
+
+  assert.equal(
+    (await fetch(base+webLogoutGrant.path)).status,
+    404
+  );
+
+  // Browser logout must not revoke unrelated
+  // native account sessions.
   const signedOut=await issue();
 
   active=false;

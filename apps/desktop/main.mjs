@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {readDesktopPreferences,saveDesktopPreferences} from './desktop-preferences.mjs';
 import {sessionName} from './finder-accounts.mjs';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {destinations, desktopNavigation, externalNavigation, issuer} from './navigation.mjs';
 import {removeFinderShortcuts} from './finder-service.mjs';
@@ -17,6 +17,7 @@ import {prepareDesktopDashboard} from './web-bundle-startup.mjs';
 import {installChromiumDashboard} from './web-bundle-chromium.mjs';
 import {startDashboardWithTrial} from './web-bundle-trial.mjs';
 import {shouldBlockDashboardWorker} from './web-bundle-session.mjs';
+import {createDesktopAirPlay} from './desktop-airplay.mjs';
 
 const offlinePage = fileURLToPath(new URL('./offline.html', import.meta.url));
 const mac = process.platform === 'darwin';
@@ -36,6 +37,128 @@ const settingsPage=fileURLToPath(new URL('./desktop-settings.html',import.meta.u
 const settingsURL=pathToFileURL(settingsPage).href;
 const brandPath=process.resourcesPath&&!process.defaultApp?join(process.resourcesPath,'authnjs-512.png'):
   fileURLToPath(new URL('../dashboard/public/authnjs-512.png',import.meta.url));
+
+// Native AirPlay is limited to the main account
+// window and the existing authenticated media grant API.
+
+async function airPlayRequest(fileId,method,payload){
+  const response=await accountSession.fetch(
+    issuer+'/account/files/'+fileId+'?airplay=1',
+    {
+      method,
+      credentials:'include',
+      redirect:'error',
+      cache:'no-store',
+      signal:AbortSignal.timeout(8000),
+
+      headers:{
+        'Origin':issuer,
+        'Content-Type':'application/json',
+        'X-AuthNJS-Request':'account-consent'
+      },
+
+      body:JSON.stringify(payload)
+    }
+  );
+
+  if(response.status!==(method==='POST'?201:200))
+    throw new Error('Video receiver authorization unavailable.');
+
+  const body=await response.text();
+
+  if(body.length>4096)
+    throw new Error('Invalid video receiver response.');
+
+  return JSON.parse(body);
+}
+
+const nativeAirPlay=mac?createDesktopAirPlay({
+  issue:fileId=>airPlayRequest(
+    fileId,'POST',{}
+  ),
+
+  revoke:(fileId,grant)=>airPlayRequest(
+    fileId,'DELETE',{grant}
+  ),
+
+  launch:()=>{
+    const binary=app.isPackaged
+      ?join(process.resourcesPath,'xid-airplay')
+      :fileURLToPath(
+        new URL('./macos/xid-airplay',import.meta.url)
+      );
+
+    return spawn(binary,[],{
+      shell:false,
+      stdio:['pipe','pipe','ignore']
+    });
+  }
+}):null;
+
+function validAirPlaySender(event){
+  if(
+    !nativeAirPlay||
+    quitting||
+    !window||
+    window.isDestroyed()
+  )return false;
+
+  const contents=window.webContents;
+
+  return (
+    event.sender===contents&&
+    event.senderFrame===contents.mainFrame&&
+    desktopNavigation(event.senderFrame?.url)&&
+    desktopNavigation(contents.getURL())
+  );
+}
+
+function configureAirPlay(){
+  if(!nativeAirPlay)return;
+
+  ipcMain.handle('xid-airplay:start',(event,input)=>{
+    if(
+      !validAirPlaySender(event)||
+      !window.isVisible()||
+      !window.isFocused()
+    )return false;
+
+    return nativeAirPlay.start(
+      event.sender,input
+    );
+  });
+
+  ipcMain.handle('xid-airplay:status',(event,lease)=>{
+    if(!validAirPlaySender(event))
+      return false;
+
+    return nativeAirPlay.status(
+      event.sender,lease
+    );
+  });
+
+  ipcMain.handle('xid-airplay:stop',(event,lease)=>{
+    if(!validAirPlaySender(event))
+      return false;
+
+    return nativeAirPlay.stop(
+      event.sender,lease
+    );
+  });
+
+  accountSession.cookies.on(
+    'changed',(_event,cookie)=>{
+      if(
+        cookie.name===sessionName&&
+        cookie.domain===new URL(issuer).hostname
+      ){
+        // Account switching and session revocation
+        // must not leave the former native player open.
+        nativeAirPlay.stopAll();
+      }
+    }
+  );
+}
 
 function showWindow(){
   if(quitting)return;
@@ -334,10 +457,39 @@ function createWindow(accountSession,{
     webPreferences: {
       session: accountSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       scrollBounce: mac,
+
+      ...(mac?{
+        preload:fileURLToPath(
+          new URL(
+            './desktop-airplay-preload.cjs',
+            import.meta.url
+          )
+        )
+      }:{})
     },
   });
   const target=window;
   const contents = target.webContents;
+
+  if(nativeAirPlay){
+    const stop=()=>nativeAirPlay.stopOwner(contents);
+
+    contents.on(
+      'did-start-navigation',
+      (_event,_url,_inPlace,isMainFrame)=>{
+        if(isMainFrame!==false)stop();
+      }
+    );
+
+    contents.on('did-navigate-in-page',stop);
+    contents.on('render-process-gone',stop);
+    contents.once('destroyed',stop);
+
+    target.on('unresponsive',stop);
+    target.on('close',stop);
+    target.once('closed',stop);
+  }
+
   if(mac){
     void contents.setVisualZoomLevelLimits(1,3).catch(()=>{});
     target.on('swipe',(_event,direction)=>{
@@ -482,6 +634,17 @@ async function startAccountWindow({hidden=false}={}){
 
     install:installChromiumDashboard,
 
+    onDiagnostic:diagnostic=>{
+      console.info(
+        'Desktop dashboard diagnostic',
+        JSON.stringify({
+          stage:diagnostic.stage,
+          event:diagnostic.event,
+          evidence:diagnostic.evidence
+        })
+      );
+    },
+
     isQuitting:()=>quitting,
 
     canReplace:target=>
@@ -518,6 +681,9 @@ else {
     if(!mac&&!process.defaultApp)
       app.setAsDefaultProtocolClient('xcenter-id');
     accountSession = session.fromPartition('persist:xcenter-id');
+
+    configureAirPlay();
+
     accountSession.setPermissionCheckHandler(() => false);
     accountSession.setPermissionRequestHandler((_contents, _permission, finish) => finish(false));
     if(mac){
@@ -650,6 +816,7 @@ else {
   app.on('before-quit', event => {
     if(quitting)return;
     quitting=true;
+    nativeAirPlay?.stopAll();
     if(!finder)return;
     event.preventDefault();
     void Promise.allSettled([finder.disconnect(),cloudFinder?.disconnect()]).finally(() => app.quit());

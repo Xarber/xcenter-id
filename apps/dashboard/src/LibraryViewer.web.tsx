@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
-import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
+import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronLeft,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
 import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,libraryLabel,type LibraryKind,type ZipEntry} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
@@ -216,6 +216,54 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const [copied,setCopied]=useState(false);
   const copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const [fullscreen,setFullscreen]=useState(false);
+
+  // Phone-sized web viewports use list -> preview
+  // navigation. Electron always retains desktop UI.
+  const [narrowWeb,setNarrowWeb]=useState(()=>{
+    return typeof window!=='undefined'&&
+      !navigator.userAgent.toLowerCase().includes('xcenteriddesktop/')&&
+      window.matchMedia('(max-width: 650px)').matches;
+  });
+
+  useEffect(()=>{
+    const query=window.matchMedia('(max-width: 650px)');
+
+    const update=()=>setNarrowWeb(
+      !navigator.userAgent.toLowerCase().includes('xcenteriddesktop/')&&
+      query.matches
+    );
+
+    update();
+
+    query.addEventListener('change',update);
+
+    return ()=>query.removeEventListener('change',update);
+  },[]);
+
+  const mobileFileButton=useRef<HTMLButtonElement|null>(null);
+
+  function openFilePreview(
+    id:string,
+    button:HTMLButtonElement
+  ){
+    chooseTrack(id);
+
+    if(narrowWeb){
+      mobileFileButton.current=button;
+      setFullscreen(true);
+    }
+  }
+
+  function closeMobilePreview(){
+    setFullscreen(false);
+
+    requestAnimationFrame(()=>{
+      mobileFileButton.current?.focus({
+        preventScroll:true
+      });
+    });
+  }
+
 
   useEffect(()=>{
     if(managed&&persistentLibraryId)
@@ -483,7 +531,11 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     </form>}
 
     {!items.length?<p>No files in this {libraryLabel(kind).toLowerCase()}.</p>:<div className="xc-library-split">
-      <ul className="xc-library-list" aria-label={libraryLabel(kind)+' files'}>
+      <ul className={
+        narrowWeb
+          ?'xc-library-list xc-mobile-file-list'
+          :'xc-library-list'
+      } aria-label={libraryLabel(kind)+' files'}>
         {libraryFavorites&&favoritesOnly&&!visibleItems.length&&
           <li><small>No favorites in this library.</small></li>}
         {visibleItems.map(item=><li key={item.id}>
@@ -493,7 +545,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
               <strong>{item.name}</strong>
               <small>{formatBytes(item.size)}</small>
             </span>
-          </button>:<button type="button" aria-current={active?.id===item.id?'true':undefined} onClick={()=>chooseTrack(item.id)}>
+          </button>:<button type="button" aria-current={active?.id===item.id?'true':undefined} onClick={event=>openFilePreview(item.id,event.currentTarget)}>
             <strong>{item.name}</strong>
             <small>{formatBytes(item.size)}
               {libraryFavorites&&isFavorite(item)?' · Favorite':''}
@@ -502,7 +554,15 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
         </li>)}
       </ul>
 
-      {active&&(!libraryFavorites||!favoritesOnly||!!selection||visibleItems.length>0)&&<div className={fullscreen?'xc-library-stage xc-fullscreen':'xc-library-stage'} role={fullscreen?'dialog':undefined} aria-modal={fullscreen||undefined} aria-label={fullscreen?active.name:undefined}>
+      {active&&(!libraryFavorites||!favoritesOnly||!!selection||visibleItems.length>0)&&<div className={
+        'xc-library-stage'+
+        (fullscreen?' xc-fullscreen':'')+
+        (narrowWeb
+          ?fullscreen
+            ?' xc-phone-preview'
+            :' xc-phone-list-only'
+          :'')
+      } role={fullscreen?'dialog':undefined} aria-modal={fullscreen||undefined} aria-label={fullscreen?active.name:undefined}>
         <header className="xc-library-stage-head">
           {renamingInline?<form className="xc-inline-rename" onSubmit={event=>{
             event.preventDefault();
@@ -518,6 +578,13 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
             <button type="submit" className="xc-file-icon" aria-label="Confirm rename" title="Confirm" disabled={renamingBusy||!renameDraft.trim()}><Check size={16}/></button>
             <button type="button" className="xc-file-icon" aria-label="Cancel rename" title="Cancel" disabled={renamingBusy} onClick={()=>setRenamingInline(false)}><X size={16}/></button>
           </form>:<>
+            {narrowWeb&&fullscreen&&<button
+              type="button"
+              className="xc-file-icon"
+              aria-label="Back to files"
+              title="Back to files"
+              onClick={closeMobilePreview}
+            ><ChevronLeft size={22}/></button>}
             <strong title={active.name}>{active.name}</strong>
             <div className="xc-actions">
               {libraryFavorites&&<button
@@ -544,12 +611,12 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
                 if(copyTimer.current)clearTimeout(copyTimer.current);
                 copyTimer.current=setTimeout(()=>setCopied(false),2000);
               }}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}
-              <button type="button" className="xc-file-icon" aria-label={fullscreen?'Exit full screen':'Full screen'} title={fullscreen?'Exit full screen':'Full screen'} aria-pressed={fullscreen} onClick={()=>{
+              {!narrowWeb&&<button type="button" className="xc-file-icon" aria-label={fullscreen?'Exit full screen':'Full screen'} title={fullscreen?'Exit full screen':'Full screen'} aria-pressed={fullscreen} onClick={()=>{
                 if(!fullscreen&&ownedLibrary&&active)
                   openAudio(active.id,false);
 
                 setFullscreen(v=>!v);
-              }}>{fullscreen?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
+              }}>{fullscreen?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>}
               <button type="button" className="xc-file-icon" aria-label={'Download '+active.name} title="Download" onClick={()=>onDownload(active)}><Download size={16}/></button>
               {onDelete&&<button type="button" className="xc-file-icon" aria-label={'Delete '+active.name} title="Delete" onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
             </div>

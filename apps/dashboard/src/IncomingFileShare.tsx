@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {requireNativeModule} from 'expo';
-import {ActivityIndicator,Alert,Modal,Pressable,ScrollView,Text,View} from 'react-native';
+import {ActivityIndicator,Alert,AppState,Platform,StyleSheet,Modal,Pressable,ScrollView,Text,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
+import {FullWindowOverlay} from 'react-native-screens';
 import {Ionicons} from '@expo/vector-icons';
 import {File} from 'expo-file-system';
 import {useIncomingShare} from 'expo-sharing';
@@ -58,7 +59,8 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
 }){
   const {
     sharedPayloads,resolvedSharedPayloads,isResolving,error:resolveError,
-    clearSharedPayloads
+    clearSharedPayloads,
+    refreshSharePayloads
   }=useIncomingShare();
 
   const [forwarded,setForwarded]=useState<ForwardedDocument|null>(null);
@@ -115,6 +117,76 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
   const uploadController=useRef<AbortController|null>(null);
 
   useEffect(()=>()=>uploadController.current?.abort(),[]);
+
+  const refreshShareRef=useRef(refreshSharePayloads);
+
+  refreshShareRef.current=refreshSharePayloads;
+
+  const incomingPresent=useRef(false);
+
+  incomingPresent.current=
+    visible||busy||isResolving;
+
+  useEffect(()=>{
+    if(Platform.OS!=='ios')return;
+
+    let timers:ReturnType<typeof setTimeout>[]=[];
+
+    const clearTimers=()=>{
+      timers.forEach(clearTimeout);
+      timers=[];
+    };
+
+    const refresh=()=>{
+      if(
+        incomingPresent.current||
+        AppState.currentState!=='active'
+      )return;
+
+      try{
+        void Promise.resolve(
+          refreshShareRef.current()
+        ).catch(()=>{
+          console.warn(
+            '[XIDShare] app: foreground-refresh-failed'
+          );
+        });
+      }catch{
+        console.warn(
+          '[XIDShare] app: foreground-refresh-failed'
+        );
+      }
+    };
+
+    const schedule=()=>{
+      clearTimers();
+
+      // Give native navigation and the share extension
+      // time to finish their foreground transitions.
+      // Stop refreshing once a payload is present.
+      timers=[0,350,1000,2000].map(
+        delay=>setTimeout(refresh,delay)
+      );
+    };
+
+    schedule();
+
+    const subscription=AppState.addEventListener(
+      'change',
+      state=>{
+        if(state==='active'){
+          schedule();
+        }else{
+          clearTimers();
+        }
+      }
+    );
+
+    return ()=>{
+      clearTimers();
+      subscription.remove();
+    };
+  },[]);
 
   useEffect(()=>{
     if(!supported)return;
@@ -299,8 +371,8 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
       <Text style={{color:primary?'#fff':colors.ink,fontWeight:'700'}}>{label}</Text>
     </Pressable>;
 
-  return <Modal visible={visible} presentationStyle="pageSheet" onRequestClose={dismiss}>
-    <SafeAreaView style={{flex:1,backgroundColor:colors.background}}>
+  const content=<SafeAreaView
+      style={{flex:1,backgroundColor:colors.background}}>
       <ScrollView contentContainerStyle={{padding:20,gap:14}}>
         <Text accessibilityRole="header" style={{fontSize:24,fontWeight:'800',color:colors.ink}}>
           Save to X-Center ID
@@ -342,6 +414,32 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
 
         {button('Cancel',dismiss,false,busy)}
       </ScrollView>
-    </SafeAreaView>
+    </SafeAreaView>;
+
+  if(Platform.OS==='ios'){
+    if(!visible)return null;
+
+    // Present above native tabs and navigation stacks
+    // without replacing the current page or its state.
+    return <FullWindowOverlay>
+      <View
+        accessibilityViewIsModal
+        onAccessibilityEscape={dismiss}
+        style={[
+          StyleSheet.absoluteFill,
+          {backgroundColor:colors.background}
+        ]}
+      >
+        {content}
+      </View>
+    </FullWindowOverlay>;
+  }
+
+  return <Modal
+    visible={visible}
+    presentationStyle="pageSheet"
+    onRequestClose={dismiss}
+  >
+    {content}
   </Modal>;
 }

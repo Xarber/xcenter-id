@@ -117,6 +117,215 @@ ${localArtwork}
   );
 }
 
+
+// Native video artwork fallback.
+//
+// Server-generated artwork remains preferred.
+// If unavailable, generate a bounded image directly
+// from the already authorized AVPlayerItem asset.
+//
+// Never download an entire video into a temporary file.
+// Never create an additional receiver capability.
+
+if(!v.includes('XID_GENERATED_VIDEO_ARTWORK_V2')){
+
+  if(!v.includes('import AVFoundation\n'))
+    v=replace(
+      v,
+      'import Foundation\n',
+      'import Foundation\nimport AVFoundation\n'
+    );
+
+  if(!v.includes('import UIKit\n'))
+    v=replace(
+      v,
+      'import Foundation\n',
+      'import Foundation\nimport UIKit\n'
+    );
+
+  v=replace(
+    v,
+    '  private var xidLocalArtwork: MPMediaItemArtwork?',
+    `  private var xidLocalArtwork: MPMediaItemArtwork?
+
+  // XID_GENERATED_VIDEO_ARTWORK_V2
+
+  private weak var xidGeneratedArtworkItem: AVPlayerItem?
+  private var xidGeneratedArtwork: MPMediaItemArtwork?
+  private var xidNowPlayingGeneration = UUID()`
+  );
+
+  v=replace(
+    v,
+    `    xidLocalArtworkURL = nil
+    xidLocalArtwork = nil
+
+    self.mostRecentInteractionPlayer = player`,
+    `    xidLocalArtworkURL = nil
+    xidLocalArtwork = nil
+
+    xidGeneratedArtworkItem = nil
+    xidGeneratedArtwork = nil
+    xidNowPlayingGeneration = UUID()
+
+    self.mostRecentInteractionPlayer = player`
+  );
+
+  v=replace(
+    v,
+    `    let userMetadata = videoPlayerItem?.videoSource.metadata
+
+    updateNowPlayingTask = Task {`,
+    `    let userMetadata = videoPlayerItem?.videoSource.metadata
+
+    // Invalidate older asynchronous updates even when
+    // the same AVPlayer receives another source.
+    updateNowPlayingTask?.cancel()
+
+    let generation = UUID()
+    xidNowPlayingGeneration = generation
+
+    if xidGeneratedArtworkItem !== currentItem {
+      xidGeneratedArtworkItem = nil
+      xidGeneratedArtwork = nil
+    }
+
+    updateNowPlayingTask = Task {`
+  );
+
+  v=replace(
+    v,
+    `      var nowPlayingInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]`,
+    `      guard !Task.isCancelled,
+            xidNowPlayingGeneration == generation,
+            mostRecentInteractionPlayer === player,
+            player.currentItem === currentItem else {
+        return
+      }
+
+      var nowPlayingInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]`
+  );
+
+  v=replace(
+    v,
+    `      MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+    }
+  }
+
+  private func loadMetadata`,
+    `      guard !Task.isCancelled,
+            xidNowPlayingGeneration == generation,
+            mostRecentInteractionPlayer === player,
+            player.currentItem === currentItem else {
+        return
+      }
+
+      // Keep the existing asynchronous HTTP artwork
+      // loader responsible for explicit remote images.
+      let canGenerateArtwork =
+        userMetadata?.artwork == nil ||
+        userMetadata?.artwork?.isFileURL == true
+
+      let missingArtwork =
+        !(nowPlayingInfo[MPMediaItemPropertyArtwork]
+          is MPMediaItemArtwork)
+
+      if canGenerateArtwork && missingArtwork,
+         xidGeneratedArtworkItem === currentItem,
+         let cached = xidGeneratedArtwork {
+
+        nowPlayingInfo[MPMediaItemPropertyArtwork] =
+          cached
+      }
+
+      // Publish title, duration and playback controls
+      // immediately. Artwork extraction must not block
+      // the initial Now Playing information.
+
+      MPNowPlayingInfoCenter.default().nowPlayingInfo =
+        nowPlayingInfo
+
+      guard canGenerateArtwork,
+            !(nowPlayingInfo[MPMediaItemPropertyArtwork]
+              is MPMediaItemArtwork) else {
+        return
+      }
+
+      if #available(iOS 16.0, tvOS 16.0, *) {
+
+        let generator = AVAssetImageGenerator(
+          asset: currentItem.asset
+        )
+
+        generator.appliesPreferredTrackTransform = true
+
+        generator.maximumSize = CGSize(
+          width: 512,
+          height: 512
+        )
+
+        do {
+          let result = try await generator.image(
+            at: .zero
+          )
+
+          guard !Task.isCancelled,
+                xidNowPlayingGeneration == generation,
+                mostRecentInteractionPlayer === player,
+                player.currentItem === currentItem,
+                players.allObjects.contains(
+                  where: { $0.ref === player }
+                ) else {
+            return
+          }
+
+          let image = UIImage(cgImage: result.image)
+
+          guard image.size.width > 0,
+                image.size.height > 0 else {
+            return
+          }
+
+          let generated = MPMediaItemArtwork(
+            boundsSize: image.size
+          ) { _ in image }
+
+          xidGeneratedArtworkItem = currentItem
+          xidGeneratedArtwork = generated
+
+          guard var latest =
+            MPNowPlayingInfoCenter.default().nowPlayingInfo
+          else {
+            return
+          }
+
+          // Do not replace newer or explicitly supplied
+          // artwork. Only fill the missing image.
+
+          if !(latest[MPMediaItemPropertyArtwork]
+               is MPMediaItemArtwork) {
+
+            latest[MPMediaItemPropertyArtwork] =
+              generated
+
+            MPNowPlayingInfoCenter.default()
+              .nowPlayingInfo = latest
+          }
+
+        } catch {
+          // A video format or remote asset may not
+          // support image extraction. Preserve working
+          // playback and all existing system controls.
+        }
+      }
+    }
+  }
+
+  private func loadMetadata`
+  );
+}
+
+
 writeFileSync(audio,a);
 writeFileSync(video,v);
 

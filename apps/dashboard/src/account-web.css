@@ -1180,3 +1180,52 @@ button.xc-now-playing:focus-visible {
     transform: scaleY(.6);
   }
 }
+
+
+/* Phone web libraries: explicit list -> fullscreen
+   preview navigation. These classes are never applied
+   in the Electron desktop application. */
+
+@media(max-width:650px){
+  .xc-library-list.xc-mobile-file-list{
+    max-height:none;
+    overflow:visible;
+  }
+
+  .xc-library-stage.xc-phone-list-only{
+    display:none;
+  }
+
+  .xc-library-stage.xc-fullscreen.xc-phone-preview{
+    padding:
+      max(12px,env(safe-area-inset-top))
+      max(12px,env(safe-area-inset-right))
+      max(12px,env(safe-area-inset-bottom))
+      max(12px,env(safe-area-inset-left));
+    overscroll-behavior:contain;
+    min-height:0;
+    max-height:100dvh;
+  }
+
+  .xc-phone-preview .xc-library-stage-head{
+    flex-wrap:wrap;
+    flex-shrink:0;
+  }
+
+  .xc-phone-preview .xc-library-stage-head>strong{
+    flex:1;
+    min-width:0;
+  }
+
+  .xc-phone-preview .xc-library-stage-head>.xc-actions{
+    flex-wrap:wrap;
+  }
+
+  .xc-phone-preview .xc-pdf-viewer iframe{
+    height:calc(100dvh - 140px);
+  }
+
+  .xc-phone-preview textarea{
+    min-height:calc(100dvh - 180px);
+  }
+}

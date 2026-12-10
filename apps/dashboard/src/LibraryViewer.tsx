@@ -1,5 +1,5 @@
-import {useEffect,useMemo,useRef,useState} from 'react';
-import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,PanResponder,useColorScheme,Platform,Image,useWindowDimensions} from 'react-native';
+import {useEffect,useRef,useState} from 'react';
+import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,useColorScheme,Platform,Image,useWindowDimensions} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer} from 'expo-video';
 import {useEvent} from 'expo';
@@ -130,18 +130,6 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   },[items,initialFileId]);
   const dark=useColorScheme()==='dark';
   const [keyboardVisible,setKeyboardVisible]=useState(false);
-
-  const keyboardDismissPan=useMemo(
-    ()=>PanResponder.create({
-      onMoveShouldSetPanResponderCapture:(_event,gesture)=>
-        gesture.dy>12&&
-        Math.abs(gesture.dy)>Math.abs(gesture.dx)*1.5,
-      onPanResponderRelease:(_event,gesture)=>{
-        if(gesture.dy>30)Keyboard.dismiss();
-      }
-    }),
-    []
-  );
 
   useEffect(()=>{
     const show=Keyboard.addListener(
@@ -502,11 +490,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   }
 
   function editorActions(){
-    return <View
-      {...(keyboardVisible
-        ?keyboardDismissPan.panHandlers
-        :{})}
-      style={{
+    return <View style={{
       flexDirection:'row',
       alignItems:'center',
       gap:8,
@@ -1083,7 +1067,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
               borderColor:colors.line,
               borderRadius:8,
               padding:10,
-              paddingBottom:keyboardVisible?24:12,
+              paddingBottom:12,
               fontFamily:kind==='code'?'monospace':undefined
             }}
           />

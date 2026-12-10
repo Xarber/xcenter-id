@@ -21,7 +21,55 @@ export function volumeLabel(username){
   return username.startsWith('.')?'X-Center-ID-'+username:username;
 }
 
-export function createFinderAccounts(session,send=fetch){
+const retryableUploadPath=
+  /^\/account\/files\/uploads(?:\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/;
+
+const retryableChunkPath=
+  /^\/account\/files\/uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// A retry must respect explicit server throttling.
+// Do not shorten a Retry-After value beyond our budget.
+
+function retryDelay(response,attempt,now){
+  const fallback=350*(2**attempt);
+
+  const header=response?.headers.get('Retry-After');
+
+  if(!header)return fallback;
+
+  let requested;
+
+  if(/^\d+$/.test(header.trim())){
+    requested=Number(header)*1000;
+  }else{
+    const date=Date.parse(header);
+
+    if(!Number.isFinite(date))return fallback;
+
+    requested=Math.max(0,date-now);
+  }
+
+  if(!Number.isFinite(requested)||requested>8000)
+    return null;
+
+  return Math.max(fallback,requested);
+}
+
+function transientChunkError(error){
+  return error instanceof TypeError||
+    error?.name==='TimeoutError'||
+    error?.code==='ECONNRESET'||
+    error?.code==='ETIMEDOUT';
+}
+
+export function createFinderAccounts(
+  session,
+  send=fetch,
+  {
+    sleep=delay,
+    clock=Date.now
+  }={}
+){
   const tokens=async()=>accountCookies(await session.cookies.get({url:issuer}));
   function requestFor(cookie){
     return async (path,{signal,method='GET',body,mount,revision,confirmation}={})=>{
@@ -34,14 +82,126 @@ export function createFinderAccounts(session,send=fetch){
         ...(method!=='GET'?{Origin:issuer,'X-AuthNJS-Request':'account-consent'}:{}),
         ...(body!==undefined?{'Content-Type':'application/json'}:{})};
       const deadline=signal??AbortSignal.timeout(15000);
-      const retryable=method==='GET'||path==='/account/files/finder'&&body?.action==='ping';
+
+      const upload=!!(
+        mount&&
+        !url.search&&
+        retryableUploadPath.test(url.pathname)
+      );
+
+      const chunk=!!(
+        upload&&
+        method==='PUT'&&
+        retryableChunkPath.test(url.pathname)
+      );
+
+      // Explicit throttling may be retried for the
+      // upload protocol. Ambiguous failures may only
+      // replay an exact chunk submission.
+      const throttleRetry=
+        method==='GET'||
+        (
+          path==='/account/files/finder'&&
+          body?.action==='ping'
+        )||
+        (
+          upload&&
+          (
+            method==='POST'||
+            chunk
+          )
+        );
+
+      // Serialize once. Every retry transmits exactly
+      // the same positions and content bytes.
+
+      const serialized=body===undefined
+        ?undefined
+        :JSON.stringify(body);
+
       let response;
+
       for(let attempt=0;;attempt++){
-        if(!close&&!(await tokens()).includes(cookie))throw problem(401,'Account signed out.');
-        response=await send(url.href,{redirect:'error',signal:deadline,method,headers,body:body===undefined?undefined:JSON.stringify(body)});
-        if(response.status!==429||!retryable||attempt>=2)break;
+
+        deadline.throwIfAborted();
+
+        // Recheck local account authorization before
+        // every attempt, including after backoff.
+
+        if(
+          !close&&
+          !(await tokens()).includes(cookie)
+        )throw problem(401,'Account signed out.');
+
+        deadline.throwIfAborted();
+
+        try{
+          const requestSignal=chunk
+            ?AbortSignal.any([
+              deadline,
+              AbortSignal.timeout(20000)
+            ])
+            :deadline;
+
+          response=await send(url.href,{
+            redirect:'error',
+            signal:requestSignal,
+            method,
+            headers,
+            body:serialized
+          });
+
+        }catch(error){
+
+          // Never replay an ambiguous initialization,
+          // commit, rename, delete or move operation.
+
+          if(
+            !chunk||
+            deadline.aborted||
+            attempt>=3||
+            !transientChunkError(error)
+          )throw error;
+
+          await sleep(
+            350*(2**attempt),
+            undefined,
+            {signal:deadline}
+          );
+
+          continue;
+        }
+
+        const throttled=
+          response.status===429&&throttleRetry;
+
+        const transientChunkResponse=
+          chunk&&
+          [502,503,504].includes(response.status);
+
+        if(
+          attempt>=3||
+          (
+            !throttled&&
+            !transientChunkResponse
+          )
+        )break;
+
+        const wait=retryDelay(
+          response,
+          attempt,
+          clock()
+        );
+
+        if(wait===null)break;
+
         await response.body?.cancel().catch(()=>{});
-        await delay(350*(2**attempt),undefined,{signal:deadline});
+
+        await sleep(
+          wait,
+          undefined,
+          {signal:deadline}
+        );
       }
       if(!response.ok){
         const detail=await response.json().catch(()=>null);

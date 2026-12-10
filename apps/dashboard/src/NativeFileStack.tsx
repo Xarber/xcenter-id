@@ -1,9 +1,8 @@
-import {useEffect, useRef, useState,type ReactNode} from 'react';
-import {Alert, BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Platform, useWindowDimensions} from 'react-native';
+import {useCallback,useEffect, useRef, useState,type ReactNode} from 'react';
+import {Alert, BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Keyboard, Platform, useWindowDimensions} from 'react-native';
 import {
   SafeAreaProvider,
-  SafeAreaView,
-  useSafeAreaInsets
+  SafeAreaView
 } from 'react-native-safe-area-context';
 import {Ionicons} from '@expo/vector-icons';
 import {destinationFile,type FolderDestination} from './file-destinations';
@@ -684,77 +683,150 @@ function FullscreenPreviewViewport({
   backgroundColor:string;
   children:ReactNode;
 }){
-  const insets=useSafeAreaInsets();
-
   const viewportRef=useRef<
     import('react').ComponentRef<typeof View>
   >(null);
 
-  const [keyboardOffset,setKeyboardOffset]=useState(
-    insets.top
-  );
+  const keyboardTop=useRef<number|null>(null);
+  const measurement=useRef(0);
+
+  const [keyboardOverlap,setKeyboardOverlap]=useState(0);
+
+  const measureOverlap=useCallback(()=>{
+    const generation=++measurement.current;
+
+    if(!boundedText||
+       Platform.OS!=='ios'||
+       keyboardTop.current===null){
+      setKeyboardOverlap(0);
+      return;
+    }
+
+    viewportRef.current?.measureInWindow(
+      (_x,y,_width,height)=>{
+        if(generation!==measurement.current)return;
+
+        const top=keyboardTop.current;
+
+        if(top===null||
+           !Number.isFinite(y)||
+           !Number.isFinite(height)||
+           height<=0){
+          setKeyboardOverlap(0);
+          return;
+        }
+
+        // SafeAreaView has already accounted for its
+        // bottom edge. Measure the remaining viewport.
+        //
+        // Never feed an absolute screen coordinate into
+        // KeyboardAvoidingView as an additional offset.
+
+        const overlap=Math.max(
+          0,
+          Math.min(height,y+height-top)
+        );
+
+        setKeyboardOverlap(overlap);
+
+        console.info('Fullscreen keyboard geometry',{
+          viewportTop:Math.round(y),
+          viewportHeight:Math.round(height),
+          keyboardTop:Math.round(top),
+          overlap:Math.round(overlap)
+        });
+      }
+    );
+  },[boundedText]);
 
   useEffect(()=>{
-    // Anonymous geometry diagnostics. Never include a
-    // file name, document contents or account identifier.
-    console.info('Fullscreen preview safe area',{
-      top:insets.top,
-      bottom:insets.bottom,
-      left:insets.left,
-      right:insets.right
-    });
-  },[
-    insets.top,
-    insets.bottom,
-    insets.left,
-    insets.right
-  ]);
+    if(!boundedText||Platform.OS!=='ios'){
+      keyboardTop.current=null;
+      setKeyboardOverlap(0);
+      return;
+    }
 
-  const layoutStyle={
-    flex:1,
-    minHeight:0,
-    minWidth:0,
-    backgroundColor
-  };
+    function update(event:import('react-native').KeyboardEvent){
+      const frame=event.endCoordinates;
+
+      keyboardTop.current=
+        frame.height>0&&Number.isFinite(frame.screenY)
+          ?frame.screenY
+          :null;
+
+      measureOverlap();
+    }
+
+    function hide(){
+      ++measurement.current;
+      keyboardTop.current=null;
+      setKeyboardOverlap(0);
+    }
+
+    const change=Keyboard.addListener(
+      'keyboardWillChangeFrame',update
+    );
+
+    const shown=Keyboard.addListener(
+      'keyboardDidShow',update
+    );
+
+    const hiding=Keyboard.addListener(
+      'keyboardWillHide',hide
+    );
+
+    const hidden=Keyboard.addListener(
+      'keyboardDidHide',hide
+    );
+
+    const current=Keyboard.metrics();
+
+    if(current&&Keyboard.isVisible()){
+      keyboardTop.current=current.screenY;
+      measureOverlap();
+    }
+
+    return ()=>{
+      ++measurement.current;
+      keyboardTop.current=null;
+      change.remove();
+      shown.remove();
+      hiding.remove();
+      hidden.remove();
+    };
+  },[boundedText,measureOverlap]);
 
   return <SafeAreaView
     edges={['top','bottom','left','right']}
     mode="padding"
-    style={layoutStyle}
+    style={{
+      flex:1,
+      minHeight:0,
+      minWidth:0,
+      backgroundColor
+    }}
   >
     <View
       ref={viewportRef}
       collapsable={false}
-      style={{flex:1,minHeight:0,minWidth:0}}
-      onLayout={({nativeEvent})=>{
-        const {width,height}=nativeEvent.layout;
-
-        if(boundedText&&Platform.OS==='ios'){
-          viewportRef.current?.measureInWindow((_x,y)=>{
-            if(Number.isFinite(y)){
-              setKeyboardOffset(Math.max(0,y));
-            }
-          });
-        }
-
-        console.info('Fullscreen preview viewport',{
-          width:Math.round(width),
-          height:Math.round(height)
-        });
+      onLayout={measureOverlap}
+      style={{
+        flex:1,
+        minHeight:0,
+        minWidth:0
       }}
     >
-      {boundedText?
-        <KeyboardAvoidingView
-          behavior={Platform.OS==='ios'?'padding':undefined}
-          keyboardVerticalOffset={
-            Platform.OS==='ios'?keyboardOffset:0
-          }
-          style={{flex:1,minHeight:0,minWidth:0}}>
-          {children}
-        </KeyboardAvoidingView>:
-        <View style={{flex:1,minHeight:0,minWidth:0}}>
-          {children}
-        </View>}
+      <View style={{
+        flex:1,
+        minHeight:0,
+        minWidth:0,
+        paddingBottom:
+          boundedText&&Platform.OS==='ios'
+            ?keyboardOverlap
+            :0
+      }}>
+        {children}
+      </View>
     </View>
   </SafeAreaView>;
 }

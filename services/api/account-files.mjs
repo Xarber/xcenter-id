@@ -1024,12 +1024,32 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(query.has('airplay')){
       const native=accounts.nativeCurrent?.(req);
 
+      // Browser receiver authorization uses the
+      // authenticated account cookie and an exact
+      // same-origin mutation request.
+      //
+      // Never accept a delegated bearer token, Finder
+      // identity, or mixed native/browser credentials.
+
+      const browser=(
+        req.headers.origin===origin&&
+        typeof req.headers.cookie==='string'&&
+        !!req.headers.cookie&&
+        req.headers.authorization===undefined&&
+        req.headers['x-authnjs-native']===undefined&&
+        req.headers['x-xid-finder-mount']===undefined
+      )?identity:null;
+
+      const playbackSession=native??browser;
+
       if(!individual||folderItem||delegated||
          mount||finderView||
          query.get('airplay')!=='1'||
          [...query.keys()].length!==1||
-         !native||native.owner!==owner||
-         typeof native.hash!=='string'||
+         !playbackSession||
+         playbackSession.owner!==owner||
+         playbackSession.hash!==identity.hash||
+         typeof playbackSession.hash!=='string'||
          req.headers['x-authnjs-request']!=='account-consent'||
          !accounts.allowsMutation?.(req)){
         return json(res,403,{
@@ -1043,7 +1063,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         });
 
       if(!accounts.sessionActive?.(
-        owner,native.hash
+        owner,playbackSession.hash
       ))return json(res,403,{
         error:'Account access changed.'
       });
@@ -1059,7 +1079,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       }
 
       if(!accounts.sessionActive(
-        owner,native.hash
+        owner,playbackSession.hash
       ))return json(res,403,{
         error:'Account access changed.'
       });
@@ -1073,7 +1093,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           const existing=airplayGrants.get(key);
 
           if(existing?.owner===owner&&
-             existing.session===native.hash&&
+             existing.session===playbackSession.hash&&
              existing.id===id){
             airplayGrants.delete(key);
           }
@@ -1094,7 +1114,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const sessionGrants=[...airplayGrants.values()]
         .filter(grant=>
           grant.owner===owner&&
-          grant.session===native.hash
+          grant.session===playbackSession.hash
         );
 
       if(sessionGrants.length>=8||
@@ -1110,7 +1130,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
 
       airplayGrants.set(playbackDigest(grant),{
         owner,
-        session:native.hash,
+        session:playbackSession.hash,
         id,
         revision:revision(row),
         expires,

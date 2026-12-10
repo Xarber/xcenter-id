@@ -8444,3 +8444,303 @@ Agentic queue remains unchanged.
 
 Production remains unchanged.
 Agentic queue remains unchanged.
+
+
+### 10 December — Installed acceptance recovery
+
+User-confirmed on the updated native build:
+- Video AirPlay receiver playback succeeds.
+- Native video system filename succeeds.
+- Native audio AirPlay artwork succeeds.
+- Audio artwork switching appears correct.
+- Protected video external playback restriction passes.
+- Web and desktop playback and PiP pass.
+- Web and desktop dashboard UI accepted.
+
+Open failures:
+- Native video system thumbnail remains absent.
+- iOS sharing remains broken for both Photos and Files.
+- LiveContainer-hosted Files sharing not retested.
+- Native fullscreen editor keyboard consumes almost
+  the entire viewport through excessive blank padding.
+- User rejects the action-bar dismissal gesture.
+- Desktop AirPlay selector does not appear.
+- Web AirPlay does not work.
+- Desktop sequence 3001 reached high-water state but
+  has no active, previous or trial bundle.
+
+Requested corrections:
+- Remove the action-bar gesture.
+- Apply fullscreen keyboard overlap exactly once.
+- Rename Make regular folder to Remove authentication.
+- Preserve the distinct Convert to regular folder action.
+- Narrow phone web: list -> direct fullscreen preview.
+- Wide web and Electron desktop layouts unchanged.
+- Preserve music controller and existing preview actions.
+- Diagnose desktop trial failure without clearing
+  high-water state or reducing health requirements.
+- Investigate Safari-compatible receiver authorization.
+- Investigate actual macOS AirPlay integration.
+- Diagnose native video artwork delivery.
+- Diagnose installed share-extension entitlements,
+  provider handoff and fallback behavior.
+
+Native signing infrastructure remains separate.
+Agentic assignments remain unchanged.
+
+
+### Standalone sharing acceptance clarification
+
+User-confirmed:
+- Files sharing has only ever worked through LiveContainer.
+- Standalone Files sharing has never worked.
+- Standalone Photos sharing has never worked.
+- LiveContainer Photos sharing remains unconfirmed.
+
+Do not classify standalone Files sharing as a regression
+of a previously accepted standalone implementation.
+
+Separate investigations:
+- Final signed main application and extension App Groups.
+- Share-extension copy and persistent payload handoff.
+- Native application foreground recovery without a URL.
+- Unsupported automatic containing-application launch.
+- LiveContainer direct document forwarding compatibility.
+
+Acceptance requires actual standalone device testing.
+Swift syntax and unsigned IPA validation are insufficient.
+
+
+### Sharing device results — confirmed
+
+- LiveContainer Files forwarding: works.
+- LiveContainer Photos/image forwarding: silently fails.
+  The guest application opens normally without showing
+  the incoming file destination picker.
+- Standalone Files and Photos: both show an App Group
+  shared-storage access error.
+- Standalone failure occurs before attachment processing.
+- Do not classify either standalone route as working.
+- Keep standalone entitlement verification separate
+  from LiveContainer document forwarding.
+- Do not broaden shared-container access to unrelated
+  App Groups to work around missing authorization.
+
+Added anonymous native delivery diagnostics.
+Actual final signed application remains necessary
+for a conclusive entitlement compatibility audit.
+
+
+### Standalone signing and LiveContainer diagnosis
+
+Standalone installation uses SideStore:
+Keep app extensions (use main profile).
+
+Standalone Files and Photos both reach the share
+extension but fail its App Group access check.
+
+Original iOS build uses CODE_SIGNING_ALLOWED=NO
+and packages the native product directly.
+
+LiveContainer fork e17c68568dd0941512c1b75e8e2f62c01bfb5e7d:
+- ShareExtension/ShareModels.swift only loads URL
+  representations.
+- Images without a URL representation produce an
+  empty payload.
+- The launcher accepts an empty payload and opens
+  the guest without an incoming attachment.
+- Correct media-provider handling in LiveContainer
+  separately from X-Center ID.
+- Preserve working Files forwarding.
+- Do not silently launch an app with an unsupported
+  or failed attachment.
+
+Original IPA entitlement audit: missing-embedded-app-group
+Final installed signing remains unverified.
+
+### iOS distribution entitlement packaging
+
+The original 1.9.13 build 58 IPA was independently
+verified and inspected.
+
+Both application targets declare:
+group.com.xarber.authnjs.dashboard
+
+Neither original executable contained embedded App
+Group entitlements because the native build disabled
+code signing before packaging.
+
+The corrected distribution preparation embeds the
+actual generated entitlement requests using ad-hoc
+signatures and verifies the main application and share
+extension independently.
+
+Future CI builds read the generated Xcode target
+entitlement files rather than inventing signing values.
+
+Final developer signing and provisioning are still
+required. SideStore main-profile compatibility and
+installed App Group access remain unverified.
+
+The old compiled IPA packaging proof is not an
+official signed OTA release or a replacement for the
+original verified native artifact.
+
+### Standalone sharing entitlement proof — device acceptance
+
+User tested the entitlement-corrected IPA of the original
+1.9.13 build 58 using SideStore's unchanged setting:
+Keep App Extensions (Use Main Profile).
+
+Confirmed on the actual iPhone:
+- Standalone Photos sharing succeeds.
+- Standalone Files sharing succeeds.
+- Both payloads can be uploaded after manually opening
+  X-Center ID.
+- Photos sharing does not automatically launch the app.
+- Files sharing reports a misleading shared-storage
+  handoff error despite delivering a usable file.
+- The incoming destination picker reportedly only
+  appears on the home screen.
+
+The original App Group packaging defect is resolved
+for the tested SideStore configuration.
+
+Remaining sharing work:
+- Durable atomic payload metadata handoff.
+- Accurate success and failure reporting.
+- Best-effort application launch with manual-open fallback.
+- Global iOS incoming-share presentation.
+- Actual installed-device acceptance of these corrections.
+- Separate LiveContainer Photos provider correction.
+
+The newer recovery implementation is not yet compiled.
+
+### Native macOS AirPlay implementation
+
+- Native AVKit helper uses AVPlayerView and AVRoutePickerView.
+- Electron main process requests an ephemeral receiver grant.
+- No account credentials or arbitrary URLs are passed to
+  the helper.
+- Receiver capability is transferred through stdin.
+- Main-window and main-frame sender checks are mandatory.
+- Preview dismissal, account changes and application exit
+  terminate native playback.
+- Grant revocation is attempted on helper termination.
+- Only server-authorized unprotected videos are eligible.
+- Native helper compilation passed for arm64 and x86_64.
+- Explicit CoreMedia linkage is included in local and CI builds.
+- Eight controller regression tests passed.
+- Native malformed-input rejection passed.
+- Dashboard TypeScript validation passed.
+- Desktop release workflow includes the helper.
+- Permanent iOS entitlement packaging correction retained.
+
+The first version uses a separate native playback window.
+
+Continuous bidirectional playback-position synchronization
+with the Electron video element is not implemented.
+
+Real authenticated Electron grant issuance and AirPlay
+receiver playback remain subject to release acceptance.
+
+### Permanent mobile OTA signing — successful protected build
+
+- Permanent RSA signing key and all trusted certificates match.
+- No key regeneration or environment-secret replacement needed.
+- Reusable signing job was receiving an empty signing secret.
+- Registered desktop workflow now executes the protected
+  mobile signing job directly.
+- Infrastructure revision:
+  550ac1e5d05ee4afbd82c9e2f3cd8516ef3dc704
+- Native build revision:
+  91ea195de5c6b3faaba7b10b05e59c205a07440e
+- Original native run: 48521951879, attempt 1.
+- Successful protected signing run: 48641352358, attempt 1.
+- Signed artifact: 16451454464.
+- Artifact SHA256:
+  e95112f5438cfaf3a4cb68daa2fe0fa3f5680c51e4006b6dbe9c3c7c3d9616f8
+- Independent authenticated artifact import and staging verified.
+- Native source compatibility allowlist remains unchanged.
+- Recovery worktree advanced to the signing infrastructure
+  revision without losing accumulated release changes.
+- Permanent iOS App Group entitlement packaging retained.
+
+The signed candidate uses the original native runtime.
+Production activation and installed-device OTA acceptance
+remain outstanding.
+
+Newer native sharing, keyboard, video artwork and desktop
+AirPlay corrections require the combined release build.
+
+### Finder upload transport recovery
+
+The existing two-phase WebDAV receive/commit architecture
+is preserved.
+
+- Finder upload initialization, chunk and commit requests
+  retry explicit HTTP 429 throttling responses.
+- Retry-After values are respected within a bounded budget.
+- Each request is limited to four total attempts.
+- Identical chunk submissions can recover from transient
+  transport errors and HTTP 502/503/504 responses.
+- The serialized chunk payload remains unchanged.
+- The existing server verifies previously received bytes
+  before acknowledging a replay.
+- Transfer-specific retry routes require canonical UUIDs.
+- Account authorization is checked before every attempt.
+- Caller cancellation interrupts backoff.
+- Ambiguous initialization and commit failures are not
+  automatically replayed.
+- Other mutation endpoints do not gain retry privileges.
+- Exact offset and final committed-file ID confirmation
+  requirements remain unchanged.
+
+All eighteen focused transport regression tests passed.
+The original desktop regression suite also passed.
+
+A lost final commit acknowledgement can still leave
+an uncertain result, especially for replacements.
+Such a result must not be reported as a successful upload.
+
+Real large-batch Finder acceptance remains required.
+
+### Combined recovery release validation
+
+The recovery corrections are consolidated for a full
+1.9.13 native and desktop release.
+
+Included:
+- Desktop signed dashboard interception lifecycle fix.
+- Permanent iOS App Group entitlement packaging.
+- Independent verification of the final packaged IPA.
+- Atomic incoming-share metadata handoff.
+- Global iOS incoming-share presentation.
+- Manual-open fallback for restricted extension launches.
+- Mobile keyboard inset correction.
+- Removal of the problematic editor dismissal gesture.
+- Native video artwork preparation.
+- Narrow mobile-web library navigation and fullscreen previews.
+- Remove authentication wording.
+- Browser video AirPlay receiver authorization.
+- Native macOS AVKit AirPlay player.
+- Finder bounded upload transport recovery.
+- Direct protected mobile OTA signing infrastructure.
+- Standard CI inclusion of web receiver regression tests.
+
+Local dashboard, API, mobile publication and desktop
+regression commands completed successfully.
+
+The marketing version remains 1.9.13.
+Native runtime fingerprints, source revisions and signed
+release sequences distinguish the new builds.
+
+Production web must be updated using the canonical
+dashboard from the corresponding desktop workflow.
+
+Native compilation, packaged artifact verification,
+installed-device tests, actual receiver playback and
+large-batch Finder acceptance remain separate gates.
+
+No production activation is implied by this commit.
+The LiveContainer Photos correction remains separate.

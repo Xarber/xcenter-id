@@ -864,7 +864,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
                   {files?.secureFolders&&(item.secure?<>
                     {rowBtn(item.hidden?'Unhide folder':'Hide folder',()=>{setFolderEdit(null);if(item.hidden)void run(async()=>{await api('files/secure/unhide',{folder:item.id});await refreshFiles();});else{setFolderEditValue('');setFolderEdit({action:'hide',item});}})}
                     {rowBtn('Change PIN / Passkey',()=>{setFolderEdit(null);chooseLockMethod(item);})}
-                    {rowBtn('Make regular folder',()=>{setFolderEdit(null);confirm('Make regular folder?','This removes the folder lock.',()=>run(async()=>{const result=await api('files/secure/configure',{folder:item.id,method:'regular'});await cleanupNativePasskeys(result.credentialCleanup);await refreshFiles();}));})}
+                    {rowBtn('Remove authentication',()=>{setFolderEdit(null);confirm('Remove authentication?','This removes the folder lock.',()=>run(async()=>{const result=await api('files/secure/configure',{folder:item.id,method:'regular'});await cleanupNativePasskeys(result.credentialCleanup);await refreshFiles();}));})}
                   </>:rowBtn('Make secure folder',()=>{setFolderEdit(null);chooseLockMethod(item);}))}
                   <View>
                     {rowBtn(item.kind?'Convert to regular folder':'Convert to library',()=>{

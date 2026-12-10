@@ -58,6 +58,12 @@ private final class IncomingDocumentStore {
   func pollSharedBookmark() {
     lock.lock()
 
+    // Expire an abandoned pending handoff before
+    // deciding whether a new bookmark can be accepted.
+    if !copying && expires < Date() {
+      clearLocked()
+    }
+
     let idle = !copying && pending == nil
 
     lock.unlock()
@@ -94,6 +100,8 @@ private final class IncomingDocumentStore {
 
     defer { try? manager.removeItem(at: claim) }
 
+    NSLog("[XIDShare] app: bookmark-claimed")
+
     guard
       let values = try? claim.resourceValues(forKeys: [
         .isRegularFileKey,
@@ -119,7 +127,10 @@ private final class IncomingDocumentStore {
       Date().timeIntervalSince(created) <= 600,
       let bookmark = record["bookmark"] as? Data,
       !bookmark.isEmpty,
-      bookmark.count <= 120 * 1024 else { return }
+      bookmark.count <= 120 * 1024 else {
+        NSLog("[XIDShare] app: invalid-bookmark-record")
+        return
+      }
 
     var stale = false
 
@@ -131,6 +142,8 @@ private final class IncomingDocumentStore {
     ),
     !stale,
     url.isFileURL else {
+      NSLog("[XIDShare] app: bookmark-resolution-failed")
+
       lock.lock()
       if pending == nil && !copying {
         pending = [
@@ -146,7 +159,11 @@ private final class IncomingDocumentStore {
     // Existing receiver scopes the original, verifies
     // the file and makes a private bounded copy.
 
-    _ = receive(url)
+    if receive(url) {
+      NSLog("[XIDShare] app: bookmark-receiver-started")
+    } else {
+      NSLog("[XIDShare] app: bookmark-receiver-busy")
+    }
   }
 
   func current() -> [String: String]? {
@@ -193,6 +210,9 @@ private final class IncomingDocumentStore {
 
     if copying || pending != nil {
       lock.unlock()
+
+      NSLog("[XIDShare] receiver: already-busy")
+
       return false
     }
 
@@ -239,6 +259,9 @@ private final class IncomingDocumentStore {
 
         guard scoped ||
               canonical.deletingLastPathComponent().path == inbox.path else {
+
+          NSLog("[XIDShare] receiver: source-access-refused")
+
           throw CocoaError(.fileReadNoPermission)
         }
 
@@ -333,6 +356,8 @@ private final class IncomingDocumentStore {
 
         self.lock.lock()
 
+        NSLog("[XIDShare] app: private-copy-ready")
+
         self.pendingDirectory = directory
         self.pending = [
           "id": identifier,
@@ -345,6 +370,8 @@ private final class IncomingDocumentStore {
         self.lock.unlock()
 
       } catch {
+        NSLog("[XIDShare] app: private-copy-failed")
+
         if let directory = destinationDirectory {
           try? FileManager.default.removeItem(at: directory)
         }
@@ -373,7 +400,28 @@ public final class XIDIncomingDocumentSubscriber:
     open url: URL,
     options: [UIApplication.OpenURLOptionsKey: Any] = [:]
   ) -> Bool {
-    IncomingDocumentStore.shared.receive(url)
+    // XID_DOCUMENT_DELIVERY_DIAGNOSTICS_V1
+    //
+    // Log the delivery category, never the URL,
+    // filename, bookmark or document content.
+    NSLog(
+      url.isFileURL
+        ? "[XIDShare] delegate: file-url-received"
+        : "[XIDShare] delegate: non-file-url-received"
+    )
+
+    let accepted =
+      IncomingDocumentStore.shared.receive(url)
+
+    if url.isFileURL {
+      NSLog(
+        accepted
+          ? "[XIDShare] delegate: file-url-accepted"
+          : "[XIDShare] delegate: file-url-refused"
+      )
+    }
+
+    return accepted
   }
 
   public func application(
@@ -381,9 +429,17 @@ public final class XIDIncomingDocumentSubscriber:
     didFinishLaunchingWithOptions launchOptions:
       [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
-    if let url = launchOptions?[.url] as? URL,
-       url.isFileURL {
-      _ = IncomingDocumentStore.shared.receive(url)
+    if let url = launchOptions?[.url] as? URL {
+
+      NSLog(
+        url.isFileURL
+          ? "[XIDShare] cold-launch: file-url-received"
+          : "[XIDShare] cold-launch: non-file-url-received"
+      )
+
+      if url.isFileURL {
+        _ = IncomingDocumentStore.shared.receive(url)
+      }
     }
 
     return true

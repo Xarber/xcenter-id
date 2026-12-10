@@ -45,7 +45,7 @@ jobs:
           EXPO_OFFLINE=1 npx expo config --type public --json > "$RUNNER_TEMP/mobile-export/expo-client.json"
       - run: npx expo prebuild --platform ios --no-install
       - run: pod install --project-directory=ios
-      - name: Build unsigned release
+      - name: Build native preview and preserve entitlement requests
         env:
           TARGET: ${{ matrix.target }}
         run: |
@@ -66,13 +66,52 @@ jobs:
           version=$(node -p 'require("./package.json").version')
           if [[ "$TARGET" == device ]]; then
             mkdir -p "$RUNNER_TEMP/ipa/Payload"
-            ditto "$product" "$RUNNER_TEMP/ipa/Payload/$(basename "$product")"
+            staged_app="$RUNNER_TEMP/ipa/Payload/$(basename "$product")"
+            ditto "$product" "$staged_app"
+
+            # Retain the generated entitlement requests
+            # for SideStore and other sideloading tools.
+            # Ad-hoc signing does not provision the app.
+            project="ios/$scheme.xcodeproj"
+            test -d "$project"
+
+            python3 scripts/embed-ios-distribution-entitlements.py \
+              "$staged_app" \
+              --project "$project" \
+              --main-target "$scheme"
+
             ditto -c -k "$RUNNER_TEMP/ipa" "$RUNNER_TEMP/output/AuthNJS-v$version-ios-unsigned.ipa"
           else
             ditto -c -k --keepParent "$product" "$RUNNER_TEMP/output/AuthNJS-v$version-ios-simulator.app.zip"
           fi
           cd "$RUNNER_TEMP/output"
           shasum -a 256 AuthNJS-* > SHA256SUMS
+      - name: Verify packaged iOS distribution entitlements
+        if: matrix.target == 'device'
+        run: |
+          set -euo pipefail
+          workspace=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
+          test -d "$workspace"
+          scheme=$(basename "$workspace" .xcworkspace)
+          project="ios/$scheme.xcodeproj"
+          test -d "$project"
+          version=$(node -p 'require("./package.json").version')
+          archive="$RUNNER_TEMP/output/AuthNJS-v$version-ios-unsigned.ipa"
+          test -s "$archive"
+          proof=$(mktemp -d "$RUNNER_TEMP/ipa-proof.XXXXXX")
+          ditto -x -k "$archive" "$proof"
+          shopt -s nullglob
+          apps=("$proof"/Payload/*.app)
+          test "${#apps[@]}" -eq 1
+          extracted_app="${apps[0]}"
+          test -d "$extracted_app"
+          python3 scripts/embed-ios-distribution-entitlements.py \
+            "$extracted_app" \
+            --project "$project" \
+            --main-target "$scheme" \
+            --verify-only
+          codesign --verify --deep --strict "$extracted_app"
+          echo "Packaged IPA entitlement verification passed."
       - name: Verify compiled OTA runtime
         env:
           TARGET: ${{ matrix.target }}

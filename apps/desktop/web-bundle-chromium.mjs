@@ -194,8 +194,12 @@ async function install({
       );
     }
 
-    async function fulfill(response,body){
-      await lifecycle.send(
+    async function fulfill(
+      response,
+      body,
+      {allowCanceledImage=false}={}
+    ){
+      const acknowledged=await lifecycle.send(
         'Fetch.fulfillRequest',
         {
           requestId,
@@ -208,14 +212,20 @@ async function install({
           })),
 
           body:body.toString('base64')
-        }
+        },
+        {allowCanceledImage}
       );
+
+      if(acknowledged===false)
+        return false;
 
       record(served,{
         path:url.pathname,
         resourceType,
         status:response.status
       });
+
+      return true;
     }
 
     if(url.origin!==origin||
@@ -357,7 +367,24 @@ async function install({
        ownership.resource(match)!=='local')
       return block('superseded-local-asset');
 
-    await fulfill(response,body);
+    // All ownership, signed inventory and byte
+    // integrity checks above must already have passed.
+    //
+    // The cancellation exception applies exclusively
+    // to non-redirected signed Image GET requests.
+
+    const delivered=await fulfill(
+      response,
+      body,
+      {
+        allowCanceledImage:
+          resourceType==='Image'&&
+          request.method==='GET'&&
+          match.redirected===false
+      }
+    );
+
+    if(!delivered)return;
 
     // Count only successfully fulfilled signed
     // scripts belonging to the current document.
@@ -401,6 +428,9 @@ async function install({
 
       if(method==='Network.loadingFinished'||
          method==='Network.loadingFailed'){
+        if(method==='Network.loadingFailed')
+          lifecycle.noteNetworkFailure(params);
+
         correlation.finish(params.requestId);
 
         return;

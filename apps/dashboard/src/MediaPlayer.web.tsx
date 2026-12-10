@@ -1,6 +1,8 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {Airplay,PictureInPicture2,Play,Pause,Volume2,VolumeX} from 'lucide-react';
 import {durationLabel} from './media-library';
+import {api} from './web-account';
+import {createVideoReceiver} from './web-video-receiver';
 import {useWebAudio} from './web-audio-context.web';
 import {
   attachVideoControls,
@@ -10,6 +12,40 @@ import {
   useWebPhotoRendition,
   type WebPhotoCache
 } from './web-photo-rendition.web';
+
+type DesktopAirPlayBridge={
+  start:(input:{
+    lease:string;
+    fileId:string;
+    position:number;
+    playing:boolean;
+    muted:boolean;
+  })=>Promise<boolean>;
+
+  status:(lease:string)=>Promise<boolean>;
+  stop:(lease:string)=>Promise<boolean>;
+};
+
+type DesktopAirPlayLease={
+  bridge:DesktopAirPlayBridge;
+  lease:string;
+  timer?:ReturnType<typeof setInterval>;
+  checking:boolean;
+};
+
+function desktopAirPlayBridge(){
+  if(typeof window==='undefined')return null;
+
+  const bridge=(window as Window&{
+    xidDesktopAirPlay?:DesktopAirPlayBridge;
+  }).xidDesktopAirPlay;
+
+  return bridge&&
+    typeof bridge.start==='function'&&
+    typeof bridge.status==='function'&&
+    typeof bridge.stop==='function'
+      ?bridge:null;
+}
 
 type RoutedVideo=HTMLVideoElement&{
   webkitPresentationMode?:string;
@@ -106,6 +142,34 @@ export default function MediaPlayer({
   const [error,setError]=useState('');
   const [pipSupported,setPipSupported]=useState(false);
   const [routeSupported,setRouteSupported]=useState(false);
+  const [sourceReady,setSourceReady]=useState(false);
+
+  const [routeKind,setRouteKind]=useState<
+    'airplay'|'remote'
+  >('airplay');
+
+  const [nativeActive,setNativeActive]=useState(false);
+
+  const nativeLease=useRef<
+    DesktopAirPlayLease|null
+  >(null);
+
+  function stopNativePlayback(update=true){
+    const entry=nativeLease.current;
+
+    nativeLease.current=null;
+
+    if(entry){
+      if(entry.timer!==undefined)
+        clearInterval(entry.timer);
+
+      void entry.bridge.stop(
+        entry.lease
+      ).catch(()=>{});
+    }
+
+    if(update)setNativeActive(false);
+  }
 
   const controls=useRef<VideoControls|null>(null);
   const revoked=useRef(false);
@@ -127,9 +191,11 @@ export default function MediaPlayer({
   );
 
   useEffect(()=>{
-    const player=video.current as RoutedVideo|null;
+    const element=video.current as RoutedVideo|null;
 
-    if(!player)return;
+    if(!element)return;
+
+    const player:RoutedVideo=element;
 
     let disposed=false;
     let session:VideoControls|null=null;
@@ -137,6 +203,22 @@ export default function MediaPlayer({
     let checking=false;
 
     const abort=new AbortController();
+
+    let sourceAssigned=false;
+
+    const routePath='files/'+id+'?airplay=1';
+
+    const receiver=createVideoReceiver({
+      issue:()=>api(routePath,{},'POST'),
+
+      revoke:grant=>api(
+        routePath,{grant},'DELETE'
+      )
+    });
+
+    setSourceReady(false);
+    setRouteSupported(false);
+    setNativeActive(false);
 
     revoked.current=false;
 
@@ -150,6 +232,8 @@ export default function MediaPlayer({
 
       disposed=true;
       revoked.current=true;
+
+      stopNativePlayback(false);
 
       abort.abort();
 
@@ -183,6 +267,8 @@ export default function MediaPlayer({
       player.removeAttribute('src');
 
       try{player.load();}catch{}
+
+      receiver.dispose();
     }
 
     const lease=webAudio?.claimPreviewMedia(stop);
@@ -247,12 +333,11 @@ export default function MediaPlayer({
     }
 
     player.disablePictureInPicture=!external;
-    player.disableRemotePlayback=!external;
 
-    player.setAttribute(
-      'x-webkit-airplay',
-      external?'allow':'deny'
-    );
+    // Remote playback remains disabled until a valid
+    // receiver-compatible source has been established.
+    player.disableRemotePlayback=true;
+    player.setAttribute('x-webkit-airplay','deny');
 
     if('autoPictureInPicture' in player){
       try{
@@ -260,17 +345,76 @@ export default function MediaPlayer({
       }catch{}
     }
 
-    player.src='/account/files/'+encodeURIComponent(id)+'?media=1';
+    const isDesktop=navigator.userAgent
+      .toLowerCase()
+      .includes('xcenteriddesktop/');
+
+    const hasAirPlayPicker=
+      typeof player.webkitShowPlaybackTargetPicker==='function';
+
+    const hasRemotePicker=
+      typeof player.remote?.prompt==='function';
+
+    const canRoute=
+      external&&!isDesktop&&
+      (hasAirPlayPicker||hasRemotePicker);
+
+    const normalSource=
+      '/account/files/'+encodeURIComponent(id)+'?media=1';
+
+    function assignSource(
+      path:string,
+      receiverAuthorized:boolean
+    ){
+      if(disposed)return;
+
+      player.disableRemotePlayback=
+        !receiverAuthorized;
+
+      player.setAttribute(
+        'x-webkit-airplay',
+        receiverAuthorized&&hasAirPlayPicker
+          ?'allow':'deny'
+      );
+
+      player.src=path;
+
+      sourceAssigned=true;
+
+      setSourceReady(true);
+
+      const nativeSupported=!!(
+        external&&isDesktop&&desktopAirPlayBridge()
+      );
+
+      setRouteKind(
+        hasAirPlayPicker||nativeSupported
+          ?'airplay':'remote'
+      );
+
+      setRouteSupported(
+        receiverAuthorized||nativeSupported
+      );
+    }
+
+    if(canRoute){
+      // Prepare before the user invokes the picker.
+      // Safari's picker must run directly from a
+      // user gesture, not after an asynchronous fetch.
+      void receiver.prepare().then(grant=>{
+        if(disposed)return;
+
+        assignSource(
+          grant?.path??normalSource,
+          !!grant
+        );
+      });
+    }else{
+      assignSource(normalSource,false);
+    }
 
     setPipSupported(
       external&&supportsPip(player)
-    );
-
-    setRouteSupported(
-      external&&(
-        typeof player.webkitShowPlaybackTargetPicker==='function'||
-        typeof player.remote?.prompt==='function'
-      )
     );
 
     if(external){
@@ -279,7 +423,8 @@ export default function MediaPlayer({
         navigator.mediaSession,
         details=>new MediaMetadata(details),
         detailsRef.current,
-        ()=>!disposed&&!pausedRef.current
+        ()=>!disposed&&!pausedRef.current&&
+          sourceAssigned&&!nativeLease.current
       );
 
       controls.current=session;
@@ -306,13 +451,17 @@ export default function MediaPlayer({
   },[name,poster]);
 
   useEffect(()=>{
-    if(paused)video.current?.pause();
+    if(paused){
+      video.current?.pause();
+      stopNativePlayback();
+    }
   },[paused]);
 
   async function togglePlayback(){
     const player=video.current;
 
-    if(!player||revoked.current||paused)return;
+    if(!player||revoked.current||
+       paused||!sourceReady||nativeLease.current)return;
 
     if(player.paused){
       try{
@@ -328,7 +477,7 @@ export default function MediaPlayer({
   async function pictureInPicture(){
     const player=video.current as RoutedVideo|null;
 
-    if(!player||revoked.current||!external)return;
+    if(!player||revoked.current||!external||nativeLease.current)return;
 
     try{
       if(
@@ -350,6 +499,101 @@ export default function MediaPlayer({
     const player=video.current as RoutedVideo|null;
 
     if(!player||revoked.current||!external)return;
+
+    const bridge=desktopAirPlayBridge();
+
+    if(bridge){
+      if(nativeLease.current){
+        stopNativePlayback();
+        return;
+      }
+
+      if(pausedRef.current||!sourceReady)
+        return;
+
+      const entry:DesktopAirPlayLease={
+        bridge,
+        lease:crypto.randomUUID(),
+        checking:false
+      };
+
+      nativeLease.current=entry;
+
+      const position=Number.isFinite(player.currentTime)
+        ?Math.max(0,player.currentTime):0;
+
+      const playing=!player.paused;
+
+      player.pause();
+
+      exitPip(player);
+
+      setError('');
+      setNativeActive(true);
+
+      try{
+        const started=await bridge.start({
+          lease:entry.lease,
+          fileId:id,
+          position,
+          playing,
+          muted:player.muted
+        });
+
+        if(nativeLease.current!==entry){
+          // The originating preview closed while
+          // the native player was being prepared.
+          void bridge.stop(entry.lease).catch(()=>{});
+          return;
+        }
+
+        if(!started){
+          stopNativePlayback();
+
+          setError(
+            'Native AirPlay playback is unavailable.'
+          );
+
+          return;
+        }
+
+        entry.timer=setInterval(()=>{
+          if(
+            entry.checking||
+            nativeLease.current!==entry
+          )return;
+
+          entry.checking=true;
+
+          void bridge.status(entry.lease)
+            .then(active=>{
+              if(
+                !active&&nativeLease.current===entry
+              ){
+                stopNativePlayback();
+              }
+            })
+            .catch(()=>{
+              if(nativeLease.current===entry)
+                stopNativePlayback();
+            })
+            .finally(()=>{
+              entry.checking=false;
+            });
+        },1000);
+
+      }catch{
+        if(nativeLease.current===entry){
+          stopNativePlayback();
+
+          setError(
+            'Native AirPlay playback is unavailable.'
+          );
+        }
+      }
+
+      return;
+    }
 
     try{
       if(player.webkitShowPlaybackTargetPicker){
@@ -393,7 +637,11 @@ export default function MediaPlayer({
         }
       }}
       onPlay={event=>{
-        if(revoked.current||pausedRef.current){
+        if(
+          revoked.current||
+          pausedRef.current||
+          nativeLease.current
+        ){
           event.currentTarget.pause();
           return;
         }
@@ -427,6 +675,7 @@ export default function MediaPlayer({
     <div className="xc-media-controls" hidden={immersive}>
       <button
         aria-label={playing?'Pause':'Play'}
+        disabled={!sourceReady||nativeActive}
         onClick={()=>void togglePlayback()}
       >
         {playing?<Pause/>:<Play/>}
@@ -441,6 +690,7 @@ export default function MediaPlayer({
         min={0}
         max={duration||1}
         step=".05"
+        disabled={nativeActive}
         value={Math.min(time,duration||1)}
         style={{'--seek-fill':seekFill} as CSSProperties}
         onChange={event=>{
@@ -458,6 +708,7 @@ export default function MediaPlayer({
         type="button"
         aria-label="Picture-in-Picture"
         title="Picture-in-Picture"
+        disabled={nativeActive}
         onClick={()=>void pictureInPicture()}
       >
         <PictureInPicture2 size={20}/>
@@ -465,8 +716,17 @@ export default function MediaPlayer({
 
       {routeSupported&&<button
         type="button"
-        aria-label="AirPlay video"
-        title="AirPlay video"
+        aria-label={
+          nativeActive?'Close native AirPlay player':
+          routeKind==='airplay'
+            ?'AirPlay video':'Remote playback'
+        }
+        aria-pressed={nativeActive||undefined}
+        title={
+          nativeActive?'Close native AirPlay player':
+          routeKind==='airplay'
+            ?'AirPlay video':'Remote playback'
+        }
         onClick={()=>void pickRoute()}
       >
         <Airplay size={20}/>
@@ -484,6 +744,10 @@ export default function MediaPlayer({
         {muted?<VolumeX/>:<Volume2/>}
       </button>
     </div>
+
+    {nativeActive&&<span role="status">
+      Playback is in the native macOS AirPlay window.
+    </span>}
 
     {error&&<span role="alert">{error}</span>}
   </div>;
