@@ -23,7 +23,13 @@ jobs = json.loads(
 
 destination = Path(sys.argv[4]).resolve()
 
-revision = os.environ["GITHUB_SHA"]
+revision = os.environ["XID_NATIVE_SOURCE_REVISION"]
+
+signing_revision = os.environ["GITHUB_SHA"]
+
+assert re.fullmatch(
+    r"[a-f0-9]{40}", signing_revision
+)
 repository = os.environ["GITHUB_REPOSITORY"]
 
 assert re.fullmatch(r"[a-f0-9]{40}", revision)
@@ -156,6 +162,7 @@ def verify_build(platform, target, artifact_name):
 
     env = {
         **os.environ,
+        "GITHUB_SHA": revision,
         "GITHUB_RUN_ID": str(run["id"]),
         "GITHUB_RUN_ATTEMPT": str(run["run_attempt"])
     }
@@ -377,6 +384,11 @@ assert android_value(
     "true"
 ) == "true"
 
+assert android_value(
+    "CODE_SIGNING_ALLOW_UNSIGNED_MANIFESTS",
+    "false"
+) == "false"
+
 signing_metadata = json.loads(
     android_value("CODE_SIGNING_METADATA")
 )
@@ -513,6 +525,7 @@ for platform, build in [
 result = {
     "format": 1,
     "revision": revision,
+    "signingRevision": signing_revision,
     "version": version,
     "sourceRun": str(run["id"]),
     "sourceAttempt": str(run["run_attempt"]),

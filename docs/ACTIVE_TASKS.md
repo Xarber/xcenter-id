@@ -8248,3 +8248,51 @@ Do not log, persist or expose it outside the intended
 playback session.
 
 Agentic queue remains unchanged.
+
+
+### 10 December — Native recovery validated locally
+
+Batch 140C:
+- Account file regressions passed 19/19.
+- Dashboard regressions passed 39/39.
+- Update regressions passed 35/35.
+- Native Swift parsing passed.
+- Native patch preparation is idempotent.
+- TypeScript and web export passed.
+- Source revision 91ea195 pushed to testing.
+- Native validation run 48521951879 dispatched.
+- Production remains on ab79ec7.
+
+Batch 141:
+- Correct undefined private-key variable in CI signer.
+- Preserve permanent mobile RSA signing identity.
+- Bind signing workflow to an explicit native source SHA.
+- Allow native artifact reuse only when the exact source
+  tree differs exclusively in approved signing,
+  deployment configuration or documentation files.
+- Require the native source to be an ancestor of the
+  signing workflow revision.
+- Preserve native source and signing source separately
+  in signed candidate provenance.
+- Refuse unsigned Android manifest fallback.
+- Name signed candidate artifacts by source revision,
+  signing run and signing attempt.
+- Prepare credential-free mobile update Nginx delivery.
+- Perform read-only production infrastructure preflight.
+
+The infrastructure-only reuse rule is not authorization
+for arbitrary JavaScript OTA compatibility.
+
+Remaining:
+- Complete native validation run.
+- Verify protected GitHub signing against actual artifacts.
+- Implement public-key-only signed candidate import.
+- Deploy AirPlay and mobile delivery infrastructure.
+- Publish a synchronized application release.
+- Verify real-device OTA and rollback.
+- Implement compatible update-only workflow.
+- Complete Finder request pacing.
+
+No production mobile update or rollback published.
+No new signing identity generated.
+No agentic assignment promoted.

@@ -48,7 +48,17 @@ const verified=JSON.parse(
 );
 
 assert.equal(
-  verified.revision,process.env.GITHUB_SHA
+  verified.revision,
+  process.env.XID_NATIVE_SOURCE_REVISION
+);
+
+assert.match(
+  verified.revision,/^[a-f0-9]{40}$/
+);
+
+assert.equal(
+  verified.signingRevision,
+  process.env.GITHUB_SHA
 );
 
 assert.equal(
@@ -206,7 +216,7 @@ try{
       runtime:entry.runtimeVersion,
       revision:verified.revision,
       certificate,
-      privateKey,
+      privateKey:privateBytes,
       expoClient
     });
 
@@ -224,6 +234,7 @@ try{
   const receipt={
     ...verified,
     releases,
+    signingRevision:process.env.GITHUB_SHA,
     signingRun:process.env.GITHUB_RUN_ID,
     signingAttempt:process.env.GITHUB_RUN_ATTEMPT,
     publicKeyFingerprint:hash(publicDer),
