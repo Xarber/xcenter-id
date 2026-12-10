@@ -8058,3 +8058,121 @@ Native OTA signing and production deployment remain
 separate operations.
 
 No mobile update or rollback published.
+
+
+### 10 December — Unified GitHub release architecture
+
+Explicit user clarification:
+
+The intended end state is an integrated GitHub Actions
+release system capable of independently building,
+signing, verifying, publishing and deploying X-Center ID.
+
+It must support:
+
+- Full desktop installer builds on all supported platforms.
+- Full iOS and Android native application builds.
+- Production web dashboard deployment.
+- Production API deployment.
+- Independent signed desktop dashboard OTA updates.
+- Independent signed mobile Expo OTA updates.
+- GitHub Releases with permanent installer download URLs.
+- Stable and nightly distribution metadata.
+- AltStore source generation and publication.
+- Obtainium-compatible Android distribution.
+- Synchronized changelogs, versions and source receipts.
+
+The normal approved release process should not require
+manual artifact transfers, SSH deployment commands,
+local signing operations or manual Nginx modifications.
+
+Integrate existing work under AUTHN-311, AUTHN-312,
+AUTHN-313, AUTHN-314, AUTHN-316 and AUTHN-333.
+
+Do not replace working infrastructure merely to create
+a different release architecture.
+
+Release orchestration requirements:
+
+- Explicitly select full release, compatible OTA release,
+  API deployment, web deployment or nightly release.
+- Automatically determine relevant native compatibility.
+- Refuse OTA publication for incompatible native changes.
+- Reuse previously verified native runtime evidence
+  for compatible mobile JavaScript-only updates.
+- Do not require full IPA/APK compilation for every OTA.
+- Allow independent desktop dashboard signing without
+  unnecessarily rebuilding every desktop installer.
+- Distinguish dashboard updates from native desktop
+  executable and helper updates.
+- Preserve full installer distribution for incompatible
+  native changes.
+- Keep production web synchronized with every prepared
+  application release.
+- Bind every release to exact approved source revisions,
+  workflow runs, attempts, checksums and signing receipts.
+- Use protected signing and deployment environments.
+- Keep permanent private signing keys off production.
+- Publish complete immutable assets before activation.
+- Preserve previous verified releases and safe rollback.
+- Publish distribution metadata only after the referenced
+  permanent download assets are available and verified.
+- Keep nightly releases isolated from automatic production
+  deployment unless separately approved.
+- Avoid exposing private repository contents.
+- Never bypass required authorization and safety gates.
+
+Current update implementation audit:
+
+Desktop:
+- Full installer CI is working.
+- Permanent signed dashboard CI is working.
+- Production signed sequence 2001 is live.
+- Automatic compatible dashboard update selection enabled.
+- Trial health checks and last-known-good recovery implemented.
+- Real authenticated installed-client acceptance pending.
+- Independent OTA-only CI orchestration remains pending.
+- Automatic production publication remains pending.
+- Full native executable automatic updating is not established.
+
+Mobile:
+- Expo Updates dependency and native configuration implemented.
+- Independent permanent RSA signing identity configured.
+- Real native exports and signed HTTP asset delivery tested.
+- Durable publication and signed rollback implemented.
+- Asset corruption checks implemented.
+- Native artifact compatibility verification in progress.
+- Protected GitHub signing workflow implemented but not accepted
+  through a successful real signing run.
+- Production mobile delivery endpoint not yet deployed.
+- Compatible update-only workflow not yet implemented.
+- Real-device OTA installation and rollback not yet accepted.
+
+Current fix acceptance:
+- Latest recorded manual QA: 19 passed, 2 failed, 9 untested.
+- Do not repeat already accepted manual tests unnecessarily.
+- Now Playing styling correction deployed.
+- Windows desktop packaging correction verified.
+- Independent favorites, persistent audio, playback queues
+  and five-minute inactivity behavior accepted.
+- iOS Photos share handoff remains unresolved.
+- Finder concurrent upload reliability remains unresolved.
+- Finder-specific HTTP rate-limit mitigation deployed,
+  but real concurrent persistence acceptance remains pending.
+- Persistent navigation is not equivalent to full retention
+  of scroll positions and unsaved editor state.
+- Receiver-specific AirPlay, PiP and remaining native editor
+  verification must not be reported as accepted without evidence.
+
+Permission policy:
+- User approves Private, Read-only, Manage and Read & Write.
+- Writable implies Editable implies Browseable.
+- Preserve existing Editable rename and deletion semantics.
+- Writable permits content writes and authorized moves.
+- AUTHN-332 remains queued for agentic implementation.
+
+Assignment boundary:
+- AUTHN-340 mobile OTA remains active current development.
+- All existing deferred agentic features remain deferred.
+- This clarification does not authorize implementation
+  of the other queued agentic features.
