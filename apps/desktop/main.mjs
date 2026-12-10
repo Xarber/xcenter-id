@@ -431,9 +431,23 @@ async function startAccountWindow({hidden=false}={}){
   }
 
   if(!prepared){
+    console.info(
+      'Desktop dashboard startup',
+      'mode=hosted',
+      'reason=no-eligible-local-candidate'
+    );
     createWindow(accountSession,{hidden});
     return;
   }
+
+  console.info(
+    'Desktop dashboard candidate',
+    'version='+prepared.candidate.manifest.version,
+    'sequence='+prepared.candidate.manifest.sequence,
+    'digest='+prepared.candidate.digest,
+    'source='+prepared.candidate.source,
+    'trial='+prepared.trial
+  );
 
   try{
     // Compose future account-session request rules

@@ -151,7 +151,8 @@ jobs:
           export XID_DASHBOARD_REVISION="$GITHUB_SHA"
           export XID_DASHBOARD_PUBLIC_KEY_FILE="$INPUT/public.pem"
 
-          cmp "$INPUT/public.pem" \
+          node verify-dashboard-public-key.mjs \
+            "$INPUT/public.pem" \
             "$GITHUB_WORKSPACE/config/desktop-dashboard-signing-public.pem"
 
           node prepare-packaged-dashboard.mjs \

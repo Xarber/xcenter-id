@@ -169,6 +169,101 @@ def prepare(app,group,profile_loader=load_profile):
     ]
 
 
+
+def select_provisioned_group(app,profile_loader=load_profile):
+    """Select an explicitly provisioned dedicated common group.
+
+    Never select a generic sideload-manager group or an
+    arbitrary first entitlement. Ambiguity fails closed.
+    """
+
+    main=load_plist(app/"Info.plist")
+
+    extensions=[]
+
+    for extension in sorted(
+        (app/"PlugIns").glob("*.appex")
+    ):
+        info=load_plist(extension/"Info.plist")
+
+        if info.get("NSExtension",{}).get(
+            "NSExtensionPointIdentifier"
+        )=="com.apple.share-services":
+            extensions.append((extension,info))
+
+    if len(extensions)!=1:
+        raise ValueError(
+            "Expected exactly one share extension."
+        )
+
+    extension,info=extensions[0]
+
+    main_profile=profile_loader(app)
+    extension_profile=profile_loader(extension)
+
+    def dedicated_groups(profile):
+        values=profile.get(GROUP_KEY,[])
+
+        if not isinstance(values,list):
+            raise ValueError(
+                "Invalid provisioned App Groups."
+            )
+
+        result=set()
+
+        for value in values:
+            if not isinstance(value,str):
+                continue
+
+            try:
+                validate_group(value)
+            except ValueError:
+                continue
+
+            result.add(value)
+
+        return result
+
+    common=(
+        dedicated_groups(main_profile)
+        & dedicated_groups(extension_profile)
+    )
+
+    if not common:
+        raise ValueError(
+            "No common dedicated X-Center ID App Group "
+            "is authorized by both provisioning profiles. "
+            "Signing must provision a shared group first."
+        )
+
+    configured=main.get("ExpoShareIntoAppGroupId")
+
+    if (
+        configured==info.get("AppGroupId")
+        and configured in common
+    ):
+        chosen=configured
+
+    elif len(common)==1:
+        chosen=next(iter(common))
+
+    else:
+        raise ValueError(
+            "Multiple dedicated common groups found. "
+            "Explicit group selection is required."
+        )
+
+    profiles={
+        app:main_profile,
+        extension:extension_profile
+    }
+
+    # Reuse full bundle ID, team and provisioning checks.
+    prepare(app,chosen,lambda bundle:profiles[bundle])
+
+    return chosen
+
+
 def write_plist(path,data):
     original=path.read_bytes()
 
@@ -204,7 +299,17 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
 
     parser.add_argument("app",type=Path)
-    parser.add_argument("--group",required=True)
+    selection=parser.add_mutually_exclusive_group(
+        required=True
+    )
+
+    selection.add_argument("--group")
+
+    selection.add_argument(
+        "--auto-group",
+        action="store_true",
+        help="Discover one dedicated group provisioned for both targets."
+    )
 
     parser.add_argument(
         "--apply-before-signing",
@@ -215,10 +320,17 @@ def main():
     args=parser.parse_args()
 
     try:
-        changes=prepare(
-            args.app.expanduser().resolve(),
-            args.group
+        app=args.app.expanduser().resolve()
+
+        group=(
+            select_provisioned_group(app)
+            if args.auto_group
+            else args.group
         )
+
+        changes=prepare(app,group)
+
+        print("Selected App Group:",group)
     except (
         ValueError,
         OSError,

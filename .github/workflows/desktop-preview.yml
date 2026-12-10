@@ -133,6 +133,16 @@ jobs:
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci
+      - name: Disable production trust for disposable preview
+        run: |
+          cat > web-bundle-trust.mjs <<'EOF'
+          // SPDX-License-Identifier: AGPL-3.0-only
+          export const desktopBundleTrust=Object.freeze({
+            enabled:false,
+            updatesEnabled:false,
+            publicKey:null
+          });
+          EOF
       - run: npm test
       - name: Compile native macOS mount helper
         if: runner.os == 'macOS'

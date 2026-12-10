@@ -152,5 +152,68 @@ class GroupConfigurationTests(unittest.TestCase):
             self.prepare()
 
 
+    def auto_group(self):
+        return module.select_provisioned_group(
+            self.app,
+            lambda path:self.profiles[path]
+        )
+
+    def test_auto_discover_team_suffixed_group(self):
+        group=GROUP+".TEAM123"
+
+        self.profiles[self.app]=self.profile(
+            APP_ID,group
+        )
+
+        self.profiles[self.extension]=self.profile(
+            EXT_ID,group
+        )
+
+        self.assertEqual(self.auto_group(),group)
+
+    def test_auto_discover_refuses_generic_group(self):
+        for profile in self.profiles.values():
+            profile[KEY]=[
+                "group.com.SideStore.SideStore"
+            ]
+
+        with self.assertRaises(ValueError):
+            self.auto_group()
+
+    def test_auto_discover_refuses_disjoint_groups(self):
+        self.profiles[self.extension][KEY]=[
+            GROUP+".OTHER"
+        ]
+
+        with self.assertRaises(ValueError):
+            self.auto_group()
+
+    def test_auto_discover_preserves_valid_configured_group(self):
+        for profile in self.profiles.values():
+            profile[KEY]=[
+                GROUP,GROUP+".TEAM123"
+            ]
+
+        self.assertEqual(self.auto_group(),GROUP)
+
+    def test_auto_discover_refuses_ambiguous_groups(self):
+        for profile in self.profiles.values():
+            profile[KEY]=[
+                GROUP+".FIRST",
+                GROUP+".SECOND"
+            ]
+
+        with self.assertRaises(ValueError):
+            self.auto_group()
+
+    def test_auto_discover_refuses_different_teams(self):
+        self.profiles[self.extension]=self.profile(
+            EXT_ID,team="OTHERTEAM"
+        )
+
+        with self.assertRaises(ValueError):
+            self.auto_group()
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)

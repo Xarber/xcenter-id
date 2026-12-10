@@ -82,9 +82,13 @@ function fixture(overrides={}){
   };
 }
 
-test('default build trust keeps local startup disabled',async()=>{
+test('disabled preview trust keeps local startup disabled',async()=>{
   const f=fixture({
-    trust:desktopBundleTrust
+    trust:{
+      enabled:false,
+      updatesEnabled:false,
+      publicKey:null
+    }
   });
 
   assert.equal(
@@ -292,5 +296,43 @@ test('abort during session preparation prevents activation',async()=>{
   assert.equal(
     await prepareDesktopDashboard(f.options),
     null
+  );
+});
+
+
+test('production trust pins the approved identity',async()=>{
+  if(!desktopBundleTrust.enabled){
+    assert.equal(
+      desktopBundleTrust.updatesEnabled,false
+    );
+    assert.equal(
+      desktopBundleTrust.publicKey,null
+    );
+    return;
+  }
+
+  const {createPublicKey,createHash}=
+    await import('node:crypto');
+
+  assert.equal(
+    desktopBundleTrust.updatesEnabled,true
+  );
+
+  const key=createPublicKey(
+    desktopBundleTrust.publicKey
+  );
+
+  assert.equal(
+    key.asymmetricKeyType,'ed25519'
+  );
+
+  assert.equal(
+    createHash('sha256')
+      .update(key.export({
+        format:'der',
+        type:'spki'
+      }))
+      .digest('hex'),
+    'aec62495cb8fb36c23cb2136b7b505d7c88627d0bd229f3737912887b4da2f41'
   );
 });

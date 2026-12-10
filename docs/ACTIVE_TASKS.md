@@ -7435,3 +7435,322 @@ Prepare synchronized marketing version 1.9.13 and
 native build number 58.
 
 AUTHN-332 and AUTHN-333 remain agentic implementation tasks.
+
+
+### 10 December — 1.9.13 production and device QA
+
+Production:
+- Version 1.9.13 deployed successfully.
+- Source revision 9491f4e.
+- Signed dashboard sequence 1001.
+- All 37 production HTTPS assets verified.
+- Existing rollback container preserved.
+
+Manual QA: 18 passed, 2 failed, 10 untested.
+
+Passed:
+- Sharing from Apple Files.
+- Persistent music and recording playback.
+- Persistent player indicator and position restoration.
+- Favorites-only playback queues.
+- Native background playback and lock-screen controls.
+- Web video system media controls.
+- Five-minute paused media-control inactivity behavior.
+- Independent library favorites.
+- Independent tab navigation.
+- Files and Mail route restoration.
+- Finder browsing during uploads.
+- Tagless MP3 upload and persistence.
+- Desktop and hosted dashboard version 1.9.13.
+
+Outstanding iOS sharing failure:
+- Photos sharing reports shared app storage unavailable.
+- Both LiveContainer main-profile and per-extension
+  App ID signing configurations were tested.
+- Both failed to resolve Photos sharing.
+- Investigate effective signed App Group entitlements
+  and compare LiveContainer's actual sharing implementation.
+- Do not weaken app-container isolation or reuse a
+  sideload manager's private group as a shortcut.
+
+Outstanding Finder correctness failure:
+- Concurrent uploads remain unreliable.
+- AUTHNJS_REDEVELOPMENT_PLAN.md failed.
+- RELEASES.md disappeared during a five-file upload.
+- INTEGRATION.md, SUPPORT.md and TESTING.md disappeared
+  during another five-file upload.
+- Some uploads report success despite missing files.
+- Small uploads take approximately five seconds each.
+- Browsing during uploads works but remains slow.
+- A 118 MB copy reached approximately 93 MB in one
+  second, stalled for around 15 seconds, then completed.
+- Distinguish provisional entries, actual server commits,
+  revision conflicts, lock handling and listing freshness.
+- Keep this issue open until concurrent file persistence
+  is verified through independent server listings.
+
+UI correction:
+- Remove browser-default Now Playing button styling.
+- Apply consistent theme-aware border and foreground.
+- Preserve hover and keyboard-focus accessibility.
+- Visual acceptance remains pending.
+
+Desktop updater:
+- Production runtime activation remains disabled.
+- Manual updater acceptance remains outstanding.
+
+
+### 10 December — Confirmed Finder rate-limiting failures
+
+Manual QA updated:
+- 19 passed, 2 failed, 9 untested in the original suite.
+- Sharing without unnecessary composer UI passed.
+- Dependent tests are blocked until their fixes ship.
+- Do not require repeated testing of known blocked features.
+
+Five-file Finder transfer evidence:
+- 9432 bytes: committed successfully.
+- 8061 bytes: HTTP 429 at final commit.
+- 8049 bytes: committed successfully.
+- 6269 bytes: HTTP 429 before initialization.
+- 5033 bytes: HTTP 429 during chunk submission.
+
+Successful upstream transfers took 117–151 ms.
+The three missing files were not committed successfully.
+The general Nginx request budget is a likely source
+of these repeated HTTP 429 failures.
+
+Production mitigation:
+- Dedicated ordinary file API rate-limit zone.
+- Sustained rate 32 requests/second.
+- Burst 96, delay threshold 32.
+- Existing general account limits preserved.
+- Existing desktop update limits preserved.
+- Secure-folder control and authentication routes
+  are not included in the expanded file budget.
+- Existing API authorization remains unchanged.
+- Configuration rollback retained.
+- Real Finder acceptance remains pending.
+
+Longer-term:
+- Implement bounded, coordinated client request pacing.
+- Distinguish upstream rate-limit rejection from
+  ambiguous transport failure.
+- Never blindly replay non-idempotent mutations.
+- Improve failed provisional-write handling.
+- Measure Finder reception, queue and upstream stages
+  independently.
+
+iOS:
+- LiveContainer resolves its effective group dynamically.
+- Guest App Groups may be emulated.
+- Its share extension also supports bookmark handoff.
+- X-Center ID must use an actually authorized shared
+  container or a supported alternative handoff.
+- Further attachment fallback changes alone cannot
+  resolve the reported container access failure.
+
+
+### AUTHN-334 — Music library shuffle and repeat
+
+- Status: Queued
+- Assigned implementation: Agentic model
+- Requested: 2026-12-10
+- Implementation deferred until agentic handoff.
+- Not part of current 1.9.13 activation work.
+
+- Add shuffle, repeat-all, repeat-one and repeat-off modes.
+- Support native, web and desktop music library players.
+- Preserve the original queue and the current track when
+  toggling shuffle.
+- Integrate with full-library and favorites-only queues.
+- Preserve playback position and queue settings as appropriate.
+- Keep next/previous, automatic advancement and system media
+  controls consistent.
+- Define behavior when files disappear or permissions change.
+- Add independent queue-state regression coverage.
+
+
+### AUTHN-335 — Application libraries and executable metadata
+
+- Status: Queued
+- Assigned implementation: Agentic model
+- Requested: 2026-12-10
+- Implementation deferred until agentic handoff.
+- Not part of current 1.9.13 activation work.
+
+- Add a dedicated Apps library kind to the shared library system.
+- Support executables, installers and application packages,
+  including EXE, MSI, RPM, DEB, APK, AAB, IPA, APP, DMG, PKG
+  and AppImage formats where practical.
+- Design safe directory-bundle handling for formats such as APP.
+- Add platform and architecture detection.
+- Extract application name, developer/author, description,
+  version, bundle/package identifier and icon where present.
+- Provide an attractive fullscreen application preview.
+- Preserve original binaries and exact downloaded bytes.
+- Inspect packages as untrusted data; never execute them
+  merely to obtain metadata.
+- Bound archive expansion, recursion, metadata and icon parsing.
+- Protect against malformed packages and decompression bombs.
+- Integrate per-library favorites, permissions, quotas,
+  Finder/File Provider, SDKs and all clients.
+- Include App libraries in future app-container Writable
+  permission and library archive designs.
+
+
+### AUTHN-336 — 3D model libraries
+
+- Status: Queued
+- Assigned implementation: Agentic model
+- Requested: 2026-12-10
+- Implementation deferred until agentic handoff.
+- Not part of current 1.9.13 activation work.
+
+- Add a dedicated 3D library kind.
+- Evaluate GLB, GLTF, OBJ, STL, PLY, FBX, USD and USDZ support.
+- Provide interactive fullscreen 3D previews.
+- Support orbit, pan, zoom, reset and suitable lighting.
+- Preserve materials, textures and animations where supported.
+- Display model metadata, dimensions and format information.
+- Handle dependent files and texture resources safely.
+- Preserve source files without destructive conversion.
+- Bound rendering memory, polygon counts and archive expansion.
+- Integrate favorites, permissions, quotas and all clients.
+
+
+### AUTHN-337 — Vector graphics libraries
+
+- Status: Queued
+- Assigned implementation: Agentic model
+- Requested: 2026-12-10
+- Implementation deferred until agentic handoff.
+- Not part of current 1.9.13 activation work.
+
+- Add a dedicated Vector library kind.
+- Support SVG and evaluate SVGZ, EPS, AI and other formats.
+- Preserve actual vector source and original downloads.
+- Provide scalable previews without unnecessary rasterization.
+- Support zoom, pan and fullscreen inspection.
+- Evaluate safe source editing where supported.
+- Prevent embedded scripts, remote resource loading and unsafe
+  document behavior.
+- Integrate favorites, permissions, quotas and all clients.
+
+
+### AUTHN-338 — Spreadsheet libraries
+
+- Status: Queued
+- Assigned implementation: Agentic model
+- Requested: 2026-12-10
+- Implementation deferred until agentic handoff.
+- Not part of current 1.9.13 activation work.
+
+- Add a dedicated Spreadsheets library kind.
+- Evaluate XLSX, XLS, ODS, CSV and TSV support.
+- Provide workbook previews, worksheet navigation and
+  fullscreen grid viewing.
+- Support formulas, formatting, charts and editing where feasible.
+- Preserve workbook structure and original downloads.
+- Define compatibility limitations for complex workbook features.
+- Never execute embedded macros or external data connections
+  automatically.
+- Integrate favorites, permissions, quotas and all clients.
+
+
+### AUTHN-339 — Presentation libraries
+
+- Status: Queued
+- Assigned implementation: Agentic model
+- Requested: 2026-12-10
+- Implementation deferred until agentic handoff.
+- Not part of current 1.9.13 activation work.
+
+- Add a dedicated Presentations library kind.
+- Evaluate PPTX, PPT, ODP and Keynote formats.
+- Provide slide thumbnails, navigation and fullscreen
+  presentation previews.
+- Preserve aspect ratio, speaker notes, graphics and fonts
+  where supported.
+- Evaluate compatible slide editing and export.
+- Clearly communicate unsupported format features.
+- Never automatically execute embedded macros or active content.
+- Integrate favorites, permissions, quotas and all clients.
+
+
+### AUTHN-340 — Self-hosted signed Expo mobile OTA updates
+
+- Status: Queued
+- Assigned implementation: Agentic model
+- Requested: 2026-12-10
+- Implementation deferred until agentic handoff.
+- Not part of current 1.9.13 activation work.
+
+- Implement the official Expo Updates protocol on X-Center ID
+  infrastructure instead of relying on Expo's hosted service.
+- Use the expo-updates native client rather than inventing a
+  separate JavaScript execution mechanism.
+- Avoid hosted EAS Update user quotas and subscriptions.
+- Keep infrastructure bandwidth, storage and request limits bounded.
+- Add independent iOS and Android update manifests and assets.
+- Enforce native runtimeVersion compatibility.
+- Use Expo-supported update code signing with a separate,
+  securely managed mobile signing identity.
+- Do not reuse the Android signing key or desktop Ed25519 key.
+- Keep an embedded working application bundle.
+- Download and verify complete updates before activation.
+- Preserve account sessions, local data and unsaved content.
+- Include failed-launch recovery, rollback and safe retry policy.
+- Provide update status and installed native/runtime versions.
+- Integrate automated GitHub publication with AUTHN-333.
+- Use immutable assets, durable publication ordering, HTTPS,
+  credential-free update requests and scoped rate limits.
+- Native code, entitlements, signing changes and native module
+  changes must still require a new IPA/APK.
+- Check Apple and Google distribution-policy compliance.
+- Validate tampering, incompatible runtime, interrupted download,
+  restart, rollback and real device behavior before activation.
+
+References:
+- https://docs.expo.dev/versions/latest/sdk/updates/
+- https://docs.expo.dev/technical-specs/expo-updates-1/
+- https://docs.expo.dev/eas-update/runtime-versions/
+- https://docs.expo.dev/eas-update/code-signing/
+
+
+### 10 December — Desktop runtime activation
+
+- Pin the permanent approved Ed25519 public key.
+- Enable packaged dashboard selection.
+- Enable automatic signed compatible dashboard updates.
+- Preserve hosted fallback and last-known-good recovery.
+- Verify real production HTTPS compatibility and selection.
+- Keep disposable preview builds in hosted mode.
+- Include Windows-independent public key verification.
+- Include Now Playing button styling correction.
+- Add privacy-safe startup diagnostics.
+
+iOS sharing:
+- Add automatic dedicated common App Group discovery
+  from both actual provisioning profiles.
+- Reuse bundle identity and signing-team validation.
+- Reject absent, disjoint or ambiguous shared groups.
+- Reject generic sideload-manager shared containers.
+- Plist alignment occurs only before final signing.
+- A provisioning profile must actually authorize access.
+- Runtime device acceptance remains outstanding.
+- Evaluate LiveContainer-style supported bookmark
+  handoff separately if shared-container provisioning
+  cannot be made available.
+
+Release acceptance:
+- Existing signed production release remains sequence 1001
+  until the next canonical publication is verified.
+- Runtime activation build must receive a newly signed
+  canonical dashboard from its exact source revision.
+- Deploy that exact dashboard to production, including
+  the Now Playing correction.
+- Do not claim real authenticated Electron acceptance
+  until the activation build is tested.
+- Do not request further blocked manual QA before
+  corresponding corrections become available.

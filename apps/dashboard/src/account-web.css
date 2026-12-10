@@ -1116,8 +1116,26 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 }
 
 
-.xc-now-playing {
-  color: var(--xc-accent, currentColor);
+button.xc-now-playing {
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  padding: 0;
+  background: transparent;
+  border: 1px solid currentColor;
+  color: var(--xc-accent, var(--blue));
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button.xc-now-playing:hover {
+    background: var(--soft);
+  }
+}
+
+button.xc-now-playing:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
 }
 
 .xc-playing-wave {
