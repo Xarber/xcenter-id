@@ -1,17 +1,276 @@
-#!/bin/sh
-set -eu
+#!/bin/bash
+
+set -euo pipefail
 umask 077
+
 state=/srv/xcenter/data/xcenter-id-public
 snapshots=/srv/xcenter/data/xcenter-id-backups
-release=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app"}}{{.Source}}{{end}}{{end}}' xcenter-id-public)
-case "$release" in
-  /srv/xcenter/apps/xcenter-id/releases/*/api) ;;
-  *) exit 1 ;;
+
+fail(){
+  echo "X-Center ID backup refused: $*" >&2
+  exit 1
+}
+
+production_revision(){
+  curl -fsS \
+    --noproxy '*' \
+    --resolve id.xcenter.it:443:127.0.0.1 \
+    --max-time 15 \
+    https://id.xcenter.it/revision.txt
+}
+
+inventory(){
+  local directory="$1"
+  local file name
+
+  for file in "$directory"/*.sqlite; do
+    test -f "$file" &&
+      test ! -L "$file" ||
+      return 1
+
+    name="${file##*/}"
+
+    [[ "$name" =~ ^[a-z][a-z-]*\.sqlite$ ]] ||
+      return 1
+
+    printf '%s\n' "$name"
+  done
+}
+
+echo "=== VERIFY BACKUP STORAGE ==="
+
+test "$(findmnt -n -o TARGET -T "$state")" \
+  = /srv/xcenter/data ||
+  fail "Production state storage is not mounted."
+
+test "$(findmnt -n -o TARGET -T "$snapshots")" \
+  = /srv/xcenter/data ||
+  fail "Backup storage is not mounted."
+
+test -d "$state" &&
+  test ! -L "$state" ||
+  fail "Invalid production state directory."
+
+test -d "$snapshots" &&
+  test ! -L "$snapshots" ||
+  fail "Invalid snapshot directory."
+
+disk="$(df -Pk "$snapshots" |
+  awk 'NR==2 {print $4}')"
+
+test "$disk" -ge 2097152 ||
+  fail "Insufficient backup storage."
+
+# Prevent overlapping instances of this backup service.
+exec 9>/run/lock/xcenter-id-backup.lock
+
+flock -n 9 ||
+  fail "Another X-Center ID backup is running."
+
+echo "=== DISCOVER ACTIVE PRODUCTION REVISION ==="
+
+revision="$(production_revision)"
+
+[[ "$revision" =~ ^[a-f0-9]{40}$ ]] ||
+  fail "Unexpected production revision."
+
+short="${revision:0:7}"
+container="xcenter-id-public-$short"
+
+test "$(docker inspect \
+  --format '{{.State.Running}}' "$container")" \
+  = true ||
+  fail "Active revision container is unavailable."
+
+binding="$(docker port "$container" 8080/tcp)"
+
+[[ "$binding" =~ ^127\.0\.0\.1:([0-9]+)$ ]] ||
+  fail "Unexpected production container binding."
+
+port="${BASH_REMATCH[1]}"
+
+direct_revision="$(curl -fsS \
+  --noproxy '*' \
+  --max-time 15 \
+  -H 'Host: id.xcenter.it' \
+  -H 'X-Forwarded-Host: id.xcenter.it' \
+  -H 'X-Forwarded-Proto: https' \
+  "http://127.0.0.1:$port/revision.txt")"
+
+test "$direct_revision" = "$revision" ||
+  fail "Direct container revision does not match HTTPS routing."
+
+echo "Active revision: $revision"
+echo "Active container: $container"
+echo "Verified loopback port: $port"
+
+echo "=== VERIFY ACTIVE CONTAINER MOUNTS ==="
+
+release_mount="$(docker inspect \
+  --format '{{range .Mounts}}{{if eq .Destination "/app"}}{{.Source}}|{{.RW}}{{end}}{{end}}' \
+  "$container")"
+
+case "$release_mount" in
+  *'|false')
+    release="${release_mount%|false}"
+    ;;
+  *)
+    fail "Application source mount must be read-only."
+    ;;
 esac
-disk=$(df -Pk "$snapshots" | awk 'NR==2 {print $4}')
-test "$disk" -ge 2097152
+
+case "$release" in
+  "/srv/xcenter/data/.xcenter-id-releases/$short/api")
+    ;;
+  "/srv/xcenter/apps/xcenter-id/releases/$short/api")
+    ;;
+  *)
+    fail "Unexpected active release directory."
+    ;;
+esac
+
+test "$(realpath "$release")" = "$release" ||
+  fail "Unexpected release symlink."
+
+test -f "$release/backup.mjs" &&
+  test ! -L "$release/backup.mjs" ||
+  fail "Active release has no valid backup implementation."
+
+state_mount="$(docker inspect \
+  --format '{{range .Mounts}}{{if eq .Destination "/state"}}{{.Source}}|{{.RW}}{{end}}{{end}}' \
+  "$container")"
+
+test "$state_mount" = "$state|true" ||
+  fail "Production database mount does not match."
+
+image="$(docker inspect \
+  --format '{{.Image}}' "$container")"
+
+[[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]] ||
+  fail "Unexpected runtime image identity."
+
+test "$(stat -c '%u:%g' "$snapshots")" \
+  = 1000:1000 ||
+  fail "Backup directory ownership differs from runtime UID."
+
+echo "Application source: $release"
+echo "Runtime image: $image"
+
+echo "=== INVENTORY PRODUCTION DATABASES ==="
+
+expected="$(inventory "$state" | LC_ALL=C sort)" ||
+  fail "Invalid production database inventory."
+
+count="$(printf '%s\n' "$expected" | wc -l)"
+
+test "$count" -ge 7 ||
+  fail "Production database inventory is incomplete."
+
+printf '%s\n' "$expected"
+
+echo "Databases to back up: $count"
+
+echo "=== CREATE ISOLATED SNAPSHOT STAGING DIRECTORY ==="
+
 name="snapshot-$(date -u +%Y%m%dT%H%M%SZ)"
-image=$(docker inspect --format '{{.Image}}' xcenter-id-public)
-docker run --rm --pull never --network none --user 1000:1000 --read-only --cap-drop ALL \
-  --security-opt no-new-privileges -v "$release:/app:ro" -v "$state:/state:ro" \
-  -v "$snapshots:/backup" "$image" node /app/backup.mjs /state "/backup/$name"
+
+stage="$(mktemp -d "$snapshots/.pending-$name.XXXXXX")"
+
+chown 1000:1000 "$stage"
+chmod 0700 "$stage"
+
+# Failed or interrupted backups remain clearly marked
+# as incomplete and are never published as snapshots.
+
+echo "Staging directory: $stage"
+
+echo "=== RUN ONLINE SQLITE BACKUP ==="
+
+docker run \
+  --rm \
+  --pull never \
+  --network none \
+  --user 1000:1000 \
+  --read-only \
+  --cap-drop ALL \
+  --security-opt no-new-privileges \
+  -v "$release:/app:ro" \
+  -v "$state:/state:ro" \
+  -v "$stage:/backup:rw" \
+  "$image" \
+  node /app/backup.mjs \
+    /state \
+    /backup/snapshot
+
+output="$stage/snapshot"
+
+test -d "$output" &&
+  test ! -L "$output" ||
+  fail "Snapshot output directory missing."
+
+echo "=== VERIFY COMPLETE DATABASE INVENTORY ==="
+
+observed="$(inventory "$output" | LC_ALL=C sort)" ||
+  fail "Invalid snapshot database inventory."
+
+test "$observed" = "$expected" ||
+  fail "Snapshot database inventory differs from production."
+
+echo "=== INDEPENDENT SQLITE INTEGRITY CHECKS ==="
+
+while IFS= read -r file; do
+
+  test -s "$output/$file" ||
+    fail "Empty snapshot: $file"
+
+  result="$(sqlite3 \
+    -readonly \
+    "$output/$file" \
+    'PRAGMA quick_check;')"
+
+  test "$result" = ok ||
+    fail "Snapshot verification failed: $file"
+
+  echo "$file: quick_check passed"
+
+done <<< "$expected"
+
+echo "=== REVALIDATE PRODUCTION BEFORE PUBLICATION ==="
+
+test "$(production_revision)" = "$revision" ||
+  fail "Production changed during backup."
+
+test "$(inventory "$state" | LC_ALL=C sort)" \
+  = "$expected" ||
+  fail "Production database inventory changed during backup."
+
+echo "=== WRITE VERIFIED SNAPSHOT RECEIPT ==="
+
+cat > "$output/backup-receipt.txt" <<RECEIPT
+format=1
+source_revision=$revision
+source_container=$container
+created_utc=$(date -u +%FT%TZ)
+databases=$count
+quick_check=passed
+RECEIPT
+
+chown 1000:1000 "$output/backup-receipt.txt"
+chmod 0600 "$output/backup-receipt.txt"
+
+echo "=== PUBLISH VERIFIED SNAPSHOT ==="
+
+destination="$snapshots/$name"
+
+test ! -e "$destination" ||
+  fail "Snapshot destination already exists."
+
+# Both paths are on the same filesystem.
+# Only verified snapshots receive the final name.
+mv -T -- "$output" "$destination"
+
+rmdir -- "$stage"
+
+echo "Verified snapshot: $destination"
+echo "Verified databases: $count"
+echo "=== X-CENTER ID BACKUP PASSED ==="

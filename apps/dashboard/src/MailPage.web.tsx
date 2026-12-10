@@ -1,5 +1,5 @@
 import Skeleton from './Skeleton.web';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Archive,BadgeCheck,Bold,ChevronLeft,Forward,Italic,Mail,MailPlus,Paperclip,Reply,ShieldCheck,Star,Trash2,X} from 'lucide-react';
 import {useConfirmDialog} from './dialog-model';
 import {accountMessage} from './account-locale';
@@ -37,6 +37,34 @@ export default function MailPage({ account }:{account:Account}) {
   const [attachment,setAttachment]=useState<{name:string;content:string}|undefined>();
   const [deliveryError,setDeliveryError]=useState('');
   const dialog=useRef<HTMLDialogElement>(null);
+  const visible=useRef(false);
+
+  function replaceInboxLocation(){
+    if(!visible.current)return;
+
+    if(!/^\/mail(?:\/|$)/.test(location.pathname))
+      return;
+
+    window.history.replaceState(null,'','/mail');
+
+    window.dispatchEvent(
+      new Event('xid:nested-navigation')
+    );
+  }
+
+  useLayoutEffect(()=>{
+    visible.current=true;
+    setMessageId(mailLocation());
+
+    const composeDialog=dialog.current;
+
+    return ()=>{
+      visible.current=false;
+
+      if(composeDialog?.open)
+        composeDialog.close();
+    };
+  },[]);
   const editor=useRef<HTMLTextAreaElement>(null);
   const filePicker=useRef<HTMLInputElement>(null);
   function wrapSelection(marker:string){
@@ -68,9 +96,24 @@ export default function MailPage({ account }:{account:Account}) {
   useEffect(()=>{
     if(account.canReceiveMail)void api('mail/aliases').then(result=>{setAliases(result.aliases);setPremiumAliases(result.premium);}).catch(()=>{});
   },[account.canReceiveMail]);
-  useEffect(()=>{if(compose&&!dialog.current?.open)dialog.current?.showModal();},[compose]);
   useEffect(()=>{
-    const sync=()=>{setStatus('');setMessageId(mailLocation());};
+    const element=dialog.current;
+
+    if(compose&&visible.current&&!element?.open)
+      element?.showModal();
+
+    return ()=>{
+      if(element?.open)element.close();
+    };
+  },[compose]);
+  useEffect(()=>{
+    const sync=()=>{
+      if(!visible.current||
+        !/^\/mail(?:\/|$)/.test(location.pathname))return;
+
+      setStatus('');
+      setMessageId(mailLocation());
+    };
     window.addEventListener('popstate',sync);
     return ()=>window.removeEventListener('popstate',sync);
   },[]);
@@ -90,9 +133,11 @@ export default function MailPage({ account }:{account:Account}) {
   },[messageId]);
 
   function returnToInbox() {
+    if(!visible.current)return;
+
     if(window.history.state?.inboxNavigation) window.history.back();
     else {
-      window.history.replaceState(null,'','/mail');
+      replaceInboxLocation();
       setMessageId(null);
     }
   }
@@ -104,7 +149,7 @@ export default function MailPage({ account }:{account:Account}) {
       if(!updated)throw new Error('These messages are no longer available.');
       if(open&&ids.includes(open.id)){
         if(change.action==='move'){
-          window.history.replaceState(null,'','/mail');setMessageId(null);
+          replaceInboxLocation();setMessageId(null);
         }else{
           const flag=change.action==='read'?'\\Seen':'\\Flagged';
           const flags=new Set(open.message.flags??[]);
@@ -124,7 +169,7 @@ export default function MailPage({ account }:{account:Account}) {
     try{
       const {deleted}=await api('inbox',{ids,folder:'Trash'},'DELETE');
       if(!deleted)throw new Error('These messages are no longer in Trash.');
-      if(open&&ids.includes(open.id)){window.history.replaceState(null,'','/mail');setMessageId(null);}
+      if(open&&ids.includes(open.id)){replaceInboxLocation();setMessageId(null);}
       setStatus(deleted===1?'Email deleted.':deleted+' emails deleted.');
       refreshMail();return true;
     }catch(error){setStatus(notice(error));return false;}
@@ -180,7 +225,7 @@ export default function MailPage({ account }:{account:Account}) {
     try{
       const {id}=await api('inbox/drafts',{...draft,id:draftId||undefined,from:sender||undefined,formatted,attachment});
       chooseFolder('Drafts');
-      if(messageId){window.history.replaceState(null,'','/mail');setMessageId(null);}
+      if(messageId){replaceInboxLocation();setMessageId(null);}
       setDraftId(id);setCompose(false);setStatus('Draft saved.');refreshMail();
     }catch(error){setDeliveryError(notice(error));}
     finally{setBusy(false);}
@@ -193,7 +238,22 @@ export default function MailPage({ account }:{account:Account}) {
     {(account.canReceiveMail||account.canSendMail)?<div hidden={!!messageId}>
       <MailboxList folder={folder} data={data} loading={loading} busy={busy} failure={failure} offset={offset}
         onFolder={chooseFolder} onQuery={values=>{setQuery(values);setOffset(0);}} onOffset={setOffset} onRefresh={refreshMail}
-        onOpen={item=>{setStatus('');setLoaded(null);window.history.pushState({inboxNavigation:true},'','/mail/'+item.id);setMessageId(item.id);}}
+        onOpen={item=>{
+          if(!visible.current)return;
+
+          setStatus('');
+          setLoaded(null);
+
+          window.history.pushState(
+            {inboxNavigation:true},'','/mail/'+item.id
+          );
+
+          setMessageId(item.id);
+
+          window.dispatchEvent(
+            new Event('xid:nested-navigation')
+          );
+        }}
         onChange={changeMessages} onDelete={deleteMessages} onFolderEdit={editFolder}/>
     </div>:<p>Mailbox delivery is unavailable.</p>}
     {messageId&&<button className="xc-button xc-secondary xc-self-start" onClick={()=>{setStatus('');returnToInbox();}}><ChevronLeft size={17}/> Back to mail</button>}
@@ -247,7 +307,7 @@ export default function MailPage({ account }:{account:Account}) {
         void api('mail/send',{...draft,from:sender||undefined,formatted,attachment,draftId:draftId||undefined}).then(result=>{
           setFormatted(false);setAttachment(undefined);
           setDraft({to:'',subject:'',text:''});setCompose(false);setStatus(result.sentCopy===false?'Message sent. The Sent copy could not be saved.':'Message accepted for delivery.');refreshMail();
-          if(result.sentCopy!==false&&draftId&&open?.id===draftId){window.history.replaceState(null,'','/mail');setMessageId(null);}
+          if(result.sentCopy!==false&&draftId&&open?.id===draftId){replaceInboxLocation();setMessageId(null);}
         }).catch(error=>setDeliveryError(notice(error))).finally(()=>setBusy(false));
       }}>
         {!account.externalMailSubmission&&<p>Send to a X-Center mailbox.</p>}

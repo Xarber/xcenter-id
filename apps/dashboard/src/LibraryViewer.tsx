@@ -21,6 +21,7 @@ export type LibraryPreviewArgs={
   item:NativeLibraryEntry;kind:LibraryKind;items:NativeLibraryEntry[];
   musicLibraryId?:string;
   resumeExistingMusic?:boolean;
+  queueFavoritesOnly?:boolean;
   token:string;mediaPathPrefix:string;apiPathPrefix:string;
   request:(path:string,data?:object,method?:string)=>Promise<any>;canEdit:boolean;
   onDownload:(item:NativeLibraryEntry)=>void;onDelete?:(item:NativeLibraryEntry)=>void;
@@ -28,16 +29,21 @@ export type LibraryPreviewArgs={
   onRefresh:()=>Promise<unknown>;
 };
 
-export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onDownload,onDelete,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false}:{
+export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onDownload,onDelete,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false}:{
   kind:LibraryKind;items:NativeLibraryEntry[];token:string;mediaPathPrefix:string;apiPathPrefix:string;
   request:(path:string,data?:object,method?:string)=>Promise<any>;canEdit:boolean;
   mode?:'list'|'preview';initialFileId?:string;
   music?:PersistentMusicController;
   musicLibraryId?:string;
   resumeExistingMusic?:boolean;
+  queueFavoritesOnly?:boolean;
   onBack?:()=>void;
   selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
-  onOpenPreview?:(item:NativeLibraryEntry)=>void;
+  onOpenPreview?:(
+    item:NativeLibraryEntry,
+    queueFavoritesOnly?:boolean,
+    queueItems?:NativeLibraryEntry[]
+  )=>void;
   onDownload:(item:NativeLibraryEntry)=>void;onDelete?:(item:NativeLibraryEntry)=>void;
   onRename?:(item:NativeLibraryEntry,name:string)=>Promise<unknown>;onShare?:(item:NativeLibraryEntry)=>void;onMove?:(item:NativeLibraryEntry)=>void;
   onCreateNote?:(name:string,content:string)=>Promise<void>;onRefresh:()=>Promise<unknown>;colors:Pick<DashboardTheme,'ink'|'muted'|'accent'|'soft'|'danger'|'panel'|'line'>;
@@ -58,8 +64,19 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     music?.state?.libraryId===musicLibraryId
       ?music.state:null;
 
-  const active=managedState?.track??
-    items.find(i=>i.id===selected)??items[0];
+  const currentTrack=managedState?.track;
+  const listedTrack=currentTrack
+    ?items.find(item=>item.id===currentTrack.id)
+    :undefined;
+
+  // Preserve the controller's playback identity and
+  // state, but prefer the latest committed file name.
+  const active=currentTrack
+    ?{
+      ...currentTrack,
+      name:listedTrack?.name??currentTrack.name
+    }
+    :items.find(i=>i.id===selected)??items[0];
 
   const musicRef=useRef(music);
   musicRef.current=music;
@@ -87,7 +104,8 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       items,
       initialFileId,
       false,
-      abort.signal
+      abort.signal,
+      queueFavoritesOnly
     ).catch(error=>{
       if(!abort.signal.aborted)
         setStatus(
@@ -103,7 +121,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     return ()=>abort.abort();
   },[
     managed,musicLibraryId,initialFileId,token,
-    resumeExistingMusic
+    resumeExistingMusic,queueFavoritesOnly
   ]);
   useEffect(()=>{
     setSelected(previous=>items.some(item=>item.id===previous)
@@ -128,7 +146,12 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const tokenColor=(t:CodeTokenType)=>t==='keyword'?(dark?'#c4b5fd':'#7c3aed'):t==='string'?(dark?'#86efac':'#15803d'):t==='comment'?colors.muted:t==='number'?(dark?'#fcd34d':'#b45309'):t==='type'?(dark?'#7dd3fc':'#0369a1'):colors.ink;
 
   const audio=(kind==='music'||kind==='recordings')&&(mode==='preview'||!onOpenPreview);
-  const player=useVideoPlayer(audio&&active&&!managed?{uri:accountHost+mediaPathPrefix+'/'+active.id+'?media=1',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},useCaching:false}:null,p=>{p.timeUpdateEventInterval=.25;});
+  const player=useVideoPlayer(audio&&active&&!managed?{uri:accountHost+mediaPathPrefix+'/'+active.id+'?media=1',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},useCaching:false}:null,p=>{
+    p.timeUpdateEventInterval=.25;
+    if(Platform.OS==='ios'){
+      p.allowsExternalPlayback=false;
+    }
+  });
   const {isPlaying:localPlaying}=useEvent(
     player,'playingChange',{isPlaying:player.playing}
   );
@@ -182,7 +205,8 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
         else controller.resume();
       }else{
         void controller.start(
-          musicLibraryId,items,active.id,true
+          musicLibraryId,items,active.id,true,
+          undefined,queueFavoritesOnly
         ).catch(error=>setStatus(
           error instanceof Error
             ?error.message:'Could not play music.'
@@ -509,6 +533,34 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
         }}>
         <Text style={{color:colors.ink}}>Cancel</Text>
       </Pressable>
+
+      {keyboardVisible&&
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss keyboard"
+          hitSlop={6}
+          onPress={()=>Keyboard.dismiss()}
+          style={{
+            marginLeft:'auto',
+            minHeight:32,
+            flexShrink:0,
+            paddingHorizontal:8,
+            flexDirection:'row',
+            alignItems:'center',
+            justifyContent:'center',
+            gap:5
+          }}>
+          <Ionicons
+            name="chevron-down-outline"
+            size={18}
+            color={colors.accent}
+          />
+          <Text style={{
+            color:colors.accent,
+            fontSize:13,
+            fontWeight:'600'
+          }}>Done</Text>
+        </Pressable>}
     </View>;
   }
 
@@ -599,7 +651,21 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
         </Text>}
 
       {visibleItems.map((item,idx)=><Pressable key={item.id} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking}
-        onPress={()=>selection?onToggleSelect?.(item.id):onOpenPreview(item)}
+        onPress={()=>{
+          if(selection){
+            onToggleSelect?.(item.id);
+            return;
+          }
+          const filteredAudio=
+            libraryFavorites&&favoritesOnly&&
+            (kind==='music'||kind==='recordings');
+
+          onOpenPreview(
+            item,
+            filteredAudio,
+            filteredAudio?visibleItems:undefined
+          );
+        }}
         style={{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingVertical:12,minHeight:48,borderTopWidth:idx?1:0,borderTopColor:colors.line}}>
         {selection?<View style={{width:20,height:20,borderRadius:6,borderWidth:1.5,borderColor:selection.has(item.id)?colors.accent:colors.muted,backgroundColor:selection.has(item.id)?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{selection.has(item.id)&&<Ionicons name="checkmark" size={13} color="#fff"/>}</View>
           :<Ionicons name={kind==='music'?'musical-notes-outline':kind==='recordings'?'mic-outline':kind==='pdfs'?'book-outline':kind==='code'?'code-slash-outline':kind==='zip'?'archive-outline':'document-text-outline'} size={20} color={colors.accent}/>}
@@ -1009,22 +1075,6 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
 
 
 
-          {keyboardVisible&&
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Dismiss keyboard"
-              onPress={()=>Keyboard.dismiss()}
-              style={{
-                alignSelf:'flex-end',
-                minHeight:32,
-                paddingHorizontal:10,
-                flexDirection:'row',
-                alignItems:'center',
-                gap:5
-              }}>
-              <Ionicons name="chevron-down-outline" size={18} color={colors.accent}/>
-              <Text style={{color:colors.accent,fontSize:13,fontWeight:'600'}}>Done</Text>
-            </Pressable>}
         </View>:<View style={{
           gap:8,
           flex:mode==='preview'?1:undefined,

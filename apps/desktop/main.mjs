@@ -12,10 +12,19 @@ import {destinations, desktopNavigation, externalNavigation, issuer} from './nav
 import {removeFinderShortcuts} from './finder-service.mjs';
 import {createFinderIntegration} from './finder.mjs';
 import {createProviderHost,nativeProviderControl} from './file-provider-host.mjs';
+import {desktopBundleTrust} from './web-bundle-trust.mjs';
+import {prepareDesktopDashboard} from './web-bundle-startup.mjs';
+import {installChromiumDashboard} from './web-bundle-chromium.mjs';
+import {startDashboardWithTrial} from './web-bundle-trial.mjs';
+import {shouldBlockDashboardWorker} from './web-bundle-session.mjs';
 
 const offlinePage = fileURLToPath(new URL('./offline.html', import.meta.url));
 const mac = process.platform === 'darwin';
 let window;
+let recoveringDashboard=false;
+let accountWindowStarting=true;
+let showAfterStartup=false;
+let queuedMenuPath=null;
 let deepLinksReady=false;
 const pendingDeepLinks=[];
 const signInNotifications=new Map();
@@ -30,6 +39,11 @@ const brandPath=process.resourcesPath&&!process.defaultApp?join(process.resource
 
 function showWindow(){
   if(quitting)return;
+
+  if(accountWindowStarting){
+    showAfterStartup=true;
+    return;
+  }
   if(!window||window.isDestroyed())createWindow(accountSession);
   if(mac)app.dock?.show();
   if(window.isMinimized())window.restore();
@@ -222,9 +236,23 @@ function openExternal(url) {
 }
 
 function showPage(path='/'){
+  if(quitting)return;
+
+  if(accountWindowStarting){
+    showAfterStartup=true;
+    queuedMenuPath=path;
+    return;
+  }
   if(!window||!window.isVisible())showWindow();
-  const contents=window.webContents;
-  const fallback=()=>window?.loadURL(issuer+path).catch(()=>undefined);
+  const target=window;
+  const contents=target.webContents;
+
+  const fallback=()=>{
+    if(target!==window||target.isDestroyed())
+      return;
+
+    return target.loadURL(issuer+path).catch(()=>undefined);
+  };
   if(!desktopNavigation(contents.getURL())){void fallback();return;}
   // Only named routes from our menu; no remote data or credentials in this call.
   void contents.executeJavaScript('!window.dispatchEvent(new CustomEvent("xid:desktop-navigate",{cancelable:true,detail:'+JSON.stringify(path)+'}))')
@@ -237,6 +265,7 @@ function showFinderError(error) {
 }
 
 function navigateHistory(target, direction) {
+  if(accountWindowStarting||quitting)return;
   if (!target || target !== window || target.isDestroyed()) return;
   const history = target.webContents.navigationHistory;
   if (direction === 'back' && history.canGoBack()) history.goBack();
@@ -277,6 +306,11 @@ function setMenu() {
     {role: 'editMenu'},
     {label: 'View', submenu: [
       {label: 'Reload', accelerator: 'CommandOrControl+R', click: () => {
+        if(accountWindowStarting){
+          showPage();
+          return;
+        }
+
         if (window && desktopNavigation(window.webContents.getURL())) window.webContents.reload();
         else showPage();
       }},
@@ -288,7 +322,12 @@ function setMenu() {
   ]));
 }
 
-function createWindow(accountSession,{hidden=false}={}) {
+function createWindow(accountSession,{
+  hidden=false,
+  deferLoad=false,
+  onLocalFailure=null,
+  onExpectedClose=null
+}={}) {
   window = new BrowserWindow({
     title: 'X-Center ID', width: 1200, height: 860, minWidth: 420, minHeight: 520, show: false,
     autoHideMenuBar: !mac, backgroundColor: '#101c36',
@@ -297,12 +336,13 @@ function createWindow(accountSession,{hidden=false}={}) {
       scrollBounce: mac,
     },
   });
-  const contents = window.webContents;
+  const target=window;
+  const contents = target.webContents;
   if(mac){
     void contents.setVisualZoomLevelLimits(1,3).catch(()=>{});
-    window.on('swipe',(_event,direction)=>{
-      if(direction==='right')navigateHistory(window,'back');
-      if(direction==='left')navigateHistory(window,'forward');
+    target.on('swipe',(_event,direction)=>{
+      if(direction==='right')navigateHistory(target,'back');
+      if(direction==='left')navigateHistory(target,'forward');
     });
   }
   contents.setUserAgent(contents.getUserAgent().replace(/ Electron\/[^ ]+/i, '') + ' XCenterIDDesktop/' + app.getVersion()+(mac?' XCenterIDDesktopSettings/1':''));
@@ -320,19 +360,123 @@ function createWindow(accountSession,{hidden=false}={}) {
     return {action: 'deny'};
   });
   contents.on('did-fail-load', (_event, code, _description, url, mainFrame) => {
-    if (mainFrame && code !== -3 && desktopNavigation(url)) void window?.loadFile(offlinePage).catch(() => undefined);
+    if(!mainFrame||code===-3||!desktopNavigation(url)||
+       target.isDestroyed()||target!==window)return;
+
+    if(onLocalFailure){
+      onLocalFailure();
+      return;
+    }
+
+    void target.loadFile(offlinePage).catch(()=>undefined);
   });
-  window.once('ready-to-show',()=>{if(!hidden)window?.show();});
-  window.on('close',event=>{
+
+  target.once('ready-to-show',()=>{
+    if(!deferLoad&&!hidden&&
+       !target.isDestroyed()&&target===window)
+      target.show();
+  });
+
+  target.on('close',event=>{
     if(mac&&preferences.runInBackground&&!quitting){
-      event.preventDefault();hideToMenuBar();
+      event.preventDefault();
+      hideToMenuBar();
+      return;
+    }
+
+    onExpectedClose?.();
+  });
+
+  target.on('closed',()=>{
+    const wasCurrent=window===target;
+
+    if(wasCurrent)
+      window=undefined;
+
+    if(wasCurrent&&mac&&!quitting&&!recoveringDashboard&&
+       !preferences.runInBackground)
+      app.quit();
+  });
+
+  if(!deferLoad)
+    void target.loadURL(issuer).catch(()=>undefined);
+
+  return target;
+}
+
+// Local dashboard activation is startup-only.
+// Never hot-swap an existing document.
+async function startAccountWindow({hidden=false}={}){
+  const prepared=await prepareDesktopDashboard({
+    packaged:app.isPackaged,
+    trust:desktopBundleTrust,
+    root:join(app.getPath('userData'),'desktop-web-bundles'),
+    packagedRoot:join(process.resourcesPath,'dashboard-bundle'),
+    expectedVersion:app.getVersion(),
+    accountSession,
+    signal:AbortSignal.timeout(
+      desktopBundleTrust.updatesEnabled===true
+        ?30000
+        :8000
+    )
+  });
+
+  if(quitting){
+    if(prepared?.trial)
+      await prepared.runtime.rejectTrial(
+        prepared.candidate.digest
+      ).catch(()=>{});
+
+    return;
+  }
+
+  if(!prepared){
+    createWindow(accountSession,{hidden});
+    return;
+  }
+
+  try{
+    // Compose future account-session request rules
+    // into this callback rather than replacing it.
+    accountSession.webRequest.onBeforeRequest(
+      {urls:[issuer+'/*']},
+      (details,finish)=>{
+        finish({
+          cancel:shouldBlockDashboardWorker(details.url)
+        });
+      }
+    );
+  }catch{
+    if(prepared.trial)
+      await prepared.runtime.rejectTrial(
+        prepared.candidate.digest
+      ).catch(()=>{});
+
+    if(!quitting)
+      createWindow(accountSession,{hidden});
+
+    return;
+  }
+
+  await startDashboardWithTrial({
+    prepared,
+    hidden,
+    url:issuer,
+
+    createWindow:options=>
+      createWindow(accountSession,options),
+
+    install:installChromiumDashboard,
+
+    isQuitting:()=>quitting,
+
+    canReplace:target=>
+      !window||window===target,
+
+    onRecoveryState:active=>{
+      recoveringDashboard=active;
     }
   });
-  window.on('closed',()=>{
-    window=undefined;
-    if(mac&&!quitting&&!preferences.runInBackground)app.quit();
-  });
-  void window.loadURL(issuer).catch(()=>undefined);
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -453,8 +597,25 @@ else {
     const hidden=pendingDeepLinks.length>0||
       mac&&preferences.runInBackground&&app.getLoginItemSettings().wasOpenedAtLogin;
 
-    createWindow(accountSession,{hidden});
+    try{
+      await startAccountWindow({hidden});
+    }finally{
+      accountWindowStarting=false;
+    }
+
+    if(quitting)return;
+
     if(hidden&&mac)app.dock?.hide();
+
+    if(showAfterStartup){
+      showWindow();
+
+      if(queuedMenuPath!==null)
+        showPage(queuedMenuPath);
+
+      showAfterStartup=false;
+      queuedMenuPath=null;
+    }
 
     deepLinksReady=true;
 
@@ -467,11 +628,16 @@ else {
 
     app.on('activate',showWindow);
   });
-  app.on('window-all-closed', () => { if (!mac) app.quit(); });
+  app.on('window-all-closed', () => {
+    if(!mac&&!recoveringDashboard&&
+       BrowserWindow.getAllWindows().length===0)
+      app.quit();
+  });
   app.on('before-quit', event => {
-    if (!finder || quitting) return;
+    if(quitting)return;
+    quitting=true;
+    if(!finder)return;
     event.preventDefault();
-    quitting = true;
     void Promise.allSettled([finder.disconnect(),cloudFinder?.disconnect()]).finally(() => app.quit());
   });
 }

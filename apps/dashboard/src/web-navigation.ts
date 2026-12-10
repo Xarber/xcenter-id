@@ -30,3 +30,117 @@ export function cancelAddAccount(continuation:string|null,returnTo:string|null,o
   }
   return '/dashboard';
 }
+
+
+export const webTabIds=[
+  'dashboard','devices','apps','files','mail'
+] as const;
+
+export type WebTabId=typeof webTabIds[number];
+
+export function webTabFor(url:URL):WebTabId{
+  const page=url.pathname.split('/')[1];
+
+  if(page==='apps'||page==='permissions')
+    return 'apps';
+
+  if(page==='files')return 'files';
+  if(page==='devices')return 'devices';
+  if(page==='mail')return 'mail';
+
+  return 'dashboard';
+}
+
+/**
+ * Only ordinary route descriptors are retained.
+ * Never retain account continuations, credentials,
+ * protected folder grants or arbitrary URLs.
+ */
+export function restorableWebRoute(
+  url:URL,
+  origin:string,
+  ordinaryFolderRoute:string|null
+):string|null{
+  if(!dashboardRoute(url,origin))
+    return null;
+
+  const tab=webTabFor(url);
+  const fallback='/'+tab;
+
+  if(tab==='files'){
+    if(!url.search)return '/files';
+
+    const keys=[...url.searchParams.keys()];
+    const id=url.searchParams.get('folder');
+
+    if(
+      keys.length===1&&keys[0]==='folder'&&
+      id&&/^[a-f0-9-]{36}$/i.test(id)&&
+      routeKey(url)===ordinaryFolderRoute
+    )return routeKey(url);
+
+    return '/files';
+  }
+
+  if(url.search)return fallback;
+
+  if(tab==='mail')
+    return /^\/mail(?:\/[a-f0-9-]{36})?$/
+      .test(url.pathname)
+      ?url.pathname:'/mail';
+
+  if(tab==='apps')
+    return url.pathname;
+
+  if(tab==='devices')
+    return '/devices';
+
+  if(
+    /^\/(?:dashboard|profile(?:\/(?:visibility|username))?|settings|friends|storage|support|mail-clients)$/
+      .test(url.pathname)
+  )return url.pathname;
+
+  return '/dashboard';
+}
+
+export class WebTabMemory{
+  private scope:string|null=null;
+  private routes=new Map<WebTabId,string>();
+
+  setScope(scope:string|null){
+    if(scope===this.scope)return;
+
+    this.scope=scope;
+    this.routes.clear();
+  }
+
+  remember(
+    url:URL,
+    origin:string,
+    ordinaryFolderRoute:string|null
+  ){
+    if(!this.scope)return;
+
+    const route=restorableWebRoute(
+      url,origin,ordinaryFolderRoute
+    );
+
+    if(route)
+      this.routes.set(webTabFor(url),route);
+  }
+
+  target(
+    tab:WebTabId,
+    current:URL,
+    origin:string
+  ){
+    // Selecting an already-active tab is not a request
+    // to reset that tab to its root.
+    if(
+      dashboardRoute(current,origin)&&
+      webTabFor(current)===tab
+    )return routeKey(current);
+
+    return this.routes.get(tab)??'/'+tab;
+  }
+}

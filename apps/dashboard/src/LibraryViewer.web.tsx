@@ -1,12 +1,14 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
-import {Archive,BookOpen,Check,ChevronDown,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
+import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
 import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,libraryLabel,type LibraryKind,type ZipEntry} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
+import {useWebAudio,useWebAudioState} from './web-audio-context.web';
 
 export type LibraryEntry={id:string;name:string;size:number;favorite?:boolean};
 
-export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onRename,onShare,onMove,onCreateFile,onRefresh}:{
+export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId}:{
+  persistentLibraryId?:string;
   kind:LibraryKind;items:LibraryEntry[];mediaBase:string;apiPrefix:string;canEdit:boolean;
   selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
   onDownload:(item:LibraryEntry)=>void;onDelete?:(item:LibraryEntry)=>void;
@@ -17,13 +19,69 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const active=items.find(item=>item.id===selected)??items[0];
   useEffect(()=>{if(items.length&&!items.some(i=>i.id===selected))setSelected(items[0].id);},[items,selected]);
 
-  // Audio player state (music & recordings)
+  // The account controller owns ordinary library playback.
+  // Protected and app-container previews retain local audio.
+  const webAudio=useWebAudio();
+  const playback=useWebAudioState(webAudio);
+
+  const audio=kind==='music'||kind==='recordings';
+
+  const managed=!!(
+    audio&&webAudio&&persistentLibraryId&&
+    apiPrefix==='files'&&mediaBase==='/account/files'
+  );
+
+  const ownedLibrary=managed&&
+    playback.libraryId===persistentLibraryId;
+
+  const ownedTrackId=ownedLibrary
+    ?playback.track?.id:undefined;
+
+  const ownedTrack=!!(
+    ownedTrackId&&ownedTrackId===active?.id
+  );
+
   const audioRef=useRef<HTMLAudioElement>(null);
-  const [playing,setPlaying]=useState(false);
-  const [time,setTime]=useState(0);
-  const [duration,setDuration]=useState(0);
-  const [muted,setMuted]=useState(false);
-  const [volume,setVolume]=useState(1);
+  const localMediaLease=useRef<(()=>void)|null>(null);
+
+  useEffect(()=>()=>{
+    localMediaLease.current?.();
+    localMediaLease.current=null;
+  },[active?.id,managed]);
+
+  function claimLocalAudio(player:HTMLAudioElement){
+    if(localMediaLease.current||!webAudio)
+      return true;
+
+    const release=webAudio.claimPreviewMedia(()=>{
+      localMediaLease.current=null;
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+    });
+
+    localMediaLease.current=release;
+
+    return !!release;
+  }
+
+  const [localPlaying,setPlaying]=useState(false);
+  const [localTime,setTime]=useState(0);
+  const [localDuration,setDuration]=useState(0);
+  const [localMuted,setMuted]=useState(false);
+  const [localVolume,setVolume]=useState(1);
+
+  const playing=managed
+    ?ownedTrack&&playback.playing:localPlaying;
+
+  const time=managed
+    ?ownedTrack?playback.time:0:localTime;
+
+  const duration=managed
+    ?ownedTrack?playback.duration:0:localDuration;
+
+  const muted=managed?playback.muted:localMuted;
+  const volume=managed?playback.volume:localVolume;
 
   const [audioDetails,setAudioDetails]=useState<{
     id:string;
@@ -33,13 +91,14 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     artwork?:string;
   }|null>(null);
 
-  const trackDetails=audioDetails?.id===active?.id
-    ?audioDetails:null;
+  const trackDetails=ownedTrack&&playback.details
+    ?playback.details
+    :audioDetails?.id===active?.id?audioDetails:null;
 
   useEffect(()=>{
     setAudioDetails(null);
 
-    if(!active||kind!=='music')return;
+    if(!active||kind!=='music'||ownedTrack)return;
 
     // Account files support this authenticated metadata
     // endpoint. Other file-container routes retain fallback.
@@ -73,7 +132,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     }).catch(()=>{});
 
     return ()=>controller.abort();
-  },[active?.id,kind,apiPrefix]);
+  },[active?.id,kind,apiPrefix,ownedTrack]);
 
   useEffect(()=>{
     if(audioRef.current)audioRef.current.volume=volume;
@@ -157,6 +216,46 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const [copied,setCopied]=useState(false);
   const copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const [fullscreen,setFullscreen]=useState(false);
+
+  useEffect(()=>{
+    if(managed&&persistentLibraryId)
+      webAudio?.syncLibrary(persistentLibraryId,items);
+  },[webAudio,managed,persistentLibraryId,items]);
+
+  useEffect(()=>{
+    if(ownedTrackId)setSelected(ownedTrackId);
+  },[ownedTrackId]);
+
+  useEffect(()=>{
+    if(
+      !managed||
+      !persistentLibraryId||
+      !webAudio?.consumeReturn(persistentLibraryId)
+    )return;
+
+    const current=webAudio.getSnapshot();
+
+    if(!current.track)return;
+
+    setSelected(current.track.id);
+
+    // If a track was unfavorited during an existing
+    // favorites session, it can still be reopened.
+    // Do not change the stored playback queue.
+    const listed=items.find(
+      item=>item.id===current.track?.id
+    );
+
+    setFavoritesOnly(
+      current.favoritesOnly&&
+      !!listed&&isFavorite(listed)
+    );
+
+    setFullscreen(true);
+  },[
+    webAudio,managed,persistentLibraryId,
+    playback.returnRevision,items
+  ]);
   const [renamingInline,setRenamingInline]=useState(false);
   const [renameDraft,setRenameDraft]=useState('');
   const [renamingBusy,setRenamingBusy]=useState(false);
@@ -268,11 +367,81 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     finally{setSaving(false);}
   }
 
+  function openAudio(id:string,autoplay:boolean){
+    if(
+      !managed||
+      !webAudio||
+      !persistentLibraryId||
+      (kind!=='music'&&kind!=='recordings')
+    )return;
+
+    webAudio.open({
+      libraryId:persistentLibraryId,
+      kind,
+      favoritesOnly:libraryFavorites&&favoritesOnly&&!selection,
+      tracks:visibleItems.map(item=>({
+        ...item,favorite:isFavorite(item)
+      }))
+    },id,autoplay);
+  }
+
+  function chooseTrack(id:string){
+    setSelected(id);
+
+    if(ownedLibrary)
+      openAudio(id,false);
+  }
+
+  function toggleAudio(){
+    if(!active)return;
+
+    if(managed){
+      if(ownedTrack){
+        if(playback.playing)webAudio?.pause();
+        else webAudio?.resume();
+      }else{
+        openAudio(active.id,true);
+      }
+
+      return;
+    }
+
+    const player=audioRef.current;
+
+    if(!player)return;
+
+    if(player.paused){
+      if(!claimLocalAudio(player))return;
+
+      if(!player.getAttribute('src')){
+        player.src=mediaBase+'/'+active.id+'?media=1';
+        player.load();
+      }
+
+      void player.play().catch(()=>{
+        setStatus('Unable to start audio playback.');
+      });
+    }else player.pause();
+  }
+
   function stepTrack(delta:number){
-    if(!items.length||!active)return;
-    const idx=items.findIndex(i=>i.id===active.id);
-    const next=items[(idx+delta+items.length)%items.length];
-    if(next)setSelected(next.id);
+    if(managed&&ownedTrack){
+      void webAudio?.step(delta);
+      return;
+    }
+
+    if(!visibleItems.length||!active)return;
+
+    const index=visibleItems.findIndex(
+      item=>item.id===active.id
+    );
+
+    const next=visibleItems[
+      (Math.max(0,index)+delta+visibleItems.length)%
+        visibleItems.length
+    ];
+
+    if(next)chooseTrack(next.id);
   }
 
   if(kind==='library'){
@@ -286,7 +455,6 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     </div>;
   }
 
-  const audio=kind==='music'||kind==='recordings';
   const fill=duration>0?Math.min(100,Math.max(0,(time/duration)*100)):0;
 
   return <section className="xc-library-viewer" aria-label={libraryLabel(kind)}>
@@ -325,7 +493,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
               <strong>{item.name}</strong>
               <small>{formatBytes(item.size)}</small>
             </span>
-          </button>:<button type="button" aria-current={active?.id===item.id?'true':undefined} onClick={()=>setSelected(item.id)}>
+          </button>:<button type="button" aria-current={active?.id===item.id?'true':undefined} onClick={()=>chooseTrack(item.id)}>
             <strong>{item.name}</strong>
             <small>{formatBytes(item.size)}
               {libraryFavorites&&isFavorite(item)?' · Favorite':''}
@@ -376,7 +544,12 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
                 if(copyTimer.current)clearTimeout(copyTimer.current);
                 copyTimer.current=setTimeout(()=>setCopied(false),2000);
               }}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}
-              <button type="button" className="xc-file-icon" aria-label={fullscreen?'Exit full screen':'Full screen'} title={fullscreen?'Exit full screen':'Full screen'} aria-pressed={fullscreen} onClick={()=>setFullscreen(v=>!v)}>{fullscreen?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
+              <button type="button" className="xc-file-icon" aria-label={fullscreen?'Exit full screen':'Full screen'} title={fullscreen?'Exit full screen':'Full screen'} aria-pressed={fullscreen} onClick={()=>{
+                if(!fullscreen&&ownedLibrary&&active)
+                  openAudio(active.id,false);
+
+                setFullscreen(v=>!v);
+              }}>{fullscreen?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
               <button type="button" className="xc-file-icon" aria-label={'Download '+active.name} title="Download" onClick={()=>onDownload(active)}><Download size={16}/></button>
               {onDelete&&<button type="button" className="xc-file-icon" aria-label={'Delete '+active.name} title="Delete" onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
             </div>
@@ -409,40 +582,75 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
                 </span>}
             </div>
           </div>
-          <audio ref={audioRef} src={mediaBase+'/'+active.id+'?media=1'} preload="metadata" muted={muted}
-            onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onEnded={()=>stepTrack(1)}
+          {!managed&&<audio key={active.id} ref={audioRef} src={mediaBase+'/'+active.id+'?media=1'} preload="metadata" muted={muted}
+            onPlay={event=>{
+              if(claimLocalAudio(event.currentTarget))
+                setPlaying(true);
+              else event.currentTarget.pause();
+            }} onPause={()=>setPlaying(false)} onEnded={()=>stepTrack(1)}
             onTimeUpdate={e=>setTime(e.currentTarget.currentTime)}
             onLoadedMetadata={e=>{
               e.currentTarget.volume=volume;
               const seconds=e.currentTarget.duration;
               setDuration(Number.isFinite(seconds)?seconds:0);
             }}
-            onError={()=>setStatus('This audio format could not be played in this browser.')}/>
+            onError={()=>setStatus('This audio format could not be played in this browser.')}/>}
           <div className="xc-media-controls">
             <span>{durationLabel(time)}</span>
             <input className="xc-media-seek" type="range" min={0} max={duration||1} step={0.1} value={Math.min(time,duration||1)}
               aria-label="Audio seek" style={{'--seek-fill':`calc(${fill/100} * (100% - 14px) + 7px)`} as CSSProperties}
-              onChange={e=>{const t=Number(e.currentTarget.value);if(audioRef.current)audioRef.current.currentTime=t;setTime(t);}}/>
+              onChange={e=>{
+                const t=Number(e.currentTarget.value);
+
+                if(managed){
+                  if(ownedTrack)webAudio?.seek(t);
+                }else{
+                  if(audioRef.current)
+                    audioRef.current.currentTime=t;
+
+                  setTime(t);
+                }
+              }}/>
             <span>{durationLabel(duration)}</span>
           </div>
           <div className="xc-audio-controls">
             <button type="button" className="xc-photo-control" aria-label="Previous track" onClick={()=>stepTrack(-1)}><SkipBack size={18}/></button>
-            <button type="button" className="xc-photo-control" aria-label={playing?'Pause':'Play'} onClick={()=>{const a=audioRef.current;if(!a)return;if(a.paused)void a.play().catch(()=>{});else a.pause();}}>{playing?<Pause size={20}/>:<Play size={20}/>}</button>
+            <button type="button" className="xc-photo-control" aria-label={playing?'Pause':'Play'} onClick={toggleAudio}>{playing?<Pause size={20}/>:<Play size={20}/>}</button>
             <button type="button" className="xc-photo-control" aria-label="Next track" onClick={()=>stepTrack(1)}><SkipForward size={18}/></button>
+            {managed&&ownedTrack&&webAudio?.canPickAudioRoute()&&
+              <button
+                type="button"
+                className="xc-photo-control"
+                aria-label="AirPlay audio"
+                title="AirPlay audio"
+                onClick={()=>void webAudio.pickAudioRoute()}
+              >
+                <Airplay size={20}/>
+              </button>}
             <div className="xc-audio-volume">
               <button type="button" className="xc-photo-control"
                 aria-label={muted?'Unmute':'Mute'}
-                onClick={()=>setMuted(m=>!m)}>
+                onClick={()=>{
+                  if(managed)webAudio?.setMuted(!muted);
+                  else setMuted(m=>!m);
+                }}>
                 {muted||volume===0?<VolumeX size={18}/>:<Volume2 size={18}/>}
               </button>
               <input type="range" min={0} max={1} step={0.01}
                 value={muted?0:volume} aria-label="Volume"
                 onChange={event=>{
-                  setVolume(Number(event.currentTarget.value));
-                  setMuted(false);
+                  const value=Number(event.currentTarget.value);
+
+                  if(managed)webAudio?.setVolume(value);
+                  else{
+                    setVolume(value);
+                    setMuted(false);
+                  }
                 }}/>
             </div>
           </div>
+          {managed&&ownedLibrary&&playback.error&&
+            <p role="alert">{playback.error}</p>}
         </div>}
 
         {kind==='pdfs'&&<div className="xc-pdf-viewer">

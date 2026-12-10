@@ -78,3 +78,150 @@ export function sidebarNativeRoutes<Page extends string>(page:Page,root:Page,cli
   const anchor=nativeRoute(root);
   return nativeRouteKey(anchor)===nativeRouteKey(target)?[anchor]:[anchor,target];
 }
+
+
+/** Navigation belongs to one authenticated account session. */
+export type NativeTabState<Page extends string>={
+  selected:PrimaryTab;
+  stacks:Record<PrimaryTab,NativeRoute<Page>[]>;
+};
+
+export function createNativeTabState<
+  Page extends string
+>(
+  rootFor:(tab:PrimaryTab)=>Page
+):NativeTabState<Page>{
+  return {
+    selected:'dashboard',
+    stacks:Object.fromEntries(
+      primaryTabIds.map(tab=>[
+        tab,[nativeRoute(rootFor(tab))]
+      ])
+    ) as Record<PrimaryTab,NativeRoute<Page>[]>
+  };
+}
+
+export function selectNativeTab<Page extends string>(
+  state:NativeTabState<Page>,
+  selected:PrimaryTab
+):NativeTabState<Page>{
+  if(selected===state.selected)return state;
+
+  // A device authorization review is a transient,
+  // session-bound security decision, not a saved page.
+  const leaving=state.stacks[state.selected];
+
+  const reviewIndex=leaving.findIndex(
+    route=>route.detail?.kind==='device-review'
+  );
+
+  const stacks=reviewIndex>0
+    ?{
+      ...state.stacks,
+      [state.selected]:leaving.slice(0,reviewIndex)
+    }
+    :state.stacks;
+
+  return {...state,selected,stacks};
+}
+
+export function replaceNativeTabStack<
+  Page extends string
+>(
+  state:NativeTabState<Page>,
+  routes:NativeRoute<Page>[]
+):NativeTabState<Page>{
+  if(!routes.length)return state;
+
+  const selected=primaryTabFor(routes[0].page);
+
+  const next=selectNativeTab(state,selected);
+
+  return {
+    ...next,
+    stacks:{
+      ...next.stacks,
+      [selected]:routes
+    }
+  };
+}
+
+export function pushActiveTabRoute<
+  Page extends string
+>(
+  state:NativeTabState<Page>,
+  owner:PrimaryTab,
+  route:NativeRoute<Page>,
+  parent?:string
+):NativeTabState<Page>{
+  if(state.selected!==owner)return state;
+
+  const current=state.stacks[owner];
+  const next=pushNativeRoute(current,route,parent);
+
+  if(next===current)return state;
+
+  return {
+    ...state,
+    stacks:{
+      ...state.stacks,
+      [owner]:next
+    }
+  };
+}
+
+export function dismissActiveTabRoute<
+  Page extends string
+>(
+  state:NativeTabState<Page>,
+  owner:PrimaryTab,
+  key:string,
+  count=1
+):NativeTabState<Page>{
+  if(state.selected!==owner)return state;
+
+  const current=state.stacks[owner];
+  const next=dismissNativeRoute(current,key,count);
+
+  if(next===current)return state;
+
+  return {
+    ...state,
+    stacks:{
+      ...state.stacks,
+      [owner]:next
+    }
+  };
+}
+
+/**
+ * Discard private preview state and protected folders.
+ * Retain only the verified ordinary folder prefix.
+ */
+export function retainOrdinaryFileRoutes<
+  Route extends {
+    folder:string|null;
+    ordinary?:boolean;
+    preview?:unknown;
+    app?:unknown;
+  }
+>(
+  routes:Route[]
+):Route[]{
+  if(!routes.length)return routes;
+
+  const retained=[routes[0]];
+
+  for(const route of routes.slice(1)){
+    if(
+      route.preview||
+      route.app||
+      !route.folder||
+      route.ordinary!==true
+    )break;
+
+    retained.push(route);
+  }
+
+  return retained;
+}

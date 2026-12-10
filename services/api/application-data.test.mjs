@@ -218,7 +218,7 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
 
   assert.equal((await start(wrongApp,{name:'backup.zip',size:1})).status,403);
   assert.equal((await start(user,{name:'../backup.zip',size:1})).status,422);
-  const {id,chunkSize}=await (await start(user,{name:'Beat Saber.zip',size:600000,browseable:true})).json();
+  let {id,chunkSize}=await (await start(user,{name:'Beat Saber.zip',size:600000,browseable:true})).json();
   assert.equal(data.accountUsage('player'),600000);
   assert.equal((await start(user,{name:'other.zip',size:100001})).status,409);
   assert.equal((await status(stranger,id)).status,404);
@@ -286,28 +286,66 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   const [renamed]=await list(browser,{cookie:'player'});
   assert.equal(renamed.name,'renamed.zip');
   assert.equal(renamed.sha256,original.sha256);
-  assert.equal((await edit('/uploads','POST',{replace:id,size:700001})).status,409);
-  const draft=async size=>(await (await edit('/uploads','POST',{replace:id,size})).json()).id;
-  const stale=await draft(3);
+  // Account holders may rename and delete eligible
+  // files, but may not upload or replace contents.
+  assert.equal((await edit('/uploads','POST',{replace:id,size:700001})).status,403);
+  assert.equal((await edit('/uploads','POST',{replace:id,size:3})).status,403);
+  assert.equal((await edit('/uploads','POST',{name:'forbidden.zip',size:3})).status,403);
   assert.equal(data.accountUsage('player'),600000);
-  assert.equal((await edit('/uploads','POST',{replace:id,size:3})).status,409);
-  assert.equal((await edit('/uploads/'+stale,'PUT',{position:0,content:'YWJj'})).status,200);
+
+  const unchanged=await call(browser+'/'+id,{cookie:'player'});
+  assert.equal(unchanged.status,200);
+  assert.deepEqual(Buffer.from(await unchanged.arrayBuffer()),content);
+
+  // The editable flag still controls rename/delete.
   assert.equal((await call(files+'/'+id,{token:user,method:'PUT',payload:{browseable:true,editable:false}})).status,200);
-  assert.equal((await edit('/uploads/'+stale,'POST',{})).status,405);
   assert.equal((await edit('/'+id,'DELETE')).status,405);
-  assert.equal((await edit('/uploads/'+stale,'DELETE')).status,200);
   assert.equal((await call(files+'/'+id,{token:user,method:'PUT',payload:{browseable:true,editable:true}})).status,200);
-  const revision=await draft(3);
-  assert.equal((await status(user,revision)).status,404);
-  assert.equal((await edit('/uploads/'+revision,'PUT',{position:0,content:'eHl6'})).status,200);
-  assert.equal((await edit('/uploads/'+revision,'POST',{})).status,201);
-  assert.deepEqual(await (await edit('/uploads/'+revision,'POST',{})).json(),{id});
+
+  const originalId=id;
+
+  assert.equal((await edit('/'+originalId,'DELETE')).status,200);
+  assert.equal((await call(files+'/'+originalId,{token:user})).status,404);
+  assert.equal(data.accountUsage('player'),0);
+
+  // Continue the snapshot fixture with a new file
+  // uploaded by the authorized owning application.
+  const applicationUpload=await start(user,{
+    name:'renamed.zip',
+    size:3,
+    browseable:true,
+    editable:true
+  });
+
+  assert.equal(applicationUpload.status,201);
+
+  id=(await applicationUpload.json()).id;
+
+  assert.notEqual(id,originalId);
+
+  // Knowing an application's pending upload ID
+  // does not authorize dashboard upload mutations.
+  assert.equal((await edit('/uploads/'+id,'PUT',{
+    position:0,
+    content:'YWJj'
+  })).status,403);
+
+  assert.equal((await edit('/uploads/'+id,'POST',{})).status,403);
+
+  assert.equal((await write(user,id,0,Buffer.from('xyz'))).status,200);
+  assert.equal((await complete(user,id)).status,201);
+  assert.equal((await complete(user,id)).status,200);
+
   assert.equal(await (await call(files+'/'+id,{token:user})).text(),'xyz');
+
   const replaced=await (await call(browser+'/'+id+'?metadata=1',{cookie:'player'})).json();
+
   assert.equal(replaced.id,id);
   assert.equal(replaced.sha256,digest('xyz'));
   assert.notEqual(replaced.sha256,original.sha256);
   assert.equal(data.accountUsage('player'),3);
+
+  console.log('Dashboard upload and overwrite denied; editable deletion and authorized application upload verified.');
   assert.equal((await backup('',{method:'POST'})).status,403);
   assert.equal((await manage({action:'backup-policy',enabled:true,restore:true,version:1})).status,200);
   assert.equal((await call(appBackups,{token:user,method:'POST'})).status,403);
@@ -458,10 +496,11 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     const registry=openRegistry(join(dir,'apps.sqlite'));
     const submitted=registry.submit('developer','Gallery App','https://gallery.example.test/cb');
     registry.approve(submitted.id,'gallery-app');
-    const basicToken='b'.repeat(24),photoToken='p'.repeat(24);
+    const basicToken='b'.repeat(24),photoToken='p'.repeat(24),pdfToken='q'.repeat(24);
     const tokens={
       [basicToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data']},
       [photoToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_photo_libraries']},
+      [pdfToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_pdf_libraries']},
     };
     const data=openApplicationData({
       path:join(dir,'data.sqlite'),key:randomBytes(32),registry,
@@ -498,19 +537,74 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     assert.equal(browse.status,200);
     assert.equal(browse.json().breadcrumbs.at(-1).kind,'photos');
 
-    // User creates empty library via dashboard endpoint, uploads PDF -> adopts 'pdfs' -> deletes -> resets to 'library'.
-    const userLib=await portal('/folders','POST',{name:'Docs',kind:'library'});
-    assert.equal(userLib.status,201);
-    const docFolder=userLib.json().id;
-    const upPdf=await portal('/uploads','POST',{name:'manual.pdf',size:pdf.length,folder:docFolder});
+    // Account holders cannot create app-container
+    // folders, libraries or upload new contents.
+    assert.equal((await portal('/folders','POST',{
+      name:'Forbidden regular folder',
+      kind:'regular'
+    })).status,403);
+
+    assert.equal((await portal('/folders','POST',{
+      name:'Forbidden library',
+      kind:'library'
+    })).status,403);
+
+    assert.equal((await portal('/uploads','POST',{
+      name:'forbidden.pdf',
+      size:pdf.length
+    })).status,403);
+
+    // The owning application may create and populate
+    // a library with its corresponding permission.
+    const appLib=await app('/folders','POST',pdfToken,{
+      name:'Docs',
+      kind:'library',
+      browseable:true
+    });
+
+    assert.equal(appLib.status,201);
+
+    const docFolder=appLib.json().id;
+
+    assert.equal((await portal('/uploads','POST',{
+      name:'manual.pdf',
+      size:pdf.length,
+      folder:docFolder
+    })).status,403);
+
+    const upPdf=await app('/uploads','POST',pdfToken,{
+      name:'manual.pdf',
+      size:pdf.length,
+      folder:docFolder,
+      browseable:true,
+      editable:true
+    });
+
     assert.equal(upPdf.status,201);
+
     const docId=upPdf.json().id;
-    await portal('/uploads/'+docId,'PUT',{position:0,content:pdf.toString('base64')});
-    const fin=await portal('/uploads/'+docId,'POST',{});
+
+    assert.equal((await app('/uploads/'+docId,'PUT',pdfToken,{
+      position:0,
+      content:pdf.toString('base64')
+    })).status,200);
+
+    const fin=await app('/uploads/'+docId,'POST',pdfToken,{});
+
     assert.equal(fin.status,201);
     assert.equal(fin.json().folderKind,'pdfs');
+
+    const populated=await portal('?folder='+docFolder);
+
+    assert.equal(populated.status,200);
+    assert.equal(populated.json().breadcrumbs.at(-1).kind,'pdfs');
+
+    // Eligible existing files may still be deleted.
     assert.equal((await portal('/'+docId,'DELETE',{})).status,200);
+
     assert.equal((await portal('?folder='+docFolder)).json().breadcrumbs.at(-1).kind,'library');
+
+    console.log('Dashboard folder creation and uploads denied; scoped application library creation and eligible user deletion verified.');
 
     // Library folders honour Browseable for account holders: hidden folders and
     // their files stay unreachable until the app or dashboard exposes them.

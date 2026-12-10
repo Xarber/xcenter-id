@@ -18,7 +18,7 @@ import { accountMessage } from './account-locale';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { openBrowserAsync } from 'expo-web-browser';
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { Tabs, ScreenStack, ScreenStackItem } from 'react-native-screens';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -35,7 +35,14 @@ import {
 import IncomingFileShare from './IncomingFileShare';
 import NativeSections, { type NativeSection } from './NativeSections';
 import AppBackups from './AppBackups';
-import {isPrimaryTab,primaryTabFor,nativeRoute,nativeRouteKey,sidebarNativeRoutes,pushNativeRoute,dismissNativeRoute,nativeDetailTitles,type NativeDetail,type NativeRoute} from './native-navigation';
+import {
+  isPrimaryTab,primaryTabFor,nativeRoute,nativeRouteKey,
+  sidebarNativeRoutes,nativeDetailTitles,
+  createNativeTabState,selectNativeTab,
+  replaceNativeTabStack,pushActiveTabRoute,
+  dismissActiveTabRoute,
+  type NativeDetail,type NativeRoute,type PrimaryTab
+} from './native-navigation';
 import { AccountRequestError, accountHost, cleanupNativePasskeys, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
 import type {Account} from './web-account';
 
@@ -106,30 +113,168 @@ function NativeAccount() {
   function preference(value:typeof preferences){setAccountLanguage(value.language);setPreferences(value);void AsyncStorage.setItem(preferencesKey,JSON.stringify(value));}
   const dark=preferences.theme==='dark'||preferences.theme==='system'&&systemTheme==='dark';
   const colors=dashboardThemes[dark?'dark':'light'];
-  type DashboardRoute=NativeRoute<(typeof pages)[number][0]>;
-  const [routes,setRoutes]=useState<DashboardRoute[]>(()=>[nativeRoute('dashboard')]);
-  const route=routes[routes.length-1];
-  const tab=pageById[route.page];
-  const setTab=(page:(typeof pages)[number],client?:string)=>setRoutes(sidebarNativeRoutes(page[0],primaryTabFor(page[0]),client));
-  const pushTab=(page:(typeof pages)[number],client?:string)=>{
-    if(isPrimaryTab(page[0])&&!(page[0]==='apps'&&client)){setTab(page,client);return;}
-    pushRoute(nativeRoute(page[0],client));
-  };
-  function pushRoute(next:DashboardRoute,from?:string){
-    setRoutes(current=>pushNativeRoute(current,next,from));
-  }
-  function popTab(id:string,count:number){
-    setRoutes(current=>dismissNativeRoute(current,id,count));
-  }
-  useEffect(()=>{
-    if(routes.length<2||sidebarOpen)return;
-    const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{popTab(nativeRouteKey(route),1);return true;});
-    return ()=>subscription.remove();
-  },[routes,sidebarOpen]);
-  const nativeTabProvenance = useRef(0);
+  type DashboardPage=(typeof pages)[number][0];
+  type DashboardRoute=NativeRoute<DashboardPage>;
+
   const [token,setToken]=useState<string|null>(null);
   const [account,setAccount]=useState<Account|null>(null);
   const [locked,setLocked]=useState(false);
+
+  const navigationScope=
+    token&&account&&!locked?token:null;
+
+  const initialNavigation=()=>
+    createNativeTabState<DashboardPage>(tab=>tab);
+
+  const [scopedNavigation,setScopedNavigation]=useState(
+    ()=>({
+      scope:null as string|null,
+      value:initialNavigation()
+    })
+  );
+
+  const navigation=
+    scopedNavigation.scope===navigationScope
+      ?scopedNavigation.value:initialNavigation();
+
+  const selectedTab=navigation.selected;
+  const routes=navigation.stacks[selectedTab];
+  const route=routes[routes.length-1];
+  const tab=pageById[route.page];
+
+  const scopeRef=useRef(navigationScope);
+  scopeRef.current=navigationScope;
+
+  const tabRef=useRef(selectedTab);
+  tabRef.current=selectedTab;
+
+  const navigationRef=useRef(navigation);
+  navigationRef.current=navigation;
+
+  function updateNavigation(
+    update:(value:typeof navigation)=>typeof navigation
+  ){
+    const scope=navigationScope;
+
+    setScopedNavigation(current=>{
+      if(scope!==scopeRef.current)return current;
+
+      const value=current.scope===scope
+        ?current.value:initialNavigation();
+
+      const next=update(value);
+
+      if(next===value&&current.scope===scope)
+        return current;
+
+      return {scope,value:next};
+    });
+  }
+
+  useLayoutEffect(()=>{
+    setScopedNavigation(current=>
+      current.scope===navigationScope
+        ?current
+        :{
+          scope:navigationScope,
+          value:initialNavigation()
+        }
+    );
+
+    setFileDepth(1);
+    setFilePreviewVisible(false);
+  },[navigationScope]);
+
+  function selectTab(id:PrimaryTab){
+    updateNavigation(current=>
+      selectNativeTab(current,id)
+    );
+  }
+
+  function setRoutes(value:DashboardRoute[]){
+    updateNavigation(current=>
+      replaceNativeTabStack(current,value)
+    );
+  }
+
+  // Explicit secondary/sidebar destinations still open
+  // their intended route. Primary bottom-tab selection
+  // resumes the previous stack instead of resetting it.
+  const setTab=(
+    page:(typeof pages)[number],
+    client?:string
+  )=>{
+    if(isPrimaryTab(page[0])&&!client){
+      selectTab(page[0]);
+      return;
+    }
+
+    setRoutes(
+      sidebarNativeRoutes(
+        page[0],primaryTabFor(page[0]),client
+      )
+    );
+  };
+
+  function resetNavigation(){
+    updateNavigation(()=>initialNavigation());
+  }
+
+  const pushTab=(
+    page:(typeof pages)[number],
+    client?:string
+  )=>{
+    if(
+      isPrimaryTab(page[0])&&
+      !(page[0]==='apps'&&client)
+    ){
+      setTab(page,client);
+      return;
+    }
+
+    pushRoute(nativeRoute(page[0],client));
+  };
+
+  function pushRoute(
+    next:DashboardRoute,
+    from?:string,
+    owner=selectedTab
+  ){
+    updateNavigation(current=>
+      pushActiveTabRoute(current,owner,next,from)
+    );
+  }
+
+  function popTab(
+    id:string,
+    count:number,
+    owner=selectedTab
+  ){
+    updateNavigation(current=>
+      dismissActiveTabRoute(current,owner,id,count)
+    );
+  }
+
+  useEffect(()=>{
+    if(
+      selectedTab==='files'||
+      routes.length<2||
+      sidebarOpen
+    )return;
+
+    const subscription=BackHandler.addEventListener(
+      'hardwareBackPress',()=>{
+        if(tabRef.current!==selectedTab)return false;
+
+        popTab(nativeRouteKey(route),1,selectedTab);
+        return true;
+      }
+    );
+
+    return ()=>subscription.remove();
+  },[routes,selectedTab,sidebarOpen]);
+
+  const nativeTabProvenance=useRef(0);
 
   const music=usePersistentMusic(
     token&&account&&!locked?token:null
@@ -356,7 +501,7 @@ function NativeAccount() {
   async function forget(value:string){
     if(activeRef.current!==value)return;
     await remember(null,storedRef.current.filter(entry=>entry.token!==value));
-    closeSidebar();setSidebarOpen(false);setSwitching(false);setAccount(null);setToken(null);setLocked(false);setTab(pages[0]);developerPanel.hide();setSampleMode(false);
+    closeSidebar();setSidebarOpen(false);setSwitching(false);setAccount(null);setToken(null);setLocked(false);resetNavigation();developerPanel.hide();setSampleMode(false);
   }
   async function load(value:string,select=false){
     const result=await nativeRequest('me',value);
@@ -403,7 +548,7 @@ function NativeAccount() {
   },[token,pending]);
   async function useSession(value:string){
     await load(value,true);
-    closeSidebar();setSwitching(false);setTab(pages[0]);developerPanel.hide();setSampleMode(false);
+    closeSidebar();setSwitching(false);resetNavigation();developerPanel.hide();setSampleMode(false);
   }
   async function selectAccount(value:string){
     if(pending)return;
@@ -485,8 +630,11 @@ function NativeAccount() {
     </ScrollView>
   </SafeAreaView>;
   const showTabs=!!(token && account && !locked);
-  const selectedTab=primaryTabFor(routes[0].page);
-  const renderBody=(screenRoute:DashboardRoute=route)=>{const tab=pageById[screenRoute.page];return <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled">
+  const renderBody=(
+    screenRoute:DashboardRoute=route,
+    owner:PrimaryTab=selectedTab,
+    screenActive=true
+  )=>{const tab=pageById[screenRoute.page];return <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled">
         {loading?<ActivityIndicator accessibilityLabel="Opening account"/>:locked&&token?
           <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
             <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>Account locked</Text>
@@ -516,7 +664,7 @@ function NativeAccount() {
           <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage(tab[0],tab[1])}</Text>
           <Text style={{color:colors.muted}}>{tab[0]==='dashboard'?accountMessage('overviewSummary',copy.dashboard):copy[tab[0]]}</Text></>}
           {tab[0]==='settings'?<View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
-          <Modal visible={!!picker} transparent animationType={reducedMotion?'none':'fade'} onRequestClose={()=>setPicker(null)}>
+          <Modal visible={screenActive&&!!picker} transparent animationType={reducedMotion?'none':'fade'} onRequestClose={()=>setPicker(null)}>
             <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
               <View style={[styles.card,{backgroundColor:colors.panel}]}>
                 <Text accessibilityRole="header" style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>{picker==='theme'?'Theme':'Language'}</Text>
@@ -545,7 +693,7 @@ function NativeAccount() {
               <Switch accessibilityLabel="Developer Mode" value={developer} onValueChange={toggleDeveloper}/></View>
             {developer&&action('Developer Options','code-slash-outline',()=>{setSampleMode(false);developerPanel.show();})}
           </View>}
-          <Modal visible={developer&&developerPanel.open} presentationStyle="pageSheet" onRequestClose={developerPanel.hide}>
+          <Modal visible={screenActive&&developer&&developerPanel.open} presentationStyle="pageSheet" onRequestClose={developerPanel.hide}>
             <SafeAreaView style={{flex:1,backgroundColor:colors.panel}} onTouchStart={developerPanel.refresh}>
               <ScrollView contentContainerStyle={[styles.content,{gap:16}]}>
                 {action('Back to Settings','arrow-back-outline',developerPanel.hide)}
@@ -569,10 +717,29 @@ function NativeAccount() {
         </View>:screenRoute.backupClient?<AppBackups client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
           expired={()=>void load(token).catch(()=>setError('Could not check your account.'))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
           permissionClient={screenRoute.permissionClient} detail={screenRoute.detail}
-          active={nativeRouteKey(route)===nativeRouteKey(screenRoute)}
-          openDetail={(detail:NativeDetail)=>pushRoute({...screenRoute,detail},nativeRouteKey(screenRoute))}
-          closeDetail={()=>popTab(nativeRouteKey(screenRoute),1)}
-          navigate={(id,client)=>{const next=pages.find(page=>page[0]===id);if(next)pushTab(next,client);}}/>}
+          active={screenActive}
+          openDetail={(detail:NativeDetail)=>{
+            if(tabRef.current===owner)
+              pushRoute(
+                {...screenRoute,detail},
+                nativeRouteKey(screenRoute),owner
+              );
+          }}
+          closeDetail={()=>popTab(
+            nativeRouteKey(screenRoute),1,owner
+          )}
+          navigate={(id,client)=>{
+            if(
+              tabRef.current!==owner||
+              nativeRouteKey(
+                navigationRef.current.stacks[owner].at(-1)!
+              )!==nativeRouteKey(screenRoute)
+            )return;
+
+            const next=pages.find(page=>page[0]===id);
+
+            if(next)pushTab(next,client);
+          }}/>}
         {error&&!signedOut&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{error}</Text>}</>}
   </ScrollView>;};
   const fullscreenFilePreview=
@@ -622,6 +789,7 @@ function NativeAccount() {
         onUploaded={()=>setSharedUploadRevision(value=>value+1)}
         colors={colors}/>}
     {showTabs ? <Tabs.Host
+      key={token}
       tabBarHidden={fullscreenFilePreview}
       colorScheme={dark?'dark':'light'}
       nativeContainerStyle={{backgroundColor:colors.background}}
@@ -632,7 +800,7 @@ function NativeAccount() {
         nativeTabProvenance.current=provenance;
         if(!isPrimaryTab(selectedScreenKey))return;
         if(actionOrigin==='user'){
-          setTab(pageById[selectedScreenKey]);
+          selectTab(selectedScreenKey);
           setSampleMode(false);
         }
       }}
@@ -645,7 +813,11 @@ function NativeAccount() {
         normal:{tabBarItemIconColor:colors.muted,tabBarItemTitleFontColor:colors.muted},
         selected:{tabBarItemIconColor:colors.accent,tabBarItemTitleFontColor:colors.accent},
       }}}
-    >{selectedTab===id?(id==='files'&&account&&token?<NativeFileStack key={(account.id??token)+':'+sharedUploadRevision}
+    >{id==='files'&&account&&token
+      ?<NativeFileStack
+      key={token}
+      active={selectedTab==='files'}
+      refreshSignal={sharedUploadRevision}
       account={account} token={token} colors={colors} reload={()=>load(token)} onDepthChange={setFileDepth}
       onPreviewChange={setFilePreviewVisible}
       music={music}
@@ -655,15 +827,34 @@ function NativeAccount() {
       )}
       expired={()=>void load(token).catch(()=>setError('Could not check your account.'))}
       passkeys={()=>void openPasskeyEnrollment()} permissionClient="" navigate={()=>{}}
-    />:<ScreenStack style={{flex:1}}>{routes.map((item,index)=><ScreenStackItem
+    />:<ScreenStack style={{flex:1}}>{navigation.stacks[id].map((item,index)=><ScreenStackItem
       key={nativeRouteKey(item)} screenId={nativeRouteKey(item)} stackPresentation="push" gestureEnabled={index>0}
-      fullScreenSwipeEnabled={index>0} onDismissed={({nativeEvent})=>popTab(nativeRouteKey(item),nativeEvent.dismissCount)}
+      fullScreenSwipeEnabled={index>0}
+      onDismissed={({nativeEvent})=>popTab(
+        nativeRouteKey(item),nativeEvent.dismissCount,id
+      )}
       headerConfig={{hidden:index===0,title:item.detail?nativeDetailTitles[item.detail.kind]:item.backupClient?'App backups':pageById[item.page][1],backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
-      contentStyle={{backgroundColor:colors.background}}>{renderBody(item)}</ScreenStackItem>)}</ScreenStack>):null}</Tabs.Screen>)}</Tabs.Host>:renderBody()}
+      contentStyle={{backgroundColor:colors.background}}>
+      {(
+        selectedTab===id||
+        (
+          isPrimaryTab(item.page)&&
+          !item.backupClient&&
+          (!item.detail||item.detail.kind==='mail-message')
+        )
+      )&&renderBody(
+        item,id,
+        selectedTab===id&&
+          index===navigation.stacks[id].length-1
+      )}
+      </ScreenStackItem>)}</ScreenStack>}</Tabs.Screen>)}</Tabs.Host>:renderBody()}
   </SafeAreaView>;
   if(!showTabs||!account)return screen;
   return <DrawerLayout ref={drawer} drawerPosition={DrawerPosition.LEFT} drawerType={DrawerType.FRONT}
-    drawerWidth={Math.min(320, Math.round(windowWidth*.85))} edgeWidth={routes.length>1||fileDepth>1?0:24}
+    drawerWidth={Math.min(320, Math.round(windowWidth*.85))} edgeWidth={
+      routes.length>1||
+      (selectedTab==='files'&&fileDepth>1)?0:24
+    }
     drawerBackgroundColor={colors.panel} overlayColor="#0007"
     onDrawerOpen={()=>setSidebarOpen(true)} onDrawerClose={()=>{setSidebarOpen(false);setSwitching(false);}}
     renderNavigationView={()=> <SafeAreaView style={styles.sidebar} onAccessibilityEscape={closeSidebar}

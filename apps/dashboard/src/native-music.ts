@@ -10,6 +10,7 @@ import {
   type AudioMetadata
 } from 'expo-audio';
 import {accountHost,nativeRequest} from './native-account';
+import {authorizedPlaybackQueue} from './audio-queue';
 
 export type MusicTrack={
   id:string;
@@ -27,6 +28,7 @@ export type MusicDetails={
 
 export type MusicSessionState={
   libraryId:string;
+  queueFavoritesOnly:boolean;
   tracks:readonly MusicTrack[];
   track:MusicTrack;
   status:AudioPlaylistStatus;
@@ -35,6 +37,7 @@ export type MusicSessionState={
 
 type Session={
   libraryId:string;
+  queueFavoritesOnly:boolean;
   kind:'music'|'recordings';
   systemControlsActive:boolean;
   pausedSince:number|null;
@@ -480,6 +483,7 @@ export function usePersistentMusic(token:string|null){
 
     setState({
       libraryId:current.libraryId,
+      queueFavoritesOnly:current.queueFavoritesOnly,
       tracks:current.tracks,
       track,
       status,
@@ -664,7 +668,8 @@ export function usePersistentMusic(token:string|null){
     input:readonly MusicTrack[],
     selectedId:string,
     autoplay=true,
-    signal?:AbortSignal
+    signal?:AbortSignal,
+    queueFavoritesOnly=false
   ){
     const credential=scope.current;
 
@@ -688,9 +693,12 @@ export function usePersistentMusic(token:string|null){
       signal?.aborted
     )return;
 
-    // The freshly authorized server listing, not a stale
-    // preview snapshot, defines the complete music queue.
-    const tracks=listing.files;
+    // Only the freshly authorized server listing can
+    // supply playback sources. Apply the opening filter
+    // without expanding the selected playback scope.
+    const tracks=authorizedPlaybackQueue(
+      listing.files,queueFavoritesOnly
+    );
     const kind=listing.breadcrumbs.at(-1)?.kind==='recordings'
       ?'recordings':'music';
 
@@ -703,7 +711,11 @@ export function usePersistentMusic(token:string|null){
     const index=tracks.findIndex(item=>item.id===selectedId);
 
     if(index<0)
-      throw new Error('Track is outside this library.');
+      throw new Error(
+        queueFavoritesOnly
+          ?'This track is no longer in the library favorites.'
+          :'Track is outside this library.'
+      );
 
     const existing=session.current;
 
@@ -712,6 +724,7 @@ export function usePersistentMusic(token:string|null){
     if(
       existing&&existing.libraryId===libraryId&&
       existing.kind===kind&&
+      existing.queueFavoritesOnly===queueFavoritesOnly&&
       existing.tracks.length===tracks.length&&
       existing.tracks.every(
         (item,i)=>item.id===tracks[i].id
@@ -774,6 +787,7 @@ export function usePersistentMusic(token:string|null){
 
     const current:Session={
       libraryId,
+      queueFavoritesOnly,
       kind,
       systemControlsActive:false,
       pausedSince:null,

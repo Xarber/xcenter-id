@@ -83,9 +83,14 @@ export type NativeSectionsProps = {
   closeDetail?:()=>void;
   fileNavigation?:{
     folder:string|null;
-    openFolder:(id:string|null,name?:string)=>void;
+    openFolder:(
+      id:string|null,
+      name?:string,
+      ordinary?:boolean
+    )=>void;
     openContainer:(app:Container)=>void;
     openPreview?:(args:LibraryPreviewArgs)=>void;
+    onVideoSessionStart?:()=>void;
     transfers:ReturnType<typeof useFileTransfers>;
     active:boolean;
     refreshRevision:number;
@@ -401,12 +406,19 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     void load().catch(report);
   },[section,folder,token,active,detail,fileNavigation?.active,fileNavigation?.refreshRevision]);
   useEffect(()=>{
-    if(section!=='apps'&&section!=='permissions')return;
-    const subscription=AppState.addEventListener('change',state=>{
-      if(state==='active')void load().catch(report);
-    });
+    if(
+      !active||
+      (section!=='apps'&&section!=='permissions')
+    )return;
+
+    const subscription=AppState.addEventListener(
+      'change',state=>{
+        if(state==='active')void load().catch(report);
+      }
+    );
+
     return ()=>subscription.remove();
-  },[section,token]);
+  },[section,token,active]);
 
   function mailPath(offset=mailOffset){
     return 'inbox?'+new URLSearchParams({folder:mailFolder,filter:mailFilter,sort:mailSort,q:mailQuery,offset:String(offset)});
@@ -753,7 +765,25 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const icon=(label:string,name:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void)=>
         <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress}
           style={({pressed})=>[styles.fileToolbarButton,{opacity:pressed||busy?0.55:1}]}><Ionicons accessible={false} name={name} size={20} color={colors.accent}/></Pressable>;
-      const openFolder=(id:string|null,name?:string)=>{setFavoritesOnly(false);setCreatingFolder(false);setRenameEntry(null);fileNavigation.openFolder(id,name);};
+      const openFolder=(id:string|null,name?:string)=>{
+        setFavoritesOnly(false);
+        setCreatingFolder(false);
+        setRenameEntry(null);
+
+        const destination=files?.folders.find(
+          item=>item.id===id
+        );
+
+        const ordinary=!!(
+          files&&destination&&
+          !destination.secure&&!destination.hidden&&
+          !files.breadcrumbs.some(
+            item=>item.secure||item.hidden
+          )
+        );
+
+        fileNavigation.openFolder(id,name,ordinary);
+      };
       const fileLine=[styles.finderRow,{borderColor:colors.line}];
       function renderNameEditor(label:string,name:string,onChange:(value:string)=>void,save:()=>void,cancel:()=>void,protect=false,creating=false){
         return <View style={styles.finderName}>
@@ -810,7 +840,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         });
       }
       content=<>
-        <Modal visible={!!pinRequest} transparent animationType="fade" onRequestClose={()=>{if(!pinBusy){setPinRequest(null);setFolderPin('');}}}>
+        <Modal visible={active&&(!!pinRequest)} transparent animationType="fade" onRequestClose={()=>{if(!pinBusy){setPinRequest(null);setFolderPin('');}}}>
           <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
             <View style={{gap:14,padding:20,borderRadius:18,backgroundColor:colors.panel}}>
               <Ionicons name="lock-closed-outline" size={28} color={colors.accent}/>
@@ -822,7 +852,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             </View>
           </View>
         </Modal>
-        <Modal visible={!!folderEdit} transparent animationType="fade" onRequestClose={()=>setFolderEdit(null)}>
+        <Modal visible={active&&(!!folderEdit)} transparent animationType="fade" onRequestClose={()=>setFolderEdit(null)}>
           <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
             <View style={{gap:10,padding:20,borderRadius:18,backgroundColor:colors.panel}}>
               {folderEdit?.action==='menu'?(()=>{
@@ -862,7 +892,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             </View>
           </View>
         </Modal>
-        <Modal visible={!!movingFile} onRequestClose={()=>setMovingFile(null)} presentationStyle="pageSheet">
+        <Modal visible={active&&(!!movingFile)} onRequestClose={()=>setMovingFile(null)} presentationStyle="pageSheet">
           <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
             <ScrollView contentContainerStyle={{padding:20,gap:10}}>
               {movingFile&&<>
@@ -907,7 +937,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {photoLibrary&&<View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>{paragraph('Photo library · '+photoItems.length+' photos')}{button(favoritesOnly?'All photos':'Favorites only',()=>setFavoritesOnly(value=>!value))}</View>}
         {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files" request={api} canEdit={!busy}
           selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
-          onOpenPreview={fileNavigation.openPreview?(item)=>fileNavigation.openPreview!({item,kind:folderKind,items:files?.files??[],token,
+          onOpenPreview={fileNavigation.openPreview?(item,queueFavoritesOnly,queueItems)=>fileNavigation.openPreview!({item,kind:folderKind,items:queueItems??files?.files??[],token,queueFavoritesOnly,
             musicLibraryId:(folderKind==='music'||folderKind==='recordings')&&folder&&
               files?.breadcrumbs.at(-1)?.id===folder&&
               !files.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)
@@ -929,7 +959,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           {picked.some(item=>item.folder)&&paragraph('Share and Download are available for files.')}
           {picked.some(item=>item.secure)&&paragraph('Open a secure folder to authorize moving or deleting it.')}
         </View>}
-        {bulkAction&&selection.selection&&<Modal visible onRequestClose={()=>{if(!selection.working)setBulkAction(null);}} presentationStyle="pageSheet">
+        {bulkAction&&selection.selection&&<Modal visible={active} onRequestClose={()=>{if(!selection.working)setBulkAction(null);}} presentationStyle="pageSheet">
           <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:12}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:21,fontWeight:'700'}}>{bulkAction==='move'?'Move selected items':'Share selected files'}</Text>
             {bulkAction==='move'?<>
@@ -988,7 +1018,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         })}
         {photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{photoItems.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} accessibilityState={{selected:selection.selection?.has(item.id)}} disabled={selection.working} {...menuProps(item,false)} onPress={()=>selection.selection?selection.toggle(item.id):setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} name={item.name} token={token} color={colors.accent}/>} {selection.selection&&<View style={{position:'absolute',top:5,right:5,backgroundColor:colors.panel,borderRadius:12}}>{mark(item.id)}</View>}{item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4,textShadowOffset:{width:0,height:1}}}/>}</Pressable>)}</View>}
         {photoLibrary&&favoritesOnly&&!photoItems.length&&paragraph('No favorite photos.')}
-        {thumbnailAction&&<Modal visible onRequestClose={()=>setThumbnailAction(null)} presentationStyle="pageSheet">
+        {thumbnailAction&&<Modal visible={active} onRequestClose={()=>setThumbnailAction(null)} presentationStyle="pageSheet">
           <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:12}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:21,fontWeight:'700'}}>{thumbnailAction.action==='rename'?'Rename file':'Share file'}</Text>
             {thumbnailAction.action==='rename'?<><TextInput accessibilityLabel="File name" value={thumbnailName} onChangeText={setThumbnailName} maxLength={160} style={{color:colors.ink,borderColor:colors.line,borderWidth:1,borderRadius:8,padding:12}}/>{button('Save',()=>run(async()=>{await api('files/'+thumbnailAction.item.id,{name:thumbnailName.trim()},'PATCH');setThumbnailAction(null);await refreshFiles();}),busy||!thumbnailName.trim())}</>:friends.length?friends.map(friend=><Pressable key={friend.id} accessibilityRole="button" disabled={busy} onPress={()=>run(async()=>{await api('files/shared',{file:thumbnailAction.item.id,friend:friend.id});setThumbnailAction(null);},'Access granted.')} style={{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:10,paddingHorizontal:12,minHeight:48,borderRadius:10,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel}}>
@@ -998,7 +1028,10 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {button('Cancel',()=>setThumbnailAction(null))}
           </ScrollView></SafeAreaView>
         </Modal>}
-        {photoLibrary&&selectedPhoto&&photoItems.some(item=>item.id===selectedPhoto)&&fileNavigation.active&&active&&<NativePhotoViewer items={photoItems} selected={selectedPhoto} token={token} close={()=>setSelectedPhoto(null)}
+        {photoLibrary&&selectedPhoto&&photoItems.some(item=>item.id===selectedPhoto)&&fileNavigation.active&&active&&<NativePhotoViewer
+          onVideoSessionStart={fileNavigation.onVideoSessionStart}
+          allowBackgroundVideo={!files?.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)}
+          items={photoItems} selected={selectedPhoto} token={token} close={()=>setSelectedPhoto(null)}
           select={setSelectedPhoto} download={item=>run(()=>shareDownload('files/'+item.id,item.name,token))}
           folder={folder} favoritesOnly={favoritesOnly} secure={!!files?.breadcrumbs.some(ancestor=>ancestor.secure)} refresh={refreshFiles}/>}
         {!specializedLibrary&&<View>{files?.files.filter(()=>!photoLibrary).map(item=><View key={item.id} style={undefined}>
@@ -1030,7 +1063,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           {button('Accept',()=>run(()=>mutate('friends/respond',{id:item.id,accept:true})))}
           {button('Decline',()=>run(()=>mutate('friends/respond',{id:item.id,accept:false})))}
         </View>))}
-        {inviteMode&&<MailScreen colors={colors} close={()=>setInviteMode(null)}>
+        {active&&inviteMode&&<MailScreen colors={colors} close={()=>setInviteMode(null)}>
           {inviteMode==='create'?<>
             {paragraph('Share this invitation')}
             {!!invite&&<Text selectable style={{color:colors.ink}}>{invite}</Text>}
@@ -1434,7 +1467,7 @@ function NativePhotoPreview({id,name='',token,color,full=false,onDetails,cache,r
   </View>;
 }
 
-function NativePhotoViewer({items,selected,token,close,select,download,folder,secure,refresh,favoritesOnly}:{favoritesOnly:boolean;items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;folder:string|null;secure:boolean;refresh:()=>Promise<unknown>}){
+function NativePhotoViewer({items,selected,token,close,select,download,folder,secure,refresh,favoritesOnly,allowBackgroundVideo=false,onVideoSessionStart}:{allowBackgroundVideo?:boolean;onVideoSessionStart?:()=>void;favoritesOnly:boolean;items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;folder:string|null;secure:boolean;refresh:()=>Promise<unknown>}){
   const {width,height}=useWindowDimensions(),landscape=width>height,list=useRef<FlatList<Entry>>(null);
   const [viewerWidth,setViewerWidth]=useState(0);
   const [viewerHeight,setViewerHeight]=useState(0);
@@ -1488,7 +1521,9 @@ function NativePhotoViewer({items,selected,token,close,select,download,folder,se
         getItemLayout={(_data,i)=>({length:pageWidth,offset:pageWidth*i,index:i})} showsHorizontalScrollIndicator={false}
         initialNumToRender={2} maxToRenderPerBatch={3} windowSize={3} style={{flex:1}} scrollEnabled={!action}
         onMomentumScrollEnd={event=>{const next=items[Math.round(event.nativeEvent.contentOffset.x/pageWidth)];if(next)select(next.id);}}
-        renderItem={({item:file,index:i})=><View style={{width:pageWidth,height:pageHeight,overflow:'hidden',alignItems:'stretch',justifyContent:'center'}}>{Math.abs(i-index)<=1&&(i===index&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} token={token} paused={!!action} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?"Show preview controls":"Hide preview controls"} onPress={toggleImmersive}><NativePhotoPreview
+        renderItem={({item:file,index:i})=><View style={{width:pageWidth,height:pageHeight,overflow:'hidden',alignItems:'stretch',justifyContent:'center'}}>{Math.abs(i-index)<=1&&(i===index&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} token={token}
+              allowBackgroundVideo={allowBackgroundVideo}
+              onSessionStart={onVideoSessionStart} paused={!!action} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?"Show preview controls":"Hide preview controls"} onPress={toggleImmersive}><NativePhotoPreview
       key={token+':'+file.id}
       id={file.id}
       name={file.name}

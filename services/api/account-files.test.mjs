@@ -1851,3 +1851,252 @@ test('Library favorites migrate existing memberships without duplication',async 
     db.close();
   }
 });
+
+
+test('Finder accepts a real MP3 without optional ID3 tags',async t=>{
+  const {gunzipSync}=await import('node:zlib');
+  const {detectLibraryFile}=await import('./libraries.mjs');
+
+  // Actual MPEG audio generated from silence using
+  // libmp3lame, with ID3v1, ID3v2 and Xing tags disabled.
+  // Embedded fixture avoids requiring ffmpeg for this test.
+  const bytes=gunzipSync(Buffer.from(
+    'H4sIAAAAAAAC//v/2eEIAwMDsweQYPBx9HU11jM0MAiFAyxCZIH/n52ORMPswaaAehY5HFmCxyJqemjxqIdo4CFqAYIeohYAAOfoEspEAwAA',
+    'base64'
+  ));
+
+  assert.equal(bytes.length,836);
+
+  assert.equal(
+    createHash('sha256').update(bytes).digest('hex'),
+    '0f6973ad38fbf258b7d03f9be585b2c898a82ac99e5fc5a46b01388f139177e3'
+  );
+
+  assert.notEqual(
+    bytes.subarray(0,3).toString('ascii'),
+    'ID3'
+  );
+
+  assert.notEqual(
+    bytes.subarray(-128,-125).toString('ascii'),
+    'TAG'
+  );
+
+  assert.deepEqual(
+    detectLibraryFile(bytes,'tagless.mp3'),
+    {kind:'music',mime:'audio/mpeg'}
+  );
+
+  const accounts={
+    current:req=>req.headers.cookie
+      ?{owner:'owner',hash:'session'}
+      :null,
+
+    allowsMutation:req=>req.headers.origin===origin
+  };
+
+  const handler=createAccountFiles({
+    database:':memory:',
+    key:randomBytes(32),
+    accounts,
+    origin
+  });
+
+  const server=createServer((req,res)=>
+    void handler(req,res,new URL(req.url,origin).pathname)
+  ).listen(0,'127.0.0.1');
+
+  await once(server,'listening');
+
+  t.after(()=>new Promise(
+    resolve=>server.close(resolve)
+  ));
+
+  const base='http://127.0.0.1:'+
+    server.address().port+'/account/files';
+
+  const call=(path,method='GET',body,mount)=>
+    fetch(base+path,{
+      method,
+      headers:{
+        cookie:'fixture=account',
+        origin,
+        'x-authnjs-request':'account-consent',
+        'content-type':'application/json',
+        ...(mount?{'x-xid-finder-mount':mount}:{})
+      },
+      body:body===undefined
+        ?undefined:JSON.stringify(body)
+    });
+
+  const created=await call('/folders','POST',{
+    name:'Tagless music fixture',
+    kind:'library'
+  });
+
+  assert.equal(
+    created.status,201,
+    await created.clone().text()
+  );
+
+  const folder=(await created.json()).id;
+
+  const start=await call('/finder','POST',{
+    action:'start'
+  });
+
+  assert.equal(start.status,200);
+
+  const mount=(await start.json()).token;
+
+  assert.ok(mount);
+
+  async function upload(name){
+    const reserved=await call('/uploads','POST',{
+      name,
+      folder,
+      size:bytes.length
+    },mount);
+
+    assert.equal(
+      reserved.status,201,
+      await reserved.clone().text()
+    );
+
+    const transfer=(await reserved.json()).id;
+
+    const chunk=await call(
+      '/uploads/'+transfer,
+      'PUT',{
+        position:0,
+        content:bytes.toString('base64')
+      },mount
+    );
+
+    assert.equal(
+      chunk.status,200,
+      await chunk.clone().text()
+    );
+
+    const committed=await call(
+      '/uploads/'+transfer,
+      'POST',{},mount
+    );
+
+    assert.equal(
+      committed.status,201,
+      await committed.clone().text()
+    );
+
+    const result=await committed.json();
+
+    assert.equal(result.id,transfer);
+
+    return result.id;
+  }
+
+  // First upload determines the untyped library's kind.
+  const first=await upload('tagless.mp3');
+
+  // Second upload enters the now-specialized Music library.
+  const second=await upload('another-tagless.mp3');
+
+  for(const scope of [undefined,mount]){
+    const response=await call(
+      '?folder='+folder,'GET',undefined,scope
+    );
+
+    assert.equal(response.status,200);
+
+    const listing=await response.json();
+
+    if(scope===undefined){
+      // The ordinary account listing includes breadcrumbs
+      // and the library's detected kind.
+      assert.ok(Array.isArray(listing.breadcrumbs));
+
+      assert.equal(
+        listing.breadcrumbs.at(-1).kind,
+        'music'
+      );
+    }else{
+      // Finder intentionally receives a restricted
+      // listing without account navigation metadata.
+      assert.equal(listing.finder,true);
+      assert.equal(listing.breadcrumbs,undefined);
+    }
+
+    assert.ok(Array.isArray(listing.files));
+
+    for(const id of [first,second]){
+      const file=listing.files.find(item=>item.id===id);
+
+      assert.ok(file,'Committed MP3 disappeared from listing');
+      assert.equal(file.size,bytes.length);
+    }
+  }
+
+  for(const id of [first,second]){
+    const downloaded=await call('/'+id);
+
+    assert.equal(downloaded.status,200);
+
+    assert.deepEqual(
+      Buffer.from(await downloaded.arrayBuffer()),
+      bytes
+    );
+
+    const media=await call('/'+id+'?media=1');
+
+    assert.equal(media.status,200);
+
+    assert.match(
+      media.headers.get('content-type')??'',
+      /^audio\/mpeg\b/
+    );
+
+    assert.deepEqual(
+      Buffer.from(await media.arrayBuffer()),
+      bytes
+    );
+
+    const partial=await fetch(
+      base+'/'+id+'?media=1',{
+        headers:{
+          cookie:'fixture=account',
+          range:'bytes=0-63'
+        }
+      }
+    );
+
+    assert.equal(partial.status,206);
+
+    assert.match(
+      partial.headers.get('content-type')??'',
+      /^audio\/mpeg\b/
+    );
+
+    assert.equal(
+      partial.headers.get('content-range'),
+      'bytes 0-63/'+bytes.length
+    );
+
+    assert.deepEqual(
+      Buffer.from(await partial.arrayBuffer()),
+      bytes.subarray(0,64)
+    );
+
+    const anonymous=await fetch(
+      base+'/'+id+'?media=1'
+    );
+
+    assert.equal(anonymous.status,401);
+
+    await anonymous.arrayBuffer();
+  }
+
+  console.log(
+    'Verified tagless MPEG classification, Finder commit, '+
+    'Music library persistence and audio-only streaming.'
+  );
+});

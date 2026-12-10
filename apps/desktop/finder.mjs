@@ -9,7 +9,7 @@ import {promisify} from 'node:util';
 import {issuer} from './navigation.mjs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
-import {mkdtemp,open,unlink,rmdir} from 'node:fs/promises';
+import {mkdtemp,open,unlink,rmdir,statfs} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {createFinderAccounts,sessionName,switcherName} from './finder-accounts.mjs';
 import {createListingCache} from './finder-listing-cache.mjs';
@@ -137,8 +137,42 @@ export function finderHandler({password, list, download, write, protectedFolders
     return Buffer.concat(chunks);
   }
   const maximumChunkedUpload=512*1024*1024;
+  const maximumMetadataUpload=512*1024;
+  const maximumConcurrentReceivers=4;
+  const minimumFreeSpoolSpace=512*1024*1024;
 
-  async function spoolChunkedUpload(request,signal){
+  const receivingPaths=new Set();
+  let reservedSpoolBytes=0;
+
+  // Limit the number of uncommitted request bodies.
+  // Known-length files retain their existing ability to
+  // exceed the unknown-length 512 MiB limit, subject to
+  // available local disk space and upstream storage quota.
+
+  async function reserveSpoolSpace(bytes){
+    if(bytes===0)return;
+
+    const disk=await statfs(tmpdir());
+
+    const available=
+      Number(disk.bavail)*Number(disk.bsize);
+
+    if(
+      !Number.isFinite(available)||
+      bytes>available-minimumFreeSpoolSpace-reservedSpoolBytes
+    ){
+      throw Object.assign(
+        new Error('Insufficient local upload storage.'),
+        {status:507}
+      );
+    }
+
+    reservedSpoolBytes+=bytes;
+  }
+
+  async function spoolChunkedUpload(
+    request,signal,maximumBytes=maximumChunkedUpload
+  ){
     const directory=await mkdtemp(
       join(tmpdir(),'xid-finder-upload-')
     );
@@ -165,9 +199,9 @@ export function finderHandler({password, list, download, write, protectedFolders
             {status:400}
           );
 
-        if(size+chunk.length>maximumChunkedUpload)
+        if(size+chunk.length>maximumBytes)
           throw Object.assign(
-            new Error('Chunked upload exceeds 512 MiB.'),
+            new Error('Upload exceeds its permitted length.'),
             {status:413}
           );
 
@@ -423,6 +457,14 @@ export function finderHandler({password, list, download, write, protectedFolders
     }
     const controller = new AbortController();
     response.once('close', () => controller.abort());
+
+    let preparedPut;
+    let bufferedPut;
+    let metadataPut;
+    let reservedPutBytes=0;
+    let receivingPath;
+    let bodyReceived=false;
+
     try {
       const synthetic=(name,data)=>({name,size:data.length,metadata:data,directory:false});
       async function iconChildren(entry,names=new Set()){
@@ -518,6 +560,208 @@ export function finderHandler({password, list, download, write, protectedFolders
         }
         return {entry,parent};
       }
+      // XID_TWO_PHASE_PUT_V1
+      //
+      // Preflight under the mutation queue, receive outside
+      // it, then acquire it again for a validated commit.
+      // No request-body network reads may occur in the
+      // serialized PUT commit section.
+
+      if(request.method==='PUT'){
+        const problem=(status,message)=>
+          Object.assign(new Error(message),{status});
+
+        const rawLength=request.headers['content-length'];
+
+        const chunked=rawLength===undefined&&
+          request.headers['transfer-encoding']?.toLowerCase()==='chunked';
+
+        if(rawLength===undefined&&!chunked){
+          mutationPhase='missing-length';
+          request.resume();
+          return send(411);
+        }
+
+        if(rawLength!==undefined&&!/^\d+$/.test(rawLength)){
+          request.resume();
+          return send(400);
+        }
+
+        const declaredSize=rawLength===undefined
+          ?undefined:Number(rawLength);
+
+        if(declaredSize!==undefined&&(
+          !Number.isSafeInteger(declaredSize)||
+          declaredSize<0
+        )){
+          request.resume();
+          return send(400);
+        }
+
+        preparedPut=await serialized(async()=>{
+          if(controller.signal.aborted||response.destroyed)
+            throw problem(400,'Upload interrupted.');
+
+          if(!await Promise.resolve(isAuthorized()).catch(()=>false))
+            throw problem(401,'Upload authorization expired.');
+
+          lookup.invalidate();
+
+          const {entry,parent}=await locate(path);
+          const name=path.at(-1);
+
+          if(!name||entry?.metadata)
+            throw problem(403,'Destination unavailable.');
+
+          if(entry?.directory)
+            throw problem(405,'Destination is a directory.');
+
+          if(!parent)
+            throw problem(409,'Destination folder unavailable.');
+
+          if(!permitted(request,path))
+            throw problem(423,'Destination is locked.');
+
+          const lock=lockAt(path);
+
+          if(lock&&lock.revision!==(entry?.revision??null))
+            throw problem(412,'Destination revision changed.');
+
+          if(request.headers['if-none-match']==='*'&&entry)
+            throw problem(412,'Destination already exists.');
+
+          const match=request.headers['if-match'];
+
+          if(match&&(
+            match==='*'?!entry:
+            match!=='"'+entry?.revision+'"'
+          ))
+            throw problem(412,'Destination revision changed.');
+
+          if(chunked&&!isAccountFolder(parent))
+            throw problem(411,'Unsupported upload framing.');
+
+          const metadata=isAccountFolder(parent)&&
+            isFinderNoise(name);
+
+          if(metadata&&entry&&!entry.ephemeral)
+            throw problem(409,'Metadata destination conflicts.');
+
+          const maximumBytes=metadata
+            ?maximumMetadataUpload
+            :declaredSize??maximumChunkedUpload;
+
+          if(declaredSize!==undefined&&declaredSize>maximumBytes)
+            throw problem(413,'Upload exceeds its permitted length.');
+
+          const pathIdentity=JSON.stringify([
+            parent.id??null,
+            name.normalize('NFC').toLowerCase()
+          ]);
+
+          if(receivingPaths.has(pathIdentity))
+            throw problem(423,'Another upload is in progress.');
+
+          if(receivingPaths.size>=maximumConcurrentReceivers)
+            throw problem(503,'Too many concurrent uploads.');
+
+          if(controller.signal.aborted||response.destroyed)
+            throw problem(400,'Upload interrupted.');
+
+          receivingPaths.add(pathIdentity);
+          receivingPath=pathIdentity;
+
+          mutationFolderKind=isLibraryFolder(parent)
+            ?parent.kind:isAccountFolder(parent)?'regular':'other';
+
+          mutationResource=entry?.ephemeral
+            ?'metadata':entry?.probe?'provisional':
+              entry?'existing':'new';
+
+          return {
+            declaredSize,
+            maximumBytes,
+            metadata,
+            name,
+            parentId:parent.id??null,
+            parentRevision:parent.revision??null,
+            parentKind:parent.kind??null,
+            parentSecure:!!parent.secure,
+            parentHidden:!!parent.hidden,
+            entryId:entry?.id??null,
+            entryRevision:entry?.revision??null,
+            probe:!!entry?.probe,
+            lockToken:lock?.token??null
+          };
+        });
+
+        if(controller.signal.aborted||response.destroyed)
+          throw problem(400,'Upload interrupted.');
+
+        mutationPhase=chunked
+          ?'receive-chunked':'receive-length';
+
+        const receiveStarted=performance.now();
+
+        if(preparedPut.metadata){
+          // Metadata never leaves the local Finder mount.
+          // Its complete bounded body is received here,
+          // outside the serialized mutation queue.
+          metadataPut=await readLimited(
+            request,maximumMetadataUpload
+          );
+
+          measuredBytes=metadataPut.length;
+        }else if(declaredSize===0){
+          await readLimited(request,0);
+
+          bufferedPut={
+            size:0,
+            async *chunks(){},
+            async close(){}
+          };
+
+          measuredBytes=0;
+        }else{
+          await reserveSpoolSpace(
+            preparedPut.maximumBytes
+          );
+
+          reservedPutBytes=preparedPut.maximumBytes;
+
+          bufferedPut=await spoolChunkedUpload(
+            request,
+            controller.signal,
+            preparedPut.maximumBytes
+          );
+
+          measuredBytes=bufferedPut.size;
+        }
+
+        chunkedReceiveMs=Math.round(
+          performance.now()-receiveStarted
+        );
+
+        if(
+          controller.signal.aborted||
+          response.destroyed||
+          !request.complete
+        )
+          throw problem(400,'Upload interrupted.');
+
+        if(
+          declaredSize!==undefined&&
+          measuredBytes!==declaredSize
+        )
+          throw problem(400,'Upload length changed.');
+
+        bodyReceived=true;
+        mutationPhase='awaiting-commit';
+
+        if(!await Promise.resolve(isAuthorized()).catch(()=>false))
+          throw problem(401,'Upload authorization expired.');
+      }
+
       const changing=!['HEAD','GET','PROPFIND'].includes(request.method);
       const queuedAt=performance.now();
 
@@ -612,75 +856,114 @@ export function finderHandler({password, list, download, write, protectedFolders
           return send(201);
         }
         if(request.method==='PUT'){
-          if(entry?.directory)return send(405);
-          if(!parent)return send(409);
-          const rawLength=request.headers['content-length'];
+          if(!preparedPut||!bodyReceived)
+            return send(400);
 
-          const chunked=rawLength===undefined&&
-            request.headers['transfer-encoding']?.toLowerCase()==='chunked';
+          if(controller.signal.aborted||response.destroyed)
+            return;
 
-          if(rawLength===undefined&&!chunked){
-            mutationPhase='missing-length';
-            return send(411);
+          if(!await Promise.resolve(isAuthorized()).catch(()=>false))
+            return send(401);
+
+          if(controller.signal.aborted||response.destroyed)
+            return;
+
+          // The destination may have changed while Finder
+          // was supplying the body. Never silently commit
+          // against a replacement file or renamed folder.
+
+          if(
+            !parent||
+            entry?.directory||
+            entry?.metadata||
+            (parent.id??null)!==preparedPut.parentId||
+            (parent.revision??null)!==preparedPut.parentRevision||
+            (parent.kind??null)!==preparedPut.parentKind||
+            !!parent.secure!==preparedPut.parentSecure||
+            !!parent.hidden!==preparedPut.parentHidden
+          ){
+            mutationPhase='destination-changed';
+            return send(409);
           }
 
-          if(rawLength!==undefined&&
-             !/^\d+$/.test(rawLength))
-            return send(400);
+          if(
+            (entry?.id??null)!==preparedPut.entryId||
+            (entry?.revision??null)!==preparedPut.entryRevision
+          ){
+            mutationPhase='revision-changed';
+            return send(412);
+          }
 
-          let size=rawLength===undefined
-            ?undefined:Number(rawLength);
-
-          if(size!==undefined&&
-             (!Number.isSafeInteger(size)||size<0))
-            return send(400);
           const lock=lockAt(path);
-          if(lock&&lock.revision!==(entry?.revision??null))return send(412);
-          if(request.headers['if-none-match']==='*'&&entry)return send(412);
-          if(request.headers['if-match']&&request.headers['if-match']!=='*'&&request.headers['if-match']!=='"'+entry?.revision+'"')return send(412);
-          if(isAccountFolder(parent)&&isFinderNoise(name)){
-            // Do not silently overwrite an already persisted
-            // file. Existing artifacts require explicit cleanup.
+
+          if(
+            (lock?.token??null)!==preparedPut.lockToken||
+            !permitted(request,path)
+          ){
+            mutationPhase='lock-changed';
+            return send(423);
+          }
+
+          if(lock&&lock.revision!==(entry?.revision??null))
+            return send(412);
+
+          if(request.headers['if-none-match']==='*'&&entry)
+            return send(412);
+
+          const match=request.headers['if-match'];
+
+          if(match&&(
+            match==='*'?!entry:
+            match!=='"'+entry?.revision+'"'
+          ))
+            return send(412);
+
+          const size=measuredBytes;
+
+          if(!Number.isSafeInteger(size)||size<0)
+            return send(400);
+
+          if(preparedPut.metadata){
             if(entry&&!entry.ephemeral)return send(409);
+
+            if(!metadataPut)return send(400);
+
             mutationPhase='local-metadata';
 
-            const data=await readLimited(request,512*1024);
-            measuredBytes=data.length;
+            const data=metadataPut;
 
-            if(ephemeralFiles.size>=256)ephemeralFiles.delete(ephemeralFiles.keys().next().value);
-            const item={id:'ephemeral:'+randomUUID(),name,parentId:parent.id,size:data.length,data,created:Date.now(),revision:randomUUID(),directory:false,ephemeral:true,expires:Date.now()+600_000};
-            ephemeralFiles.set(transientKey(parent.id,name),item);
+            if(ephemeralFiles.size>=256)
+              ephemeralFiles.delete(
+                ephemeralFiles.keys().next().value
+              );
+
+            const item={
+              id:'ephemeral:'+randomUUID(),
+              name,
+              parentId:parent.id,
+              size:data.length,
+              data,
+              created:Date.now(),
+              revision:randomUUID(),
+              directory:false,
+              ephemeral:true,
+              expires:Date.now()+600_000
+            };
+
+            ephemeralFiles.set(
+              transientKey(parent.id,name),item
+            );
+
             if(lock)lock.revision=item.revision;
+
             return send(entry?204:201);
           }
-          let buffered;
+
+          if(!bufferedPut)return send(400);
+
+          const buffered=bufferedPut;
 
           try{
-            if(chunked){
-              if(!isAccountFolder(parent)){
-                mutationPhase='unsupported-framing';
-                return send(411);
-              }
-
-              mutationPhase='receive-chunked';
-
-              const receiveStarted=performance.now();
-
-              buffered=await spoolChunkedUpload(
-                request,controller.signal
-              );
-
-              chunkedReceiveMs=Math.round(
-                performance.now()-receiveStarted
-              );
-
-              size=buffered.size;
-              measuredBytes=size;
-
-              if(!await Promise.resolve(isAuthorized()).catch(()=>false))
-                return send(401);
-            }
-
             if(isLibraryFolder(parent)&&
                size===0&&(!entry||entry.probe)){
               request.resume();
@@ -734,7 +1017,7 @@ export function finderHandler({password, list, download, write, protectedFolders
               name,
               realEntry,
               size,
-              buffered?buffered.chunks():request,
+              buffered.chunks(),
               controller.signal
             );
 
@@ -770,9 +1053,6 @@ export function finderHandler({password, list, download, write, protectedFolders
             }
 
             throw error;
-          }finally{
-            if(buffered)
-              await buffered.close().catch(()=>{});
           }
         }
         request.resume();
@@ -897,12 +1177,58 @@ export function finderHandler({password, list, download, write, protectedFolders
       response.writeHead(range ? 206 : 200, {'Cache-Control': 'no-store', ...headers});
       await pipeline(range ? ranged(source, range) : source, response);
     } catch (error) {
+      if(request.method==='PUT'){
+        // A rejected preflight can populate the listing
+        // cache without reaching the mutation callback's
+        // existing finally block.
+        //
+        // Restore the original invalidation behavior so
+        // synthetic icons cannot shadow newly created
+        // real files after a rejected PUT.
+        lookup.invalidate();
+
+        request.resume();
+
+        // A failed receive may clean up only the exact
+        // provisional resource seen during preflight.
+        // Never delete a replacement or newer probe.
+        if(preparedPut?.probe&&!bodyReceived){
+          await serialized(async()=>{
+            const key=transientKey(
+              preparedPut.parentId,preparedPut.name
+            );
+
+            const probe=liveTransient(zeroProbes,key);
+            const lock=lockAt(path);
+
+            if(
+              probe?.id===preparedPut.entryId&&
+              probe?.revision===preparedPut.entryRevision&&
+              (lock?.token??null)===preparedPut.lockToken
+            ){
+              zeroProbes.delete(key);
+
+              if(lock&&lock.revision===probe.revision)
+                lock.revision=null;
+            }
+          }).catch(()=>{});
+        }
+      }
+
       if (response.headersSent || response.destroyed) response.destroy();
       else {
         const status=error.status||503;
         if(status===429||status>=500)console.warn('Finder request unavailable',request.method,status);
         send(status);
       }
+    }finally{
+      if(bufferedPut)
+        await bufferedPut.close().catch(()=>{});
+
+      if(receivingPath!==undefined)
+        receivingPaths.delete(receivingPath);
+
+      reservedSpoolBytes-=reservedPutBytes;
     }
   };
 }

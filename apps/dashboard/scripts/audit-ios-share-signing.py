@@ -112,7 +112,12 @@ def describe(bundle,configured):
                 configured in profile_groups
             )
 
-    return signed_groups,profile_groups
+    return (
+        signed_groups,
+        profile_groups,
+        signed is not None,
+        profile is not None
+    )
 
 if len(sys.argv)!=2:
     raise SystemExit(
@@ -132,13 +137,18 @@ main_group=info.get(
     "ExpoShareIntoAppGroupId"
 )
 
-main_signed,main_profile=describe(
-    app,main_group
-)
+(
+    main_signed,
+    main_profile,
+    main_signature_available,
+    main_profile_available
+)=describe(app,main_group)
 
 print()
 
 found=False
+all_valid=True
+all_profiles_available=main_profile_available
 
 for extension in sorted(
     (app/"PlugIns").glob("*.appex")
@@ -162,8 +172,16 @@ for extension in sorted(
         "AppGroupId"
     )
 
-    extension_signed,extension_profile=describe(
-        extension,extension_group
+    (
+        extension_signed,
+        extension_profile,
+        extension_signature_available,
+        extension_profile_available
+    )=describe(extension,extension_group)
+
+    all_profiles_available=(
+        all_profiles_available and
+        extension_profile_available
     )
 
     common=main_signed&extension_signed
@@ -176,8 +194,39 @@ for extension in sorted(
     matches=bool(
         main_group and
         main_group==extension_group and
-        main_group in common
+        main_group in common and
+        main_signature_available and
+        extension_signature_available
     )
+
+    profiles_match=bool(
+        main_group and
+        main_profile_available and
+        extension_profile_available and
+        main_group in main_profile and
+        main_group in extension_profile
+    )
+
+    print(
+        "Configured group in both provisioning profiles:",
+        profiles_match
+    )
+
+    if main_profile_available and extension_profile_available:
+        if not profiles_match:
+            all_valid=False
+
+            print(
+                "BLOCKER: the configured group is not "
+                "authorized by both provisioning profiles."
+            )
+    else:
+        print(
+            "INCOMPLETE: both provisioning profiles are "
+            "required for complete sideload validation."
+        )
+
+    all_valid=all_valid and matches
 
     print(
         "Configured shared group present in both signatures:",
@@ -199,3 +248,24 @@ for extension in sorted(
 
 if not found:
     print("BLOCKER: no share extension found.")
+    sys.exit(2)
+
+if not all_valid:
+    print("RESULT: incompatible or unavailable App Group signing.")
+    sys.exit(2)
+
+if not all_profiles_available:
+    print("RESULT: signature check passed; provisioning unverified.")
+    sys.exit(3)
+
+print(
+    "RESULT: configured group present in both signatures "
+    "and both provisioning profiles."
+)
+
+print(
+    "Installed-device shared-container access "
+    "must still be verified."
+)
+
+sys.exit(0)

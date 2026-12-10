@@ -15,7 +15,10 @@ import AppFileContainer from './AppFileContainer';
 import LibraryViewer, {type LibraryPreviewArgs,type NativeLibraryEntry} from './LibraryViewer';
 import type {AppFileContainer as Container} from './account-file-containers';
 import {useFileTransfers} from './file-transfers';
-import {pushFileScreen} from './native-navigation';
+import {
+  pushFileScreen,
+  retainOrdinaryFileRoutes
+} from './native-navigation';
 import {nativeRequest} from './native-account';
 import {shareDownload} from './native-files';
 import {
@@ -24,10 +27,19 @@ import {
   type PersistentMusicController
 } from './native-music';
 
-type Route = {key:string;title:string;folder:string|null;app?:Container;collection?:string;preview?:LibraryPreviewArgs};
+type Route = {
+  key:string;
+  title:string;
+  folder:string|null;
+  ordinary?:boolean;
+  app?:Container;
+  collection?:string;
+  preview?:LibraryPreviewArgs;
+};
 const root:Route = {key:'files',title:'Your files',folder:null};
 
 export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'|'fileNavigation'>&{
+  refreshSignal?:number;
   onDepthChange?:(depth:number)=>void;
   onPreviewChange?:(visible:boolean)=>void;
   music?:PersistentMusicController;
@@ -35,6 +47,20 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
   onMusicReturnHandled?:(nonce:number)=>void;
 }){
   const [screens,setScreens]=useState([root]);
+
+  const tabActive=props.active!==false;
+
+  const activeRef=useRef(tabActive);
+  activeRef.current=tabActive;
+
+  const screensRef=useRef(screens);
+  screensRef.current=screens;
+
+  // Sequence scope revocation and reacquisition, even
+  // during rapid repeated tab changes.
+  const scopeWork=useRef<Promise<void>>(
+    Promise.resolve()
+  );
   const [previewAction,setPreviewAction]=useState<{
     key:string;
     kind:'share'|'move';
@@ -45,7 +71,8 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
   const [attempt,setAttempt]=useState(0);
   const transfers=useFileTransfers();
   const pop=(key:string,count=1)=>setScreens(current=>{
-    if(current.at(-1)?.key!==key)return current;
+    if(!activeRef.current||
+       current.at(-1)?.key!==key)return current;
     return current.slice(0,Math.max(1,current.length-count));
   });
   const current=screens.at(-1)!;
@@ -55,7 +82,8 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
   useEffect(()=>{props.onDepthChange?.(screens.length);},[screens.length,props.onDepthChange]);
   useEffect(()=>()=>props.onDepthChange?.(1),[props.onDepthChange]);
 
-  const fullscreenPreview=!!current.preview;
+  const fullscreenPreview=
+    tabActive&&!!current.preview;
 
   useEffect(()=>{
     props.onPreviewChange?.(fullscreenPreview);
@@ -65,32 +93,161 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
     return ()=>props.onPreviewChange?.(false);
   },[props.onPreviewChange]);
   const previousFolder=useRef<string|null>(null);
+
   const [refreshRevision,setRefreshRevision]=useState(0);
+
+  useEffect(()=>{
+    setRefreshRevision(value=>value+1);
+  },[props.refreshSignal]);
+
   useEffect(()=>{
     const from=previousFolder.current;
-    previousFolder.current=current.folder;
-    if(!from||from===current.folder)return;
-    void nativeRequest('files/secure/leave',props.token,{from,target:current.folder})
-      .then(()=>setRefreshRevision(value=>value+1)).catch(()=>{});
-  },[current.folder,props.token]);
+
+    previousFolder.current=tabActive
+      ?current.folder:null;
+
+    if(
+      !tabActive||
+      !scopeReady||
+      !from||
+      from===current.folder
+    )return;
+
+    void nativeRequest(
+      'files/secure/leave',
+      props.token,
+      {from,target:current.folder}
+    ).then(()=>{
+      if(activeRef.current)
+        setRefreshRevision(value=>value+1);
+    }).catch(()=>{});
+  },[current.folder,props.token,tabActive,scopeReady]);
+
   useEffect(()=>{
-    let active=true;
-    setScopeReady(false);setScopeError('');
-    void nativeRequest('files/secure/reset',props.token,{}).then(()=>{if(active)setScopeReady(true);})
-      .catch(()=>{if(active)setScopeError('Could not reset secure folder access.');});
-    return ()=>{
-      active=false;
-      void nativeRequest('files/secure/reset',props.token,{}).catch(()=>{});
+    let live=true;
+
+    const token=props.token;
+
+    setScopeReady(false);
+    setScopeError('');
+
+    const retained=retainOrdinaryFileRoutes(
+      screensRef.current
+    );
+
+    if(!tabActive){
+      setPreviewAction(null);
+      setScreens(retained);
+    }
+
+    const reset=async()=>{
+      await nativeRequest(
+        'files/secure/reset',token,{}
+      );
     };
-  },[props.token,attempt]);
-  useEffect(()=>{
-    if(screens.length<2)return;
-    const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{
-      pop(current.key);
-      return true;
+
+    const task=scopeWork.current.catch(()=>{}).then(
+      async()=>{
+        await reset();
+
+        if(!live||!tabActive)return;
+
+        // A remembered ordinary folder might have been
+        // deleted, moved, hidden or secured since leaving.
+        // Validate the entire ordinary prefix before
+        // rendering its contents.
+        const restored:Route[]=[root];
+
+        for(const candidate of retained.slice(1)){
+          if(!live)return;
+
+          try{
+            const listing=await nativeRequest(
+              'files?folder='+encodeURIComponent(
+                candidate.folder!
+              ),
+              token
+            );
+
+            if(!live)return;
+
+            const crumbs=listing?.breadcrumbs;
+
+            if(
+              !Array.isArray(crumbs)||
+              crumbs.at(-1)?.id!==candidate.folder||
+              crumbs.some(
+                (entry:any)=>entry.secure||entry.hidden
+              )
+            )break;
+
+            const expected=[
+              ...restored.slice(1).map(item=>item.folder),
+              candidate.folder
+            ];
+
+            if(
+              JSON.stringify(
+                crumbs.map((item:any)=>item.id)
+              )!==JSON.stringify(expected)
+            )break;
+
+            restored.push({
+              ...candidate,
+              title:crumbs.at(-1).name,
+              ordinary:true
+            });
+          }catch{
+            break;
+          }
+        }
+
+        if(!live)return;
+
+        setScreens(restored);
+        setScopeReady(true);
+
+        setRefreshRevision(value=>value+1);
+      }
+    );
+
+    scopeWork.current=task.then(
+      ()=>{},()=>{}
+    );
+
+    void task.catch(()=>{
+      if(live&&tabActive)
+        setScopeError(
+          'Could not reset secure folder access.'
+        );
     });
+
+    return ()=>{
+      live=false;
+
+      // Preserve the previous security behavior:
+      // leaving Files revokes temporary secure access.
+      scopeWork.current=scopeWork.current.catch(
+        ()=>{}
+      ).then(reset).catch(()=>{});
+    };
+  },[props.token,attempt,tabActive]);
+
+  useEffect(()=>{
+    if(!tabActive||screens.length<2)return;
+
+    const subscription=BackHandler.addEventListener(
+      'hardwareBackPress',()=>{
+        if(!activeRef.current)return false;
+
+        pop(current.key);
+        return true;
+      }
+    );
+
     return ()=>subscription.remove();
-  },[current.key,screens.length]);
+  },[current.key,screens.length,tabActive]);
+
   const musicReturnRef=useRef(props.onMusicReturnHandled);
   musicReturnRef.current=props.onMusicReturnHandled;
 
@@ -100,7 +257,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
   useEffect(()=>{
     const pendingTarget=props.musicReturn;
 
-    if(!scopeReady||!pendingTarget)return;
+    if(!tabActive||!scopeReady||!pendingTarget)return;
 
     const target:MusicReturnRequest=pendingTarget;
 
@@ -169,6 +326,10 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
           ?'recordings':'music',
         musicLibraryId:target.libraryId,
         resumeExistingMusic:true,
+        queueFavoritesOnly:!!(
+          controllerRef.current?.state?.libraryId===target.libraryId&&
+          controllerRef.current?.state?.queueFavoritesOnly
+        ),
         token,
         mediaPathPrefix:'/account/files',
         apiPathPrefix:'files',
@@ -219,7 +380,8 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
         ...listing.breadcrumbs.map(item=>({
           key:'folder:'+item.id,
           title:item.name,
-          folder:item.id
+          folder:item.id,
+          ordinary:true
         })),
         {
           key:previewKey,
@@ -236,7 +398,11 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
     });
 
     return ()=>abort.abort();
-  },[scopeReady,props.musicReturn,props.token]);
+  },[scopeReady,props.musicReturn,props.token,tabActive]);
+
+  // Keep the stack owner and upload controller mounted,
+  // but do not retain protected data in inactive views.
+  if(!tabActive)return <View style={{flex:1}}/>;
 
   if(!scopeReady)return <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:12}}>
     {scopeError?<><Text style={{color:props.colors.ink}}>{scopeError}</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)}><Text style={{color:props.colors.accent}}>Try again</Text></Pressable></>:<ActivityIndicator accessibilityLabel="Opening files"/>}
@@ -266,6 +432,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
           music={props.music}
           musicLibraryId={screen.preview.musicLibraryId}
           resumeExistingMusic={screen.preview.resumeExistingMusic}
+          queueFavoritesOnly={screen.preview.queueFavoritesOnly}
           onBack={()=>pop(screen.key)} initialFileId={screen.preview.item.id} kind={screen.preview.kind} items={screen.preview.items}
           token={screen.preview.token} mediaPathPrefix={screen.preview.mediaPathPrefix} apiPathPrefix={screen.preview.apiPathPrefix}
           request={screen.preview.request} canEdit={screen.preview.canEdit} onDownload={screen.preview.onDownload}
@@ -289,10 +456,36 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
           openCollection={collection=>setScreens(items=>pushFileScreen(items,{...screen,key:JSON.stringify(['collection',screen.app!.client,collection]),title:collection,collection}))}
           openPreview={preview=>setScreens(items=>pushFileScreen(items,{key:'preview:'+preview.item.id,title:preview.item.name,folder:screen.folder,app:screen.app,preview:{...preview,token:props.token}}))}/> :
           <NativeSections {...props} section="files" fileNavigation={{
-            folder:screen.folder,transfers,active:current.key===screen.key,refreshRevision,
-            openFolder:(folder,name)=>setScreens(items=>pushFileScreen(items,folder?{key:'folder:'+folder,title:name??'Folder',folder}:root)),
-            openContainer:app=>setScreens(items=>pushFileScreen(items,{key:'app:'+app.client,title:app.name,folder:null,app})),
-            openPreview:preview=>setScreens(items=>pushFileScreen(items,{key:'preview:'+preview.item.id,title:preview.item.name,folder:screen.folder,preview})),
+            folder:screen.folder,transfers,
+            active:tabActive&&current.key===screen.key,
+            refreshRevision,
+            onVideoSessionStart:()=>controllerRef.current?.stop(),
+            openFolder:(folder,name,ordinary)=>setScreens(items=>
+              activeRef.current?pushFileScreen(
+                items,
+                folder?{
+                  key:'folder:'+folder,
+                  title:name??'Folder',
+                  folder,
+                  ordinary:ordinary===true
+                }:root
+              ):items
+            ),
+            openContainer:app=>setScreens(items=>
+              activeRef.current?pushFileScreen(items,{
+                key:'app:'+app.client,
+                title:app.name,
+                folder:null,app
+              }):items
+            ),
+            openPreview:preview=>setScreens(items=>
+              activeRef.current?pushFileScreen(items,{
+                key:'preview:'+preview.item.id,
+                title:preview.item.name,
+                folder:screen.folder,
+                preview
+              }):items
+            ),
           }}/>}
       </FileScreenSurface>
       {screen.preview&&current.key===screen.key&&previewAction?.key===screen.key&&

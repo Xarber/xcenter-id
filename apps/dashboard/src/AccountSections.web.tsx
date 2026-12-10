@@ -120,7 +120,12 @@ function PhotoPreview({
   </span>;
 }
 
-export function FilesPage({ summary=false }: { summary?:boolean }) {
+export function FilesPage({
+  summary=false,onOrdinaryRoute
+}:{
+  summary?:boolean;
+  onOrdinaryRoute?:(route:string|null)=>void;
+}){
   const confirmAction=useConfirmDialog();
   const showContext=useDialog();
   const press=useRef<{x:number;y:number;timer:ReturnType<typeof setTimeout>}|null>(null);
@@ -278,8 +283,26 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   const insideSecure=state?.breadcrumbs.some(item=>item.secure);
   const currentFolder=useRef(folder);
   currentFolder.current=folder;
-  const protectedLocation=useRef(insideSecure);
-  protectedLocation.current=insideSecure;
+
+  const protectedLocation=useRef<boolean|undefined>(
+    insideSecure
+  );
+
+  protectedLocation.current=state
+    ?state.breadcrumbs.some(
+      item=>item.secure||item.hidden
+    )
+    :undefined;
+
+  const mounted=useRef(true);
+
+  useEffect(()=>{
+    mounted.current=true;
+    return ()=>{mounted.current=false;};
+  },[]);
+
+  const routeReporter=useRef(onOrdinaryRoute);
+  routeReporter.current=onOrdinaryRoute;
   const transfers=useFileTransfers();
   const [moving,setMoving]=useState<{id:string;name:string;folder:boolean}|null>(null);
   const [destinations,setDestinations]=useState<FolderDestination[]>([]);
@@ -292,7 +315,29 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
     const target=currentFolder.current;
     try{
       const next=await api('files'+(target?'?folder='+encodeURIComponent(target):''));
-      if(currentFolder.current!==target)return;
+      if(!mounted.current||currentFolder.current!==target)
+        return;
+
+      if(!summary&&location.pathname==='/files'){
+        const currentQuery=new URLSearchParams(location.search);
+
+        const ordinary=!!(
+          !currentQuery.has('app')&&
+          Array.isArray(next.breadcrumbs)&&
+          (
+            target===null||
+            next.breadcrumbs.at(-1)?.id===target
+          )&&
+          !next.breadcrumbs.some(
+            (item:any)=>item.secure||item.hidden
+          )
+        );
+
+        routeReporter.current?.(
+          ordinary?folderPath(target):null
+        );
+      }
+
       setLoaded({folder:target,state:next});
       const requested=pendingSetting.current;
       const item=next.breadcrumbs.at(-1) as FolderItem|undefined;
@@ -301,7 +346,10 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         setProtection({kind:'settings',folder:item.id,name:item.name,folderKind:item.kind,convertError:item.convertError,method:item.method,hidden:!!item.hidden,editing:requested.editing});
       }
     }catch(error){
-      if(currentFolder.current!==target)return;
+      if(!mounted.current||currentFolder.current!==target)
+        return;
+
+      routeReporter.current?.(null);
       setLoaded(null);
       if(error instanceof AccountApiError&&error.status===423&&error.body?.folder&&error.body.method){
         setProtection({kind:'unlock',folder:error.body.folder,method:error.body.method});
@@ -313,6 +361,10 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
   async function goTo(target:string|null,push=true){
     const from=currentFolder.current;
     const transition=++navigation.current;
+
+    if(from!==target)
+      routeReporter.current?.(null);
+
     if(pendingSetting.current?.folder!==target)pendingSetting.current=null;
     setCreating(false);setDraftName('');setSharing('');setRenaming(null);setStatus('');setProtection(null);
     if(from&&from!==target&&protectedLocation.current!==false){
@@ -325,9 +377,20 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         return;
       }
     }
-    if(transition!==navigation.current)return;
-    if(push&&target!==from)history.pushState(null,'',folderPath(target));
+    if(
+      !mounted.current||
+      transition!==navigation.current||
+      location.pathname!=='/files'
+    )return;
+
+    if(push&&target!==from)
+      history.pushState(null,'',folderPath(target));
+
     setQuery(new URLSearchParams(location.search));
+
+    window.dispatchEvent(
+      new Event('xid:nested-navigation')
+    );
   }
   function manageFolder(item:FolderItem,editing?:FolderSetting){
     if(item.id===currentFolder.current){
@@ -344,7 +407,13 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       .catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
   }
   useEffect(()=>{
-    const sync=()=>void goTo(new URLSearchParams(location.search).get('folder'),false);
+    const sync=()=>{
+      if(location.pathname==='/files')
+        void goTo(
+          new URLSearchParams(location.search).get('folder'),
+          false
+        );
+    };
     const leave=()=>{const from=currentFolder.current;if(from&&protectedLocation.current!==false)void fetch('/account/files/secure/leave',{
       method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-AuthNJS-Request':'account-consent'},
       body:JSON.stringify({from,target:null}),
@@ -359,6 +428,8 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
     window.addEventListener('pagehide',leave);
     window.addEventListener('pageshow',restore);
     return ()=>{
+      navigation.current++;
+
       if(location.pathname!=='/files'||new URLSearchParams(location.search).get('folder')!==currentFolder.current)leave();
       window.removeEventListener('popstate',sync);
       window.removeEventListener('pagehide',leave);
@@ -544,7 +615,14 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
         </div>
       </div>
       {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(value=>!value)}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
-      {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={state?.files??[]} mediaBase="/account/files" apiPrefix="files" canEdit={!busy}
+      {specializedLibrary&&folderKind&&<LibraryViewer
+        key={folder??'root'}
+        persistentLibraryId={
+          folder&&state&&
+          !state.breadcrumbs.some(item=>item.secure||item.hidden)
+            ?folder:undefined
+        }
+        kind={folderKind} items={state?.files??[]} mediaBase="/account/files" apiPrefix="files" canEdit={!busy}
         selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
         onDownload={item=>window.location.assign('/account/files/'+item.id)}
         onRename={async(item,name)=>{
@@ -680,7 +758,16 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       <header className="xc-photo-header"><button className="xc-photo-control" aria-label="Back" onClick={()=>setViewPhoto(null)}><ChevronLeft/></button><div className="xc-photo-heading"><strong title={currentPhoto?.name}>{currentPhoto?.name}</strong>{photoDetails.shootTime&&<small>{photoDetails.shootTime}</small>}{photoDetails.location&&<small>{photoDetails.location}</small>}</div><button className="xc-photo-control" aria-label="Photo options" onClick={()=>setPhotoAction(photoAction?'menu'===photoAction?null:'menu':'menu')}><Ellipsis/></button></header>
       <div className="xc-photo-carousel-wrap">
         <div ref={photoTrack} className="xc-photo-carousel" onScroll={()=>{clearTimeout(photoScrollTimer.current);photoScrollTimer.current=setTimeout(()=>{const track=photoTrack.current;if(!track)return;const item=photoItems[Math.round(track.scrollLeft/track.clientWidth)];if(item){setViewPhoto(item.id);}},100);}}>
-          {photoItems.map((file,index)=><div key={file.id} className="xc-photo-slide" aria-hidden={index!==photoIndex}>{Math.abs(index-photoIndex)<=1&&(index===photoIndex&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} cache={photoViewerCache} paused={!!photoAction} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<button type="button" className="xc-photo-media-surface" tabIndex={index===photoIndex?0:-1} aria-label={immersive?"Show preview controls":"Hide preview controls"} onClick={toggleImmersive}><PhotoPreview
+          {photoItems.map((file,index)=><div key={file.id} className="xc-photo-slide" aria-hidden={index!==photoIndex}>{Math.abs(index-photoIndex)<=1&&(index===photoIndex&&isVideo(file.name)?<MediaPlayer
+          key={file.id}
+          id={file.id}
+          name={file.name}
+          libraryId={folder??undefined}
+          allowExternalMedia={!!(
+            folder&&state&&
+            !state.breadcrumbs.some(item=>item.secure||item.hidden)
+          )}
+          cache={photoViewerCache} paused={!!photoAction} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<button type="button" className="xc-photo-media-surface" tabIndex={index===photoIndex?0:-1} aria-label={immersive?"Show preview controls":"Hide preview controls"} onClick={toggleImmersive}><PhotoPreview
       id={file.id}
       name={file.name}
       full={!isGif(file.name)||index===photoIndex}

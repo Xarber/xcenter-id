@@ -1,0 +1,194 @@
+name: Desktop release builds
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [testing]
+    paths:
+      - apps/dashboard/src/release-history.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-permanent-signing
+  cancel-in-progress: false
+
+jobs:
+  export-dashboard:
+    if: github.ref == 'refs/heads/testing'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/dashboard/package-lock.json
+
+      - name: Validate dashboard
+        working-directory: apps/dashboard
+        run: |
+          npm ci
+          npm test
+          ./node_modules/.bin/tsc --noEmit
+
+      - name: Export canonical dashboard
+        working-directory: apps/dashboard
+        env:
+          EXPO_NO_TELEMETRY: '1'
+          EXPO_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          npm run export:web
+          printf '%s\n' "$GITHUB_SHA" > dist/revision.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X-Center-ID-unsigned-dashboard-${{ github.sha }}
+          path: apps/dashboard/dist/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  canonical-dashboard:
+    needs: export-dashboard
+    if: github.ref == 'refs/heads/testing'
+    runs-on: ubuntu-24.04
+
+    environment: dashboard-signing
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: X-Center-ID-unsigned-dashboard-${{ github.sha }}
+          path: ${{ runner.temp }}/xid-dashboard-export
+
+      - name: Sign canonical dashboard
+        env:
+          XID_SIGNING_KEY: ${{ secrets.AUTHNJS_DESKTOP_DASHBOARD_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          node apps/desktop/sign-ci-dashboard.mjs \
+            "$RUNNER_TEMP/xid-dashboard-export" \
+            "$RUNNER_TEMP/xid-canonical-production"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X-Center-ID-canonical-production-${{ github.sha }}
+          path: ${{ runner.temp }}/xid-canonical-production/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
+
+  package:
+    needs: canonical-dashboard
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {label: macOS Apple Silicon, runner: macos-26, args: '--mac dmg --arm64', artifact: mac-arm64}
+          - {label: macOS Intel, runner: macos-26, args: '--mac dmg --x64', artifact: mac-x64}
+          - {label: Windows, runner: windows-latest, args: '--win nsis --x64', artifact: windows-x64}
+          - {label: Linux, runner: ubuntu-24.04, args: '--linux AppImage deb --x64', artifact: linux-x64}
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            apps/desktop
+            apps/dashboard/public
+            config
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Compile native macOS mount helper
+        if: runner.os == 'macOS'
+        env:
+          BUILD_ARGS: ${{ matrix.args }}
+        run: |
+          arch=arm64
+          if [[ "$BUILD_ARGS" == *--x64* ]]; then arch=x86_64; fi
+          clang -arch "$arch" -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount
+          clang -arch "$arch" -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon
+          bash macos/file-provider/compile.sh "$RUNNER_TEMP/xid-file-provider-$arch" "$arch"
+      - uses: actions/download-artifact@v4
+        with:
+          name: X-Center-ID-canonical-production-${{ github.sha }}
+          path: ${{ runner.temp }}/xid-dashboard-input
+
+      - name: Package permanently signed release
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          BUILD_ARGS: ${{ matrix.args }}
+        run: |
+          set -euo pipefail
+
+          INPUT="$RUNNER_TEMP/xid-dashboard-input"
+
+          export XID_DASHBOARD_DIGEST="$(node -p "require(process.argv[1]).digest" "$INPUT/receipt.json")"
+          export XID_DASHBOARD_REVISION="$GITHUB_SHA"
+          export XID_DASHBOARD_PUBLIC_KEY_FILE="$INPUT/public.pem"
+
+          cmp "$INPUT/public.pem" \
+            "$GITHUB_WORKSPACE/config/desktop-dashboard-signing-public.pem"
+
+          node prepare-packaged-dashboard.mjs \
+            "$INPUT/release" \
+            "$PWD/dashboard-bundle" \
+            "$XID_DASHBOARD_DIGEST" \
+            "$XID_DASHBOARD_PUBLIC_KEY_FILE"
+
+          npm run package -- $BUILD_ARGS
+
+          cp "$INPUT/receipt.json" dist/dashboard-receipt.json
+      - name: Verify packages and write checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          shopt -s nullglob
+          packages=(*.dmg *.exe *.AppImage *.deb)
+          expected=1
+          if [[ "$RUNNER_OS" == Linux ]]; then expected=2; fi
+          test "${#packages[@]}" -eq "$expected"
+          for package in "${packages[@]}"; do test -s "$package"; done
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            bundles=(mac*/*.app)
+            test "${#bundles[@]}" -eq 1
+            codesign --verify --deep --strict "${bundles[0]}"
+          fi
+          if command -v shasum >/dev/null; then shasum -a 256 "${packages[@]}" > SHA256SUMS; else sha256sum "${packages[@]}" > SHA256SUMS; fi
+          printf '%s\n' "$GITHUB_SHA" > source-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X-Center-ID-release-desktop-${{ matrix.artifact }}-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.AppImage
+            apps/desktop/dist/*.deb
+            apps/desktop/dist/SHA256SUMS
+            apps/desktop/dist/source-commit.txt
+            apps/desktop/dist/dashboard-receipt.json

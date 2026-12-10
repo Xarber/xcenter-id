@@ -4363,3 +4363,3075 @@ desktop build after reproducing the delayed transfer.
 
 No additional production deployment is required for
 this test-only correction.
+
+
+### 9 December — 1.9.12 installed-device acceptance
+
+User reported 60 passed, 5 failed and 28 pending
+items in the 1.9.12 interactive acceptance checklist.
+
+Confirmed working:
+- Repeated native note/code Save and Cancel.
+- Save and Cancel with the keyboard visible.
+- Bounded text scrolling, code scrolling and syntax coloring.
+- No duplicated editor actions.
+- All native music and recording playback checks.
+- Persistent playback when leaving previews.
+- Header playback indicator and return navigation.
+- Native embedded artwork and media details.
+- Native system playback controls and favorite feedback.
+- Five-minute paused media-session timeout, including
+  backgrounded and locked-screen acceptance.
+- Playback resume after inactivity expiry.
+- Account lock and sign-out cleanup.
+- All seven independent library favorite interfaces.
+- Existing favorite migration and persistence.
+- Favorite preservation on rename.
+- Favorite isolation after move and duplication.
+- Web favorite filters, editing and destination browser.
+- Existing authentication callbacks.
+- LiveContainer Files sharing.
+- Unwanted native share composer remains removed.
+
+New issues:
+- Compact Done button is offset below the keyboard.
+- Fullscreen preview title remains stale after rename,
+  despite successful server rename.
+- Safari on macOS does not display embedded artwork
+  in system Now Playing.
+- Electron crashes during startup because finder-timing.mjs
+  was omitted from the application packaging allowlist.
+
+Finder testing is blocked by the desktop startup crash.
+All Finder checklist items remain pending.
+The preview regression checklist remains pending.
+
+Existing unresolved sharing issues:
+- LiveContainer Photos sharing.
+- Standalone Files sharing.
+- Standalone Photos sharing.
+- Effective signed App Group entitlement verification.
+
+#### AUTHN-324 — Desktop package completeness
+
+Include finder-timing.mjs in the Electron packaging
+allowlist. Check relative runtime imports during source
+tests and verify the actual packaged app.asar after
+electron-builder packaging.
+
+Do not mark the packaging correction accepted until
+the packaged application launches successfully.
+Preserve existing Finder diagnostics and runtime behavior.
+
+#### AUTHN-325 — Native editor keyboard action positioning
+
+Keep the successful editor lifecycle implementation.
+Correct Done button positioning so it remains accessible
+above the keyboard in repeated note and code editing
+sessions, portrait and landscape.
+
+Do not reintroduce duplicated Save/Cancel controls or
+modify working photo geometry.
+
+#### AUTHN-326 — Live fullscreen title synchronization
+
+Update the fullscreen title immediately after a
+successful rename, including when displaying an audio
+track from the persistent playback controller.
+
+Keep file identity, playback position, queue, favorites
+and editor lifecycle intact. Do not remount the viewer
+as a workaround.
+
+#### AUTHN-327 — Persistent web audio and Safari artwork
+
+Implement account-scoped persistent Music and Recordings
+playback on web and Electron, independent of preview
+component lifetime.
+
+Preserve a single active audio session, original library
+queue, selected track, position, favorites and controls.
+
+Add the active-only playback indicator and a return
+action to the originating preview. Match accepted native
+behavior where browser APIs permit.
+
+Investigate Safari system Now Playing artwork separately
+from in-page artwork. Use authenticated, browser-compatible
+artwork without publishing private artwork URLs or relaxing
+file authorization. Preserve the native artwork path.
+
+Clear audio, media-session metadata and object URLs on
+sign-out, account switching or security revocation.
+Protected audio must not survive loss of authorization.
+
+Test Safari and Chromium media sessions, preview departure,
+background playback, resume, queue isolation and account
+cleanup.
+
+Preserve the accepted native audio controller.
+
+Future release acceptance must include the complete
+1.9.12 checklist plus the newly reported corrections.
+
+Batch 77 begins implementation. It does not represent
+a completed 1.9.13 release.
+
+
+### 9 December — Real Finder latency capture
+
+Batch 77 packaging correction validated:
+- All 26 desktop source tests passed.
+- Local Apple Silicon application packaged successfully.
+- Post-packaging validation verified 20 runtime files.
+- User subsequently accessed Finder and reproduced
+  actual mounted-volume transfers.
+
+The original 1.9.12 packaged application omitted
+finder-timing.mjs. The corrected local package includes it.
+
+User performed Music and Notes upload tests.
+
+Reported behavior:
+- Both transfers took approximately four minutes.
+- The MP3 disappeared from the Music library.
+- The Markdown file remained in Notes.
+- Attempting other Finder operations during a transfer
+  caused Finder to become unresponsive.
+- Regular-folder testing was not completed.
+
+Do not assume the MP3 lacked required metadata.
+A valid MP3 without title, artist or album tags must
+remain a supported music file. Its disappearance
+requires investigation.
+
+The anonymous timing log captured 1788 events.
+
+Confirmed timings:
+
+Request suffix 258:
+- PUT acquired the mutation queue immediately.
+- Disconnected after 307557 ms.
+- Lookup consumed only 28 ms.
+
+Request suffix 263:
+- PUT waited 307494 ms for the mutation queue.
+- Completed shortly after obtaining the queue.
+- Received 4096 bytes.
+
+Request suffix 264:
+- LOCK waited 149944 ms for the mutation queue.
+- Completed shortly after obtaining the queue.
+
+Request suffix 404:
+- PUT received 229377 bytes.
+- Request-body reception took 90056 ms.
+- Upstream server upload took 102 ms.
+- Completed with HTTP 204.
+
+Request suffix 406:
+- Subsequent PUT waited 90191 ms for the mutation queue.
+
+The capture ended with another body-receiving PUT
+and subsequent queued PUT. Their outcomes are unknown.
+
+The log establishes prolonged request-body reception
+while holding the shared mutation queue. It does not
+establish why macOS delays producing or completing the
+request body, or identify the exact filenames.
+
+#### AUTHN-328 — Finder body reception and mutation concurrency
+
+Priority: high. Assign to the agentic model as a cohesive
+protocol, concurrency and storage-integrity task.
+
+The present global serialized mutation callback receives
+upload bodies, performs upstream writes, and manages
+provisional resources and WebDAV locks.
+
+This creates a head-of-line blocking problem. A stalled
+request body prevents unrelated mutations from proceeding.
+
+Investigate macOS WebDAV framing and interaction between
+parallel metadata writes, LOCK requests and unknown-length
+PUT body delivery.
+
+Requirements:
+- Receive slow upload bodies outside the global mutation
+  critical section wherever safely possible.
+- Keep short serialized sections for authorization-sensitive
+  state transitions, destination checks and atomic commits.
+- Preserve per-resource write ordering and revision checks.
+- Allow unrelated mutations and metadata operations to
+  proceed while another upload body is stalled.
+- Revalidate destination identity, authorization, security
+  scope, lock token, current revision and conditional
+  headers immediately before committing.
+- Do not let a queued operation commit after disconnection.
+- Preserve existing zero-byte provisional resource behavior.
+- Keep all provisional file cleanup correct on rejection,
+  interruption, expiry and retry.
+- Preserve Finder metadata isolation and sidecar behavior.
+- Do not store plaintext metadata sidecars remotely.
+- Preserve restrictions on app-container writes.
+- Preserve protected-folder visibility and security behavior.
+- Keep bounded buffering and enforce storage limits.
+- Do not expose named plaintext temporary files.
+- Prevent unbounded parallel upload buffering.
+- Ensure all temporary handles are closed on failure.
+- Preserve encrypted upstream upload batching and ACK checks.
+- Preserve atomic server commits and stale-revision rejection.
+- Investigate MP3 disappearance independently of optional tags.
+- Add accurate anonymous framing and request lifecycle timing.
+- Do not silently drop valid files to make Finder responsive.
+
+Regression coverage:
+- A deliberately stalled unknown-length PUT while another
+  unrelated operation completes.
+- A stalled known-length PUT and unrelated operations.
+- Concurrent Finder metadata and actual file writes.
+- Authorization revoked while the upload body is arriving.
+- File modified, moved or deleted during body reception.
+- Lock replacement and expiry during body reception.
+- Client disconnect before commit.
+- Interrupted transfer and malformed framing.
+- Repeated zero-byte probes and lock/unlock cycles.
+- Valid MP3 without optional ID3 metadata.
+- Notes, Music and regular folder uploads.
+- Large uploads retaining existing fast upstream batching.
+- No orphaned partial files or metadata artifacts.
+- Existing app-container and secure-folder restrictions.
+
+Do not simply remove the queue, shorten every request
+timeout, bypass the lock token, or increase the lock
+lifetime as a speculative fix.
+
+The user has provided sufficient reproduction evidence.
+No additional 1.9.12 Finder reproduction is requested.
+
+### 9 December — Native acceptance follow-up
+
+Batch 78 moves the compact Done button into the existing
+Save/Cancel editor toolbar while the keyboard is visible.
+
+This avoids the previous bottom-positioned button being
+obscured by the keyboard. It intentionally changes the
+button position rather than restoring InputAccessoryView.
+
+The repeated editor lifecycle remains unchanged.
+
+For the native fullscreen audio preview, use the latest
+library item filename when the persistent playback
+controller still holds older track metadata.
+
+Do not change track identity, playback state, queue,
+favorites or embedded music metadata for this correction.
+
+Both corrections require installed-device acceptance.
+
+Native playback, background controls, inactivity expiry
+and all library favorites have already passed user tests.
+
+Outstanding:
+- AUTHN-328: Finder concurrency and disappearing MP3.
+- AUTHN-327: Persistent web audio and Safari artwork.
+- AUTHN-322: Independent persistent navigation.
+- AUTHN-323: Sideload-compatible standalone sharing.
+- LiveContainer Photos handoff.
+- AUTHN-320: Verified Electron bundle updates.
+- All existing deferred tasks.
+
+No version increment or production deployment is performed
+by Batch 78. Keep the 1.9.12 acceptance results available
+for the next release checklist.
+
+
+### 9 December — AirPlay, PiP and filtered audio playback
+
+Batch 78 passed TypeScript validation.
+
+Retain the accepted native audio controller, music
+artwork, system controls, favorite feedback, five-minute
+paused-media expiry, repeated editor lifecycle and
+independent library favorites.
+
+#### AUTHN-329 — Audio-only AirPlay routing
+
+Music and recordings must route as audio rather than
+external video playback.
+
+The iOS AudioPlaylist build preparation sets
+AVQueuePlayer.allowsExternalPlayback to false.
+
+This does not intentionally disable system AVAudioSession
+audio routing or remove audio playback controls.
+
+Explicitly identify audio in the native Now Playing
+metadata.
+
+The legacy local-only audio preview must also disable
+external video playback mode.
+
+Do not expose protected media URLs, embed credentials
+in query strings or relax server authorization.
+
+Acceptance:
+- Route a song to a HomePod.
+- Route a recording to a HomePod.
+- AirPlay audio to a Mac without entering external
+  video display mode or blacking out its screen.
+- Select an audio destination without unnecessarily
+  starting an Apple TV video session.
+- Change audio routes during playback.
+- Disconnect AirPlay and continue local playback.
+- Retain native artwork, system favorites, seeking,
+  previous/next and playback position.
+
+Actual receiver routing and device wake behavior
+require installed-device tests.
+
+#### AUTHN-330 — Fullscreen photo video session
+
+A selected ordinary photo-library video owns the
+video media session only while its fullscreen preview
+is open.
+
+Enable:
+- System video playback controls.
+- Native video AirPlay and route selection.
+- Background video playback.
+- Automatic Picture-in-Picture while playing.
+- Return from Picture-in-Picture to the open preview.
+- Platform-native lock-screen video behavior.
+
+On closing the fullscreen preview, switching the
+selected photo, changing account, locking the account
+or signing out, stop and clear the video session.
+
+Do not let the persistent audio controller and selected
+video compete for system media controls. Opening a
+selected video releases the persistent audio session
+before claiming video controls.
+
+Protected and hidden folder previews retain their
+existing local-only behavior until their background
+authorization lifecycle is explicitly validated.
+
+Preserve photo pager geometry, immersive behavior,
+first-frame poster, existing media editing actions and
+download authorization.
+
+Do not assume video AirPlay receivers can independently
+retrieve an authenticated private media URL. Validate
+actual receiver behavior. No public media link may be
+introduced as a workaround.
+
+Acceptance:
+- Open video without autoplay; first frame visible.
+- Play video and leave the app for the device home screen.
+- Automatic PiP appears when supported and enabled.
+- PiP controls pause and resume the video.
+- Return from PiP to the correct preview.
+- Close fullscreen preview; video and PiP stop.
+- Swipe from a playing video to a photo; video stops.
+- System video controls clear after closing the preview.
+- Native video AirPlay route selection works.
+- No concurrent audio/video media sessions.
+- Account lock and sign-out clear video playback.
+- Portrait and landscape retain working photo geometry.
+- Protected media retains authorization boundaries.
+
+#### AUTHN-331 — Favorites-scoped playback queues
+
+Opening an audio preview from the All files view uses
+the full authorized library queue.
+
+Opening from Favorites only uses only favorited files
+from that authorized library.
+
+Apply to Music and Recordings.
+
+Previous, Next, automatic advancement and system media
+controls all use the same scoped playlist.
+
+Queue scope survives leaving and returning to the
+fullscreen preview through the playback indicator.
+
+Revalidate every queued file's authorization without
+expanding the queue.
+
+The queue is a snapshot of the opening filter. Later
+favorite changes update metadata but do not unexpectedly
+rebuild or expand an active session. Reopening from the
+library creates the corresponding newly filtered queue.
+
+If the selected favorite no longer exists in the fresh
+authorized favorite listing, show an error rather than
+silently switching to the entire library.
+
+Acceptance:
+- All-files queue includes nonfavorite tracks.
+- Favorites-only queue skips every nonfavorite track.
+- Same behavior for Recordings.
+- System Previous/Next respects the filter.
+- Natural track completion respects the filter.
+- Returning via the header indicator retains queue scope.
+- Opening from All files again restores the full queue.
+- Empty favorites cannot accidentally play all files.
+- Different libraries never share a queue.
+
+#### Additions to AUTHN-327 — Persistent web audio
+
+Implement the same opening-filter playback queue for
+the future persistent web audio controller.
+
+Use audio elements for music and recordings and video
+elements for photo-library videos.
+
+Keep audio and video Media Session ownership mutually
+exclusive.
+
+Support platform-native audio routing and system artwork
+where browser APIs permit.
+
+Keep photo videos preview-scoped, with supported browser
+Picture-in-Picture behavior and explicit session cleanup.
+
+Safari automatic PiP and remote video playback may
+depend on browser settings and user interaction.
+
+Batch 79 implements native source and build configuration.
+Physical-device AirPlay, PiP and receiver compatibility
+are not yet verified.
+
+Production remains version 1.9.12.
+The next release checklist must retain all previous
+acceptance items and include the new playback tests.
+
+
+### 9 December — Finder two-phase upload implementation
+
+AUTHN-328 implementation advanced.
+
+Known-length and chunked PUT request bodies are now
+received outside the shared mutation queue.
+
+Implemented:
+- Serialized authorization and destination preflight.
+- Concurrent bounded upload reception.
+- Existing private unlinked-file buffering.
+- Local disk capacity reservation.
+- Four concurrent admitted PUTs per mount.
+- Same-destination concurrent PUT exclusion.
+- Destination, revision, authorization and lock
+  revalidation before committing.
+- Incomplete and disconnected request rejection.
+- Retained atomic upstream writes and batching.
+- Local-only Finder metadata.
+- Temporary handle and reservation cleanup.
+- Cache invalidation on rejected PUT preflight.
+
+Batch 80 passed all seven new concurrency tests.
+Batch 80A restored the previously failing volume-icon
+regression without changing its test expectations.
+
+The complete desktop suite now passes all 33 tests.
+
+The real tagless MP3 fixture verifies:
+- MPEG audio without optional ID3 tags.
+- Finder upload into an untyped library.
+- Automatic Music library classification.
+- Subsequent upload into the specialized Music library.
+- Continued visibility in ordinary account listings.
+- Continued visibility in restricted Finder listings.
+- Exact original downloaded bytes.
+- Correct audio/mpeg media content type.
+- HTTP byte-range audio streaming.
+- Anonymous media access denial.
+
+Batch 80A initially failed the new test because the
+test incorrectly expected Finder responses to include
+ordinary account breadcrumbs. Both uploads had already
+committed successfully before that assertion.
+
+Batch 80B corrects the test contract without changing
+the server runtime or expanding Finder metadata access.
+
+The original disappearing MP3 remains unexplained.
+The anonymous Finder log cannot identify which request
+belonged to the user's MP3. Do not treat this regression
+test as proof of the original disappearance's cause.
+
+Mounted Finder performance and stability still require
+acceptance testing after the next release.
+
+The four filtered audio queue tests, TypeScript, Swift
+syntax checks and Expo video configuration previously
+passed Batch 79.
+
+Keep implementing the outstanding tasks before release:
+- AUTHN-327 persistent web audio and Safari artwork.
+- AUTHN-322 independent persistent navigation.
+- AUTHN-323 standalone sharing.
+- LiveContainer Photos sharing.
+- AUTHN-320 verified Electron bundle updates.
+- Previously queued distribution and library features.
+
+No production data or routing was changed.
+
+
+### 9 December — Persistent account-scoped web audio
+
+AUTHN-327 implementation advanced.
+
+The web dashboard now owns a persistent audio controller
+above individual account navigation routes.
+
+Music and Recordings in ordinary personal libraries
+share one persistent audio element and controller.
+
+Implemented:
+- Playback survives unmounting individual library viewers.
+- Account-scoped controller ownership.
+- All-files and favorites-only playback queues.
+- Same-element previous/next and automatic advancement.
+- Preserve playhead when reopening the active track.
+- Active-only header playback indicator.
+- Return to the originating library and fullscreen preview.
+- Media Session title, artist, album and artwork.
+- Authenticated artwork bytes represented by data/blob URLs.
+- Explicit audio element title for Safari Now Playing.
+- System playback, seeking and track navigation actions.
+- Five-minute paused media-session expiry.
+- Background timer reconciliation on browser focus.
+- Current-account and library revalidation every 15 seconds.
+- Revalidation before advancing to another track.
+- Preserve queue membership while refreshing file metadata.
+- Stop and clear after authorization or account changes.
+- Stop on pagehide, logout and account deletion.
+- Local preview-scoped fallback for protected folders and
+  app-container media.
+- Selected photo video takes ownership from persistent audio.
+- Explicit video pause/PiP cleanup on preview unmount.
+
+Added eight web audio controller regression tests.
+
+Safari and Chromium real media playback, system artwork,
+AirPlay, background throttling and actual audio routing
+still require browser/device acceptance.
+
+The browser may suspend JavaScript or reject autoplay.
+Do not claim guaranteed background execution or exact
+paused-media expiry while the page is suspended.
+
+The periodic authorization check fails closed if access
+cannot be confirmed. Existing authenticated media endpoint
+checks remain unchanged.
+
+No public artwork or media URLs were introduced.
+
+Still outstanding:
+- Web photo-video Media Session and PiP controls.
+- AUTHN-322 persistent independent navigation.
+- AUTHN-323 standalone sharing.
+- LiveContainer Photos sharing.
+- AUTHN-320 verified Electron dashboard bundle updates.
+- Remaining earlier queued tasks.
+
+Batch 80B confirmed:
+- 33 desktop regressions passed.
+- Six targeted API regressions passed.
+- Four filtered audio queue tests passed.
+- Native TypeScript passed.
+- Valid tagless MP3 files persisted through Finder upload,
+  listing, download and byte-range audio streaming.
+
+No production data or routing was changed.
+
+
+### 9 December — Web video playback and media ownership
+
+Batch 81 passed all 12 playback and queue tests
+and TypeScript validation.
+
+Batch 82 extends AUTHN-327 and the fullscreen video task.
+
+Implemented:
+- Exclusive account-scoped preview media ownership.
+- Starting persistent audio releases an old video session.
+- Opening a selected video releases persistent audio.
+- Releasing an old preview cannot clear newer media controls.
+- Preview-scoped local audio also participates in ownership.
+- Video system title and poster artwork.
+- Video play, pause, stop and seek system actions.
+- Explicit Picture-in-Picture button where supported.
+- Best-effort automatic PiP on page visibility changes.
+- Safari video route picker and supported remote playback.
+- Audio route picker using the actual HTMLAudioElement.
+- Video authorization revalidation every 15 seconds and
+  when returning to the foreground.
+- Stop and clear after access is revoked.
+- Account changes stop and release preview media.
+- Close or leave the selected video preview: pause,
+  exit PiP, remove media source and clear system controls.
+- Protected or hidden previews retain local-only playback.
+- Protected previews pause when the document becomes hidden.
+- Filename updates preserve the video playhead.
+
+Added four account media ownership/authorization tests
+and four video system-control tests.
+
+Physical Safari, Chromium and Electron acceptance remains
+required. Browser automatic PiP is best effort; browser
+permission, user activation, page suspension, background
+throttling and receiver capabilities may limit it.
+
+No public protected-media URL, credential-bearing query
+parameter or server authorization change was introduced.
+
+Continue AUTHN-322 independent persistent navigation,
+AUTHN-323 standalone sharing, LiveContainer Photos
+sharing, AUTHN-320 verified Electron bundle updates and
+the remaining previously queued work.
+
+The next release checklist must include all previous
+1.9.12 acceptance items, the native playback additions
+and the web media additions.
+
+Production remains synchronized at version 1.9.12.
+
+
+### 9 December — Independent native tab navigation
+
+Batch 82 passed 20 media and queue tests,
+33 desktop regressions and TypeScript.
+
+Batch 83 advances AUTHN-322.
+
+Implemented:
+- Five independent native primary-tab route stacks.
+- Resume previous bottom-tab navigation.
+- Retain ordinary primary page components while inactive.
+- Independent native Back and dismiss ownership.
+- Reject stale inactive-tab navigation callbacks.
+- Explicit sidebar and deep-link destinations.
+- Session-bound navigation state.
+- Reset navigation on account/security transitions.
+- Discard transient device authorization reviews.
+- Preserve the Files stack owner and transfer controller.
+- Shared-upload refresh instead of resetting Files.
+- Retain the verified ordinary folder prefix.
+- Revoke secure-folder grants on tab departure.
+- Revalidate folder ancestry, identity and visibility
+  before restoring ordinary folder locations.
+- Do not retain protected/unknown folder previews
+  or blindly restore app-container contents.
+- Gate direct inactive native modals.
+- Preserve the separate persistent audio controller.
+
+Added ten pure native navigation regressions.
+
+Important implementation limitation:
+The inactive Files stack retains navigation descriptors,
+not its mounted private content views. Files contents
+are reconstructed after secure-scope reset and fresh
+authorization on reactivation. Consequently, Files
+scroll position, transient filters and editor state
+are not yet guaranteed to survive switching tabs.
+
+Sensitive secondary screen content is not retained
+while its owning primary tab is inactive.
+
+This is a security-conscious first implementation,
+not full acceptance of every navigation persistence
+requirement.
+
+Actual react-native-screens tab lifecycle, native
+modal behavior, hardware Back and secure-folder
+transitions require installed-device acceptance.
+
+Outstanding:
+- Web and Electron independent tab navigation.
+- Further safe Files UI-state persistence.
+- AUTHN-323 standalone sharing.
+- LiveContainer Photos sharing.
+- AUTHN-320 verified Electron bundle updates.
+- All other previously queued work.
+
+Production remains synchronized at version 1.9.12.
+
+
+### 9 December — Persistent web and Electron navigation
+
+Batch 83 passed all 30 native navigation and playback
+tests plus TypeScript validation.
+
+Batch 84 advances AUTHN-322 for web and Electron.
+
+Implemented:
+- Independent session-scoped primary-tab route memory.
+- Restore the previous route when selecting a bottom tab.
+- Same-tab selection retains its nested route.
+- Preserve explicit ordinary link and browser history behavior.
+- React Activity retention for Mail, Devices and Apps roots.
+- Disconnect retained-screen effects while inactive.
+- Preserve Mail local component state during tab changes.
+- Close inactive Mail dialogs and restore their lifecycle.
+- Prevent hidden Mail callbacks changing another tab's URL.
+- Synchronize nested file and message history with the router.
+- Remember ordinary file folders only after authorized listing.
+- Revalidate remembered folder visibility before restoration.
+- Reject protected, hidden or unavailable restored folders.
+- Preserve existing secure-folder departure requests.
+- Clear saved routes on account/security transitions.
+- Retain account-scoped persistent audio independently.
+
+Added eight web navigation model regressions.
+
+Navigation retention is in memory only. Full browser reload,
+account change or process termination does not retain history.
+
+Files ordinary routes are restored, but the page is currently
+reconstructed after authorization. Scroll position, filters
+and unsaved editor state are not yet guaranteed to persist.
+
+Sensitive secondary screen content is not retained while
+inactive. Their applicable ordinary route descriptors may
+be restored with fresh authorization.
+
+Actual React Activity behavior, browser Back/Forward,
+dialog lifecycle and desktop navigation require acceptance.
+
+Outstanding:
+- Further safe Files UI-state persistence on all platforms.
+- AUTHN-323 standalone sharing.
+- LiveContainer Photos sharing.
+- AUTHN-320 verified Electron bundle updates.
+- Previously queued distribution and library features.
+
+Do not mark all navigation requirements complete until
+the remaining Files UI state and device acceptance pass.
+
+Production remains synchronized at version 1.9.12.
+
+
+### 9 December — Photos providers and sideload signing
+
+Batch 84 passed all 38 navigation and playback
+tests plus TypeScript. React 19.3.0 supports Activity.
+
+Batch 85 advances AUTHN-323 and Photos sharing.
+
+Photos provider changes:
+- Try multiple distinct advertised concrete formats.
+- Retain the abstract media type as a fallback.
+- Limit representation attempts.
+- Try in-place image and video file representations.
+- Copy temporary URLs before provider callbacks return.
+- Preserve security-scoped file access.
+- Preserve regular-file, symlink and size validation.
+- Preserve existing Data and UIImage fallback behavior.
+- Preserve the existing first-attempt Files/audio path.
+- Preserve automatic sharing presentation and existing
+  Expo parent-app handoff.
+- Supply preferred media type to the existing URL copy
+  fallback when filename extension information is missing.
+
+These changes address a concrete provider-selection
+weakness. LiveContainer Photos compatibility is not
+yet established on an installed device.
+
+Standalone sideload signing:
+- Final signed-app audit now checks both code signatures
+  and both embedded provisioning profiles.
+- Missing or incompatible configuration is reported as
+  a nonzero exit status.
+- Added read-only-by-default signing configuration helper.
+- An explicitly chosen dedicated X-Center ID App Group
+  must be provisioned for both app and extension.
+- The helper checks target bundle identities and teams.
+- It can align both staging Info.plist values before
+  final signing when explicitly requested.
+- It does not change entitlements, sign an application,
+  grant sandbox access, or install anything.
+- It refuses generic SideStore, AltStore or LiveContainer
+  group identifiers and wildcard group permissions.
+
+Eight signing configuration regression tests added.
+
+Standalone sharing remains blocked if the actual signing
+process cannot provision a common dedicated App Group.
+
+A final signed .app or IPA containing the signing
+entitlements is still needed for a definitive diagnosis
+of the user's sideload configuration.
+
+No private attachment is redirected into a generic
+sideload-manager shared container.
+
+No production data or routing was changed.
+
+Outstanding:
+- Installed-device sharing acceptance.
+- AUTHN-320 verified Electron dashboard bundle updates.
+- Further safe Files UI-state persistence.
+- Previously queued distribution and library features.
+
+Do not prepare the next release until outstanding
+implementation work has been reviewed.
+
+
+### 9 December — Verified Electron bundle foundation
+
+Batch 87 advances AUTHN-320 without activating a
+local dashboard or changing production routing.
+
+Implemented:
+- Versioned static dashboard manifest validation.
+- Detached Ed25519 signature verification.
+- Verification against an explicitly supplied trusted key.
+- SHA-256 and exact-length asset verification.
+- Numeric stable-release version comparison.
+- Strict static asset path allowlist.
+- Traversal and platform-specific unsafe path rejection.
+- Case-insensitive duplicate asset rejection.
+- File/directory collision rejection.
+- Bounded manifest, asset and cumulative bundle sizes.
+- Immutable validated manifest descriptors.
+
+All 18 new bundle security regressions and the complete
+desktop test suite passed.
+
+Still required:
+- Trusted release signing and public-key provisioning.
+- Reproducible manifest generation from web exports.
+- Packaged initial dashboard bundle.
+- Bounded authenticated-origin update retrieval.
+- Complete verification before atomic activation.
+- Persistent last-known-good bundle and recovery.
+- Downgrade and same-version conflict policy.
+- Secure same-origin Electron runtime integration.
+- Service worker and stale-cache lifecycle management.
+- Preserve existing authentication and Finder behavior.
+- Packaging, cross-platform and installed-app acceptance.
+
+No production signing key was created.
+Test signing keys are ephemeral and remain in memory.
+
+The new module is not yet connected to Electron runtime
+or production deployment.
+
+Provisional limits must be checked against the actual
+dashboard export before release integration.
+
+Production remains synchronized at version 1.9.12.
+
+
+### 9 December — Bundle generation and update selection
+
+Batch 88 passed 28 bundle security and generation tests
+and all 61 desktop regressions.
+
+Actual export verification initially refused the
+Expo-generated root metadata.json file.
+
+Batch 89:
+- Validates the existing Expo metadata JSON.
+- Allows the exact root metadata.json filename.
+- Retains rejection of unrelated root JSON files.
+- Completes full export verification with an ephemeral
+  Ed25519 signature and per-file SHA-256 checks.
+- Selects the newest compatible verified local bundle.
+- Prefers the active bundle when identical releases exist.
+- Retains a verified baseline on same-version conflicts.
+- Rejects ambiguous cached releases without a baseline.
+- Preserves newer local bundles when hosted is older.
+- Rejects incompatible hosted manifests.
+- Implements high-water downgrade and substitution checks.
+- Allows recovery of the identical previously verified release.
+- Separates download decisions from actual activation.
+
+The 16 additional regression tests and the complete
+desktop suite passed.
+
+Important limitations:
+- Selection inputs must come from trusted verification.
+- Persistent high-water storage is not implemented yet.
+- Hosted candidates require complete staged verification.
+- Conflicting same-version manifests are not automatically
+  ordered by Git revision or timestamp.
+- Independent same-version web revisions require a signed
+  monotonic release-sequence policy before automatic updates.
+- The API and desktop protocol values remain provisional.
+- Existing export validation uses a synthetic source revision.
+
+Still required:
+- Managed local storage and bounded download.
+- Atomic activation and last-known-good recovery.
+- Persistent downgrade protection.
+- Trusted signing-key provisioning and release publication.
+- Packaged initial dashboard bundle.
+- Authoritative backend compatibility negotiation.
+- Same-origin Electron runtime integration.
+- Preserve unsaved edits and active user operations.
+- Cross-platform packaging and authentication acceptance.
+
+No production key was generated.
+No Electron runtime behavior was changed.
+No production deployment was performed.
+
+
+### 9 December — Managed Electron dashboard bundle storage
+
+Batch 89 passed:
+- 44 dashboard bundle regressions.
+- 77 complete desktop regressions.
+- All 37 exported asset integrity checks.
+- Total verified export size of 6,017,682 bytes.
+
+Batch 90 extends AUTHN-320.
+
+Implemented:
+- Content-addressed managed bundle storage.
+- Private staging directories and file permissions.
+- Manifest signature and compatibility validation
+  before requesting assets.
+- Verification of incoming asset bytes.
+- Complete revalidation of staged files.
+- Atomic staging-directory publication.
+- Separate staged, trial and confirmed activation states.
+- Atomic persistent activation state replacement.
+- File flushing before publication.
+- Serialized operations within one store instance.
+- Persistent high-water downgrade protection.
+- Explicit trial confirmation and rejection.
+- Recovery after an unconfirmed trial.
+- Previous confirmed bundle retention.
+- Verified recovery from a corrupted active bundle.
+- Refusal to silently reset malformed activation state.
+- Bounded cached asset reads.
+- Cached symlink and unsafe identity rejection.
+
+Added 17 managed storage regressions.
+
+Implementation limitations:
+- The asset reader is an injected interface, not yet
+  the bounded HTTPS transport implementation.
+- This module is not connected to Electron runtime.
+- Trial confirmation must be gated by genuine runtime
+  health and authentication checks during integration.
+- The store assumes one trusted desktop main-process
+  owner and application-managed storage.
+- Existing Electron single-instance protection must
+  remain in place.
+- Local permissions do not defend against an attacker
+  already controlling the same OS user account.
+- Windows directory fsync is not available through
+  the current portable implementation.
+- Power-loss durability requires platform validation.
+- Cache garbage collection and global storage quotas
+  remain outstanding.
+- Corrupt existing content-addressed directories are
+  refused, not automatically overwritten.
+- Same-version independent web revision sequencing
+  remains outstanding.
+
+Still required:
+- Trusted-origin bounded HTTPS transport.
+- Signed release sequence and compatibility contract.
+- Production signing and publication infrastructure.
+- Packaged initial verified dashboard.
+- Cache repair and retention policy.
+- Secure HTTPS-origin-preserving Electron integration.
+- Service worker lifecycle and static asset isolation.
+- Unsaved-edit and active-operation protection.
+- Installed-app and authentication acceptance.
+
+No production signing key was generated.
+No Electron runtime behavior was changed.
+No production deployment was performed.
+
+
+### 10 December — Trusted HTTPS desktop bundle transport
+
+Batch 90 passed all 17 managed storage regressions,
+61 dashboard bundle regressions and 94 desktop tests.
+
+Batch 91 advances AUTHN-320.
+
+Implemented:
+- Fixed trusted HTTPS update origin.
+- Dedicated static update endpoint namespace.
+- Exact response URL and HTTP status validation.
+- Redirect rejection.
+- Credential-free update requests.
+- Explicit manifest and asset size restrictions.
+- Bounded streaming response consumption.
+- Content-length and exact asset-size verification.
+- Refusal of unexpected content encodings.
+- Per-request and whole-update abort deadlines.
+- Caller-controlled cancellation.
+- Content-addressed detached signature retrieval.
+- Manifest verification before asset retrieval.
+- Compatibility, downgrade and conflict decisions
+  before downloading release assets.
+- Per-asset cryptographic integrity verification.
+- Integration with managed atomic bundle staging.
+- Interrupted download cleanup.
+- No automatic trial activation or renderer reload.
+
+Added 20 HTTPS transport regression tests using
+synthetic responses and ephemeral test keys.
+
+Implementation decisions:
+- Request timeout: 20 seconds.
+- Overall update deadline: 120 seconds.
+- Assets retrieved sequentially.
+- No credentials, account cookies or authentication
+  headers are required for static release downloads.
+- Immutable release URLs use the SHA-256 digest of
+  the exact signed manifest bytes.
+
+Proposed endpoint contract:
+- /desktop-bundles/current/manifest.json
+- /desktop-bundles/releases/<digest>/manifest.sig
+- /desktop-bundles/releases/<digest>/web/<asset>
+
+The endpoint contract has not been deployed.
+No real HTTPS connection was made by these tests.
+
+The transport assumes a trusted main-process caller
+supplies the verified compatible local baseline and
+the authoritative runtime compatibility metadata.
+The current protocol metadata is still provisional.
+
+Storage and activation decisions remain independent.
+Runtime integration must recover and select a verified
+local baseline before invoking the transport.
+
+The native fetch implementation supplies production
+TLS validation and abort behavior. Real network
+timeouts, proxy behavior and production response
+headers still require integration validation.
+
+Still required:
+- Signed independent web release sequencing.
+- Authoritative backend compatibility negotiation.
+- Production signing and public-key provisioning.
+- Immutable release publication and endpoint serving.
+- Cache repair, quotas and garbage collection.
+- Packaged initial verified dashboard.
+- HTTPS-origin-preserving Electron integration.
+- Service worker and stale-cache isolation.
+- Safe activation and runtime health confirmation.
+- Cross-platform authentication and packaging tests.
+
+No production signing key was created.
+No Electron renderer behavior was changed.
+No production deployment was performed.
+
+
+### 10 December — Signed independent web release sequencing
+
+Batch 91 passed all 20 HTTPS transport regressions,
+81 dashboard bundle regressions and 114 desktop tests.
+
+Batch 92 applied the manifest, generator and selection
+changes but stopped at an overly broad patch assertion
+in the persistent state migration.
+
+Batch 92A resumed from the verified partial checkpoint
+and completed the implementation without reverting
+previously successful changes.
+
+Implemented:
+- Versioned format 2 dashboard bundle manifests.
+- Mandatory signed positive integer release sequence.
+- Separate marketing-version and web-revision ordering.
+- Deterministic generation with explicit sequence metadata.
+- Compatibility checks independent of release order.
+- Higher same-version sequences eligible for updates.
+- Lower same-version sequences cannot replace newer ones.
+- Equal version and sequence with different manifest
+  digests remain a security conflict.
+- Persistent activation state format 2.
+- Persistent high-water protection includes the sequence.
+- Same-version last-known-good recovery.
+- Transport and storage support for independent web
+  revisions without desktop version increments.
+- Actual export integrity validation with the new format.
+
+Added 13 sequence-related regressions.
+All bundle and desktop regression commands passed.
+
+Implementation decisions:
+- Semantic marketing version is the primary ordering key.
+- Release sequence orders revisions within that version.
+- Each new marketing version may start at sequence 1.
+- Sequence values are integers between 1 and 2147483647.
+- Git timestamps and commit hashes are not ordering keys.
+- Different manifests cannot reuse the same version
+  and sequence.
+- Release sequence allocation must be serialized by the
+  trusted publication process, not generated from an
+  arbitrary machine clock.
+- All packaged and hosted copies of one release identity
+  must reference the same canonical signed manifest.
+
+The previous manifest and activation-state formats were
+development-only and have not been shipped or deployed.
+Format 1 is explicitly rejected; there is no established
+production migration requirement.
+
+No existing desktop user data or account session storage
+is removed by this change.
+
+Still required:
+- Trusted release sequence allocation and publication.
+- Authoritative backend compatibility negotiation.
+- Cache quotas, garbage collection and corruption repair.
+- Production signing and trusted public-key provisioning.
+- Immutable release endpoint serving.
+- Packaged initial verified dashboard.
+- HTTPS-origin-preserving Electron runtime integration.
+- Service worker and stale-cache isolation.
+- Safe activation and runtime health confirmation.
+- Cross-platform packaging and authentication tests.
+
+The actual export test uses synthetic revision metadata
+and an ephemeral in-memory signing key.
+
+No production signing key was generated.
+No Electron renderer behavior was changed.
+No production deployment was performed.
+
+
+### 10 December — Managed bundle cache maintenance
+
+Batch 92A completed the release sequence migration.
+All 94 bundle regressions and 127 desktop tests passed.
+All 37 existing web export assets passed verification
+using manifest format 2 and ephemeral signing.
+
+Batch 93 implemented cache maintenance and repair.
+29 of 30 managed storage regressions passed.
+
+The abandoned staging cleanup test failed because
+the generated directory recognition expression did
+not recognize the expected staging directory name.
+
+Batch 93A corrects the staging directory matcher.
+The expression uses an explicit literal-dot character
+class to avoid Python-to-JavaScript escaping ambiguity.
+
+The matcher was checked against valid names, invalid
+names, unrelated paths and 20 actual mkdtemp names.
+
+All requested regression commands passed after
+the correction.
+
+Implemented:
+- Explicit managed cache maintenance.
+- Automatic admission checks before asset retrieval.
+- Two additional unreferenced cached release limit.
+- Default 2 GiB logical managed-cache byte budget.
+- Configurable lower quota for isolated tests.
+- Preserve confirmed active and previous releases.
+- Preserve pending trials and high-water identity.
+- Retain the high-water bundle when available.
+- Bounded inventory and tree inspection.
+- No symlink traversal during logical byte accounting.
+- Refuse unsafe top-level bundle directories.
+- Remove recognized abandoned staging directories.
+- Preserve unrelated or unrecognized cache entries.
+- Reject updates when protected releases prevent
+  satisfying the cache quota.
+- Verified reuse of existing valid cached releases.
+- Repair corrupt unreferenced content-addressed bundles.
+- Require recovery before repairing referenced bundles.
+- Preserve downgrade protection during repair.
+- Prevent malformed state from triggering collection.
+
+Ten additional cache maintenance regressions are
+included in the managed storage suite.
+
+Implementation decisions and limitations:
+- The cache limit measures logical managed-file bytes,
+  including manifest and signature files, rather than
+  physical disk allocation or filesystem overhead.
+- Unknown entries are preserved and excluded from quota.
+- Directory modification time controls eviction recency,
+  never release version ordering.
+- Protected bundles take precedence over the quota.
+- The cache assumes one trusted desktop main-process
+  owner with Electron single-instance protection.
+- Running downloaded dashboards must remain referenced
+  as active or trial bundles before maintenance runs.
+- Packaged assets remain outside the downloaded cache.
+- Startup recovery must precede repair of corrupted
+  referenced bundles.
+- Explicit maintenance must run even when no new
+  update needs downloading.
+- Same-OS-user filesystem compromise remains outside
+  the current security model.
+- Cross-platform filesystem behavior and power-loss
+  durability still require installed-app validation.
+
+Still required:
+- Authoritative backend compatibility negotiation.
+- Trusted signing-key provisioning.
+- Canonical release sequence allocation and publication.
+- Immutable bundle endpoint serving.
+- Packaged initial verified dashboard.
+- HTTPS-origin-preserving Electron runtime integration.
+- Service worker and stale-cache isolation.
+- Safe activation and runtime health confirmation.
+- Authentication and cross-platform acceptance.
+
+No production signing key was generated.
+No Electron renderer behavior was changed.
+No production deployment was performed.
+
+
+### 10 December — Backend desktop bundle endpoint contract
+
+Batch 93A passed all 30 storage regressions,
+104 bundle regressions and 137 desktop regressions.
+
+Batch 94 advances AUTHN-320.
+
+Implemented:
+- Explicit backend dashboard API protocol constant.
+- Independent public compatibility endpoint.
+- Strict desktop compatibility response validation.
+- Credential-free bounded compatibility retrieval.
+- Dedicated backend desktop-bundle namespace.
+- Exact trusted forwarded-origin routing.
+- Optional dedicated public release storage root.
+- No fallback to ordinary user or account storage.
+- Current manifest byte-for-byte delivery.
+- Content-addressed detached signature delivery.
+- Content-addressed release asset delivery.
+- Exact raw-path and canonical encoding validation.
+- Manifest membership and asset integrity checks.
+- Refusal of unsafe paths and symlinked assets.
+- Binary attachment responses with nosniff and CSP.
+- No-store compatibility and current-manifest responses.
+- Immutable cache directives for fixed release resources.
+- Bounded request concurrency and file sizes.
+- GET and HEAD support without mutation endpoints.
+
+Added ten loopback HTTP backend regression tests
+and four desktop compatibility regression tests.
+
+All requested regression commands passed.
+
+Implementation decisions and limitations:
+- Dashboard API protocol 1 establishes the initial
+  explicit contract; future incompatible API changes
+  must increment it.
+- Complete client/backend compatibility acceptance
+  remains necessary before release.
+- The release storage root must contain only dedicated
+  public release material.
+- Release endpoints are disabled unless an explicit
+  AUTHNJS_DESKTOP_BUNDLE_ROOT is configured.
+- The compatibility endpoint remains independently
+  available on the configured trusted account origin.
+- Server delivery verifies manifest identity, asset
+  membership, length and hashes.
+- Production signing and full manifest verification
+  are responsibilities of the publication pipeline
+  and desktop trust verifier.
+- Server delivery does not establish a signing trust
+  root or independently verify Ed25519 signatures.
+- Publication must verify signatures and all assets
+  before atomically updating the current manifest.
+- The desktop compatibility retrieval method is not
+  yet connected to startup or activation decisions.
+- No offline compatibility assumption was introduced.
+- Nginx forwarding, compression behavior, actual TLS
+  and full account-server integration require testing.
+- The backend endpoint tests use an isolated loopback
+  HTTP server, not the running production account server.
+
+Proposed dedicated release directory layout:
+  current/manifest.json
+  releases/<digest>/manifest.json
+  releases/<digest>/manifest.sig
+  releases/<digest>/web/<asset>
+
+Still required:
+- Trusted signing-key provisioning.
+- Canonical release sequence allocation.
+- Atomic signed release publication.
+- Deployment and reverse proxy integration.
+- Packaged initial verified dashboard.
+- Authoritative compatibility negotiation at startup.
+- HTTPS-origin-preserving Electron runtime integration.
+- Service worker and stale-cache isolation.
+- Safe activation and runtime health confirmation.
+- Authentication and cross-platform acceptance.
+
+No production signing key was generated.
+No Electron renderer behavior was changed.
+No production deployment was performed.
+
+
+### 10 December — Canonical signed desktop bundle publication
+
+Batch 94 passed ten backend endpoint regressions,
+108 bundle regressions and 141 desktop regressions.
+
+Batch 95 advances AUTHN-320.
+
+Implemented:
+- Canonical release publication module.
+- Explicit isolated publication root.
+- Independently supplied trusted signing public key.
+- Serialized publication using a directory lock.
+- Signed release inventory validation.
+- Duplicate version/sequence conflict rejection.
+- Sequence allocation from immutable release history.
+- Refusal of marketing-version downgrades.
+- Recovery-safe allocation after an interrupted
+  current-manifest pointer switch.
+- Reproducible export manifest generation.
+- Detached Ed25519 signing.
+- Independent signature trust verification.
+- Source asset revalidation before copying.
+- Complete staged release verification.
+- Immutable content-addressed release publication.
+- Atomic current-manifest replacement.
+- File and supported directory flushing.
+- Preservation of previous published releases.
+- Failure cleanup for owned staging directories.
+- Refusal to silently delete unknown or abandoned
+  publication inventory entries.
+
+Added twelve publication regression tests.
+
+The actual existing dashboard export was also signed,
+published into an isolated temporary directory and served
+through the new backend endpoint implementation.
+
+Every delivered asset passed signature-associated
+SHA-256 and length verification.
+
+Implementation decisions and limitations:
+- The publication module receives its key material from
+  a trusted release operator or future signing runner.
+- No production private key is generated, embedded,
+  committed, printed or provisioned by this batch.
+- The publication root must be dedicated and writable
+  only by the trusted publication process.
+- The backend should receive read-only access.
+- The publication lock is not automatically broken.
+  Crash recovery requires verifying that no publisher
+  remains active before an operator removes a stale lock.
+- Unknown release inventory entries require inspection.
+- Historical manifest identities and signatures are
+  verified during sequence allocation; historical assets
+  are fully verified when inspected with verifyAssets.
+- Repeating a publication allocates a new sequence.
+  Installer builds must instead reuse its canonical
+  signed artifact without republishing.
+- Old immutable releases are not automatically deleted.
+  Server-side retention policy remains outstanding.
+- Signing trust rotation has not been established.
+- The module is not yet a production CLI or CI job.
+- The current-pointer switch must ultimately be coordinated
+  with the ordinary web export and API deployment.
+- Filesystem power-loss guarantees require platform checks.
+- Production reverse proxy, TLS and concurrent response
+  lifetime enforcement require integration validation.
+
+The integration test used loopback HTTP, synthetic source
+revision metadata and an ephemeral in-memory signing key.
+Its temporary publication directory was removed afterward.
+
+Still required:
+- Production signing key provisioning and trust embedding.
+- Production release CLI and coordinated deployment.
+- Canonical packaged initial dashboard integration.
+- Authoritative compatibility negotiation at startup.
+- HTTPS-origin-preserving Electron runtime integration.
+- Service worker and stale-cache isolation.
+- Safe activation and runtime health confirmation.
+- Cross-platform packaging and authentication acceptance.
+
+No Electron renderer behavior was changed.
+No production deployment was performed.
+
+
+### 10 December — Canonical packaged dashboard preparation
+
+Batch 95 passed twelve publication regressions,
+120 bundle and publication regressions,
+153 desktop regressions and ten backend endpoint tests.
+
+All 37 actual export assets were signed, published,
+delivered over loopback HTTP and independently verified.
+
+Batch 96 advances AUTHN-320.
+
+Implemented:
+- Dedicated packaged dashboard verification module.
+- Explicit desktop dashboard protocol constant.
+- Independent trusted public-key verification.
+- Exact canonical release identity checks.
+- Expected desktop marketing-version enforcement.
+- Optional authoritative API compatibility checks.
+- Complete verification before exposing a candidate.
+- Per-read asset integrity verification.
+- Immutable validated manifest descriptors.
+- Defensive copies of signed identity buffers.
+- Strict manifest membership enforcement.
+- Bounded reads and symlink rejection.
+- Canonical package preparation tool.
+- Copy only signed release assets.
+- Preserve exact manifest bytes and signature.
+- Reverify the resulting packaged copy.
+- Refuse overwrite of existing preparation output.
+- Prepare the same signed release for all four
+  supported desktop build targets.
+- Add runtime verification, storage, transport and
+  selection modules to desktop packaging allowlist.
+- Keep publication and signing tools build-time only.
+
+Added thirteen packaged dashboard regression tests.
+
+The actual existing dashboard export was also
+prepared into four isolated platform directories.
+Each retained the same canonical signed identity.
+
+Implementation decisions and limitations:
+- Package preparation consumes an existing signed
+  release instead of creating another release.
+- The packaged dashboard marketing version must
+  match the desktop installer version.
+- Newer downloaded dashboards may subsequently
+  use a different compatible marketing version.
+- Desktop dashboard protocol 1 is the initial
+  explicit desktop runtime contract.
+- The trusted public key is explicitly supplied.
+- A public key shipped beside an untrusted bundle
+  is not sufficient to establish production trust.
+- Production public-key embedding remains required.
+- The package preparation output is not yet attached
+  as an Electron extraResources directory.
+- Actual installed-app resource verification and
+  CI artifact distribution remain outstanding.
+- The current preview workflow is unchanged.
+- No installer binaries were built by this batch.
+- Runtime verification rejects incompatible API
+  protocols when authoritative metadata is supplied.
+- Offline compatibility and online negotiation are
+  responsibilities of the future runtime controller.
+- Package preparation assumes an isolated build
+  workspace with a single trusted writer.
+
+Still required:
+- Trusted production public-key embedding.
+- Production signing and coordinated release CLI.
+- Canonical release artifact distribution to CI.
+- Mandatory verified resources for release installers.
+- Verification of resources inside packaged apps.
+- Startup compatibility negotiation.
+- Safe activation and last-known-good runtime control.
+- HTTPS-origin-preserving dashboard serving.
+- Service worker and stale-cache isolation.
+- Authentication and installed-app acceptance.
+
+The actual export integration test used ephemeral
+signing keys and synthetic revision metadata.
+It did not produce production release artifacts.
+
+No production signing key was generated.
+No Electron renderer behavior was changed.
+No production deployment was performed.
+
+
+### 10 December — Desktop dashboard runtime controller
+
+Batch 96 passed thirteen package preparation regressions,
+166 desktop tests and ten backend endpoint tests.
+
+All four isolated platform package inputs contained
+37 verified assets with identical canonical identities.
+
+Batch 97 advances AUTHN-320.
+
+Implemented:
+- Trusted main-process startup controller.
+- Verified packaged dashboard discovery.
+- Independent backend API compatibility negotiation.
+- Compatible packaged and recovered active selection.
+- Refusal of conflicting release identities.
+- Startup cache maintenance.
+- Verified hosted update staging.
+- Per-read integrity verification for cached candidates.
+- Explicit unconfirmed trial activation.
+- Persistent trial confirmation and rejection.
+- Verified fallback selection.
+- Recheck backend compatibility before trial activation.
+- Recheck backend compatibility before confirmation.
+- Prevent stale fallback after backend protocol changes.
+- Suppress automatic repetition of unsuccessful trials.
+- Preserve eligibility of later signed releases.
+- Refuse bypass of malformed persistent activation state.
+- Serialize controller operations.
+- Prevent repeated startup initialization.
+- Include runtime controller in packaging allowlist.
+
+Added fifteen runtime controller regression tests.
+
+Implementation decisions and limitations:
+- The controller is not yet attached to Electron.
+- It does not intercept requests or render any dashboard.
+- Update checks currently run during startup preparation.
+  The final integration should avoid unnecessary startup
+  delays and handle long downloads without disrupting UI.
+- Unavailable compatibility does not establish that the
+  device is offline or that the live backend is compatible.
+- A verified packaged candidate may be returned separately
+  for future strictly offline rendering.
+- Confirmed cached offline startup selection and offline
+  API isolation still require integration.
+- The current persistent store recovery implementation
+  can clear references to incompatible cached releases.
+  Backend protocol transition handling requires review.
+- Failed high-water identities are not automatically
+  retried; explicit repair and retry remain outstanding.
+- The controller exposes trial confirmation only as a
+  trusted main-process operation.
+- Genuine renderer health, authentication and navigation
+  acceptance must precede trial confirmation.
+- The runtime must never trust an unrestricted renderer
+  IPC message as proof of health.
+- No running dashboard is reloaded by this controller.
+- Tests use isolated temporary stores, ephemeral signing
+  keys and synthetic transport responses.
+
+Still required:
+- Same-origin local dashboard request handling.
+- Service worker and stale-cache isolation.
+- Actual Electron main-process integration.
+- Offline behavior and compatibility enforcement.
+- Runtime health and authentication acceptance.
+- Trusted production public-key embedding.
+- Production signing and coordinated release CLI.
+- Canonical artifact distribution and installer resources.
+- Cross-platform installed-app verification.
+
+No production signing key was generated.
+No Electron renderer behavior was changed.
+No production deployment was performed.
+
+
+### 10 December — Verified same-origin dashboard routing
+
+Batch 97 passed fifteen runtime controller regressions,
+181 desktop regressions and ten backend endpoint tests.
+
+Batch 98 advances AUTHN-320.
+
+Implemented:
+- Dedicated verified local dashboard responder.
+- Exact trusted HTTPS issuer restriction.
+- Explicit dashboard SPA route allowlist.
+- Top-level document navigation requirement.
+- Supported Files navigation query parameters.
+- Unknown and authentication-sensitive query rejection.
+- Hosted authentication entry points.
+- Network passthrough for account, API, OAuth,
+  user-file and update-delivery routes.
+- GET and HEAD restrictions.
+- Signed static asset membership checks.
+- Expo asset path encoding support.
+- MIME type handling.
+- Per-response cryptographic asset verification.
+- No-store response cache policy.
+- Existing frame denial and nosniff policy.
+- Refusal of local dashboard service worker scripts.
+- Fail-closed responses for corrupted signed assets.
+- Missing-asset rejection for identified local referrers.
+- Hosted fallback eligibility for unrelated static assets.
+- Add responder to desktop runtime packaging allowlist.
+
+Added nineteen same-origin routing regression tests.
+
+The actual existing Expo export was independently
+signed and prepared into an isolated temporary bundle.
+Eligible local responses were verified byte-for-byte
+against the signed asset descriptors.
+
+Implementation decisions and limitations:
+- The responder returns null for network passthrough.
+  The Electron adapter must perform the real network
+  request without recursively invoking its own handler.
+- This module does not register a protocol handler.
+- It does not change the Electron session or origin.
+- Navigation metadata availability and semantics must
+  be verified against the actual Electron version.
+- Existing service worker registrations and HTTP cache
+  isolation still require integration.
+- Blocking new service worker script responses alone
+  does not disable previously installed workers.
+- Authentication pages remain hosted initially.
+- Unlisted assets without an identified local referrer
+  may pass through to the hosted server.
+- Referrer-based missing-asset handling is not a
+  security boundary or proof of document ownership.
+- Mixed hosted/local document asset behavior needs
+  real Electron acceptance testing.
+- Local static responses do not implement partial
+  range delivery. User-file media requests remain hosted.
+- Cached offline rendering is not enabled.
+- Live API compatibility can change after startup;
+  the runtime contract and deployment coordination
+  still need ongoing compatibility enforcement.
+- Genuine WebAuthn, cookies, navigation and renderer
+  health behavior have not been tested in Electron.
+
+Still required:
+- Electron protocol adapter and real request testing.
+- Service worker and stale-cache isolation.
+- Trusted main-process startup integration.
+- Safe trial confirmation and failure recovery.
+- Production signing and public-key provisioning.
+- Canonical installer resource and CI integration.
+- Coordinated production web and API deployment.
+- Cross-platform installed-app acceptance.
+
+No production signing key was generated.
+No Electron protocol interception was enabled.
+No production deployment was performed.
+
+
+### 10 December — Ordinary Chromium network interception
+
+Batch 99B established that Electron webRequest can
+distinguish mainFrame from xhr requests.
+
+The custom protocol fixture did not expose reliable
+navigation metadata or produce Fetch.requestPaused
+events during the experiment.
+
+Batch 99C isolates the ordinary Chromium network stack
+by removing custom protocol handlers from the probe.
+
+The disposable loopback HTTP acceptance program passed:
+- Chromium Fetch request interception.
+- Main-frame and generic fetch distinction.
+- Signed local document and static asset fulfillment.
+- Original network continuation for API requests.
+- Actual fixture cookie transmission.
+- POST body preservation.
+- Normal HTTP redirects.
+- Hosted authentication asset separation.
+- Subframe isolation.
+- localStorage preservation.
+- Renderer Node isolation.
+- Explicit interception disposal.
+
+The probe uses a test-only loopback-to-issuer mapping
+for the existing signed dashboard responder.
+
+It does not establish production HTTPS interception,
+WebAuthn compatibility, actual account authentication
+or production debugger lifecycle safety.
+
+The previous adapter and production Electron main
+process remain unchanged.
+
+No production account data was opened.
+No production signing key was generated.
+No remote debugging port was opened.
+No production deployment was performed.
+
+
+### 10 December — Batch 100 milestone
+
+X-Center ID reached its hundredth numbered development batch.
+
+Batch 99C successfully established real Chromium Fetch
+interception through the ordinary network stack.
+
+Validated in an isolated loopback environment:
+- Main-frame navigation and generic fetch distinction.
+- Signed local dashboard and JavaScript fulfillment.
+- Original network continuation for account API requests.
+- Actual fixture authentication cookie transmission.
+- POST body preservation.
+- Normal HTTP redirects.
+- Hosted authentication asset separation.
+- Subframe isolation.
+- localStorage preservation.
+- Renderer Node isolation.
+- Explicit interception disposal.
+
+The milestone validation reran:
+- Complete desktop regression suite.
+- Backend desktop bundle endpoint tests.
+- Dashboard playback and navigation regression tests.
+- Dashboard TypeScript validation.
+- iOS share group and signing regressions.
+- Successful real Chromium network interception probe.
+- Git whitespace validation.
+
+AUTHN-320 implementation foundations:
+- Signed release manifests and asset verification.
+- Reproducible canonical export generation.
+- Independent signed web revision sequencing.
+- Compatible release selection.
+- Managed storage and persistent rollback protection.
+- Cache maintenance and corruption repair.
+- Credential-free bounded HTTPS update transport.
+- Independent backend compatibility endpoint.
+- Immutable release delivery endpoints.
+- Serialized atomic release publication.
+- Canonical package preparation.
+- Startup runtime controller.
+- Verified local request responder.
+- Experimental Electron interception implementations.
+
+Architecture findings:
+- Electron protocol handlers did not expose sufficient
+  navigation metadata in the tested configuration.
+- Electron webRequest distinguished mainFrame and xhr.
+- Combining a custom protocol fixture with Chromium
+  Fetch interception produced no paused request events.
+- Chromium Fetch interception succeeded when using
+  the ordinary network stack.
+
+Remaining release blockers:
+- Production-grade Chromium interception lifecycle.
+- Document and frame ownership tracking.
+- Concurrent navigation and cancellation safety.
+- Debugger detachment and renderer crash recovery.
+- Prevention of mixed hosted and local assets.
+- Production HTTPS and WebAuthn acceptance.
+- Safe service worker isolation.
+- Runtime health confirmation and rollback.
+- Offline behavior and compatibility enforcement.
+- Trusted production public-key provisioning.
+- Production signing and release CLI.
+- Mandatory canonical installer resources.
+- Cross-platform CI and installed-app acceptance.
+- Coordinated production web, API and desktop deployment.
+
+The experimental loopback probe is not a production
+runtime implementation.
+
+The production Electron main process remains unchanged.
+No experimental interception is enabled in the live app.
+
+No production signing key was generated.
+No production account session was opened.
+No production deployment was performed.
+No commit or push was performed.
+
+Continue from Batch 101 with production-grade request
+interception lifecycle design and regression coverage.
+
+Milestone achieved: 100 numbered batches.
+
+
+### 10 December — Document ownership and navigation safety
+
+Batch 100 completed successfully.
+
+Milestone validation passed:
+- 212 desktop regressions.
+- 10 backend endpoint regressions.
+- 38 playback and navigation regressions.
+- 8 iOS share group regressions.
+- Dashboard TypeScript validation.
+- Real Chromium loopback interception acceptance.
+- Git whitespace validation.
+
+Batch 101 advances AUTHN-320:
+- Independent document ownership state controller.
+- Explicit main-frame and loader identities.
+- Generation-specific navigation completion tokens.
+- Pending, local and hosted ownership states.
+- Late completion and cancellation rejection.
+- Subframe isolation.
+- Missing identity handling.
+- Frame replacement and reset invalidation.
+- Closed controller lifecycle.
+- Fourteen document ownership regressions.
+
+Added an independent instrumented copy of the successful
+ordinary-network Chromium probe.
+
+The probe captures Fetch, Network and Page event
+identities, relative ordering, redirects and loader
+correlation, including repeated same-URL navigations.
+
+No request headers, cookies, bodies or query values
+are included in the added ownership trace.
+
+Implementation limitations:
+- The pure ownership controller is not yet attached
+  to Chromium events.
+- The probe retains its original experimental
+  localDocument boolean for baseline rendering.
+- Fetch/Network event ordering is measured, not assumed.
+- Ambiguous ownership is not permission to serve local
+  assets; the future adapter must resolve or fail
+  safely without mixing dashboard revisions.
+- Main-frame replacement and debugger detachment need
+  real integration coverage.
+- Production HTTPS and WebAuthn remain unverified.
+
+The production Electron main process is unchanged.
+No production signing key was generated.
+No production account session was opened.
+No production deployment was performed.
+
+
+### 10 December — Asynchronous Chromium request correlation
+
+Batch 101 passed all fourteen document ownership
+regressions and 226 desktop regressions.
+
+Real Chromium instrumentation captured:
+- Thirteen Fetch interception events.
+- Thirteen matching Network metadata events.
+- Twelve Network events delivered before Fetch.
+- One JavaScript asset Fetch event delivered before
+  its corresponding Network metadata.
+- Network identity reuse across HTTP redirects.
+- Distinct document loaders for successive
+  navigations to the same URL.
+
+Batch 102 advances AUTHN-320:
+- Independent asynchronous request correlator.
+- Support both Network-first and Fetch-first ordering.
+- Exact Network and Fetch identity validation.
+- Exact request URL, method and frame validation.
+- Normalize observed Fetch/XHR classification difference.
+- Return immutable verified document loader metadata.
+- Validate redirect predecessor Fetch identity.
+- Preserve loader and frame identity across redirects.
+- Refuse ambiguous duplicate metadata.
+- Refuse missing Network identities.
+- Cancel pending correlations on terminal events.
+- Bounded metadata lifetime and correlation timeout.
+- Prevent immediate resurrection of timed-out requests.
+- Bounded request inventory.
+- Fail closed on inventory exhaustion.
+- Explicit correlation shutdown.
+- Sixteen independent correlation regression tests.
+
+Added another isolated Chromium acceptance program
+using the successful ordinary-network probe.
+
+All intercepted fixture requests were correlated
+with their real Chromium Network metadata.
+
+Repeated same-URL navigations retained distinct
+document loader identities.
+
+Implementation decisions and limitations:
+- The initial request-correlation timeout is one second.
+- Metadata retention is thirty seconds.
+- The initial inventory limit is 2048 entries.
+- Capacity exhaustion closes the entire correlator
+  instead of evicting potentially active identities.
+- Terminal entries remain until their retention
+  period expires.
+- The live probe still uses the previous experimental
+  localDocument boolean for response selection.
+- The verified correlation results are not yet wired
+  into the document ownership state controller.
+- The production lifecycle must explicitly handle
+  correlator closure, frame replacement, debugger
+  detachment and renderer recovery.
+- Long-lived requests, very large request bursts and
+  cross-target Chromium events need further validation.
+- The production main process remains unchanged.
+- Production HTTPS and WebAuthn remain unverified.
+
+No production signing key was generated.
+No production account session was opened.
+No production deployment was performed.
+
+
+### 10 December — Integrated Chromium document ownership
+
+Batch 102 passed sixteen correlation regressions,
+242 desktop regressions and ten backend endpoint tests.
+
+All thirteen intercepted Chromium fixture requests
+were successfully correlated with Network metadata.
+
+Batch 103 advances AUTHN-320:
+- Connect verified loader correlation to the
+  document ownership controller.
+- Remove experimental localDocument boolean.
+- Invalidate ownership before awaiting metadata.
+- Generation-bound navigation completion checks.
+- Refuse stale asynchronous navigation completion.
+- Preserve hosted redirects, including redirects
+  to otherwise eligible dashboard pages.
+- Distinguish signed application assets from
+  account and user-file resource requests.
+- Verify document ownership again after asset I/O.
+- Block ambiguous dashboard asset ownership.
+- Block unsigned assets in verified local documents.
+- Preserve original Chromium continuation for APIs.
+- Explicit document ownership shutdown.
+
+The isolated Chromium acceptance program passed
+the previous network and correlation checks, plus:
+- Hosted redirect to an eligible dashboard URL.
+- Unsigned local-document asset blocking.
+- No network fallback for the blocked asset.
+- Verified document ownership decisions.
+
+Implementation decisions and limitations:
+- Redirected document requests remain hosted.
+- The integration still uses an isolated loopback
+  fixture, not the production HTTPS origin.
+- Loader ownership is established before successful
+  fulfillment to accommodate immediate asset requests.
+- Browser document commit correlation, unexpected frame
+  replacement and overlapping navigation acceptance
+  require further integration testing.
+- Debugger detachment and renderer crash recovery
+  are not yet production-ready.
+- The production Electron main process is unchanged.
+- Production signing and deployment remain outstanding.
+
+No production account session was opened.
+No production signing key was generated.
+No commit, push or deployment was performed.
+
+
+### 10 December — Managed Chromium interception lifecycle
+
+Batch 103 passed all 242 desktop regressions,
+30 ownership and correlation regressions,
+ten backend tests and the integrated Chromium probe.
+
+Batch 104 advances AUTHN-320:
+- Dedicated interception lifecycle controller.
+- Explicit active, closed and failed states.
+- Bounded outstanding request admission.
+- Individual request watchdogs.
+- Single terminal command enforcement.
+- Reject duplicate outstanding request identities.
+- Reject late response commands after invalidation.
+- No automatic retry of uncertain terminal commands.
+- Unexpected debugger detachment handling.
+- Renderer process loss handling.
+- Renderer destruction handling.
+- Explicit listener and timeout cleanup.
+- Fail closed on incomplete request settlement.
+- Fourteen lifecycle regression tests.
+
+Integrated the managed lifecycle into a separate
+copy of the successful Chromium ownership probe.
+
+The real Chromium acceptance program passed
+normal interception and shutdown, followed by
+unexpected debugger detachment handling.
+
+Implementation decisions and limitations:
+- The initial per-request timeout is fifteen seconds.
+- The initial outstanding request limit is 128.
+- Unexpected failure invalidates document ownership
+  and request correlation.
+- The disposable probe destroys the affected renderer
+  rather than mixing hosted and local assets.
+- Renderer crash handling is covered by unit tests,
+  not an intentional real Chromium crash.
+- Production recovery window creation is outstanding.
+- The detachment experiment uses an isolated fixture.
+- The lifecycle is not yet attached to the production
+  Electron main process or installer configuration.
+- Actual Expo rendering, production HTTPS, WebAuthn,
+  authentication and service worker acceptance remain
+  outstanding.
+
+No production account session was opened.
+No production signing key was generated.
+No commit, push or deployment was performed.
+
+
+### 10 December — Actual signed Expo dashboard acceptance
+
+Batch 104 passed:
+- Fourteen lifecycle regressions.
+- 256 desktop regressions.
+- Ten backend endpoint regressions.
+- Real Chromium ownership and lifecycle acceptance.
+- Unexpected debugger detachment recovery.
+
+Batch 105 advances AUTHN-320:
+- Rebuild the current complete Expo web dashboard.
+- Generate an ephemeral signed release.
+- Prepare the canonical verified packaged dashboard.
+- Render the actual application in isolated Electron.
+- Reuse the previously validated ownership,
+  correlation and lifecycle implementation.
+- Prevent external browser network requests.
+- Use only a disposable loopback HTTP fixture.
+- Verify signed real Expo JavaScript delivery.
+- Verify React/Expo root mounting.
+- Verify rendered content and interactive elements.
+- Verify renderer Node isolation.
+- Detect uncaught renderer exceptions.
+- Refuse hosted fallback for application assets.
+- Verify no fixture service worker registration.
+- Destroy the local document during clean shutdown.
+
+The actual Expo acceptance program completed
+successfully, followed by desktop regressions,
+backend regressions and TypeScript validation.
+
+Implementation decisions and limitations:
+- The public documentation page is the initial
+  real application rendering acceptance target.
+- The fixture does not simulate full authenticated
+  account APIs or personal account data.
+- The fixture refuses service worker delivery;
+  this does not establish a production policy.
+- Loopback acceptance is not production HTTPS
+  or WebAuthn acceptance.
+- The canonical test release uses ephemeral signing
+  keys and a synthetic source revision identifier.
+- The production Electron main process is unchanged.
+- Production interception extraction, startup
+  activation, trial confirmation and recovery,
+  signing, packaging and deployment remain outstanding.
+
+No production account data was opened.
+No production signing key was generated.
+No commit, push or deployment was performed.
+
+
+### 10 December — Reusable Chromium dashboard adapter
+
+Batch 105 passed actual signed Expo rendering with
+36 signed assets, 6,043,277 bytes, 22 interactive
+elements and zero renderer exceptions.
+
+Batch 106 implemented:
+- Reusable Chromium interception adapter.
+- Fixed production HTTPS origin.
+- Exact production request URL preservation.
+- Restricted loopback test entry point.
+- Main-frame document commit validation.
+- Unexpected frame replacement invalidation.
+- Bounded test diagnostics.
+- No production request trace retention.
+- Managed renderer destruction.
+- Runtime packaging allowlist integration.
+- Desktop service worker registration suppression.
+- Preservation of ordinary browser registration.
+
+Batch 106A removed obsolete diagnostic arrays
+from the extracted adapter acceptance program.
+
+Batch 106B removed the remaining duplicate
+correlation controller declaration and unused
+controller imports.
+
+The corrected acceptance program completed
+successfully, followed by desktop regressions,
+backend regressions and TypeScript validation.
+
+Outstanding:
+- Existing service worker and cache isolation.
+- Production startup activation.
+- Trial confirmation and recovery.
+- Real HTTPS and authentication acceptance.
+- Production signing and publication.
+- Installer and CI integration.
+- Coordinated production release.
+
+The production main process remains unchanged.
+No production account session was opened.
+No production signing key was generated.
+No commit, push or deployment was performed.
+
+
+### 10 December — Persistent desktop session preparation
+
+Batch 106B passed the reusable Chromium adapter
+acceptance, 256 desktop regressions, ten backend
+regressions and dashboard TypeScript validation.
+
+Batch 107 advances AUTHN-320:
+- Fixed-origin production session preparation module.
+- Scoped service worker and Cache Storage cleanup.
+- Session-wide HTTP cache cleanup.
+- Preserve cookies and localStorage.
+- Reject legacy service worker script requests.
+- Leave unrelated origins and account API paths alone.
+- Compose worker policy into existing request handling
+  rather than replacing another webRequest listener.
+- Restricted loopback-only test functions.
+- Ten session preparation regressions.
+- Runtime packaging allowlist integration.
+
+The real Electron acceptance program used a temporary
+persistent partition and seeded a legacy service worker,
+Cache Storage contents, cookies and localStorage.
+
+It verified:
+- Legacy service worker registration and cache creation.
+- Destruction of the previous renderer.
+- Removal of worker registrations and Cache Storage.
+- No controlling legacy worker in the replacement window.
+- Preservation of existing HttpOnly cookies.
+- Preservation of both localStorage fixtures.
+- Refusal of new legacy worker registration.
+- No network delivery of the blocked worker script.
+- Successful subsequent rendering of signed real Expo.
+
+Implementation decisions and limitations:
+- HTTP cache clearing affects the entire selected session.
+- The worker request rule covers the known legacy
+  /service-worker.js endpoint, including query parameters.
+- This is not a general block on every possible
+  service worker script or browser execution context.
+- Existing production request policies must be preserved
+  when composing the new worker rule.
+- The real persistent account partition was not opened.
+- Production session preparation and startup activation
+  are not yet wired into main.mjs.
+- Production authentication and HTTPS remain unverified.
+
+Captured current main-process, runtime and adapter source
+for the next integration batch.
+
+No production signing key was generated.
+No commit, push or deployment was performed.
+
+
+### 10 December — Desktop startup integration
+
+Batch 107 passed persistent-session cleanup and
+preservation acceptance, 266 desktop regressions
+and ten backend endpoint regressions.
+
+Batch 108 created:
+- Disabled build-time dashboard trust configuration.
+- Desktop startup preparation controller.
+- Eleven startup preparation regression tests.
+
+The initial main-process patch failed because
+expected whitespace differed from the source.
+
+Batch 108A completed integration using function
+boundaries rather than an exact multiline tail.
+
+Implemented:
+- Require packaged application and pinned Ed25519 key.
+- Require verified backend compatibility.
+- Allow only verified non-trial local candidates.
+- Preserve hosted startup if preparation fails.
+- Prepare the persistent session before local rendering.
+- Attach the Chromium adapter before navigation.
+- Block the known legacy service worker endpoint.
+- Destroy failed local documents before hosted recovery.
+- Preserve the replacement window's visibility state.
+- Avoid recovery after intentional close or shutdown.
+- Avoid stale window callbacks clearing replacement state.
+- Preserve existing navigation and renderer restrictions.
+- Register startup modules for desktop packaging.
+
+Validation completed:
+- Eleven startup preparation regression tests.
+- Main-process syntax validation.
+- Complete desktop regression suite.
+- Backend endpoint regression suite.
+- Repeated real persistent-session acceptance.
+- Disabled production trust gate verification.
+
+Outstanding limitations:
+- Real main-process activation and recovery acceptance
+  have not yet been performed.
+- Production HTTPS and WebAuthn remain unverified.
+- Automatic downloaded trials remain disabled.
+- Local activation is startup-only.
+- Normal subsequent window recreation remains hosted.
+- Failure recovery does not replay the failed navigation.
+- The eight-second startup abort signal is not a
+  strict wall-clock bound on every filesystem operation.
+- Production signing, packaging and coordinated release
+  remain outstanding.
+
+No production account session was opened.
+No production signing key was generated.
+No commit, push or deployment was performed.
+
+
+### 10 December — Canonical release signing infrastructure
+
+Batch 108A passed:
+- Eleven startup preparation regressions.
+- 277 desktop regressions.
+- Ten backend endpoint regressions.
+- Persistent-session Electron acceptance.
+- Main-process integration syntax validation.
+- Disabled production trust gate verification.
+
+Batch 109 advances AUTHN-320:
+- Explicit operator release signing CLI.
+- Independently provisioned Ed25519 public key.
+- Private/public signing key correspondence validation.
+- Restricted POSIX private-key permissions.
+- Bounded key file reading.
+- Reject symlinked signing key files.
+- Keep private signing keys outside the repository.
+- Keep signing key files outside public export and
+  publication directories.
+- Disjoint canonical export and publication roots.
+- Explicit source revision and API protocol metadata.
+- Public-only publication receipt.
+- Public release permissions independent of signing umask.
+- Preserve operator-owned publication root permissions.
+- Eight signing CLI regression tests.
+- Canonical actual Expo export publication and packaging
+  using disposable signing keys.
+
+Implementation decisions and limitations:
+- The signing command is intentionally restricted to
+  POSIX signing hosts; Windows installer builders do not
+  need access to the private signing key.
+- The publication root and its parent directories must
+  be provisioned by the operator with appropriate
+  backend read/traverse permissions.
+- The signer and its input directories must be trusted.
+- The CLI requires an explicit API protocol, which must
+  agree with the backend release contract.
+- The source revision in the disposable acceptance
+  fixture is synthetic because development is uncommitted.
+- No production trust key has been provisioned.
+- Production dashboard activation remains disabled.
+- Downloaded trial activation remains disabled.
+- Actual installed-app and main-process recovery
+  acceptance remain outstanding.
+- CI artifact delivery and mandatory installer resources
+  remain outstanding.
+
+Every prepared production application release must
+continue to synchronize the production web dashboard,
+including releases without API source changes.
+
+No production signing key was generated.
+No private key material was printed.
+No production publication directory was accessed.
+No commit, push or deployment was performed.
+
+
+### 10 December — Canonical installer resources
+
+Batch 109 passed:
+- Twenty signing and publication regressions.
+- 285 desktop regressions.
+- Ten backend endpoint regressions.
+- Canonical signing and packaging of all 36 assets.
+
+Batch 110 advances AUTHN-320:
+- Mandatory canonical dashboard build metadata.
+- Require public Ed25519 verification key.
+- Reject production build key mismatches against
+  configured pinned runtime trust.
+- Verify complete signed installer resource tree.
+- Reject extra files, directories and symlinks.
+- Verify source revision and marketing version.
+- Mandatory before-pack resource verification.
+- Retain existing after-pack ASAR verification.
+- Verify installed resource manifest and signature.
+- Include canonical dashboard in every target platform.
+- Ten installer verification regression tests.
+- One canonical dashboard export/signing preview CI job.
+- Four platform jobs consume the same signed artifact.
+- Preview installers retain canonical dashboard receipts.
+- Private signing key stays outside installer artifacts.
+- Actual macOS arm64 unpacked application build.
+
+Implementation decisions and limitations:
+- Preview CI uses disposable signing keys.
+- Preview keys are not production trust anchors.
+- Production activation remains disabled.
+- Downloaded trial activation remains disabled.
+- Installer builds now require explicit canonical
+  dashboard preparation and verification metadata.
+- Other release entry points must be reviewed and
+  migrated to supply the same canonical resources.
+- The GitHub Actions workflow was syntax-checked
+  locally but has not yet run on GitHub.
+- The macOS application package was verified but
+  not launched or authenticated.
+- Windows and Linux packages require CI acceptance.
+- Production signing and deployment remain outstanding.
+
+Every prepared production application release must
+synchronize the production web dashboard.
+
+No production signing key was generated.
+No real account session was opened.
+No commit, push or deployment was performed.
+
+
+### 10 December — Cold-start window initialization
+
+Batch 111 implemented the shared production
+window recovery controller, startup interaction
+deferral and thirteen recovery regression tests.
+
+All thirteen unit regressions passed.
+
+The real Electron recovery acceptance timed out
+during startup before reaching intentional
+debugger detachment.
+
+Batch 111A implemented:
+- Explicit neutral about:blank initialization.
+- Bounded individual startup stages.
+- Stage-specific startup diagnostics.
+- Propagation of adapter fatal reasons.
+- Hidden neutral initialization document.
+- Show local window only after actual navigation.
+- Three additional startup recovery regressions.
+
+The corrected real Electron acceptance completed:
+- Actual signed Expo dashboard startup.
+- Intentional debugger detachment.
+- Destruction of the previous local renderer.
+- Exactly one fresh hosted replacement.
+- Persistent cookie and localStorage preservation.
+
+Complete desktop and backend regression suites passed.
+
+Limitations:
+- Neutral initialization addresses a suspected
+  cold-start target initialization problem.
+- The original failure's exact internal Chromium
+  cause was not conclusively established.
+- Each asynchronous startup stage has a
+  fifteen-second deadline.
+- The acceptance uses a shared production
+  controller with an isolated window factory.
+- Production HTTPS and WebAuthn remain unverified.
+- Production trust and automatic downloaded
+  update activation remain disabled.
+
+No production account session was opened.
+No production signing key was generated.
+No commit, push or deployment was performed.
+
+
+### 10 December — Verified dashboard health assessment
+
+Batch 111A passed:
+- Sixteen startup and recovery regressions.
+- 311 desktop regressions.
+- Ten backend endpoint regressions.
+- Neutral-document cold startup.
+- Actual signed Expo rendering.
+- Unexpected debugger detachment recovery.
+- Exactly one fresh hosted replacement.
+- Persistent cookies and localStorage preservation.
+
+Batch 112 advances AUTHN-320:
+- Main-process verified-script health counters.
+- Reset health evidence for new document generations.
+- Track blocked resources without retaining request URLs.
+- Bind health assessment to the expected bundle digest.
+- Require active interception and local document ownership.
+- Require settled interception and request correlation.
+- Observe actual application mounting in an isolated world.
+- Require rendered content and interactive elements.
+- Require stable observations across multiple samples.
+- Detect document replacement during observation.
+- Refuse hosted, destroyed or detached renderers.
+- Fixed production origin.
+- Restricted loopback-only acceptance entry point.
+- Bounded observation and assessment deadlines.
+- Twenty independent health regressions.
+- Real signed Expo health acceptance.
+- Hosted replacement health rejection.
+
+Implementation decisions and limitations:
+- The initial health threshold is thirty rendered text
+  characters, one interactive element, and at least
+  one successfully fulfilled signed script.
+- Three stable observations are required by default.
+- These checks are conservative startup health
+  indicators, not proof of correct application behavior.
+- DOM mounting and script delivery do not establish
+  successful authentication or API functionality.
+- Independent backend compatibility revalidation
+  remains mandatory before confirming a trial.
+- Trial confirmation must occur while the selected
+  renderer and document are still valid.
+- Automatic update activation is not yet connected.
+- Production signing and activation remain disabled.
+- Production HTTPS and WebAuthn remain unverified.
+
+No production account session was opened.
+No production signing key was generated.
+No commit, push or deployment was performed.
+
+
+### 10 December — Trial-aware dashboard startup
+
+Batch 112 passed:
+- Twenty health regressions.
+- 331 desktop regressions.
+- Ten backend endpoint regressions.
+- Real signed Expo health assessment.
+- Three stable document observations.
+- Hosted replacement health rejection.
+
+Batch 113 advances AUTHN-320:
+- Explicit independent automatic update trust gate.
+- Verified trial selection when explicitly enabled.
+- Hidden startup until trial validation completes.
+- Main-process document health revalidation.
+- Independent backend compatibility revalidation.
+- Recheck health after asynchronous backend verification.
+- Connect trial confirmation to the runtime controller.
+- Destroy failed trial renderer before recovery.
+- Reject unsuccessful trial in persistent runtime state.
+- Attempt reverified previous local release first.
+- Hosted fallback when no compatible baseline exists.
+- Suppress competing replacement windows during recovery.
+- Preserve normal hosted recovery after confirmation.
+- Ten trial controller regression tests.
+- Integrate the trial-aware controller into main.mjs.
+
+Validation:
+- Trial controller and runtime regression suites.
+- Repeated real Expo health and recovery acceptance.
+- Complete desktop and backend regression suites.
+- Both production trust gates remain disabled.
+
+Outstanding:
+- End-to-end downloaded trial acceptance using real
+  signed downloads, persistent state and Electron.
+- Additional commit-boundary race hardening.
+- Health and renderer lifecycle cancellation review.
+- Real production HTTPS, authentication and WebAuthn.
+- Production signing trust and coordinated publication.
+- Cross-platform CI acceptance.
+
+The trial controller tests use simulated runtime and
+renderer health dependencies. The real Electron probe
+still validates rendering and recovery independently,
+not the complete downloaded trial lifecycle.
+
+The initial opt-in download startup budget is thirty
+seconds. Production activation remains disabled.
+
+No production signing key was generated.
+No real account session was opened.
+No commit, push or deployment was performed.
+
+
+### 10 December — End-to-end downloaded update acceptance
+
+Batch 114 implemented:
+- Final main-process health revalidation at persistent
+  activation state replacement.
+- Cancellation revalidation at the commit boundary.
+- Synchronous guarded atomic state replacement.
+- Regression for health loss at final commit.
+- Shared production and loopback health revalidation.
+
+The original acceptance program generation failed
+because of an incorrectly escaped source boundary.
+
+Batch 114A replaced source extraction with a directly
+authored standalone Electron acceptance program.
+
+Completed acceptance:
+- Actual canonical publication and signing.
+- Real backend publication route handler.
+- Actual HTTP transfer of signed dashboard assets.
+- Same-version newer signed revision selection.
+- Persistent unconfirmed trial state.
+- Actual signed Expo rendering and health assessment.
+- Successful persistent activation.
+- Confirmed release recovery after runtime restart.
+- Correctly signed but unrenderable release rejection.
+- Previous verified local release restoration.
+- Failed release high-water protection.
+- Prevention of repeated unsuccessful trial activation.
+- Persistent HttpOnly cookie and localStorage preservation.
+- Credential-free update downloads.
+- No hosted document fallback during successful rollback.
+- Complete desktop and backend regression suites.
+
+Implementation decisions and limitations:
+- The healthy update contains the existing Expo export
+  with independently signed newer revision metadata.
+- Production URL verification is adapted only within
+  the isolated loopback acceptance transport.
+- Runtime restart persistence is tested using separate
+  controllers, not a complete Electron process restart.
+- The guarded rename prevents JavaScript event-loop
+  interleaving, not every possible external renderer
+  failure or filesystem durability failure.
+- Production main-process authentication and real HTTPS
+  acceptance remain outstanding.
+- Both production trust gates remain disabled.
+
+No production signing key was generated.
+No real account session was opened.
+No commit, push or deployment was performed.
+
+
+### 10 December — Production download transport hardening
+
+Batch 114A passed:
+- 56 focused persistent activation regressions.
+- 342 complete desktop regressions.
+- Ten backend endpoint regressions.
+- Actual download of all 36 signed assets.
+- Healthy signed release activation.
+- Persistent confirmed release recovery.
+- Broken signed release rejection.
+- Previous verified local release restoration.
+- Failed release high-water protection.
+- Cookie and localStorage preservation.
+- Credential-free update downloads.
+
+Batch 115 advances production readiness:
+- Hold download admission through response completion.
+- Release admission only after filesystem work and
+  response transmission settle.
+- Prevent double release on finish and close.
+- Preserve admission during early client disconnect.
+- Return Retry-After on download saturation.
+- Validate opened publication file identity.
+- Use no-follow file opening where supported.
+- Four additional backend admission regressions.
+- Dedicated proposed Nginx desktop update location.
+- Separate desktop distribution rate budget.
+- Disable proxy compression for signed assets.
+- Strip account cookies and authorization headers.
+- Disable proxy cache and temporary response files.
+- Preserve existing ordinary account location.
+- Repeat real end-to-end update acceptance.
+
+Implementation decisions and limitations:
+- Backend distribution concurrency remains four.
+- The proposed Nginx update rate is sixteen requests
+  per second per IP, with a paced burst of 64.
+- Backend response completion measures transmission
+  to the immediate peer, which may be Nginx rather
+  than the final desktop client.
+- Retry-After advertises temporary saturation; bounded
+  client retries still require implementation review.
+- The repository Nginx configuration has not been
+  installed or validated on the production server.
+- Existing deployed upstream addresses and TLS
+  configuration must be inspected before deployment.
+- No production HTTPS or WebAuthn acceptance yet.
+- Production signing and both trust gates remain disabled.
+
+Every prepared production application release must
+synchronize the production web dashboard, even if
+no API source changes accompany the release.
+
+No production server configuration was modified.
+No server restart or Nginx reload was performed.
+No production signing key was generated.
+No real account session was opened.
+No commit, push or deployment was performed.
+
+
+### 10 December — Network resilience and interception scope
+
+Batch 115 passed:
+- 342 desktop regressions.
+- Fourteen backend update regressions.
+- Download admission and early disconnect acceptance.
+- Repeated complete Electron update and rollback acceptance.
+- Proposed repository-only Nginx distribution channel.
+
+Batch 116 advances AUTHN-320:
+- Bounded retry for HTTP 429 and 503 responses.
+- Honor bounded Retry-After instructions.
+- Maximum three attempts per download request.
+- Shared original deadline and cancellation signal.
+- Preserve credential-free fixed-origin requests.
+- No retry of malformed responses or integrity failures.
+- Ten additional transport retry regressions.
+- Narrow Chromium interception to documents and
+  reserved dashboard asset namespaces.
+- Exclude ordinary API traffic from request correlation.
+- Refuse unexpected request types for local assets.
+- Preserve native network behavior for account mutations.
+- Exercise 160 actual concurrent fixture API requests.
+- Exercise POST body and HttpOnly cookie preservation.
+- Repeat real signed update and renderer recovery tests.
+
+Implementation decisions and limitations:
+- Temporary HTTP response retry does not retry arbitrary
+  network exceptions.
+- Retry-After delays over two seconds cause the current
+  download attempt to fail safely.
+- Download attempts retain the original request deadline.
+- The API isolation probe uses a synthetic loopback
+  endpoint, not production account mutations.
+- Unexpected resource types in reserved local asset
+  namespaces are blocked rather than served unsigned.
+- Broader navigation and authentication flows still
+  require real production acceptance.
+- Production signing and both trust gates remain disabled.
+- Production Nginx configuration remains unchanged.
+
+No production signing key was generated.
+No real account session was opened.
+No commit, push or deployment was performed.
+
+
+### 10 December — App-container release regression reconciliation
+
+Batch 117 found two application-data regression failures.
+
+Batch 117A independently reproduced both failures
+in the committed 1.9.12 baseline and the current
+working tree.
+
+The existing API deliberately forbids account-holder
+uploads, overwrites and folder creation within
+application containers.
+
+Batch 117B:
+- Update obsolete tests to require dashboard upload
+  and overwrite denial.
+- Verify denied replacement leaves original bytes
+  and charged storage unchanged.
+- Preserve editable-file rename and deletion.
+- Preserve denial of noneditable file deletion.
+- Reject dashboard access to application upload
+  mutation endpoints.
+- Use an authorized application-created file for
+  subsequent backup and snapshot fixtures.
+- Reject dashboard regular folder and library creation.
+- Verify application-owned PDF library creation
+  using Manage PDF libraries permission.
+- Verify automatic library type detection and reset.
+- Correct the app-container documentation introduction.
+- Preserve existing application file authorization.
+
+Limitations:
+- The snapshot fixture now uses a newly created file
+  rather than testing legacy dashboard replacement.
+- Historical replacement recovery coverage requires
+  a separate review; replacement is not being
+  re-enabled for account holders.
+- The remainder of the public app-container
+  documentation requires consistency review.
+- Physical device and authenticated production
+  acceptance remain outstanding.
+
+Production preflight:
+- Production remains 1.9.12 on upstream 18938.
+- Root filesystem is 87 percent used.
+- Data filesystem has approximately 26 GB available.
+- Seven web/API containers are running.
+- Automatic backup timer is enabled but inactive.
+
+No production server modifications were performed.
+No authorization restrictions were relaxed.
+No production signing key was generated.
+No commit, push or deployment was performed.
+
+
+### AUTHN-332 — App-granted Writable reverse permission
+
+Status: Queued
+Assigned implementation: Agentic model
+Requested: 10 December 2026
+
+Introduce an application-to-account-holder reverse
+permission named Writable, exposed alongside Browseable
+for individual files, folders and libraries inside
+application-owned user containers.
+
+Unlike ordinary delegated permissions, this permission
+is granted by the application to the account holder.
+Writable affects only account-holder access. It must
+not restrict or expand the application's existing
+authorized access.
+
+Example:
+A Spotify-like application can expose a Browseable
+and Writable Music library in its own container,
+allowing the account holder to upload local songs
+through X-Center ID or Finder without routing every
+upload through the application's own interface.
+
+Requirements:
+- Individual Writable permission for every file,
+  folder and library, regardless of library kind.
+- Define explicit root-container creation permissions.
+- Expose Writable alongside Browseable in application
+  APIs, SDKs and relevant developer interfaces.
+- Allow authorized user uploads, file creation,
+  content replacement and editing.
+- Support folder and library management where the
+  application grants the required permissions.
+- Define safe inheritance and default permissions
+  for newly created child entries.
+- Preserve explicit read-only descendants.
+- Prevent moving or copying entries from bypassing
+  permissions at either source or destination.
+- Preserve library type detection and validation.
+- Preserve existing quotas, revision checks, encrypted
+  storage, protected-folder rules and account isolation.
+- Recheck permissions before upload initialization,
+  chunk acceptance and final atomic commit.
+- Immediately enforce application permission revocation.
+- Prevent account holders from changing their own
+  Browseable or Writable authorization flags.
+- Preserve app access under existing app_data and
+  library-management authorization scopes.
+- Existing containers must not silently become writable.
+- Reconcile legacy Editable semantics and migration
+  without expanding existing user permissions.
+- Keep service-owned app storage private.
+- Keep developer database-record permissions separate.
+- Support web, iOS, Android, desktop, Finder/WebDAV
+  and macOS File Provider consistently.
+- Update SDKs, public documentation, integration skill,
+  API descriptors and migration guidance.
+
+Acceptance:
+- Browseable read-only application library.
+- Browseable and Writable Music library accepting
+  user-originated compatible audio uploads.
+- Independent writable and read-only files.
+- Nested folder permission enforcement.
+- Explicit denial of unauthorized root creation.
+- Revocation during an unfinished upload.
+- Cross-account and cross-application isolation.
+- Rejection of user attempts to grant themselves access.
+- Application access unaffected by Writable changes.
+- Legacy container migration without privilege expansion.
+- Consistent permissions in every supported client.
+
+The inheritance model, exact relationship with Editable,
+and whether Writable includes every destructive operation
+require explicit design review before implementation.
+
+This task is queued for the agentic model.
+Do not implement it as part of the current 1.9.13
+release preparation.
+
+
+### 10 December — Permanent desktop dashboard signing identity
+
+Batch 119 production maintenance:
+- Retained active production revision 73ea607.
+- Retained immediate rollback revision 5b73fd5.
+- Stopped five superseded web/API containers.
+- Preserved all stopped containers and Docker images.
+- Restored the existing automatic backup timer.
+- Persistent timer triggered a missed backup.
+- Public revision and OIDC discovery passed.
+- SMTP and IMAP remained active.
+- Stopped containers reported exit status 137.
+- Root storage remains constrained.
+- No Docker pruning or Nginx reload performed.
+
+Batch 120 permanent signing identity:
+- Dedicated Ed25519 dashboard distribution key.
+- Separate from existing Android release signing.
+- Private signing identity remains outside the checkout.
+- Repository records only the public SPKI PEM.
+- Public key SHA-256 fingerprint:
+  aec62495cb8fb36c23cb2136b7b505d7c88627d0bd229f3737912887b4da2f41
+- Key correspondence and challenge signatures verified.
+- Existing identities must never be silently replaced.
+- Production signing should occur on a trusted local
+  release workstation, not in installer matrix jobs.
+- Distribute only verified signed public artifacts.
+- Permanent private key must never be included in
+  source control, build artifacts or public storage.
+- Encrypted offline backup of the private key is
+  required before relying on this identity permanently.
+- Key rotation and recovery require explicit planning.
+- Production runtime trust remains disabled.
+- Production automatic update trials remain disabled.
+- Preview builds still use disposable signing keys.
+- Canonical production build input integration is next.
+
+AUTHN-332 remains queued for agentic implementation.
+
+No permanent production dashboard was published.
+No private key was transferred to GitHub or the server.
+No production application deployment was performed.
+
+
+### AUTHN-333 — GitHub Actions production deployment automation
+
+Status: Queued
+Assigned implementation: Agentic model
+Requested: 10 December 2026
+
+Introduce a GitHub Actions workflow for deploying
+X-Center ID to the existing production appliance.
+
+Automate the deployment infrastructure already used
+by the manual release process. Do not replace it
+with a new hosting architecture, database system,
+container orchestration platform or deployment model.
+
+Requirements:
+
+Deployment orchestration:
+- Deploy an exact verified Git source revision.
+- Require successful source quality checks.
+- Support explicit workflow_dispatch deployment.
+- Support an approved release workflow integration.
+- Use protected production environments and approval
+  gates where available.
+- Serialize production deployments with concurrency
+  control and an appliance-side deployment lock.
+- Never deploy untrusted pull request code.
+- Use restricted deployment credentials and verified
+  SSH host identity.
+- Do not expose unrestricted appliance root access
+  to arbitrary GitHub workflow jobs.
+- Keep secrets out of logs, artifacts and source.
+
+Preserve existing infrastructure:
+- Reuse the current production runtime image and
+  dependency mounts when compatible.
+- Preserve versioned web/API containers.
+- Preserve revision-specific deployment directories.
+- Preserve production state and configuration mounts.
+- Stage candidate containers on unused loopback ports.
+- Preserve existing Nginx issuer and sample-app routing.
+- Preserve existing TLS, SMTP and IMAP configuration.
+- Do not restart unrelated appliance services.
+- Preserve existing storage mount safety requirements.
+
+Backup and rollback:
+- Verify available storage, memory and required mounts.
+- Verify backup infrastructure is healthy.
+- Create consistent online pre-deployment SQLite
+  snapshots of every production database.
+- Require successful database integrity checks.
+- Preserve backup manifests and deployment receipts.
+- Preserve previous Nginx configuration.
+- Validate the candidate before changing public routing.
+- Validate Nginx before reloading it.
+- Verify public revision, OIDC discovery and relevant
+  authorization boundaries after cutover.
+- Automatically restore previous routing on failure.
+- Preserve the immediate known-good rollback container.
+- Retain older deployment files and stopped containers
+  according to the existing retention policy.
+- Never automatically restore an old database snapshot
+  over newer production writes.
+- Define migration compatibility and explicit recovery
+  procedures for releases that cannot safely roll back.
+- Avoid unrestricted Docker pruning.
+
+Synchronized release requirements:
+- Every prepared production app release must update
+  the production web dashboard, including releases
+  without API source changes.
+- Keep web, desktop, iOS and Android marketing versions
+  synchronized.
+- Integrate canonical signed desktop dashboard assets.
+- Verify dashboard version, revision, digest, signature
+  and API compatibility before publishing.
+- Preserve the permanent desktop signing identity.
+- Automatically generate canonical signed dashboard
+  release artifacts in GitHub Actions.
+- Use the existing permanent Ed25519 signing identity
+  from AUTHNJS_DESKTOP_DASHBOARD_SIGNING_KEY.
+- Access the secret only through the dedicated
+  dashboard-signing environment restricted to the
+  trusted testing branch.
+- Verify the secret-derived public key matches the
+  permanent repository public key before signing.
+- Never generate a replacement permanent key inside CI.
+- Perform signing in one isolated canonical job.
+- Installer matrix jobs and deployment jobs consume
+  only signed public artifacts and release receipts.
+- Never expose the private key to the production
+  appliance, preview jobs or untrusted workflows.
+- Keep the private key outside the checkout and remove
+  temporary signing material after signing.
+- Preserve monotonic release sequences across CI runs,
+  reruns and independently published web revisions.
+- Do not reset the production publication sequence
+  by signing into an empty temporary repository.
+- Support automated nightly and approved production
+  releases without requiring the user's Mac online.
+- Preserve native and desktop artifact source receipts.
+- Keep preview builds distinct from public releases.
+
+Operations and observability:
+- Provide dry-run and staging validation modes.
+- Report deployment stages and health checks.
+- Record exact source revision and release version.
+- Record container names, ports and backup locations.
+- Record previous and new deployment identities.
+- Provide actionable failure messages.
+- Provide a controlled manual rollback workflow.
+- Detect and report failed scheduled backups.
+- Preserve existing production operational documentation.
+
+Acceptance:
+- Successful isolated staging deployment.
+- Deployment with unchanged API source.
+- Deployment with compatible API changes.
+- Rejection of incompatible database migrations.
+- Backup failure blocks production cutover.
+- Candidate startup failure leaves production unchanged.
+- Nginx validation failure leaves production unchanged.
+- Failed public health check restores prior routing.
+- Concurrent deployments cannot overlap.
+- Untrusted revisions cannot access production credentials.
+- No production user writes are lost during rollback.
+- SMTP and IMAP remain operational.
+- Correct signed dashboard revision is published.
+- All existing manual recovery procedures remain usable.
+
+Prefer implementing reusable, tested deployment scripts
+that GitHub Actions invokes rather than embedding the
+entire production deployment procedure in YAML.
+
+Do not enable unattended production deployments until
+the complete staging and rollback workflow is verified.
+
+This task is queued for the agentic model.
+Do not implement it during current 1.9.13 preparation.
+
+
+### 10 December — Automated permanent dashboard signing
+
+The user explicitly selected GitHub Actions Secrets
+instead of local-only signing to support full
+release and deployment automation.
+
+This supersedes the earlier local-only signing plan.
+
+- Repository: Xarber/xcenter-id.
+- Environment: dashboard-signing.
+- Initial permitted branch: testing.
+- Secret: AUTHNJS_DESKTOP_DASHBOARD_SIGNING_KEY.
+- Algorithm: Ed25519.
+- Permanent public identity is unchanged.
+- Local private key remains retained.
+- CI must verify the derived public identity before
+  signing any production dashboard.
+- Private signing material must never appear in source,
+  logs, public artifacts or production server storage.
+- Disposable preview signing remains separate.
+- Automatic signing must preserve durable release
+  sequence allocation and prevent conflicting releases.
+- GitHub Secrets is not a retrievable key backup.
+- An independent encrypted recovery copy remains
+  necessary for permanent signing identity recovery.
+
+AUTHN-333 now requires automated canonical signing,
+production deployment and rollback integration.
+
+Production runtime activation remains disabled pending
+release acceptance.
+
+
+### 10 December — Production backup infrastructure repair
+
+Batch 122:
+- Permanent dashboard signing secret registered in
+  the dashboard-signing GitHub Actions environment.
+- Environment restricted to the testing branch.
+- Local signing identity retained.
+- AUTHN-333 updated for automated canonical signing.
+- Secret identity verification inside CI remains pending.
+
+Batch 123:
+- Repair obsolete unversioned container discovery.
+- Discover active production revision using local
+  HTTPS routing with certificate verification.
+- Verify matching running versioned container and
+  direct loopback revision.
+- Support current and historical revision-directory
+  layouts.
+- Validate runtime image and production state mount.
+- Preserve read-only source database access.
+- Prevent overlapping backup service executions.
+- Stage snapshots in a hidden incomplete directory.
+- Verify the full database inventory.
+- Require independent SQLite quick_check for each copy.
+- Publish only verified snapshots.
+- Record source revision, container and verification.
+- Preserve the previous installed backup script.
+- Execute and verify the repaired systemd service.
+- Preserve the existing automatic backup timer.
+
+Limitations:
+- Individual SQLite snapshots are transactionally
+  consistent, not a simultaneous transaction across
+  all separate databases.
+- Backup-only locking does not yet serialize releases.
+  AUTHN-333 must coordinate deployment and backup locks.
+- Incomplete snapshot directories are retained for
+  investigation and require controlled cleanup.
+- The minimum expected inventory is seven databases.
+- Snapshot retention and recovery testing remain
+  separate operational tasks.
+- Production signing and runtime update activation
+  remain separate from this backup repair.
+
+No production application deployment was performed.
+No production database was overwritten or restored.
+No live web/API container was restarted.
+No Docker images or historical backups were deleted.
+
+
+### 10 December — Permanent CI signing and 1.9.13 preparation
+
+- Production backup service repaired successfully.
+- All seven SQLite databases backed up and verified.
+- Verified snapshot:
+  /srv/xcenter/data/xcenter-id-backups/snapshot-20261210T060424Z
+- Automatic backup timer active.
+- Production remains revision 73ea607.
+
+Permanent CI signing:
+- Separate trusted testing-branch release workflow.
+- Export dashboard once without signing secrets.
+- Sign in the restricted dashboard-signing environment.
+- Verify permanent public identity before signing.
+- No dependency installation in the secret-bearing job.
+- Share one canonical signed dashboard across installers.
+- Preserve disposable preview signing separately.
+- Allocate CI sequences from workflow run number and attempt.
+- Reject explicit sequence reuse against local signed inventory.
+
+Limitations:
+- CI sequence allocation assumes a stable workflow identity.
+- Production publication must additionally compare against
+  durable signed production history before activation.
+- No permanent private signing key is written into the
+  repository or included in build artifacts.
+- CI signing identity must still pass its first real run.
+- Production runtime trust remains disabled pending HTTPS
+  and authenticated acceptance.
+- AUTHN-333 deployment automation remains queued.
+
+Prepare synchronized marketing version 1.9.13 and
+native build number 58.
+
+AUTHN-332 and AUTHN-333 remain agentic implementation tasks.
