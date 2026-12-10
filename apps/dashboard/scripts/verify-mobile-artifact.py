@@ -1,0 +1,195 @@
+import os
+import re
+import sys
+import ssl
+import json
+import hashlib
+import pathlib
+import plistlib
+import zipfile
+
+Path = pathlib.Path
+
+artifact = Path(sys.argv[1]).resolve()
+expected = json.loads(Path(sys.argv[2]).read_text())
+destination = Path(sys.argv[3]).resolve()
+
+platform = expected["platform"]
+runtime = expected["runtimeVersion"]
+
+assert re.fullmatch(r"[a-f0-9]{40,64}", runtime)
+assert expected["revision"] == os.environ["GITHUB_SHA"]
+
+root = Path(__file__).resolve().parent.parent
+
+certificate = (
+    root / "certs/mobile-update-certificate.pem"
+).read_bytes()
+
+assert hashlib.sha256(
+    certificate
+).hexdigest() == expected["certificateSha256"]
+
+config = json.loads(
+    (root / "app.json").read_text()
+)["expo"]
+
+
+def digest_file(path):
+
+    digest = hashlib.sha256()
+
+    with path.open("rb") as file:
+        while True:
+            data = file.read(1024 * 1024)
+
+            if not data:
+                break
+
+            digest.update(data)
+
+    return digest.hexdigest()
+
+
+def one(items, label):
+
+    assert len(items) == 1, (label, items)
+
+    return items[0]
+
+
+with zipfile.ZipFile(artifact) as archive:
+
+    names = archive.namelist()
+
+    if platform == "ios":
+
+        plist_path = one([
+            name for name in names
+            if re.fullmatch(
+                r"(?:Payload/)?[^/]+\.app/Expo\.plist",
+                name
+            )
+        ], "main application Expo.plist")
+
+        app = plist_path.rsplit("/", 1)[0]
+
+        expo = plistlib.loads(
+            archive.read(plist_path)
+        )
+
+        info = plistlib.loads(
+            archive.read(app + "/Info.plist")
+        )
+
+        assert info["CFBundleIdentifier"] == \
+            config["ios"]["bundleIdentifier"]
+
+        assert info["CFBundleShortVersionString"] == \
+            config["version"]
+
+        assert str(info["CFBundleVersion"]) == \
+            str(config["ios"]["buildNumber"])
+
+        assert expo["EXUpdatesEnabled"] is True
+
+        assert expo["EXUpdatesURL"] == \
+            config["updates"]["url"]
+
+        metadata = expo["EXUpdatesCodeSigningMetadata"]
+
+        if isinstance(metadata, str):
+            metadata = json.loads(metadata)
+
+        assert metadata["keyid"] == "main"
+        assert metadata["alg"] == "rsa-v1_5-sha256"
+
+        assert ssl.PEM_cert_to_DER_cert(
+            expo["EXUpdatesCodeSigningCertificate"]
+        ) == ssl.PEM_cert_to_DER_cert(
+            certificate.decode()
+        )
+
+        assert not expo.get(
+            "EXUpdatesDisableAntiBrickingMeasures",
+            False
+        )
+
+        configured = expo["EXUpdatesRuntimeVersion"]
+
+        if configured == "file:fingerprint":
+
+            fingerprint_path = one([
+                name for name in names
+                if name.startswith(app + "/")
+                and name.endswith(
+                    "/EXUpdates.bundle/fingerprint"
+                )
+            ], "iOS compiled runtime fingerprint")
+
+            observed = archive.read(
+                fingerprint_path
+            ).decode().strip()
+
+        else:
+
+            observed = configured
+
+        native_config_verified = True
+
+    elif platform == "android":
+
+        if artifact.suffix == ".apk":
+            fingerprint_path = "assets/fingerprint"
+
+        elif artifact.suffix == ".aab":
+            fingerprint_path = "base/assets/fingerprint"
+
+        else:
+            raise ValueError("Unsupported Android artifact")
+
+        assert names.count(fingerprint_path) == 1
+
+        observed = archive.read(
+            fingerprint_path
+        ).decode().strip()
+
+        # Android compiled manifest and OTA certificate
+        # validation remain an additional publication gate.
+        native_config_verified = False
+
+    else:
+
+        raise ValueError("Unsupported platform")
+
+print("Platform:", platform)
+print("Expected runtime:", runtime)
+print("Compiled runtime:", observed)
+
+assert observed == runtime, (
+    "Compiled runtime differs from resolved runtime",
+    platform,
+    runtime,
+    observed
+)
+
+receipt = {
+    **expected,
+    "version": config["version"],
+    "artifact": artifact.name,
+    "artifactSha256": digest_file(artifact),
+    "artifactBytes": artifact.stat().st_size,
+    "embeddedRuntimeVersion": observed,
+    "runtimeVerified": True,
+    "nativeConfigVerified": native_config_verified,
+    "workflowRun": os.environ["GITHUB_RUN_ID"],
+    "workflowAttempt": os.environ["GITHUB_RUN_ATTEMPT"],
+    "publicationAuthorized": False
+}
+
+with destination.open("x") as file:
+
+    json.dump(receipt, file, indent=2)
+    file.write("\n")
+
+print(json.dumps(receipt, indent=2))

@@ -7680,11 +7680,10 @@ iOS:
 
 ### AUTHN-340 — Self-hosted signed Expo mobile OTA updates
 
-- Status: Queued
-- Assigned implementation: Agentic model
+- Status: In progress
+- Implementation: Active current development
 - Requested: 2026-12-10
-- Implementation deferred until agentic handoff.
-- Not part of current 1.9.13 activation work.
+- Promoted from the agentic queue at user's request.
 
 - Implement the official Expo Updates protocol on X-Center ID
   infrastructure instead of relying on Expo's hosted service.
@@ -7754,3 +7753,100 @@ Release acceptance:
   until the activation build is tested.
 - Do not request further blocked manual QA before
   corresponding corrections become available.
+
+
+### 10 December — Mobile OTA phase 1 continuation
+
+- SDK-compatible expo-updates dependency installed.
+- Independent mobile RSA signing identity generated.
+- Certificate expires December 2031.
+- Private signing key retained outside repository.
+- Signed manifest and immutable asset delivery implemented.
+- Initial ten protocol regression tests passed.
+- Mobile update namespace remains disabled on production.
+- Expo public configuration intentionally excludes
+  code-signing certificate and metadata properties.
+- Validate full build config separately from public config.
+- Use Expo public application configuration in OTA manifests.
+- Test both real native exports using fixture runtime IDs.
+- Never promote fixture manifests to production.
+- Actual installed binary fingerprints must be verified
+  before matching production OTA publications.
+- Preserve embedded fallback and native anti-bricking measures.
+
+Desktop:
+- Activation workflow 48503487331 succeeded on every platform.
+- Verify and stage its exact canonical signed dashboard.
+- Deploy matching hosted dashboard independently of mobile work.
+- Mobile source changes are not part of that desktop artifact.
+
+Remaining mobile requirements:
+- Harden atomic publication and durability.
+- Enforce immutable asset integrity on publication.
+- Validate Expo content negotiation and no-update behavior.
+- Add signed rollback directives.
+- Bind update publication to exact native build receipts.
+- Automate signing via a protected GitHub environment.
+- Deploy scoped production update routes.
+- Build OTA-enabled native artifacts.
+- Exercise actual iOS and Android update clients.
+
+AUTHN-334 through AUTHN-339 remain queued.
+
+
+### 10 December — Desktop activation publication
+
+- Version 1.9.13 remains synchronized.
+- Activation revision ab79ec7.
+- Permanent CI workflow 48503487331 passed all platforms.
+- Windows installer verification correction accepted by CI.
+- Both runtime activation gates enabled in new installers.
+- Canonical desktop dashboard sequence advanced to 2001.
+- Exact signed activation dashboard deployed to production.
+- All 37 production HTTPS assets independently verified.
+- Now Playing styling correction deployed.
+- Existing Finder-specific rate-limit mitigation preserved.
+- Previous signed release and rollback container retained.
+- Backup service verified against the new active revision.
+
+Outstanding:
+- Real authenticated desktop activation acceptance.
+- Actual installed client update and recovery acceptance.
+- Finder concurrent upload correctness after mitigation.
+- iOS share extension signing and handoff correction.
+- Native mobile OTA compatibility and publication hardening.
+
+Mobile OTA source remains uncommitted and was not
+included in this production deployment.
+
+
+### 10 December — Native OTA integration recovery
+
+AUTHN-340 remains active current development.
+
+- Mobile publication durability tests: 15/15 passed.
+- Desktop update route tests: 14/14 passed.
+- Use fingerprint.config.cjs for CommonJS configuration
+  in the dashboard's ES module package.
+- Include native preparation scripts and the public
+  update certificate in the runtime fingerprint.
+- Verify reproducible local runtime resolution.
+- Verify actual compiled IPA, simulator, APK and AAB
+  runtime fingerprints in native CI.
+- Record artifact hashes, workflow identity and revision.
+- Verify compiled iOS OTA trust configuration.
+- Export corresponding unsigned mobile update candidates.
+- Preserve embedded fallback and anti-bricking measures.
+- Keep publication authorization disabled.
+
+Remaining publication gates:
+- Verify compiled Android OTA trust configuration.
+- Check device/simulator and APK/AAB runtime consistency.
+- Verify signed rollback directives.
+- Verify genuine native-client protocol interoperability.
+- Configure protected mobile signing and release automation.
+- Deploy credential-free mobile HTTPS delivery.
+- Prepare synchronized production release and web export.
+- Perform actual installed-device OTA acceptance.
+
+No new agentic features implemented.

@@ -29,6 +29,10 @@ import {
   createDesktopBundleRoutes,
   desktopBundleNamespace
 } from './desktop-bundle-routes.mjs';
+import {
+  createMobileUpdateRoutes,
+  mobileUpdateNamespace
+} from './mobile-updates.mjs';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createAccountFiles } from './account-files.mjs';
@@ -46,6 +50,12 @@ import { createIdentityProvider } from './oidc.mjs';
 const root = resolve(process.env.AUTHNJS_WEB_ROOT ?? '/web');
 const desktopBundleRoutes=createDesktopBundleRoutes({
   root:process.env.AUTHNJS_DESKTOP_BUNDLE_ROOT
+});
+const mobileUpdateRoutes=createMobileUpdateRoutes({
+  root:process.env.AUTHNJS_MOBILE_UPDATE_ROOT,
+  certificate:process.env.AUTHNJS_MOBILE_UPDATE_CERTIFICATE
+    ?readFileSync(process.env.AUTHNJS_MOBILE_UPDATE_CERTIFICATE)
+    :null
 });
 const configuration = process.env.AUTHNJS_OIDC_CONFIG ? JSON.parse(readFileSync(process.env.AUTHNJS_OIDC_CONFIG, 'utf8')) : null;
 const sandbox=validateSandbox(configuration,process.env);
@@ -296,6 +306,20 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     return;
   }
   const externalSample=sampleOrigins.has(forwardedOrigin)&&req.headers['x-forwarded-proto']==='https';
+  if(mobileUpdateNamespace(path)){
+    if(sandbox||externalSample||
+       forwardedOrigin!==origin||
+       req.headers['x-forwarded-proto']!=='https'){
+      return res.writeHead(404,{'Cache-Control':'no-store'}).end();
+    }
+
+    void mobileUpdateRoutes(req,res).catch(()=>{
+      if(!res.headersSent)
+        res.writeHead(503,{'Cache-Control':'no-store'});
+      res.end();
+    });
+    return;
+  }
   if(desktopBundleNamespace(path)){
     if(sandbox||externalSample||
        forwardedOrigin!==origin||
