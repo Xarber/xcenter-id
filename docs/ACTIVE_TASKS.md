@@ -8388,3 +8388,36 @@ No production activation performed.
 No production deployment wrapper enabled.
 No private key transferred.
 Agentic queue remains unchanged.
+
+
+### 10 December — Actual release delivery preparation
+
+Batch 143:
+- Mobile staging and activation suites passed 35/35.
+- Activation infrastructure revision 39a7afe pushed.
+- Both iOS native builds passed compiled OTA verification.
+
+Batch 144:
+- Add dashboard-only mode to existing desktop release CI.
+- Preserve full desktop installer builds as the default.
+- Preserve the existing permanent signing identity and
+  monotonic sequence allocation across full and OTA builds.
+- Implement authenticated GitHub mobile candidate retrieval.
+- Verify native and signing workflow source and run identity.
+- Require the exact signing artifact name and attempt.
+- Verify the GitHub artifact archive SHA-256 digest.
+- Extract archives with bounded size and safe paths.
+- Independently verify signed manifests and assets.
+- Provide explicit public-key-only activation entrypoint.
+- Prepare production mobile publication and trust storage.
+- Install only the pinned public RSA certificate.
+- Keep candidate storage private and root-owned.
+- Do not automatically activate a downloaded candidate.
+- Dispatch canonical desktop dashboard signing.
+- Dispatch mobile signing only after native validation.
+
+Production routing and application containers unchanged.
+No mobile update pointer activated.
+No native rebuild required by these infrastructure changes.
+
+Agentic queue remains unchanged.

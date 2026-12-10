@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+test "$#" -eq 5 || {
+  echo "Usage: $0 NATIVE_RUN NATIVE_SHA SIGNING_RUN SIGNING_SHA VERSION" >&2
+  exit 1
+}
+
+NATIVE_RUN="$1"
+NATIVE_SHA="$2"
+SIGNING_RUN="$3"
+SIGNING_SHA="$4"
+VERSION="$5"
+
+[[ "$NATIVE_RUN" =~ ^[1-9][0-9]*$ ]]
+[[ "$SIGNING_RUN" =~ ^[1-9][0-9]*$ ]]
+[[ "$NATIVE_SHA" =~ ^[a-f0-9]{40}$ ]]
+[[ "$SIGNING_SHA" =~ ^[a-f0-9]{40}$ ]]
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+
+REPO="Xarber/xcenter-id"
+
+ROOT="$(git rev-parse --show-toplevel)"
+
+umask 077
+
+BASE="$HOME/.local/share/xcenter-id/mobile-update-staging"
+
+mkdir -p "$BASE"
+
+BASE="$(cd "$BASE" && pwd -P)"
+
+WORK="$(mktemp -d "$BASE/github-candidate.XXXXXX")"
+
+echo "Candidate workspace: $WORK"
+
+gh api \
+  "repos/$REPO/actions/runs/$NATIVE_RUN" \
+  > "$WORK/native-run.json"
+
+gh api \
+  "repos/$REPO/actions/runs/$SIGNING_RUN" \
+  > "$WORK/signing-run.json"
+
+verify_run() {
+  local file="$1"
+  local sha="$2"
+  local workflow="$3"
+  local run="$4"
+
+  jq -e \
+    --arg sha "$sha" \
+    --arg workflow "$workflow" \
+    --arg repo "$REPO" \
+    --arg run "$run" \
+    '
+      (.id|tostring) == $run and
+      .head_sha == $sha and
+      .head_branch == "testing" and
+      .head_repository.full_name == $repo and
+      .path == $workflow and
+      .event == "workflow_dispatch" and
+      .status == "completed" and
+      .conclusion == "success"
+    ' "$file" >/dev/null
+}
+
+verify_run \
+  "$WORK/native-run.json" \
+  "$NATIVE_SHA" \
+  ".github/workflows/native-preview.yml" \
+  "$NATIVE_RUN"
+
+verify_run \
+  "$WORK/signing-run.json" \
+  "$SIGNING_SHA" \
+  ".github/workflows/mobile-update-signing.yml" \
+  "$SIGNING_RUN"
+
+NATIVE_ATTEMPT="$(jq -er \
+  '.run_attempt|tostring' \
+  "$WORK/native-run.json")"
+
+SIGNING_ATTEMPT="$(jq -er \
+  '.run_attempt|tostring' \
+  "$WORK/signing-run.json")"
+
+NAME="X-Center-ID-signed-mobile-$NATIVE_SHA-$SIGNING_RUN-$SIGNING_ATTEMPT"
+
+gh api \
+  "repos/$REPO/actions/runs/$SIGNING_RUN/artifacts?per_page=100" \
+  > "$WORK/artifacts.json"
+
+jq -e \
+  --arg name "$NAME" \
+  --arg run "$SIGNING_RUN" \
+  --arg sha "$SIGNING_SHA" \
+  '
+    [
+      .artifacts[] |
+      select(
+        .name == $name and
+        .expired == false and
+        (.workflow_run.id|tostring) == $run and
+        .workflow_run.head_sha == $sha
+      )
+    ] |
+    if length == 1 then .[0] else error("Expected one exact artifact") end
+  ' "$WORK/artifacts.json" \
+  > "$WORK/artifact.json"
+
+ARTIFACT_ID="$(jq -er '.id' "$WORK/artifact.json")"
+
+DIGEST="$(jq -er '.digest' "$WORK/artifact.json")"
+
+SIZE="$(jq -er '.size_in_bytes' "$WORK/artifact.json")"
+
+[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+[[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+[[ "$SIZE" =~ ^[1-9][0-9]*$ ]]
+
+test "$SIZE" -le 1090519040
+
+echo "Exact authenticated artifact: $ARTIFACT_ID"
+echo "Expected digest: $DIGEST"
+
+gh api \
+  "repos/$REPO/actions/artifacts/$ARTIFACT_ID/zip" \
+  > "$WORK/candidate.zip"
+
+test "$(wc -c < "$WORK/candidate.zip" | tr -d '[:space:]')" \
+  = "$SIZE"
+
+OBSERVED="$(shasum -a 256 \
+  "$WORK/candidate.zip" |
+  awk '{print $1}')"
+
+test "sha256:$OBSERVED" = "$DIGEST"
+
+echo "GitHub artifact archive digest verified."
+
+python3 "$ROOT/deploy/xcenter/unpack-mobile-candidate.py" \
+  "$WORK/candidate.zip" \
+  "$WORK/candidate"
+
+node "$ROOT/deploy/xcenter/stage-mobile-update.mjs" \
+  "$WORK/candidate" \
+  "$WORK/verified" \
+  "$ROOT/apps/dashboard/certs/mobile-update-certificate.pem" \
+  "$NATIVE_SHA" \
+  "$SIGNING_SHA" \
+  "$VERSION" \
+  "$NATIVE_RUN" \
+  "$NATIVE_ATTEMPT" \
+  "$SIGNING_RUN" \
+  "$SIGNING_ATTEMPT"
+
+echo "Verified original candidate: $WORK/candidate"
+echo "Independent staging receipt: $WORK/verified/staging-receipt.json"
+echo "Authenticated GitHub provenance: $WORK/artifact.json"
+echo "No production activation performed."

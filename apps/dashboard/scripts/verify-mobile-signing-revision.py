@@ -32,6 +32,10 @@ allowed = {
     "deploy/xcenter/id.xcenter.it.conf",
     "deploy/xcenter/stage-mobile-update.mjs",
     "deploy/xcenter/activate-mobile-update.mjs",
+    ".github/workflows/desktop-release.yml",
+    "deploy/xcenter/activate-mobile-update-cli.mjs",
+    "deploy/xcenter/fetch-mobile-candidate.sh",
+    "deploy/xcenter/unpack-mobile-candidate.py",
     "deploy/xcenter/stage-mobile-update.test.mjs",
     "docs/ACTIVE_TASKS.md"
 }

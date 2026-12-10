@@ -2,6 +2,12 @@ name: Desktop release builds
 
 on:
   workflow_dispatch:
+    inputs:
+      dashboard_only:
+        description: Sign dashboard OTA without rebuilding native desktop installers
+        required: false
+        default: false
+        type: boolean
   push:
     branches: [testing]
     paths:
@@ -94,6 +100,7 @@ jobs:
 
   package:
     needs: canonical-dashboard
+    if: github.event_name != 'workflow_dispatch' || inputs.dashboard_only != true
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.runner }}
     strategy:
