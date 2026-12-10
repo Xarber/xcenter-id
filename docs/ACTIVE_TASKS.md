@@ -7124,48 +7124,124 @@ Acceptance:
 - Legacy container migration without privilege expansion.
 - Consistent permissions in every supported client.
 
-User clarification — 10 December 2026:
+Final user clarification — 10 December 2026:
 
-Preserve Editable as a separate reverse permission.
-Do not replace, remove or merge it into Writable.
+Supersedes earlier independent-permission proposals.
 
-Current application-files server behavior:
-- Browseable grants authorized viewing and downloading.
-- Browseable plus Editable permits rename and deletion.
-- Editable does not authorize content replacement,
-  text editing, new uploads or moving between folders.
-- Existing application-container write restrictions
-  remain effective regardless of Editable.
+Preserve all three permission capabilities, with a
+strictly cumulative hierarchy:
 
-New Writable permission:
-- Controls user-originated creation, uploads and
-  modification or replacement of file contents.
-- Must not implicitly grant Editable operations.
-- Editable must not implicitly grant Writable.
-- Browseable remains independently controlled.
-- No migration may silently expand existing access.
+Writable implies Editable.
+Editable implies Browseable.
+
+Canonical access levels:
+
+Private:
+- browseable=false
+- editable=false
+- writable=false
+
+Read-only:
+- browseable=true
+- editable=false
+- writable=false
+
+Manage:
+- browseable=true
+- editable=true
+- writable=false
+
+Read & Write:
+- browseable=true
+- editable=true
+- writable=true
+
+The user approves the existing Editable behavior.
+Editable permits renaming and deletion without granting
+content replacement, editing, upload or move rights.
+
+Writable grants all Editable capabilities plus:
+- Content replacement and overwriting.
+- Editing file contents.
+- Uploading and creating files.
+- Creating folders and libraries where authorized.
+- Moving entries between authorized writable locations.
+- Other appropriate content-writing operations.
+
+Recommended user-facing names:
+- Private
+- Read-only
+- Manage
+- Read & Write
+
+These names are proposed UI terminology.
+Keep existing browseable and editable SDK/API fields
+compatible. Add writable without breaking old clients.
+Prefer a single access-level selector in developer UI,
+with explicit descriptions of each level.
+
+The permissions apply only to account-holder access.
+Application access remains independently authorized.
 
 Example: Beat Saber player data backup.
-An application can expose a backup with Browseable=true,
-Editable=true and Writable=false. The account holder can
-rename or delete the backup but cannot overwrite its
-contents or create unauthorized replacement files.
+Read-only would allow downloading the backup.
+Manage allows downloading, renaming and deleting it,
+without permitting content replacement.
+Read & Write permits modifying its contents too.
 
-Preserve this distinction across all supported clients,
-SDKs, Finder/WebDAV and File Provider.
+Example: Spotify-like application Music library.
+Read & Write permits compatible music uploads,
+creation, replacement, editing and management.
 
-Additional acceptance:
-- Browseable + Editable without Writable allows rename.
-- The same combination preserves existing deletion rights.
-- The same combination denies content replacement.
-- Renaming must never overwrite another existing file.
-- Writable does not automatically permit deletion or rename.
-- Permission revocation remains effective during transfers.
-- Evaluate backup restore paths and library conversion
-  for potential permission bypasses.
+Inheritance and operation requirements:
+- Support permissions on files, folders and libraries.
+- Define explicit root-container creation authorization.
+- Preserve explicitly restricted descendants.
+- Writable parents must not implicitly override an
+  explicitly read-only child.
+- Moves require writable authorization at the source
+  and destination, including applicable parent scopes.
+- Moving a folder must not bypass descendant protection.
+- Copying requires authorized source reading and
+  destination creation.
+- Renaming must never overwrite an existing file.
+- Manage-level deletion must not bypass protected
+  descendant permissions.
+- Newly created entries receive safe app-defined
+  permissions within the authorized parent scope.
+- Account holders cannot modify their own access grants.
+- Recheck authorization before every sensitive mutation,
+  upload chunk acceptance and final atomic commit.
+- Preserve quotas, library type enforcement, encryption,
+  revisions, protected scopes and account isolation.
+- Review backup restoration and archive import/export.
+- Keep service-owned app storage private.
 
-Folder inheritance, root creation authorization and
-legacy migration still require explicit design review.
+Migration:
+- Preserve existing Browseable-only access.
+- Preserve existing Browseable + Editable access.
+- Default all existing entries to writable=false.
+- Do not silently expand any existing authorization.
+- Reject or safely normalize invalid permission
+  combinations according to documented API semantics.
+- Preserve compatibility with older SDKs and clients.
+
+Acceptance:
+- Private entries remain inaccessible to account holders.
+- Read-only allows reading and downloading only.
+- Manage allows rename and delete, but not overwrite.
+- Read & Write includes all Manage capabilities.
+- Writable implies Editable and Browseable consistently.
+- Moves into or out of unauthorized folders fail.
+- Read-only children retain their protection.
+- Revocation during uploads prevents final commit.
+- Legacy migrations preserve existing access.
+- Application access remains unaffected.
+- Every supported client enforces the same policy.
+
+Apply consistently to web, iOS, Android, Electron,
+Finder/WebDAV, macOS File Provider, SDKs and developer
+documentation.
 
 This task is queued for the agentic model.
 Do not implement it as part of the current 1.9.13
