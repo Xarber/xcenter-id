@@ -7850,3 +7850,31 @@ Remaining publication gates:
 - Perform actual installed-device OTA acceptance.
 
 No new agentic features implemented.
+
+
+### 10 December — Mobile rollback and signing setup
+
+AUTHN-340 remains active.
+
+- Signed rollBackToEmbedded directives implemented.
+- Rollback uses monotonic signed publication history.
+- Rollback is scoped to the selected platform and runtime.
+- Multipart directive responses supported.
+- Tampered directives rejected.
+- Later compatible updates can supersede rollback.
+- Existing permanent mobile RSA identity retained.
+- Mobile signing secret registered in the
+  mobile-update-signing GitHub environment.
+- Signing environment restricted to testing.
+- Actual CI publication authorization remains pending.
+- No production private key storage.
+- No mobile OTA publication performed.
+
+Remaining:
+- Native artifact and fingerprint verification.
+- Compiled Android OTA certificate verification.
+- Artifact-bound automated signing workflow.
+- Explicit rollback publication command.
+- Native protocol and rollback acceptance.
+- Production mobile delivery infrastructure.
+- Synchronized release deployment.

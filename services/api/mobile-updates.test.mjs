@@ -595,3 +595,197 @@ test('unactivated finalized release preserves high water',async t=>{
     /timestamp must advance/
   );
 });
+
+test('signed rollback preserves runtime scope and history',async t=>{
+  const f=await fixture(t);
+
+  const embedded='11111111-1111-4111-8111-111111111111';
+
+  const createdAt=new Date(
+    Date.parse(f.published.createdAt)+1000
+  ).toISOString();
+
+  const rollback=await publishMobileUpdate({
+    ...f.options,
+    exportRoot:undefined,
+    rollbackToEmbedded:true,
+    createdAt
+  });
+
+  assert.equal(rollback.rollback,true);
+  assert.equal(rollback.assets,0);
+  assert.equal(rollback.bytes,0);
+
+  const response=await f.request(
+    undefined,{
+      accept:'multipart/mixed',
+      'expo-current-update-id':f.published.id,
+      'expo-embedded-update-id':embedded
+    }
+  );
+
+  assert.equal(response.status,200);
+
+  const boundary=response.headers.get(
+    'content-type'
+  ).split('boundary=')[1];
+
+  const text=await response.text();
+
+  const separator=text.indexOf('\r\n\r\n');
+
+  const headers=text.slice(0,separator);
+
+  assert.ok(headers.includes('name="directive"'));
+
+  const bytes=Buffer.from(
+    text.slice(
+      separator+4,
+      text.lastIndexOf(
+        '\r\n--'+boundary+'--'
+      )
+    )
+  );
+
+  const signature=Buffer.from(
+    /sig="([^"]+)"/.exec(headers)[1],
+    'base64'
+  );
+
+  assert.ok(
+    verify(
+      'RSA-SHA256',bytes,
+      new X509Certificate(
+        f.certificate
+      ).publicKey,
+      signature
+    )
+  );
+
+  const directive=JSON.parse(bytes);
+
+  assert.equal(
+    directive.type,
+    'rollBackToEmbedded'
+  );
+
+  assert.equal(
+    directive.parameters.commitTime,
+    createdAt
+  );
+
+  assert.deepEqual(
+    directive.extra.xcenterPublication,
+    {
+      id:rollback.id,
+      platform:'ios',
+      runtimeVersion:runtime,
+      revision
+    }
+  );
+
+  assert.equal(
+    (await f.request(
+      undefined,{
+        accept:'multipart/mixed',
+        'expo-current-update-id':embedded,
+        'expo-embedded-update-id':embedded
+      }
+    )).status,
+    204
+  );
+
+  assert.equal(
+    (await f.request(
+      undefined,{accept:'multipart/mixed'}
+    )).status,
+    400
+  );
+
+  assert.equal(
+    (await f.request()).status,
+    406
+  );
+
+  assert.equal(
+    (await f.request(
+      undefined,{
+        accept:'multipart/mixed',
+        'expo-platform':'android',
+        'expo-embedded-update-id':embedded
+      }
+    )).status,
+    204
+  );
+
+  await assert.rejects(
+    publishMobileUpdate({
+      ...f.options,
+      createdAt
+    }),
+    /timestamp must advance/
+  );
+
+  const restored=await publishMobileUpdate({
+    ...f.options,
+    createdAt:new Date(
+      Date.parse(createdAt)+1000
+    ).toISOString()
+  });
+
+  assert.equal(restored.rollback,false);
+
+  assert.equal(
+    (await (await f.request()).json()).id,
+    restored.id
+  );
+});
+
+test('tampered rollback is refused',async t=>{
+  const f=await fixture(t);
+
+  const rollback=await publishMobileUpdate({
+    ...f.options,
+    rollbackToEmbedded:true,
+    createdAt:new Date(
+      Date.parse(f.published.createdAt)+1000
+    ).toISOString()
+  });
+
+  const path=join(
+    f.publication,'runtimes','ios',
+    runtime,rollback.id,'manifest.json'
+  );
+
+  await writeFile(
+    path,
+    Buffer.concat([
+      await readFile(path),
+      Buffer.from(' ')
+    ])
+  );
+
+  assert.equal(
+    (await f.request(
+      undefined,{
+        accept:'multipart/mixed',
+        'expo-embedded-update-id':
+          '11111111-1111-4111-8111-111111111111'
+      }
+    )).status,
+    503
+  );
+});
+
+test('rollback requires an existing publication',async t=>{
+  const f=await fixture(t);
+
+  await assert.rejects(
+    publishMobileUpdate({
+      ...f.options,
+      platform:'android',
+      rollbackToEmbedded:true
+    }),
+    /no publication/
+  );
+});

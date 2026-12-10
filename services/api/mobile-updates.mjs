@@ -282,6 +282,31 @@ function validateManifest(manifest,platform,runtime){
 }
 
 
+function validatePublication(record,platform,runtime){
+  if(record?.type!=='rollBackToEmbedded')
+    return validateManifest(record,platform,runtime);
+
+  const identity=record.extra?.xcenterPublication;
+
+  requireValue(
+    identity&&
+    uuidPattern.test(identity.id)&&
+    identity.platform===platform&&
+    identity.runtimeVersion===runtime&&
+    /^[a-f0-9]{40}$/.test(identity.revision)&&
+    Number.isFinite(
+      Date.parse(record.parameters?.commitTime)
+    ),
+    'Invalid mobile rollback directive'
+  );
+
+  return {
+    id:identity.id,
+    createdAt:record.parameters.commitTime,
+    rollback:true
+  };
+}
+
 async function syncDirectory(path){
   const handle=await open(path,constants.O_RDONLY);
 
@@ -395,7 +420,7 @@ async function readReleaseHistory(
       'Invalid historical release signature'
     );
 
-    const manifest=validateManifest(
+    const manifest=validatePublication(
       JSON.parse(bytes),platform,runtime
     );
 
@@ -428,6 +453,7 @@ export async function publishMobileUpdate({
   certificate,
   privateKey,
   expoClient,
+  rollbackToEmbedded=false,
   createdAt=new Date().toISOString()
 }){
   requireValue(
@@ -453,7 +479,14 @@ export async function publishMobileUpdate({
     'Mobile signing key does not match certificate'
   );
 
-  const source=await realpath(exportRoot);
+  requireValue(
+    typeof rollbackToEmbedded==='boolean',
+    'Invalid publication mode'
+  );
+
+  const source=rollbackToEmbedded
+    ?null
+    :await realpath(exportRoot);
 
   await mkdir(root,{
     recursive:true,
@@ -470,28 +503,32 @@ export async function publishMobileUpdate({
 
   root=await realpath(root);
 
-  requireValue(
-    root!==source&&
-    !root.startsWith(source+sep)&&
-    !source.startsWith(root+sep),
-    'Publication and export roots overlap'
-  );
+  let selected;
 
-  const metadata=JSON.parse(
-    await readBounded(
-      source,'metadata.json',maxManifestBytes
-    )
-  );
+  if(!rollbackToEmbedded){
+    requireValue(
+      root!==source&&
+      !root.startsWith(source+sep)&&
+      !source.startsWith(root+sep),
+      'Publication and export roots overlap'
+    );
 
-  const selected=metadata.fileMetadata?.[platform];
+    const metadata=JSON.parse(
+      await readBounded(
+        source,'metadata.json',maxManifestBytes
+      )
+    );
 
-  requireValue(
-    selected&&
-    typeof selected.bundle==='string'&&
-    Array.isArray(selected.assets)&&
-    selected.assets.length<=maxAssets,
-    'Unsupported Expo export metadata'
-  );
+    selected=metadata.fileMetadata?.[platform];
+
+    requireValue(
+      selected&&
+      typeof selected.bundle==='string'&&
+      Array.isArray(selected.assets)&&
+      selected.assets.length<=maxAssets,
+      'Unsupported Expo export metadata'
+    );
+  }
 
   const assetsRoot=join(root,'assets');
 
@@ -556,7 +593,7 @@ export async function publishMobileUpdate({
         'Current update signature is invalid'
       );
 
-      current=validateManifest(
+      current=validatePublication(
         JSON.parse(old),platform,runtime
       );
 
@@ -615,52 +652,81 @@ export async function publishMobileUpdate({
       return item;
     }
 
-    const launchAsset=await prepareAsset(
-      selected.bundle,'bundle',true
-    );
-
     const assets=[];
+    let record;
 
-    const keys=new Map();
-
-    for(const entry of selected.assets){
-      const asset=await prepareAsset(
-        entry.path,
-        String(entry.ext)
-          .replace(/^\./,'')
-          .toLowerCase(),
-        false
+    if(rollbackToEmbedded){
+      requireValue(
+        current!==null,
+        'Cannot roll back a runtime with no publication'
       );
 
-      if(keys.has(asset.key)){
-        requireValue(
-          keys.get(asset.key).hash===asset.hash,
-          'Export contains conflicting asset keys'
+      record={
+        type:'rollBackToEmbedded',
+        parameters:{
+          commitTime:createdAt
+        },
+        extra:{
+          xcenterPublication:{
+            id:randomUUID(),
+            platform,
+            runtimeVersion:runtime,
+            revision
+          }
+        }
+      };
+    }else{
+      const launchAsset=await prepareAsset(
+        selected.bundle,'bundle',true
+      );
+
+
+      const keys=new Map();
+
+      for(const entry of selected.assets){
+        const asset=await prepareAsset(
+          entry.path,
+          String(entry.ext)
+            .replace(/^\./,'')
+            .toLowerCase(),
+          false
         );
-        continue;
+
+        if(keys.has(asset.key)){
+          requireValue(
+            keys.get(asset.key).hash===asset.hash,
+            'Export contains conflicting asset keys'
+          );
+          continue;
+        }
+
+        keys.set(asset.key,asset);
+        assets.push(asset);
       }
 
-      keys.set(asset.key,asset);
-      assets.push(asset);
+      record=validateManifest({
+        id:randomUUID(),
+        createdAt,
+        runtimeVersion:runtime,
+        launchAsset,
+        assets,
+        metadata:{
+          platform,
+          revision
+        },
+        extra:{
+          expoClient
+        }
+      },platform,runtime);
+
     }
 
-    const manifest=validateManifest({
-      id:randomUUID(),
-      createdAt,
-      runtimeVersion:runtime,
-      launchAsset,
-      assets,
-      metadata:{
-        platform,
-        revision
-      },
-      extra:{
-        expoClient
-      }
-    },platform,runtime);
+    const manifest=validatePublication(
+      record,platform,runtime
+    );
 
     const bytes=Buffer.from(
-      JSON.stringify(manifest)
+      JSON.stringify(record)
     );
 
     requireValue(
@@ -728,7 +794,8 @@ export async function publishMobileUpdate({
       revision,
       assets:assets.length,
       bytes:total,
-      createdAt
+      createdAt,
+      rollback:rollbackToEmbedded
     };
 
   }finally{
@@ -898,7 +965,7 @@ export function createMobileUpdateRoutes({
           'Invalid published manifest signature'
         );
 
-        const manifest=validateManifest(
+        const manifest=validatePublication(
           JSON.parse(manifestBytes),
           platform,
           runtime
@@ -909,8 +976,34 @@ export function createMobileUpdateRoutes({
           'Manifest pointer identity mismatch'
         );
 
-        if(req.headers['expo-current-update-id']===id)
+        if(manifest.rollback){
+          if(!multipart)
+            return answer(406,protocol);
+
+          const embedded=req.headers[
+            'expo-embedded-update-id'
+          ];
+
+          const current=req.headers[
+            'expo-current-update-id'
+          ];
+
+          if(
+            typeof embedded!=='string'||
+            !uuidPattern.test(embedded.toLowerCase())
+          )return answer(400,protocol);
+
+          if(
+            typeof current==='string'&&
+            current.toLowerCase()===embedded.toLowerCase()
+          )return answer(204,protocol);
+
+        }else if(
+          typeof req.headers['expo-current-update-id']==='string'&&
+          req.headers['expo-current-update-id'].toLowerCase()===id
+        ){
           return answer(204,protocol);
+        }
 
         if(multipart){
           const boundary='xid-'+randomUUID();
@@ -918,7 +1011,8 @@ export function createMobileUpdateRoutes({
           const body=Buffer.concat([
             Buffer.from(
               '--'+boundary+'\r\n'+
-              'Content-Disposition: form-data; name="manifest"\r\n'+
+              'Content-Disposition: form-data; name="'+
+              (manifest.rollback?'directive':'manifest')+'"\r\n'+
               'Content-Type: application/json\r\n'+
               'expo-signature: '+signatureHeader(signature)+
               '\r\n\r\n'
