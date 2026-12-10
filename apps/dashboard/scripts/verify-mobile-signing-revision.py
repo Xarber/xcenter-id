@@ -30,6 +30,8 @@ allowed = {
     "apps/dashboard/scripts/verify-mobile-signing-inputs.py",
     "apps/dashboard/scripts/verify-mobile-signing-revision.py",
     "deploy/xcenter/id.xcenter.it.conf",
+    "deploy/xcenter/stage-mobile-update.mjs",
+    "deploy/xcenter/stage-mobile-update.test.mjs",
     "docs/ACTIVE_TASKS.md"
 }
 

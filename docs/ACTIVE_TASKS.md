@@ -8296,3 +8296,50 @@ Remaining:
 No production mobile update or rollback published.
 No new signing identity generated.
 No agentic assignment promoted.
+
+
+### 10 December — Public-key mobile candidate staging
+
+AUTHN-340 remains active.
+
+- Independent signed mobile candidate importer implemented.
+- Explicit expected native and signing source revisions.
+- Exact workflow run and attempt receipt validation.
+- Permanent RSA public-key fingerprint pinned.
+- Signed manifest platform, runtime and revision checked.
+- Device IPA and APK runtime receipt agreement required.
+- Exact asset SHA-256 and Expo MD5 keys verified.
+- Unexpected files and symlinks rejected.
+- Bounded asset size, total size and filesystem inventory.
+- Asset copy memory bounded to one MiB.
+- Durable private staging with exact signed bytes.
+- Existing staging destinations cannot be overwritten.
+- Private signing material is not needed.
+- Production update pointers remain untouched.
+- macOS test temporary paths canonicalized.
+- Filesystem security restrictions preserved.
+- Explicit candidate root symlink regression.
+- Runtime mismatch regression checks the actual reason.
+
+Workflow receipt provenance is not itself cryptographically
+signed. Production import also requires authenticated GitHub
+workflow and exact artifact identity verification.
+
+Initial importer covers iOS device and Android APK candidates.
+Rollback publication and other distinct native target runtimes
+require their own activation validation.
+
+Remaining:
+- Complete native validation workflow 48521951879.
+- Execute protected signing against actual native artifacts.
+- Download exact authenticated signing candidate.
+- Verify permanent-key signed candidate.
+- Implement monotonic production activation.
+- Deploy AirPlay and mobile delivery infrastructure.
+- Prepare synchronized native, desktop and web release.
+- Verify installed-device updates and rollback.
+- Implement compatible update-only workflow.
+- Complete Finder request pacing.
+
+No production mobile update or rollback activated.
+Agentic queue remains unchanged.
