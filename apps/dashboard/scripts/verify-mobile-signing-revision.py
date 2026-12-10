@@ -28,6 +28,7 @@ allowed = {
     ".github/workflows/mobile-update-signing.yml",
     "apps/dashboard/scripts/sign-ci-mobile.mjs",
     "apps/dashboard/scripts/verify-mobile-signing-inputs.py",
+    "apps/dashboard/scripts/verify_android_ota.py",
     "apps/dashboard/scripts/verify-mobile-signing-revision.py",
     "deploy/xcenter/id.xcenter.it.conf",
     "deploy/xcenter/stage-mobile-update.mjs",

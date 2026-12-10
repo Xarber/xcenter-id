@@ -7,7 +7,10 @@ import hashlib
 import pathlib
 import tempfile
 import subprocess
-import xml.etree.ElementTree as ET
+from verify_android_ota import (
+    compiled_android_metadata,
+    metadata_value
+)
 
 Path = pathlib.Path
 
@@ -292,76 +295,17 @@ print("Android APK release signature verified.")
 
 print("=== VERIFY COMPILED ANDROID OTA CONFIGURATION ===")
 
-analyzers = list(
-    sdk.glob("cmdline-tools/*/bin/apkanalyzer")
-)
-
-assert analyzers
-
-latest = sdk / "cmdline-tools/latest/bin/apkanalyzer"
-
-analyzer = latest if latest.is_file() else sorted(analyzers)[-1]
-
-xml = subprocess.check_output(
-    [str(analyzer), "manifest", "print", str(apk)],
-    text=True
-)
-
-manifest = ET.fromstring(xml)
-
-namespace = "{http://schemas.android.com/apk/res/android}"
-
-assert manifest.attrib["package"] == \
+metadata = compiled_android_metadata(
+    apk,
     config["android"]["package"]
-
-application = manifest.find("application")
-
-assert application is not None
-
-metadata = {}
-
-for item in application.findall("meta-data"):
-
-    name = item.get(namespace + "name")
-
-    if not name or not name.startswith("expo.modules.updates."):
-        continue
-
-    assert name not in metadata
-
-    metadata[name] = item.get(namespace + "value")
+)
 
 
 def android_value(name, default=None):
 
-    value = metadata.get(
-        "expo.modules.updates." + name,
-        default
+    return metadata_value(
+        metadata, name, apk, sdk, default
     )
-
-    if value and value.startswith("@string/"):
-
-        resource = value.removeprefix("@string/")
-
-        assert re.fullmatch(
-            r"[A-Za-z0-9_]+",
-            resource
-        )
-
-        value = subprocess.check_output(
-            [
-                str(analyzer),
-                "resources",
-                "value",
-                "--config", "default",
-                "--name", resource,
-                "--type", "string",
-                str(apk)
-            ],
-            text=True
-        ).strip()
-
-    return value
 
 
 assert android_value("ENABLED") == "true"
@@ -389,13 +333,31 @@ assert android_value(
     "false"
 ) == "false"
 
+def unique_json_object(pairs):
+
+    result = {}
+
+    for key, value in pairs:
+
+        if key in result:
+            raise ValueError(
+                "Duplicate signing metadata key: " + key
+            )
+
+        result[key] = value
+
+    return result
+
+
 signing_metadata = json.loads(
-    android_value("CODE_SIGNING_METADATA")
+    android_value("CODE_SIGNING_METADATA"),
+    object_pairs_hook=unique_json_object
 )
 
-assert signing_metadata["keyid"] == "main"
-
-assert signing_metadata["alg"] == "rsa-v1_5-sha256"
+assert signing_metadata == {
+    "keyid": "main",
+    "alg": "rsa-v1_5-sha256"
+}
 
 
 def certificate_der(text):
