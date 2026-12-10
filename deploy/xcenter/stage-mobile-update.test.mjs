@@ -397,3 +397,259 @@ test('noncanonical candidate root is refused',async t=>{
     {code:'ENOENT'}
   );
 });
+
+test('activation publishes both verified runtimes and is idempotent',async t=>{
+  const {
+    activateMobileCandidate
+  }=await import('./activate-mobile-update.mjs');
+
+  const f=await fixture(t);
+
+  const root=join(f.root,'live');
+
+  await mkdir(root);
+
+  const options={
+    ...f.options,root
+  };
+
+  const result=await activateMobileCandidate(
+    options
+  );
+
+  assert.equal(result.activated.length,2);
+
+  for(const release of f.receipt.releases){
+    const runtimeRoot=join(
+      root,'runtimes',
+      release.platform,
+      release.runtimeVersion
+    );
+
+    assert.equal(
+      await readFile(
+        join(runtimeRoot,'current'),'utf8'
+      ),
+      release.id+'\n'
+    );
+
+    assert.deepEqual(
+      await readFile(join(
+        runtimeRoot,
+        release.id,
+        'manifest.json'
+      )),
+      await readFile(join(
+        f.source,'publication','runtimes',
+        release.platform,
+        release.runtimeVersion,
+        release.id,'manifest.json'
+      ))
+    );
+
+    assert.equal(
+      (await lstat(join(
+        runtimeRoot,
+        release.id,
+        'manifest.json'
+      ))).mode&0o777,
+      0o644
+    );
+  }
+
+  const repeated=await activateMobileCandidate(
+    options
+  );
+
+  assert.ok(
+    repeated.activated.every(
+      item=>item.alreadyCurrent
+    )
+  );
+});
+
+test('missing current pointer can resume an identical finalized release',async t=>{
+  const {
+    activateMobileCandidate
+  }=await import('./activate-mobile-update.mjs');
+
+  const f=await fixture(t);
+
+  const root=join(f.root,'live');
+
+  await mkdir(root);
+
+  const options={...f.options,root};
+
+  await activateMobileCandidate(options);
+
+  const release=f.receipt.releases[0];
+
+  const pointer=join(
+    root,'runtimes',
+    release.platform,
+    release.runtimeVersion,
+    'current'
+  );
+
+  await rm(pointer);
+
+  await activateMobileCandidate(options);
+
+  assert.equal(
+    await readFile(pointer,'utf8'),
+    release.id+'\n'
+  );
+});
+
+test('activation refuses corrupted immutable live assets',async t=>{
+  const {
+    activateMobileCandidate
+  }=await import('./activate-mobile-update.mjs');
+
+  const f=await fixture(t);
+
+  const root=join(f.root,'live');
+
+  await mkdir(root);
+  await mkdir(join(root,'assets'));
+
+  const name=f.assetPath.split('/').at(-1);
+
+  const liveAsset=join(root,'assets',name);
+
+  await writeFile(liveAsset,'corrupted');
+
+  await assert.rejects(
+    activateMobileCandidate({
+      ...f.options,root
+    }),
+    /Immutable production asset conflict/
+  );
+
+  assert.equal(
+    await readFile(liveAsset,'utf8'),
+    'corrupted'
+  );
+
+  for(const release of f.receipt.releases){
+    await assert.rejects(
+      lstat(join(
+        root,'runtimes',
+        release.platform,
+        release.runtimeVersion,
+        'current'
+      )),
+      {code:'ENOENT'}
+    );
+  }
+});
+
+test('activation refuses an older signed candidate even when its old pointer remains',async t=>{
+  const {
+    activateMobileCandidate
+  }=await import('./activate-mobile-update.mjs');
+
+  const f=await fixture(t);
+
+  const root=join(f.root,'live');
+
+  await mkdir(root);
+
+  const options={...f.options,root};
+
+  await activateMobileCandidate(options);
+
+  const release=f.receipt.releases.find(
+    item=>item.platform==='ios'
+  );
+
+  const updated=await publishMobileUpdate({
+    root,
+    exportRoot:join(f.root,'export'),
+    platform:'ios',
+    runtime:release.runtimeVersion,
+    revision:f.options.expected.revision,
+    certificate:f.options.trustedCertificate,
+    privateKey:await readFile(
+      join(f.root,'private.pem')
+    ),
+    expoClient:{
+      version:'1.9.13',
+      updates:{
+        url:'https://id.xcenter.it/mobile-updates/manifest'
+      }
+    },
+    createdAt:new Date(
+      Date.parse(release.createdAt)+1000
+    ).toISOString()
+  });
+
+  const pointer=join(
+    root,'runtimes','ios',
+    release.runtimeVersion,'current'
+  );
+
+  await writeFile(
+    pointer,release.id+'\n'
+  );
+
+  await assert.rejects(
+    activateMobileCandidate(options),
+    /Older publication cannot be reactivated/
+  );
+
+  assert.equal(
+    await readFile(pointer,'utf8'),
+    release.id+'\n'
+  );
+
+  assert.ok(
+    (await lstat(join(
+      dirnameForTest(pointer),
+      updated.id,
+      'manifest.json'
+    ))).isFile()
+  );
+});
+
+function dirnameForTest(path){
+  return path.slice(0,path.lastIndexOf('/'));
+}
+
+test('tampered historical release blocks activation',async t=>{
+  const {
+    activateMobileCandidate
+  }=await import('./activate-mobile-update.mjs');
+
+  const f=await fixture(t);
+
+  const root=join(f.root,'live');
+
+  await mkdir(root);
+
+  const options={...f.options,root};
+
+  await activateMobileCandidate(options);
+
+  const release=f.receipt.releases[0];
+
+  const path=join(
+    root,'runtimes',
+    release.platform,
+    release.runtimeVersion,
+    release.id,'manifest.json'
+  );
+
+  const bytes=await readFile(path);
+
+  await writeFile(
+    path,
+    Buffer.concat([bytes,Buffer.from(' ')])
+  );
+
+  await assert.rejects(
+    activateMobileCandidate(options),
+    /Invalid historical release signature/
+  );
+});

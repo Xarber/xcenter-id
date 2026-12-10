@@ -8343,3 +8343,48 @@ Remaining:
 
 No production mobile update or rollback activated.
 Agentic queue remains unchanged.
+
+
+### 10 December — Monotonic mobile publication activation
+
+Batch 142A completed:
+- Mobile update protocol tests passed 21/21.
+- Independent staging tests passed 9/9.
+- Importer revision bf21ba6 pushed.
+- Native artifact reuse gate preserved.
+
+Batch 143:
+- Implement public-key-only candidate activation library.
+- Independently reverify the original candidate before
+  attempting production publication.
+- Serialize publication with an exclusive activation lock.
+- Inspect existing signed historical releases.
+- Reject older timestamps even if the current pointer
+  is missing or still references an older release.
+- Reject conflicting immutable asset contents.
+- Install complete assets before finalizing manifests.
+- Preserve exact signed release bytes.
+- Activate each platform using atomic pointer replacement.
+- Permit idempotent retry of the latest identical release.
+- Preserve previous manifests and immutable assets.
+- Never automatically rewind a mobile publication.
+- Keep the private OTA signing key outside production.
+
+Limitations:
+- Paired platform activation is not a single filesystem
+  transaction. Each runtime pointer is independently atomic.
+- Interrupted activation can be retried using the exact
+  candidate, after establishing exclusive writer ownership.
+- Stale locks fail closed and need verified recovery.
+- Authenticated GitHub run and artifact provenance must be
+  checked by the production deployment wrapper.
+- Use only a trusted, operator-controlled publication tree.
+- Actual installed runtime and update compatibility remain
+  separate acceptance requirements.
+- Production disk quotas, retention and signed rollback
+  activation require further integration.
+
+No production activation performed.
+No production deployment wrapper enabled.
+No private key transferred.
+Agentic queue remains unchanged.
