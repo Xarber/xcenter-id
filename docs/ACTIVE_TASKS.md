@@ -7878,3 +7878,49 @@ Remaining:
 - Native protocol and rollback acceptance.
 - Production mobile delivery infrastructure.
 - Synchronized release deployment.
+
+
+### 10 December — Artifact-bound mobile signing
+
+AUTHN-340 remains active current development.
+
+- Mobile rollback suite passed 18/18 tests.
+- Permanent mobile signing secret registered.
+- Native export jobs include public Expo configuration
+  in their exact export file inventories.
+- Add explicit mobile-update-signing workflow.
+- Require successful native-preview workflow_dispatch
+  from testing and the exact signing source revision.
+- Require all four native build jobs to succeed.
+- Verify source workflow attempt and artifact receipts.
+- Independently verify compiled runtime fingerprints.
+- Verify IPA/simulator and APK/AAB runtime consistency.
+- Verify Android release package signature.
+- Independently inspect Android APK compiled OTA
+  configuration and embedded RSA certificate.
+- Verify every exported file against its SHA-256 receipt.
+- Use only the protected signing step for private-key access.
+- Do not install application npm dependencies in the
+  secret-bearing signing job.
+- Emit signed candidate artifacts, not live deployment.
+- Keep production deployment authorization false.
+
+Older validation exports do not contain the new public
+Expo configuration inventory and are not eligible for
+this signing workflow.
+
+Remaining:
+- Complete native CI validation.
+- Exercise independent Android verification against real APK.
+- Prepare the next synchronized release.
+- Verify actual protected signing workflow execution.
+- Implement approved production import and publication.
+- Deploy mobile update delivery infrastructure.
+- Verify real-device update installation and rollback.
+- Implement update-only export workflow for compatible
+  future JS changes without requiring full native rebuilds.
+
+The initial signing path intentionally requires matching
+native artifacts. A future update-only workflow must
+reference approved installed-runtime evidence rather
+than rebuilding native applications for every JS update.
