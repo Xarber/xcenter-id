@@ -182,6 +182,61 @@ async function readBounded(root,relative,maxBytes){
   }
 }
 
+async function verifyAssetIntegrity(file,expectedDigest){
+  const before=await file.handle.stat();
+
+  requireValue(
+    before.size===file.size,
+    'Published asset size changed'
+  );
+
+  const digest=createHash('sha256');
+
+  const buffer=Buffer.allocUnsafe(
+    1024*1024
+  );
+
+  let position=0;
+
+  while(position<file.size){
+    const count=Math.min(
+      buffer.length,
+      file.size-position
+    );
+
+    const {bytesRead}=await file.handle.read(
+      buffer,0,count,position
+    );
+
+    requireValue(
+      bytesRead>0,
+      'Published asset ended unexpectedly'
+    );
+
+    digest.update(
+      buffer.subarray(0,bytesRead)
+    );
+
+    position+=bytesRead;
+  }
+
+  const after=await file.handle.stat();
+
+  requireValue(
+    before.dev===after.dev&&
+    before.ino===after.ino&&
+    before.size===after.size&&
+    before.mtimeMs===after.mtimeMs&&
+    before.ctimeMs===after.ctimeMs,
+    'Published asset changed during verification'
+  );
+
+  requireValue(
+    digest.digest('hex')===expectedDigest,
+    'Published asset integrity mismatch'
+  );
+}
+
 function signatureHeader(signature){
   return `sig="${signature.toString('base64')}", `+
     'keyid="main", alg="rsa-v1_5-sha256"';
@@ -1054,6 +1109,12 @@ export function createMobileUpdateRoutes({
         root,'assets/'+name,maxAssetBytes
       );
 
+      await verifyAssetIntegrity(
+        file,name.split('.')[0]
+      );
+
+      if(res.destroyed)return;
+
       res.writeHead(200,{
         ...headers,
         'Cache-Control':
@@ -1073,7 +1134,8 @@ export function createMobileUpdateRoutes({
       // large asset into server memory.
       await pipeline(
         file.handle.createReadStream({
-          autoClose:false
+          autoClose:false,
+          start:0
         }),
         res
       );

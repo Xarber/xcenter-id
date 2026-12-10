@@ -789,3 +789,115 @@ test('rollback requires an existing publication',async t=>{
     /no publication/
   );
 });
+
+test('corrupted mobile assets are refused before delivery',async t=>{
+  const f=await fixture(t);
+
+  const manifest=await (
+    await f.request()
+  ).json();
+
+  const path=new URL(
+    manifest.launchAsset.url
+  ).pathname;
+
+  const name=path.split('/').at(-1);
+
+  const stored=join(
+    f.publication,'assets',name
+  );
+
+  const original=await readFile(stored);
+
+  const corrupted=Buffer.from(original);
+
+  corrupted[0]^=1;
+
+  // Same-size corruption must also be detected.
+  await writeFile(stored,corrupted);
+
+  for(const method of ['GET','HEAD']){
+    const response=await f.request(
+      path,{},method
+    );
+
+    assert.equal(response.status,503);
+
+    assert.equal(
+      response.headers.get('retry-after'),
+      '1'
+    );
+
+    assert.ok(
+      !response.headers.get('cache-control')
+        ?.includes('immutable')
+    );
+  }
+
+  await writeFile(stored,original);
+
+  const recovered=await f.request(path);
+
+  assert.equal(recovered.status,200);
+
+  assert.deepEqual(
+    Buffer.from(await recovered.arrayBuffer()),
+    original
+  );
+});
+
+test('missing mobile asset returns not found',async t=>{
+  const f=await fixture(t);
+
+  const manifest=await (
+    await f.request()
+  ).json();
+
+  const path=new URL(
+    manifest.launchAsset.url
+  ).pathname;
+
+  await rm(join(
+    f.publication,'assets',
+    path.split('/').at(-1)
+  ));
+
+  const response=await f.request(path);
+
+  assert.equal(response.status,404);
+});
+
+test('verified HEAD preserves exact mobile asset metadata',async t=>{
+  const f=await fixture(t);
+
+  const manifest=await (
+    await f.request()
+  ).json();
+
+  const path=new URL(
+    manifest.launchAsset.url
+  ).pathname;
+
+  const head=await f.request(path,{},'HEAD');
+
+  assert.equal(head.status,200);
+
+  assert.equal(
+    Number(head.headers.get('content-length')),
+    launch.length
+  );
+
+  assert.equal(
+    (await head.arrayBuffer()).byteLength,
+    0
+  );
+
+  const get=await f.request(path);
+
+  assert.equal(get.status,200);
+
+  assert.deepEqual(
+    Buffer.from(await get.arrayBuffer()),
+    launch
+  );
+});

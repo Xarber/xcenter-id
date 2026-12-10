@@ -7124,9 +7124,48 @@ Acceptance:
 - Legacy container migration without privilege expansion.
 - Consistent permissions in every supported client.
 
-The inheritance model, exact relationship with Editable,
-and whether Writable includes every destructive operation
-require explicit design review before implementation.
+User clarification — 10 December 2026:
+
+Preserve Editable as a separate reverse permission.
+Do not replace, remove or merge it into Writable.
+
+Current application-files server behavior:
+- Browseable grants authorized viewing and downloading.
+- Browseable plus Editable permits rename and deletion.
+- Editable does not authorize content replacement,
+  text editing, new uploads or moving between folders.
+- Existing application-container write restrictions
+  remain effective regardless of Editable.
+
+New Writable permission:
+- Controls user-originated creation, uploads and
+  modification or replacement of file contents.
+- Must not implicitly grant Editable operations.
+- Editable must not implicitly grant Writable.
+- Browseable remains independently controlled.
+- No migration may silently expand existing access.
+
+Example: Beat Saber player data backup.
+An application can expose a backup with Browseable=true,
+Editable=true and Writable=false. The account holder can
+rename or delete the backup but cannot overwrite its
+contents or create unauthorized replacement files.
+
+Preserve this distinction across all supported clients,
+SDKs, Finder/WebDAV and File Provider.
+
+Additional acceptance:
+- Browseable + Editable without Writable allows rename.
+- The same combination preserves existing deletion rights.
+- The same combination denies content replacement.
+- Renaming must never overwrite another existing file.
+- Writable does not automatically permit deletion or rename.
+- Permission revocation remains effective during transfers.
+- Evaluate backup restore paths and library conversion
+  for potential permission bypasses.
+
+Folder inheritance, root creation authorization and
+legacy migration still require explicit design review.
 
 This task is queued for the agentic model.
 Do not implement it as part of the current 1.9.13
@@ -7924,3 +7963,22 @@ The initial signing path intentionally requires matching
 native artifacts. A future update-only workflow must
 reference approved installed-runtime evidence rather
 than rebuilding native applications for every JS update.
+
+
+### 10 December — Mobile delivery hardening
+
+- Preserve Editable independently from Writable.
+- AUTHN-332 incorporates the Beat Saber backup example.
+- Verify mobile asset SHA-256 before HTTP delivery.
+- Refuse corrupted immutable content.
+- Bound verification memory to one MiB per asset request.
+- Preserve full response-lifetime request admission.
+- Verify HEAD as well as GET integrity.
+- Perform read-only production infrastructure preflight.
+- Do not enable mobile OTA delivery before native
+  compatibility and publication acceptance.
+
+Native OTA signing and production deployment remain
+separate operations.
+
+No mobile update or rollback published.
