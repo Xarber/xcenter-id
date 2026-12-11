@@ -113,7 +113,8 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
     if(!transfer?.committed||transfer.client!==row.client||transfer.size!==row.size)throw new Error('Invalid file metadata.');
     const metadata=open(transfer);
     if(metadata.browseable!==!!row.browseable|| (metadata.target??transfer.id)!==row.id ||
-        (metadata.editable===true&&(!metadata.browseable||row.owner===serviceOwner)))throw new Error('Invalid file visibility.');
+        (metadata.editable===true&&(!metadata.browseable||row.owner===serviceOwner))||
+        (metadata.writable===true&&metadata.editable!==true))throw new Error('Invalid file visibility.');
     return {transfer,metadata};
   }
   async function view(row,browseableOnly){
@@ -128,13 +129,18 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
     if(!current||!sha256||(browseableOnly&&!current.browseable))return null;
     const {metadata}=committed(current);
     return {contentId:transfer.id,id:current.id,size:current.size,created:current.created,browseable:!!current.browseable,
-      editable:metadata.editable===true,name:metadata.name,sha256};
+      editable:metadata.editable===true,writable:metadata.writable===true,name:metadata.name,sha256};
   }
   function editTarget(owner,client,id){
     const row=file.get(owner,client,id,1);
     if(!row)return [404,hidden];
     const content=committed(row);
     return content.metadata.editable===true?{row,...content}:[405,{error:'This app file is read-only.'}];
+  }
+  function writeTarget(owner,client,id){
+    const target=editTarget(owner,client,id);
+    if(Array.isArray(target))return target;
+    return target.metadata.writable===true?target:[403,{error:'This app file does not allow content replacement.'}];
   }
   function folderAad(owner,client,id){return Buffer.from(JSON.stringify(['xcenter.appfolder.v1',owner,client,id]));}
   function sealFolder(owner,client,id,info){
@@ -352,7 +358,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         const row=uploadId&&transfers.byId.get(owner,uploadId);
         if(row?.client!==client||transfers.isExpired(row))return null;
         const meta=open(row);
-        if(!dashboard&&!!meta.target)return null;
+        if(dashboard!==!!meta.target)return null;
         const targetId=meta.target??row.id;
         if(row.committed&&(file.get(owner,client,targetId,0)?.content_id??targetId)!==row.id)return null;
         if(row.committed&&!file.get(owner,client,targetId,0))return null;
@@ -362,7 +368,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         const row=pending();
         const meta=row&&open(row);
         if(dashboard&&meta?.target){
-          const target=editTarget(owner,client,meta.target);
+          const target=writeTarget(owner,client,meta.target);
           if(Array.isArray(target))return respond(...target);
         }
         return row?respond(200,{id:row.id,size:row.size,received:row.received,chunkSize:uploadChunkSize,committed:!!row.committed}):respond(404,hidden);
@@ -499,7 +505,6 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         return respond(405,{error:'Method unavailable.'});
       }
       if(readOnly)return respond(405,{error:'Upload operations are unavailable in this view.'});
-      if(dashboard&&uploading)return respond(403,{error:'Only the application can upload or overwrite files in its container.'});
       if(req.method==='DELETE'&&(fileId||uploadId)){
         if(uploading){
           if(!pending())return respond(404,hidden);
@@ -636,10 +641,11 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           const {transfer,metadata}=committed(row);
           const browseable=input?.browseable;
           const editable=input?.editable===undefined?(browseable&&metadata.editable===true):input.editable;
-          if(typeof browseable!=='boolean'||typeof editable!=='boolean'||(editable&&!browseable)){
-            return [422,{error:'Editable files must also be Browseable.'}];
+          const writable=input?.writable===undefined?(editable&&metadata.writable===true):input.writable;
+          if(typeof writable!=='boolean'||(writable&&!editable)||typeof browseable!=='boolean'||typeof editable!=='boolean'||(editable&&!browseable)){
+            return [422,{error:'Writable files must be Editable and Browseable.'}];
           }
-          updateMetadata.run(seal(owner,client,transfer.id,row.size,{...metadata,browseable,editable}),owner,transfer.id);
+          updateMetadata.run(seal(owner,client,transfer.id,row.size,{...metadata,browseable,editable,writable}),owner,transfer.id);
           setBrowseable.run(Number(browseable),fileId);
           return [200,{ok:true}];
         }
@@ -650,7 +656,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             if(typeof targetId!=='string'||!uuid.test(targetId)||!Number.isSafeInteger(input.size)||input.size<0){
               return [422,{error:'Choose an existing file and replacement size.'}];
             }
-            const target=editTarget(owner,client,targetId);
+            const target=writeTarget(owner,client,targetId);
             if(Array.isArray(target))return target;
             if(replacement.get(owner,client,targetId,Date.now()-uploadIdleMs))return [409,{error:'A replacement is already in progress.'}];
             if(Math.max(0,Math.max(1,input.size)-Math.max(1,target.row.size))>remaining(owner,client)){
@@ -662,13 +668,15 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             transfers.begin.run(id,owner,targetId,Date.now(),input.size,seal(owner,client,id,input.size,metadata),client);
             return [201,{id,chunkSize:uploadChunkSize}];
           }
+          if(dashboard)return [403,{error:'Only the application can add files to this container.'}];
           const name=fileName(input?.name), size=input?.size, browseable=input?.browseable??(dashboard?true:false), editable=input?.editable===undefined?(dashboard?true:false):input.editable;
+          const writable=input?.writable??false;
           const targetFolder=input?.folder??null;
           if(targetFolder!==null&&(!uuid.test(targetFolder)||!folderTrail(owner,client,targetFolder))){
             if(!uuid.test(String(targetFolder)))return [422,{error:'Provide a file name, size, and valid visibility.'}];
             return [404,{error:'Folder unavailable.'}];
           }
-          if(!name||!Number.isSafeInteger(size)||size<0||typeof browseable!=='boolean'||typeof editable!=='boolean'||editable&&!browseable||(owner===serviceOwner&&browseable)){
+          if(!name||!Number.isSafeInteger(size)||size<0||typeof browseable!=='boolean'||typeof editable!=='boolean'||editable&&!browseable||typeof writable!=='boolean'||writable&&!editable||(owner===serviceOwner&&browseable)){
             return [422,{error:'Provide a file name, size, and valid visibility.'}];
           }
           const fKind=targetFolder?folderKindOf(owner,client,targetFolder):null;
@@ -676,14 +684,14 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           if(Math.max(1,size)>remaining(owner,client))return [409,{error:'Storage quota exceeded.'}];
           if(!hasDiskRoom())return [503,{error:'File storage temporarily unavailable.'}];
           const id=randomUUID();
-          transfers.begin.run(id,owner,targetFolder,Date.now(),size,seal(owner,client,id,size,{name,browseable,editable,...(targetFolder?{targetFolder}:{})}),client);
+          transfers.begin.run(id,owner,targetFolder,Date.now(),size,seal(owner,client,id,size,{name,browseable,editable,writable,...(targetFolder?{targetFolder}:{})}),client);
           return [201,{id,chunkSize:uploadChunkSize}];
         }
         const row=pending();
-        if(!row)return [404,hidden];
+        if(!row)return dashboard?[403,{error:"This upload cannot be edited from the dashboard."}]:[404,hidden];
         if(dashboard&&open(row).target){
           const metadata=open(row);
-          const target=editTarget(owner,client,metadata.target);
+          const target=writeTarget(owner,client,metadata.target);
           if(Array.isArray(target))return target;
           if(row.committed)return req.method==='POST'?[200,{id:target.row.id}]:[409,{error:'The replacement is already finished.'}];
           if(metadata.target!==row.folder||metadata.base!==fingerprint(target.transfer)){
@@ -692,6 +700,15 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           if(req.method==='PUT')return appendTransferChunk(transfers,row,input,hasDiskRoom);
           if(row.received!==row.size)return [409,{error:'Upload is incomplete.'}];
           if(remaining(owner,client)<0)return [409,{error:'Storage quota exceeded.'}];
+          const parent=folderForFile.get(target.row.id)?.folder;
+          const kind=folderKindOf(owner,client,parent);
+          if(kind&&detectLibraryFile(transfers.read(row).next().value,target.metadata.name)?.kind!==kind){
+            return [422,{error:'The replacement must match the library type.'}];
+          }
+          // Preserve current app-controlled permissions even if metadata changed during upload.
+          updateMetadata.run(seal(owner,client,row.id,row.size,{
+            ...target.metadata,target:target.row.id
+          }),owner,row.id);
           swap.run(row.id,row.size,target.row.id);
           transfers.complete.run(row.id);
           if(target.row.content_id){

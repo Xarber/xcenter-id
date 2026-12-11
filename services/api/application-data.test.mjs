@@ -345,7 +345,29 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   assert.notEqual(replaced.sha256,original.sha256);
   assert.equal(data.accountUsage('player'),3);
 
-  console.log('Dashboard upload and overwrite denied; editable deletion and authorized application upload verified.');
+  // The app can opt this file into content replacement without widening any other file.
+  const setVisibility=payload=>call(files+'/'+id,{token:user,method:'PUT',payload});
+  assert.equal((await setVisibility({browseable:true,editable:false,writable:true})).status,422);
+  assert.equal((await setVisibility({browseable:true,editable:true,writable:true})).status,200);
+  const reservation=await edit('/uploads','POST',{replace:id,size:3});
+  assert.equal(reservation.status,201);
+  const uploadPath='/uploads/'+(await reservation.json()).id;
+  assert.equal((await edit(uploadPath,'PUT',{position:0,content:'YWJj'})).status,200);
+  assert.equal((await setVisibility({browseable:true,editable:true,writable:false})).status,200);
+  assert.equal((await edit(uploadPath,'POST',{})).status,403);
+  assert.equal(await (await call(files+'/'+id,{token:user})).text(),'xyz');
+  assert.equal((await edit(uploadPath,'DELETE')).status,200);
+
+  assert.equal((await setVisibility({browseable:true,editable:true,writable:true})).status,200);
+  const second=await edit('/uploads','POST',{replace:id,size:3});
+  assert.equal(second.status,201);
+  const secondPath='/uploads/'+(await second.json()).id;
+  assert.equal((await edit(secondPath,'PUT',{position:0,content:'eHl6'})).status,200);
+  const committedReplacement=await edit(secondPath,'POST',{});
+  assert.equal(committedReplacement.status,201);
+  assert.equal((await committedReplacement.json()).id,id);
+  assert.equal(await (await call(files+'/'+id,{token:user})).text(),'xyz');
+
   assert.equal((await backup('',{method:'POST'})).status,403);
   assert.equal((await manage({action:'backup-policy',enabled:true,restore:true,version:1})).status,200);
   assert.equal((await call(appBackups,{token:user,method:'POST'})).status,403);
