@@ -694,9 +694,24 @@ dataExamples("cancel-app-upload",'user',
   ["cancelAppUpload(id)","cancelAppUpload(id)","cancelAppUpload(id)"]);
 
 dataExamples("list-app-files",'user',
-  ["listAppFiles(cursor: String? = nil)","listAppFiles(cursor: String? = null)","listAppFiles({String? cursor})"],
+  ["listAppFiles(cursor: String? = nil, folder: String? = nil)","listAppFiles(cursor: String? = null, folder: String? = null)","listAppFiles({String? cursor, String? folder})"],
   [["cursor","Optional String","Cursor returned by the preceding page. Omit for the first page."]],
   ["listAppFiles()","listAppFiles()","listAppFiles()"]);
+
+dataExamples("create-app-folder",'user',
+  ["createAppFolder(name:parent:kind:browseable:)","createAppFolder(name, parent, kind, browseable)","createAppFolder(name, {parent, kind, browseable})"],
+  [["name","String","Folder name."],["kind","Optional String","Regular folder or library kind."],["parent","Optional String","Parent folder ID."],["browseable","Optional Boolean","Allow the account holder to browse the folder."]],
+  ['createAppFolder(name: "Album", kind: "photos")','createAppFolder("Album", kind = "photos")','createAppFolder("Album", kind: "photos")']);
+
+dataExamples("update-app-folder",'user',
+  ["updateAppFolder(_ id: String, patch: Data)","updateAppFolder(id: String, patch: JSONObject)","updateAppFolder(String id, Map<String, Object?> patch)"],
+  [idArg,["patch","JSON","Optional name, folder, kind and browseable fields."]],
+  ['updateAppFolder(id, patch: Data(#"{"kind":"regular"}"#.utf8))','updateAppFolder(id, JSONObject().put("kind", "regular"))','updateAppFolder(id, {"kind": "regular"})']);
+
+dataExamples("delete-app-folder",'user',
+  ["deleteAppFolder(_ id: String, recursive: Bool = false)","deleteAppFolder(id: String, recursive: Boolean = false)","deleteAppFolder(String id, {bool recursive = false})"],
+  [idArg,["recursive","Optional Boolean","Remove the contents too. Defaults to false."]],
+  ['deleteAppFolder(id, recursive: true)','deleteAppFolder(id, recursive = true)','deleteAppFolder(id, recursive: true)']);
 
 dataExamples("get-app-file",'user',
   ["getAppFile(_ id: String)","getAppFile(id: String)","getAppFile(String id)"],
@@ -709,7 +724,7 @@ dataExamples("download-app-file",'user',
 
 dataExamples("set-app-file-browseable",'user',
   ["setAppFileVisibility(_ id: String, browseable: Bool, editable: Bool? = nil)","setAppFileVisibility(id: String, browseable: Boolean, editable: Boolean? = null)","setAppFileVisibility(String id, {required bool browseable, bool? editable})"],
-  [["id","String","Committed file ID."],["browseable","Boolean","Allows dashboard reads."],["editable","Optional Boolean","Allows writes and deletion only if Browseable is also true."]],
+  [["id","String","Committed file ID."],["browseable","Boolean","Allows dashboard reads."],["editable","Optional Boolean","Allows renaming and deletion only if Browseable is also true."]],
   ["setAppFileVisibility(id, browseable: true, editable: true)","setAppFileVisibility(id, browseable = true, editable = true)","setAppFileVisibility(id, browseable: true, editable: true)"]);
 
 dataExamples("delete-app-file",'user',

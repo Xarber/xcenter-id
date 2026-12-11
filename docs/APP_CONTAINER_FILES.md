@@ -28,6 +28,12 @@ User and service namespaces have separate lookup keys and quota reservations. Us
 
 Uploads are bounded by remaining quota and disk headroom. The issuer purges unfinished uploads after one hour of inactivity when a new upload starts. Keep the ID and original file until commit. Retry a lost response with status and the saved offset. An incomplete transfer cannot expose file bytes through a download route.
 
+## App folders and libraries
+
+List the contents of a linked app's folder with `GET /v1/apps/{clientId}/files?folder={id}`. The response includes `files`, `folders`, `breadcrumbs`, and `nextCursor`. The app can create folders with `POST /folders`, edit with `PATCH /folders/{id}`, or delete with `DELETE /folders/{id}`. Specify `?recursive=1` explicitly to remove descendants. Send `folder: null` to move an entry to the container root.
+
+Use `kind: "library"` to infer the kind from compatible contents, or request a specific library kind. The server validates type, visibility, name and destination before applying a combined folder edit. App container libraries require `app_data` and the relevant `manage_*_libraries` permission. Private service storage does not support these linked account folder operations.
+
 ## Account dashboard edits
 
 Account sessions use `/account/app-files/{clientId}` and the account-consent mutation header. Rename with `PUT /{id}` and `{name}`. Delete with `DELETE /{id}`. Account-holder content replacement, upload and folder creation are currently unavailable. A file listing exposes `editable` separately from `browseable`. Applications manage their container contents and visibility through their authorized application credentials.
