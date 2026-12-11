@@ -937,6 +937,18 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
               </Pressable>
               {kind==='music'&&managedState&&<Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Shuffle"
+                accessibilityState={{selected:managedState.shuffle}}
+                hitSlop={8}
+                onPress={()=>void musicRef.current?.toggleShuffle().catch(error=>{
+                  setStatus(error instanceof Error?error.message:'Could not shuffle tracks.');
+                })}>
+                <Ionicons name="shuffle" size={23} color={
+                  managedState.shuffle?colors.accent:colors.ink
+                }/>
+              </Pressable>}
+              {kind==='music'&&managedState&&<Pressable
+                accessibilityRole="button"
                 accessibilityLabel={managedState.status.loop==='single'
                   ?'Repeat one':managedState.status.loop==='all'
                     ?'Repeat all':'Repeat off'}

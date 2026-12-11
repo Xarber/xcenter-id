@@ -10,7 +10,7 @@ import {
   type AudioMetadata
 } from 'expo-audio';
 import {accountHost,nativeRequest} from './native-account';
-import {authorizedPlaybackQueue} from './audio-queue';
+import {authorizedPlaybackQueue,shufflePlaybackQueue} from './audio-queue';
 
 export type MusicTrack={
   id:string;
@@ -29,6 +29,7 @@ export type MusicDetails={
 export type MusicSessionState={
   libraryId:string;
   queueFavoritesOnly:boolean;
+  shuffle:boolean;
   tracks:readonly MusicTrack[];
   track:MusicTrack;
   status:AudioPlaylistStatus;
@@ -38,6 +39,7 @@ export type MusicSessionState={
 type Session={
   libraryId:string;
   queueFavoritesOnly:boolean;
+  shuffle:boolean;
   kind:'music'|'recordings';
   systemControlsActive:boolean;
   pausedSince:number|null;
@@ -484,6 +486,7 @@ export function usePersistentMusic(token:string|null){
     setState({
       libraryId:current.libraryId,
       queueFavoritesOnly:current.queueFavoritesOnly,
+      shuffle:current.shuffle,
       tracks:current.tracks,
       track,
       status,
@@ -669,7 +672,8 @@ export function usePersistentMusic(token:string|null){
     selectedId:string,
     autoplay=true,
     signal?:AbortSignal,
-    queueFavoritesOnly=false
+    queueFavoritesOnly=false,
+    shuffleChange?:Session
   ){
     const credential=scope.current;
 
@@ -696,18 +700,34 @@ export function usePersistentMusic(token:string|null){
     // Only the freshly authorized server listing can
     // supply playback sources. Apply the opening filter
     // without expanding the selected playback scope.
-    const tracks=authorizedPlaybackQueue(
-      listing.files,queueFavoritesOnly
-    );
+    const existing=session.current;
     const kind=listing.breadcrumbs.at(-1)?.kind==='recordings'
       ?'recordings':'music';
+    const sameQueue=existing&&existing.libraryId===libraryId&&
+      existing.kind===kind&&existing.queueFavoritesOnly===queueFavoritesOnly
+      ?existing:null;
 
+    if(shuffleChange&&sameQueue!==shuffleChange)return;
+    const authorized=authorizedPlaybackQueue(listing.files,queueFavoritesOnly);
     if(
-      tracks.some(item=>!uuid.test(item.id))||
-      new Set(tracks.map(item=>item.id)).size!==tracks.length
-    )
-      throw new Error('Invalid music queue.');
+      authorized.some(item=>!uuid.test(item.id))||
+      new Set(authorized.map(item=>item.id)).size!==authorized.length
+    )throw new Error('Invalid music queue.');
 
+    const shuffle=shuffleChange?!shuffleChange.shuffle:!!sameQueue?.shuffle;
+    const available=new Map(authorized.map(track=>[track.id,track]));
+    const retained=sameQueue?.tracks.flatMap(track=>{
+      const fresh=available.get(track.id);
+      if(!fresh)return [];
+      available.delete(track.id);
+      return [fresh];
+    })??[];
+    const scoped=shuffleChange
+      ?authorized.filter(track=>retained.some(item=>item.id===track.id))
+      :authorized;
+    const tracks=shuffleChange
+      ?shuffle?shufflePlaybackQueue(scoped,selectedId):scoped
+      :shuffle?[...retained,...shufflePlaybackQueue([...available.values()],selectedId)]:scoped;
     const index=tracks.findIndex(item=>item.id===selectedId);
 
     if(index<0)
@@ -717,12 +737,10 @@ export function usePersistentMusic(token:string|null){
           :'Track is outside this library.'
       );
 
-    const existing=session.current;
-
     // Reuse the current playlist without restarting the
     // song when returning to the same playing entry.
     if(
-      existing&&existing.libraryId===libraryId&&
+      !shuffleChange&&existing&&existing.libraryId===libraryId&&
       existing.kind===kind&&
       existing.queueFavoritesOnly===queueFavoritesOnly&&
       existing.tracks.length===tracks.length&&
@@ -755,10 +773,6 @@ export function usePersistentMusic(token:string|null){
       return;
     }
 
-    dispose();
-
-    const attempt=generation.current;
-
     await setAudioModeAsync({
       playsInSilentMode:true,
       allowsRecording:false,
@@ -768,10 +782,18 @@ export function usePersistentMusic(token:string|null){
 
     if(
       scope.current!==credential||
-      generation.current!==attempt||
+      generation.current!==requestGeneration||
       signal?.aborted
     )return;
 
+    if(shuffleChange&&(
+      session.current!==shuffleChange||
+      shuffleChange.tracks[shuffleChange.playlist.currentIndex]?.id!==selectedId
+    ))return;
+
+    const position=shuffleChange?.playlist.currentTime??0;
+    const wasPlaying=shuffleChange?shuffleChange.playlist.playing:autoplay;
+    const loop=sameQueue?.playlist.loop??'none';
     const playlist=createAudioPlaylist({
       sources:tracks.map(track=>({
         uri:accountHost+'/account/files/'+track.id+'?media=1',
@@ -782,12 +804,14 @@ export function usePersistentMusic(token:string|null){
         }
       })),
       updateInterval:250,
-      loop:'none'
+      loop
     });
+    dispose(false);
 
     const current:Session={
       libraryId,
       queueFavoritesOnly,
+      shuffle,
       kind,
       systemControlsActive:false,
       pausedSince:null,
@@ -829,6 +853,8 @@ export function usePersistentMusic(token:string|null){
       );
 
       playlist.skipTo(index);
+      if(position>0)await playlist.seekTo(position);
+      if(session.current!==current)return;
 
       current.systemControlsActive=true;
 
@@ -843,11 +869,11 @@ export function usePersistentMusic(token:string|null){
 
       updateMetadata(current,playlist.currentStatus);
 
-      if(autoplay)playlist.play();
+      if(wasPlaying)playlist.play();
 
       publish(current,playlist.currentStatus);
     }catch(error){
-      dispose();
+      if(session.current===current)dispose();
       throw error;
     }
   }
@@ -951,6 +977,14 @@ export function usePersistentMusic(token:string|null){
     current.playlist.play();
   }
 
+  async function toggleShuffle(){
+    const current=session.current;
+    const track=current?.tracks[current.playlist.currentIndex];
+    if(!current||!track||current.kind!=='music')return;
+    await start(current.libraryId,current.tracks,track.id,
+      current.playlist.playing,undefined,current.queueFavoritesOnly,current);
+  }
+
   function cycleRepeat(){
     const current=session.current;
     if(!current||current.kind!=='music')return;
@@ -1004,6 +1038,7 @@ export function usePersistentMusic(token:string|null){
     next,
     previous,
     cycleRepeat,
+    toggleShuffle,
     seek,
     volume,
     revalidate,
