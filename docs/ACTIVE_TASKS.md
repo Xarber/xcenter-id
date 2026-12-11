@@ -8744,3 +8744,9 @@ large-batch Finder acceptance remain separate gates.
 
 No production activation is implied by this commit.
 The LiveContainer Photos correction remains separate.
+
+### 11 December — Recovery evidence and music playback work
+- The combined recovery revision `d2ea679` passed the [native matrix](https://github.com/Xarber/xcenter-id/actions/runs/48649415752) (iOS device and Simulator, Android APK and AAB) and [desktop matrix](https://github.com/Xarber/xcenter-id/actions/runs/48649422389) (canonical dashboard, both macOS architectures, Windows, Linux). [Protected mobile signing](https://github.com/Xarber/xcenter-id/actions/runs/48658710273) succeeded in a separate signing-only run. These outcomes do not establish installed acceptance.
+- The production website revision endpoint returned `b9bb02d35abd6cdf38a6065f29eae5e6d0cab632`. Recovery rollout, installed-device OTA, actual AirPlay playback, standalone share acceptance and large Finder uploads still require evidence. The separate LiveContainer Photos correction remains open.
+- **AUTHN-334 — In Progress.** Managed web and desktop account playback supports shuffle and all three repeat modes. Managed native account playback supports repeat. Shared queue tests cover shuffling, restoring order inputs, and repeat boundaries. Next implement native shuffle with position restoration and extend controls to protected and app-container local playback. Check foreground and lock-screen playback on physical targets.
+- **AUTHN-332, AUTHN-333, AUTHN-335–339 — Queued.** App-granted Writable, production deployment automation, and the five new library kinds remain separate implementation items. **AUTHN-340** remains in progress pending installed acceptance and production activation.

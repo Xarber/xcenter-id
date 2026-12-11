@@ -951,6 +951,19 @@ export function usePersistentMusic(token:string|null){
     current.playlist.play();
   }
 
+  function cycleRepeat(){
+    const current=session.current;
+    if(!current||current.kind!=='music')return;
+
+    const {playlist}=current;
+    playlist.loop=playlist.loop==='none'?'all'
+      :playlist.loop==='all'?'single':'none';
+    publish(current,{
+      ...playlist.currentStatus,
+      loop:playlist.loop
+    });
+  }
+
   function next(){
     session.current?.playlist.next();
   }
@@ -990,6 +1003,7 @@ export function usePersistentMusic(token:string|null){
     resume,
     next,
     previous,
+    cycleRepeat,
     seek,
     volume,
     revalidate,

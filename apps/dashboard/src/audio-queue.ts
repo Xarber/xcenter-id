@@ -14,3 +14,27 @@ export function authorizedPlaybackQueue<
     item=>!favoritesOnly||item.favorite===true
   );
 }
+
+export type PlaybackRepeat = 'none' | 'all' | 'single';
+
+export function shufflePlaybackQueue<T extends {id:string}>(
+  tracks:readonly T[], currentId:string, random=Math.random
+):T[]{
+  const current=tracks.find(track=>track.id===currentId);
+  const remaining=tracks.filter(track=>track!==current);
+  for(let index=remaining.length-1;index>0;index--){
+    const swap=Math.floor(random()*(index+1));
+    [remaining[index],remaining[swap]]=[remaining[swap],remaining[index]];
+  }
+  return current?[current,...remaining]:remaining;
+}
+
+export function playbackStep(index:number,length:number,delta:number,
+  repeat:PlaybackRepeat,automatic:boolean
+):number|null{
+  if(index<0||index>=length)return null;
+  if(automatic&&repeat==='single')return index;
+  const next=index+delta;
+  if(next>=0&&next<length)return next;
+  return repeat==='all'?((next%length)+length)%length:null;
+}

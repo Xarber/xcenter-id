@@ -1,3 +1,5 @@
+import {playbackStep,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue.ts';
+
 export type WebAudioTrack={
   id:string;
   name:string;
@@ -26,6 +28,8 @@ export type WebAudioState={
   details:WebAudioDetails|null;
   kind:'music'|'recordings'|null;
   favoritesOnly:boolean;
+  shuffle:boolean;
+  repeat:PlaybackRepeat;
   playing:boolean;
   time:number;
   duration:number;
@@ -54,6 +58,8 @@ const empty:WebAudioState={
   details:null,
   kind:null,
   favoritesOnly:false,
+  shuffle:false,
+  repeat:'none',
   playing:false,
   time:0,
   duration:0,
@@ -94,6 +100,7 @@ export class WebAudioSession{
   private listeners=new Set<()=>void>();
 
   private queue:WebAudioTrack[]=[];
+  private originalQueue:WebAudioTrack[]=[];
   private audio:HTMLAudioElement|null=null;
 
   private epoch=0;
@@ -558,7 +565,7 @@ export class WebAudioSession{
     );
 
     audio.addEventListener('ended',()=>{
-      if(current())void this.step(1,true);
+      if(current())void this.step(1,true,true);
     });
 
     audio.addEventListener('error',()=>{
@@ -693,7 +700,18 @@ export class WebAudioSession{
 
     if(!sameLibrary)this.stop();
 
-    this.queue=tracks;
+    const previousOrder=this.queue.map(item=>item.id);
+    this.originalQueue=tracks;
+    const available=new Map(tracks.map(track=>[track.id,track]));
+    const retained=previousOrder.flatMap(key=>{
+      const item=available.get(key);
+      if(!item)return [];
+      available.delete(key);
+      return [item];
+    });
+    this.queue=this.state.shuffle
+      ?[...retained,...shufflePlaybackQueue([...available.values()],id)]
+      :tracks;
 
     this.publish({
       libraryId:selection.libraryId,
@@ -817,6 +835,11 @@ export class WebAudioSession{
       return updated?[{...updated}]:[];
     });
 
+    this.originalQueue=this.originalQueue.flatMap(item=>{
+      const updated=available.get(item.id);
+      return updated?[{...updated}]:[];
+    });
+
     const current=this.queue.find(
       item=>item.id===trackId
     );
@@ -894,9 +917,25 @@ export class WebAudioSession{
     }
   }
 
+  toggleShuffle(){
+    if(this.state.kind!=='music'||!this.state.track)return;
+    const shuffle=!this.state.shuffle;
+    this.queue=shuffle
+      ?shufflePlaybackQueue(this.originalQueue,this.state.track.id)
+      :[...this.originalQueue];
+    this.publish({shuffle});
+  }
+
+  cycleRepeat(){
+    if(this.state.kind!=='music')return;
+    const {repeat}=this.state;
+    this.publish({repeat:repeat==='none'?'all':repeat==='all'?'single':'none'});
+  }
+
   async step(
     delta:number,
-    autoplay=this.state.playing
+    autoplay=this.state.playing,
+    automatic=false
   ){
     const epoch=this.epoch;
 
@@ -912,13 +951,13 @@ export class WebAudioSession{
 
     if(index<0||!this.queue.length)return;
 
-    const length=this.queue.length;
-
-    const next=this.queue[
-      (index+delta+length)%length
-    ];
-
-    if(next)this.loadTrack(next,autoplay);
+    const repeat=this.state.kind==='recordings'?'all':this.state.repeat;
+    const next=playbackStep(index,this.queue.length,delta,repeat,automatic);
+    if(next===null){
+      if(automatic)this.markPaused();
+      return;
+    }
+    this.loadTrack(this.queue[next],autoplay);
   }
 
   requestReturn(){
@@ -980,6 +1019,7 @@ export class WebAudioSession{
     this.clearSystemControls();
 
     this.queue=[];
+    this.originalQueue=[];
     this.pendingReturn=false;
 
     this.publish({

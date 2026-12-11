@@ -935,6 +935,23 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
                 <Ionicons name="play-skip-forward"
                   size={23} color={colors.ink}/>
               </Pressable>
+              {kind==='music'&&managedState&&<Pressable
+                accessibilityRole="button"
+                accessibilityLabel={managedState.status.loop==='single'
+                  ?'Repeat one':managedState.status.loop==='all'
+                    ?'Repeat all':'Repeat off'}
+                accessibilityState={{selected:managedState.status.loop!=='none'}}
+                hitSlop={8}
+                onPress={()=>musicRef.current?.cycleRepeat()}>
+                <Ionicons name="repeat" size={23} color={
+                  managedState.status.loop==='none'?colors.ink:colors.accent
+                }/>
+                {managedState.status.loop==='single'&&<Text style={{
+                  position:'absolute',alignSelf:'center',top:5,
+                  color:colors.accent,fontSize:10,fontWeight:'700'
+                }}>1</Text>}
+              </Pressable>}
+
             </View>
 
             <View style={{

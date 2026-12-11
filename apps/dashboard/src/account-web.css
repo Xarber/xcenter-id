@@ -1229,3 +1229,8 @@ button.xc-now-playing:focus-visible {
     min-height:calc(100dvh - 180px);
   }
 }
+
+.xc-audio-controls .xc-photo-control[aria-pressed=true] {
+  background:#354a72;
+  border-color:#a5bdff;
+}

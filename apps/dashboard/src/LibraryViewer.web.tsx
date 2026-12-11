@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
-import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronLeft,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
+import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronLeft,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,Shuffle,Repeat,Repeat1,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
 import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,libraryLabel,type LibraryKind,type ZipEntry} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
@@ -681,6 +681,8 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
             <span>{durationLabel(duration)}</span>
           </div>
           <div className="xc-audio-controls">
+            {kind==='music'&&managed&&ownedTrack&&<button type="button" className="xc-photo-control" aria-label="Shuffle" aria-pressed={playback.shuffle} onClick={()=>webAudio?.toggleShuffle()}><Shuffle size={18}/></button>}
+
             <button type="button" className="xc-photo-control" aria-label="Previous track" onClick={()=>stepTrack(-1)}><SkipBack size={18}/></button>
             <button type="button" className="xc-photo-control" aria-label={playing?'Pause':'Play'} onClick={toggleAudio}>{playing?<Pause size={20}/>:<Play size={20}/>}</button>
             <button type="button" className="xc-photo-control" aria-label="Next track" onClick={()=>stepTrack(1)}><SkipForward size={18}/></button>
@@ -694,6 +696,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
               >
                 <Airplay size={20}/>
               </button>}
+            {kind==='music'&&managed&&ownedTrack&&<button type="button" className="xc-photo-control" aria-label={playback.repeat==='none'?'Repeat off':playback.repeat==='all'?'Repeat all':'Repeat one'} aria-pressed={playback.repeat!=='none'} onClick={()=>webAudio?.cycleRepeat()}>{playback.repeat==='single'?<Repeat1 size={18}/>:<Repeat size={18}/>}</button>}
             <div className="xc-audio-volume">
               <button type="button" className="xc-photo-control"
                 aria-label={muted?'Unmute':'Mute'}
