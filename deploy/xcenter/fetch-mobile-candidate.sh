@@ -47,34 +47,42 @@ verify_run() {
   local sha="$2"
   local workflow="$3"
   local run="$4"
+  local branch="$5"
 
   jq -e \
     --arg sha "$sha" \
     --arg workflow "$workflow" \
     --arg repo "$REPO" \
     --arg run "$run" \
+    --arg branch "$branch" \
     '
       (.id|tostring) == $run and
       .head_sha == $sha and
-      .head_branch == "testing" and
+      .head_branch == $branch and
       .head_repository.full_name == $repo and
       .path == $workflow and
-      .event == "workflow_dispatch" and
+      (.event == "workflow_dispatch" or ($branch == "main" and .event == "push")) and
       .status == "completed" and
       .conclusion == "success"
     ' "$file" >/dev/null
 }
 
-verify_run \
-  "$WORK/native-run.json" \
-  "$NATIVE_SHA" \
-  ".github/workflows/native-preview.yml" \
-  "$NATIVE_RUN"
-
 SIGNING_WORKFLOW="$(jq -er '.path' "$WORK/signing-run.json")"
+NATIVE_WORKFLOW=".github/workflows/native-preview.yml"
+BRANCH=testing
+VERIFY_STEP="Independently verify native artifacts and exports"
+SIGN_STEP="Sign verified mobile candidates"
 
 case "$SIGNING_WORKFLOW" in
   .github/workflows/mobile-update-signing.yml|.github/workflows/desktop-release.yml)
+    ;;
+  .github/workflows/production-release.yml)
+    test "$NATIVE_RUN" = "$SIGNING_RUN"
+    test "$NATIVE_SHA" = "$SIGNING_SHA"
+    NATIVE_WORKFLOW="$SIGNING_WORKFLOW"
+    BRANCH=main
+    VERIFY_STEP="Verify native artifacts and workflow provenance"
+    SIGN_STEP="Sign the verified native exports"
     ;;
   *)
     echo "Unexpected signing workflow." >&2
@@ -82,11 +90,8 @@ case "$SIGNING_WORKFLOW" in
     ;;
 esac
 
-verify_run \
-  "$WORK/signing-run.json" \
-  "$SIGNING_SHA" \
-  "$SIGNING_WORKFLOW" \
-  "$SIGNING_RUN"
+verify_run "$WORK/native-run.json" "$NATIVE_SHA" "$NATIVE_WORKFLOW" "$NATIVE_RUN" "$BRANCH"
+verify_run "$WORK/signing-run.json" "$SIGNING_SHA" "$SIGNING_WORKFLOW" "$SIGNING_RUN" "$BRANCH"
 
 NATIVE_ATTEMPT="$(jq -er \
   '.run_attempt|tostring' \
@@ -100,19 +105,19 @@ gh api \
   "repos/$REPO/actions/runs/$SIGNING_RUN/attempts/$SIGNING_ATTEMPT/jobs?per_page=100" \
   > "$WORK/signing-jobs.json"
 
-jq -e '
+jq -e --arg verify "$VERIFY_STEP" --arg sign "$SIGN_STEP" '
   any(
     .jobs[];
     .status == "completed" and
     .conclusion == "success" and
     any(
       .steps[];
-      .name == "Independently verify native artifacts and exports" and
+      .name == $verify and
       .conclusion == "success"
     ) and
     any(
       .steps[];
-      .name == "Sign verified mobile candidates" and
+      .name == $sign and
       .conclusion == "success"
     )
   )
