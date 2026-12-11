@@ -4435,6 +4435,10 @@ modify working photo geometry.
 
 #### AUTHN-326 — Live fullscreen title synchronization
 
+Status: Verified by user.
+
+User confirmed this item is already implemented and verified.
+
 Update the fullscreen title immediately after a
 successful rename, including when displaying an audio
 track from the persistent playback controller.
@@ -4444,6 +4448,10 @@ and editor lifecycle intact. Do not remount the viewer
 as a workaround.
 
 #### AUTHN-327 — Persistent web audio and Safari artwork
+
+Status: Verified by user.
+
+User confirmed this item is already implemented and verified.
 
 Implement account-scoped persistent Music and Recordings
 playback on web and Electron, independent of preview
@@ -4657,6 +4665,10 @@ independent library favorites.
 
 #### AUTHN-329 — Audio-only AirPlay routing
 
+Status: Verified by user.
+
+User confirmed this item is already implemented and verified.
+
 Music and recordings must route as audio rather than
 external video playback.
 
@@ -4691,6 +4703,13 @@ Actual receiver routing and device wake behavior
 require installed-device tests.
 
 #### AUTHN-330 — Fullscreen photo video session
+
+Status: In Progress — user reports system controls do not
+show the video's first-frame thumbnail.
+
+All other acceptance behavior is confirmed by the user as
+implemented and verified. Keep the remaining work narrowly
+focused on first-frame artwork in system video controls.
 
 A selected ordinary photo-library video owns the
 video media session only while its fullscreen preview
@@ -4742,6 +4761,10 @@ Acceptance:
 - Protected media retains authorization boundaries.
 
 #### AUTHN-331 — Favorites-scoped playback queues
+
+Status: Verified by user.
+
+User confirmed this item is already implemented and verified.
 
 Opening an audio preview from the All files view uses
 the full authorized library queue.
@@ -8910,3 +8933,13 @@ performed during this implementation batch.
 - Latest focused verification: 48 dashboard tests and TypeScript passed, and 10 focused API/Finder tests passed. Local UADS validation could not import `jsonschema`. The current task prohibits installing additional tools, so validate through the existing quality workflow when applicable. Unsigned commits pushed to `testing` in both repositories. No production deployment or new installer build in this checkpoint.
 - Next runnable implementation: finish AUTHN-332 folder and root permissions, enforce writable ancestry and source/destination rules through create, upload and move, and wire the flags through SDKs and all clients. Then finish protected release deployment and distribution before promotion. Preserve earlier device, release and library tasks.
 - **UADS §0 usage checkpoint (11 December).** Five-hour allowance 9% remaining, reset 18:13:27 CET. Weekly allowance 86% remaining, reset 18 December 13:13:27 CET. Five-hour allowance is below the 10% threshold. Work paused with the exact next implementation step above. Do not start release builds before remaining release preparation is complete.
+
+### AUTHN-342 — CalDAV/CardDAV accounts, app permissions, and friend contacts
+
+**Queued.** Add CalDAV and CardDAV account configuration in X-Center ID Settings, using platform-secure credential storage and validated TLS connections. Support adding, editing, testing, disabling, and removing server accounts. Keep credentials out of logs, SDK client bundles, exports and diagnostic reports.
+
+Add granular app permission types for calendar access and contacts access, with clear read/write scope, collection selection where supported, consent and revocation behavior, and corresponding API, SDK, developer-portal and authorization-screen support. Preserve existing app permission compatibility and require server-side authorization on every operation.
+
+Allow a user to explicitly link an X-Center ID friend to a local or synchronized contact. Use stable X-Center account identifiers as the association key; do not silently match or merge contacts by display name, email or phone. Show ambiguous/duplicate contacts for user selection, request platform contact permission only when needed, and keep the friend-to-contact mapping private and account-scoped. Support unlinking and permission revocation without deleting either the X-Center friend or the user's contact. Do not expose the contact database to apps unless the user separately grants the contacts permission.
+
+Document CalDAV/CardDAV support, provider limitations, data flows, permissions and SDK usage. Add migration-safe API and UI behavior, conflict handling and tests for consent, revocation, duplicate contacts, changed contact details, account switching and credential protection. Verify interoperability against supported CalDAV/CardDAV servers before claiming compatibility.
