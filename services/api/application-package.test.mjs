@@ -1,0 +1,117 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {crc32,deflateRawSync} from 'node:zlib';
+import {workbookPreview,presentationPreview} from './office-library.mjs';
+import {previewModel} from './model-library.mjs';
+import {appPackageDetails,detectLibraryFile,readZipDirectory,readZipMember} from './libraries.mjs';
+
+function zipPackage(files){
+  const locals=[],index=[];
+  let offset=0;
+  for(const [name,content] of Object.entries(files)){
+    const filename=Buffer.from(name);
+    const bytes=Buffer.from(content);
+    const compressed=deflateRawSync(bytes);
+    const local=Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50);
+    local.writeUInt16LE(8,8);
+    local.writeUInt16LE(filename.length,26);
+    const central=Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50);
+    central.writeUInt16LE(8,10);
+    central.writeUInt32LE(crc32(bytes),16);
+    central.writeUInt32LE(compressed.length,20);
+    central.writeUInt32LE(bytes.length,24);
+    central.writeUInt16LE(filename.length,28);
+    central.writeUInt32LE(offset,42);
+    locals.push(local,filename,compressed);
+    index.push(central,filename);
+    offset+=local.length+filename.length+compressed.length;
+  }
+  const end=Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(index.length/2,8);
+  end.writeUInt16LE(index.length/2,10);
+  end.writeUInt32LE(index.reduce((size,bytes)=>size+bytes.length,0),12);
+  end.writeUInt32LE(offset,16);
+  return Buffer.concat([...locals,...index,end]);
+}
+
+test('Apps libraries identify a PE architecture without opening an executable',()=>{
+  const header=Buffer.alloc(80);
+  header.write('MZ');
+  header.writeUInt32LE(64,60);
+  header.writeUInt32LE(0x4550,64);
+  header.writeUInt16LE(0xaa64,68);
+  assert.equal(detectLibraryFile(header,'test.exe').kind,'apps');
+  assert.deepEqual(appPackageDetails(header,'test.exe'),{
+    platform:'Windows',format:'Portable Executable',architecture:'ARM64',
+  });
+  assert.equal(detectLibraryFile(header,'test.txt'),null);
+  header.writeUInt32LE(0xffffffff,60);
+  assert.equal(detectLibraryFile(header,'test.exe'),null);
+});
+
+test('Apps previews read a bounded Apple bundle member and keep ZIP library compatibility',()=>{
+  const name='Payload/Example.app/Info.plist';
+  const plist='<plist><dict><key>CFBundleName</key><string>Example</string>'+
+    '<key>CFBundleIdentifier</key><string>it.example.test</string>'+
+    '<key>CFBundleShortVersionString</key><string>2.3</string></dict></plist>';
+  const bytes=zipPackage({[name]:plist});
+  const {entries}=readZipDirectory(bytes,{includeLocations:true});
+  assert.equal(readZipMember(bytes,entries,name,2048).toString(),plist);
+  assert.equal(readZipMember(bytes,entries,name,2),null);
+  assert.equal(readZipMember(bytes,[...entries,...entries],name,2048),null);
+  assert.equal(detectLibraryFile(bytes,'example.ipa').kind,'apps');
+  assert.equal(detectLibraryFile(bytes,'example.ipa','zip').kind,'zip');
+  assert.equal(appPackageDetails(bytes,'example.ipa',()=>bytes).version,'2.3');
+  assert.equal(appPackageDetails(bytes,'example.ipa',()=>bytes).identifier,'it.example.test');
+  bytes[30+name.length]^=0xff;
+  assert.equal(readZipMember(bytes,entries,name,2048),null);
+});
+
+test('Spreadsheet previews preserve sparse columns and leave formulas unevaluated',()=>{
+  const text=Buffer.from('name,comment\r\nAlice,"a, b"\nBob,"one""two"');
+  assert.equal(detectLibraryFile(text,'table.csv').kind,'spreadsheets');
+  assert.equal(detectLibraryFile(text,'table.csv','notes').kind,'notes');
+  assert.deepEqual(workbookPreview(text,'table.csv',0).rows,[
+    ['name','comment'],['Alice','a, b'],['Bob','one"two'],
+  ]);
+  assert.throws(()=>workbookPreview(Buffer.from('a,"oops'),'table.csv',0),/Unterminated/);
+
+  const workbook=zipPackage({
+    'xl/workbook.xml':'<workbook xmlns:r="urn:relationships"><sheets><sheet name="Scores" r:id="sheet" /></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels':'<Relationships><Relationship Id="sheet" Target="worksheets/scores.xml" /></Relationships>',
+    'xl/worksheets/scores.xml':'<worksheet><sheetData><row r="2"><c r="B2" t="s"><v>0</v></c>'+
+      '<c r="C2"><f>SUM(1,2)</f></c></row></sheetData></worksheet>',
+    'xl/sharedStrings.xml':'<sst><si><t>Score</t></si></sst>',
+  });
+  assert.equal(detectLibraryFile(workbook,'table.xlsx').kind,'spreadsheets');
+  assert.deepEqual(workbookPreview(workbook,'table.xlsx',0),{
+    sheets:['Scores'],sheet:0,rows:[[],['','Score','=SUM(1,2)']],truncated:false,
+  });
+});
+
+test('Presentation previews follow document order and refuse external slide relationships',async()=>{
+  const presentation=zipPackage({
+    'ppt/presentation.xml':'<p:presentation xmlns:p="urn:p" xmlns:r="urn:r"><p:sldIdLst>'+
+      '<p:sldId r:id="two"/><p:sldId r:id="one"/><p:sldId r:id="remote"/></p:sldIdLst></p:presentation>',
+    'ppt/_rels/presentation.xml.rels':'<Relationships><Relationship Id="two" Target="slides/slide2.xml"/>'+
+      '<Relationship Id="one" Target="slides/slide1.xml"/><Relationship Id="remote" Target="https://invalid.example/a.xml" TargetMode="External"/></Relationships>',
+    'ppt/slides/slide2.xml':'<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><a:p><a:r><a:t>First</a:t></a:r></a:p></p:sld>',
+    'ppt/slides/slide1.xml':'<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><a:p><a:r><a:t>Second</a:t></a:r></a:p></p:sld>',
+  });
+  assert.equal(detectLibraryFile(presentation,'slides.pptx').kind,'presentations');
+  assert.deepEqual(await presentationPreview(presentation,0),{slide:0,count:3,paragraphs:['First'],aspect:16/9,rectangles:[]});
+  assert.deepEqual((await presentationPreview(presentation,1)).paragraphs,['Second']);
+  await assert.rejects(presentationPreview(presentation,2),/unavailable/);
+});
+
+test('3D previews bound model data and use local vertex indices only',()=>{
+  const obj=Buffer.from('mtllib https://invalid.example/materials\nv 0 0 0\nv 4 0 0\nv 0 2 0\nf -3 -2 -1\n');
+  assert.equal(detectLibraryFile(obj,'part.obj').kind,'models');
+  assert.deepEqual(previewModel(obj,'part.obj'),{
+    format:'OBJ',dimensions:[4,2,0],faces:1,triangles:[[[-1,-.5,0],[1,-.5,0],[-1,.5,0]]],
+  });
+  assert.throws(()=>previewModel(Buffer.from('v 0 0 0\nf 1 2 3'),'part.obj'),/vertex index/);
+});

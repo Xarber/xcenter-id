@@ -1,9 +1,9 @@
 export const isVideo=(name:string)=>/\.(mp4|m4v|mov|webm)$/i.test(name);
 export const isGif=(name:string)=>/\.gif$/i.test(name);
-export type LibraryKind='library'|'photos'|'music'|'recordings'|'notes'|'pdfs'|'code'|'zip';
+export type LibraryKind='library'|'photos'|'music'|'recordings'|'notes'|'pdfs'|'code'|'zip'|'apps'|'vector'|'spreadsheets'|'presentations'|'models';
 
 export function isLibraryKind(kind?:unknown):kind is LibraryKind{
-  return kind==='library'||kind==='photos'||kind==='music'||kind==='recordings'||kind==='notes'||kind==='pdfs'||kind==='code'||kind==='zip';
+  return kind==='library'||kind==='photos'||kind==='music'||kind==='recordings'||kind==='notes'||kind==='pdfs'||kind==='code'||kind==='zip'||kind==='apps'||kind==='vector'||kind==='spreadsheets'||kind==='presentations'||kind==='models';
 }
 
 export function libraryLabel(kind?:string|null){
@@ -15,6 +15,11 @@ export function libraryLabel(kind?:string|null){
     case 'pdfs':return 'PDF library';
     case 'code':return 'Code library';
     case 'zip':return 'ZIP library';
+    case 'apps':return 'Apps library';
+    case 'vector':return 'Vector library';
+    case 'spreadsheets':return 'Spreadsheet library';
+    case 'presentations':return 'Presentation library';
+    case 'models':return '3D model library';
     case 'library':return 'Library';
     default:return 'Folder';
   }
@@ -28,6 +33,11 @@ export function libraryAccept(kind?:string|null){
     case 'notes':return 'text/plain,text/markdown,application/rtf,.txt,.md,.markdown,.rtf,.csv,.tsv,.log,.org';
     case 'pdfs':return 'application/pdf,.pdf';
     case 'zip':return 'application/zip,application/x-zip-compressed,.zip';
+    case 'apps':return '.exe,.msi,.appimage,.deb,.rpm,.apk,.aab,.ipa,.app,.pkg';
+    case 'vector':return '.svg,.svgz';
+    case 'spreadsheets':return '.csv,.tsv,.xlsx';
+    case 'presentations':return '.pptx';
+    case 'models':return '.stl,.obj';
     default:return undefined;
   }
 }
@@ -67,6 +77,10 @@ export function encodeWav(samples:Float32Array,sampleRate=44100){
 export type Crop={x:number;y:number;width:number;height:number};
 export const entireCrop:Crop={x:0,y:0,width:1,height:1};
 export type MediaEdit={kind:'crop';crop:Crop}|{kind:'trim';start:number;end:number;crop:Crop}|{kind:'frame';time:number};
+
+export type VectorPreview={data:string;mime:'image/svg+xml'|'image/png';width:number;height:number};
+
+export type ApplicationPackageInfo={platform:string;format:string;architecture?:string;title?:string;version?:string;identifier?:string;description?:string;developer?:string};
 
 export type ZipEntry={name:string;size:number;compressedSize:number;method:string;encrypted:boolean;directory:boolean;modified:string|null};
 export type ZipTreeRow={key:string;name:string;path:string;depth:number;directory:boolean;hasChildren:boolean;expanded:boolean;size:number;compressedSize:number;method:string;encrypted:boolean;modified:string|null};

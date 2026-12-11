@@ -8956,3 +8956,9 @@ Document CalDAV/CardDAV support, provider limitations, data flows, permissions a
 
 - **Implemented, pending installed acceptance.** Local Music previews now use the same shuffle and repeat rules as managed playback. The queue retains original order when shuffle is disabled and derives its entries from the currently authorized listing and favorites filter. Toggling shuffle keeps the selected track and playback position. Automatic and manual navigation share the queue rules, and the web preview rebinds its media lease when the audio element changes.
 - Three queue regressions, the dashboard suite and TypeScript passed. Verify protected and linked app Music previews on installed iOS and Android and in Electron. Physical playback and lock-screen acceptance remain open.
+
+### 11 December — AUTHN-335–339 library preview checkpoint
+
+- Added the Apps, 3D model, Vector, Spreadsheet and Presentation library kinds to the provider, clients and desktop mount, and documented the matching SDK scope and type changes. Browser and native viewers preserve original downloads and apply format-specific preview limits.
+- Source coverage includes application headers and bounded Apple XML metadata, OBJ/STL geometry with orbit and pan, sanitized SVG/SVGZ, CSV/TSV and XLSX worksheets, and basic PPTX layouts in slide order. Unsupported formats and package icons, richer workbook and slide features, and installed acceptance remain open. See the app-container format documentation for current boundaries.
+- Verified 126 API tests, 49 dashboard tests, 418 desktop tests, 11 SDK data tests and dashboard TypeScript. The provider HEVC test skipped. Installed device acceptance and release gates are outstanding.

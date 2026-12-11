@@ -1,3 +1,4 @@
+import LibraryDocument from './LibraryDocument';
 import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,useColorScheme,Platform,Image,useWindowDimensions} from 'react-native';
@@ -8,7 +9,7 @@ import * as Clipboard from 'expo-clipboard';
 import {accountHost} from './native-account';
 import NativePdfPreview from './NativePdfPreview';
 import type {PersistentMusicController} from './native-music';
-import {buildZipTree,durationLabel,highlightCodeLine,libraryLabel,type CodeTokenType,type LibraryKind,type ZipEntry} from './media-library';
+import {buildZipTree,durationLabel,highlightCodeLine,libraryLabel,type CodeTokenType,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
 
@@ -25,7 +26,7 @@ export type LibraryPreviewArgs={
   resumeExistingMusic?:boolean;
   queueFavoritesOnly?:boolean;
   token:string;mediaPathPrefix:string;apiPathPrefix:string;
-  request:(path:string,data?:object,method?:string)=>Promise<any>;canEdit:boolean;
+  request:(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<any>;canEdit:boolean;
   onDownload:(item:NativeLibraryEntry)=>void;onDelete?:(item:NativeLibraryEntry)=>void;onReplace?:(item:NativeLibraryEntry)=>void;
   onRename?:(item:NativeLibraryEntry,name:string)=>Promise<unknown>;onShare?:(item:NativeLibraryEntry)=>void;onMove?:(item:NativeLibraryEntry)=>void;
   onRefresh:()=>Promise<unknown>;
@@ -33,7 +34,7 @@ export type LibraryPreviewArgs={
 
 export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false}:{
   kind:LibraryKind;items:NativeLibraryEntry[];token:string;mediaPathPrefix:string;apiPathPrefix:string;
-  request:(path:string,data?:object,method?:string)=>Promise<any>;canEdit:boolean;
+  request:(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<any>;canEdit:boolean;
   mode?:'list'|'preview';initialFileId?:string;
   music?:PersistentMusicController;
   musicLibraryId?:string;
@@ -386,6 +387,34 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const [renameDraft,setRenameDraft]=useState('');
   const [renamingBusy,setRenamingBusy]=useState(false);
   const [expandedZip,setExpandedZip]=useState<Set<string>>(()=>new Set());
+  const [vector,setVector]=useState<{id:string;data?:VectorPreview;error?:string}>();
+  const [zoom,setZoom]=useState(1);
+  useEffect(()=>{
+    if(kind!=='vector'||!active)return;
+    const controller=new AbortController();
+    const id=active.id;
+    setZoom(1);
+    void requestRef.current(apiPathPrefix+'/'+active.id+'?vector=1&raster=1',undefined,'GET',controller.signal).then(data=>{
+      if(!controller.signal.aborted)setVector({id,data});
+    }).catch(error=>{
+      if(!controller.signal.aborted)setVector({id,error:error instanceof Error?error.message:'Vector preview unavailable.'});
+    });
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPathPrefix]);
+
+  const [appInfo,setAppInfo]=useState<{id:string;data?:ApplicationPackageInfo}>();
+  useEffect(()=>{
+    if(kind!=='apps'||!active)return;
+    const controller=new AbortController();
+    const id=active.id;
+    void requestRef.current(apiPathPrefix+'/'+active.id+'?appInfo=1',undefined,'GET',controller.signal).then(data=>{
+      if(!controller.signal.aborted)setAppInfo({id,data});
+    }).catch(()=>{
+      if(!controller.signal.aborted)setAppInfo({id});
+    });
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPathPrefix]);
+
   const [zip,setZip]=useState<{entries:ZipEntry[];total:number}|null>(null);
   const [zipError,setZipError]=useState('');
 
@@ -1073,6 +1102,36 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           colors={colors}
           onDownload={()=>onDownload(active)}
         />}
+
+        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id} path={apiPathPrefix+'/'+active.id} request={request} colors={colors}/>}
+
+        {kind==='vector'&&<View style={{gap:10}}>
+          {vector?.id!==active.id?<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>Loading vector preview…</Text>:
+            vector.data?<><View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>
+              {([['Zoom out',Math.max(1,zoom/1.5)],['Reset zoom',1],['Zoom in',Math.min(4,zoom*1.5)]] as const).map(([label,value])=>
+                <Pressable key={label} accessibilityRole="button" disabled={value===zoom} onPress={()=>setZoom(value)}>
+                  <Text style={{padding:8,color:value===zoom?colors.muted:colors.accent}}>{label}</Text>
+                </Pressable>)}
+            </View><ScrollView style={{maxHeight:420}}><ScrollView horizontal>
+              <Image accessibilityLabel={active.name} source={{uri:'data:image/png;base64,'+vector.data.data}}
+                style={{width:Math.min(screenWidth-48,512)*zoom,height:Math.min(screenWidth-48,512)*zoom*vector.data.height/vector.data.width,maxHeight:4096}}
+                resizeMode="contain"/>
+            </ScrollView></ScrollView></>:<Text accessibilityRole="alert" style={{color:colors.danger}}>{vector.error}</Text>}
+        </View>}
+
+        {kind==='apps'&&<View style={{gap:10,padding:16,backgroundColor:colors.panel}}>
+          <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18,color:colors.ink}}>{appInfo?.id===active.id&&appInfo.data?.title||active.name}</Text>
+          {appInfo?.id!==active.id?<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>Reading application details…</Text>:
+            appInfo.data?<View style={{gap:8}}>
+              <Text style={{color:colors.ink}}>{appInfo.data.platform}</Text>
+              <Text style={{color:colors.ink}}>{appInfo.data.format}</Text>
+              {appInfo.data.architecture&&<Text style={{color:colors.ink}}>{appInfo.data.architecture}</Text>}
+              {appInfo.data.version&&<Text style={{color:colors.ink}}>{appInfo.data.version}</Text>}
+              {appInfo.data.identifier&&<Text style={{color:colors.ink}}>{appInfo.data.identifier}</Text>}
+              {appInfo.data.developer&&<Text style={{color:colors.ink}}>{appInfo.data.developer}</Text>}
+              {appInfo.data.description&&<Text style={{color:colors.ink}}>{appInfo.data.description}</Text>}
+            </View>:<Text style={{color:colors.muted}}>Application details are unavailable for this package.</Text>}
+        </View>}
 
         {kind==='zip'&&<View style={{
           gap:8,

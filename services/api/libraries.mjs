@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {crc32,inflateRawSync} from 'node:zlib';
+import {applicationPackage} from './application-package.mjs';
+import {isModelHeader} from './model-library.mjs';
+import {isVectorHeader} from './vector-library.mjs';
 import {mediaType} from './photo-library.mjs';
 
-export const libraryKinds=['photos','music','recordings','notes','pdfs','code','zip'];
+export const libraryKinds=['photos','music','recordings','notes','pdfs','code','zip','apps','vector','spreadsheets','presentations','models'];
 const markers=new Map([
   ['library',Buffer.from('xid:library:v1')],
   ['photos',Buffer.from('xid:photos:v1')],
@@ -11,6 +15,11 @@ const markers=new Map([
   ['pdfs',Buffer.from('xid:pdfs:v1')],
   ['code',Buffer.from('xid:code:v1')],
   ['zip',Buffer.from('xid:zip:v1')],
+  ['apps',Buffer.from('xid:apps:v1')],
+  ['vector',Buffer.from('xid:vector:v1')],
+  ['spreadsheets',Buffer.from('xid:spreadsheets:v1')],
+  ['presentations',Buffer.from('xid:presentations:v1')],
+  ['models',Buffer.from('xid:models:v1')],
 ]);
 
 export const libraryLabels={
@@ -22,6 +31,11 @@ export const libraryLabels={
   pdfs:'PDF library',
   code:'Code library',
   zip:'ZIP library',
+  apps:'Apps library',
+  vector:'Vector library',
+  spreadsheets:'Spreadsheet library',
+  presentations:'Presentation library',
+  models:'3D model library',
 };
 
 export const libraryManageScope={
@@ -32,6 +46,11 @@ export const libraryManageScope={
   pdfs:'manage_pdf_libraries',
   code:'manage_code_libraries',
   zip:'manage_zip_libraries',
+  apps:'manage_app_libraries',
+  vector:'manage_vector_libraries',
+  spreadsheets:'manage_spreadsheet_libraries',
+  presentations:'manage_presentation_libraries',
+  models:'manage_model_libraries',
 };
 
 export const allLibraryManageScopes=Object.values(libraryManageScope);
@@ -44,6 +63,11 @@ export const libraryPermissions={
   manage_pdf_libraries:['Manage PDF libraries','Create, edit, convert and remove PDF libraries in your account or app folders.'],
   manage_code_libraries:['Manage code libraries','Create, edit, convert and remove code libraries in your account or app folders.'],
   manage_zip_libraries:['Manage ZIP libraries','Create, remove and browse ZIP libraries in your account or app folders without expanding archives.'],
+  manage_app_libraries:['Manage Apps libraries','Create and manage application package libraries in your account or app folders.'],
+  manage_vector_libraries:['Manage vector libraries','Create and manage vector graphics libraries in your account or app folders.'],
+  manage_spreadsheet_libraries:['Manage spreadsheet libraries','Create and manage spreadsheet libraries in your account or app folders.'],
+  manage_presentation_libraries:['Manage presentation libraries','Create and manage presentation libraries in your account or app folders.'],
+  manage_model_libraries:['Manage 3D model libraries','Create and manage 3D model libraries in your account or app folders.'],
 };
 
 export function isLibraryKind(kind){
@@ -83,17 +107,21 @@ function validUtf8Text(bytes){
 const codeExtension=/\.(?:[cm]?[jt]sx?|py|rs|swift|go|java|kt|cpp?|hpp?|mm?|css|scss|html?|xml|svg|json|ya?ml|toml|sql|sh|zsh)$/i;
 const noteExtension=/\.(?:txt|md|markdown|rtf|csv|tsv|log|org)$/i;
 
-export function detectLibraryFile(bytes,name=''){
+export function detectLibraryFile(bytes,name='',expectedKind){
   if(!bytes?.length)return null;
   const ascii=(start,end)=>bytes.subarray(start,end).toString('ascii');
-  // 1. PDFs (%PDF- in initial header)
+  // PDFs (%PDF- in the initial header)
   const head=bytes.subarray(0,Math.min(1024,bytes.length));
   if(head.indexOf('%PDF-')!==-1)return {kind:'pdfs',mime:'application/pdf'};
-  // 2. ZIP archives are inspected, never extracted.
-  const zipSignature=bytes.length>=4?ascii(0,4):'';
+  if(expectedKind!=='zip'&&applicationPackage(bytes,name))return {kind:'apps',mime:'application/octet-stream'};
+  const zipSignature=ascii(0,4);
   if(zipSignature==='PK\x03\x04'||zipSignature==='PK\x05\x06'||zipSignature==='PK\x07\x08'){
+    if(expectedKind!=='zip'&&/\.xlsx$/i.test(name))return {kind:'spreadsheets',mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+    if(expectedKind!=='zip'&&/\.pptx$/i.test(name))return {kind:'presentations',mime:'application/vnd.openxmlformats-officedocument.presentationml.presentation'};
     return {kind:'zip',mime:'application/zip'};
   }
+  if(expectedKind!=='code'&&isVectorHeader(bytes,name))return {kind:'vector',mime:'image/svg+xml'};
+  if(isModelHeader(bytes,name))return {kind:'models',mime:'application/octet-stream'};
   // 2. Recordings (WAV, CAF, AMR, Ogg Opus, audio-only WebM)
   if(bytes.length>=12&&ascii(0,4)==='RIFF'&&ascii(8,12)==='WAVE')return {kind:'recordings',mime:'audio/wav'};
   if(bytes.length>=4&&ascii(0,4)==='caff')return {kind:'recordings',mime:'audio/x-caf'};
@@ -135,6 +163,7 @@ export function detectLibraryFile(bytes,name=''){
   if(bytes.length>=4&&ascii(0,4)==='OggS')return {kind:'music',mime:'audio/ogg'};
   // 5. Verified UTF-8 Notes & Code
   if(validUtf8Text(bytes)){
+    if(expectedKind!=='notes'&&/\.(?:csv|tsv)$/i.test(name))return {kind:'spreadsheets',mime:'text/plain'};
     if(bytes.length>=5&&ascii(0,5)==='{\\rtf')return {kind:'notes',mime:'application/rtf'};
     if(codeExtension.test(name))return {kind:'code',mime:'text/plain'};
     if(noteExtension.test(name)||!/\.[A-Za-z0-9]{1,8}$/.test(name)){
@@ -156,7 +185,7 @@ function zipDate(date,time){
 
 // Reads only the ZIP central directory. Archive payloads are never expanded,
 // so a crafted archive cannot exhaust CPU, memory or disk on the server.
-export function readZipDirectory(bytes){
+export function readZipDirectory(bytes,{includeLocations=false}={}){
   if(!bytes?.length||bytes.length<22)return {error:'This ZIP archive is too small to inspect.'};
   const floor=Math.max(0,bytes.length-65557);
   let eocd=-1;
@@ -175,7 +204,7 @@ export function readZipDirectory(bytes){
   const entries=[];
   let offset=directoryOffset,totalUncompressed=0;
   for(let index=0;index<total;index++){
-    if(offset+46>eocd||bytes.readUInt32LE(offset)!==0x02014b50)return {error:'This ZIP central directory is malformed.'};
+    if(offset+46>directoryOffset+directorySize||bytes.readUInt32LE(offset)!==0x02014b50)return {error:'This ZIP central directory is malformed.'};
     const flags=bytes.readUInt16LE(offset+8);
     const method=bytes.readUInt16LE(offset+10);
     const time=bytes.readUInt16LE(offset+12),date=bytes.readUInt16LE(offset+14);
@@ -183,7 +212,7 @@ export function readZipDirectory(bytes){
     const nameLength=bytes.readUInt16LE(offset+28),extraLength=bytes.readUInt16LE(offset+30),commentLength=bytes.readUInt16LE(offset+32);
     if(!nameLength||nameLength>zipLimits.maxName)return {error:'This ZIP archive contains an invalid entry name.'};
     const next=offset+46+nameLength+extraLength+commentLength;
-    if(next>eocd)return {error:'This ZIP central directory is malformed.'};
+    if(next>directoryOffset+directorySize)return {error:'This ZIP central directory is malformed.'};
     const name=bytes.subarray(offset+46,offset+46+nameLength).toString('utf8');
     if(/[\u0000-\u001f\u007f\\]/.test(name)||name.startsWith('/')||/^[A-Za-z]:/.test(name)||/(^|\/)\.\.(\/|$)/.test(name)){
       return {error:'This ZIP archive contains an unsafe entry path.'};
@@ -197,10 +226,54 @@ export function readZipDirectory(bytes){
     }
     entries.push({name,size:directory?0:size,compressedSize:directory?0:compressedSize,
       method:method===0?'stored':method===8?'deflate':'method '+method,
-      encrypted:!!(flags&1),directory,modified:zipDate(date,time)});
+      encrypted:!!(flags&1),directory,modified:zipDate(date,time),
+      ...(includeLocations?{offset:bytes.readUInt32LE(offset+42),checksum:bytes.readUInt32LE(offset+16),directoryOffset}:{}),
+    });
     offset=next;
   }
   return {entries,total};
+}
+
+// Return one bounded, validated archive member without writing an archive to disk.
+export function readZipMember(bytes,entries,name,limit){
+  const matches=entries.filter(entry=>entry.name===name);
+  if(matches.length!==1)return null;
+  const [entry]=matches;
+  const {offset,directoryOffset}=entry;
+  if(entry.directory||entry.encrypted||entry.size>limit||entry.compressedSize>limit||
+    !Number.isSafeInteger(offset)||offset<0||offset+30>directoryOffset||
+    bytes.readUInt32LE(offset)!==0x04034b50)return null;
+  const flags=bytes.readUInt16LE(offset+6);
+  const method=bytes.readUInt16LE(offset+8);
+  const nameLength=bytes.readUInt16LE(offset+26);
+  const start=offset+30+nameLength+bytes.readUInt16LE(offset+28);
+  const end=start+entry.compressedSize;
+  if(flags&1||end>directoryOffset||!bytes.subarray(offset+30,offset+30+nameLength).equals(Buffer.from(name)))return null;
+  try{
+    const compressed=bytes.subarray(start,end);
+    const data=method===0&&entry.method==='stored'?compressed:
+      method===8&&entry.method==='deflate'?inflateRawSync(compressed,{maxOutputLength:Math.max(entry.size,1)}):null;
+    return data&&data.length===entry.size&&crc32(data)===entry.checksum?data:null;
+  }catch{return null;}
+}
+
+export const appPackagePreviewLimit=32*1024*1024;
+
+export function appPackageDetails(header,name,readArchive){
+  const info=applicationPackage(header,name);
+  if(!info?.archive)return info;
+  const archive=readArchive?.();
+  if(!archive)return info;
+  const {entries}=readZipDirectory(archive,{includeLocations:true});
+  if(!entries)return info;
+
+  const appleBundle=entries.find(entry=>/^(?:Payload\/[^/]+\.app\/|[^/]+\.app\/Contents\/)Info\.plist$/.test(entry.name));
+  if(!appleBundle)return info;
+  const plist=readZipMember(archive,entries,appleBundle.name,64*1024)?.toString('utf8');
+  if(!plist||!plist.includes('<plist'))return info;
+  const key=name=>new RegExp('<key>\\s*'+name+'\\s*</key>\\s*<string>([^<]{0,800})</string>').exec(plist)?.[1]?.trim();
+  return {...info,title:key('CFBundleDisplayName')??key('CFBundleName'),version:key('CFBundleShortVersionString')??key('CFBundleVersion'),
+    identifier:key('CFBundleIdentifier'),description:key('CFBundleGetInfoString'),developer:key('NSHumanReadableCopyright')};
 }
 
 export function folderConversionTarget(entries){

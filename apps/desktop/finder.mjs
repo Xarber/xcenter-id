@@ -102,7 +102,7 @@ export function finderHandler({password, list, download, write, protectedFolders
   const locks=new Map();
   const removedIcons=new Map();
   const suffixAliases=new Map();
-  const libraryKinds=new Set(['library','photos','music','recordings','notes','pdfs','code','zip']);
+  const libraryKinds=new Set(['library','photos','music','recordings','notes','pdfs','code','zip','apps','vector','spreadsheets','presentations','models']);
   const isLibraryFolder=e=>!!(e?.directory&&e.kind&&libraryKinds.has(e.kind));
   const isFinderNoise=name=>
     typeof name==='string'&&

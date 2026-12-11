@@ -1,3 +1,6 @@
+import {modelPreviewLimit,previewModel} from './model-library.mjs';
+import {officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
+import {vectorLimit,vectorPreview} from './vector-library.mjs';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { statfsSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -11,7 +14,7 @@ import {openSecureFolders} from './secure-folders.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
 import {photoRendition} from './photo-rendition.mjs';
 import {photoExtension,videoExtension,mediaType} from './photo-library.mjs';
-import {allLibraryManageScopes,detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,libraryManageScope,libraryMarker,parseFolderSuffix,parseLibraryMarker,readZipDirectory,scopeForLibraryOperation} from './libraries.mjs';
+import {allLibraryManageScopes,appPackageDetails,appPackagePreviewLimit,detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,libraryManageScope,libraryMarker,parseFolderSuffix,parseLibraryMarker,readZipDirectory,scopeForLibraryOperation} from './libraries.mjs';
 import {processMedia} from './media-rendition.mjs';
 import {
   readAudioMetadata,
@@ -480,8 +483,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
   }
 
-  async function textPreview(res,row,authorized,guard){
-    const detected=detectLibraryFile(firstBytes(row),unpack(row,false).name);
+  async function textPreview(res,row,authorized,guard,kind){
+    const detected=detectLibraryFile(firstBytes(row),unpack(row,false).name,kind);
     if(!detected||!['notes','code'].includes(detected.kind))return json(res,415,{error:'Text preview unavailable.'});
     if(row.size>2*1024*1024)return json(res,422,{error:'Text file exceeds 2 MB preview limit.'});
     const transfer=transfers.byId.get(row.owner,row.id);
@@ -491,7 +494,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   }
 
   async function zipPreview(res,row,authorized,guard){
-    const detected=detectLibraryFile(firstBytes(row),unpack(row,false).name);
+    const detected=detectLibraryFile(firstBytes(row),unpack(row,false).name,'zip');
     if(detected?.kind!=='zip')return json(res,415,{error:'ZIP preview unavailable.'});
     if(row.size>256*1024*1024)return json(res,422,{error:'ZIP archives over 256 MB cannot be previewed.'});
     const transfer=transfers.byId.get(row.owner,row.id);
@@ -757,7 +760,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const folderKind=row.folder?folderKindOf(owner,row.folder):null;
         let adoptedKind=null;
         if(folderKind){
-          const detected=detectLibraryFile(transfers.read(row).next().value,uploadName);
+          const detected=detectLibraryFile(transfers.read(row).next().value,uploadName,folderKind);
           if(folderKind==='library'){
             if(!detected)return [422,{error:'This file type is not supported inside a library.'}];
             if(delegatedScopes&&!scopeForLibraryOperation(delegatedScopes,detected.kind)&&!delegatedScopes.has('files_write')){
@@ -883,7 +886,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
               );
 
               const detected=detectLibraryFile(
-                bytes,uploadName
+                bytes,uploadName,folderKind
               );
 
               if(
@@ -1475,7 +1478,45 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(!row||guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
       const parentKind=folderKindOf(owner,folderForFile.get(id)?.folder);
       if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&parentKind==='photos')return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
-      if(!delegated&&!mount&&!finderView&&query.get('text')==='1'&&['notes','code'].includes(parentKind??''))return textPreview(res,row,stillAuthorized,()=>guardFile(id));
+      if(!delegated&&!mount&&!finderView&&query.get('text')==='1'&&['notes','code'].includes(parentKind??''))return textPreview(res,row,stillAuthorized,()=>guardFile(id),parentKind);
+      if(!delegated&&!mount&&!finderView&&query.get('document')==='1'&&['spreadsheets','presentations','models'].includes(parentKind)){
+        if(row.size>(parentKind==='models'?modelPreviewLimit:officePreviewLimit))return json(res,422,{error:'This file exceeds the preview limit.'});
+        try{
+          const transfer=transfers.byId.get(row.owner,id);
+          const content=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+          const page=Number(query.get('page')??0);
+          const filename=unpack(row,false).name;
+          const data=parentKind==='models'?previewModel(content,filename):
+            parentKind==='spreadsheets'?workbookPreview(content,filename,page):await presentationPreview(content,page);
+          if(!await stillAuthorized()||guardFile(id))return json(res,404,{error:'File unavailable.'});
+          const current=select.get(owner,id);
+          if(!current||revision(current)!==revision(row))return json(res,404,{error:'File unavailable.'});
+          return json(res,200,data);
+        }catch{return json(res,422,{error:'This document cannot be previewed. Use Download to open the original.'});}
+      }
+      if(!delegated&&!mount&&!finderView&&query.get('vector')==='1'&&parentKind==='vector'){
+        if(row.size>vectorLimit)return json(res,422,{error:'Vector preview is limited to 1 MB.'});
+        try{
+          const transfer=transfers.byId.get(row.owner,row.id);
+          const content=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+          const preview=await vectorPreview(content,query.get('raster')==='1');
+          if(!await stillAuthorized()||guardFile(id))return json(res,404,{error:'File unavailable.'});
+          const current=select.get(owner,id);
+          if(!current||revision(current)!==revision(row))return json(res,404,{error:'File unavailable.'});
+          return json(res,200,preview);
+        }catch{return json(res,422,{error:'This SVG cannot be previewed safely. The original file is available for download.'});}
+      }
+      if(!delegated&&!mount&&!finderView&&query.get('appInfo')==='1'&&parentKind==='apps'){
+        const bytes=firstBytes(row);
+        const readArchive=()=>{
+          if(row.size>appPackagePreviewLimit)return null;
+          const transfer=transfers.byId.get(row.owner,row.id);
+          return transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+        };
+        const info=bytes&&appPackageDetails(bytes,unpack(row,false).name,readArchive);
+        if(!await stillAuthorized()||guardFile(id))return json(res,404,{error:'File unavailable.'});
+        return info?json(res,200,info):json(res,415,{error:'Application metadata unavailable.'});
+      }
       if(!delegated&&!mount&&!finderView&&query.get('zip')==='1'&&parentKind==='zip')return zipPreview(res,row,stillAuthorized,()=>guardFile(id));
       if(!delegated&&!mount&&!finderView&&
          query.get('audioMetadata')==='1'&&
@@ -1633,7 +1674,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(delegated&&!delegatedScopes.has('files_write')&&!scopeForLibraryOperation(delegatedScopes,pKind))return json(res,403,{error:'Library management permission is required.'});
         const nextName=input.name!==undefined?nameOf(input.name):unpack(row,false).name;
         if(!nextName)return json(res,422,{error:'Choose a valid file name.'});
-        if(detectLibraryFile(content,nextName)?.kind!==pKind)return json(res,422,{error:'Content does not match this library type.'});
+        if(detectLibraryFile(content,nextName,pKind)?.kind!==pKind)return json(res,422,{error:'Content does not match this library type.'});
         if(content.length-row.size>remaining(owner))return json(res,409,{error:'Account storage is full.'});
         if(transfers.byId.get(owner,id)?.committed)transfers.remove.run(owner,id);
         digests.remove(id);
@@ -1652,7 +1693,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(children.get(owner,id)||pendingTransferForFolder.get(owner,id))return [409,{error:'Remove subfolders or finish uploads before converting.'}];
       const entries=forFolder.all(owner,id).map(({id:file})=>{
         const entry=select.get(owner,file);
-        return entry?{id:file,detectedKind:detectLibraryFile(firstBytes(entry),unpack(entry,false).name)?.kind??null}:{id:file,detectedKind:null};
+        return entry?{id:file,detectedKind:detectLibraryFile(firstBytes(entry),unpack(entry,false).name,requestedKind)?.kind??null}:{id:file,detectedKind:null};
       });
       let resolved=requestedKind;
       if(requestedKind==='library'){
@@ -1722,7 +1763,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         let adoptedKind=null;
         if(targetKind){
           if(folderItem)return json(res,422,{error:'Libraries cannot contain subfolders.'});
-          const detected=detectLibraryFile(firstBytes(row),name??unpack(row,false).name);
+          const detected=detectLibraryFile(firstBytes(row),name??unpack(row,false).name,targetKind);
           if(targetKind==='library'){
             if(!detected)return json(res,422,{error:'This file type is not supported inside a library.'});
             if(delegated&&!scopeForLibraryOperation(delegatedScopes,detected.kind)&&!delegatedScopes.has('files_write'))return json(res,403,{error:'Library management permission is required.'});
@@ -1806,7 +1847,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     let adoptedKind=null;
     if(targetKind){
       if(foldersRoute)return json(res,422,{error:'Libraries cannot contain subfolders.'});
-      const detected=detectLibraryFile(bytes,name);
+      const detected=detectLibraryFile(bytes,name,targetKind);
       if(targetKind==='library'){
         if(!detected)return json(res,422,{error:'This file type is not supported inside a library.'});
         if(delegated&&!scopeForLibraryOperation(delegatedScopes,detected.kind)&&!delegatedScopes.has('files_write'))return json(res,403,{error:'Library management permission is required.'});

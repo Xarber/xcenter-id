@@ -1,7 +1,8 @@
+import LibraryDocument from './LibraryDocument.web';
 import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronLeft,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,Shuffle,Repeat,Repeat1,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
-import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,libraryLabel,type LibraryKind,type ZipEntry} from './media-library';
+import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,libraryLabel,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
 import {useWebAudio,useWebAudioState} from './web-audio-context.web';
@@ -311,6 +312,34 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const [renameDraft,setRenameDraft]=useState('');
   const [renamingBusy,setRenamingBusy]=useState(false);
   const [expandedZip,setExpandedZip]=useState<Set<string>>(()=>new Set());
+  const [vector,setVector]=useState<{id:string;data?:VectorPreview;error?:string}>();
+  const [zoom,setZoom]=useState(1);
+  useEffect(()=>{
+    if(kind!=='vector'||!active)return;
+    const controller=new AbortController();
+    const id=active.id;
+    setZoom(1);
+    void api(apiPrefix+'/'+active.id+'?vector=1',undefined,'GET',controller.signal).then(data=>{
+      if(!controller.signal.aborted)setVector({id,data});
+    }).catch(error=>{
+      if(!controller.signal.aborted)setVector({id,error:error instanceof Error?error.message:'Vector preview unavailable.'});
+    });
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPrefix]);
+
+  const [appInfo,setAppInfo]=useState<{id:string;data?:ApplicationPackageInfo}>();
+  useEffect(()=>{
+    if(kind!=='apps'||!active)return;
+    const controller=new AbortController();
+    const id=active.id;
+    void api(apiPrefix+'/'+active.id+'?appInfo=1',undefined,'GET',controller.signal).then(data=>{
+      if(!controller.signal.aborted)setAppInfo({id,data});
+    }).catch(()=>{
+      if(!controller.signal.aborted)setAppInfo({id});
+    });
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPrefix]);
+
   const [zip,setZip]=useState<{entries:ZipEntry[];total:number}|null>(null);
   const [zipError,setZipError]=useState('');
   useEffect(()=>{
@@ -796,6 +825,34 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
             <button type="button" className="xc-button xc-secondary" onClick={()=>stepTrack(1)}>Next document</button>
           </div>
         </div>}
+
+        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id} path={apiPrefix+'/'+active.id}/>}
+
+        {kind==='vector'&&<section aria-label="Vector preview" className="xc-stack">
+          {vector?.id!==active.id?<p role="status">Loading vector preview…</p>:
+            vector.data?<><div className="xc-actions">
+              <button type="button" className="xc-button xc-secondary" disabled={zoom<=1} onClick={()=>setZoom(value=>Math.max(1,value/1.5))}>Zoom out</button>
+              <button type="button" className="xc-button xc-secondary" disabled={zoom===1} onClick={()=>setZoom(1)}>Reset zoom</button>
+              <button type="button" className="xc-button xc-secondary" disabled={zoom>=4} onClick={()=>setZoom(value=>Math.min(4,value*1.5))}>Zoom in</button>
+            </div><div style={{overflow:'auto',maxHeight:'65vh'}}>
+              <img src={'data:'+vector.data.mime+';base64,'+vector.data.data} alt={active.name} draggable={false}
+                style={{width:zoom*100+'%',height:'auto',maxWidth:'none',display:'block'}}/>
+            </div></>:<p role="alert">{vector.error}</p>}
+        </section>}
+
+        {kind==='apps'&&<section aria-label="Application details" className="xc-card xc-pad xc-stack">
+          <h3>{appInfo?.id===active.id&&appInfo.data?.title||active.name}</h3>
+          {appInfo?.id!==active.id?<p role="status">Reading application details…</p>:
+            appInfo.data?<dl>
+              <dt>Platform</dt><dd>{appInfo.data.platform}</dd>
+              <dt>Package format</dt><dd>{appInfo.data.format}</dd>
+              {appInfo.data.architecture&&<><dt>Architecture</dt><dd>{appInfo.data.architecture}</dd></>}
+              {appInfo.data.version&&<><dt>Version</dt><dd>{appInfo.data.version}</dd></>}
+              {appInfo.data.identifier&&<><dt>Bundle identifier</dt><dd>{appInfo.data.identifier}</dd></>}
+              {appInfo.data.developer&&<><dt>Publisher</dt><dd>{appInfo.data.developer}</dd></>}
+              {appInfo.data.description&&<><dt>Description</dt><dd>{appInfo.data.description}</dd></>}
+            </dl>:<p>Application details are unavailable for this package.</p>}
+        </section>}
 
         {kind==='zip'&&<div className="xc-zip-viewer">
           {zipError?<p role="alert">{zipError}</p>:!zip?<p>Reading archive…</p>:<>

@@ -1,10 +1,13 @@
+import {modelPreviewLimit,previewModel} from './model-library.mjs';
+import {officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
+import {vectorLimit,vectorPreview} from './vector-library.mjs';
 import {createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {appendTransferChunk, openFileTransfers, uploadChunkSize, uploadIdleMs} from './file-transfers.mjs';
 import {fileName, readFileInput, fileDownloadHeaders} from './file-input.mjs';
 import {openFileDigests} from './file-digests.mjs';
-import {detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,parseFolderSuffix,readZipDirectory,scopeForLibraryOperation} from './libraries.mjs';
+import {appPackageDetails,appPackagePreviewLimit,detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,parseFolderSuffix,readZipDirectory,scopeForLibraryOperation} from './libraries.mjs';
 import {photoExtension,videoExtension,mediaType} from './photo-library.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
 import {photoRendition} from './photo-rendition.mjs';
@@ -379,16 +382,56 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         }
         if(dashboard&&url.searchParams.get('text')==='1'&&['notes','code'].includes(parentKind??'')){
           const {transfer,metadata}=committed(row);
-          const detected=detectLibraryFile(transfers.read(transfer).next().value,metadata.name);
+          const detected=detectLibraryFile(transfers.read(transfer).next().value,metadata.name,parentKind);
           if(!detected||!['notes','code'].includes(detected.kind))return respond(415,{error:'Text preview unavailable.'});
           if(row.size>2*1024*1024)return respond(422,{error:'Text file exceeds 2 MB preview limit.'});
           const content=Buffer.concat([...transfers.read(transfer)]);
           if(!await live())return respond(403,{error:'File authorization changed.'});
           return respond(200,{content:content.toString('utf8'),mime:detected.mime,kind:detected.kind});
         }
+        if(dashboard&&url.searchParams.get('document')==='1'&&['spreadsheets','presentations','models'].includes(parentKind)){
+          if(row.size>(parentKind==='models'?modelPreviewLimit:officePreviewLimit))return respond(422,{error:'This file exceeds the preview limit.'});
+          try{
+            const {transfer,metadata}=committed(row);
+            const content=Buffer.concat([...transfers.read(transfer)]);
+            const page=Number(url.searchParams.get('page')??0);
+            const data=parentKind==='models'?previewModel(content,metadata.name):
+              parentKind==='spreadsheets'?workbookPreview(content,metadata.name,page):await presentationPreview(content,page);
+            if(!await live())return respond(404,hidden);
+            const onlyVisible=browseableOnly||canReadPrivate?.()===false;
+            const current=file.get(owner,client,fileId,Number(onlyVisible));
+            if(!current||(current.content_id??current.id)!==transfer.id||(onlyVisible&&!visibleFolderPath(current)))return respond(404,hidden);
+            return respond(200,data);
+          }catch{return respond(422,{error:'This document cannot be previewed. Use Download to open the original.'});}
+        }
+        if(dashboard&&url.searchParams.get('vector')==='1'&&parentKind==='vector'){
+          if(row.size>vectorLimit)return respond(422,{error:'Vector preview is limited to 1 MB.'});
+          try{
+            const {transfer}=committed(row);
+            const preview=await vectorPreview(Buffer.concat([...transfers.read(transfer)]),url.searchParams.get('raster')==='1');
+            if(!await live())return respond(404,hidden);
+            const onlyVisible=browseableOnly||canReadPrivate?.()===false;
+            const current=file.get(owner,client,fileId,Number(onlyVisible));
+            if(!current||(current.content_id??current.id)!==transfer.id||(onlyVisible&&!visibleFolderPath(current)))return respond(404,hidden);
+            return respond(200,preview);
+          }catch{return respond(422,{error:'This SVG cannot be previewed safely. The original file is available for download.'});}
+        }
+        if(dashboard&&url.searchParams.get('appInfo')==='1'&&parentKind==='apps'){
+          const {transfer,metadata}=committed(row);
+          const bytes=transfers.read(transfer).next().value;
+          const app=bytes&&appPackageDetails(bytes,metadata.name,()=>
+            row.size<=appPackagePreviewLimit?Buffer.concat([...transfers.read(transfer)]):null
+          );
+          if(!app)return respond(415,{error:'Application metadata unavailable.'});
+          if(!await live())return respond(404,hidden);
+          const current=file.get(owner,client,fileId,Number(browseableOnly||canReadPrivate?.()===false));
+          if(!current||(current.content_id??current.id)!==transfer.id||
+            ((browseableOnly||canReadPrivate?.()===false)&&!visibleFolderPath(current)))return respond(404,hidden);
+          return respond(200,app);
+        }
         if(dashboard&&url.searchParams.get('zip')==='1'&&parentKind==='zip'){
           const {transfer,metadata}=committed(row);
-          const detected=detectLibraryFile(transfers.read(transfer).next().value,metadata.name);
+          const detected=detectLibraryFile(transfers.read(transfer).next().value,metadata.name,'zip');
           if(detected?.kind!=='zip')return respond(415,{error:'ZIP preview unavailable.'});
           if(row.size>256*1024*1024)return respond(422,{error:'ZIP archives over 256 MB cannot be previewed.'});
           const content=Buffer.concat([...transfers.read(transfer)]);
@@ -575,7 +618,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
               }
               const entries=listInFolder.all(owner,client,folderIdRoute).map(row=>{
                 const {metadata}=committed(row);
-                return {id:row.id,detectedKind:detectLibraryFile(firstBytes(row),metadata.name)?.kind??null};
+                return {id:row.id,detectedKind:detectLibraryFile(firstBytes(row),metadata.name,requestedKind)?.kind??null};
               });
               if(requestedKind==='library'){
                 const conversion=folderConversionTarget(entries);
@@ -723,7 +766,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             }
             const content=Buffer.from(input.text,'utf8');
             const nextName=input.name!==undefined?fileName(input.name):metadata.name;
-            if(!nextName||detectLibraryFile(content,nextName)?.kind!==pKind)return [422,{error:'Content does not match this library type.'}];
+            if(!nextName||detectLibraryFile(content,nextName,pKind)?.kind!==pKind)return [422,{error:'Content does not match this library type.'}];
             if(content.length-row.size>remaining(owner,client))return [409,{error:'Storage quota exceeded.'}];
             if(!hasDiskRoom())return [503,{error:'File storage temporarily unavailable.'}];
             const newId=randomUUID();
@@ -759,7 +802,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             if(dashboard&&nameTaken(owner,client,dest,name,fileId))return [409,{error:'An entry with this name already exists.'}];
             let adoptedKind=null;
             if(destKind){
-              const detected=detectLibraryFile(firstBytes(row),name);
+              const detected=detectLibraryFile(firstBytes(row),name,destKind);
               if(destKind==='library'){
                 if(!detected)return [422,{error:'This file type is not supported inside a library.'}];
                 if(!dashboard&&!checkScope(detected.kind))return [403,{error:'Library management permission is required.'}];
@@ -859,7 +902,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           if(remaining(owner,client)<0)return [409,{error:'Storage quota exceeded.'}];
           const parent=folderForFile.get(target.row.id)?.folder;
           const kind=folderKindOf(owner,client,parent);
-          if(kind&&detectLibraryFile(transfers.read(row).next().value,target.metadata.name)?.kind!==kind){
+          if(kind&&detectLibraryFile(transfers.read(row).next().value,target.metadata.name,kind)?.kind!==kind){
             return [422,{error:'The replacement must match the library type.'}];
           }
           // Preserve current app-controlled permissions even if metadata changed during upload.
@@ -886,7 +929,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         const destKind=destFolder?folderKindOf(owner,client,destFolder):null;
         let adoptedKind=null;
         if(destKind){
-          const detected=detectLibraryFile(transfers.read(row).next().value,meta.name);
+          const detected=detectLibraryFile(transfers.read(row).next().value,meta.name,destKind);
           if(destKind==='library'){
             if(!detected)return [422,{error:'This file type is not supported inside a library.'}];
             if(!dashboard&&!checkScope(detected.kind))return [403,{error:'Library management permission is required.'}];
