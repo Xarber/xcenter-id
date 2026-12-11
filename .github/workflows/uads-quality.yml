@@ -1,5 +1,6 @@
 name: UADS source quality
 on:
+  workflow_call:
   pull_request:
     branches: [testing, beta, main]
   workflow_dispatch:

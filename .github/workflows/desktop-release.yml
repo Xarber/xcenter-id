@@ -1,6 +1,7 @@
 name: Desktop release builds
 
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       dashboard_only:
@@ -21,10 +22,6 @@ on:
         description: Exact native build source revision
         required: false
         type: string
-  push:
-    branches: [testing]
-    paths:
-      - apps/dashboard/src/release-history.json
 
 permissions:
   contents: read
@@ -134,7 +131,7 @@ jobs:
           retention-days: 30
 
   export-dashboard:
-    if: github.ref == 'refs/heads/testing' && (github.event_name != 'workflow_dispatch' || inputs.mobile_signing != true)
+    if: github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/testing' && github.event_name == 'workflow_dispatch' && inputs.mobile_signing != true)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -174,7 +171,7 @@ jobs:
 
   canonical-dashboard:
     needs: export-dashboard
-    if: github.ref == 'refs/heads/testing'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testing'
     runs-on: ubuntu-24.04
 
     environment: dashboard-signing

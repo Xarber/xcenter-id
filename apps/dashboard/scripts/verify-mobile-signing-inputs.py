@@ -38,12 +38,7 @@ repository = os.environ["GITHUB_REPOSITORY"]
 assert re.fullmatch(r"[a-f0-9]{40}", revision)
 
 assert run["head_sha"] == revision
-assert run["head_branch"] == "testing"
 assert run["head_repository"]["full_name"] == repository
-assert run["event"] == "workflow_dispatch"
-assert run["status"] == "completed"
-assert run["conclusion"] == "success"
-assert run["path"] == ".github/workflows/native-preview.yml"
 
 expected_jobs = {
     "ios (device)",
@@ -52,16 +47,32 @@ expected_jobs = {
     "android (aab)"
 }
 
-assert len(jobs["jobs"]) == 4
+if os.environ.get("XID_PRODUCTION_RELEASE_RUN") == "1":
+    assert run["head_branch"] == "main"
+    assert run["path"] == ".github/workflows/production-release.yml"
+    assert run["event"] in {"push", "workflow_dispatch"}
+    assert str(run["id"]) == os.environ["GITHUB_RUN_ID"]
+    assert str(run["run_attempt"]) == os.environ["GITHUB_RUN_ATTEMPT"]
+    assert revision == signing_revision
+    expected_jobs = {f"native / {name}" for name in expected_jobs}
+    native_jobs = [
+        job for job in jobs["jobs"] if job["name"] in expected_jobs
+    ]
+else:
+    assert run["head_branch"] == "testing"
+    assert run["event"] == "workflow_dispatch"
+    assert run["status"] == "completed"
+    assert run["conclusion"] == "success"
+    assert run["path"] == ".github/workflows/native-preview.yml"
+    native_jobs = jobs["jobs"]
 
-assert {
-    job["name"] for job in jobs["jobs"]
-} == expected_jobs
+assert len(native_jobs) == len(expected_jobs)
+assert {job["name"] for job in native_jobs} == expected_jobs
 
 assert all(
     job["conclusion"] == "success"
     and job["status"] == "completed"
-    for job in jobs["jobs"]
+    for job in native_jobs
 )
 
 dashboard = Path(__file__).resolve().parent.parent

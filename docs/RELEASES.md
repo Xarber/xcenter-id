@@ -171,3 +171,9 @@ Remaining limitations:
   deferred by user request.
 - Appliance root storage remains critically low.
 - Automatic backup timer scheduling requires attention.
+
+## Main-branch release orchestration
+
+The production release workflow on `testing` is prepared for automatic execution after promotion to `main`. On `main` it runs source quality first, runs the mobile and desktop matrices, signs the canonical desktop dashboard, and signs the mobile OTA candidate after verifying the exact native artifacts and workflow attempt. Development pushes to `testing` do not start the full release. Existing manual preview and signing dispatches remain available.
+
+Production activation and installer publication are still pending. Before promotion, allow `main` in the protected `dashboard-signing` and `mobile-update-signing` environments. Configure a protected production deployment environment and a scoped route to the appliance. Connect that route to staged API and canonical web cutover, signed desktop and mobile bundle activation, recovery, GitHub Release publication, and distribution metadata. A signed candidate artifact is not a production deployment.
