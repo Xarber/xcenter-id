@@ -536,6 +536,14 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     const browse=await portal('?folder='+folderId);
     assert.equal(browse.status,200);
     assert.equal(browse.json().breadcrumbs.at(-1).kind,'photos');
+    const failed=await app('/folders/'+folderId,'PATCH',photoToken,{
+      browseable:false,kind:'pdfs'
+    });
+    assert.equal(failed.status,422);
+    const unchanged=await portal('?folder='+folderId);
+    assert.equal(unchanged.status,200);
+    assert.equal(unchanged.json().breadcrumbs.at(-1).kind,'photos');
+
 
     // Account holders cannot create app-container
     // folders, libraries or upload new contents.

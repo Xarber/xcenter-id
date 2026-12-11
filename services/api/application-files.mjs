@@ -429,18 +429,30 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             const target=folderRow.get(owner,client,folderIdRoute);
             if(!target)return [404,{error:'Folder unavailable.'}];
             const meta=openFolder(target);
-            if(Object.hasOwn(input??{},'browseable')){
-              if(typeof input.browseable!=='boolean')return [422,{error:'Invalid folder visibility.'}];
-              if(!dashboard&&meta.kind&&!checkScope(meta.kind))return [403,{error:'Library management permission is required.'}];
-              setFolderBrowseable(owner,client,folderIdRoute,input.browseable);
+            const hasVisibility=Object.hasOwn(input??{},'browseable');
+            const hasName=Object.hasOwn(input??{},'name');
+            const hasKind=Object.hasOwn(input??{},'kind');
+            const hasParent=Object.hasOwn(input??{},'folder');
+            if(meta.kind&&!checkScope(meta.kind)){
+              return [403,{error:'Library management permission is required.'}];
             }
-            if(Object.hasOwn(input??{},'kind')){
-              if(input.kind!=='regular'&&!isLibraryKind(input.kind))return [422,{error:'Invalid folder type.'}];
-              if(input.kind==='regular'){
-                if(!dashboard&&meta.kind&&!checkScope(meta.kind))return [403,{error:'Library management permission is required.'}];
-                setFolderKind(owner,client,folderIdRoute,'regular');
-                return [200,{ok:true,kind:'regular'}];
-              }
+            if(hasVisibility&&typeof input.browseable!=='boolean'){
+              return [422,{error:'Invalid folder visibility.'}];
+            }
+
+            const rawName=hasName?fileName(input.name):meta.name;
+            const suffix=hasName&&rawName?parseFolderSuffix(rawName,fileName):null;
+            const name=suffix?.name??rawName;
+            if(!name)return [422,{error:'Choose a valid folder name.'}];
+            if(hasKind&&suffix?.targetKind&&input.kind!==suffix.targetKind){
+              return [422,{error:'Conflicting folder types.'}];
+            }
+            const requestedKind=hasKind?input.kind:suffix?.targetKind;
+            let kind=meta.kind??null;
+            if(requestedKind==='regular'){
+              kind=null;
+            }else if(requestedKind!==undefined&&requestedKind!==null){
+              if(!isLibraryKind(requestedKind))return [422,{error:'Invalid folder type.'}];
               if(db.prepare('SELECT 1 FROM app_file_folders WHERE owner=? AND client=? AND parent=? LIMIT 1').get(owner,client,folderIdRoute)
                 ||pendingInFolder.get(owner,client,folderIdRoute,Date.now()-uploadIdleMs)){
                 return [409,{error:'Remove subfolders or finish uploads before converting.'}];
@@ -449,56 +461,38 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
                 const {metadata}=committed(row);
                 return {id:row.id,detectedKind:detectLibraryFile(firstBytes(row),metadata.name)?.kind??null};
               });
-              let resolved=input.kind;
-              if(input.kind==='library'){
-                const conv=folderConversionTarget(entries);
-                if(conv.error)return [422,{error:conv.error}];
-                resolved=conv.kind;
+              if(requestedKind==='library'){
+                const conversion=folderConversionTarget(entries);
+                if(conversion.error)return [422,{error:conversion.error}];
+                kind=conversion.kind;
               }else{
-                for(const e of entries)if(e.detectedKind!==input.kind)return [422,{error:input.kind==='photos'?'This folder contains files other than supported photos.':'Converting to library is unavailable due to mixed or incompatible file types.'}];
-              }
-              if(!dashboard&&!checkScope(resolved))return [403,{error:resolved==='photos'?'Manage photo libraries permission is required.':'Library management permission is required.'}];
-              setFolderKind(owner,client,folderIdRoute,resolved);
-              return [200,{ok:true,kind:resolved}];
-            }
-            if(!dashboard&&meta.kind&&!checkScope(meta.kind))return [403,{error:'Library management permission is required.'}];
-            let nextParent=target.parent;
-            if(Object.hasOwn(input??{},'folder')){
-              const dest=input.folder??null;
-              if(dest!==null&&(!uuid.test(dest)||!folderTrail(owner,client,dest)))return [404,{error:'Folder unavailable.'}];
-              if(dest&&folderKindOf(owner,client,dest))return [422,{error:'Libraries cannot contain subfolders.'}];
-              const destTrail=dest?folderTrail(owner,client,dest):[];
-              if(destTrail.some(item=>item.id===folderIdRoute)||destTrail.length+(folderHeight.get(owner,client,folderIdRoute,owner,client).depth??1)>8)return [409,{error:'This folder can’t be moved there.'}];
-              folderMove.run(dest,owner,client,folderIdRoute);
-              nextParent=dest;
-            }
-            if(Object.hasOwn(input??{},'name')){
-              const rawName=fileName(input.name);
-              const suffixCmd=rawName?parseFolderSuffix(rawName,fileName):null;
-              if(!rawName||(suffixCmd?.suffix&&!suffixCmd.name))return [422,{error:'Choose a valid folder name.'}];
-              const name=suffixCmd?suffixCmd.name:rawName;
-              let nextKind=meta.kind??null;
-              if(suffixCmd?.targetKind==='regular'){
-                if(!dashboard&&meta.kind&&!checkScope(meta.kind))return [403,{error:'Library management permission is required.'}];
-                nextKind=null;
-              }else if(suffixCmd?.targetKind==='library'){
-                if(db.prepare('SELECT 1 FROM app_file_folders WHERE owner=? AND client=? AND parent=? LIMIT 1').get(owner,client,folderIdRoute)
-                  ||pendingInFolder.get(owner,client,folderIdRoute,Date.now()-uploadIdleMs)){
-                  return [409,{error:'Remove subfolders or finish uploads before converting.'}];
+                if(entries.some(entry=>entry.detectedKind!==requestedKind)){
+                  return [422,{error:'Converting to library is unavailable due to mixed or incompatible file types.'}];
                 }
-                const entries=listInFolder.all(owner,client,folderIdRoute).map(row=>{
-                  const {metadata}=committed(row);
-                  return {id:row.id,detectedKind:detectLibraryFile(firstBytes(row),metadata.name)?.kind??null};
-                });
-                const conv=folderConversionTarget(entries);
-                if(conv.error)return [422,{error:conv.error}];
-                if(!dashboard&&!checkScope(conv.kind))return [403,{error:conv.kind==='photos'?'Manage photo libraries permission is required.':'Library management permission is required.'}];
-                nextKind=conv.kind;
+                kind=requestedKind;
               }
-              folderUpdate.run(sealFolder(owner,client,folderIdRoute,{name,...(nextKind?{kind:nextKind}:{})}),owner,client,folderIdRoute);
-              return [200,{ok:true,parent:nextParent,...(nextKind?{kind:nextKind}:suffixCmd?.targetKind==='regular'?{kind:'regular'}:{})}];
+              if(!checkScope(kind)){
+                return [403,{error:kind==='photos'?'Manage photo libraries permission is required.':'Library management permission is required.'}];
+              }
             }
-            return [200,{ok:true,parent:nextParent}];
+
+            const parent=hasParent?input.folder??null:target.parent;
+            if(hasParent){
+              const trail=parent&&uuid.test(parent)?folderTrail(owner,client,parent):parent===null?[]:null;
+              if(!trail)return [404,{error:'Folder unavailable.'}];
+              if(trail.at(-1)?.kind)return [422,{error:'Libraries cannot contain subfolders.'}];
+              const depth=folderHeight.get(owner,client,folderIdRoute,owner,client).depth??1;
+              if(trail.some(item=>item.id===folderIdRoute)||trail.length+depth>8){
+                return [409,{error:'This folder can’t be moved there.'}];
+              }
+            }
+
+            if(hasVisibility)setFolderBrowseable(owner,client,folderIdRoute,input.browseable);
+            if(hasParent)folderMove.run(parent,owner,client,folderIdRoute);
+            if(hasName||hasKind){
+              folderUpdate.run(sealFolder(owner,client,folderIdRoute,{name,...(kind?{kind}:{})}),owner,client,folderIdRoute);
+            }
+            return [200,{ok:true,parent,...(kind||requestedKind==='regular'?{kind:kind??'regular'}:{})}];
           });
           return respond(status,result);
         }
