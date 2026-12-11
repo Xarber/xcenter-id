@@ -723,8 +723,8 @@ dataExamples("download-app-file",'user',
   ["downloadAppFile(id)","downloadAppFile(id)","downloadAppFile(id)"]);
 
 dataExamples("set-app-file-browseable",'user',
-  ["setAppFileVisibility(_ id: String, browseable: Bool, editable: Bool? = nil)","setAppFileVisibility(id: String, browseable: Boolean, editable: Boolean? = null)","setAppFileVisibility(String id, {required bool browseable, bool? editable})"],
-  [["id","String","Committed file ID."],["browseable","Boolean","Allows dashboard reads."],["editable","Optional Boolean","Allows renaming and deletion only if Browseable is also true."]],
+  ["setAppFileVisibility(_ id: String, browseable: Bool, editable: Bool? = nil, writable: Bool? = nil)","setAppFileVisibility(id: String, browseable: Boolean, editable: Boolean? = null, writable: Boolean? = null)","setAppFileVisibility(String id, {required bool browseable, bool? editable, bool? writable})"],
+  [["id","String","Committed file ID."],["browseable","Boolean","Allows dashboard reads."],["editable","Optional Boolean","Allows renaming and deletion only if Browseable is also true."],["writable","Optional Boolean","Allows content changes only if Browseable and Editable are both true."]],
   ["setAppFileVisibility(id, browseable: true, editable: true)","setAppFileVisibility(id, browseable = true, editable = true)","setAppFileVisibility(id, browseable: true, editable: true)"]);
 
 dataExamples("delete-app-file",'user',

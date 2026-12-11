@@ -177,3 +177,11 @@ Remaining limitations:
 The production release workflow on `testing` is prepared for automatic execution after promotion to `main`. On `main` it runs source quality first, runs the mobile and desktop matrices, signs the canonical desktop dashboard, and signs the mobile OTA candidate after verifying the exact native artifacts and workflow attempt. Development pushes to `testing` do not start the full release. Existing manual preview and signing dispatches remain available.
 
 Production activation and installer publication are still pending. The protected `dashboard-signing` and `mobile-update-signing` environments allow `main` and retain the existing `testing` rules. Before promotion, configure a protected production deployment environment and a scoped route to the appliance. Connect that route to staged API and canonical web cutover, signed desktop and mobile bundle activation, recovery, GitHub Release publication, and distribution metadata. A signed candidate artifact is not a production deployment.
+
+### Alternative installation after publication
+
+Generate the AltStore Classic source with `scripts/generate-altsource.py` from the exact published physical-device IPA and its verified release receipt. Keep stable and prerelease feeds separate. The receipt must contain the permanent GitHub asset URL, package hash and compiled entitlement list. A simulator package cannot be added to the feed. The unsigned device IPA must use a supported signing flow. Verify App Group and Share Extension entitlement compatibility with that flow. [AltStore source specification](https://faq.altstore.io/developers/make-a-source).
+
+For Obtainium, use the [X-Center ID GitHub repository](https://github.com/Xarber/xcenter-id) as the app source and select the `android-universal.apk` asset. Keep prereleases disabled for stable tracking. Nightly tracking requires explicit prerelease selection and a release-title filter that matches the actual nightly naming policy. The Android package and release signing identity must match the installed copy. [Obtainium source and deep-link reference](https://github.com/ImranR98/Obtainium/blob/main/docs/DEVELOPER_GUIDE.md).
+
+These paths depend on permanent public release assets. The release candidate and preview workflows produce expiring Actions artifacts. They do not by themselves establish installable public feeds.
