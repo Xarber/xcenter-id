@@ -32,6 +32,17 @@ jobs:
           cache: npm
           cache-dependency-path: apps/dashboard/package-lock.json
       - run: npm ci
+      - run: npm run prepare:ios-sharing
+      - run: npm run prepare:ios-audio
+      - run: npm run prepare:ios-music-feedback
+      - name: Resolve ios OTA runtime
+        run: |
+          node scripts/resolve-mobile-runtime.mjs ios "$RUNNER_TEMP/ios-runtime.json"
+      - name: Export matching ios OTA candidate
+        if: matrix.target == 'device'
+        run: |
+          EXPO_OFFLINE=1 npx expo export --platform ios --output-dir "$RUNNER_TEMP/mobile-export"
+          EXPO_OFFLINE=1 npx expo config --type public --json > "$RUNNER_TEMP/mobile-export/expo-client.json"
       - run: npx expo prebuild --platform ios --no-install
       - run: pod install --project-directory=ios
       - name: Build unsigned release
@@ -62,11 +73,40 @@ jobs:
           fi
           cd "$RUNNER_TEMP/output"
           shasum -a 256 AuthNJS-* > SHA256SUMS
+      - name: Verify compiled OTA runtime
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          case "$TARGET" in
+            device) artifact="$RUNNER_TEMP/output/AuthNJS-v$version-ios-unsigned.ipa" ;;
+            simulator) artifact="$RUNNER_TEMP/output/AuthNJS-v$version-ios-simulator.app.zip" ;;
+            *) exit 1 ;;
+          esac
+          test -s "$artifact"
+          echo "Verifying native artifact: $(basename "$artifact")"
+          python3 scripts/verify-mobile-artifact.py "$artifact" "$RUNNER_TEMP/ios-runtime.json" "$RUNNER_TEMP/output/mobile-runtime-receipt.json" --bind-compiled
+          cd "$RUNNER_TEMP/output"
+          shasum -a 256 AuthNJS-* mobile-runtime-receipt.json > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: authnjs-ios-${{ matrix.target }}-${{ github.sha }}
           path: ${{ runner.temp }}/output
           if-no-files-found: error
+      - name: Verify native OTA export receipt
+        if: matrix.target == 'device'
+        run: |
+          node scripts/verify-mobile-export.mjs "$RUNNER_TEMP/mobile-export" "$RUNNER_TEMP/output/mobile-runtime-receipt.json" "$RUNNER_TEMP/mobile-export-receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'device'
+        with:
+          name: authnjs-mobile-export-ios-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/mobile-export
+            ${{ runner.temp }}/mobile-export-receipt.json
+          if-no-files-found: error
+          retention-days: 7
   android:
     strategy:
       fail-fast: false
@@ -104,6 +144,15 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: npm ci
+      - run: npm run prepare:android-music-feedback
+      - name: Resolve android OTA runtime
+        run: |
+          node scripts/resolve-mobile-runtime.mjs android "$RUNNER_TEMP/android-runtime.json"
+      - name: Export matching android OTA candidate
+        if: matrix.target == 'apk'
+        run: |
+          EXPO_OFFLINE=1 npx expo export --platform android --output-dir "$RUNNER_TEMP/mobile-export"
+          EXPO_OFFLINE=1 npx expo config --type public --json > "$RUNNER_TEMP/mobile-export/expo-client.json"
       - run: npx expo prebuild --platform android --no-install
       - name: Build signed release
         env:
@@ -175,8 +224,37 @@ jobs:
           fi
           cd "$RUNNER_TEMP/output"
           sha256sum AuthNJS-* > SHA256SUMS
+      - name: Verify compiled OTA runtime
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          case "$TARGET" in
+            apk) artifact="$RUNNER_TEMP/output/AuthNJS-v$version-android-universal.apk" ;;
+            aab) artifact="$RUNNER_TEMP/output/AuthNJS-v$version-android.aab" ;;
+            *) exit 1 ;;
+          esac
+          test -s "$artifact"
+          echo "Verifying native artifact: $(basename "$artifact")"
+          python3 scripts/verify-mobile-artifact.py "$artifact" "$RUNNER_TEMP/android-runtime.json" "$RUNNER_TEMP/output/mobile-runtime-receipt.json" --bind-compiled
+          cd "$RUNNER_TEMP/output"
+          sha256sum AuthNJS-* mobile-runtime-receipt.json > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: authnjs-android-${{ matrix.target }}-${{ github.sha }}
           path: ${{ runner.temp }}/output
           if-no-files-found: error
+      - name: Verify native OTA export receipt
+        if: matrix.target == 'apk'
+        run: |
+          node scripts/verify-mobile-export.mjs "$RUNNER_TEMP/mobile-export" "$RUNNER_TEMP/output/mobile-runtime-receipt.json" "$RUNNER_TEMP/mobile-export-receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'apk'
+        with:
+          name: authnjs-mobile-export-android-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/mobile-export
+            ${{ runner.temp }}/mobile-export-receipt.json
+          if-no-files-found: error
+          retention-days: 7

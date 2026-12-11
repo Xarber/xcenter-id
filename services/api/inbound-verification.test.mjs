@@ -12,6 +12,8 @@ import {createInboundServer} from './smtp-inbound.mjs';
 import {createAccounts} from './accounts.mjs';
 import {openMailSenderTrust} from './mail-sender-trust.mjs';
 import {openInboundVerification} from './inbound-verification.mjs';
+import {openEmailSignIn} from './email-signin.mjs';
+import {randomBytes} from 'node:crypto';
 
 test('inbound verification authenticates signed sender, code, full body and single use',async()=>{
   const directory=mkdtempSync(join(tmpdir(),'xcenter-inbound-'));
@@ -21,9 +23,10 @@ test('inbound verification authenticates signed sender, code, full body and sing
   db.exec("INSERT INTO accounts VALUES('owner','Fixture',0),('other','Other',0),('third','Third',0)");
   const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
   const key=publicKey.export({type:'spki',format:'der'}).toString('base64');
+  let dmarcPublished=true;
   const resolve=async(name,type)=>{
     if(type==='TXT'&&name==='fixture._domainkey.example.net')return [['v=DKIM1; k=rsa; p='+key]];
-    if(type==='TXT'&&name==='_dmarc.example.net')return [['v=DMARC1; p=reject']];
+    if(dmarcPublished&&type==='TXT'&&name==='_dmarc.example.net')return [['v=DMARC1; p=reject']];
     if(type==='TXT'&&name==='example.net')return [['v=spf1 ip4:203.0.113.10 -all']];
     throw Object.assign(new Error('No record'),{code:'ENOTFOUND'});
   };
@@ -65,6 +68,33 @@ test('inbound verification authenticates signed sender, code, full body and sing
     assert.equal(db.prepare('SELECT owner FROM verified_emails WHERE address=?').get('sender@example.net').owner,'owner');
     assert.equal(await inbox.receive(good,peer),false);
     assert.equal(inbox.pending('owner'),null);
+    // Incoming sign-in has a distinct secret from the polling ticket and requires the selected, signed sender.
+    const login=openEmailSignIn(db,{incoming:true,secret:randomBytes(32)});
+    login.configure('owner','sender@example.net','incoming');
+    const pending=await login.start('owner','sender@example.net','web','incoming');
+    const loginDraft=new URL(pending.mailto);
+    const {message:loginRaw}=await transport.sendMail({from:'sender@example.net',to:loginDraft.pathname,subject:loginDraft.searchParams.get('subject'),text:loginDraft.searchParams.get('body')});
+    const {message:wrongSender}=await transport.sendMail({from:'other@example.net',to:loginDraft.pathname,subject:loginDraft.searchParams.get('subject'),text:loginDraft.searchParams.get('body')});
+    assert.equal(await inbox.receive(loginRaw,peer),false);
+    assert.equal(await inbox.receive(await signed(wrongSender),peer),false);
+    assert.equal(login.finishIncoming(pending.ticket,'native').status,401);
+    assert.deepEqual(login.finishIncoming(pending.ticket,'web'),{pending:true});
+    const signedLogin=await signed(loginRaw);
+    dmarcPublished=false;
+    assert.equal(await inbox.receive(signedLogin,peer),true);
+    assert.equal(await inbox.receive(signedLogin,peer),false);
+    assert.equal(login.finishIncoming(loginDraft.searchParams.get('subject').split(' ').at(-1),'web').status,401);
+    assert.equal(login.finishIncoming(pending.ticket,'web').owner,'owner');
+    assert.equal(login.finishIncoming(pending.ticket,'web').status,401);
+    dmarcPublished=true;
+    // Changing the enrolled address invalidates the outstanding challenge.
+    db.prepare('UPDATE email_signin_limits SET last_request=0 WHERE owner=?').run('owner');
+    const another=await login.start('owner','sender@example.net','web','incoming');
+    const anotherDraft=new URL(another.mailto);
+    const {message:anotherRaw}=await transport.sendMail({from:'sender@example.net',to:anotherDraft.pathname,subject:anotherDraft.searchParams.get('subject'),text:anotherDraft.searchParams.get('body')});
+    login.configure('owner',null,'incoming');
+    assert.equal(await inbox.receive(await signed(anotherRaw),peer),false);
+    assert.equal(login.finishIncoming(another.ticket,'web').status,401);
     // A fresh signed proof may transfer a verified address; requesting a code alone cannot.
     const transfer=inbox.start('other','sender@example.net');assert.equal(transfer.ok,true);
     assert.equal(db.prepare('SELECT owner FROM verified_emails WHERE address=?').get('sender@example.net').owner,'owner');
@@ -89,4 +119,31 @@ test('inbound verification authenticates signed sender, code, full body and sing
       assert.equal(db.prepare('SELECT owner FROM verified_emails WHERE address=?').get('other@example.net').owner,'other');
     }finally{await new Promise(resolve=>server.close(resolve));}
   }finally{inbox.close();disabled.close();db.close();rmSync(directory,{recursive:true,force:true});}
+});
+
+test('authenticated local mail approval verifies the sender mailbox and the selected address',async()=>{
+  const {createOutboundMail}=await import('./outbound-mail.mjs');
+  const directory=mkdtempSync(join(tmpdir(),'xcenter-local-login-'));
+  const path=join(directory,'accounts.sqlite');
+  const origin='https://id.example.test';
+  const accounts=createAccounts({database:path,origin,inboundVerification:true});
+  const db=new DatabaseSync(path);
+  try{
+    db.exec("INSERT INTO accounts VALUES('target','Target',0),('sender','Sender',0),('other','Other',0); INSERT INTO identity_profiles VALUES('target','target','Target','User','adult'),('sender','sender','Sender','User','adult'),('other','other','Other','User','adult'); INSERT INTO verified_emails VALUES('target','sender@mail.xcenter.it',1);");
+    const login=openEmailSignIn(db,{incoming:true,secret:randomBytes(32)});
+    login.configure('target','sender@mail.xcenter.it','incoming');
+    const pending=await login.start('target','sender@mail.xcenter.it','native','incoming');
+    const draft=new URL(pending.mailto);
+    const message={to:draft.pathname,subject:draft.searchParams.get('subject'),text:draft.searchParams.get('body')};
+    const outbound=createOutboundMail({inboundDomains:['mail.xcenter.it'],localDelivery:{host:'127.0.0.1'}},{
+      allowSender:(owner,from)=>accounts.mailboxSender(owner,from),
+      receiveSignIn:(owner,from,subject,text)=>accounts.receiveLocalSignIn(owner,from,subject,text)
+    });
+    assert.equal((await outbound.send('other','other',{...message,from:'sender@mail.xcenter.it'})).status,403);
+    assert.equal((await outbound.send('other','other',message)).status,503);
+    assert.deepEqual(login.finishIncoming(pending.ticket,'native'),{pending:true});
+    assert.equal((await outbound.send('sender','sender',message)).ok,true);
+    assert.equal(login.finishIncoming(pending.ticket,'native').owner,'target');
+    assert.equal((await outbound.send('sender','sender',message)).status,503);
+  }finally{db.close();rmSync(directory,{recursive:true,force:true});}
 });

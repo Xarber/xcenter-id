@@ -1,3 +1,4 @@
+import {isUsername} from './identity-profile.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -36,6 +37,15 @@ export function openFriends(database,available=()=>true) {
   const remove = db.prepare('DELETE FROM friendships WHERE id=? AND (first=? OR second=?)');
 
   return {
+    removeAccount(owner){
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        db.prepare('DELETE FROM friend_invites WHERE owner=?').run(owner);
+        db.prepare('DELETE FROM friendships WHERE first=? OR second=?').run(owner,owner);
+        db.prepare('DELETE FROM friend_requests WHERE sender=? OR recipient=?').run(owner,owner);
+        db.exec('COMMIT');
+      }catch(error){db.exec('ROLLBACK');throw error;}
+    },
     invite(owner) {
       const code=Array.from(randomBytes(10),byte=>alphabet[byte%32]).join('');
       const expires = Date.now()+inviteLifetime;
@@ -131,7 +141,7 @@ export function createFriendRoutes({accounts,friends}) {
     catch { return send(res,422,{error:'Invalid invitation.'}); }
     if(path.endsWith('/request')){
       const name=typeof input?.username==='string'?input.username.trim().toLowerCase():'';
-      if(!/^[a-z][a-z0-9]{2,23}$/.test(name))return send(res,422,{error:'Enter a valid username.'});
+      if(!isUsername(name))return send(res,422,{error:'Enter a valid username.'});
       friends.request(user.owner,accounts.ownerForUsername(name));
       return send(res,202,{ok:true});
     }

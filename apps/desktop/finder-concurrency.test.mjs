@@ -1,0 +1,473 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createServer,request} from 'node:http';
+import {once} from 'node:events';
+import {randomUUID} from 'node:crypto';
+
+import {finderHandler} from './finder.mjs';
+
+const password='fixture-password';
+
+const authorization='Basic '+Buffer.from(
+  'xcenter:'+password
+).toString('base64');
+
+function deferred(){
+  let resolve;
+
+  const promise=new Promise(
+    done=>{resolve=done;}
+  );
+
+  return {promise,resolve};
+}
+
+async function within(promise,ms=2000){
+  let timer;
+
+  try{
+    return await Promise.race([
+      promise,
+      new Promise((_,reject)=>{
+        timer=setTimeout(()=>{
+          reject(new Error(
+            'Operation blocked behind a stalled request.'
+          ));
+        },ms);
+      })
+    ]);
+  }finally{
+    clearTimeout(timer);
+  }
+}
+
+async function fixture(t){
+  let authorized=true;
+
+  const files=new Map();
+  const commits=[];
+  const observed=deferred();
+
+  const existingId=randomUUID();
+
+  files.set('existing.txt',{
+    id:existingId,
+    name:'existing.txt',
+    size:3,
+    revision:'revision-before',
+    created:Date.now()
+  });
+
+  const handler=finderHandler({
+    password,
+
+    isAuthorized:()=>authorized,
+
+    list:async()=>{
+      observed.resolve();
+
+      return {
+        folders:[],
+        files:[...files.values()].map(
+          item=>({...item})
+        )
+      };
+    },
+
+    download:async()=>new Response('old'),
+
+    write:{
+      async put(folder,name,entry,size,stream,signal){
+        assert.ok(!signal.aborted);
+
+        const chunks=[];
+
+        for await(const chunk of stream){
+          chunks.push(Buffer.from(chunk));
+        }
+
+        const bytes=Buffer.concat(chunks);
+
+        assert.equal(bytes.length,size);
+
+        commits.push({
+          name,
+          size,
+          text:bytes.toString()
+        });
+
+        files.set(name,{
+          id:entry?.id??randomUUID(),
+          name,size,
+          revision:randomUUID(),
+          created:Date.now()
+        });
+      },
+
+      async remove(entry){
+        files.delete(entry.name);
+      }
+    }
+  });
+
+  const server=createServer(handler);
+
+  server.listen(0,'127.0.0.1');
+
+  await once(server,'listening');
+
+  const origin=
+    'http://127.0.0.1:'+server.address().port;
+
+  const requests=new Set();
+
+  t.after(async()=>{
+    for(const req of requests)req.destroy();
+
+    server.closeAllConnections();
+
+    await new Promise(
+      resolve=>server.close(resolve)
+    );
+  });
+
+  function begin(path,headers={}){
+    let req;
+
+    const result=new Promise((resolve,reject)=>{
+      req=request(origin+path,{
+        method:'PUT',
+        headers:{
+          authorization,
+          ...headers
+        },
+        agent:false
+      },response=>{
+        response.resume();
+
+        response.on('end',()=>resolve({
+          status:response.statusCode,
+          headers:response.headers
+        }));
+
+        response.on('error',reject);
+      });
+
+      req.on('error',reject);
+
+      requests.add(req);
+
+      req.on('close',()=>requests.delete(req));
+    });
+
+    // Avoid unhandled rejections when the test
+    // deliberately disconnects a client.
+    void result.catch(()=>{});
+
+    req.flushHeaders();
+
+    return {req,result};
+  }
+
+  async function call(path,method,headers={},body){
+    const response=await fetch(origin+path,{
+      method,
+      headers:{
+        authorization,
+        ...headers
+      },
+      body,
+      signal:AbortSignal.timeout(2000)
+    });
+
+    await response.arrayBuffer();
+
+    return response;
+  }
+
+  return {
+    begin,
+    call,
+    observed,
+    files,
+    commits,
+    setAuthorized(value){
+      authorized=value;
+    }
+  };
+}
+
+for(const framing of ['length','chunked']){
+  test(
+    'stalled '+framing+
+    ' PUT does not block unrelated LOCK or PUT',
+    async t=>{
+      const f=await fixture(t);
+
+      const slow=f.begin('/slow.txt',
+        framing==='length'
+          ?{'Content-Length':'6'}
+          :{'Transfer-Encoding':'chunked'}
+      );
+
+      slow.req.write('abc');
+
+      await within(f.observed.promise);
+
+      const lock=await within(
+        f.call('/existing.txt','LOCK',{
+          Depth:'0'
+        },'')
+      );
+
+      assert.equal(lock.status,200);
+
+      const fast=await within(
+        f.call('/fast.txt','PUT',{},'fast')
+      );
+
+      assert.equal(fast.status,201);
+
+      assert.equal(f.commits.length,1);
+      assert.equal(f.commits[0].name,'fast.txt');
+
+      slow.req.end('def');
+
+      assert.equal(
+        (await within(slow.result)).status,
+        201
+      );
+
+      assert.deepEqual(
+        f.commits.map(item=>item.name),
+        ['fast.txt','slow.txt']
+      );
+
+      assert.equal(
+        f.commits[1].text,
+        'abcdef'
+      );
+    }
+  );
+}
+
+test(
+  'authorization revoked during receive prevents commit',
+  async t=>{
+    const f=await fixture(t);
+
+    const slow=f.begin('/revoked.txt',{
+      'Content-Length':'6'
+    });
+
+    slow.req.write('abc');
+
+    await within(f.observed.promise);
+
+    // Complete an unrelated mutation to establish that
+    // the initial preflight has released the queue.
+
+    const unrelated=await within(
+      f.call('/existing.txt','LOCK',{Depth:'0'},'')
+    );
+
+    assert.equal(unrelated.status,200);
+
+    f.setAuthorized(false);
+
+    slow.req.end('def');
+
+    assert.equal(
+      (await within(slow.result)).status,
+      401
+    );
+
+    assert.equal(f.commits.length,0);
+    assert.ok(!f.files.has('revoked.txt'));
+  }
+);
+
+test(
+  'destination revision changed during receive rejects overwrite',
+  async t=>{
+    const f=await fixture(t);
+
+    const slow=f.begin('/existing.txt',{
+      'Content-Length':'6',
+      'If-Match':'"revision-before"'
+    });
+
+    slow.req.write('abc');
+
+    await within(f.observed.promise);
+
+    const unrelated=await within(
+      f.call('/another.txt','LOCK',{Depth:'0'},'')
+    );
+
+    assert.equal(unrelated.status,201);
+
+    f.files.set('existing.txt',{
+      ...f.files.get('existing.txt'),
+      revision:'revision-after'
+    });
+
+    slow.req.end('def');
+
+    assert.equal(
+      (await within(slow.result)).status,
+      412
+    );
+
+    assert.equal(f.commits.length,0);
+
+    assert.equal(
+      f.files.get('existing.txt').revision,
+      'revision-after'
+    );
+  }
+);
+
+test(
+  'lock replacement during receive prevents stale commit',
+  async t=>{
+    const f=await fixture(t);
+
+    const first=await f.call(
+      '/existing.txt','LOCK',{Depth:'0'},''
+    );
+
+    assert.equal(first.status,200);
+
+    const token=first.headers.get('lock-token');
+
+    assert.ok(token);
+
+    const slow=f.begin('/existing.txt',{
+      'Content-Length':'6',
+      If:'('+token+')'
+    });
+
+    slow.req.write('abc');
+
+    // Ensure the slow request has reached preflight.
+    // Wait for a separate mutation on the same connection
+    // manager before replacing its existing lock.
+    await new Promise(resolve=>setTimeout(resolve,100));
+
+    assert.equal(
+      (await within(f.call(
+        '/existing.txt','UNLOCK',{
+          'Lock-Token':token
+        }
+      ))).status,
+      204
+    );
+
+    const next=await within(
+      f.call('/existing.txt','LOCK',{Depth:'0'},'')
+    );
+
+    assert.equal(next.status,200);
+
+    assert.notEqual(
+      next.headers.get('lock-token'),token
+    );
+
+    slow.req.end('def');
+
+    assert.equal(
+      (await within(slow.result)).status,
+      423
+    );
+
+    assert.equal(f.commits.length,0);
+  }
+);
+
+test(
+  'disconnected upload never commits and releases admission',
+  async t=>{
+    const f=await fixture(t);
+
+    const slow=f.begin('/interrupted.txt',{
+      'Content-Length':'6'
+    });
+
+    slow.req.write('abc');
+
+    await within(f.observed.promise);
+
+    const unrelated=await within(
+      f.call('/existing.txt','LOCK',{Depth:'0'},'')
+    );
+
+    assert.equal(unrelated.status,200);
+
+    slow.req.destroy();
+
+    await slow.result.catch(()=>{});
+
+    assert.equal(f.commits.length,0);
+
+    let result;
+
+    for(let i=0;i<30;i++){
+      result=await f.call(
+        '/interrupted.txt','PUT',{},'complete'
+      );
+
+      if(result.status===201)break;
+
+      assert.equal(result.status,423);
+
+      await new Promise(
+        resolve=>setTimeout(resolve,20)
+      );
+    }
+
+    assert.equal(result.status,201);
+
+    assert.deepEqual(f.commits,[
+      {
+        name:'interrupted.txt',
+        size:8,
+        text:'complete'
+      }
+    ]);
+  }
+);
+
+test(
+  'stalled upload does not block isolated Finder metadata',
+  async t=>{
+    const f=await fixture(t);
+
+    const slow=f.begin('/slow.txt',{
+      'Transfer-Encoding':'chunked'
+    });
+
+    slow.req.write('abc');
+
+    await within(f.observed.promise);
+
+    const metadata=await within(
+      f.call('/._slow.txt','PUT',{},'local metadata')
+    );
+
+    assert.equal(metadata.status,201);
+    assert.equal(f.commits.length,0);
+
+    slow.req.end('def');
+
+    assert.equal(
+      (await within(slow.result)).status,
+      201
+    );
+
+    assert.equal(f.commits.length,1);
+    assert.equal(f.commits[0].name,'slow.txt');
+
+    assert.ok(!f.files.has('._slow.txt'));
+  }
+);

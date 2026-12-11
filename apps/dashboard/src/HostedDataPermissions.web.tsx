@@ -1,9 +1,43 @@
-import {useEffect,useState} from 'react';import {api} from './web-account';
-type Permission={source:string;destination:string;collection:string;label:string;sourceName:string;destinationName:string;enabled:boolean;unsecure?:boolean};
-export default function HostedDataPermissions({client}:{client?:string}){
- const [items,setItems]=useState<Permission[]>([]),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
- const load=()=>api('app-data-permissions').then(r=>setItems(r.permissions));useEffect(()=>{void load().catch(e=>setStatus(e.message));},[]);
- return <section className="xc-card xc-pad xc-stack"><h2>App-to-app data permissions</h2>
- {items.filter(item=>!client||item.destination===client||item.source===client).map(item=><label className="xc-list-row" key={item.source+item.destination+item.collection}><span><strong>{item.label}</strong><p>{item.destinationName} can read your {item.collection} from {item.sourceName}</p></span><input type="checkbox" role="switch" aria-label={item.label} checked={item.enabled} disabled={busy} onChange={event=>{if(item.unsecure&&!window.confirm('Edit data permissions for this unsecure app? Its hosting domain has not been verified.'))return;setBusy(true);void api('app-data-permissions',{source:item.source,destination:item.destination,collection:item.collection,enabled:event.target.checked,confirmUnsecure:item.unsecure},'PUT').then(load).catch(e=>setStatus(e.message)).finally(()=>setBusy(false));}}/></label>)}
- {!items.length&&<p>No linked apps have requested access to another app's collections.</p>}{status&&<p role="status">{status}</p>}</section>;
+import Skeleton from './Skeleton.web';
+import {useConfirmDialog} from './dialog-model';
+import {ArrowDownLeft,ArrowUpRight,LockKeyhole} from 'lucide-react';
+import {groupHostedPermissions,permissionDirections,type HostedPermission} from './hosted-permission-groups';
+import {useEffect,useState} from 'react';
+import AppIcon from './AppIcon.web';
+import {api} from './web-account';
+
+export default function HostedDataPermissions({client}:{client:string}){
+  const confirmAction=useConfirmDialog();
+  const [items,setItems]=useState<HostedPermission[]>([]);
+  const [ready,setReady]=useState(false);
+  const [status,setStatus]=useState('');
+  const [busy,setBusy]=useState(false);
+  const load=()=>api('app-data-permissions').then(result=>{setItems(result.permissions);setReady(true);});
+  useEffect(()=>{void load().catch(error=>setStatus(error.message));},[]);
+  async function change(item:HostedPermission,enabled:boolean){
+    if(item.unsecure&&!await confirmAction('Edit data permissions for this app? Its hosting domain has not been verified.'))return;
+    setBusy(true);
+    void api('app-data-permissions',{source:item.source,destination:item.destination,collection:item.collection,enabled,confirmUnsecure:item.unsecure},'PUT')
+      .then(load).catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
+  }
+  return <>
+    {permissionDirections.map(([direction,title,empty])=>{
+      const groups=groupHostedPermissions(items,client,direction);
+      const DirectionIcon=direction==='destination'?ArrowDownLeft:ArrowUpRight;
+      return <section className="xc-card xc-pad xc-hosted-permissions" key={direction}>
+        <div className="xc-row-head"><DirectionIcon size={20} aria-hidden="true"/><h2>{title}</h2></div>
+        {groups.map(group=><section className="xc-permission-group" key={group.id}>
+          <div className="xc-row-head"><AppIcon icon={group.icon}/><h3>{group.name}</h3></div>
+          {group.permissions.map(item=><div className="xc-list-row" key={item.collection}>
+            <span>{item.label}</span>
+            <button type="button" role="switch" aria-checked={item.enabled} aria-label={item.label+' · '+group.name}
+              className="xc-permission-switch" disabled={busy} onClick={()=>change(item,!item.enabled)}><span aria-hidden="true"/></button>
+          </div>)}
+        </section>)}
+        {!ready&&!status&&<Skeleton card={false} count={2} label={title}/>}
+        {ready&&!groups.length&&<div className="xc-empty"><LockKeyhole size={17} aria-hidden="true"/> {empty}</div>}
+      </section>;
+    })}
+    {status&&<p role="alert">{status}</p>}
+  </>;
 }

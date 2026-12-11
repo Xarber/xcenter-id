@@ -1,6 +1,6 @@
 # Choose the X-Center ID capabilities your app needs
 
-Start with the [sign-in contract](integration.md). Request only the scopes needed for the feature. These capabilities work over HTTPS from any stack. The [public developer guide](https://id.xcenter.it/docs#manual) explains provider discovery and callback exchange.
+Start with the [sign-in contract](integration.md). Request only the scopes needed for the feature. Use the matching official SDK data client for supported operations. The HTTPS routes below describe the protocol and are useful when verifying an SDK call or when an operation is genuinely unsupported. The [public developer guide](https://id.xcenter.it/docs#manual) explains provider discovery and callback exchange.
 
 | Goal | Use |
 | --- | --- |
@@ -11,7 +11,7 @@ Start with the [sign-in contract](integration.md). Request only the scopes neede
 | Import accepted friends | Request optional `friends` and fetch `GET /v1/profile/friends`. Use `sub` only when present. |
 | Store product-wide records | Use the app's backend key in its dedicated app-owned namespace. |
 | Store data belonging to one signed-in user | Use that app's user access token with `app_data`. |
-| Let users browse and share personal files | Direct them to Files or Friends in the X-Center dashboard. A third-party app token cannot access the account's file cabinet. |
+| Let users browse and share personal files | Direct them to Files or Friends in the X-Center dashboard. An app that needs direct file access can request the separate scopes documented below when issuer discovery exposes them. |
 | Read data offered by a different app | Configure exact source collections, obtain consent, then read the authorized source collection. |
 | Present an opted-in public profile or record | Use the documented public profile or public record endpoint. |
 
@@ -81,3 +81,20 @@ Public profiles are separate from OIDC claims. `GET /public/profiles/USERNAME` r
 ## Account dashboard capabilities
 
 Direct users to X-Center ID to manage passkeys, recovery, sessions, verified email, mail and Hide My Email, personal files, friend invitations, support and unlinking. Mail client access uses user-issued submission/IMAP credentials where enabled. Account photos and contact claims do not give apps mailbox access or email delivery privileges. The developer portal manages domain ownership, callbacks, app branding and verification, required claims, and hosted database settings. Administration handles quotas and moderation through separate account-manager authorization. These management features use the dashboard’s own session.
+
+## Files and read-only app folders
+
+Ask for `files_read` for listing and downloading the user's own files, `files_write` for reading, uploading and removing their own files, and the separate `shared_files_read` for reading files shared with the user. Each is optional and initially off. Use the user's bearer access token with the [file resource contract](https://github.com/Xarber/xcenter-id/blob/testing/docs/FRIENDS.md#file-permissions-for-registered-apps). Keep file permissions distinct from private app data (`app_data`) and app-owned storage. Cross-app data consent requires the source app to be linked. Verified developers can opt their own app into read-only visibility in the user's Files browser.
+
+## App configuration
+
+In [Developer Apps](https://id.xcenter.it/developer), open the existing registration. For cross-app data, use **Manage app storage** or **Manage sharing requests**. Select the source app and an actual collection published by that app. Supply a consent title, plus an optional stable permission name, description and icon. Request only necessary collections and confirm the intended users have linked the source app. A previously saved user grant is revoked when the requesting app removes the request.
+
+Use **App configuration** to export and copy the current version 1 JSON before changing multiple settings. Edit that document and paste it back on the same registration, then confirm and apply. Preserve the live registration’s exact callback origin and independently verify the callback paths you add. The JSON covers profile and icon, callbacks, required claims, private-app and reader-trust settings, published collections, permission requests, and Files visibility. It excludes client secrets, backend keys, user access grants, and database contents. The [hosted data documentation](https://github.com/Xarber/xcenter-id/blob/testing/docs/HOSTED_DATA.md#developer-permissions-and-configuration) lists the fields. Activation, app verification, and end-user consent still happen through their respective workflows.
+
+
+## Require an eligible email for a verified app
+
+In Developer Apps → Permissions → Email address eligibility, a verified active registration can require an active verified address and independently exclude X-Center ID mailboxes or Hide My Email addresses. Request the standard `email` scope. The hosted authorization screen names the restrictions, filters address choices and blocks approval when there is no eligible address. Direct the user to the profile link to add and verify an address and then restart the app's authorization.
+
+Treat missing eligibility or an invalid refresh as an interactive reauthorization requirement. After it succeeds, fetch UserInfo and update the verified email on the existing product account identified by validated `iss` and pairwise `sub`. Keep that identity stable and preserve its records. Resolve email conflicts explicitly and require the current issuer credential wherever the product depends on the eligible email. Hosted X-Center ID records keep their existing account and app keys.

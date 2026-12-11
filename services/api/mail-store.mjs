@@ -1,3 +1,4 @@
+import {matchAdminQuery} from './admin-search.mjs';
 import { createCipheriv, createDecipheriv, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { simpleParser } from 'mailparser';
@@ -21,6 +22,8 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
   db.exec(`
     PRAGMA busy_timeout = 3000;
     CREATE TABLE IF NOT EXISTS mail_items(uid INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE NOT NULL,folder TEXT NOT NULL DEFAULT 'INBOX',flags TEXT NOT NULL DEFAULT '[]') STRICT;
+    CREATE TABLE IF NOT EXISTS mail_folders(owner TEXT NOT NULL,name TEXT NOT NULL,PRIMARY KEY(owner,name)) STRICT;
+    CREATE TABLE IF NOT EXISTS mail_subscriptions(owner TEXT NOT NULL,name TEXT NOT NULL,subscribed INTEGER NOT NULL,PRIMARY KEY(owner,name)) STRICT;
     CREATE TABLE IF NOT EXISTS mail_metadata(name TEXT PRIMARY KEY,value INTEGER NOT NULL) STRICT;
     INSERT OR IGNORE INTO mail_metadata VALUES('uidvalidity',CAST(strftime('%s','now') AS INTEGER));
     CREATE TABLE IF NOT EXISTS inbox_trust(id TEXT PRIMARY KEY,verified INTEGER NOT NULL,admin INTEGER NOT NULL) STRICT;
@@ -39,6 +42,10 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
     CREATE TABLE IF NOT EXISTS support_replies(request TEXT PRIMARY KEY, reply TEXT NOT NULL) STRICT;
   `);
   db.exec("INSERT OR IGNORE INTO mail_items(id) SELECT id FROM inbox ORDER BY received,id;");
+  db.exec(`CREATE TRIGGER IF NOT EXISTS mail_inbox_cleanup AFTER DELETE ON inbox BEGIN
+    DELETE FROM mail_items WHERE id=OLD.id;
+    DELETE FROM inbox_trust WHERE id=OLD.id;
+  END;`);
   const alias = db.prepare('SELECT id FROM aliases WHERE owner=? AND client=? AND active=1');
   const insertAlias = db.prepare('INSERT INTO aliases (id,owner,client) VALUES (?,?,?) ON CONFLICT(owner,client) DO NOTHING');
   const resolveAlias = db.prepare('SELECT owner FROM aliases WHERE id=? AND active=1');
@@ -61,25 +68,27 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
   const older = db.prepare(`SELECT id,received,size FROM inbox WHERE owner=? AND id IN (SELECT id FROM mail_items WHERE folder='INBOX') AND (received<? OR (received=? AND id>?))
     ORDER BY received DESC,id LIMIT 101`);
   const remove = db.prepare('DELETE FROM inbox WHERE owner=? AND id=?');
+  const removeFromFolder=db.prepare('DELETE FROM inbox WHERE owner=? AND id=? AND id IN(SELECT id FROM mail_items WHERE folder=?)');
   const get = db.prepare('SELECT * FROM inbox WHERE owner=? AND id=?');
 
+  const legacyPremiumName=db.prepare('SELECT 1 FROM premium_aliases WHERE id=? UNION SELECT 1 FROM revoked_premium_aliases WHERE id=?');
   function resolveRecipient(value) {
     if(supportAddresses.has(value.toLowerCase()))return externalSupportOwner;
-    const match = /^([a-z0-9][a-z0-9.-]{1,62})@([a-z.]+)$/i.exec(value);
+    const match = /^([a-z0-9_-][a-z0-9._-]{1,62})@([a-z.]+)$/i.exec(value);
     if (!match) return null;
     const local = match[1].toLowerCase();
     const domain = match[2].toLowerCase();
     if (!domains.has(domain)) return null;
-    if (domain === 'hme.xcenter.it' || (domain === 'mail.xcenter.it' && local.includes('.'))) {
+    if (domain === 'hme.xcenter.it') {
       const owner=(domain==='hme.xcenter.it'?resolveAlias:resolvePremium).get(local)?.owner;
       return owner&&username.get(owner)&&!accounts.prepare('SELECT 1 FROM account_restrictions WHERE owner=?').get(owner)?owner:null;
     }
-    const owner=lookup.get(local)?.owner??accounts.prepare('SELECT owner FROM mailbox_aliases WHERE local=? AND active=1').get(local)?.owner;
+    const owner=lookup.get(local)?.owner??(domain==='mail.xcenter.it'?resolvePremium.get(local)?.owner:undefined)??accounts.prepare('SELECT owner FROM mailbox_aliases WHERE local=? AND active=1').get(local)?.owner;
     return owner&&username.get(owner)&&!accounts.prepare('SELECT 1 FROM account_restrictions WHERE owner=?').get(owner)?owner:null;
   }
 
   function context(id,owner) { return Buffer.from(JSON.stringify(['authnjs.mail.v1',id,owner])); }
-  function deliver(owner,content,trust) {
+  function deliver(owner,content,trust,received=Date.now()) {
     const used = count.get(owner);
     if (used.bytes + content.length > 64 * 1024 * 1024 || used.messages >= 1000) return null;
     const id = randomUUID();
@@ -87,7 +96,7 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
     const cipher = createCipheriv('aes-256-gcm',key,nonce);
     cipher.setAAD(context(id,owner));
     const ciphertext = Buffer.concat([cipher.update(content),cipher.final()]);
-    add.run(id,owner,Date.now(),content.length,Buffer.concat([nonce,cipher.getAuthTag(),ciphertext]));
+    add.run(id,owner,received,content.length,Buffer.concat([nonce,cipher.getAuthTag(),ciphertext]));
     if(trust?.verified||trust?.admin)db.prepare('INSERT INTO inbox_trust VALUES(?,?,?)').run(id,Number(!!trust.verified),Number(!!trust.admin));
     db.prepare('INSERT INTO mail_items(id) VALUES(?)').run(id);
     return id;
@@ -111,7 +120,30 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
   }
 
   return {
+    removeAccount(owner){
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        db.prepare('DELETE FROM mail_items WHERE id IN (SELECT id FROM inbox WHERE owner=?)').run(owner);
+        db.prepare('DELETE FROM mail_folders WHERE owner=?').run(owner);
+        db.prepare('DELETE FROM mail_subscriptions WHERE owner=?').run(owner);
+        db.prepare('DELETE FROM inbox_trust WHERE id IN (SELECT id FROM inbox WHERE owner=?)').run(owner);
+        db.prepare('DELETE FROM support_replies WHERE request IN (SELECT id FROM support_requests WHERE owner=?)').run(owner);
+        db.prepare('DELETE FROM support_requests WHERE owner=?').run(owner);
+        db.prepare('DELETE FROM inbox WHERE owner=?').run(owner);
+        db.prepare('UPDATE aliases SET active=0 WHERE owner=?').run(owner);
+        db.prepare('INSERT OR IGNORE INTO revoked_premium_aliases SELECT id FROM premium_aliases WHERE owner=?').run(owner);
+        db.exec('COMMIT');
+      }catch(error){db.exec('ROLLBACK');throw error;}
+    },
     resolveRecipient,
+    emailKind(address){
+      const [local,domain]=address.toLowerCase().split('@');
+      if(domain==='hme.xcenter.it')return 'masked';
+      if(domain!=='mail.xcenter.it')return 'verified';
+      const premium=legacyPremiumName.get(local,local)||accounts.prepare('SELECT 1 FROM mailbox_aliases WHERE local=?').get(local);
+      return premium?'masked':'primary';
+    },
+    hasLegacyPremiumName:name=>!!legacyPremiumName.get(name,name),
     maskedAvailable: domains.has('hme.xcenter.it'),
     premiumAvailable: domains.has('mail.xcenter.it'),
     createPrivateAddress(owner,name){
@@ -212,6 +244,18 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
         WHERE i.owner=? ORDER BY r.replied IS NOT NULL,i.received DESC,i.id LIMIT 100`);
       return [...listRequests.all(supportOwner),...listRequests.all(externalSupportOwner)];
     },
+    async searchSupport(query,aborted){
+      const list=db.prepare(`SELECT id,received FROM inbox WHERE owner IN (?,?) ORDER BY received DESC,id`).all(supportOwner,externalSupportOwner);
+      const result=[];
+      for(const row of list){
+        if(aborted())break;
+        const item=await this.readSupport(row.id);
+        if(item&&matchAdminQuery(query,item.subject,item.sender,item.text)){
+          result.push({id:row.id,title:item.subject||'(No subject)',description:item.sender});
+        }
+      }
+      return result;
+    },
     async readSupport(id) {
       const raw=retrieve(supportOwner,id)??retrieve(externalSupportOwner,id);
       if(!raw)return null;
@@ -255,19 +299,93 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
       return {messages,nextCursor:rows.length>100 ? last.received+':'+last.id : null};
     },
     remove: (owner,id) => remove.run(owner,id).changes === 1,
-    removeMany(owner,ids) {
+    removeMany(owner,ids,folder) {
       return transaction(()=>{
-        const deleted=ids.reduce((total,id)=>total+Number(remove.run(owner,id).changes),0);
+        const deleted=ids.reduce((total,id)=>total+Number((folder?removeFromFolder.run(owner,id,folder):remove.run(owner,id)).changes),0);
         return {deleted};
       }).deleted;
     },
     retrieve,
+    messageState(owner,id){
+      const row=db.prepare('SELECT i.id,i.received,i.size,m.folder,m.flags FROM inbox i JOIN mail_items m ON m.id=i.id WHERE i.owner=? AND i.id=?').get(owner,id);
+      return row?{...row,flags:JSON.parse(row.flags)}:null;
+    },
+    updateMessages(owner,ids,{folder,flag,enabled}){
+      return transaction(()=>{
+        if(folder&&!['INBOX','Archive','Sent','Drafts','Junk','Trash'].includes(folder)&&
+          !db.prepare('SELECT 1 FROM mail_folders WHERE owner=? AND name=?').get(owner,folder))return {updated:0};
+        let updated=0;
+        for(const id of ids){
+          const row=db.prepare('SELECT m.folder,m.flags FROM inbox i JOIN mail_items m ON m.id=i.id WHERE i.owner=? AND i.id=?').get(owner,id);
+          if(!row)continue;
+          let flags=JSON.parse(row.flags);
+          if(flag)flags=enabled?[...new Set([...flags,flag])]:flags.filter(value=>value!==flag);
+          if(folder&&folder!==row.folder){
+            db.prepare('DELETE FROM mail_items WHERE id=?').run(id);
+            db.prepare('INSERT INTO mail_items(id,folder,flags) VALUES(?,?,?)').run(id,folder,JSON.stringify(flags));
+          }else db.prepare('UPDATE mail_items SET flags=? WHERE id=?').run(JSON.stringify(flags),id);
+          updated++;
+        }
+        return {updated};
+      }).updated;
+    },
+    saveDraft(owner,raw,prior){
+      return transaction(()=>{
+        if(prior){
+          if(!db.prepare("SELECT 1 FROM inbox i JOIN mail_items m ON m.id=i.id WHERE i.owner=? AND i.id=? AND m.folder='Drafts'").get(owner,prior))return false;
+          remove.run(owner,prior);
+        }
+        const id=deliver(owner,raw);
+        if(!id)return false;
+        db.prepare("UPDATE mail_items SET folder='Drafts',flags=? WHERE id=?").run(JSON.stringify(['\\Draft']),id);
+        return id;
+      });
+    },
+    saveSent(owner,raw,draftId){
+      return transaction(()=>{
+        if(draftId)removeFromFolder.run(owner,draftId,'Drafts');
+        const id=deliver(owner,raw);
+        if(!id)return false;
+        db.prepare("UPDATE mail_items SET folder='Sent',flags=? WHERE id=?").run(JSON.stringify(['\\Seen']),id);
+        return true;
+      });
+    },
     imapValidity:()=>db.prepare("SELECT value FROM mail_metadata WHERE name='uidvalidity'").get().value,
     imapNext:()=>Number(db.prepare("SELECT seq FROM sqlite_sequence WHERE name='mail_items'").get()?.seq??0)+1,
     imapList:(owner,folder)=>db.prepare('SELECT m.uid,m.flags,i.id,i.received,i.size FROM mail_items m JOIN inbox i ON i.id=m.id WHERE i.owner=? AND m.folder=? ORDER BY m.uid LIMIT 1000').all(owner,folder).map(row=>({...row,flags:JSON.parse(row.flags)})),
     imapFlags(owner,id,flags){return db.prepare('UPDATE mail_items SET flags=? WHERE id=? AND id IN(SELECT id FROM inbox WHERE owner=?)').run(JSON.stringify(flags),id,owner).changes===1;},
-    imapMove(owner,id,folder){return transaction(()=>{const row=db.prepare('SELECT m.flags FROM mail_items m JOIN inbox i ON i.id=m.id WHERE i.owner=? AND i.id=?').get(owner,id);if(!row)return false;db.prepare('DELETE FROM mail_items WHERE id=?').run(id);db.prepare('INSERT INTO mail_items(id,folder,flags) VALUES(?,?,?)').run(id,folder,row.flags);return true;});},
-    imapAppend(owner,folder,raw){return transaction(()=>{const id=deliver(owner,raw);if(!id)return false;db.prepare('UPDATE mail_items SET folder=? WHERE id=?').run(folder,id);return id;});},
+    imapFolders:owner=>db.prepare('SELECT name FROM mail_folders WHERE owner=? ORDER BY name').all(owner).map(row=>row.name),
+    imapCreate(owner,name){
+      return db.prepare('INSERT OR IGNORE INTO mail_folders SELECT ?,? WHERE (SELECT count(*) FROM mail_folders WHERE owner=?)<100').run(owner,name,owner).changes===1;
+    },
+    imapFolderChange(owner,name,next){
+      return transaction(()=>{
+        const matches=db.prepare("SELECT name FROM mail_folders WHERE owner=? AND (name=? OR substr(name,1,length(?)+1)=?||'/')").all(owner,name,name,name);
+        if(matches.length!==1||matches[0].name!==name)return false;
+        if(!next&&db.prepare('SELECT 1 FROM mail_items m JOIN inbox i ON i.id=m.id WHERE i.owner=? AND m.folder=?').get(owner,name))return false;
+        if(next){
+          if(!db.prepare('UPDATE OR IGNORE mail_folders SET name=? WHERE owner=? AND name=?').run(next,owner,name).changes)return false;
+          db.prepare('UPDATE mail_items SET folder=? WHERE folder=? AND id IN(SELECT id FROM inbox WHERE owner=?)').run(next,name,owner);
+          db.prepare('UPDATE OR REPLACE mail_subscriptions SET name=? WHERE owner=? AND name=?').run(next,owner,name);
+        }else db.prepare('DELETE FROM mail_folders WHERE owner=? AND name=?').run(owner,name);
+        return true;
+      });
+    },
+    imapSubscription(owner,name,enabled){
+      db.prepare('INSERT OR REPLACE INTO mail_subscriptions VALUES(?,?,?)').run(owner,name,Number(enabled));
+    },
+    imapSubscriptions:owner=>Object.fromEntries(db.prepare('SELECT name,subscribed FROM mail_subscriptions WHERE owner=?').all(owner).map(row=>[row.name,!!row.subscribed])),
+    imapMove(owner,id,folder){return transaction(()=>{
+      const row=db.prepare('SELECT m.flags FROM mail_items m JOIN inbox i ON i.id=m.id WHERE i.owner=? AND i.id=?').get(owner,id);
+      if(!row)return false;
+      db.prepare('DELETE FROM mail_items WHERE id=?').run(id);
+      return Number(db.prepare('INSERT INTO mail_items(id,folder,flags) VALUES(?,?,?)').run(id,folder,row.flags).lastInsertRowid);
+    });},
+    imapAppend(owner,folder,raw,flags=[],received,source){return transaction(()=>{
+      const trust=source?db.prepare('SELECT verified,admin FROM inbox_trust WHERE id=? AND id IN(SELECT id FROM inbox WHERE owner=?)').get(source,owner):null;
+      const id=deliver(owner,raw,trust,received);if(!id)return false;
+      return db.prepare('UPDATE mail_items SET folder=?,flags=? WHERE id=? RETURNING uid').get(folder,JSON.stringify(flags),id).uid;
+    });},
     close() { accounts.close(); db.close(); },
   };
 }

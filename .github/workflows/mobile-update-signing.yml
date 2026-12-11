@@ -1,0 +1,114 @@
+name: Signed mobile OTA candidates
+
+on:
+  workflow_dispatch:
+    inputs:
+      native_run:
+        description: Successful native validation workflow run ID
+        required: true
+        type: string
+      source_revision:
+        description: Exact approved native build source commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: mobile-update-signing
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/testing'
+    runs-on: ubuntu-latest
+
+    environment: mobile-update-signing
+
+    env:
+      XID_NATIVE_SOURCE_REVISION: ${{ inputs.source_revision }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Validate source workflow provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.native_run }}
+        run: |
+          set -euo pipefail
+
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$XID_NATIVE_SOURCE_REVISION" =~ ^[a-f0-9]{40}$ ]]
+
+          python3 apps/dashboard/scripts/verify-mobile-signing-revision.py
+
+          gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" \
+            > "$RUNNER_TEMP/native-run.json"
+
+          jq -e \
+            --arg sha "$XID_NATIVE_SOURCE_REVISION" \
+            --arg repo "$GITHUB_REPOSITORY" \
+            '
+              .head_sha == $sha and
+              .head_branch == "testing" and
+              .head_repository.full_name == $repo and
+              .event == "workflow_dispatch" and
+              .path == ".github/workflows/native-preview.yml" and
+              .status == "completed" and
+              .conclusion == "success"
+            ' \
+            "$RUNNER_TEMP/native-run.json"
+
+          attempt=$(jq -er \
+            '.run_attempt' \
+            "$RUNNER_TEMP/native-run.json")
+
+          gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/attempts/$attempt/jobs?per_page=100" \
+            > "$RUNNER_TEMP/native-jobs.json"
+
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.native_run }}
+          pattern: authnjs-*-${{ inputs.source_revision }}
+          path: ${{ runner.temp }}/native-inputs
+
+      - name: Independently verify native artifacts and exports
+        run: |
+          python3 apps/dashboard/scripts/verify-mobile-signing-inputs.py \
+            "$RUNNER_TEMP/native-inputs" \
+            "$RUNNER_TEMP/native-run.json" \
+            "$RUNNER_TEMP/native-jobs.json" \
+            "$RUNNER_TEMP/verified-mobile-inputs.json"
+
+      - name: Run publication regressions
+        run: |
+          node --test services/api/mobile-updates.test.mjs
+
+      - name: Sign verified mobile candidates
+        env:
+          XID_MOBILE_SIGNING_KEY: ${{ secrets.AUTHNJS_MOBILE_UPDATE_SIGNING_KEY }}
+        run: |
+          node apps/dashboard/scripts/sign-ci-mobile.mjs \
+            "$RUNNER_TEMP/native-inputs" \
+            "$RUNNER_TEMP/verified-mobile-inputs.json" \
+            "$RUNNER_TEMP/signed-mobile-candidates"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X-Center-ID-signed-mobile-${{ inputs.source_revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signed-mobile-candidates
+          if-no-files-found: error
+          retention-days: 30

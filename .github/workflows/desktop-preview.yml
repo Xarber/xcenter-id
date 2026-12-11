@@ -1,0 +1,212 @@
+name: Desktop preview builds
+on:
+  workflow_dispatch:
+  push:
+    branches: ['native-preview/**', 'desktop-preview/**']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-preview-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  canonical-dashboard:
+    name: Prepare one canonical preview dashboard
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/dashboard/package-lock.json
+
+      - name: Install dashboard dependencies
+        working-directory: apps/dashboard
+        run: npm ci
+
+      - name: Export dashboard exactly once
+        working-directory: apps/dashboard
+        env:
+          EXPO_NO_TELEMETRY: '1'
+          EXPO_OFFLINE: '1'
+        run: npm run export:web
+
+      - name: Sign disposable preview dashboard
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+
+          SIGNING="$(mktemp -d "$RUNNER_TEMP/xid-signing.XXXXXX")"
+          trap 'rm -rf -- "$SIGNING"' EXIT
+
+          export XID_PREVIEW_SIGNING="$SIGNING"
+
+          mkdir "$SIGNING/publication"
+          mkdir "$RUNNER_TEMP/xid-canonical-preview"
+
+          node --input-type=module - <<'EOF'
+          import {generateKeyPairSync} from 'node:crypto';
+          import {writeFile} from 'node:fs/promises';
+          import {join} from 'node:path';
+
+          const root=process.env.XID_PREVIEW_SIGNING;
+          const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+
+          await writeFile(
+            join(root,'private.pem'),
+            privateKey.export({format:'pem',type:'pkcs8'}),
+            {mode:0o600}
+          );
+
+          await writeFile(
+            join(root,'public.pem'),
+            publicKey.export({format:'pem',type:'spki'})
+          );
+          EOF
+
+          VERSION="$(node -p "require('./apps/desktop/package.json').version")"
+          WEB_VERSION="$(node -p "require('./apps/dashboard/package.json').version")"
+
+          test "$VERSION" = "$WEB_VERSION"
+
+          PROTOCOL="$(node --input-type=module -e "import {dashboardApiProtocol} from './services/api/desktop-bundle-routes.mjs'; console.log(dashboardApiProtocol)")"
+
+          OUTPUT="$RUNNER_TEMP/xid-canonical-preview"
+
+          node apps/desktop/publish-web-bundle-cli.mjs \
+            "$SIGNING/publication" \
+            "$PWD/apps/dashboard/dist" \
+            "$VERSION" \
+            "$GITHUB_SHA" \
+            "$PROTOCOL" \
+            "$SIGNING/private.pem" \
+            "$SIGNING/public.pem" \
+            > "$OUTPUT/receipt.json"
+
+          DIGEST="$(node -p "require(process.argv[1]).digest" "$OUTPUT/receipt.json")"
+
+          cp -R "$SIGNING/publication/releases/$DIGEST" "$OUTPUT/release"
+          cp "$SIGNING/public.pem" "$OUTPUT/public.pem"
+
+          cat "$OUTPUT/receipt.json"
+
+          echo "Preview signing key is disposable."
+          echo "Production trust is not provisioned."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X-Center-ID-canonical-preview-${{ github.sha }}
+          path: ${{ runner.temp }}/xid-canonical-preview/
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    needs: canonical-dashboard
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {label: macOS Apple Silicon, runner: macos-26, args: '--mac dmg --arm64', artifact: mac-arm64}
+          - {label: macOS Intel, runner: macos-26, args: '--mac dmg --x64', artifact: mac-x64}
+          - {label: Windows, runner: windows-latest, args: '--win nsis --x64', artifact: windows-x64}
+          - {label: Linux, runner: ubuntu-24.04, args: '--linux AppImage deb --x64', artifact: linux-x64}
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            apps/desktop
+            apps/dashboard/public
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci
+      - name: Disable production trust for disposable preview
+        run: |
+          cat > web-bundle-trust.mjs <<'EOF'
+          // SPDX-License-Identifier: AGPL-3.0-only
+          export const desktopBundleTrust=Object.freeze({
+            enabled:false,
+            updatesEnabled:false,
+            publicKey:null
+          });
+          EOF
+      - run: npm test
+      - name: Compile native macOS mount helper
+        if: runner.os == 'macOS'
+        env:
+          BUILD_ARGS: ${{ matrix.args }}
+        run: |
+          arch=arm64
+          if [[ "$BUILD_ARGS" == *--x64* ]]; then arch=x86_64; fi
+          clang -arch "$arch" -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount
+          clang -arch "$arch" -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon
+          bash macos/file-provider/compile.sh "$RUNNER_TEMP/xid-file-provider-$arch" "$arch"
+      - uses: actions/download-artifact@v4
+        with:
+          name: X-Center-ID-canonical-preview-${{ github.sha }}
+          path: ${{ runner.temp }}/xid-dashboard-input
+
+      - name: Package preview
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          BUILD_ARGS: ${{ matrix.args }}
+        run: |
+          set -euo pipefail
+
+          INPUT="$RUNNER_TEMP/xid-dashboard-input"
+
+          export XID_DASHBOARD_DIGEST="$(node -p "require(process.argv[1]).digest" "$INPUT/receipt.json")"
+          export XID_DASHBOARD_REVISION="$GITHUB_SHA"
+          export XID_DASHBOARD_PUBLIC_KEY_FILE="$INPUT/public.pem"
+
+          node prepare-packaged-dashboard.mjs \
+            "$INPUT/release" \
+            "$PWD/dashboard-bundle" \
+            "$XID_DASHBOARD_DIGEST" \
+            "$XID_DASHBOARD_PUBLIC_KEY_FILE"
+
+          npm run package -- $BUILD_ARGS
+
+          cp "$INPUT/receipt.json" dist/dashboard-receipt.json
+      - name: Verify packages and write checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          shopt -s nullglob
+          packages=(*.dmg *.exe *.AppImage *.deb)
+          expected=1
+          if [[ "$RUNNER_OS" == Linux ]]; then expected=2; fi
+          test "${#packages[@]}" -eq "$expected"
+          for package in "${packages[@]}"; do test -s "$package"; done
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            bundles=(mac*/*.app)
+            test "${#bundles[@]}" -eq 1
+            codesign --verify --deep --strict "${bundles[0]}"
+          fi
+          if command -v shasum >/dev/null; then shasum -a 256 "${packages[@]}" > SHA256SUMS; else sha256sum "${packages[@]}" > SHA256SUMS; fi
+          printf '%s\n' "$GITHUB_SHA" > source-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X-Center-ID-desktop-${{ matrix.artifact }}-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.AppImage
+            apps/desktop/dist/*.deb
+            apps/desktop/dist/SHA256SUMS
+            apps/desktop/dist/source-commit.txt
+            apps/desktop/dist/dashboard-receipt.json

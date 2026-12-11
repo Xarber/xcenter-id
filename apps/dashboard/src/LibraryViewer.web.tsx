@@ -1,0 +1,706 @@
+import {useEffect,useRef,useState,type CSSProperties} from 'react';
+import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
+import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,libraryLabel,type LibraryKind,type ZipEntry} from './media-library';
+import {api} from './web-account';
+import {formatBytes} from './storage-summary';
+import {useWebAudio,useWebAudioState} from './web-audio-context.web';
+
+export type LibraryEntry={id:string;name:string;size:number;favorite?:boolean};
+
+export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId}:{
+  persistentLibraryId?:string;
+  kind:LibraryKind;items:LibraryEntry[];mediaBase:string;apiPrefix:string;canEdit:boolean;
+  selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
+  onDownload:(item:LibraryEntry)=>void;onDelete?:(item:LibraryEntry)=>void;
+  onRename?:(item:LibraryEntry,name:string)=>Promise<unknown>;onShare?:(item:LibraryEntry)=>void;onMove?:(item:LibraryEntry)=>void;
+  onCreateFile?:(name:string,bytes:Uint8Array)=>Promise<void>;onRefresh:()=>Promise<unknown>;
+}){
+  const [selected,setSelected]=useState<string>('');
+  const active=items.find(item=>item.id===selected)??items[0];
+  useEffect(()=>{if(items.length&&!items.some(i=>i.id===selected))setSelected(items[0].id);},[items,selected]);
+
+  // The account controller owns ordinary library playback.
+  // Protected and app-container previews retain local audio.
+  const webAudio=useWebAudio();
+  const playback=useWebAudioState(webAudio);
+
+  const audio=kind==='music'||kind==='recordings';
+
+  const managed=!!(
+    audio&&webAudio&&persistentLibraryId&&
+    apiPrefix==='files'&&mediaBase==='/account/files'
+  );
+
+  const ownedLibrary=managed&&
+    playback.libraryId===persistentLibraryId;
+
+  const ownedTrackId=ownedLibrary
+    ?playback.track?.id:undefined;
+
+  const ownedTrack=!!(
+    ownedTrackId&&ownedTrackId===active?.id
+  );
+
+  const audioRef=useRef<HTMLAudioElement>(null);
+  const localMediaLease=useRef<(()=>void)|null>(null);
+
+  useEffect(()=>()=>{
+    localMediaLease.current?.();
+    localMediaLease.current=null;
+  },[active?.id,managed]);
+
+  function claimLocalAudio(player:HTMLAudioElement){
+    if(localMediaLease.current||!webAudio)
+      return true;
+
+    const release=webAudio.claimPreviewMedia(()=>{
+      localMediaLease.current=null;
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+    });
+
+    localMediaLease.current=release;
+
+    return !!release;
+  }
+
+  const [localPlaying,setPlaying]=useState(false);
+  const [localTime,setTime]=useState(0);
+  const [localDuration,setDuration]=useState(0);
+  const [localMuted,setMuted]=useState(false);
+  const [localVolume,setVolume]=useState(1);
+
+  const playing=managed
+    ?ownedTrack&&playback.playing:localPlaying;
+
+  const time=managed
+    ?ownedTrack?playback.time:0:localTime;
+
+  const duration=managed
+    ?ownedTrack?playback.duration:0:localDuration;
+
+  const muted=managed?playback.muted:localMuted;
+  const volume=managed?playback.volume:localVolume;
+
+  const [audioDetails,setAudioDetails]=useState<{
+    id:string;
+    title?:string;
+    artist?:string;
+    album?:string;
+    artwork?:string;
+  }|null>(null);
+
+  const trackDetails=ownedTrack&&playback.details
+    ?playback.details
+    :audioDetails?.id===active?.id?audioDetails:null;
+
+  useEffect(()=>{
+    setAudioDetails(null);
+
+    if(!active||kind!=='music'||ownedTrack)return;
+
+    // Account files support this authenticated metadata
+    // endpoint. Other file-container routes retain fallback.
+    if(apiPrefix!=='files')return;
+
+    const controller=new AbortController();
+    const id=active.id;
+
+    void api(
+      apiPrefix+'/'+id+'?audioMetadata=1',
+      undefined,
+      'GET',
+      controller.signal
+    ).then(result=>{
+      if(controller.signal.aborted)return;
+
+      const tag=(value:unknown)=>
+        typeof value==='string'
+          ?value.slice(0,300):undefined;
+
+      setAudioDetails({
+        id,
+        title:tag(result.title),
+        artist:tag(result.artist),
+        album:tag(result.album),
+        artwork:typeof result.artwork==='string'&&
+          result.artwork.length<=1400000&&
+          /^[A-Za-z0-9+/]+={0,2}$/.test(result.artwork)
+            ?result.artwork:undefined
+      });
+    }).catch(()=>{});
+
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPrefix,ownedTrack]);
+
+  useEffect(()=>{
+    if(audioRef.current)audioRef.current.volume=volume;
+  },[volume,active?.id]);
+  useEffect(()=>{setPlaying(false);setTime(0);setDuration(0);},[active?.id]);
+
+  // Recorder state (recordings & empty library)
+  const [recording,setRecording]=useState(false);
+  const [recSeconds,setRecSeconds]=useState(0);
+  const [status,setStatus]=useState('');
+
+  const libraryFavorites=
+    kind!=='library'&&kind!=='photos'&&apiPrefix==='files';
+  const [favoritesOnly,setFavoritesOnly]=useState(false);
+  const [favoriteBusy,setFavoriteBusy]=useState(false);
+
+  const [favoriteOverrides,setFavoriteOverrides]=
+    useState<Record<string,boolean>>({});
+
+  function isFavorite(item:LibraryEntry){
+    return favoriteOverrides[item.id]??!!item.favorite;
+  }
+
+  const visibleItems=libraryFavorites&&favoritesOnly&&!selection
+    ?items.filter(isFavorite):items;
+
+  useEffect(()=>{
+    if(
+      !libraryFavorites||
+      !favoritesOnly||
+      selection||
+      !visibleItems.length
+    )return;
+
+    if(!visibleItems.some(item=>item.id===selected))
+      setSelected(visibleItems[0].id);
+  },[libraryFavorites,favoritesOnly,selection,visibleItems,selected]);
+
+
+  async function toggleFavorite(item:LibraryEntry){
+    if(!canEdit||favoriteBusy||!libraryFavorites)return;
+
+    const favorite=!isFavorite(item);
+
+    setFavoriteBusy(true);
+    setStatus('');
+
+    try{
+      await api(
+        apiPrefix+'/'+item.id,
+        {favorite},
+        'PATCH'
+      );
+
+      setFavoriteOverrides(previous=>({
+        ...previous,[item.id]:favorite
+      }));
+
+      await onRefresh();
+    }catch(error){
+      setStatus(
+        error instanceof Error
+          ?error.message:'Could not update favorite.'
+      );
+    }finally{
+      setFavoriteBusy(false);
+    }
+  }
+  const recorderRef=useRef<{stop:()=>Promise<Uint8Array>} | null>(null);
+
+  // Text / Note / Code editor state
+  const [text,setText]=useState('');
+  const [loadingText,setLoadingText]=useState(false);
+  const [editing,setEditing]=useState(false);
+  const [draft,setDraft]=useState('');
+  const [saving,setSaving]=useState(false);
+  const [creatingNote,setCreatingNote]=useState(false);
+  const [noteTitle,setNoteTitle]=useState('');
+
+  const [wrapCode,setWrapCode]=useState(()=>{try{return localStorage.getItem('xc-code-wrap')!=='off';}catch{return true;}});
+  const [copied,setCopied]=useState(false);
+  const copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const [fullscreen,setFullscreen]=useState(false);
+
+  useEffect(()=>{
+    if(managed&&persistentLibraryId)
+      webAudio?.syncLibrary(persistentLibraryId,items);
+  },[webAudio,managed,persistentLibraryId,items]);
+
+  useEffect(()=>{
+    if(ownedTrackId)setSelected(ownedTrackId);
+  },[ownedTrackId]);
+
+  useEffect(()=>{
+    if(
+      !managed||
+      !persistentLibraryId||
+      !webAudio?.consumeReturn(persistentLibraryId)
+    )return;
+
+    const current=webAudio.getSnapshot();
+
+    if(!current.track)return;
+
+    setSelected(current.track.id);
+
+    // If a track was unfavorited during an existing
+    // favorites session, it can still be reopened.
+    // Do not change the stored playback queue.
+    const listed=items.find(
+      item=>item.id===current.track?.id
+    );
+
+    setFavoritesOnly(
+      current.favoritesOnly&&
+      !!listed&&isFavorite(listed)
+    );
+
+    setFullscreen(true);
+  },[
+    webAudio,managed,persistentLibraryId,
+    playback.returnRevision,items
+  ]);
+  const [renamingInline,setRenamingInline]=useState(false);
+  const [renameDraft,setRenameDraft]=useState('');
+  const [renamingBusy,setRenamingBusy]=useState(false);
+  const [expandedZip,setExpandedZip]=useState<Set<string>>(()=>new Set());
+  const [zip,setZip]=useState<{entries:ZipEntry[];total:number}|null>(null);
+  const [zipError,setZipError]=useState('');
+  useEffect(()=>{
+    setCopied(false);
+    if(copyTimer.current){clearTimeout(copyTimer.current);copyTimer.current=null;}
+    setExpandedZip(new Set());
+    setRenamingInline(false);
+  },[active?.id]);
+  useEffect(()=>{
+    if(!fullscreen)return;
+    const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setFullscreen(false);};
+    window.addEventListener('keydown',onKey);
+    return ()=>window.removeEventListener('keydown',onKey);
+  },[fullscreen]);
+  useEffect(()=>()=>{if(copyTimer.current)clearTimeout(copyTimer.current);},[]);
+  useEffect(()=>{
+    if(kind!=='zip'||!active){setZip(null);setZipError('');return;}
+    setZip(null);setZipError('');
+    const controller=new AbortController();
+    void api(apiPrefix+'/'+active.id+'?zip=1',undefined,'GET',controller.signal)
+      .then((res:{entries?:ZipEntry[];total?:number;error?:string})=>{
+        if(controller.signal.aborted)return;
+        if(res.error)setZipError(res.error);else setZip({entries:res.entries??[],total:res.total??0});
+      })
+      .catch(error=>{if(!controller.signal.aborted)setZipError(error instanceof Error?error.message:'Could not read this archive.');});
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPrefix]);
+
+  function toggleWrap(){
+    setWrapCode(value=>{const next=!value;try{localStorage.setItem('xc-code-wrap',next?'on':'off');}catch{}return next;});
+  }
+
+  useEffect(()=>{
+    if(!active||(kind!=='notes'&&kind!=='code'))return;
+    setLoadingText(true);setEditing(false);setStatus('');
+    const controller=new AbortController();
+    void api(apiPrefix+'/'+active.id+'?text=1',undefined,'GET',controller.signal)
+      .then((res:{content?:string})=>{
+        if(!controller.signal.aborted){setText(res.content??'');setDraft(res.content??'');}
+      })
+      .catch(e=>{if(!controller.signal.aborted)setStatus(e instanceof Error?e.message:'Could not load file.');})
+      .finally(()=>{if(!controller.signal.aborted)setLoadingText(false);});
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPrefix]);
+
+  async function startRecording(){
+    if(recording||!onCreateFile)return;
+    setStatus('');
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      const AudioCtx=window.AudioContext||(window as unknown as {webkitAudioContext:typeof AudioContext}).webkitAudioContext;
+      const ctx=new AudioCtx();
+      const src=ctx.createMediaStreamSource(stream);
+      const processor=ctx.createScriptProcessor(4096,1,1);
+      const chunks:Float32Array[]=[];
+      processor.onaudioprocess=event=>{chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));};
+      src.connect(processor);processor.connect(ctx.destination);
+      const timer=setInterval(()=>setRecSeconds(s=>s+1),1000);
+      setRecSeconds(0);setRecording(true);
+      recorderRef.current={
+        async stop(){
+          clearInterval(timer);
+          processor.disconnect();src.disconnect();
+          for(const track of stream.getTracks())track.stop();
+          const rate=ctx.sampleRate;await ctx.close();
+          const total=chunks.reduce((sum,c)=>sum+c.length,0);
+          const merged=new Float32Array(total);
+          let pos=0;for(const c of chunks){merged.set(c,pos);pos+=c.length;}
+          return encodeWav(merged,rate);
+        }
+      };
+    }catch{setStatus('Microphone access is unavailable.');}
+  }
+
+  async function finishRecording(){
+    const rec=recorderRef.current;if(!rec||!onCreateFile)return;
+    recorderRef.current=null;setRecording(false);
+    try{
+      const bytes=await rec.stop();
+      const stamp=new Date().toISOString().replace(/[:T]/g,'-').slice(0,19);
+      await onCreateFile('Recording '+stamp+'.wav',bytes);
+    }catch(e){setStatus(e instanceof Error?e.message:'Could not save recording.');}
+  }
+
+  async function createNewNote(){
+    if(!onCreateFile)return;
+    const raw=(noteTitle.trim()||'Untitled note');
+    const name=/\.(txt|md|markdown)$/i.test(raw)?raw:raw+'.md';
+    setSaving(true);setStatus('');
+    try{
+      await onCreateFile(name,new TextEncoder().encode('# '+raw.replace(/\.(txt|md|markdown)$/i,'')+'\n\n'));
+      setCreatingNote(false);setNoteTitle('');
+    }catch(e){setStatus(e instanceof Error?e.message:'Could not create note.');}
+    finally{setSaving(false);}
+  }
+
+  async function saveNote(){
+    if(!active||saving)return;
+    setSaving(true);setStatus('');
+    try{
+      await api(apiPrefix+'/'+active.id,{text:draft},'PATCH');
+      setText(draft);setEditing(false);
+      await onRefresh();
+    }catch(e){setStatus(e instanceof Error?e.message:'Could not save changes.');}
+    finally{setSaving(false);}
+  }
+
+  function openAudio(id:string,autoplay:boolean){
+    if(
+      !managed||
+      !webAudio||
+      !persistentLibraryId||
+      (kind!=='music'&&kind!=='recordings')
+    )return;
+
+    webAudio.open({
+      libraryId:persistentLibraryId,
+      kind,
+      favoritesOnly:libraryFavorites&&favoritesOnly&&!selection,
+      tracks:visibleItems.map(item=>({
+        ...item,favorite:isFavorite(item)
+      }))
+    },id,autoplay);
+  }
+
+  function chooseTrack(id:string){
+    setSelected(id);
+
+    if(ownedLibrary)
+      openAudio(id,false);
+  }
+
+  function toggleAudio(){
+    if(!active)return;
+
+    if(managed){
+      if(ownedTrack){
+        if(playback.playing)webAudio?.pause();
+        else webAudio?.resume();
+      }else{
+        openAudio(active.id,true);
+      }
+
+      return;
+    }
+
+    const player=audioRef.current;
+
+    if(!player)return;
+
+    if(player.paused){
+      if(!claimLocalAudio(player))return;
+
+      if(!player.getAttribute('src')){
+        player.src=mediaBase+'/'+active.id+'?media=1';
+        player.load();
+      }
+
+      void player.play().catch(()=>{
+        setStatus('Unable to start audio playback.');
+      });
+    }else player.pause();
+  }
+
+  function stepTrack(delta:number){
+    if(managed&&ownedTrack){
+      void webAudio?.step(delta);
+      return;
+    }
+
+    if(!visibleItems.length||!active)return;
+
+    const index=visibleItems.findIndex(
+      item=>item.id===active.id
+    );
+
+    const next=visibleItems[
+      (Math.max(0,index)+delta+visibleItems.length)%
+        visibleItems.length
+    ];
+
+    if(next)chooseTrack(next.id);
+  }
+
+  if(kind==='library'){
+    return <div className="xc-library-empty-banner" role="region" aria-label="Empty library">
+      <Library size={22} aria-hidden="true"/>
+      <div className="xc-stack" style={{gap:4,flex:1}}>
+        <strong>Empty library</strong>
+        <p style={{margin:0}}>Add any file (photo, video, music, voice recording, note, PDF, code, or ZIP archive) with the upload control. The library adapts automatically to your first file&apos;s type until it is emptied.</p>
+        {!!status&&<p role="alert" style={{margin:0}}>{status}</p>}
+      </div>
+    </div>;
+  }
+
+  const fill=duration>0?Math.min(100,Math.max(0,(time/duration)*100)):0;
+
+  return <section className="xc-library-viewer" aria-label={libraryLabel(kind)}>
+    <div className="xc-library-bar">
+      <span>{kind==='music'?<Music size={17}/>:kind==='recordings'?<Mic size={17}/>:kind==='pdfs'?<BookOpen size={17}/>:kind==='code'?<Code2 size={17}/>:kind==='zip'?<Archive size={17}/>:<FileText size={17}/>} {libraryLabel(kind)} · {items.length} {items.length===1?'item':'items'}</span>
+      <div className="xc-actions">
+        {libraryFavorites&&<button
+          type="button"
+          className="xc-button xc-secondary"
+          aria-pressed={favoritesOnly}
+          onClick={()=>setFavoritesOnly(value=>!value)}
+        >
+          <Star size={16} fill={favoritesOnly?'currentColor':'none'}/>
+          {favoritesOnly?'All files':'Favorites only'}
+        </button>}
+        {canEdit&&onCreateFile&&kind==='notes'&&<button type="button" className="xc-button xc-secondary" onClick={()=>setCreatingNote(v=>!v)}><Plus size={16}/> New note</button>}
+        {canEdit&&onCreateFile&&kind==='recordings'&&<button type="button" className={'xc-button '+(recording?'xc-primary':'xc-secondary')} onClick={recording?()=>void finishRecording():()=>void startRecording()}>
+          {recording?<><Square size={16}/> Stop &amp; save ({durationLabel(recSeconds)})</>:<><Mic size={16}/> Record audio</>}
+        </button>}
+      </div>
+    </div>
+    {creatingNote&&<form className="xc-inline-form" onSubmit={e=>{e.preventDefault();void createNewNote();}}>
+      <input aria-label="Note name" placeholder="note.md" value={noteTitle} onChange={e=>setNoteTitle(e.currentTarget.value)} maxLength={120} required/>
+      <button className="xc-button xc-primary" disabled={saving}>Create note</button>
+      <button type="button" className="xc-button xc-secondary" onClick={()=>setCreatingNote(false)}>Cancel</button>
+    </form>}
+
+    {!items.length?<p>No files in this {libraryLabel(kind).toLowerCase()}.</p>:<div className="xc-library-split">
+      <ul className="xc-library-list" aria-label={libraryLabel(kind)+' files'}>
+        {libraryFavorites&&favoritesOnly&&!visibleItems.length&&
+          <li><small>No favorites in this library.</small></li>}
+        {visibleItems.map(item=><li key={item.id}>
+          {selection?<button type="button" className="xc-file-selection-choice" aria-pressed={selection.has(item.id)} disabled={selectionWorking} onClick={()=>onToggleSelect?.(item.id)}>
+            <span className={selection.has(item.id)?'xc-file-selection-mark selected':'xc-file-selection-mark'} aria-hidden="true">{selection.has(item.id)&&<Check size={13}/>}</span>
+            <span className="xc-stack" style={{gap:2,minWidth:0,flex:1}}>
+              <strong>{item.name}</strong>
+              <small>{formatBytes(item.size)}</small>
+            </span>
+          </button>:<button type="button" aria-current={active?.id===item.id?'true':undefined} onClick={()=>chooseTrack(item.id)}>
+            <strong>{item.name}</strong>
+            <small>{formatBytes(item.size)}
+              {libraryFavorites&&isFavorite(item)?' · Favorite':''}
+            </small>
+          </button>}
+        </li>)}
+      </ul>
+
+      {active&&(!libraryFavorites||!favoritesOnly||!!selection||visibleItems.length>0)&&<div className={fullscreen?'xc-library-stage xc-fullscreen':'xc-library-stage'} role={fullscreen?'dialog':undefined} aria-modal={fullscreen||undefined} aria-label={fullscreen?active.name:undefined}>
+        <header className="xc-library-stage-head">
+          {renamingInline?<form className="xc-inline-rename" onSubmit={event=>{
+            event.preventDefault();
+            const next=renameDraft.trim();
+            if(!next||!onRename||renamingBusy)return;
+            setRenamingBusy(true);
+            void Promise.resolve().then(()=>onRename(active,next))
+              .then(()=>setRenamingInline(false))
+              .catch(error=>setStatus(error instanceof Error?error.message:'Could not rename file.'))
+              .finally(()=>setRenamingBusy(false));
+          }}>
+            <input autoFocus aria-label="File name" maxLength={160} required value={renameDraft} onChange={e=>setRenameDraft(e.currentTarget.value)} onKeyDown={e=>{if(e.key==='Escape')setRenamingInline(false);}}/>
+            <button type="submit" className="xc-file-icon" aria-label="Confirm rename" title="Confirm" disabled={renamingBusy||!renameDraft.trim()}><Check size={16}/></button>
+            <button type="button" className="xc-file-icon" aria-label="Cancel rename" title="Cancel" disabled={renamingBusy} onClick={()=>setRenamingInline(false)}><X size={16}/></button>
+          </form>:<>
+            <strong title={active.name}>{active.name}</strong>
+            <div className="xc-actions">
+              {libraryFavorites&&<button
+                type="button"
+                className="xc-file-icon"
+                aria-label={isFavorite(active)
+                  ?'Remove from favorites':'Add to favorites'}
+                aria-pressed={isFavorite(active)}
+                title={isFavorite(active)
+                  ?'Remove from favorites':'Add to favorites'}
+                disabled={!canEdit||favoriteBusy}
+                onClick={()=>void toggleFavorite(active)}
+              >
+                <Star size={17} fill={isFavorite(active)
+                  ?'currentColor':'none'}/>
+              </button>}
+              {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={wrapCode?'Use horizontal scrolling':'Wrap long lines'} title={wrapCode?'Horizontal scrolling':'Wrap lines'} aria-pressed={wrapCode} onClick={toggleWrap}><WrapText size={16}/></button>}
+              {onRename&&<button type="button" className="xc-file-icon" aria-label={'Rename '+active.name} title="Rename" onClick={()=>{setRenameDraft(active.name);setRenamingInline(true);}}><Pencil size={16}/></button>}
+              {onShare&&<button type="button" className="xc-file-icon" aria-label={'Share '+active.name} title="Share" onClick={()=>onShare(active)}><Share2 size={16}/></button>}
+              {canEdit&&onMove&&<button type="button" className="xc-file-icon" aria-label={'Move '+active.name} title="Move" onClick={()=>onMove(active)}><FolderInput size={16}/></button>}
+              {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={copied?'Copied code':'Copy code'} title={copied?'Copied':'Copy'} onClick={()=>{
+                void navigator.clipboard?.writeText(text);
+                setCopied(true);
+                if(copyTimer.current)clearTimeout(copyTimer.current);
+                copyTimer.current=setTimeout(()=>setCopied(false),2000);
+              }}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}
+              <button type="button" className="xc-file-icon" aria-label={fullscreen?'Exit full screen':'Full screen'} title={fullscreen?'Exit full screen':'Full screen'} aria-pressed={fullscreen} onClick={()=>{
+                if(!fullscreen&&ownedLibrary&&active)
+                  openAudio(active.id,false);
+
+                setFullscreen(v=>!v);
+              }}>{fullscreen?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
+              <button type="button" className="xc-file-icon" aria-label={'Download '+active.name} title="Download" onClick={()=>onDownload(active)}><Download size={16}/></button>
+              {onDelete&&<button type="button" className="xc-file-icon" aria-label={'Delete '+active.name} title="Delete" onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
+            </div>
+          </>}
+        </header>
+
+        {audio&&<div className="xc-audio-card">
+          <div className="xc-audio-presentation">
+            <div className="xc-audio-artwork" aria-hidden="true">
+              {kind==='music'&&trackDetails?.artwork?
+                <img
+                  src={'data:image/jpeg;base64,'+trackDetails.artwork}
+                  alt=""
+                />:
+                kind==='music'?<Music size={72}/>:<Mic size={72}/>}
+            </div>
+
+            <div className="xc-audio-track-details">
+              <strong className="xc-audio-title">
+                {kind==='music'&&trackDetails?.title
+                  ?trackDetails.title
+                  :active.name.replace(/\.[^.]+$/,'')}
+              </strong>
+
+              {kind==='music'&&
+                (trackDetails?.artist||trackDetails?.album)&&
+                <span className="xc-audio-artist">
+                  {[trackDetails.artist,trackDetails.album]
+                    .filter(Boolean).join(' · ')}
+                </span>}
+            </div>
+          </div>
+          {!managed&&<audio key={active.id} ref={audioRef} src={mediaBase+'/'+active.id+'?media=1'} preload="metadata" muted={muted}
+            onPlay={event=>{
+              if(claimLocalAudio(event.currentTarget))
+                setPlaying(true);
+              else event.currentTarget.pause();
+            }} onPause={()=>setPlaying(false)} onEnded={()=>stepTrack(1)}
+            onTimeUpdate={e=>setTime(e.currentTarget.currentTime)}
+            onLoadedMetadata={e=>{
+              e.currentTarget.volume=volume;
+              const seconds=e.currentTarget.duration;
+              setDuration(Number.isFinite(seconds)?seconds:0);
+            }}
+            onError={()=>setStatus('This audio format could not be played in this browser.')}/>}
+          <div className="xc-media-controls">
+            <span>{durationLabel(time)}</span>
+            <input className="xc-media-seek" type="range" min={0} max={duration||1} step={0.1} value={Math.min(time,duration||1)}
+              aria-label="Audio seek" style={{'--seek-fill':`calc(${fill/100} * (100% - 14px) + 7px)`} as CSSProperties}
+              onChange={e=>{
+                const t=Number(e.currentTarget.value);
+
+                if(managed){
+                  if(ownedTrack)webAudio?.seek(t);
+                }else{
+                  if(audioRef.current)
+                    audioRef.current.currentTime=t;
+
+                  setTime(t);
+                }
+              }}/>
+            <span>{durationLabel(duration)}</span>
+          </div>
+          <div className="xc-audio-controls">
+            <button type="button" className="xc-photo-control" aria-label="Previous track" onClick={()=>stepTrack(-1)}><SkipBack size={18}/></button>
+            <button type="button" className="xc-photo-control" aria-label={playing?'Pause':'Play'} onClick={toggleAudio}>{playing?<Pause size={20}/>:<Play size={20}/>}</button>
+            <button type="button" className="xc-photo-control" aria-label="Next track" onClick={()=>stepTrack(1)}><SkipForward size={18}/></button>
+            {managed&&ownedTrack&&webAudio?.canPickAudioRoute()&&
+              <button
+                type="button"
+                className="xc-photo-control"
+                aria-label="AirPlay audio"
+                title="AirPlay audio"
+                onClick={()=>void webAudio.pickAudioRoute()}
+              >
+                <Airplay size={20}/>
+              </button>}
+            <div className="xc-audio-volume">
+              <button type="button" className="xc-photo-control"
+                aria-label={muted?'Unmute':'Mute'}
+                onClick={()=>{
+                  if(managed)webAudio?.setMuted(!muted);
+                  else setMuted(m=>!m);
+                }}>
+                {muted||volume===0?<VolumeX size={18}/>:<Volume2 size={18}/>}
+              </button>
+              <input type="range" min={0} max={1} step={0.01}
+                value={muted?0:volume} aria-label="Volume"
+                onChange={event=>{
+                  const value=Number(event.currentTarget.value);
+
+                  if(managed)webAudio?.setVolume(value);
+                  else{
+                    setVolume(value);
+                    setMuted(false);
+                  }
+                }}/>
+            </div>
+          </div>
+          {managed&&ownedLibrary&&playback.error&&
+            <p role="alert">{playback.error}</p>}
+        </div>}
+
+        {kind==='pdfs'&&<div className="xc-pdf-viewer">
+          <iframe title={active.name} src={mediaBase+'/'+active.id+'?media=1#toolbar=1'}/>
+          <div className="xc-actions" style={{justifyContent:'space-between'}}>
+            <button type="button" className="xc-button xc-secondary" onClick={()=>stepTrack(-1)}>Previous document</button>
+            <a className="xc-button xc-secondary" href={mediaBase+'/'+active.id+'?media=1'} target="_blank" rel="noreferrer">Open in tab</a>
+            <button type="button" className="xc-button xc-secondary" onClick={()=>stepTrack(1)}>Next document</button>
+          </div>
+        </div>}
+
+        {kind==='zip'&&<div className="xc-zip-viewer">
+          {zipError?<p role="alert">{zipError}</p>:!zip?<p>Reading archive…</p>:<>
+            <p className="xc-muted">{zip.total} {zip.total===1?'entry':'entries'} · archives are listed without being extracted.</p>
+            <div className="xc-zip-scroll">
+              <table className="xc-zip-table">
+                <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col">Compressed</th><th scope="col">Method</th><th scope="col">Modified</th></tr></thead>
+                <tbody>{buildZipTree(zip.entries,expandedZip).map(row=><tr key={row.key}>
+                  <td title={row.path} className="xc-zip-name" style={{paddingLeft:10+row.depth*18}}>
+                    <div className="xc-zip-name-content">
+                    {row.directory?<button type="button" className="xc-zip-folder-toggle" aria-expanded={row.expanded} onClick={()=>setExpandedZip(prev=>{const next=new Set(prev);if(next.has(row.path))next.delete(row.path);else next.add(row.path);return next;})}>
+                      {row.hasChildren?(row.expanded?<ChevronDown size={14} aria-hidden="true"/>:<ChevronRight size={14} aria-hidden="true"/>):<span style={{width:14,display:'inline-block'}}/>}
+                      <Folder size={14} aria-hidden="true"/><span>{row.name}</span>
+                    </button>:<><span style={{width:14,display:'inline-block'}}/><FileText size={14} aria-hidden="true"/><span>{row.name}</span></>}
+                    {row.encrypted&&<small>encrypted</small>}
+                    </div>
+                  </td>
+                  <td>{row.directory?'—':formatBytes(row.size)}</td>
+                  <td>{row.directory?'—':formatBytes(row.compressedSize)}</td>
+                  <td>{row.method}</td>
+                  <td>{row.modified?row.modified.replace('T',' '):'—'}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </>}
+        </div>}
+
+        {(kind==='notes'||kind==='code')&&(loadingText?<p>Loading…</p>:editing?<div className="xc-stack">
+          <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={fullscreen?24:14} value={draft} onChange={e=>setDraft(e.currentTarget.value)}/>
+          <div className="xc-actions">
+            <button type="button" className="xc-button xc-primary" disabled={saving} onClick={()=>void saveNote()}>Save</button>
+            <button type="button" className="xc-button xc-secondary" disabled={saving} onClick={()=>{setDraft(text);setEditing(false);}}>Cancel</button>
+          </div>
+        </div>:<div className="xc-stack">
+          {kind==='code'?<pre className={'xc-code-view '+(wrapCode?'xc-code-wrap':'xc-code-scroll')}><code>{text.split('\n').map((line,idx)=><span key={idx} className="xc-code-line"><span className="xc-code-num">{idx+1}</span><span>{highlightCodeLine(line,active.name).map((tok,tIdx)=>tok.type==='plain'?tok.text:<span key={tIdx} className={'xc-tok-'+tok.type}>{tok.text}</span>)}</span></span>)}</code></pre>:
+            <pre className="xc-note-view">{text}</pre>}
+          {canEdit&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
+        </div>)}
+        {!!status&&<p role="status">{status}</p>}
+      </div>}
+    </div>}
+  </section>;
+}

@@ -21,6 +21,8 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /apps/dashboard/
+            /apps/desktop/package.json
+            /apps/desktop/package-lock.json
             /packages/expo/
             /docs/
             /config/
@@ -54,11 +56,31 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /services/api/
+            /packages/protected-storage/
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: services/api/package-lock.json
       - run: npm ci
+      - run: npm test
+      - run: node --test ../../packages/protected-storage/crypto.test.mjs
+      - run: npm audit --audit-level=high
+  desktop:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: node --check main.mjs
       - run: npm test
       - run: npm audit --audit-level=high

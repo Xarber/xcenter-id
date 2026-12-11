@@ -1,12 +1,21 @@
+import {
+  isNativeCallbackScheme,
+  nativeCallbackURL,
+  legacyCallbackScheme
+} from './native-callback.mjs';
+import {openStorageDefaults,validDefaultScope,validStorageCapacity} from './storage-defaults.mjs';
+import {approvalTarget} from './account-approval.mjs';
 import {openMailCredentials} from './mail-credentials.mjs';
 import { openInboundVerification } from './inbound-verification.mjs';
 import { openEmailSignIn } from './email-signin.mjs';
+import {matchAdminQuery} from './admin-search.mjs';
+import {deviceCodePattern,deviceCookie,openNativeDeviceHandoff} from './native-device.mjs';
 import { openNativeSession } from './native-session.mjs';
 import { createPasskeyLabelResolver, passkeyLabel } from './passkey-label.mjs';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { openEmailVerification } from './email-verification.mjs';
 import sharp from 'sharp';
-import { ageRangeFromBirthday, validateProfile, validateUsername } from './identity-profile.mjs';
+import {isUsername, ageRangeFromBirthday, validateProfile, validateUsername } from './identity-profile.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import {
   generateAuthenticationOptions, generateRegistrationOptions,
@@ -17,8 +26,9 @@ const token = () => randomBytes(32).toString('base64url');
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const now = () => Date.now();
 const sessionAge = 12 * 60 * 60 * 1000;
+const nativeSessionAge = 30 * 24 * 60 * 60 * 1000;
+const nativeRenewWindow = 15 * 24 * 60 * 60 * 1000;
 const recentAge = 5 * 60 * 1000;
-const standardStorage=10*1024**2;
 
 class AccountError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -34,7 +44,9 @@ function cookie(req, name) {
 }
 
 function setCookie(res, name, value, maxAge) {
-  res.setHeader('Set-Cookie', `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`);
+  const header=`${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`;
+  const previous=res.getHeader('Set-Cookie');
+  res.setHeader('Set-Cookie',previous?[...Array.isArray(previous)?previous:[previous],header]:header);
 }
 
 async function body(req, limit=65536) {
@@ -56,8 +68,17 @@ async function body(req, limit=65536) {
   throw new AccountError(400, 'Invalid request.');
 }
 
-export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null }) {
+export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false,folderCredentialIds=()=>[] }) {
   const url = new URL(origin);
+  const cleanupReceipts=new Map();
+  function credentialCleanup(ids=[]){
+    if(!ids.length)return {};
+    for(const [key,value] of cleanupReceipts)if(value.expires<=now())cleanupReceipts.delete(key);
+    if(cleanupReceipts.size>=1000)cleanupReceipts.delete(cleanupReceipts.keys().next().value);
+    const receipt=token();
+    cleanupReceipts.set(digest(receipt),{ids:[...new Set(ids)],expires:now()+5*60_000});
+    return {credentialCleanup:receipt};
+  }
   if (url.origin !== origin || url.protocol !== 'https:') throw new Error('Set the exact HTTPS account origin');
   const rpID = url.hostname;
   const suggestLabel = createPasskeyLabelResolver();
@@ -75,6 +96,11 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       id TEXT UNIQUE NOT NULL, hash TEXT PRIMARY KEY REFERENCES account_sessions(hash) ON DELETE CASCADE,
       label TEXT NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS account_activity (
+      id INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL, subject TEXT, detail TEXT, created INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS account_activity_owner ON account_activity(owner,id DESC);
     CREATE TABLE IF NOT EXISTS connected_apps (
       owner TEXT NOT NULL REFERENCES accounts(id), client TEXT NOT NULL, label TEXT NOT NULL,
       updated INTEGER NOT NULL, PRIMARY KEY(owner,client)
@@ -105,6 +131,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     CREATE TABLE IF NOT EXISTS account_flags(owner TEXT PRIMARY KEY REFERENCES accounts(id),
       verified INTEGER NOT NULL DEFAULT 0, admin INTEGER NOT NULL DEFAULT 0, public_fields TEXT NOT NULL DEFAULT '[]') STRICT;
     CREATE TABLE IF NOT EXISTS retired_usernames(username TEXT PRIMARY KEY) STRICT;
+    CREATE TABLE IF NOT EXISTS account_deletion_jobs(owner TEXT PRIMARY KEY) STRICT;
     CREATE TABLE IF NOT EXISTS account_admin_events(id TEXT PRIMARY KEY, actor TEXT NOT NULL,
       target TEXT NOT NULL, action TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS username_change_requests(owner TEXT PRIMARY KEY REFERENCES accounts(id),
@@ -118,7 +145,23 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const mailCredentials=openMailCredentials(database);
   const inbound=openInboundVerification(database,{enabled:inboundVerification});
   const native = openNativeSession(db);
-  const emailSignIn=openEmailSignIn(db,{send:sendVerification,secret:profileKey??randomBytes(32)});
+
+  db.exec(`CREATE TABLE IF NOT EXISTS native_confirmation_callbacks(
+    code TEXT PRIMARY KEY
+      REFERENCES native_confirmations(code) ON DELETE CASCADE,
+    scheme TEXT NOT NULL
+      CHECK(scheme IN ('authnjs-dashboard','xcenter-id'))
+  ) STRICT;`);
+  db.exec('CREATE TABLE IF NOT EXISTS email_signin_disabled(owner TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE) STRICT');
+  const emailSignIn=openEmailSignIn(db,{send:sendVerification,incoming:inboundVerification,secret:profileKey??randomBytes(32),
+    eligible:(owner,address,method)=>available(owner)&&eligibleCodeAddress(owner,address)&&emailSignIn.selected(owner)===address&&emailSignIn.methodEnabled(owner,method),
+    onLock:owner=>{
+      q("INSERT OR IGNORE INTO account_restrictions VALUES(?,'locked')").run(owner);
+      recordActivity(owner,'email-signin-lock');
+    }});
+  // Retired implementations must never use implicit email enrollment during a rollback.
+  db.exec('INSERT OR IGNORE INTO email_signin_disabled SELECT id FROM accounts');
+  db.exec('CREATE TRIGGER IF NOT EXISTS email_signin_session_cleanup AFTER DELETE ON account_sessions BEGIN DELETE FROM email_signin_sessions WHERE hash=OLD.hash; END');
   const verification = openEmailVerification(db,{ send:sendVerification, origin });
   const adminIds = new Set((process.env.AUTHNJS_ADMIN_ACCOUNT_IDS ?? '').split(',').map(item=>item.trim()).filter(Boolean));
   const isAdmin = (active) => !!(active && (adminIds.has(active.owner)||db.prepare('SELECT admin FROM account_flags WHERE owner=?').get(active.owner)?.admin===1));
@@ -128,10 +171,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const badges=owner=>({verified:q('SELECT verified FROM account_flags WHERE owner=?').get(owner)?.verified===1,admin:isAdmin({owner})});
   const linkedAppBrand=app=>{
     const brand=appBrand(app.client);
-    return {...app,label:brand?.name??app.label,icon:brand?.icon??null,verified:!!brand?.verified,description:brand?.description??''};
+    return {...app,label:brand?.name??app.label,icon:brand?.iconUrl??brand?.icon??null,verified:!!brand?.verified,description:brand?.description??''};
   };
-  const storageCapacity=owner=>q('SELECT bytes FROM account_storage_caps WHERE owner=?').get(owner)?.bytes??standardStorage;
-  const account = q('SELECT name FROM accounts WHERE id=?');
+  db.exec('CREATE TABLE IF NOT EXISTS account_storage_resets(owner TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,since INTEGER NOT NULL) STRICT');
+  const storageDefaults=openStorageDefaults(db);
+  const storageOverride=owner=>q('SELECT bytes FROM account_storage_caps WHERE owner=?').get(owner);
+  const storageCapacity=owner=>storageOverride(owner)?.bytes??storageDefaults.at(q('SELECT since FROM account_storage_resets WHERE owner=?').get(owner)?.since??account.get(owner)?.created);
+  const account = q('SELECT name,created FROM accounts WHERE id=?');
   const readProfile = q('SELECT username,given_name AS givenName,surname,age_range AS ageRange FROM identity_profiles WHERE owner=?');
   if (profileKey && profileKey.length !== 32) throw new Error('Invalid profile encryption key');
   const profileContext = (owner, username) => Buffer.from(JSON.stringify(['authnjs.profile.v1',owner,username]));
@@ -147,6 +193,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     const value = JSON.parse(Buffer.concat([cipher.update(packed.subarray(28)),cipher.final()]).toString());
     return { username:row.username, ...value, ageRange:ageRangeFromBirthday(value.birthday) ?? value.ageRange };
   }
+  const profileBytes=q(`SELECT length(CAST(username AS BLOB))+length(CAST(given_name AS BLOB))+
+    length(CAST(surname AS BLOB))+length(CAST(age_range AS BLOB)) AS bytes FROM identity_profiles WHERE owner=?`);
   function writeProfile(owner,{username,givenName,surname,ageRange,birthday,picture}) {
     if (!profileKey) {
       insertProfile.run(owner,username,givenName,surname,ageRange);
@@ -161,11 +209,28 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   }
   const insertProfile = q(`INSERT INTO identity_profiles VALUES (?,?,?,?,?) ON CONFLICT(owner)
     DO UPDATE SET username=excluded.username,given_name=excluded.given_name,surname=excluded.surname,age_range=excluded.age_range`);
+  function accountUsage(owner) {
+    const bytes=(query)=>q(query).get(owner).bytes;
+    return {
+      account:(profileBytes.get(owner)?.bytes??0)+bytes('SELECT total(length(CAST(address AS BLOB))+8) AS bytes FROM verified_emails WHERE owner=?'),
+      security:bytes('SELECT total(length(id)+length(CAST(label AS BLOB))+length(publicKey)+length(transports)+16) AS bytes FROM passkeys WHERE owner=?'),
+      apps:bytes('SELECT total(length(client)+length(CAST(label AS BLOB))+8) AS bytes FROM connected_apps WHERE owner=?'),
+    };
+  }
+  const visibility=owner=>JSON.parse(q('SELECT public_fields FROM account_flags WHERE owner=?').get(owner)?.public_fields??'[]');
+  function updateVisibility(owner,fields){
+    requireCondition(available(owner),403,'Account unavailable.');
+    requireCondition(Array.isArray(fields)&&fields.length<=4&&fields.every(f=>['username','givenName','surname','picture'].includes(f)),422,'Choose public profile fields.');
+    q('INSERT OR IGNORE INTO account_flags(owner) VALUES(?)').run(owner);
+    const next=[...new Set(fields)];
+    q('UPDATE account_flags SET public_fields=? WHERE owner=?').run(JSON.stringify(next),owner);
+    return next;
+  }
   const usernameOwner = q('SELECT owner FROM identity_profiles WHERE username=?');
   const reservedOwner = q('SELECT owner FROM signup_usernames WHERE username=? AND expires>?');
   const reservedUsername = q('SELECT username FROM signup_usernames WHERE owner=? AND expires>?');
   function ensureAvailable(name, owner) {
-    requireCondition(!q('SELECT 1 FROM mailbox_aliases WHERE local=?').get(name),409,'This username is unavailable.');
+    requireCondition(!mailboxNameTaken(name)&&!q('SELECT 1 FROM mailbox_aliases WHERE local=?').get(name),409,'This username is unavailable.');
     requireCondition(!q('SELECT 1 FROM retired_usernames WHERE username=?').get(name),409,'This username is unavailable.');
     const existing = usernameOwner.get(name)?.owner ?? reservedOwner.get(name,now())?.owner;
     requireCondition(!existing || existing === owner,409,'This username is unavailable.');
@@ -187,28 +252,52 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const keys = q('SELECT id,label,created,transports FROM passkeys WHERE owner=? ORDER BY created,id');
   const key = q('SELECT * FROM passkeys WHERE id=?');
   const emails = q('SELECT address,verified FROM verified_emails WHERE owner=? ORDER BY verified');
+  function eligibleCodeAddress(owner,address){
+    const normalized=address?.toLowerCase();
+    return !!normalized&&emails.all(owner).some(item=>item.address===address&&item.verified>0)&&
+      normalized!==profile(owner)?.username+'@mail.xcenter.it'&&resolveMailRecipient(normalized)!==owner&&
+      !q('SELECT 1 FROM mailbox_aliases WHERE local=? AND owner=?').get(normalized.endsWith('@mail.xcenter.it')?normalized.split('@')[0]:'',owner);
+  }
+  const eligibleCodeEmails=owner=>emails.all(owner).filter(item=>eligibleCodeAddress(owner,item.address)).map(item=>item.address);
+  const eligibleCodeEmail=owner=>{
+    const address=emailSignIn.selected(owner);
+    return emailSignIn.enabled&&eligibleCodeAddress(owner,address)?address:undefined;
+  };
   const lookupSession = q(`SELECT * FROM account_sessions WHERE hash=? AND expires>?
     AND owner NOT IN (SELECT owner FROM account_restrictions)`);
   const lookupPreservedSession=q(`SELECT * FROM account_sessions WHERE hash=? AND expires>? AND
     owner NOT IN (SELECT owner FROM account_restrictions WHERE status='deleted')`);
   const insertSession = q('INSERT INTO account_sessions VALUES (?,?,?,?)');
+  const extendSession = q('UPDATE account_sessions SET expires=? WHERE hash=? AND expires<?');
   const removeSession = q('DELETE FROM account_sessions WHERE hash=?');
+  const deviceHandoff=openNativeDeviceHandoff(db,now);
   const challenges = new Map();
+  const deviceCodeAttempts = new Map();
+  let deviceCodeWindow = 0;
   let windowStart = 0;
   let attempts = 0;
+  let emailCheckWindow=0,emailChecks=0;
 
   function nativeRequest(req) {
     return !req.headers.origin && !req.headers.cookie && req.headers['x-authnjs-native']==='account-manager';
   }
   function session(req,includeLocked=false) {
     const lookup=includeLocked?lookupPreservedSession:lookupSession;
+    const current=now();
     const bearer = nativeRequest(req) && /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
     if (bearer) {
       const hash=digest(bearer);
-      return native.accepts(hash) ? lookup.get(hash,now()) : undefined;
+      const row=native.accepts(hash) ? lookup.get(hash,current) : undefined;
+      if (!row) return undefined;
+      if (row.expires - current < nativeRenewWindow) {
+        const renewed=current + nativeSessionAge;
+        extendSession.run(renewed,hash,renewed);
+        return {...row,expires:renewed};
+      }
+      return row;
     }
     const value = cookie(req, '__Host-authnjs');
-    return value ? lookup.get(digest(value), now()) : undefined;
+    return value ? lookup.get(digest(value), current) : undefined;
   }
 
   function allowsMutation(req) {
@@ -221,34 +310,117 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     const browser=/Edg\//.test(header)?'Edge':/Chrome|CriOS/.test(header)?'Chrome':/Firefox/.test(header)?'Firefox':/Safari/.test(header)?'Safari':'Browser';
     return browser+' on '+os;
   }
-  function login(req,res, owner, nativeSource,allowLocked=false) {
+  const browserCookie='__Host-authnjs';
+  const switcherCookie='__Host-authnjs-switcher';
+  function browserAccounts(req){
+    const values=[cookie(req,browserCookie),...cookie(req,switcherCookie).split('.')];
+    const seen=new Set();
+    return values.slice(0,3).flatMap(value=>{
+      const current=/^[A-Za-z0-9_-]{43}$/.test(value)&&lookupPreservedSession.get(digest(value),now());
+      if(!current||seen.has(current.owner))return [];
+      seen.add(current.owner);
+      return [{...current,value}];
+    });
+  }
+  function browserAccountOptions(req){
+    const current=session(req,true);
+    const entries=browserAccounts(req);
+    return {
+      canAdd:entries.length<3,
+      accounts:entries.flatMap((entry,slot)=>{
+        const person=profile(entry.owner);
+        return person?[{slot,current:entry.hash===current?.hash,username:person.username,givenName:person.givenName,
+          surname:person.surname,hasPicture:!!person.picture}]:[];
+      }),
+    };
+  }
+  function activateBrowserAccount(req,res,slot){
+    if(nativeRequest(req)||req.headers.origin!==origin||!Number.isInteger(slot))return false;
+    const entries=browserAccounts(req);
+    const selected=entries[slot];
+    if(!selected)return false;
+    setBrowserAccounts(res,selected.value,entries.filter(entry=>entry!==selected));
+    return true;
+  }
+
+  function setBrowserAccounts(res,activeValue,others){
+    setCookie(res,browserCookie,activeValue,activeValue?sessionAge/1000:0);
+    const saved=others.slice(0,activeValue?2:3).map(entry=>entry.value).join('.');
+    setCookie(res,switcherCookie,saved,saved?sessionAge/1000:0);
+  }
+  function allowNewSignIn(req,active,input){
+    requireCondition(!active||(input.addAccount===true&&!nativeRequest(req)&&req.headers.origin===origin&&
+      req.headers['x-authnjs-request']==='account-consent'),409,'Use Add another account while signed in.');
+  }
+  function checkBrowserCapacity(req,owner){
+    const entries=browserAccounts(req);
+    requireCondition(entries.length<3||entries.some(entry=>entry.owner===owner),409,'Sign out of one account before adding another.');
+    return entries;
+  }
+
+  function deleteIdentity(owner,username){
+    q(`INSERT INTO account_restrictions VALUES(?,'deleted') ON CONFLICT(owner) DO UPDATE SET status='deleted'`).run(owner);
+    q('INSERT OR IGNORE INTO retired_usernames VALUES(?)').run(username);
+    for(const table of ['passkeys','account_sessions','email_signins','connected_apps','app_link_grants','app_disconnects','account_entitlements',
+      'account_activity','account_storage_caps','account_storage_resets','email_signin_preferences','email_signin_limits','email_signin_disabled','mail_credentials','account_email_addresses','inbound_verification_results','account_flags','identity_profiles',
+      'signup_usernames','verified_emails','email_verifications','username_change_requests','inbound_verifications','inbound_verification_rates']){
+      q('DELETE FROM '+table+' WHERE owner=?').run(owner);
+    }
+    q('UPDATE mailbox_aliases SET active=0 WHERE owner=?').run(owner);
+    q("UPDATE accounts SET name='Deleted account' WHERE id=?").run(owner);
+    q('INSERT OR IGNORE INTO account_deletion_jobs VALUES(?)').run(owner);
+  }
+  function finishDeletion(owner){
+    try{
+      purgeAccount(owner);
+      q('DELETE FROM account_deletion_jobs WHERE owner=?').run(owner);
+    }catch(error){console.error('account_deletion_cleanup_pending',error?.constructor?.name);}
+  }
+
+  function recordActivity(owner,kind,subject=null,detail=null){
+    const stale=now()-90*86400_000;
+    q('DELETE FROM account_activity WHERE owner=? AND (created<? OR id IN (SELECT id FROM account_activity WHERE owner=? ORDER BY id DESC LIMIT -1 OFFSET 99))')
+      .run(owner,stale,owner);
+    q('INSERT INTO account_activity(owner,kind,subject,detail,created) VALUES (?,?,?,?,?)')
+      .run(owner,kind,subject,detail?JSON.stringify(detail):null,now());
+  }
+
+  function login(req,res, owner, nativeSource,allowLocked=false,emailAuthenticated=false) {
     requireCondition(available(owner)||allowLocked&&restriction.get(owner)?.status==='locked',401,'Sign-in is unavailable.');
+    const previous=nativeSource?[]:checkBrowserCapacity(req,owner);
     const value = token();
     q('DELETE FROM account_sessions WHERE expires<=?').run(now());
     const hash=digest(value);
-    const created=nativeSource?.created ?? now();
-    insertSession.run(hash,owner,created,nativeSource?.expires ?? created+sessionAge);
+    const created=now();
+    const expires=nativeSource ? (nativeSource.expiresOverride ?? created+nativeSessionAge) : created+sessionAge;
+    insertSession.run(hash,owner,created,expires);
     if(nativeSource) native.bind(hash);
+    if(emailAuthenticated||nativeSource?.hash&&q('SELECT 1 FROM email_signin_sessions WHERE hash=?').get(nativeSource.hash))q('INSERT INTO email_signin_sessions VALUES(?)').run(hash);
     const nativePlatform = req.headers['x-authnjs-device-platform'];
     const label = nativeSource ? (nativePlatform==='ios'?'X-Center ID on iPhone or iPad'
       :nativePlatform==='android'?'X-Center ID on Android':'X-Center ID app') : deviceLabel(req);
     q('INSERT INTO account_devices VALUES (?,?,?)').run(randomUUID(),hash,label);
-    if(!nativeSource) setCookie(res, '__Host-authnjs', value, sessionAge / 1000);
+    try{recordActivity(owner,'sign-in',label);}
+    catch{console.warn('Sign-in activity could not be recorded.');}
+    if(!nativeSource){
+      for(const entry of previous)if(entry.owner===owner)removeSession.run(entry.hash);
+      setBrowserAccounts(res,value,previous.filter(entry=>entry.owner!==owner));
+    }
     return value;
   }
 
-  function prepare(res, challenge) {
+  function prepare(res, challenge, autofill=false) {
     const ticket = token();
     challenges.set(ticket, { ...challenge, expires: now() + 120_000 });
-    setCookie(res, '__Host-authnjs-flow', ticket, 120);
+    setCookie(res, autofill?'__Host-authnjs-autofill':'__Host-authnjs-flow', ticket, 120);
   }
 
-  function consume(req, action, active) {
-    const id = cookie(req, '__Host-authnjs-flow');
+  function consume(req, action, active, autofill=false) {
+    const id = cookie(req, autofill?'__Host-authnjs-autofill':'__Host-authnjs-flow');
     const challenge = challenges.get(id);
     challenges.delete(id);
     requireCondition(challenge && challenge.action === action && challenge.expires > now() &&
-      challenge.sessionHash === active?.hash, 400, 'This passkey request expired. Start again.');
+      (challenge.target&&(action==='reauth'||action==='add')||challenge.sessionHash===active?.hash), 400, 'This passkey request expired. Start again.');
     return challenge;
   }
 
@@ -258,17 +430,59 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     for (const [id, flow] of challenges) if (flow.expires <= now()) challenges.delete(id);
   }
 
+  function limitDeviceCodeLookup(owner) {
+    const minute=Math.floor(now()/60_000);
+    if(minute!==deviceCodeWindow){deviceCodeWindow=minute;deviceCodeAttempts.clear();}
+    const count=deviceCodeAttempts.get(owner)??0;
+    requireCondition(count<16&&(count>0||deviceCodeAttempts.size<2048),429,'Too many device code attempts. Try again shortly.');
+    deviceCodeAttempts.set(owner,count+1);
+  }
+
+  const desktopConfirmations=new Map();
+  function nativeConfirmation(request){
+    if(typeof request!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(request))return null;
+    const desktop=desktopConfirmations.get(digest(request));
+    if(desktop&&!desktop.approved&&desktop.expires>now()&&lookupSession.get(desktop.hash,now())&&available(desktop.owner))return {...desktop,desktop:true};
+    const row=q(`SELECT s.hash,s.owner,
+      COALESCE(cb.scheme,'authnjs-dashboard') AS callbackScheme
+      FROM native_confirmations c
+      JOIN account_sessions s ON c.hash=s.hash
+      LEFT JOIN native_confirmation_callbacks cb ON cb.code=c.code
+      WHERE c.code=? AND c.expires>? AND s.expires>?`
+    ).get(digest(request),now(),now());
+    return row&&native.accepts(row.hash)&&available(row.owner)?row:null;
+  }
+
   function recent(active) {
     requireCondition(active, 401, 'Sign in first.');
     requireCondition(confirmed(active), 403, 'Confirm your identity to continue.');
   }
   function confirmed(active) {
-    return !!active&&(now()-active.created<recentAge||
+    return !!active&&(now()-active.created<recentAge&&!q('SELECT 1 FROM email_signin_sessions WHERE hash=?').get(active.hash)||
       !!q('SELECT 1 FROM session_confirmations WHERE hash=? AND expires>?').get(active.hash,now()));
   }
 
   async function route(req, res, pathname) {
     const active = session(req);
+    if(pathname==='/account/passkey/cleanup'){
+      requireCondition(req.method==='POST'&&req.headers.origin===origin&&req.headers['x-authnjs-request']==='account-consent',403,'Invalid cleanup request.');
+      const input=await body(req);
+      requireCondition(typeof input.receipt==='string'&&/^[A-Za-z0-9_-]{43}$/.test(input.receipt),404,'Cleanup request unavailable.');
+      const hash=digest(input.receipt),receipt=cleanupReceipts.get(hash);
+      cleanupReceipts.delete(hash);
+      requireCondition(receipt&&receipt.expires>now(),404,'Cleanup request expired.');
+      return {ids:receipt.ids};
+    }
+    if(pathname==='/account/admin/storage-defaults'){
+      requireCondition(isAdmin(active),403,'Administrator access is required.');
+      if(req.method==='GET')return {capacity:storageDefaults.current()};
+      requireCondition(req.method==='POST'&&allowsMutation(req),403,'Invalid storage settings request.');
+      recent(active);
+      const input=await body(req);
+      requireCondition(validStorageCapacity(input.capacity)&&validDefaultScope(input.scope),422,'Choose a valid capacity and who receives it.');
+      storageDefaults.set(input.capacity,input.scope,now());
+      return {capacity:storageDefaults.current()};
+    }
     if(req.method==='GET'&&pathname==='/account/session/access'){requireCondition(active,401,'Sign in first.');return {confirmed:confirmed(active)};}
     if(req.method==='GET'&&pathname==='/account/admin/access'){
       requireCondition(isAdmin(active),403,'Administrator access is required.');
@@ -278,19 +492,35 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       requireCondition(isAdmin(active),403,'Administrator access is required.');
       recent(active);
     }
+    if(req.method==='GET'&&pathname==='/account/switcher'){
+      requireCondition(!nativeRequest(req),403,'Use the device account switcher.');
+      return browserAccountOptions(req);
+    }
+    const switcherPhoto=/^\/account\/switcher\/avatar\/([012])$/.exec(pathname)?.[1];
+    if(req.method==='GET'&&switcherPhoto){
+      const entry=browserAccounts(req)[Number(switcherPhoto)];
+      const picture=entry&&profile(entry.owner)?.picture;
+      requireCondition(picture,404,'Profile photo unavailable.');
+      return Buffer.from(picture,'base64');
+    }
     if (req.method === 'GET' && pathname === '/account/me') {
       if (!active) {
         const preserved=session(req,true);
-        return preserved&&restriction.get(preserved.owner)?.status==='locked'?{account:null,locked:true}:{account:null};
+        return preserved&&restriction.get(preserved.owner)?.status==='locked'?{account:null,locked:true,...(emailSignIn.isLocked(preserved.owner)?{emailLocked:true}:{})}:{account:null};
       }
       const saved = profile(active.owner);
       const { picture, ...details } = saved ?? {};
       return { account: {
+        id:active.owner,
         name: account.get(active.owner).name,
         profile: saved ? { ...details, hasPicture:!!picture } : null,
         pendingUsername: saved ? undefined : reservedUsername.get(active.owner,now())?.username,
         passkeys: keys.all(active.owner).map(({ id, label, created }) => ({ id, label, created })),
         emails: [...emails.all(active.owner),...inbound.addresses(active.owner)],
+        emailCodeEnabled:!!eligibleCodeEmail(active.owner)&&emailSignIn.methodEnabled(active.owner,'code'),
+        emailIncomingEnabled:!!eligibleCodeEmail(active.owner)&&emailSignIn.methodEnabled(active.owner,'incoming'),
+        emailCodeAddress:eligibleCodeEmail(active.owner)??null,
+        emailCodeAddresses:eligibleCodeEmails(active.owner),
         canSendMail: !!outboundMail,
         canReceiveMail,
         externalMail,
@@ -316,7 +546,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     }
     if(req.method==='GET'&&pathname==='/account/profile/visibility'){
       requireCondition(active,401,'Sign in first.');
-      return {fields:JSON.parse(q('SELECT public_fields FROM account_flags WHERE owner=?').get(active.owner)?.public_fields??'[]')};
+      return {fields:visibility(active.owner)};
+    }
+    if(req.method==='GET'&&pathname==='/account/activity'){
+      requireCondition(active,401,'Sign in first.');
+      const events=q('SELECT id,kind,subject,detail,created FROM account_activity WHERE owner=? AND created>=? ORDER BY id DESC LIMIT 100')
+        .all(active.owner,now()-90*86400_000).map(item=>({...item,detail:item.detail?JSON.parse(item.detail):null}));
+      return {events};
     }
     if (req.method === 'GET' && pathname === '/account/connected-apps') {
       requireCondition(active,401,'Sign in first.');
@@ -334,10 +570,20 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     }
     if (req.method === 'GET' && pathname === '/account/admin/accounts') {
       requireCondition(isAdmin(active),403,'Administrator access is required.');
-      return {accounts:q(`SELECT p.username,p.owner,coalesce(e.premium_mail,0) AS premium FROM identity_profiles p
-        LEFT JOIN account_entitlements e ON e.owner=p.owner ORDER BY p.username LIMIT 500`).all()
-        .map(row=>({username:row.username,premium:!!row.premium,capacity:storageCapacity(row.owner),
-          locked:restriction.get(row.owner)?.status==='locked',protected:isAdmin({owner:row.owner}),...badges(row.owner),hasPicture:!!profile(row.owner)?.picture}))};
+      const query=new URL(req.url,'https://account.invalid').searchParams;
+      const paging=query.has('page')||query.has('size')||query.has('q');
+      const size=Number(query.get('size')??25);
+      const requested=Number(query.get('page')??1);
+      const filter=(query.get('q')??'').trim().toLowerCase();
+      if(paging)requireCondition([10,25,50,100].includes(size)&&Number.isSafeInteger(requested)&&requested>0&&filter.length<=24,422,'Choose a valid account page.');
+      const total=paging?q('SELECT count(*) AS total FROM identity_profiles WHERE instr(username,?)>0').get(filter).total:0;
+      const page=paging?Math.min(requested,Math.max(1,Math.ceil(total/size))):1;
+      const rows=q(`SELECT p.username,p.owner,coalesce(e.premium_mail,0) AS premium FROM identity_profiles p
+        LEFT JOIN account_entitlements e ON e.owner=p.owner WHERE instr(p.username,?)>0
+        ORDER BY p.username LIMIT ? OFFSET ?`).all(filter,paging?size:500,paging?(page-1)*size:0);
+      return {accounts:rows.map(row=>({username:row.username,premium:!!row.premium,capacity:storageCapacity(row.owner),
+        locked:restriction.get(row.owner)?.status==='locked',protected:isAdmin({owner:row.owner}),...badges(row.owner),hasPicture:!!profile(row.owner)?.picture})),
+        ...(paging?{page,total}:{})};
     }
     if(req.method==='GET'&&pathname==='/account/username-change'){
       requireCondition(active,401,'Sign in first.');
@@ -350,7 +596,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         WHERE confirmed=1 AND expires>? AND owner NOT IN (SELECT owner FROM account_restrictions)
         ORDER BY expires LIMIT 100`).all(now())};
     }
-    const adminPhoto=/^\/account\/admin\/accounts\/([a-z][a-z0-9]{2,23})\/avatar$/.exec(pathname)?.[1];
+    const adminPhoto=/^\/account\/admin\/accounts\/([a-z0-9._-]{3,24})\/avatar$/.exec(pathname)?.[1];
     if(req.method==='GET'&&adminPhoto){
       requireCondition(isAdmin(active),403,'Administrator access is required.');
       const selected=usernameOwner.get(adminPhoto);
@@ -364,29 +610,41 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       return Buffer.from(picture,'base64');
     }
     requireCondition(req.method === 'POST', 405, 'Method unavailable.');
-    if (pathname === '/account/login/username' || pathname === '/account/login/code') {
+    if (['/account/login/username','/account/login/request-code','/account/login/code','/account/login/incoming','/account/login/incoming/check'].includes(pathname)) {
       requireCondition(req.headers.origin===origin||nativeRequest(req),403,'Invalid origin.');
-      requireCondition(!active,409,'Sign out before signing in again.');
-      limitChallenges();
+      if(pathname.endsWith('/check')){
+        const minute=Math.floor(now()/60_000);
+        if(minute!==emailCheckWindow){emailCheckWindow=minute;emailChecks=0;}
+        requireCondition(++emailChecks<=1800,429,'Too many sign-in checks. Try again shortly.');
+      }else limitChallenges();
       const input=await body(req);
-      const channel=nativeRequest(req)?'native':'web';
-      if(pathname.endsWith('/username')){
+      allowNewSignIn(req,active,input);
+      if(active)requireCondition(session(req),401,'Sign in first.');
+      const nativeChannel=nativeRequest(req);
+      const channel=nativeChannel?'native':active?'web-add:'+active.hash:'web';
+      if(!pathname.endsWith('/code')&&!pathname.endsWith('/check')){
         const username=typeof input.username==='string'?input.username.trim().toLowerCase():'';
-        requireCondition(/^[a-z][a-z0-9]{2,23}$/.test(username),422,'Enter a valid X-Center username.');
+        requireCondition(isUsername(username),422,'Enter a valid X-Center username.');
         const owner=usernameOwner.get(username)?.owner;
         requireCondition(owner&&(available(owner)||restriction.get(owner)?.status==='locked'),404,'No available X-Center ID uses this username.');
-        if(restriction.get(owner)?.status==='locked')return {method:'passkey'};
-        const email=emails.all(owner)[0]?.address;
-        if(!email||!emailSignIn.enabled)return {method:'passkey'};
-        const result=await emailSignIn.start(owner,email,channel);
+        if(!nativeChannel)checkBrowserCapacity(req,owner);
+        const email=available(owner)&&eligibleCodeEmail(owner);
+        const canRequest=!!email&&emailSignIn.canRequest(owner);
+        const canEmail=canRequest&&emailSignIn.outgoing&&emailSignIn.methodEnabled(owner,'code');
+        const canIncoming=canRequest&&emailSignIn.incoming&&emailSignIn.methodEnabled(owner,'incoming');
+        if(pathname.endsWith('/username'))return {method:'passkey',canEmail,canIncoming,...(!keys.all(owner).length?{canPasskey:false}:{}),...(emailSignIn.isLocked(owner)?{emailLocked:true}:{})};
+        requireCondition(email&&emailSignIn.methodEnabled(owner,pathname.endsWith('/incoming')?'incoming':'code'),403,'This email sign-in method is unavailable. Use a passkey.');
+        const result=await emailSignIn.start(owner,email,channel,pathname.endsWith('/incoming')?'incoming':'code');
         if(result.error)throw new AccountError(result.status,result.error);
         return result;
       }
-      const owner=emailSignIn.finish(input.ticket,input.code,channel);
-      requireCondition(owner,401,'The code is incorrect or expired.');
-      const timestamp=now();
-      const value=login(req,res,owner,channel==='native'?{created:timestamp,expires:timestamp+sessionAge}:undefined);
-      return channel==='native'?{token:value}:{ok:true};
+      const result=pathname.endsWith('/check')?emailSignIn.finishIncoming(input.ticket,channel):emailSignIn.finish(input.ticket,input.code,channel);
+      if(result.error)throw new AccountError(result.status,result.error);
+      if(result.pending)return result;
+      const owner=result.owner;
+      requireCondition(owner&&available(owner)&&eligibleCodeEmail(owner),401,'The code is incorrect or expired.');
+      const value=login(req,res,owner,nativeChannel?{native:true}:undefined,false,true);
+      return nativeChannel?{token:value}:{ok:true};
     }
     if (pathname === '/account/native/exchange') {
       requireCondition(nativeRequest(req),403,'Use the X-Center ID app.');
@@ -397,15 +655,112 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       requireCondition(browser,401,'The app sign-in expired. Start again.');
       return {token:login(req,res,browser.owner,browser,true)};
     }
+    if(pathname==='/account/device/browser'){
+      requireCondition(active&&nativeRequest(req),401,'Use the signed-in account manager.');
+      const input=await body(req);
+      const {code,target}=input;
+
+      const callbackScheme=input.callback_scheme===undefined
+        ?legacyCallbackScheme:input.callback_scheme;
+
+      requireCondition(
+        isNativeCallbackScheme(callbackScheme),
+        422,'Invalid authentication callback scheme.'
+      );
+
+      const entered=typeof code==='string'&&/^\d{6}$/.test(code);
+      if(entered)limitDeviceCodeLookup(active.owner);
+      const review=typeof target==='string'&&approvalTarget(target)?target:
+        entered?resolveDeviceCode(code):code;
+      requireCondition(typeof review==='string'&&(deviceCodePattern.test(review)||approvalTarget(review)),422,'Enter a valid device code.');
+      const current=session(req);
+      requireCondition(current?.hash===active.hash,401,'Sign in first.');
+      return {
+        url:origin+'/device/native#'+
+          deviceHandoff.issue(active.hash,review,callbackScheme)
+      };
+    }
+    if(pathname==='/account/device/browser/exchange'){
+      requireCondition(req.headers.origin===origin&&req.headers['x-authnjs-request']==='device-review',403,'Invalid device request.');
+      const {key}=await body(req);
+      const result=deviceHandoff.exchange(key,hash=>native.accepts(hash)&&!!lookupSession.get(hash,now()));
+      requireCondition(result,401,'The device review expired.');
+      res.setHeader('Set-Cookie',deviceCookie+'='+result.key+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+result.maxAge);
+      return {code:result.code};
+    }
     requireCondition(allowsMutation(req)||(pathname==='/account/logout'&&nativeRequest(req)&&session(req,true)),403,'Invalid origin.');
     if (pathname === '/account/mail/send') requireCondition(active,401,'Sign in first.');
     const input = await body(req,pathname==='/account/mail/send'?512*1024:undefined);
     if(active)requireCondition(session(req),401,'Sign in first.');
+    if(pathname==='/account/switcher'){
+      requireCondition(!nativeRequest(req)&&req.headers['x-authnjs-request']==='account-consent',403,'Switch accounts from the dashboard.');
+      requireCondition(activateBrowserAccount(req,res,input.slot),404,'This sign-in is unavailable.');
+      return {ok:true};
+    }
+    if(pathname==='/account/delete'){
+      recent(active);
+      requireCondition(req.headers['x-authnjs-request']==='account-consent',403,'Delete your account from Settings.');
+      const person=profile(active.owner);
+      requireCondition(person&&input.confirmation===person.username,422,'Enter your username to confirm deletion.');
+      requireCondition(!adminIds.has(active.owner),409,'Transfer appliance administration before deleting this account.');
+      const removedCredentials=[...keys.all(active.owner).map(key=>key.id),...folderCredentialIds(active.owner)];
+      db.exec('BEGIN IMMEDIATE');
+      try{deleteIdentity(active.owner,person.username);db.exec('COMMIT');}
+      catch(error){db.exec('ROLLBACK');throw error;}
+      finishDeletion(active.owner);
+      if(!nativeRequest(req))setBrowserAccounts(res,'',browserAccounts(req));
+      return {ok:true,removedCredentials,...credentialCleanup(removedCredentials)};
+    }
+    if(pathname==='/account/reauth/desktop'){
+      requireCondition(active&&!nativeRequest(req)&&req.headers['x-authnjs-request']==='account-consent',403,'Use the desktop account manager.');
+      for(const [id,value] of desktopConfirmations)if(value.expires<=now()||value.hash===active.hash)desktopConfirmations.delete(id);
+      requireCondition(desktopConfirmations.size<1000,429,'Too many confirmations.');
+      requireCondition(input.folder===undefined||typeof input.folder==='string'&&/^[A-Za-z0-9_-]{43}$/.test(input.folder),422,'Invalid folder confirmation.');
+      const code=token();desktopConfirmations.set(digest(code),{owner:active.owner,hash:active.hash,expires:now()+120000,scope:input.folder??null,enroll:input.enroll===true});
+      return {url:origin+'/reauth?request='+code,ticket:code};
+    }
+    if(pathname==='/account/reauth/desktop/status'){
+      const item=typeof input.ticket==='string'&&desktopConfirmations.get(digest(input.ticket));
+      requireCondition(active&&item&&!item.scope&&item.hash===active.hash&&item.expires>now(),404,'Confirmation expired.');
+      if(item.enroll){if(item.passkey)desktopConfirmations.delete(digest(input.ticket));return {approved:!!item.passkey,...(item.passkey?{passkey:item.passkey}:{})};}
+      if(item.approved)desktopConfirmations.delete(digest(input.ticket));
+      return {approved:!!item.approved};
+    }
     if(pathname==='/account/reauth/native'){
       requireCondition(active&&nativeRequest(req),401,'Use the signed-in account manager.');
-      q('DELETE FROM native_confirmations WHERE expires<=? OR hash=?').run(now(),active.hash);
+      const callbackScheme=input.callback_scheme===undefined
+        ?legacyCallbackScheme:input.callback_scheme;
+
+      requireCondition(
+        isNativeCallbackScheme(callbackScheme),
+        422,'Invalid authentication callback scheme.'
+      );
+
       const code=token();
-      q('INSERT INTO native_confirmations VALUES(?,?,?)').run(digest(code),active.hash,now()+120_000);
+      const codeHash=digest(code);
+
+      db.exec('BEGIN IMMEDIATE');
+
+      try{
+        q('DELETE FROM native_confirmations WHERE expires<=? OR hash=?')
+          .run(now(),active.hash);
+
+        q('DELETE FROM native_confirmation_callbacks WHERE code NOT IN (SELECT code FROM native_confirmations)')
+          .run();
+
+        q('INSERT INTO native_confirmations VALUES(?,?,?)')
+          .run(codeHash,active.hash,now()+120_000);
+
+        if(callbackScheme!==legacyCallbackScheme)
+          q('INSERT INTO native_confirmation_callbacks VALUES(?,?)')
+            .run(codeHash,callbackScheme);
+
+        db.exec('COMMIT');
+      }catch(error){
+        db.exec('ROLLBACK');
+        throw error;
+      }
+
       return {url:origin+'/reauth?request='+code,state:code};
     }
     if(pathname==='/account/admin/account-status'){
@@ -419,8 +774,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       requireCondition(action!=='delete'||confirmation===username,422,'Enter the username to confirm deletion.');
       db.exec('BEGIN IMMEDIATE');
       try {
-        if(action==='unlock') q("DELETE FROM account_restrictions WHERE owner=? AND status='locked'").run(target);
+        if(action==='unlock'){q("DELETE FROM account_restrictions WHERE owner=? AND status='locked'").run(target);emailSignIn.resetFailures(target);}
         if(action==='lock'||action==='delete'){
+          emailSignIn.resetFailures(target);
           q(`INSERT INTO account_restrictions VALUES(?,?) ON CONFLICT(owner)
             DO UPDATE SET status=excluded.status`).run(target,action==='delete'?'deleted':'locked');
         }
@@ -428,18 +784,11 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
           q('DELETE FROM account_sessions WHERE owner=?').run(target);
           q('DELETE FROM email_signins WHERE owner=?').run(target);
         }
-        if(action==='delete'){
-          q('INSERT INTO retired_usernames VALUES(?)').run(username);
-          for(const table of ['passkeys','connected_apps','app_disconnects','account_entitlements','account_storage_caps',
-            'mail_credentials','account_email_addresses','inbound_verification_results','account_flags','identity_profiles','signup_usernames','verified_emails','email_verifications','username_change_requests',
-            'inbound_verifications','inbound_verification_rates']){
-            q('DELETE FROM '+table+' WHERE owner=?').run(target);
-          }
-          q("UPDATE accounts SET name='Deleted account' WHERE id=?").run(target);
-        }
+        if(action==='delete')deleteIdentity(target,username);
         q('INSERT INTO account_admin_events VALUES(?,?,?,?,?)').run(randomUUID(),active.owner,target,action,now());
         db.exec('COMMIT');
       } catch(error){db.exec('ROLLBACK');throw error;}
+      if(action==='delete')finishDeletion(target);
       return {ok:true};
     }
     if(pathname==='/account/username-change'||pathname==='/account/admin/username-changes'){
@@ -490,14 +839,19 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       const source=active??session(req,true);
       requireCondition(source && req.headers.origin===origin,401,'Sign in to X-Center ID first.');
       limitChallenges();
-      const location=native.issue(source.hash,input.challenge,input.state);
+      const location=native.issue(
+        source.hash,
+        input.challenge,
+        input.state,
+        input.callback_scheme
+      );
       requireCondition(location,422,'Invalid app sign-in request.');
       return {location};
     }
     if (pathname === '/account/logout') {
       const signedIn = active??session(req,true);
       if (signedIn) removeSession.run(signedIn.hash);
-      if(!nativeRequest(req)) setCookie(res, '__Host-authnjs', '', 0);
+      if(!nativeRequest(req))setBrowserAccounts(res,'',browserAccounts(req));
       return { ok: true };
     }
     if (pathname === '/account/devices/revoke') {
@@ -509,17 +863,30 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     }
     if(pathname==='/account/profile/visibility'){
       requireCondition(active&&allowsMutation(req),403,'Sign in first.');
-      const fields=input.fields;
-      requireCondition(Array.isArray(fields)&&fields.length<=4&&fields.every(f=>['username','givenName','surname','picture'].includes(f)),422,'Choose public profile fields.');
-      q('INSERT OR IGNORE INTO account_flags(owner) VALUES(?)').run(active.owner);
-      q('UPDATE account_flags SET public_fields=? WHERE owner=?').run(JSON.stringify([...new Set(fields)]),active.owner);
+      updateVisibility(active.owner,input.fields);
       return {ok:true};
+    }
+    if(pathname==='/account/security/email-codes'){
+      recent(active);
+      requireCondition(typeof input.enabled==='boolean',422,'Choose whether to allow email codes.');
+      const address=typeof input.address==='string'?input.address.trim().toLowerCase():emailSignIn.selected(active.owner);
+      const method=input.method??'code';
+      requireCondition(['code','incoming'].includes(method),422,'Choose a supported sign-in method.');
+      requireCondition(!input.enabled||(method==='code'?emailSignIn.outgoing:emailSignIn.incoming)&&eligibleCodeAddress(active.owner,address),422,'Select an eligible verified email address.');
+      emailSignIn.configure(active.owner,address,method,input.enabled);
+      return {enabled:input.enabled,address:input.enabled?address:null};
     }
     if(pathname==='/account/admin/storage'){
       requireCondition(isAdmin(active),403,'Administrator access is required.');
       recent(active);
       const selected=usernameOwner.get(typeof input.username==='string'?input.username:'');
-      requireCondition(selected&&Number.isSafeInteger(input.capacity)&&input.capacity>=1024**2&&input.capacity<=1024**4*100,422,'Enter an account and a capacity from 1 MB to 100 TB.');
+      requireCondition(selected,404,'Account unavailable.');
+      if(input.reset===true){
+        q('INSERT OR REPLACE INTO account_storage_resets VALUES(?,?)').run(selected.owner,now());
+        q('DELETE FROM account_storage_caps WHERE owner=?').run(selected.owner);
+        return {ok:true,capacity:storageCapacity(selected.owner)};
+      }
+      requireCondition(validStorageCapacity(input.capacity),422,'Choose a capacity from 1 MB to 100 TB.');
       q(`INSERT INTO account_storage_caps VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET bytes=excluded.bytes`).run(selected.owner,input.capacity);
       return {ok:true,capacity:input.capacity};
     }
@@ -550,6 +917,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       db.exec('BEGIN IMMEDIATE');
       try{
         q('DELETE FROM verified_emails WHERE owner=? AND address=?').run(active.owner,address);
+        q('DELETE FROM email_signin_preferences WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM account_email_addresses WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM inbound_verifications WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM email_verifications WHERE owner=? AND address=?').run(active.owner,address);
@@ -587,15 +955,20 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       const chosen = existing?.username ?? reservedUsername.get(active.owner,now())?.username;
       const candidate = validateProfile({ ...input, username:chosen ?? input.username },reservedNames,existing?.username);
       requireCondition(!candidate.error,422,candidate.error);
-      let picture = existing?.picture;
-      if (input.picture === null) picture = undefined;
-      else if (input.picture !== undefined) picture = await normalizePicture(input.picture);
-      candidate.username = profile(active.owner)?.username ?? candidate.username;
+      const replacement = input.picture == null ? undefined : await normalizePicture(input.picture);
       db.exec('BEGIN IMMEDIATE');
       try {
         requireCondition(session(req),401,'Sign in first.');
+        const current=profile(active.owner);
+        const picture=input.picture===undefined?current?.picture:replacement;
+        candidate.username=current?.username??candidate.username;
         ensureAvailable(candidate.username,active.owner);
+        const before=profileBytes.get(active.owner)?.bytes??0;
         writeProfile(active.owner,{...candidate,picture});
+        if(replacement && profileBytes.get(active.owner).bytes>before){
+          const used=Object.values(accountUsage(active.owner)).reduce((sum,value)=>sum+value,0);
+          requireCondition(used+extraStorage(active.owner)<=storageCapacity(active.owner),409,'Account storage quota exceeded.');
+        }
         q('DELETE FROM signup_usernames WHERE owner=?').run(active.owner);
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -616,35 +989,40 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         AND (SELECT count(*) FROM passkeys WHERE owner=?) > 1`).run(input.id ?? '', active.owner, active.owner);
       requireCondition(removed.changes === 1, 409, 'Keep at least one passkey on your account.');
       q('DELETE FROM account_sessions WHERE owner=? AND hash<>?').run(active.owner, active.hash);
-      return { ok: true };
+      return {ok:true,removedCredentials:[input.id],...credentialCleanup([input.id])};
     }
 
     const action = pathname.split('/')[2];
     requireCondition(['signup', 'login', 'add','reauth'].includes(action), 404, 'Account route unavailable.');
-    if(action==='reauth')requireCondition(active,401,'Sign in first.');
-    else if (action === 'add') recent(active);
-    else requireCondition(!active, 409, 'Sign out before starting a new account or sign-in.');
+    const enrollment=action==='add'&&typeof input.request==='string'&&desktopConfirmations.get(digest(input.request));
+    const enrolledTarget=enrollment?.enroll&&enrollment.approved&&!enrollment.passkey&&enrollment.expires>now()&&lookupSession.get(enrollment.hash,now())?.owner===enrollment.owner&&available(enrollment.owner)?enrollment:null;
+    if(action==='add'){if(input.request!==undefined)requireCondition(enrolledTarget&&req.headers.origin===origin&&!nativeRequest(req),403,'Passkey enrollment expired.');else recent(active);}
+    else if(action!=='reauth')allowNewSignIn(req,active,input);
     if (pathname.endsWith('/options')) {
+      if(action==='signup')checkBrowserCapacity(req,undefined);
       limitChallenges();
       if (action === 'login'||action==='reauth') {
-        const options = await generateAuthenticationOptions({ rpID, userVerification: 'required',
-          ...(action==='reauth'?{allowCredentials:keys.all(active.owner).map(({id,transports})=>({id,transports:JSON.parse(transports)}))}:{}) });
-        const username = typeof input.username === 'string' ? input.username.trim().toLowerCase() : '';
-        requireCondition(!username || /^[a-z][a-z0-9]{2,23}$/.test(username),422,'Enter a valid X-Center username.');
-        let target;
-        if(action==='reauth'&&input.request){
-          requireCondition(typeof input.request==='string'&&/^[A-Za-z0-9_-]{43}$/.test(input.request),422,'Invalid confirmation.');
-          target=q(`SELECT c.hash FROM native_confirmations c JOIN account_sessions s ON c.hash=s.hash
-            WHERE c.code=? AND c.expires>? AND s.owner=? AND s.expires>?`).get(digest(input.request),now(),active.owner,now())?.hash;
-          requireCondition(target,403,'Open confirmation from the signed-in app.');
+        let nativeTarget;
+        if(action==='reauth'){
+          if(input.request!==undefined){
+            nativeTarget=nativeConfirmation(input.request);
+            requireCondition(nativeTarget,403,'This confirmation expired. Open it again from the X-Center ID app.');
+          }else requireCondition(active,401,'Sign in first.');
         }
-        prepare(res, { action, username, expected: options.challenge,
-          ...(action==='reauth'?{sessionHash:active.hash,target,request:input.request}:{}) });
+        const username = typeof input.username === 'string' ? input.username.trim().toLowerCase() : '';
+        requireCondition(!username || isUsername(username),422,'Enter a valid X-Center username.');
+        const owner=action==='reauth'?nativeTarget?.owner??active?.owner:username?usernameOwner.get(username)?.owner:undefined;
+        if(action==='login'&&username)requireCondition(owner&&(available(owner)||restriction.get(owner)?.status==='locked'),401,'Could not sign in with this passkey and username.');
+        const allowed=owner?keys.all(owner).map(({id,transports})=>({id,transports:JSON.parse(transports)})):null;
+        if(allowed&&!allowed.length)throw new AccountError(401,'This account has no available passkey.');
+        const options = await generateAuthenticationOptions({rpID,userVerification:'required',...(allowed?{allowCredentials:allowed}:{})});
+        prepare(res, { action, username, expected:options.challenge, sessionHash:active?.hash,
+          ...(nativeTarget?{target:nativeTarget.hash,request:input.request}:{}) },action==='login'&&input.autofill===true);
         return options;
       }
       const name = passkeyLabel(input.name);
       requireCondition(input.name === undefined || name, 422, 'Enter a passkey name of up to 64 characters.');
-      const owner = active?.owner ?? randomUUID();
+      const owner = action==='signup'?randomUUID():enrolledTarget?.owner??active.owner;
       let signupUsername;
       if (action === 'signup') {
         const result = validateUsername(input.username,reservedNames);
@@ -660,16 +1038,27 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         excludeCredentials: keys.all(owner).map(({ id, transports }) => ({ id, transports: JSON.parse(transports) })),
         authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
       });
-      prepare(res, { action, owner, name, signupUsername, expected: options.challenge, sessionHash: active?.hash });
+      prepare(res, { action, owner, name, signupUsername, expected: options.challenge, sessionHash: active?.hash,...(enrolledTarget?{target:enrolledTarget.hash,request:input.request}:{}) });
       return options;
     }
     requireCondition(pathname.endsWith('/finish'), 404, 'Account route unavailable.');
-    const challenge = consume(req, action, active);
+    const challenge = consume(req, action, active,action==='login'&&input.autofill===true);
+    if(action==='add'&&challenge.target)requireCondition(enrolledTarget&&challenge.target===enrolledTarget.hash&&challenge.request===input.request&&challenge.owner===enrolledTarget.owner,403,'Passkey enrollment expired.');
+    if(action==='add'&&enrolledTarget)requireCondition(challenge.target===enrolledTarget.hash,403,'Passkey enrollment expired.');
     requireCondition(input.response && typeof input.response.id === 'string', 400, 'Invalid passkey response.');
     if (action === 'login'||action==='reauth') {
       const saved = key.get(input.response.id);
+      if(!saved&&!folderCredentialUsed(input.response.id)){
+        const error=new AccountError(401,'This passkey has been removed. Choose another sign-in method.');
+        error.code='credential_removed';
+        throw error;
+      }
       requireCondition(saved&&(available(saved.owner)||action==='login'&&restriction.get(saved.owner)?.status==='locked'), 401, 'Could not sign in with this passkey.');
-      if(action==='reauth')requireCondition(saved.owner===active.owner,403,'Use a passkey for the signed-in account.');
+      if(action==='reauth'){
+        const target=challenge.target?nativeConfirmation(challenge.request):session(req);
+        requireCondition(target&&(!challenge.target||target.hash===challenge.target),403,'This confirmation expired. Start again.');
+        requireCondition(saved.owner===target.owner,403,'Use a passkey for the account requesting confirmation.');
+      }
       const handle = input.response.response?.userHandle;
       requireCondition(!handle || handle === Buffer.from(saved.owner).toString('base64url'), 401, 'Could not sign in with this passkey.');
       const result = await verifyAuthenticationResponse({
@@ -683,20 +1072,40 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       requireCondition(q('UPDATE passkeys SET counter=? WHERE id=? AND counter=?')
         .run(result.authenticationInfo.newCounter, saved.id, saved.counter).changes === 1, 409, 'Sign-in changed. Try again.');
       if(action==='reauth'){
-        requireCondition(session(req),401,'Sign in first.');
+        const target=challenge.target?nativeConfirmation(challenge.request):session(req);
+        requireCondition(target?.owner===saved.owner&&target.hash===(challenge.target??active?.hash),403,'This confirmation expired. Start again.');
         const elevate=q('INSERT INTO session_confirmations VALUES(?,?) ON CONFLICT(hash) DO UPDATE SET expires=excluded.expires');
         db.exec('BEGIN IMMEDIATE');
         try {
-          if(challenge.target){
+          if(challenge.target&&!target.desktop){
             requireCondition(q('DELETE FROM native_confirmations WHERE code=? AND hash=? AND expires>?')
               .run(digest(challenge.request),challenge.target,now()).changes===1,403,'Confirmation expired.');
-            elevate.run(challenge.target,now()+30*60_000);
           }
-          elevate.run(active.hash,now()+30*60_000);
+          elevate.run(target.hash,now()+30*60_000);
           db.exec('COMMIT');
         }catch(error){db.exec('ROLLBACK');throw error;}
-        return {ok:true,...(challenge.target?{returnTo:'authnjs-dashboard://reauth?state='+challenge.request}:{})};
+        if(target.desktop)desktopConfirmations.get(digest(challenge.request)).approved=true;
+        return {
+          ok:true,
+          ...(target.desktop
+            ?{desktopConfirmed:true}
+            :challenge.target
+              ?{returnTo:nativeCallbackURL(
+                'reauth',
+                target.callbackScheme??legacyCallbackScheme
+              )+'?state='+challenge.request}
+              :{})
+        };
       }
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        if(emailSignIn.isLocked(saved.owner)){
+          q("DELETE FROM account_restrictions WHERE owner=? AND status='locked'").run(saved.owner);
+          emailSignIn.resetFailures(saved.owner);
+          recordActivity(saved.owner,'email-signin-unlock');
+        }else if(available(saved.owner))emailSignIn.resetFailures(saved.owner);
+        db.exec('COMMIT');
+      }catch(error){db.exec('ROLLBACK');throw error;}
       login(req,res,saved.owner,undefined,true);
       return { ok: true };
     }
@@ -706,14 +1115,20 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     }).catch(() => null);
     requireCondition(result?.verified && result.registrationInfo, 400, 'Could not register this passkey.');
     const { aaguid, credential } = result.registrationInfo;
+    requireCondition(!folderCredentialUsed(credential.id),409,'Use a separate passkey for account sign-in.');
     const label = challenge.name ?? await suggestLabel({ aaguid, transports: credential.transports });
+    if(action==='signup'){
+      if(active)requireCondition(session(req),401,'Sign in first.');
+      checkBrowserCapacity(req,challenge.owner);
+    }
     db.exec('BEGIN IMMEDIATE');
     try {
-      if(action==='add')requireCondition(session(req),401,'Sign in first.');
+      if(action==='add')requireCondition(enrolledTarget?lookupSession.get(enrolledTarget.hash,now())?.owner===challenge.owner&&available(challenge.owner)&&!enrolledTarget.passkey&&enrolledTarget.expires>now():session(req),401,'Sign in first.');
       if (action === 'signup') {
         ensureAvailable(challenge.signupUsername);
         q('DELETE FROM signup_usernames WHERE expires<=?').run(now());
         q('INSERT INTO accounts VALUES (?,?,?)').run(challenge.owner,'X-Center ID',now());
+        q('INSERT OR IGNORE INTO email_signin_disabled VALUES(?)').run(challenge.owner);
         q('INSERT INTO signup_usernames VALUES (?,?,?)').run(challenge.owner,challenge.signupUsername,now()+86400_000);
       }
       requireCondition(keys.all(challenge.owner).length < 20, 409, 'Passkey limit reached.');
@@ -727,6 +1142,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       throw error;
     }
     if (action === 'signup') login(req,res,challenge.owner);
+    if(enrolledTarget)enrolledTarget.passkey={id:credential.id,label};
     return { ok:true, passkey:{ id:credential.id, label } };
   }
 
@@ -744,12 +1160,27 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     } catch (error) {
       res.statusCode = error instanceof AccountError ? error.status : 500;
       if (res.statusCode === 500) console.error('account_request_failed', error?.constructor?.name);
-      res.end(JSON.stringify({ error: error instanceof AccountError ? error.message : 'Account service error.' }));
+      res.end(JSON.stringify({ error: error instanceof AccountError ? error.message : 'Account service error.',
+        ...(error instanceof AccountError&&error.code==='credential_removed'?{code:error.code}:{}) }));
     }
   }
   return {
-    handle,
+    handle,browserAccountOptions,activateBrowserAccount,
+    desktopFolderProof(proof,folderTicket,source){
+      const record=typeof proof==='string'&&/^[A-Za-z0-9_-]{43}$/.test(proof)&&desktopConfirmations.get(digest(proof));
+      if(!record||record.scope!==folderTicket||record.hash!==source||record.expires<=now()||
+        lookupSession.get(record.hash,now())?.owner!==record.owner||!available(record.owner))return null;
+      return {approved:!!record.approved,owner:record.owner,hash:record.hash};
+    },
+    credentialCleanup,
+    retryDeletions:()=>{for(const {owner} of q('SELECT owner FROM account_deletion_jobs LIMIT 20').all())finishDeletion(owner);},
     current: (req) => session(req),
+    sessionActive:(owner,hash)=>lookupSession.get(hash,now())?.owner===owner,
+    nativeCurrent: req => nativeRequest(req) ? session(req) : null,
+    receiveLocalSignIn: (owner,from,subject,text)=>available(owner)&&
+      (from===profile(owner)?.username+'@mail.xcenter.it'||!!q('SELECT 1 FROM mailbox_aliases WHERE owner=? AND active=1 AND local=?').get(owner,/^([a-z0-9._-]{3,24})@mail\.xcenter\.it$/.exec(from)?.[1]??''))&&
+      inbound.receiveAuthenticatedSignIn(from,subject,text),
+    limitDeviceCodeLookup,
     supportCurrent: req=>session(req,true),
     allowsSupportMutation: req=>req.headers.origin===origin||(nativeRequest(req)&&!!session(req,true)),
     adminDetails(username) {
@@ -757,7 +1188,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       if(!owner)return null;
       const person=profile(owner);
       return {owner,username,hasPicture:!!person?.picture,name:person?.givenName+' '+person?.surname,
-        locked:restriction.get(owner)?.status==='locked',protected:isAdmin({owner}),...badges(owner),rootAdmin:adminIds.has(owner),capacity:storageCapacity(owner),
+        locked:restriction.get(owner)?.status==='locked',protected:isAdmin({owner}),...badges(owner),rootAdmin:adminIds.has(owner),capacity:storageCapacity(owner),storageOverride:!!storageOverride(owner),
         externalMailLimits:outboundMail?.limits?.view(owner)??null,
         premium:q('SELECT premium_mail FROM account_entitlements WHERE owner=?').get(owner)?.premium_mail===1,
         created:q('SELECT created FROM accounts WHERE id=?').get(owner).created,
@@ -775,7 +1206,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       db.exec('BEGIN IMMEDIATE');
       try{
         requireCondition(q('SELECT count(*) AS n FROM mailbox_aliases WHERE owner=?').get(owner).n<30,409,'Private address limit reached.');
-        requireCondition(!usernameOwner.get(result.username)&&!reservedOwner.get(result.username,now())&&!q('SELECT 1 FROM retired_usernames WHERE username=?').get(result.username)&&!q('SELECT 1 FROM mailbox_aliases WHERE local=?').get(result.username),409,'This address is unavailable.');
+        requireCondition(!mailboxNameTaken(result.username)&&!usernameOwner.get(result.username)&&!reservedOwner.get(result.username,now())&&!q('SELECT 1 FROM retired_usernames WHERE username=?').get(result.username)&&!q('SELECT 1 FROM mailbox_aliases WHERE local=?').get(result.username),409,'This address is unavailable.');
         q('INSERT INTO mailbox_aliases VALUES(?,?,?,1,?)').run(result.username,owner,client,now());
         db.exec('COMMIT');return result.username+'@mail.xcenter.it';
       }catch(error){db.exec('ROLLBACK');throw error;}
@@ -785,6 +1216,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       if(enabled)requireCondition(q('SELECT premium_mail FROM account_entitlements WHERE owner=?').get(owner)?.premium_mail===1,403,'Premium private addresses are unavailable.');
       return q('UPDATE mailbox_aliases SET active=? WHERE owner=? AND local=?').run(Number(enabled),owner,local).changes===1;
     },
+    recordActivity,
     linkedAppLabel:(owner,client)=>appBrand(client)?.name??q('SELECT label FROM connected_apps WHERE owner=? AND client=?').get(owner,client)?.label,
     isAdministrator:req=>isAdmin(session(req)),
     deleteMailboxAlias(owner,local){
@@ -800,7 +1232,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       const current=profile(owner)?.username+'@mail.xcenter.it';
       if(!available(owner))return false;
       if(address===current)return true;
-      const local=/^([a-z][a-z0-9]{2,23})@mail\.xcenter\.it$/.exec(address)?.[1];
+      const local=/^([a-z0-9._-]{3,24})@mail\.xcenter\.it$/.exec(address)?.[1];
       return !!local&&!!q('SELECT 1 FROM mailbox_aliases WHERE owner=? AND local=? AND active=1').get(owner,local);
     },
     setMailLimits(owner,limits){
@@ -816,11 +1248,31 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       q('INSERT OR IGNORE INTO account_flags(owner) VALUES(?)').run(owner);
       q('UPDATE account_flags SET '+flag+'=? WHERE owner=?').run(Number(value),owner);
     },
+    isAccountPasskey:id=>!!key.get(id),
     recentlyConfirmed:req=>confirmed(session(req)),
+    finishApprovedSignIn(req,res,{owner,source}){
+      if(!available(owner)||lookupSession.get(source,now())?.owner!==owner)return false;
+      try{return !!login(req,res,owner);}
+      catch(error){if(error instanceof AccountError)return false;throw error;}
+    },
+    deviceBrowserSession(req,target){
+      const context=deviceHandoff.browserContext(
+        cookie(req,deviceCookie),target
+      );
+
+      if(!context||!native.accepts(context.session))return null;
+
+      const active=lookupSession.get(context.session,now());
+
+      return active?{
+        ...active,
+        callbackScheme:context.callbackScheme
+      }:null;
+    },
     profileBadges:owner=>available(owner)?badges(owner):{verified:false,admin:false},
     badgeForAddress(address) {
       const user=q('SELECT owner FROM verified_emails WHERE address=?').get(address?.toLowerCase());
-      const local=/^([a-z][a-z0-9]{2,23})@mail\.xcenter\.it$/.exec(address?.toLowerCase()??'');
+      const local=/^([a-z0-9._-]{3,24})@mail\.xcenter\.it$/.exec(address?.toLowerCase()??'');
       const owner=user?.owner??(local?(usernameOwner.get(local[1])?.owner??q('SELECT owner FROM mailbox_aliases WHERE local=? AND active=1').get(local[1])?.owner):null);
       if(!owner||!available(owner))return {verified:false,admin:false};
       return badges(owner);
@@ -836,6 +1288,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       return result;
     },
     publicProfileAvatar(username){const owner=usernameOwner.get(username)?.owner;if(!owner||!available(owner))return null;const fields=JSON.parse(q('SELECT public_fields FROM account_flags WHERE owner=?').get(owner)?.public_fields??'[]');return fields.includes('picture')?profile(owner)?.picture??null:null;},
+    wasAppCapacityEdited:client=>!!q("SELECT 1 FROM account_admin_events WHERE target=? AND action='app-storage-capacity' LIMIT 1").get(client),
     auditAdmin(req,target,action) {
       const active=session(req);
       requireCondition(isAdmin(active)&&confirmed(active),403,'Confirm administrator access.');
@@ -845,6 +1298,36 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     ownerForUsername:username=>usernameOwner.get(username)?.owner,
     username: (owner) => q('SELECT username FROM identity_profiles WHERE owner=?').get(owner)?.username,
     allowsMutation,
+    searchAdminUsers(query){
+      const found=[];
+      for(const row of q(`SELECT p.owner,p.username FROM identity_profiles p
+        WHERE p.owner NOT IN (SELECT owner FROM account_restrictions WHERE status='deleted')
+        ORDER BY p.username`).iterate()){
+        const person=profile(row.owner);
+        const name=[person?.givenName,person?.surname].filter(Boolean).join(' ');
+        if(matchAdminQuery(query,row.username,'@'+row.username,name)){
+          found.push({id:row.username,title:name||'@'+row.username,description:'@'+row.username,username:row.username});
+        }
+      }
+      return found;
+    },
+    searchAdminUsernameChanges(query){
+      return q(`SELECT id,previous,proposed FROM username_change_requests WHERE confirmed=1 AND expires>?
+        AND owner NOT IN (SELECT owner FROM account_restrictions) ORDER BY expires,id`).all(now())
+        .filter(item=>matchAdminQuery(query,item.previous,item.proposed))
+        .map(item=>({id:item.id,title:'@'+item.previous+' → @'+item.proposed,username:item.previous}));
+    },
+    visibility,
+    updateVisibility,
+    accountApps(owner){
+      return q('SELECT client,label,updated FROM connected_apps WHERE owner=? ORDER BY updated DESC,client')
+        .all(owner).map(linkedAppBrand).map(({client,label,verified})=>({client,label,verified}));
+    },
+    overview(owner){
+      if(!available(owner))return null;
+      return {storage:{used:extraStorage(owner)+Object.values(accountUsage(owner)).reduce((sum,value)=>sum+value,0),capacity:storageCapacity(owner)},
+        connectedApps:q('SELECT count(*) AS total FROM connected_apps WHERE owner=?').get(owner).total};
+    },
     storageCapacity,
     adminStatus(req,write=false){
       const active=session(req);
@@ -853,13 +1336,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       return 200;
     },
     renameStoredUsername(owner, from, to) {
-      if (!profileKey || !/^[a-z][a-z0-9]{2,23}$/.test(to) || from === to) {
+      if (!profileKey || !isUsername(to) || from === to) {
         throw new Error('Invalid operator rename configuration');
       }
       db.exec('BEGIN IMMEDIATE');
       try {
         const current = profile(owner);
-        if (current?.username !== from || usernameOwner.get(to) || reservedOwner.get(to,now()) ||
+        if (current?.username !== from || mailboxNameTaken(to) || usernameOwner.get(to) || reservedOwner.get(to,now()) ||
           q('SELECT 1 FROM retired_usernames WHERE username=?').get(to)||q('SELECT 1 FROM mailbox_aliases WHERE local=?').get(to)) {
           db.exec('ROLLBACK');
           return false;
@@ -873,13 +1356,20 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         throw error;
       }
     },
-    rememberApp(owner,client,label,grant) {
+    rememberApp(owner,client,label,grant,replacing) {
       db.exec('BEGIN IMMEDIATE');
       try {
+        const prior=replacing?q('SELECT grant_id AS id FROM app_link_grants WHERE owner=? AND client=? ORDER BY rowid DESC').all(owner,client):[];
+        requireCondition(!replacing||prior[0]?.id===replacing,409,'App authorization changed. Start again.');
         q(`INSERT INTO connected_apps VALUES(?,?,?,?) ON CONFLICT(owner,client)
           DO UPDATE SET label=excluded.label,updated=excluded.updated`).run(owner,client,label,Date.now());
+        if(replacing){
+          q('DELETE FROM app_link_grants WHERE owner=? AND client=?').run(owner,client);
+          q('INSERT OR IGNORE INTO app_disconnects VALUES(?,?)').run(owner,client);
+        }
         q('INSERT OR IGNORE INTO app_link_grants VALUES(?,?,?)').run(owner,client,grant);
         db.exec('COMMIT');
+        return prior.map(item=>item.id);
       } catch(error) { db.exec('ROLLBACK'); throw error; }
     },
     isDisconnected(owner,client) {
@@ -895,6 +1385,24 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       return q(`SELECT g.grant_id AS id FROM app_link_grants g JOIN connected_apps c ON c.owner=g.owner AND c.client=g.client
         WHERE g.owner=? AND g.client=? ORDER BY g.rowid DESC LIMIT 1`).get(owner,client)?.id;
     },
+    linkGrants(owner) {
+      return q('SELECT client,grant_id AS id FROM app_link_grants WHERE owner=? ORDER BY rowid').all(owner);
+    },
+    replaceLinkGrants(owner,expected,replacements) {
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        const live=q('SELECT client,grant_id AS id FROM app_link_grants WHERE owner=? ORDER BY rowid').all(owner);
+        if(!available(owner)||JSON.stringify(live)!==JSON.stringify(expected)){
+          db.exec('ROLLBACK');
+          return false;
+        }
+        for(const {client} of expected)q('INSERT OR IGNORE INTO app_disconnects VALUES(?,?)').run(owner,client);
+        q('DELETE FROM app_link_grants WHERE owner=?').run(owner);
+        for(const {client,id} of replacements)q('INSERT INTO app_link_grants VALUES(?,?,?)').run(owner,client,id);
+        db.exec('COMMIT');
+        return true;
+      }catch(error){db.exec('ROLLBACK');throw error;}
+    },
     disconnect(owner,client) {
       db.exec('BEGIN IMMEDIATE');
       try {
@@ -908,15 +1416,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         return removed.changes===1?grants:null;
       } catch(error) { db.exec('ROLLBACK'); throw error; }
     },
-    usage(owner) {
-      const bytes=(query)=>q(query).get(owner).bytes;
-      return {
-        account:bytes(`SELECT total(length(CAST(username AS BLOB))+length(CAST(given_name AS BLOB))+length(CAST(surname AS BLOB))+length(CAST(age_range AS BLOB))) AS bytes FROM identity_profiles WHERE owner=?`)
-          +bytes('SELECT total(length(CAST(address AS BLOB))+8) AS bytes FROM verified_emails WHERE owner=?'),
-        security:bytes('SELECT total(length(id)+length(CAST(label AS BLOB))+length(publicKey)+length(transports)+16) AS bytes FROM passkeys WHERE owner=?'),
-        apps:bytes('SELECT total(length(client)+length(CAST(label AS BLOB))+8) AS bytes FROM connected_apps WHERE owner=?'),
-      };
-    },
+    usage:accountUsage,
     premiumEligible: (owner) => q('SELECT premium_mail FROM account_entitlements WHERE owner=?').get(owner)?.premium_mail===1,
     profileAvatar:owner=>available(owner)?profile(owner)?.picture??null:null,
     identity(owner) {

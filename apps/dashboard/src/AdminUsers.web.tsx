@@ -1,3 +1,9 @@
+import Skeleton from './Skeleton.web';
+import ListPages from './ListPages.web';
+import {useListPage,useRemoteListPage} from './list-page';
+import CallbackApproval,{type ReviewedRegistration} from './CallbackApproval.web';
+import AppIcon from './AppIcon.web';
+import type {AppFileContainer as Container} from './account-file-containers';
 import TrustBadges from './TrustBadges.web';
 import {useEffect,useState,type ReactNode} from 'react';
 import {ArrowLeft,BadgeCheck,Check,Database,LockKeyhole,LogOut,Mail,Settings2,ShieldCheck,Trash2,Unlock,UserRound,X} from 'lucide-react';
@@ -18,11 +24,12 @@ export function AdminAvatar({username,hasPicture}:{username:string;hasPicture?:b
     <img width={44} height={44} alt="" src={'/account/admin/accounts/'+username+'/avatar'} onError={()=>setFailed(true)}/>:
     <UserRound size={24} aria-hidden="true"/>}</span>;
 }
-type Details=ManagedAccount&{developerVerified?:boolean;externalMailLimits?:{daily:number|null;monthly:number|null;usedToday:number;usedMonth:number};admin:boolean;rootAdmin:boolean;verified:boolean;name:string;created:number;devices:number;passkeys:number;apps:{client:string;label:string;verified?:boolean}[]};
-type Registered={verified:boolean;id:string;name:string;status:string;restricted:boolean;callback:string};
+type Details=ManagedAccount&{storageOverride?:boolean;developerVerified?:boolean;externalMailLimits?:{daily:number|null;monthly:number|null;usedToday:number;usedMonth:number};admin:boolean;rootAdmin:boolean;verified:boolean;name:string;created:number;devices:number;passkeys:number;apps:{client:string;label:string;icon?:string|null;verified?:boolean}[]};
+type Registered=ReviewedRegistration&{icon?:string|null;verified:boolean;id:string;name:string;status:string;restricted:boolean;callback:string};
+const loadAccounts=(path:string,signal:AbortSignal)=>api(path,undefined,'GET',signal);
+
 export function AdminAccounts(){
-  const [users,setUsers]=useState<ManagedAccount[]>([]);
-  const [details,setDetails]=useState<{account:Details;registered:Registered[]}|null>(null);
+  const [details,setDetails]=useState<{account:Details;registered:Registered[];containers?:Container[]}|null>(null);
   const [filter,setFilter]=useState('');
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState('');
@@ -32,21 +39,31 @@ export function AdminAccounts(){
   const [capacity,setCapacity]=useState('');
   const [mailDaily,setMailDaily]=useState('');const [mailMonthly,setMailMonthly]=useState('');
   const [unit,setUnit]=useState(2);
-  const name=/^\/admin\/users\/([a-z][a-z0-9]{2,23})$/.exec(window.location.pathname)?.[1];
+  const name=/^\/admin\/users\/([a-z0-9._-]{3,24})$/.exec(window.location.pathname)?.[1];
   async function load(){
     if(name){setDetails(await api('admin/users/'+name));}
-    else setUsers((await api('admin/accounts')).accounts);
   }
   function run(work:()=>Promise<void>){
     setBusy(true);setStatus('');
     void work().catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
   }
-  useEffect(()=>{run(load);},[name]);
+  useEffect(()=>{if(name)run(load);},[name]);
   async function mutate(path:string,data:{action?:string}&Record<string,unknown>){
     await api(path,data);setAction('');setConfirmation('');setText('');await load();setStatus(data.action==='delete'?'App deleted.':'Saved.');
   }
   const user=details?.account;
   const registrations=details?.registered.filter(app=>app.status!=='revoked')??[];
+  const userPage=useRemoteListPage<ManagedAccount>(filter.trim().toLowerCase(),!name,loadAccounts);
+  const targeted=window.location.hash.startsWith('#app-')?window.location.hash.slice(5):'';
+  const registeredPage=useListPage(registrations.length,name??'');
+  useEffect(()=>{
+    if(!targeted||!details)return;
+    const index=registrations.findIndex(app=>app.id===targeted);
+    if(index>=0){
+      registeredPage.go(Math.floor(index/registeredPage.size)+1);
+      requestAnimationFrame(()=>document.getElementById('app-'+targeted)?.scrollIntoView({block:'center'}));
+    }
+  },[targeted,details]);
   return <><section className="xc-card xc-pad xc-stack">
     {name?<><a className="xc-button xc-secondary xc-self-start" href="/admin" aria-label="All accounts" title="All accounts"><ArrowLeft size={20}/></a>
       {user&&<>
@@ -84,19 +101,25 @@ export function AdminAccounts(){
           {action==='warn'&&<label>Warning<textarea required maxLength={3000} value={text} onChange={event=>setText(event.target.value)}/></label>}
           {action==='mail-limits'&&<><p>External email only. Leave a limit blank to remove it for this user. The service free-plan ceiling remains.</p><label>Emails per day<input type="number" min={0} max={1000000} value={mailDaily} onChange={e=>setMailDaily(e.target.value)}/></label><label>Emails per month<input type="number" min={0} max={1000000} value={mailMonthly} onChange={e=>setMailMonthly(e.target.value)}/></label></>}
           {action==='admin'&&<p>{user.admin?'Remove administrator access from':'Grant administrator access to'} @{user.username}? Administrators can manage accounts, apps and support.</p>}
+          {action==='capacity'&&user.storageOverride&&<button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>run(()=>mutate('admin/storage',{username:user.username,reset:true}))}>Reset to default storage limit</button>}
           {action==='capacity'&&<div className="xc-actions"><label>Storage capacity<input type="number" min={0.001} max={100*1024**4} step="any" required value={capacity} onChange={event=>setCapacity(event.target.value)}/></label><label>Unit<select aria-label="Unit" value={unit} onChange={event=>setUnit(Number(event.target.value))}>{['B','KB','MB','GB','TB'].map((u,i)=><option key={u} value={i}>{u}</option>)}</select></label></div>}
           <div className="xc-actions"><IconAction type="submit" label="Confirm action" disabled={busy||action==='delete'&&confirmation!==user.username}><Check size={20}/></IconAction>
             <IconAction label="Cancel action" disabled={busy} onClick={()=>setAction('')}><X size={20}/></IconAction></div>
         </form>}
         <details><summary>What these actions do</summary><p>Lock restricts account use while keeping sessions. Sign out all devices revokes sessions. Delete removes the identity and credentials after confirmation. Premium aliases enables named Hide My Email addresses. Verification and administrator access are separate privileges.</p></details>
+        {!!details?.containers?.length&&<section><h3>App storage in this account</h3>
+          {details.containers.map(app=><div className="xc-list-row" key={app.client}>
+            <div className="xc-row-head"><AppIcon icon={app.icon}/><strong>{app.name}</strong></div><span>{formatBytes(app.bytes)}</span>
+          </div>)}
+        </section>}
         <h3>Connected apps</h3>
         {!user.apps.length&&<p>No connected apps.</p>}
-        {user.apps.map(app=><div className="xc-identity-label" key={app.client}>{app.label}<TrustBadges compact kind="app" verified={app.verified}/></div>)}
+        {user.apps.map(app=><div className="xc-list-row" key={app.client}><div className="xc-row-head"><AppIcon icon={app.icon}/><span className="xc-identity-label">{app.label}<TrustBadges compact kind="app" verified={app.verified}/></span></div></div>)}
         <section className="xc-stack"><div className="xc-row-head"><BadgeCheck size={21}/><h2>Registered apps</h2></div>
         {!registrations.length&&<p>No registered apps.</p>}
-        {registrations.map(app=><div key={app.id} className="xc-list-row xc-permission-row">
-          <div><strong className="xc-identity-label">{app.name}<TrustBadges compact kind="app" verified={app.verified}/></strong><p>{app.status}{app.restricted?' · Restricted':''}</p><p>{new URL(app.callback).hostname}</p></div>
-          <div className="xc-actions xc-registration-actions"><IconAction label={app.verified?'Remove app verification':'Verify app'} disabled={busy} onClick={()=>run(()=>mutate('admin/apps',{type:'app',id:app.id,verified:!app.verified}))}><ShieldCheck size={20}/></IconAction>{app.status==='active'&&app.verified&&!app.restricted&&<a className="xc-button xc-secondary" href={'/developer/storage/'+app.id+'?from=admin&account='+user.username}><Database size={17}/> Manage app storage</a>}
+        {registrations.slice(registeredPage.start,registeredPage.end).map(app=><div id={'app-'+app.id} key={app.id} className="xc-list-row xc-permission-row">
+          <div className="xc-row-head"><AppIcon icon={app.icon}/><div><strong className="xc-identity-label">{app.name}<TrustBadges compact kind="app" verified={app.verified}/></strong><p>{app.status}{app.restricted?' · Restricted':''}</p><p>{new URL(app.callback).hostname}</p></div></div>
+          <div className="xc-actions xc-registration-actions"><CallbackApproval app={app} disabled={busy} save={body=>run(()=>mutate('admin/apps',body))}/><IconAction label={app.verified?'Remove app verification':'Verify app'} disabled={busy} onClick={()=>run(()=>mutate('admin/apps',{type:'app',id:app.id,verified:!app.verified}))}><ShieldCheck size={20}/></IconAction>{app.status==='active'&&app.verified&&!app.restricted&&<a className="xc-button xc-secondary" href={'/developer/storage/'+app.id+'?from=admin&account='+user.username}><Database size={17}/> Manage app storage</a>}
             {app.status==='active'&&<IconAction label={app.restricted?'Restore app':'Restrict app'} disabled={busy} onClick={()=>run(()=>mutate('admin/users/'+user.username,
               {action:app.restricted?'restore':'restrict',app:app.id}))}>{app.restricted?<Unlock size={20}/>:<LockKeyhole size={20}/>}</IconAction>}
             <IconAction label="Delete registered app" disabled={busy} onClick={()=>{setAction('app-'+app.id);setConfirmation('');}}><Trash2 size={20}/></IconAction>
@@ -104,14 +127,17 @@ export function AdminAccounts(){
           {action==='app-'+app.id&&<div className="xc-stack xc-registration-confirm"><p>Delete this registration and stop its future sign-ins?</p>
             <IconAction label="Confirm app deletion" disabled={busy} onClick={()=>run(()=>mutate('admin/users/'+user.username,{action:'delete',app:app.id,confirmation:app.id}))}><Check size={20}/></IconAction>
             <IconAction label="Cancel app deletion" disabled={busy} onClick={()=>setAction('')}><X size={20}/></IconAction></div>}
-        </div>)}</section>
+        </div>)}<ListPages state={registeredPage} label="Registered apps"/></section>
       </>}
-    </>:<><h2>Accounts</h2><label>Find an account<input type="search" value={filter} onChange={event=>setFilter(event.target.value)}/></label>
-      {users.filter(user=>user.username.includes(filter.toLowerCase().trim())).map(user=>
+    </>:<><h2>Accounts</h2><label>Find an account<input type="search" maxLength={24} value={filter} onChange={event=>setFilter(event.target.value)}/></label>
+      {userPage.loading&&<Skeleton card={false} label="Loading accounts"/>}
+      {userPage.error&&<p role="alert">{userPage.error}</p>}
+      {!userPage.loading&&!userPage.error&&!userPage.items.length&&<p>No accounts found.</p>}
+      {userPage.items.map(user=>
         <a className="xc-list-row" key={user.username} href={'/admin/users/'+user.username}>
           <span className="xc-row-head"><AdminAvatar username={user.username} hasPicture={user.hasPicture}/><span className="xc-identity-label"><strong>@{user.username}</strong><TrustBadges compact verified={user.verified} admin={user.admin}/></span></span>
           {user.locked&&<LockKeyhole size={18} aria-label="Locked"/>}
-        </a>)}</>}
+        </a>)}<ListPages state={userPage} label="Accounts"/></>}
     {status&&<p role="status">{status}</p>}
   </section></>;
 }

@@ -1,0 +1,157 @@
+{
+  "name": "xcenter-id-desktop",
+  "version": "1.9.13",
+  "private": true,
+  "description": "X-Center ID account manager for desktop",
+  "homepage": "https://id.xcenter.it/",
+  "desktopName": "xcenter-id-desktop.desktop",
+  "author": "X-Center",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "prepare:mac": "clang -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount && clang -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon",
+    "test": "node --test",
+    "package": "electron-builder --publish never",
+    "prepare:dashboard": "node prepare-packaged-dashboard.mjs",
+    "publish:dashboard": "node publish-web-bundle-cli.mjs"
+  },
+  "overrides": {
+    "tar": "8.1.3"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "it.xcenter.id.desktop",
+    "productName": "X-Center ID",
+    "icon": "../dashboard/public/authnjs-512.png",
+    "files": [
+      "main.mjs",
+      "finder.mjs",
+      "finder-timing.mjs",
+      "finder-client.mjs",
+      "navigation.mjs",
+      "offline.html",
+      "package.json",
+      "finder-icons.mjs",
+      "finder-accounts.mjs",
+      "finder-entries.mjs",
+      "finder-service.mjs",
+      "desktop-preferences.mjs",
+      "desktop-settings-preload.cjs",
+      "desktop-settings.html",
+      "desktop-settings.js",
+      "finder-listing-cache.mjs",
+      "file-provider-host.mjs",
+      "file-provider-broker.mjs",
+      "file-provider-domain.mjs",
+      "deep-links.mjs",
+      "web-bundle.mjs",
+      "web-bundle-selection.mjs",
+      "web-bundle-store.mjs",
+      "web-bundle-transport.mjs",
+      "web-bundle-packaged.mjs",
+      "web-bundle-runtime.mjs",
+      "web-bundle-serving.mjs",
+      "web-bundle-electron.mjs",
+      "web-bundle-document.mjs",
+      "web-bundle-correlation.mjs",
+      "web-bundle-lifecycle.mjs",
+      "web-bundle-chromium.mjs",
+      "web-bundle-session.mjs",
+      "web-bundle-startup.mjs",
+      "web-bundle-trust.mjs",
+      "web-bundle-window.mjs",
+      "web-bundle-health.mjs",
+      "web-bundle-trial.mjs"
+    ],
+    "artifactName": "X-Center-ID-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "extraResources": [
+        {
+          "from": "macos/xid-mount",
+          "to": "xid-mount"
+        },
+        {
+          "from": "macos/xid-icon",
+          "to": "xid-icon"
+        },
+        {
+          "from": "../dashboard/public/authnjs-512.png",
+          "to": "authnjs-512.png"
+        },
+        {
+          "from": "macos/volume-icon.png",
+          "to": "volume-icon.png"
+        },
+        {
+          "from": "dashboard-bundle",
+          "to": "dashboard-bundle"
+        }
+      ],
+      "category": "public.app-category.utilities",
+      "target": "dmg",
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "win": {
+      "target": "nsis",
+      "extraResources": [
+        {
+          "from": "dashboard-bundle",
+          "to": "dashboard-bundle"
+        }
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "syncDesktopName": true,
+      "maintainer": "X-Center <support@id.xcenter.it>",
+      "extraResources": [
+        {
+          "from": "dashboard-bundle",
+          "to": "dashboard-bundle"
+        }
+      ]
+    },
+    "dmg": {
+      "icon": "macos/volume-icon.icns",
+      "background": "macos/dmg-background.png",
+      "window": {
+        "width": 600,
+        "height": 400
+      },
+      "iconSize": 96,
+      "contents": [
+        {
+          "x": 160,
+          "y": 209,
+          "type": "file"
+        },
+        {
+          "x": 440,
+          "y": 209,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "protocols": [
+      {
+        "name": "X-Center ID",
+        "schemes": [
+          "xcenter-id"
+        ]
+      }
+    ],
+    "afterPack": "./verify-packaged.cjs",
+    "beforePack": "./verify-before-pack.cjs"
+  }
+}

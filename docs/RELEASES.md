@@ -22,6 +22,152 @@ Run 44138528022 for `207627d` published private workflow artifacts for the unsig
 
 18 November preview preparation: run 44245479618 succeeded for iOS device, iOS Simulator and Android AAB. The APK certificate matched the expected identity, but the parser rejected its `V3.0 Signer` output. The source parser now matches the certificate-digest field independent of signer-prefix variants and retains the independent expected fingerprint. A later build result is required before claiming APK success. New navigation and hosted-data work needs a fresh preview; existing artifacts do not contain it. `config/release-metadata.json` records the unchanged private preview scope. No beta/main promotion or public release is authorized by this batch.
 
-## Version history
+## Version history and onboarding
 
-[CHANGELOG.md](../CHANGELOG.md) records the original AuthNJS 1.0.0 source and the independent X-Center ID 0.x series. The milestone ranges in `apps/dashboard/src/release-history.json` drive the product's Settings history and post-update What's New summary. First launches continue to show onboarding. Existing installations see the current highlights once. Update the dashboard package version, Expo version and platform build numbers for each release. Run `node scripts/generate-changelog.mjs` with a complete local Git history to refresh the commit appendix. Only actual published releases should enter the distribution manifests.
+[CHANGELOG.md](../CHANGELOG.md) includes the original AuthNJS 1.0.0 milestone and X-Center ID 0.1.0 through 0.22.0. There were no published GitHub releases when these records were reconstructed. Older dates identify source milestones. The 0.15.0 development entry records transfers, account switching and the updated sign-in flow. Preview builds and production revisions have separate receipts. Version 0.22.0 records the integrated mail workspace and IMAP changes first deployed in the 4 December web rollout. Its source range runs from the preceding recorded milestone through the mailbox implementation at `dddcd77`. The web notes rollout does not publish native artifacts.
+
+The structured source is `apps/dashboard/src/release-history.json`. Overview cards show up to three icon-led changes. Every version has a public web route at `/changelog/<version>` and a native deep link at `authnjs-dashboard://changelog/<version>`. The Settings archive works offline from the installed app or cached web shell. Tap the version three times in Settings to reveal and enable Developer Mode to open source commit notes from a full changelog page. GitHub's public commit history remains available.
+
+Run `node scripts/generate-changelog.mjs` with complete Git history. It validates the ancestry of the recorded source ranges and updates the public Markdown and technical notes. Run with `--check` to check for drift. For future published releases, anchor the range to the previous published ancestor on the relevant channel. Use Conventional Commit types and scope to curate plain-language notes. Record the release channel, installed version, native build numbers, artifact commit and deployment revision separately. Use distribution manifests only for actual published releases and verified artifacts.
+
+The first visit opens sign-in. On web and native, onboarding first appears after sign-in with a completed profile. Settings can replay it. Completing or skipping acknowledges the current version. Returning users see a compact update panel once per user-visible version after the account is ready. Closing it or opening its full notes saves acknowledgment. Older installations retain the existing tour and release preference keys.
+
+Web onboarding captures are tracked under `apps/dashboard/public/assets/onboarding`. To refresh and test portrait mobile and desktop web against an isolated synthetic account, export the web app and run `python3 apps/dashboard/scripts/capture-release-web.py <export-dir> <output-dir>` with Playwright and Chromium installed. The script serves the export on loopback, records the source revision, version, capture date and viewport, and checks tour navigation, release acknowledgment, old version links, Developer Mode gating and offline archive navigation. Developer Options exposes a screenshot preview and download for those captures. Native iPhone, iPad, Android phone and tablet captures are pending runtime access. Those tours use platform icons until genuine device-class captures are available.
+
+## 26 November 0.18.0 preview and deployment
+
+The [native preview run](https://github.com/Xarber/xcenter-id/actions/runs/45808671453) was submitted from `testing` at `82db70d` for iOS unsigned IPA, iOS Simulator, Android signed universal APK, and Android signed AAB. The subsequent deployment change fixes a server-only Administration search issue. Production serves `be221b0` with the same web and native client source. See the [deployment receipt](operations/XCENTER_ID_PRODUCTION.md#26-november-dashboard-0180-rollout). The preview workflow produces CI artifacts. Publication and physical-device verification are separate.
+
+SDK source `73ac2ce` is on the SDK repository's `testing`, `beta`, and `main` branches. The [quality matrix](https://github.com/Xarber/xcenter-id-sdk/actions/runs/45807687102) passed for the functional source `b595357`. The follow-up commit adds two tests only, and all 14 SDK tests passed locally with Chrome enabled. The npm package versions in source are 0.4.0 for client, server, and web and 0.6.0 for Expo.
+
+## 26 November 0.19.0 app container files
+
+The [native preview](https://github.com/Xarber/xcenter-id/actions/runs/45822837633) was dispatched from `testing` at `f376cfb` for iOS device, iOS Simulator, signed Android APK and signed Android AAB. Two subsequent server-only commits authenticated stored file visibility and added a regression. The web/API rollout at `2a8f51d` uses the same dashboard source. See [production and rollback verification](operations/XCENTER_ID_PRODUCTION.md#26-november-dashboard-0190-rollout). This preview does not publish native releases.
+
+Chrome against isolated fixtures verified the Files changes and captured representative web views at 390 px and 1,280 px. Installed iOS and Android behavior and native screenshots remain unverified. The prior 0.18.0 [preview run 45808671453](https://github.com/Xarber/xcenter-id/actions/runs/45808671453) completed successfully.
+
+## 26 November 0.20.0 peer update
+
+The [provider quality run](https://github.com/Xarber/xcenter-id/actions/runs/45838931269) passed at `c5beb38`. A [native preview](https://github.com/Xarber/xcenter-id/actions/runs/45838931627) was started for the same commit. A native release and physical-device verification remain open. Isolated browser checks verified record ordering and repeated Developer Apps navigation at 390 px and 1,280 px.
+
+The [SDK quality matrix](https://github.com/Xarber/xcenter-id-sdk/actions/runs/45838776124) passed web, Swift, Android/JVM and Flutter/Dart at `7371295`. The browser peer tests used real Chromium WebRTC connections with fixtures for media and signaling. They exercised audio/video tracks, screen-track substitution, file transfer and independent parallel connections. Real capture selection, installed device checks and cross-network TURN are separate.
+
+## 26 November 0.21.0 file metadata update
+
+Web and API revision `6be04fe` are live. The release includes file digests, one-file metadata and editable app files. Public SDK source revision `19da834` is on testing, beta and main. See [production verification and recovery](operations/XCENTER_ID_PRODUCTION.md#26-november-file-metadata-rollout) and the [content hash contract](APP_CONTAINER_FILES.md#file-metadata-and-content-hashes).
+
+## 5 December 0.22.0 native mailbox preview
+
+Native Mail uses the integrated mailbox API, matching the already deployed web folder, search, filter, draft, Sent and organization features. The [native preview workflow](https://github.com/Xarber/xcenter-id/actions/runs/47503082020) and [source quality workflow](https://github.com/Xarber/xcenter-id/actions/runs/47503084961) were submitted for `82ac8e4`. All four native jobs are intended to produce preview artifacts. Local TypeScript, 22 dashboard and 65 API tests, Expo dependency alignment and validation passed. The existing preview at `a87610b` predates this UI. Installed native interaction and refreshed device captures remain pending.
+
+## 1.0.0 release candidate
+
+The dashboard uses marketing version 1.0.0 and native build number 33. Native and [desktop](DESKTOP.md) previews build from the same commit using the existing native-preview branch trigger. Desktop previews add macOS DMGs, a Windows installer, and Linux AppImage and Debian packages without publishing a stable release.
+
+### Desktop preview 1.2.0
+
+The independently versioned desktop preview adds the visible app containers to the Finder volume and branded native shortcuts to those folders. It uses the existing provider APIs; dashboard and mobile versions are unchanged. This is a preview, not a published stable release. See [desktop documentation](DESKTOP.md).
+
+### Dashboard 1.2.0 and desktop preview 1.3.0 (6 December 2026)
+
+Dashboard 1.2.0 uses native build 35. Desktop has the independently versioned 1.3.0 preview because the earlier 1.2.0 desktop artifact already provided app containers. This batch adds automatic per-account macOS mounts, grouped native branded shortcuts, background and login-item settings, developer-authorized Finder JSON record editing, web shell loading skeletons, and mobile navigation fixes. A signed and provisioned File Provider domain is not part of this ad hoc desktop preview. The [desktop guide](DESKTOP.md) documents the limitations and actual access path.
+
+### Desktop preview 1.3.2
+
+- **Finder navigation** now opens the selected account's mounted volume directly. The old Favorites shortcut tree is retired and its generated aliases are cleaned up on upgrade.
+- The independent Apple File Provider components compile in the macOS matrix. Activation still requires a tested team-signed package.
+
+### Desktop preview 1.3.3
+
+- Removed the manual Finder shortcut for WebDAV. Account volumes still mount automatically. The tray identifies them as WebDAV volumes.
+
+### Desktop preview 1.3.4
+
+- Command–Q leaves X-Center ID running in the menu bar while background mode is enabled. Choose Quit X-Center ID Completely to disconnect.
+- Command–comma opens Desktop Settings, which now shows the installed desktop version separately from the dashboard release.
+
+### Web and desktop 1.3.5 and native 1.2.1 previews
+
+Web 1.3.5 is deployed. The [desktop preview](https://github.com/Xarber/xcenter-id/actions/runs/47633994488) and [native preview](https://github.com/Xarber/xcenter-id/actions/runs/47633994545) build from `c6bba52`. The native release separates personal folders, app folders and collections into native push screens, with an independent release entry. The web and desktop share version 1.3.5. Physical trackpad and mobile gesture verification are separate from CI.
+
+### Web and desktop 1.4.0 and native 1.3.0 previews (6 December 2026)
+
+Web/API 1.4.0 serves revision `f88a909`. Native 1.3.0 uses build 37. The same source revision was submitted to the [native preview matrix](https://github.com/Xarber/xcenter-id/actions/runs/47658496791) and [desktop preview matrix](https://github.com/Xarber/xcenter-id/actions/runs/47658496801). These workflows build preview artifacts. Installed-device verification and publication are separate.
+
+The native dashboard's platform stack now includes developer registrations, configuration and databases, administration accounts, registered apps and support requests, service-storage folders and collections, profile settings, mail messages, shared app data and device sign-in review. Back shows the prior native screen, and parent filters and pagination state are kept in the mounted parent. Sensitive device review data stays in memory and is excluded from screen identifiers. Mail composition, friend invitations and confirmation dialogs retain their modal workflows.
+
+Chrome at 390 px exercised secure-folder PIN and virtual passkey enrollment/unlock, hidden-phrase reveal, password-manager signal invocation and the one-use cleanup handoff on an isolated fixture. An initial browser test recorded Signal API calls with a test double. A second Chrome run delegated to the real Signal API and confirmed the virtual authenticator held zero credentials after folder deletion. Physical password-manager cleanup and iOS/Android gestures require device verification.
+
+### Shared 1.4.0 version
+
+The current marketing version is 1.4.0 on web, desktop, iOS and Android. Native build 38 supersedes the earlier 1.3.0 preview. The [replacement mobile preview](https://github.com/Xarber/xcenter-id/actions/runs/47659009629) builds revision `30f9f35`. The previous desktop 1.4.0 preview remains applicable because its source and version did not change. Source quality checks enforce matching platform versions, package lockfiles and the shared changelog.
+
+### 1.5.0 (6 December) and 1.5.1 follow-up
+
+Web/API 1.5.0 is live at `b3c0662`; native build 39. [Source quality](https://github.com/Xarber/xcenter-id/actions/runs/47696642937) passed. [Native matrix](https://github.com/Xarber/xcenter-id/actions/runs/47696646215) and [desktop matrix](https://github.com/Xarber/xcenter-id/actions/runs/47696648849) were in progress at last check. All 36 dashboard, 76 API and 16 desktop tests passed; 31 staging tests passed and structural UADS validation passed. 1.5.1 (native build 40) refines the library into a dense grid and adds an in-app protected 2048px rendition viewer. TypeScript, 36 dashboard tests, 14 focused file API tests, and actual desktop/mobile Chromium fixture gallery and Previous/Next viewer checks passed. Native physical device tests remain outstanding.
+
+### 9 December — 1.9.7 fullscreen libraries and native sharing
+
+Production web/API revision
+`a63d8d6261fdd658417e608ea3b8d4f5576f0c92`
+was deployed successfully on loopback port 18930 using
+`xcenter-id-public-a63d8d6`.
+
+The existing runtime image and dependencies were reused.
+The isolated candidate passed revision, OIDC discovery and
+anonymous file denial checks. Nginx validated and the external
+public revision matched the deployed revision. The default
+anti-framing policy remained DENY for anonymous file responses.
+
+All seven pre-cutover SQLite snapshots passed quick_check.
+
+Rollback:
+- Previous container: `xcenter-id-public-f7aa27b` on port 18928.
+- Database snapshots:
+  `/srv/xcenter/data/.xcenter-id-rollbacks/pre-dashboard-a63d8d6.63g0fjsn`
+- Saved Nginx configurations:
+  `/srv/xcenter/infra/changes/pre-dashboard-a63d8d6.una7350a`
+
+Restore the saved proxy configurations and validate/reload Nginx
+to return to the previous application revision. Do not restore
+database snapshots without assessing subsequent live writes.
+
+SMTP and IMAP were unchanged.
+
+The native build workflow completed successfully:
+- iOS unsigned device IPA
+- iOS simulator
+- Android APK
+- Android AAB
+
+Native marketing version 1.9.7, build 52.
+Build receipt:
+https://github.com/Xarber/xcenter-id/actions/runs/48252422478
+
+The initial desktop workflow failed because an existing test
+expected app-container file replacement to remain permitted.
+The test was updated to enforce the new overwrite prohibition
+while preserving permitted rename and deletion assertions.
+
+Corrected desktop revision: `fb2807f`.
+Build receipt:
+https://github.com/Xarber/xcenter-id/actions/runs/48260093723
+
+Desktop workflow status at receipt capture: success
+
+- macOS Intel: success
+- macOS Apple Silicon: success
+- Windows: success
+- Linux: success
+
+Remaining limitations:
+- Authenticated feature acceptance and physical-device runtime
+  verification remain deferred.
+- iOS share-extension installation and App Group behavior
+  remain unverified despite successful compilation.
+- Finder library mutations require real mount verification.
+- Secure .library archive import/export remains deferred.
+- Historical Antigravity and NVIDIA contribution reviews remain
+  deferred by user request.
+- Appliance root storage remains critically low.
+- Automatic backup timer scheduling requires attention.

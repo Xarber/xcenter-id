@@ -1,0 +1,657 @@
+import {app, BrowserWindow, dialog, Menu, session, shell, Tray, nativeImage, ipcMain, Notification} from 'electron';
+import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links.mjs';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {readFile,access} from 'node:fs/promises';
+import {join} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {readDesktopPreferences,saveDesktopPreferences} from './desktop-preferences.mjs';
+import {sessionName} from './finder-accounts.mjs';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {destinations, desktopNavigation, externalNavigation, issuer} from './navigation.mjs';
+import {removeFinderShortcuts} from './finder-service.mjs';
+import {createFinderIntegration} from './finder.mjs';
+import {createProviderHost,nativeProviderControl} from './file-provider-host.mjs';
+import {desktopBundleTrust} from './web-bundle-trust.mjs';
+import {prepareDesktopDashboard} from './web-bundle-startup.mjs';
+import {installChromiumDashboard} from './web-bundle-chromium.mjs';
+import {startDashboardWithTrial} from './web-bundle-trial.mjs';
+import {shouldBlockDashboardWorker} from './web-bundle-session.mjs';
+
+const offlinePage = fileURLToPath(new URL('./offline.html', import.meta.url));
+const mac = process.platform === 'darwin';
+let window;
+let recoveringDashboard=false;
+let accountWindowStarting=true;
+let showAfterStartup=false;
+let queuedMenuPath=null;
+let deepLinksReady=false;
+const pendingDeepLinks=[];
+const signInNotifications=new Map();
+const signInLifetime=5*60*1000;
+const maxPendingLinks=8;
+let finder,cloudFinder,accountSession,tray,settingsWindow,preferencesPath;
+let preferences={runInBackground:true},finderStatus='Connecting account files…',quitting=false;
+const settingsPage=fileURLToPath(new URL('./desktop-settings.html',import.meta.url));
+const settingsURL=pathToFileURL(settingsPage).href;
+const brandPath=process.resourcesPath&&!process.defaultApp?join(process.resourcesPath,'authnjs-512.png'):
+  fileURLToPath(new URL('../dashboard/public/authnjs-512.png',import.meta.url));
+
+function showWindow(){
+  if(quitting)return;
+
+  if(accountWindowStarting){
+    showAfterStartup=true;
+    return;
+  }
+  if(!window||window.isDestroyed())createWindow(accountSession);
+  if(mac)app.dock?.show();
+  if(window.isMinimized())window.restore();
+  window.show();window.focus();
+}
+function openIncomingPage(url){
+  if(quitting)return;
+
+  // Full OAuth interactions must preserve the external
+  // browser's cookies and registered callback behavior.
+  if(isBrowserAuthorization(url)){
+    openExternal(url.href);
+    return;
+  }
+
+  showWindow();
+
+  if(window&&!window.isDestroyed())
+    void window.loadURL(url.href).catch(()=>undefined);
+}
+
+function presentSignInRequest(url){
+  if(quitting)return;
+
+  const key=url.href;
+
+  if(signInNotifications.has(key))return;
+
+  if(!Notification.isSupported()){
+    openIncomingPage(url);
+    return;
+  }
+
+  // Bound notification state to prevent unbounded memory use.
+  if(signInNotifications.size>=maxPendingLinks)return;
+
+  let notification;
+
+  const release=()=>{
+    const entry=signInNotifications.get(key);
+    if(!entry)return;
+    clearTimeout(entry.timer);
+    signInNotifications.delete(key);
+    try{entry.notification.close();}catch{}
+  };
+
+  const review=()=>{
+    if(!signInNotifications.has(key)||quitting)return;
+    release();
+    openIncomingPage(url);
+  };
+
+  try{
+    notification=new Notification({
+      title:'Sign-in requested',
+      body:'Click to review the authorization request.',
+      timeoutType:'never'
+    });
+
+    const timer=setTimeout(release,signInLifetime);
+    timer.unref?.();
+
+    signInNotifications.set(key,{notification,timer});
+
+    notification.once('click',review);
+    notification.once('failed',review);
+    notification.show();
+  }catch{
+    release();
+    openIncomingPage(url);
+  }
+}
+
+function handleIncomingLink(value){
+  if(typeof value!=='string'||
+     !value.toLowerCase().startsWith('xcenter-id:'))
+    return false;
+
+  const url=parseDesktopLink(value);
+
+  if(!url)return false;
+
+  if(!deepLinksReady){
+    if(pendingDeepLinks.length<maxPendingLinks&&
+       !pendingDeepLinks.includes(url.href))
+      pendingDeepLinks.push(url.href);
+
+    return true;
+  }
+
+  if(isSignInLink(url))presentSignInRequest(url);
+  else openIncomingPage(url);
+
+  return true;
+}
+
+function handleIncomingArguments(argv){
+  let handled=false;
+
+  for(const value of argv){
+    if(handleIncomingLink(value))handled=true;
+  }
+
+  return handled;
+}
+
+function hideToMenuBar(){
+  settingsWindow?.hide();
+  window?.hide();
+  app.dock?.hide();
+}
+function updateTray(){
+  if(!tray)return;
+  tray.setToolTip('X-Center ID — '+finderStatus);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    {label:'Open X-Center ID',click:showWindow},
+    ...(preferences.finderEnabled&&cloudFinder?[
+      {label:'Files in Finder',click:()=>void cloudFinder.openFiles().catch(showFinderError)},
+      {label:'Protected folders in Finder',click:()=>void finder.openFiles().catch(showFinderError)},
+    ]:[]),
+    {label:'Lock protected folders',enabled:preferences.finderEnabled,click:()=>void finder.lock().catch(showFinderError)},
+    {type:'separator'},{label:'Desktop settings…',click:showDesktopSettings},
+    {type:'separator'},{label:'Quit X-Center ID Completely',click:()=>app.quit()},
+  ]));
+}
+function showDesktopSettings(){
+  if(!mac||quitting)return;
+  if(settingsWindow&&!settingsWindow.isDestroyed()){settingsWindow.show();settingsWindow.focus();return;}
+  settingsWindow=new BrowserWindow({title:'Desktop settings',width:500,height:470,minWidth:420,minHeight:355,
+    resizable:true,show:false,parent:window?.isVisible()?window:undefined,
+    webPreferences:{session:session.fromPartition('xid-desktop-settings'),sandbox:true,contextIsolation:true,nodeIntegration:false,
+      preload:fileURLToPath(new URL('./desktop-settings-preload.cjs',import.meta.url))}});
+  const contents=settingsWindow.webContents;
+  contents.on('will-navigate',event=>event.preventDefault());
+  contents.on('will-redirect',event=>event.preventDefault());
+  contents.setWindowOpenHandler(()=>({action:'deny'}));
+  settingsWindow.once('ready-to-show',()=>settingsWindow?.show());
+  settingsWindow.on('closed',()=>{settingsWindow=undefined;});
+  void settingsWindow.loadFile(settingsPage);
+}
+function validateSettingsSender(event){
+  if(event.sender!==settingsWindow?.webContents||event.senderFrame?.url!==settingsURL)
+    throw new Error('Desktop settings are unavailable.');
+}
+function settingsModel(){
+  const login=app.getLoginItemSettings();
+  return {...preferences,openAtLogin:login.openAtLogin,loginStatus:login.status,finderStatus,desktopVersion:app.getVersion()};
+}
+function configureSettings(){
+  ipcMain.handle('xid-desktop-settings:get',event=>{validateSettingsSender(event);return settingsModel();});
+  ipcMain.handle('xid-desktop-settings:set',async(event,input)=>{
+    validateSettingsSender(event);
+    if(!input||typeof input!=='object'||Object.keys(input).some(key=>!['runInBackground','openAtLogin','finderEnabled'].includes(key)||typeof input[key]!=='boolean'))throw new Error('Invalid settings.');
+    if(typeof input.finderEnabled==='boolean'&&input.finderEnabled!==preferences.finderEnabled){
+      const previous=preferences;
+      const next={...preferences,finderEnabled:input.finderEnabled};
+      try{
+        if(input.finderEnabled){
+          await (cloudFinder??finder).setEnabled(true);
+        }else{
+          await finder.setEnabled(false);
+          await cloudFinder?.setEnabled(false);
+        }
+        await saveDesktopPreferences(preferencesPath,next);
+        preferences=next;
+      }catch(error){
+        await finder.setEnabled(previous.finderEnabled&&!cloudFinder).catch(()=>{});
+        await cloudFinder?.setEnabled(previous.finderEnabled).catch(()=>{});
+        throw error;
+      }
+      if(!preferences.finderEnabled)finderStatus='Finder integration is off';
+      updateTray();setMenu();
+    }
+    if(typeof input.runInBackground==='boolean'){
+      const next={...preferences,runInBackground:input.runInBackground};
+      await saveDesktopPreferences(preferencesPath,next);preferences=next;
+      setMenu();
+      // A disabled background preference takes effect when the main window closes.
+      if(!preferences.runInBackground&&window&&!window.isVisible())showWindow();
+    }
+    if(typeof input.openAtLogin==='boolean')app.setLoginItemSettings({openAtLogin:input.openAtLogin});
+    return settingsModel();
+  });
+}
+
+
+function openExternal(url) {
+  const validated = externalNavigation(url);
+  if (validated) void shell.openExternal(validated).catch(() => undefined);
+}
+
+function showPage(path='/'){
+  if(quitting)return;
+
+  if(accountWindowStarting){
+    showAfterStartup=true;
+    queuedMenuPath=path;
+    return;
+  }
+  if(!window||!window.isVisible())showWindow();
+  const target=window;
+  const contents=target.webContents;
+
+  const fallback=()=>{
+    if(target!==window||target.isDestroyed())
+      return;
+
+    return target.loadURL(issuer+path).catch(()=>undefined);
+  };
+  if(!desktopNavigation(contents.getURL())){void fallback();return;}
+  // Only named routes from our menu; no remote data or credentials in this call.
+  void contents.executeJavaScript('!window.dispatchEvent(new CustomEvent("xid:desktop-navigate",{cancelable:true,detail:'+JSON.stringify(path)+'}))')
+    .then(handled=>{if(!handled)void fallback();}).catch(()=>void fallback());
+}
+
+function showFinderError(error) {
+  const options={type:'warning',title:'X-Center ID Files',message:error.message,buttons:['OK']};
+  void (window?.isVisible()?dialog.showMessageBox(window,options):dialog.showMessageBox(options));
+}
+
+function navigateHistory(target, direction) {
+  if(accountWindowStarting||quitting)return;
+  if (!target || target !== window || target.isDestroyed()) return;
+  const history = target.webContents.navigationHistory;
+  if (direction === 'back' && history.canGoBack()) history.goBack();
+  if (direction === 'forward' && history.canGoForward()) history.goForward();
+}
+
+function setMenu() {
+  const items = Object.entries(destinations).map(([label, path], index) => ({
+    label, accelerator: 'CommandOrControl+' + (index + 1), click: () => showPage(path),
+  }));
+  if (mac) items.push({type: 'separator'},
+    {label:'Back',accelerator:'Command+[',click:(_item,target)=>navigateHistory(target,'back')},
+    {label:'Forward',accelerator:'Command+]',click:(_item,target)=>navigateHistory(target,'forward')},
+    {type:'separator'},
+    ...(preferences.finderEnabled&&cloudFinder?[
+      {label:'Files in Finder',click:()=>void cloudFinder.openFiles().catch(showFinderError)},
+      {label:'Protected folders in Finder',click:()=>void finder.openFiles().catch(showFinderError)},
+    ]:[]),
+    {label:'Lock Finder folders',enabled:preferences.finderEnabled,click:()=>void finder.lock().catch(showFinderError)},
+    {label:'Desktop settings…',click:showDesktopSettings});
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(mac ? [{label:app.name,submenu:[
+      {role:'about'},
+      {type:'separator'},
+      {label:'Desktop Settings…',accelerator:'Command+,',click:showDesktopSettings},
+      {type:'separator'},
+      {role:'services'},
+      {type:'separator'},
+      {role:'hide'},{role:'hideOthers'},{role:'unhide'},
+      {type:'separator'},
+      ...(preferences.runInBackground ? [
+        {label:'Keep Running in Menu Bar',accelerator:'Command+Q',click:hideToMenuBar},
+        {label:'Quit X-Center ID Completely',click:()=>app.quit()},
+      ] : [{role:'quit'}]),
+    ]}] : []),
+    ...(mac ? [{label:'File',submenu:[{role:'close',accelerator:'Command+W'}]}] : []),
+    {label: 'Go', submenu: items},
+    {role: 'editMenu'},
+    {label: 'View', submenu: [
+      {label: 'Reload', accelerator: 'CommandOrControl+R', click: () => {
+        if(accountWindowStarting){
+          showPage();
+          return;
+        }
+
+        if (window && desktopNavigation(window.webContents.getURL())) window.webContents.reload();
+        else showPage();
+      }},
+      {type: 'separator'}, {role: 'resetZoom'}, {role: 'zoomIn'}, {role: 'zoomOut'},
+      {type: 'separator'}, {role: 'togglefullscreen'},
+    ]},
+    {role: 'windowMenu'},
+    {role: 'help', submenu: [{label: 'Open X-Center ID in browser', click: () => openExternal(issuer)}]},
+  ]));
+}
+
+function createWindow(accountSession,{
+  hidden=false,
+  deferLoad=false,
+  onLocalFailure=null,
+  onExpectedClose=null
+}={}) {
+  window = new BrowserWindow({
+    title: 'X-Center ID', width: 1200, height: 860, minWidth: 420, minHeight: 520, show: false,
+    autoHideMenuBar: !mac, backgroundColor: '#101c36',
+    webPreferences: {
+      session: accountSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
+      scrollBounce: mac,
+    },
+  });
+  const target=window;
+  const contents = target.webContents;
+  if(mac){
+    void contents.setVisualZoomLevelLimits(1,3).catch(()=>{});
+    target.on('swipe',(_event,direction)=>{
+      if(direction==='right')navigateHistory(target,'back');
+      if(direction==='left')navigateHistory(target,'forward');
+    });
+  }
+  contents.setUserAgent(contents.getUserAgent().replace(/ Electron\/[^ ]+/i, '') + ' XCenterIDDesktop/' + app.getVersion()+(mac?' XCenterIDDesktopSettings/1':''));
+  contents.on('will-navigate', event => {
+    if(mac&&event.url==='xcenter-id-desktop://settings'&&desktopNavigation(contents.getURL())){
+      event.preventDefault();showDesktopSettings();return;
+    }
+    if (!desktopNavigation(event.url)) event.preventDefault();
+  });
+  contents.on('will-redirect', event => {
+    if (event.isMainFrame && !desktopNavigation(event.url)) event.preventDefault();
+  });
+  contents.setWindowOpenHandler(({url}) => {
+    openExternal(url);
+    return {action: 'deny'};
+  });
+  contents.on('did-fail-load', (_event, code, _description, url, mainFrame) => {
+    if(!mainFrame||code===-3||!desktopNavigation(url)||
+       target.isDestroyed()||target!==window)return;
+
+    if(onLocalFailure){
+      onLocalFailure();
+      return;
+    }
+
+    void target.loadFile(offlinePage).catch(()=>undefined);
+  });
+
+  target.once('ready-to-show',()=>{
+    if(!deferLoad&&!hidden&&
+       !target.isDestroyed()&&target===window)
+      target.show();
+  });
+
+  target.on('close',event=>{
+    if(mac&&preferences.runInBackground&&!quitting){
+      event.preventDefault();
+      hideToMenuBar();
+      return;
+    }
+
+    onExpectedClose?.();
+  });
+
+  target.on('closed',()=>{
+    const wasCurrent=window===target;
+
+    if(wasCurrent)
+      window=undefined;
+
+    if(wasCurrent&&mac&&!quitting&&!recoveringDashboard&&
+       !preferences.runInBackground)
+      app.quit();
+  });
+
+  if(!deferLoad)
+    void target.loadURL(issuer).catch(()=>undefined);
+
+  return target;
+}
+
+// Local dashboard activation is startup-only.
+// Never hot-swap an existing document.
+async function startAccountWindow({hidden=false}={}){
+  const prepared=await prepareDesktopDashboard({
+    packaged:app.isPackaged,
+    trust:desktopBundleTrust,
+    root:join(app.getPath('userData'),'desktop-web-bundles'),
+    packagedRoot:join(process.resourcesPath,'dashboard-bundle'),
+    expectedVersion:app.getVersion(),
+    accountSession,
+    signal:AbortSignal.timeout(
+      desktopBundleTrust.updatesEnabled===true
+        ?30000
+        :8000
+    )
+  });
+
+  if(quitting){
+    if(prepared?.trial)
+      await prepared.runtime.rejectTrial(
+        prepared.candidate.digest
+      ).catch(()=>{});
+
+    return;
+  }
+
+  if(!prepared){
+    console.info(
+      'Desktop dashboard startup',
+      'mode=hosted',
+      'reason=no-eligible-local-candidate'
+    );
+    createWindow(accountSession,{hidden});
+    return;
+  }
+
+  console.info(
+    'Desktop dashboard candidate',
+    'version='+prepared.candidate.manifest.version,
+    'sequence='+prepared.candidate.manifest.sequence,
+    'digest='+prepared.candidate.digest,
+    'source='+prepared.candidate.source,
+    'trial='+prepared.trial
+  );
+
+  try{
+    // Compose future account-session request rules
+    // into this callback rather than replacing it.
+    accountSession.webRequest.onBeforeRequest(
+      {urls:[issuer+'/*']},
+      (details,finish)=>{
+        finish({
+          cancel:shouldBlockDashboardWorker(details.url)
+        });
+      }
+    );
+  }catch{
+    if(prepared.trial)
+      await prepared.runtime.rejectTrial(
+        prepared.candidate.digest
+      ).catch(()=>{});
+
+    if(!quitting)
+      createWindow(accountSession,{hidden});
+
+    return;
+  }
+
+  await startDashboardWithTrial({
+    prepared,
+    hidden,
+    url:issuer,
+
+    createWindow:options=>
+      createWindow(accountSession,options),
+
+    install:installChromiumDashboard,
+
+    isQuitting:()=>quitting,
+
+    canReplace:target=>
+      !window||window===target,
+
+    onRecoveryState:active=>{
+      recoveringDashboard=active;
+    }
+  });
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  // Register before readiness to receive macOS cold-start URLs.
+  app.on('open-url',(event,value)=>{
+    event.preventDefault();
+    handleIncomingLink(value);
+  });
+
+  app.on('second-instance',(_event,argv)=>{
+    if(!handleIncomingArguments(argv)&&deepLinksReady)
+      showWindow();
+  });
+
+  // Windows/Linux deliver the first link via command-line args.
+  handleIncomingArguments(process.argv);
+
+  app.whenReady().then(async () => {
+    if(process.platform==='win32')
+      app.setAppUserModelId('it.xcenter.id.desktop');
+
+    // The packaged macOS bundle declares the protocol in Info.plist.
+    // Register the exact app-specific protocol on other platforms.
+    if(!mac&&!process.defaultApp)
+      app.setAsDefaultProtocolClient('xcenter-id');
+    accountSession = session.fromPartition('persist:xcenter-id');
+    accountSession.setPermissionCheckHandler(() => false);
+    accountSession.setPermissionRequestHandler((_contents, _permission, finish) => finish(false));
+    if(mac){
+      preferencesPath=join(app.getPath('userData'),'desktop-preferences.json');
+      preferences=await readDesktopPreferences(preferencesPath);
+      const volumeIconPath=
+        process.resourcesPath&&!process.defaultApp
+          ?join(process.resourcesPath,'volume-icon.png')
+          :fileURLToPath(new URL('./macos/volume-icon.png',import.meta.url));
+
+      const volumeImage=nativeImage.createFromBuffer(
+        await readFile(volumeIconPath)
+      );
+
+      if(volumeImage.isEmpty())
+        throw new Error('Finder volume icon is unavailable.');
+
+      const trayImage=nativeImage.createFromBuffer(
+        volumeImage.resize({width:42,height:42}).toPNG(),
+        {scaleFactor:2}
+      );
+
+      trayImage.setTemplateImage(false);
+      tray=new Tray(trayImage);
+      tray.on('click',()=>updateTray());
+      configureSettings();
+      const openFinderPath = async path => {
+      // LaunchServices may synchronously query the mounted filesystem. Run it
+      // outside Electron's main process so the WebDAV server can answer.
+      try{await promisify(execFile)('/usr/bin/open',[path],{timeout:15000});return '';}
+      catch{return 'Finder could not open the mounted volume.';}
+      };
+      await removeFinderShortcuts(join(app.getPath('userData'),'Finder Locations','X-Center ID')).catch(()=>{});
+      finder = createFinderIntegration(accountSession, openFinderPath, {
+      onCredentialsRemoved:receipt=>/^[A-Za-z0-9_-]{43}$/.test(receipt)?shell.openExternal(issuer+'/passkey-cleanup#'+receipt):undefined,
+      onError:()=>{finderStatus='Account files temporarily unavailable';updateTray();},
+      onMounts:count=>{finderStatus=count?count+' WebDAV '+(count===1?'volume':'volumes')+' connected':'No WebDAV volumes connected';updateTray();},
+      showApproval:async ({ticket,method,account})=>{
+        const url=issuer+'/files#finder-approval='+ticket+'&account='+encodeURIComponent(account.username);
+        if(method==='passkey'){await shell.openExternal(url);return;}
+        const approvalSession=session.fromPartition('xid-finder-approval-'+randomUUID());
+        await approvalSession.cookies.set({url:issuer,name:sessionName,value:account.cookie,secure:true,httpOnly:true,path:'/'});
+        approvalSession.setPermissionCheckHandler(()=>false);
+        approvalSession.setPermissionRequestHandler((_contents,_permission,finish)=>finish(false));
+        const approval=new BrowserWindow({title:'Unlock folder · @'+account.username,width:520,height:500,
+          ...(window?.isVisible()?{parent:window,modal:true}:{}),
+          webPreferences:{session:approvalSession,sandbox:true,contextIsolation:true,nodeIntegration:false}});
+        approval.once('closed',()=>void approvalSession.clearStorageData().catch(()=>{}));
+        approval.webContents.on('will-navigate',event=>{if(!desktopNavigation(event.url))event.preventDefault();});
+        approval.webContents.on('will-redirect',event=>{if(event.isMainFrame&&!desktopNavigation(event.url))event.preventDefault();});
+        approval.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+        await approval.loadURL(url);
+        return ()=>{if(!approval.isDestroyed())approval.close();};
+      },
+      notifyReveal:()=>{const options={type:'info',message:'Hidden folder revealed',detail:'Refresh or reopen the folder in Finder, then open the revealed folder to unlock it.',buttons:['OK']};return window?.isVisible()?dialog.showMessageBox(window,options):dialog.showMessageBox(options);},
+      });
+      // Presence of the bundled native pair is controlled by the signed macOS
+      // distribution. Standard previews keep their existing WebDAV behavior.
+      const supportBinary=join(process.resourcesPath,'..','MacOS','xid-file-provider-control');
+      const extension=join(process.resourcesPath,'..','PlugIns','XIDFileProvider.appex');
+      const available=await Promise.all([access(supportBinary),access(extension)]).then(()=>true).catch(()=>false);
+      if(available){
+        try {
+          const codesign=promisify(execFile);
+          const hostBundle=join(process.resourcesPath,'..','..');
+          const {stderr}=await codesign('/usr/bin/codesign',['--display','--verbose=4',hostBundle],{timeout:5000});
+          const team=/^TeamIdentifier=([A-Z0-9]{10})$/m.exec(stderr)?.[1];
+          if(!team)throw new Error('The Finder extension needs a team-signed desktop app.');
+          const requirement='anchor apple generic and certificate leaf[subject.OU] = "'+team+'"';
+          await Promise.all([hostBundle,supportBinary,extension].map(path=>codesign('/usr/bin/codesign',
+            ['--verify','--strict','-R',requirement,path],{timeout:5000})));
+          cloudFinder=createProviderHost(accountSession,{
+            control:nativeProviderControl(supportBinary), openPath:openFinderPath,
+            onMounts:count=>{finderStatus=count+' Finder account locations connected';updateTray();},
+            onError:()=>{finderStatus='Finder cloud service unavailable';updateTray();},
+          });
+        } catch { finderStatus='Finder cloud service unavailable'; }
+      }
+      updateTray();
+      if(preferences.finderEnabled){
+        if(cloudFinder)await finder.setEnabled(false);
+        void (cloudFinder??finder).start().catch(()=>{finderStatus='Account files temporarily unavailable';updateTray();});
+      }else{
+        await finder.setEnabled(false);
+        await cloudFinder?.setEnabled(false);
+        finderStatus='Finder integration is off';
+        updateTray();
+      }
+    }
+    setMenu();
+    const hidden=pendingDeepLinks.length>0||
+      mac&&preferences.runInBackground&&app.getLoginItemSettings().wasOpenedAtLogin;
+
+    try{
+      await startAccountWindow({hidden});
+    }finally{
+      accountWindowStarting=false;
+    }
+
+    if(quitting)return;
+
+    if(hidden&&mac)app.dock?.hide();
+
+    if(showAfterStartup){
+      showWindow();
+
+      if(queuedMenuPath!==null)
+        showPage(queuedMenuPath);
+
+      showAfterStartup=false;
+      queuedMenuPath=null;
+    }
+
+    deepLinksReady=true;
+
+    for(const value of pendingDeepLinks.splice(0)){
+      const url=parseDesktopLink(value);
+      if(!url)continue;
+      if(isSignInLink(url))presentSignInRequest(url);
+      else openIncomingPage(url);
+    }
+
+    app.on('activate',showWindow);
+  });
+  app.on('window-all-closed', () => {
+    if(!mac&&!recoveringDashboard&&
+       BrowserWindow.getAllWindows().length===0)
+      app.quit();
+  });
+  app.on('before-quit', event => {
+    if(quitting)return;
+    quitting=true;
+    if(!finder)return;
+    event.preventDefault();
+    void Promise.allSettled([finder.disconnect(),cloudFinder?.disconnect()]).finally(() => app.quit());
+  });
+}

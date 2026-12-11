@@ -53,10 +53,23 @@ test('TLS IMAP serves only authenticated owner mail and supports flags, folders,
   assert.match(await command('SELECT INBOX'),/\* 1 EXISTS/);
   assert.match(await command('UID FETCH 1:* (UID FLAGS RFC822.SIZE ENVELOPE BODYSTRUCTURE BODY.PEEK[])'),/Hello IMAP/);assert.doesNotMatch(buffer,/Bob/);
   assert.match(await command('UID STORE 1:* +FLAGS (\\Seen)'),/\\Seen/);
+  assert.match(await command('LIST (SPECIAL-USE) "" "*"'),/\\Archive/);
+  assert.match(buffer,/\\Drafts/);
+  assert.match(await command('UID STORE 1:* +FLAGS (\\Flagged $Important)'),/\\Flagged \$important/);
+  assert.match(await command('UID SEARCH FLAGGED SUBJECT "Visible fixture"'),/\* SEARCH 1/);
+  assert.match(await command('UID SORT (REVERSE SUBJECT) UTF-8 ALL'),/\* SORT 1/);
+  assert.match(await command('CREATE "Work Notes"'),/OK CREATE/);
+  assert.match(await command('SUBSCRIBE "Work Notes"'),/OK SUBSCRIBE/);
+  assert.match(await command('LSUB "" "Work*"'),/Work Notes/);
+  assert.match(await command('UID COPY 1:* "Work Notes"'),/COPYUID/);
+  assert.match(await command('RENAME "Work Notes" "Projects"'),/OK RENAME/);
+  assert.equal(mail.imapList('alice','Projects')[0].flags.includes('\\Flagged'),true);
+  assert.equal(mail.imapList('bob','Projects').length,0);
+
   assert.match(await command('UID SEARCH UNSEEN'),/\* SEARCH \r\n/);
-  assert.match(await command('UID MOVE 1:* Archive'),/OK MOVE/);assert.match(await command('SELECT Archive'),/\* 1 EXISTS/);
-  assert.match(await command('APPEND Sent {'+raw.length+'}',raw),/OK APPEND/);assert.match(await command('SELECT Sent'),/\* 1 EXISTS/);
-  assert.match(await command('UID STORE 1:* +FLAGS (\\Deleted)'),/OK STORE/);assert.match(await command('EXPUNGE'),/EXPUNGE/);assert.equal(mail.imapList('alice','Sent').length,0);
+  assert.match(await command('UID MOVE 1:* Archive'),/OK \[COPYUID .*\] MOVE/);assert.match(await command('SELECT Archive'),/\* 1 EXISTS/);
+  assert.match(await command('APPEND Sent {'+raw.length+'}',raw),/OK \[APPENDUID \d+ \d+\] APPEND/);assert.match(await command('SELECT Sent'),/\* 1 EXISTS/);
+  assert.match(await command('UID STORE 1:* +FLAGS (\\Deleted)'),/OK STORE/);assert.match(await command('UID EXPUNGE 1:*'),/EXPUNGE/);assert.equal(mail.imapList('alice','Sent').length,0);
   const disconnected=once(socket,'close');
   await command('LOGOUT');await disconnected;
   await reconnect();

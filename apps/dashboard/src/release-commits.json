@@ -1,0 +1,2357 @@
+{
+  "1.9.13": {
+    "revision": "988a5ec5228447077fa1949711962d9f2438ed30",
+    "commits": [
+      {
+        "id": "73ea607102f830a4a4b9e250701b3e02b5d1a1e1",
+        "title": "chore(release): prepare version 1.9.12",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "2a64ed64e3eba0c098e388460aa7f285beb7ef4a",
+        "title": "docs(release): record synchronized 1.9.12 production deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "7c06cf81f85eedb7843f7e5c9551b7d16c02e84e",
+        "title": "test(desktop): account for Windows filesystem mode semantics",
+        "detail": "Changed areas: apps/desktop, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "988a5ec5228447077fa1949711962d9f2438ed30",
+        "title": "feat(desktop): add signed dashboard updates and refine media and sharing",
+        "detail": "Add canonical signed web bundles, persistent verification, automatic update trials and rollback, same-origin Electron rendering, bounded Finder transfers, persistent playback and library navigation, iOS sharing preparation, production backup repairs, and isolated CI signing. Preserve existing container authorization and record outstanding production and device acceptance."
+      }
+    ]
+  },
+  "1.9.12": {
+    "revision": "09749316c7777bf014c6b01d71c74b1675773f97",
+    "commits": [
+      {
+        "id": "5b73fd54fbe241473f8b60bd482cfcaf2e19d1ff",
+        "title": "chore(release): prepare version 1.9.11",
+        "detail": "Synchronize web, desktop and native marketing versions and mobile build 56. Generate shared release history and record outstanding signed-device acceptance."
+      },
+      {
+        "id": "d8c05acabe1597fa09d62bfb28cd38039d24a5db",
+        "title": "docs(queue): record music acceptance and library favorite metadata",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "934c523a49a0c71d4e2db0ea84c71f6c0c9091cc",
+        "title": "docs(release): record synchronized 1.9.11 production deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "09749316c7777bf014c6b01d71c74b1675773f97",
+        "title": "feat(libraries): add per-library favorites and persistent recording playback",
+        "detail": "Preserve legacy favorites, refine editor lifecycle and media inactivity handling, and add privacy-bounded Finder initiation diagnostics."
+      }
+    ]
+  },
+  "1.9.11": {
+    "revision": "431840edea7f833602ea9d65e5d1f9190048ae7c",
+    "commits": [
+      {
+        "id": "a63c8015389dce1666b07854ddc8091441d69336",
+        "title": "chore(release): prepare version 1.9.10",
+        "detail": "Synchronize marketing version and mobile build 55."
+      },
+      {
+        "id": "68ee57e68bf740384f3cb8457d55b31a87498860",
+        "title": "docs(release): queue layered iOS icons and synchronized web deployments",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "ca00d4199ec6e7f925b80f214972ece6e8787dec",
+        "title": "docs(release): record production web 1.9.10 deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "431840edea7f833602ea9d65e5d1f9190048ae7c",
+        "title": "feat(libraries): add persistent music playback and refine fullscreen previews",
+        "detail": "Add synchronized music favorites, native media controls, private artwork, fullscreen viewport corrections, bounded Finder upload batching and automatic iOS sharing presentation. Preserve app-container restrictions and existing photo behavior. Standalone App Group authorization and installed-device acceptance remain outstanding."
+      }
+    ]
+  },
+  "1.9.10": {
+    "revision": "808da73a3ac8b7581f098efe948f8615552a94c4",
+    "commits": [
+      {
+        "id": "f7f8dcdebe245fb1e8e5e2a485ba3bfecc443b62",
+        "title": "chore(release): prepare version 1.9.9",
+        "detail": "Synchronize marketing version and mobile build 54, and record outstanding installed-device acceptance."
+      },
+      {
+        "id": "4fbb4639d2fc518529e3f66c7b3900639794200b",
+        "title": "fix(finder): preserve read-only synthetic icon sidecars",
+        "detail": "Reject writes to synthetic folder and volume icon metadata while retaining ordinary AppleDouble interception. Preserve existing regression tests."
+      },
+      {
+        "id": "9d44f6f8cdcc2e0aa793f4ff2ba79845d553ad5d",
+        "title": "docs(release): record 1.9.9 and queue distribution infrastructure",
+        "detail": "Queue AltStore sources, Obtainium support, main synchronization and automated nightly GitHub releases for agentic implementation."
+      },
+      {
+        "id": "808da73a3ac8b7581f098efe948f8615552a94c4",
+        "title": "fix(libraries): refine native previews and Finder upload transactions",
+        "detail": "Use a bounded internally scrolling native text editor, redesign native audio, reposition PDF actions and enlarge the menu bar icon.\n\nSupport provisional WebDAV lock sequences and chunked account uploads while preserving server validation. Add regression coverage for the reported Finder sequence.\n\nImprove standalone iOS sharing diagnostics and file representation handling. App Group signing compatibility remains subject to device acceptance."
+      }
+    ]
+  },
+  "1.9.9": {
+    "revision": "6d8eb01aa3d2114442cb323081744baf7f8403e7",
+    "commits": [
+      {
+        "id": "c7d40c3bf7e33325ced2fa61543c7896ac842063",
+        "title": "chore(release): prepare version 1.9.8",
+        "detail": "Synchronize marketing version and mobile build 53, generate the shared changelog, and document outstanding runtime verification and callback compatibility."
+      },
+      {
+        "id": "6d8eb01aa3d2114442cb323081744baf7f8403e7",
+        "title": "fix(libraries): refine fullscreen previews and restore Finder writes",
+        "detail": "Restore original selection actions, filename truncation, Finder provisional uploads and file duplication. Prevent new AppleDouble artifacts from reaching account storage.\n\nImprove audio presentation, embedded artwork, ZIP layout, web photo preloading, video poster quality and friend search. Add hierarchical destination browsing and content-aware OGG classification.\n\nImprove native fullscreen headers, keyboard layout, safe areas and Photos share-extension handling. Preserve native photo carousel offsets. LiveContainer-specific Photos behavior remains unverified."
+      }
+    ]
+  },
+  "1.9.8": {
+    "revision": "0674001fffb42e95815e859dc865168417746475",
+    "commits": [
+      {
+        "id": "a63d8d6261fdd658417e608ea3b8d4f5576f0c92",
+        "title": "chore(release): prepare version 1.9.7",
+        "detail": "Synchronize marketing version and mobile build 52, generate shared changelog, and record outstanding verification and deferred archive work."
+      },
+      {
+        "id": "fb2807f185586f85f2c56535be558b32e3a8792f",
+        "title": "test(finder): enforce app-container overwrite prohibition",
+        "detail": "Require rejection of new uploads and replacements while preserving permitted rename and deletion operations."
+      },
+      {
+        "id": "5109b26f2febe16da43fb40c40114af170abe300",
+        "title": "docs(release): record 1.9.7 deployment and build receipts",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "0674001fffb42e95815e859dc865168417746475",
+        "title": "feat(account): add cross-platform links and library interaction fixes",
+        "detail": "Address 1.9.7 acceptance findings, including Finder upload acknowledgements, preview action dialogs, keyboard layout, responsive selection actions, photo caching, and native PDF interaction.\n\nRegister xcenter-id across desktop and native mobile, add desktop authorization notifications and explicit browser handoffs, and support both authentication callback schemes. Preserve legacy defaults and browser-initiated authentication.\n\nAdd the native incoming document fallback. Installed-device verification, LiveContainer compatibility, historical contribution reviews, and secure library archives remain outstanding."
+      }
+    ]
+  },
+  "1.9.7": {
+    "revision": "4be23abee0ed5cc7079bb6fa11961e4668b5e3dc",
+    "commits": [
+      {
+        "id": "f7aa27babba6242f40243dcd6c83d2876246a811",
+        "title": "chore(release): prepare version 1.9.6",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "bc0d567a0aab346e6c40cfbd99a8ac381e9d463a",
+        "title": "docs(queue): record library preview and review follow-up",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "4be23abee0ed5cc7079bb6fa11961e4668b5e3dc",
+        "title": "feat(libraries): add fullscreen previews and native file sharing",
+        "detail": "Complete native PDF rendering, incoming sharing, video posters, inline rename, navigation and app-container restrictions. Include Finder and landscape paging corrections. Runtime verification and secure library archive import/export remain deferred."
+      }
+    ]
+  },
+  "1.9.6": {
+    "revision": "2c41a8488a6ce2a37d8f6e438fec8b1f3c2c3923",
+    "commits": [
+      {
+        "id": "203c8343d86695fd79671c58ce08f0de2098713e",
+        "title": "chore(release): prepare version 1.9.5",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "2c41a8488a6ce2a37d8f6e438fec8b1f3c2c3923",
+        "title": "feat(libraries): add library multi-select, ZIP folder tree, copy feedback, rename and code overflow fixes",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md."
+      }
+    ]
+  },
+  "1.9.5": {
+    "revision": "7ce7b5cf3175463d0bdd94d3e94ecc22ed17dc26",
+    "commits": [
+      {
+        "id": "9653ffb0624f6e117531ac6eef256cf5526e1de5",
+        "title": "chore(release): prepare version 1.9.4",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "1709d3c168131c900649e7395b6294f0eae68fae",
+        "title": "docs(queue): add library follow-up requirements",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "3beab398d75e60b4a3e5025db2dd80bfc36c6a10",
+        "title": "docs(queue): use library suffix for Finder creation",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "9911a2f2013f24e8bd0ee8e94bd2fe4b64d7b29c",
+        "title": "chore(agents): vendor UADS into the repository",
+        "detail": "Changed areas: AGENTS.md, UADS.md."
+      },
+      {
+        "id": "0bd54057ed96da98dbdf3eaf6cb1432ecf498675",
+        "title": "feat(libraries): ZIP previews, viewer actions, Finder icons and Browseable folders",
+        "detail": "- Add ZIP libraries with bounded central-directory parsing (EOCD only, entry\n  and size caps, traversal/NUL/control-name rejection, no payload extraction)\n  served via ?zip=1 for account and app-container files.\n- Replace file lists with library viewers on web/desktop/native, add rename,\n  share, move and delete actions, an empty generic-library state, and a\n  persisted wrap/scroll toggle for code previews.\n- Detect <Name>.library Finder folder creation as a generic library request\n  and render per-kind library folder icons in Finder and the macOS bundle.\n- Accept a Browseable flag on app-container folder PATCH so libraries and\n  regular folders can be exposed or hidden with the existing visibility and\n  authorization rules.\n- Enforce the library's detected kind on Finder-style chunked uploads and\n  realign the web photo carousel after rotation and viewport changes."
+      },
+      {
+        "id": "1684986331fcf531d3fb45e02d3a1a9efa875e57",
+        "title": "test(libraries): cover Finder uploads, ZIP safety and folder visibility",
+        "detail": "Add regression coverage for Finder-style reserve/chunk/commit uploads into\nlibraries (kind adoption plus mixed-type rejection without leaked\ntransfers), app-container folder Browseable toggling with authorization\nchecks, and the library listing rules that hide non-Browseable folders."
+      },
+      {
+        "id": "63f64b67996b576204c1bd0018f10953b0a3fe96",
+        "title": "feat(libraries,finder,mobile): finish 1.9.5 review fixes and .library/.folder conversion",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, services/api."
+      },
+      {
+        "id": "7ce7b5cf3175463d0bdd94d3e94ecc22ed17dc26",
+        "title": "fix(finder): keep temporary suffix alias across MKCOL/MOVE follow-up lookups",
+        "detail": "Changed areas: apps/desktop."
+      }
+    ]
+  },
+  "1.9.4": {
+    "revision": "64feb64a44ab35c54fbda2c9d1ca41d711a7f9df",
+    "commits": [
+      {
+        "id": "d62bb3addb5abf2626ad9b7eebb627c825758ec8",
+        "title": "chore(release): prepare version 1.9.3",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "64feb64a44ab35c54fbda2c9d1ca41d711a7f9df",
+        "title": "feat(libraries,mobile,desktop): unified libraries, container folders, landscape editor, and long-lived native sessions",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/PHOTO_LIBRARIES.md, docs/operations and 1 more."
+      }
+    ]
+  },
+  "1.9.3": {
+    "revision": "dae0209cda160347e2f066cca4fa7e98939020e6",
+    "commits": [
+      {
+        "id": "9d1b14a9a3a418e76cad856457481df916c6eb7a",
+        "title": "docs(release): record immersive media preview",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "af424e65162489331a45abb8468f03aa3a1ab608",
+        "title": "docs(queue): record immersive rollout and deferred timeline fix",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "666c29cb855e4a514cbb4986511b709bfc058206",
+        "title": "docs(queue): track Finder volume presentation requests",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "0bc4a59e720900181419b31faf391b7da8db6a0c",
+        "title": "feat(desktop): add custom WebDAV volume icon and unprefixed mount names",
+        "detail": "Changed areas: apps/desktop, docs/DESKTOP.md."
+      },
+      {
+        "id": "dae0209cda160347e2f066cca4fa7e98939020e6",
+        "title": "feat(media): restore gesture crop/trim editor and align seek timeline",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/PHOTO_LIBRARIES.md, services/api."
+      }
+    ]
+  },
+  "1.9.2": {
+    "revision": "0d910b224ef11cf5c5c0a9db8e79dedd92e003a2",
+    "commits": [
+      {
+        "id": "66d3a54ed4c7c261be52ddb6ffd67f05522fe601",
+        "title": "chore(release): prepare editor-disabled version 1.9.1",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/PHOTO_LIBRARIES.md."
+      },
+      {
+        "id": "48dbbfd91fc7b33d0b0c0cefa7d310931055ac77",
+        "title": "docs(release): record editor disable deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "0d910b224ef11cf5c5c0a9db8e79dedd92e003a2",
+        "title": "feat(media): add immersive full-screen preview",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/PHOTO_LIBRARIES.md."
+      }
+    ]
+  },
+  "1.9.1": {
+    "revision": "dcffa340c00b93e7a277919ab4ebb30f98219e74",
+    "commits": [
+      {
+        "id": "a28a4e40f6bb70f529282044f8e8cef29c3f18f6",
+        "title": "fix(media): pause playback for editing and add browser regression checks",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "e49b930e2f3d47c50dd53091f8804a1797f1e860",
+        "title": "chore(release): synchronize media library version 1.9.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/PHOTO_LIBRARIES.md."
+      },
+      {
+        "id": "71704f90e4496041174954df71b672ca682de254",
+        "title": "fix(media): improve crop editor contrast and preview",
+        "detail": "Changed areas: apps/dashboard, docs/PHOTO_LIBRARIES.md."
+      },
+      {
+        "id": "5e1dd0705d60c17764c9b5c0e606da24820ed6fe",
+        "title": "docs(release): capture video viewer and editor",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "81624d63e59b73c9976723151215cd5d62fc9822",
+        "title": "docs(release): record media library deployment and builds",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "dcffa340c00b93e7a277919ab4ebb30f98219e74",
+        "title": "fix(media): temporarily disable crop and trim editor",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, services/api."
+      }
+    ]
+  },
+  "1.9.0": {
+    "revision": "e37bf67badd2f39d3cb10b230e4408e6c1b5aa20",
+    "commits": [
+      {
+        "id": "8e8c77d955526c944900fbafbf392d05bae357a1",
+        "title": "chore(release): prepare version 1.8.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "f4d4610e3a204f247a44bbda432716ce33943c91",
+        "title": "docs(release): record 1.8.0 deployment and build submissions",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "2fb29bc86494dd96766fef6486a080bc47f6f405",
+        "title": "docs(queue): record media library and selection follow-up",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "e37bf67badd2f39d3cb10b230e4408e6c1b5aa20",
+        "title": "feat(media): add video and GIF playback, crop, trim and frame export",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, services/api."
+      }
+    ]
+  },
+  "1.8.0": {
+    "revision": "556b2c13ada9b6fe844cf8df3dafcd8a76ec77ed",
+    "commits": [
+      {
+        "id": "b2781185ad4b1dc8c4d49adbbe83a8bebcf89a99",
+        "title": "chore(release): synchronize 1.7.1 and update behavior docs",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/APP_CONTAINER_FILES.md, docs/DESKTOP.md, docs/HOSTED_DATA.md and 1 more."
+      },
+      {
+        "id": "e05c67e8855b5da436e6604d3a4ca57142966776",
+        "title": "docs(release): capture 1.7.1 validation and screenshots",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "8939e2f86b9d90d22521647adc35be1754f7b159",
+        "title": "docs(release): record 1.7.1 deployment and build receipts",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "b87d5d7142f2b5ac6a2982dd32c3cce397815919",
+        "title": "feat(files): add multi-item selection and pin account footer",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md."
+      },
+      {
+        "id": "556b2c13ada9b6fe844cf8df3dafcd8a76ec77ed",
+        "title": "fix(photos): restore thumbnail context menus and selection shortcut",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
+  "1.7.1": {
+    "revision": "111a765659b6f9bbac3beb8554ade8b5ecf0fe77",
+    "commits": [
+      {
+        "id": "bda1a9f1bb8e030fc8984afda03793acf043a2e1",
+        "title": "fix(photos): preserve full image aspect ratio and keyboard focus",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "332ec8db1746020dd914c635ca67923e6b80df54",
+        "title": "chore(release): synchronize 1.7.0 and document new preferences",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/APP_CONTAINER_FILES.md, docs/DESKTOP.md, docs/HOSTED_DATA.md and 1 more."
+      },
+      {
+        "id": "1fdb558651c8f4b696300d968d01db4fcc7b29b1",
+        "title": "docs(screenshots): refresh photo viewer captures",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "fa13ad4ee3e3020e5c2c40538a69d45175c5f82a",
+        "title": "docs(queue): checkpoint 1.7.0 validation",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "f8479d18b59accfb6a00dff682e2ad1d87286e9a",
+        "title": "docs(release): record 1.7.0 rollout and preview runs",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "111a765659b6f9bbac3beb8554ade8b5ecf0fe77",
+        "title": "fix(dashboard): align photo filters, container visibility and desktop approval",
+        "detail": "Changed areas: apps/dashboard, services/api."
+      }
+    ]
+  },
+  "1.7.0": {
+    "revision": "9becac5cdbd8a26253bfdd3c185c54356482ae78",
+    "commits": [
+      {
+        "id": "93a141df08bcba67c41122d49388b43e6ca0344b",
+        "title": "chore(release): synchronize version 1.6.0 and document changes",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/API.md, docs/DESKTOP.md, docs/PHOTO_LIBRARIES.md."
+      },
+      {
+        "id": "8d88b02c4a8d7451734f70f76dc630ce3a2dd2bc",
+        "title": "docs(screenshots): capture updated photo viewer and sign-in",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "f20a2a0b181a19a5b728ec43559f197be72e757c",
+        "title": "docs(queue): checkpoint 1.6.0 implementation and verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "8fd5d35023b9aaadf7f08324ab50707a948c5708",
+        "title": "docs(release): record 1.6.0 production and preview receipts",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "488724fb58b88cf330be614bb5415c25d916bba6",
+        "title": "test(files): verify browser context actions and photo drop",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "9becac5cdbd8a26253bfdd3c185c54356482ae78",
+        "title": "feat(files): refine photo actions and account-wide app container settings",
+        "detail": "Keep contextual photo actions within the viewer, persist favorites and expose EXIF time and coordinates. Move desktop passkey enrollment to account-bound system browser confirmation."
+      }
+    ]
+  },
+  "1.6.0": {
+    "revision": "7145384054233569ea616a5a180b66f2a9ae84e7",
+    "commits": [
+      {
+        "id": "e5b6003926e74320f0ddcb724d077ab824713275",
+        "title": "chore(release): synchronize photo viewer version 1.5.1",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "bcb1aead542668e4098261f96dd9b7acba01f3da",
+        "title": "docs(queue): record production and photo viewer verification",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "192031b545001a0d1e85fd0225f803bb207563a8",
+        "title": "docs(queue): record 1.5.1 deployment and five-hour checkpoint",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "35a4aa5f18a62480c6d8cc0285a87ce6c201696d",
+        "title": "docs(queue): record user-tested Finder photo and native refinements",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "cc3a8b30e3c41fb36ac954a84eb6f3bdfe6cb07a",
+        "title": "fix(finder): authorize secure folder deletion after virtual icon removal",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "4c373059ea3b9532457587c28c8eae45832c7948",
+        "title": "feat(desktop): render night sky installer artwork",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "7145384054233569ea616a5a180b66f2a9ae84e7",
+        "title": "feat(files): improve photo viewing and secure desktop authorization",
+        "detail": "Add HEIC renditions, native drag and drop, folder conversion, compact contextual actions and account-bound browser confirmation."
+      }
+    ]
+  },
+  "1.5.1": {
+    "revision": "630790adf1311bb0991a1e5a9ac62bdfee4e0832",
+    "commits": [
+      {
+        "id": "8efabd763cee6aec644c50f35fc4bcb6a6e8c469",
+        "title": "chore(release): synchronize version 1.5.0 and release notes",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "82f46f805cd88072b7af96a837a1761cffb5b2e2",
+        "title": "docs(queue): record completed 1.5.0 implementation and verification gates",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "ba5e6c4816f290b505732e30ca53251f2e7de29c",
+        "title": "test(web): verify account cancellation and responsive photo galleries",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "b3c0662f8319cb44e1446e369c6a9266fcc68c22",
+        "title": "docs(release): capture photo gallery and account switcher on web",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "630790adf1311bb0991a1e5a9ac62bdfee4e0832",
+        "title": "feat(photos): use a dense library grid and protected full-screen preview",
+        "detail": "Changed areas: apps/dashboard, docs/API.md, docs/PHOTO_LIBRARIES.md, services/api."
+      }
+    ]
+  },
+  "1.5.0": {
+    "revision": "64244cf0224a4b3b0dbdac68a20aeb64ce2b1292",
+    "commits": [
+      {
+        "id": "987ef3a2379053548302646ad5998fb467f1b237",
+        "title": "docs(release): record production cutover and preview evidence",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "b443316083a316906d9868be8c764ed8985cb77d",
+        "title": "docs(verification): record Chrome credential removal and Finder smoke",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md."
+      },
+      {
+        "id": "3e001124e4245077af2f0d281d748a3089446423",
+        "title": "docs(queue): record desktop artifact and production browser checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "30f9f35532877a628a169355766efb05adb03ebe",
+        "title": "fix(release): synchronize web desktop and mobile versions",
+        "detail": "Changed areas: .github/workflows, AGENTS.md, CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "806572f53664cdb41eaad35fa249a20d05b3ba10",
+        "title": "docs(release): record shared version deployment and mobile build",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "332caa16ca17797adc766bae743a398bdfe5a240",
+        "title": "docs(queue): record mobile files and Finder follow-up",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "3558318283158a678aa3c46ce5289e2d24f6224d",
+        "title": "docs(queue): record photo library and deferred library ideas",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "59ea98ce4b01150144d0f69cc4634d237882062d",
+        "title": "docs(queue): record Finder deletion visibility and DMG artwork",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "f34513056fa1cc340b04cd49fac39025a5e423d7",
+        "title": "fix(api): dispatch native secure-folder reset requests",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "ac76dd876979f9d7acc93e0745734793fba8efe3",
+        "title": "fix(native): anchor sidebar routes at primary tab",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "c5739eb481c54765f2bbdbbbfaa338966206e1a4",
+        "title": "fix(finder): acknowledge hidden reveal and synthetic icon deletion",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "fefa90269b2a268623660e5fc2af7ecbf429afbf",
+        "title": "fix(finder): present protected folders with contrasting badges and empty locked listings",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "206f2049cd4c205e60e196c4b3d121f617989bab",
+        "title": "fix(finder): avoid caching locked directory placeholders",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "c6a01611ae8dee2e8ec7534bd1ea36bc104a8ad1",
+        "title": "test(finder): cover safe hidden-folder reveal acknowledgments",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "844f15851b25bd1ccc64a0d1f605f567688afa29",
+        "title": "feat(desktop): prepare branded DMG installer artwork",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "a27b79433785b63904daf204ad362dd65db952a2",
+        "title": "docs(queue): checkpoint mobile and Finder fixes",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "f67bf03bb3c2fc9f1dc0a72608ee1864c6d0cb1c",
+        "title": "fix(auth): allow cancellation and account selection during browser sign-in",
+        "detail": "Changed areas: apps/dashboard, docs/NAVIGATION.md, services/api."
+      },
+      {
+        "id": "7d66ce5b38df4155c9063fab92407ca94939e38e",
+        "title": "fix(finder): brand connected account volumes and verify protected operations",
+        "detail": "Changed areas: apps/desktop, docs/DESKTOP.md."
+      },
+      {
+        "id": "64244cf0224a4b3b0dbdac68a20aeb64ce2b1292",
+        "title": "feat(files): add protected photo libraries with original uploads and thumbnails",
+        "detail": "Changed areas: apps/dashboard, docs/API.md, docs/INDEX.md, docs/PHOTO_LIBRARIES.md, services/api."
+      }
+    ]
+  },
+  "1.4.0": {
+    "revision": "f88a909d6fe14bffe9153acbc7926bbef040b7ee",
+    "commits": [
+      {
+        "id": "f88a909d6fe14bffe9153acbc7926bbef040b7ee",
+        "title": "chore(release): prepare web and desktop 1.4.0 and native 1.3.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      }
+    ]
+  },
+  "1.3.0": {
+    "revision": "70082bef427409c207cc9e06e7e03a96e3e75112",
+    "commits": [
+      {
+        "id": "c6bba5216845aa1ae4201763b2b65e6feca6e872",
+        "title": "docs(release): align web and desktop at 1.3.5",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, docs/DESKTOP.md."
+      },
+      {
+        "id": "7155cd8d10352f7326b11e569f4e782df8bc16d7",
+        "title": "docs(release): record web sidebar rollout and native preview",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "17c8abf63a91fde1a8792fbaa0f87c55326ae8ac",
+        "title": "docs(release): checkpoint desktop and native navigation verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "ae0e322a074fde7986658b7c12ff4756b2ab3525",
+        "title": "docs(queue): prioritize Finder folder icons and connection preference",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "707efcb2636e807ee65e0ef644f54715125376de",
+        "title": "docs(queue): extend native stack navigation to all subpages",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "fdf4ab651993eeff88fbba7a5b240d7de7fee0cc",
+        "title": "docs(queue): record native macOS filesystem proposal",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "90730283a66249be589a611233b1094fdaf5c8ed",
+        "title": "docs(queue): clarify native secure folder unlocking",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "140b5c5e3405604ff5e640d7455b806062a17cf7",
+        "title": "docs(queue): save compact native file actions",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "70b6caca684fc4cc73b2b15e978235964027a7a0",
+        "title": "feat(finder): project actual folder icons and allow disabling mounts",
+        "detail": "Changed areas: apps/desktop, docs/DESKTOP.md, docs/FILE_PROVIDER.md."
+      },
+      {
+        "id": "a166c21cfd5745850c819839866fc9bd5a8b88bf",
+        "title": "feat(security): unlock native secure folders and signal revoked passkeys",
+        "detail": "Changed areas: apps/dashboard, docs/SECURE_FOLDERS.md, services/api."
+      },
+      {
+        "id": "329b83d16c11017085dcbe2acda21bda5a69dcfe",
+        "title": "docs(queue): record folder icon proof and passkey cleanup evidence",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "b0ac845c2b68503f9ce5e90ba66325380abdf451",
+        "title": "fix(passkeys): cover reauthentication and test password manager signals",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "02082b0424e241675769782402c738a3ceb12fa7",
+        "title": "test(finder): verify secure and hidden folder icons on actual mounts",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "d7b76686f0a31892b1a4bd0b80fc8c0187cb4ec6",
+        "title": "docs(verification): record credential and protected icon test results",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/DESKTOP.md."
+      },
+      {
+        "id": "888c61ce8a1bba4c2fd871733f17dfa1de4bfd18",
+        "title": "test(passkeys): verify Finder deletion cleanup handoff",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "90371b37cbe3dac84494702b8ebc692ac7b0b9ab",
+        "title": "docs(queue): preserve continuation and release gates",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "2df9cbbec89085fbd624dd589ced7594ee623808",
+        "title": "docs(queue): checkpoint five-hour usage limit",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "f6a557e676260db44844210bf3a9b5356444e698",
+        "title": "docs(queue): record weekly usage checkpoint",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "70082bef427409c207cc9e06e7e03a96e3e75112",
+        "title": "feat(native): push account detail screens onto platform navigation",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
+  "1.2.1": {
+    "revision": "b93f3dd6a63c7fc51f13786ee2f46244ab6df508",
+    "commits": [
+      {
+        "id": "ac5d4dc88f16a92843e5f31e34ca8dfb13208ee6",
+        "title": "fix(mobile): push file folders onto a native navigation stack",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "b93f3dd6a63c7fc51f13786ee2f46244ab6df508",
+        "title": "fix(mobile): add a back stack for app storage collections",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
+  "1.3.5": {
+    "revision": "8a3e43fbd9411775bf204f7b0b94b15ec0b6fa6f",
+    "commits": [
+      {
+        "id": "2484e3bec6f757e4cc65b96a1d8a007e820b8672",
+        "title": "docs(release): capture verified loading surfaces and finalize notes",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/reports."
+      },
+      {
+        "id": "210618da06cae348d762eae952c7add9f648ceac",
+        "title": "fix(desktop): coalesce Finder listings and retry safe reads",
+        "detail": "Changed areas: apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/FILE_PROVIDER.md, docs/INDEX.md."
+      },
+      {
+        "id": "84d283b9a7f7b3af07543ad0df56628de83aa577",
+        "title": "docs(ops): record installed account volumes and migration queue",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations, docs/reports."
+      },
+      {
+        "id": "25d5a96abd8491e4c446848add1a937d822d4929",
+        "title": "docs(queue): checkpoint native File Provider migration",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "f766f7a090390d1b4e6505e901b5e4e51087d459",
+        "title": "feat(desktop): implement File Provider bridge and retire Finder aliases",
+        "detail": "Changed areas: .github/workflows, apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/FILE_PROVIDER.md, docs/RELEASES.md and 1 more."
+      },
+      {
+        "id": "b43bce597182f5f021c076eea4d0631f4ddac71c",
+        "title": "docs(desktop): record preview and Finder signing evidence",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "becdc4c3f571faab8e1ebc1c6e4e4d7fcafecefa",
+        "title": "fix(desktop): remove manual shortcut for mounted WebDAV volumes",
+        "detail": "Changed areas: apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/RELEASES.md."
+      },
+      {
+        "id": "9e267cf90a3ba388a375ef05a430009a323f3b81",
+        "title": "docs(desktop): record verified alias-free Finder preview",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/FILE_PROVIDER.md."
+      },
+      {
+        "id": "dbcf0fd910161f54d0dfa608c898d647d3cdf410",
+        "title": "fix(desktop): keep the Mac app running from keyboard quit",
+        "detail": "Changed areas: apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/RELEASES.md."
+      },
+      {
+        "id": "0be5e6676b45177ec203ebd0c6a216523008fdbd",
+        "title": "docs(desktop): record verified Mac keyboard shortcuts",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "47101dfad2a2cecf644387af46c9155e65718293",
+        "title": "fix(desktop): restore native window shortcuts and trackpad gestures",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "8a3e43fbd9411775bf204f7b0b94b15ec0b6fa6f",
+        "title": "fix(web): keep the sidebar account visible above its scroll boundary",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
+  "1.2.0": {
+    "revision": "a6ff9b6c3de79104e170d46f7d243c8f318dced9",
+    "commits": [
+      {
+        "id": "cf103be97bd0bcc2eb493e554856d4e479ee42b9",
+        "title": "docs(release): record Finder and sidebar in 1.1.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "d2de8ca8ce4aef2129db24a2e7c56b471359c2cb",
+        "title": "fix(files): protect nested folder approvals in Finder",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "91c1fb0fbb749b8b80f051cfc2a402fe3fab38a4",
+        "title": "fix(desktop): open Finder outside the mount server process",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "b118910d49ef30ad4b41d9fa73e9c073b29d8af1",
+        "title": "docs(ops): record verified live Finder mount and desktop build",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/operations, docs/reports."
+      },
+      {
+        "id": "d24a1d4f40378019e58f115cd1924d30f2c3d99a",
+        "title": "feat(desktop): mount app containers and add branded Finder shortcuts",
+        "detail": "Changed areas: .github/workflows, apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/RELEASES.md."
+      },
+      {
+        "id": "66556322c281549463fec6130037db48bc8d5de3",
+        "title": "docs(queue): checkpoint Finder container preview verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "54f2f4c7b6f6cb3afd53db25e6378c43d98476b3",
+        "title": "fix(native): route sidebar tabs and linked app permissions",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "528008791bb37dca086c050a844c3a5dea7c39c4",
+        "title": "feat(desktop): automount account volumes and editable collections",
+        "detail": "Changed areas: apps/desktop, services/api."
+      },
+      {
+        "id": "2443694360247c14cb91b0807db12b15ad7c9e40",
+        "title": "fix(web): retain account shell and render loading skeletons",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
+        "title": "docs(release): prepare account volumes and navigation 1.2.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/DESKTOP.md, docs/NAVIGATION.md and 2 more."
+      },
+      {
+        "id": "a6ff9b6c3de79104e170d46f7d243c8f318dced9",
+        "title": "fix(desktop): bound record export and protect shortcut cleanup",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/APP_CONTAINER_FILES.md, docs/DESKTOP.md, services/api."
+      }
+    ]
+  },
+  "1.1.0": {
+    "revision": "47062b9e9d4e55b965f3993f6b48d01329284cba",
+    "commits": [
+      {
+        "id": "c400fdaead5bff8f36cd1b11a386cccd64a25a33",
+        "title": "docs(release): record X-Center ID 1.0.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, docs/XCENTER_ID.md, scripts/generate-changelog.mjs, services/api."
+      },
+      {
+        "id": "5268cc0a9f39282be2627c1491250728f130e925",
+        "title": "fix(desktop): provide required Linux package metadata",
+        "detail": "Changed areas: .github/workflows, apps/desktop."
+      },
+      {
+        "id": "2ec0f4fb102606e00264c84bcefc7fccdc990c30",
+        "title": "docs(ops): record 1.0.0 deployment and desktop packages",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/operations, docs/reports."
+      },
+      {
+        "id": "fcd6c97fd77af28a3d3dc99d748fe6efaf057bd6",
+        "title": "fix(desktop): sign in with passkeys in the system browser",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, services/api."
+      },
+      {
+        "id": "7ce827a358fb3dca4c5a32bfdd109305bd46b498",
+        "title": "docs(ops): record desktop passkey rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "60743c9d1e29616c8a7c4ec3460c8743fc8c0d7a",
+        "title": "fix(desktop): seal macOS preview bundles",
+        "detail": "Changed areas: .github/workflows, apps/desktop, docs/DESKTOP.md."
+      },
+      {
+        "id": "33f736f14dff09ac9183b761f4dd48f35c1c9327",
+        "title": "fix(ci): locate macOS Intel output for signature validation",
+        "detail": "Changed areas: .github/workflows."
+      },
+      {
+        "id": "64440d9471c4c93bfbbb545a1b6de817800ada36",
+        "title": "docs(ops): record desktop reinstall and rebuild",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "dcd8bf874fa11103140101798dbc53e3208c4fbd",
+        "title": "docs(ops): confirm desktop rebuild results",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "157312656a5b272e05d2b7d116a008b4259cbec5",
+        "title": "feat(navigation): use a global native drawer",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/NAVIGATION.md."
+      },
+      {
+        "id": "98aba5616fd1b3e95ba0c12686cc711b2891f378",
+        "title": "docs(ops): checkpoint drawer and Finder work",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "47062b9e9d4e55b965f3993f6b48d01329284cba",
+        "title": "feat(desktop): mount writable account storage with secure folder approval",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/SECURE_FOLDERS.md and 2 more."
+      }
+    ]
+  },
+  "1.0.0": {
+    "revision": "69120489716fa0893678a7505c16a214c42ced9e",
+    "commits": [
+      {
+        "id": "a7b253f21dd30e20726e2ed95fa65b809dd64671",
+        "title": "docs(release): record folder protection controls in 0.26.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "348eb7eb63da6a937e15b508ea239fe98bb75c84",
+        "title": "docs(ops): record folder protection controls deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "e31a71cbd9a01ad33fc6fc06656651d6e45996ac",
+        "title": "feat(navigation): use system tabs on iOS and Android",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "69120489716fa0893678a7505c16a214c42ced9e",
+        "title": "feat(desktop): add cross-platform account manager and Finder volume",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, apps/desktop, docs/DESKTOP.md, docs/INDEX.md, docs/RELEASES.md and 2 more."
+      }
+    ]
+  },
+  "0.26.0": {
+    "revision": "a282b01aca6c92ec1cb67f8308a174e020bce904",
+    "commits": [
+      {
+        "id": "0fdbf3ac04cdd990a3c3cb541bb8a79a2391a96d",
+        "title": "docs(release): record secure folder settings in 0.25.1",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "56c5d5703b23f039f1dcfc0de3b7bf9ab781ac40",
+        "title": "docs(ops): record secure folder settings deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "a282b01aca6c92ec1cb67f8308a174e020bce904",
+        "title": "feat(files): switch and remove personal folder locks",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/SECURE_FOLDERS.md, services/api."
+      }
+    ]
+  },
+  "0.25.1": {
+    "revision": "c38df3b91a88f6cdc8ea320c473984ed4dd2ce2b",
+    "commits": [
+      {
+        "id": "572aec1cb03c29d9d711f49d5521419744b10601",
+        "title": "docs(release): record secure folders in 0.25.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "a2768a543eb987c0652a71c3dd3399b75850b300",
+        "title": "fix(storage): gate secure folder creation during production cutover",
+        "detail": "Changed areas: docs/SECURE_FOLDERS.md, services/api."
+      },
+      {
+        "id": "7c27d101a504a54c572ff7a422a93beda5581fa5",
+        "title": "docs(ops): record secure folder rollout and native build",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "c38df3b91a88f6cdc8ea320c473984ed4dd2ce2b",
+        "title": "fix(files): relock secure folders on exit and add settings",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/SECURE_FOLDERS.md, services/api."
+      }
+    ]
+  },
+  "0.25.0": {
+    "revision": "370a1949d2f59e6a4480765e34bd500e394063ce",
+    "commits": [
+      {
+        "id": "e61676de3c0f32de152714f42b4c389ecfcb550c",
+        "title": "docs(release): include same-page email verification fix",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "9550349d94657ebeea33ea972086cbd0277a241c",
+        "title": "docs(release): record email recovery deployment and SDK checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "912a54319ded5c4a1805af982e41e9fbce452708",
+        "title": "fix(storage): load encrypted rows for app collection listings",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/operations, services/api."
+      },
+      {
+        "id": "c89c951315c6a15cb7376f2631c339efad4eee1a",
+        "title": "docs(ops): record collection fix and rollback limit",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "370a1949d2f59e6a4480765e34bd500e394063ce",
+        "title": "feat(files): add PIN and passkey protected folders",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/SECURE_FOLDERS.md, services/api."
+      }
+    ]
+  },
+  "0.24.2": {
+    "revision": "b1a7fed4288bd8d5ea736f74e4d90fe31e1b796b",
+    "commits": [
+      {
+        "id": "3e7d984a35c60ee97a5255f156fc80994ad40ab3",
+        "title": "docs(release): record email consent improvements in 0.24.1",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "3327e2011e5eb35f70f2d66497074499486b8582",
+        "title": "docs(release): record email consent deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "241c61dadc68feb51caaa8096dee0858ef394ddf",
+        "title": "fix(identity): recover app sessions after email eligibility changes",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/MAIL.md, packages/expo, services/api and 1 more."
+      },
+      {
+        "id": "92ec9c06d3eae95f913370ceb7f6feb96b8d7c2b",
+        "title": "docs(release): record automatic confirmation and email recovery in 0.24.2",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "b1a7fed4288bd8d5ea736f74e4d90fe31e1b796b",
+        "title": "fix(mail): confirm verification links opened on the current profile",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
+  "0.24.1": {
+    "revision": "6c6b5a704bcdb0c1402362bf4779ab8eb245a4eb",
+    "commits": [
+      {
+        "id": "e13979d37aec45cd33570271825b180cbc75aee2",
+        "title": "docs(release): add verified app email requirements to 0.24.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "1efdf3fe19d8e6a4300ad997dd9f8bbdc2a0c8aa",
+        "title": "docs(release): record verified-app email policy deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "6c6b5a704bcdb0c1402362bf4779ab8eb245a4eb",
+        "title": "fix(consent): require a deliberate email selection",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api."
+      }
+    ]
+  },
+  "0.24.0": {
+    "revision": "56f2ad87700a0e94b2eee5939542e88450cd31ee",
+    "commits": [
+      {
+        "id": "78c18947e6264f0d7a0310d383f24d8d9f84341e",
+        "title": "docs(release): add email sign-in improvements",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "9fa4bdc3ddefc5f897bec4873ccf771a58e35084",
+        "title": "docs(queue): checkpoint email sign-in fixes before deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "03636f3aff22ccda70778f154d498d9d99d287cc",
+        "title": "docs(release): record incoming email sign-in deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "56f2ad87700a0e94b2eee5939542e88450cd31ee",
+        "title": "feat(identity): let verified apps require eligible email addresses",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api, skills/integrate-xcenter-id."
+      }
+    ]
+  },
+  "0.23.1": {
+    "revision": "da2b7645268ebebb76e0ee864418df0355f713c2",
+    "commits": [
+      {
+        "id": "37a5aeb64662565d99fe2ad148f2b54f7893be3f",
+        "title": "docs(release): anchor email sign-in notes to migration fix",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "2e3393bbfa4a9ee23300479b5d96cefa90f60614",
+        "title": "test(identity): verify local authenticated email approval",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "c63a30bfe6ef0f997a59853855d4f9a0d65bc39f",
+        "title": "docs(identity): record email sign-in deployment and verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "da2b7645268ebebb76e0ee864418df0355f713c2",
+        "title": "fix(identity): separate email methods and automatically complete sign-in",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/SECURITY.md, packages/expo, services/api."
+      }
+    ]
+  },
+  "0.23.0": {
+    "revision": "886d68e7a7541282c5f4f7d0f5bdb0f01af9068e",
+    "commits": [
+      {
+        "id": "82ac8e4b082376bcc02b53e0beb2b6d685e462c4",
+        "title": "docs(release): include native mailbox in 0.22 preview notes",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "f122a2bb338cd3cf5b1f9d6d8183d86ace486b7f",
+        "title": "docs(release): record native mailbox preview submission",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md."
+      },
+      {
+        "id": "5238c8c802d2e922570e9e4290867f01557316d5",
+        "title": "feat(identity): require selected email and enforce sign-in limits",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/SECURITY.md, packages/expo, services/api."
+      },
+      {
+        "id": "750a3ccc3cd854b8eab304593d9582faa80d3730",
+        "title": "docs(release): record email sign-in controls for 0.23.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "886d68e7a7541282c5f4f7d0f5bdb0f01af9068e",
+        "title": "fix(identity): invalidate legacy email challenges during migration",
+        "detail": "Changed areas: services/api."
+      }
+    ]
+  },
+  "0.22.0": {
+    "revision": "0d8e08f56adc8bb7a51024109f5f5d8842c05a63",
+    "commits": [
+      {
+        "id": "6be04fe1f51c93b053419b7a29e84ad5dc75a44b",
+        "title": "chore(release): prepare file metadata update for 0.21.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "3bcafaf6814ef29259a2badf77c3ffc0fd6c4777",
+        "title": "docs(release): record file metadata production verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "e147522904cfbfdd4ec22d40cae16b823e6dfd91",
+        "title": "fix(files): align app file action icons",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "d9e073063d30ee4bf8ecb29c87933b3ba65f9ff3",
+        "title": "docs(release): record file icon alignment verification",
+        "detail": "Changed areas: docs/operations."
+      },
+      {
+        "id": "baffa4ace1a1539b4ab470e73a3664ada7244481",
+        "title": "feat(identity): approve app authorization across devices",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/APP_SNAPSHOTS.md, docs/IDENTITY.md, docs/INDEX.md and 1 more."
+      },
+      {
+        "id": "591eb9d7ed02b7a12f6ac8d370d6455bacb90f9b",
+        "title": "feat(account): add activity and permission history",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api."
+      },
+      {
+        "id": "9b84a82ba7fb4a721b35087f4913b169a7dd7d09",
+        "title": "feat(identity): end connected app sessions centrally",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api."
+      },
+      {
+        "id": "04e54394fb47b3aaf522ee3804eced9958089dc0",
+        "title": "feat(backups): add incremental and partial app snapshots",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/APP_SNAPSHOTS.md, docs/INDEX.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "6618fca630697b7683ff48d1dc2820e23905886d",
+        "title": "docs(testing): record snapshot and identity verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "22f9cb6035e744816f2432c38e083a2261d00be0",
+        "title": "feat(developer): isolate sandbox issuer and declare protected storage support",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/DEVELOPER_SANDBOX.md, docs/INDEX.md, services/api."
+      },
+      {
+        "id": "149f61e7cfab9540f0b672b844f05084c28cf6c5",
+        "title": "test(identity): verify authorization on the sandbox issuer",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "b5f8071c56477306b07ad2bd6e3841960ca4795f",
+        "title": "docs(security): define the first protected vault implementation boundary",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md."
+      },
+      {
+        "id": "b12b22be5471ab2109cc04758b08612711181b6b",
+        "title": "docs(queue): checkpoint sandbox and data protection work",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "19dca3372f8c0daad3413db4aac0fbb1bac11b7b",
+        "title": "feat(security): add client-side vault recovery and approval primitives",
+        "detail": "Changed areas: packages/protected-storage."
+      },
+      {
+        "id": "25a924fb85fac0959d66afed67e649d8600f770b",
+        "title": "feat(security): add isolated encrypted vault and device trust tests",
+        "detail": "Changed areas: .github/workflows, packages/protected-storage, services/api."
+      },
+      {
+        "id": "a4e2e6dd5045ab33baa9e52a5f08abd652d70c3e",
+        "title": "feat(security): gate encrypted vault routes to the sandbox pilot",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "efaddecb588bf17ccca6dea88e7a61d0ef5c8b13",
+        "title": "feat(security): derive recoverable collection keys for the sandbox vault",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/DEVELOPER_SANDBOX.md, docs/operations, packages/protected-storage, services/api."
+      },
+      {
+        "id": "8ee2a379f9ec11c13e8b991a1673a291c03c2871",
+        "title": "feat(identity): make QR approval optional and pause developer sandbox",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/DEVELOPER_SANDBOX.md, docs/IDENTITY.md, packages/protected-storage and 1 more."
+      },
+      {
+        "id": "4a71ef0d30dbd085ac593390e876c67889ff4751",
+        "title": "docs(release): record QR and sandbox rollout verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "84dd8987f7207b284e40f2b13e6a71166001a111",
+        "title": "feat(identity): integrate QR approval into the sign-in screen",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api."
+      },
+      {
+        "id": "8b9d250b220b2374b0939a080f67aa1641e386b7",
+        "title": "fix(identity): render QR images as standalone SVG",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "8ceccfc328bfee7946ff9165fa56a4ccaaca3255",
+        "title": "docs(release): record inline QR production validation",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "d09ca9314967c11b69c1d02b8e7248bc5c0e6047",
+        "title": "feat(identity): add native approval review and passkey autofill",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api."
+      },
+      {
+        "id": "e93aa4f7fc9d4951196b3c0ba45bad232b09fd3f",
+        "title": "docs(release): record native approval and autofill deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "a227d2c12dd1a2552e71853fe11b7fd8aafc65a0",
+        "title": "feat(backups): expose snapshot fingerprints and document encryption",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/API.md, docs/APP_SNAPSHOTS.md, docs/AUTHNJS_REDEVELOPMENT_PLAN.md and 8 more."
+      },
+      {
+        "id": "ace3f9117b683a8476ff945adff6efc8a47284ef",
+        "title": "docs(release): record snapshot fingerprint rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "cb1c952093e066a15061c824e9565a8a8bf9addf",
+        "title": "feat(account): expand IMAP support, storage defaults and sign-in choices",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/API.md, docs/HOSTED_DATA.md, docs/IDENTITY.md and 6 more."
+      },
+      {
+        "id": "a87610b1c821bfd6f288ee2423137a6c4bbc38f1",
+        "title": "fix(release): align Expo dependencies and harden mail folder matching",
+        "detail": "Changed areas: apps/dashboard, services/api."
+      },
+      {
+        "id": "0f2a122dd3a27b8d6415c12006b2f24880917069",
+        "title": "fix(ui): space email sign-in setting description",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "dddcd77ca436772251a0ff72df66be0beb46700c",
+        "title": "feat(mail): build an integrated dashboard mailbox",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/MAIL.md, services/api."
+      },
+      {
+        "id": "f1608f49695f2e8bddac631fd683636442ca9673",
+        "title": "docs(mail): record mailbox validation and production cutover",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "7c815ed06335210f5a08506297a888500c67acff",
+        "title": "docs(release): add the 0.22.0 mailbox changelog",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, docs/RELEASES.md."
+      },
+      {
+        "id": "59bad994f1ea6ab4e6308e5efb4a8fc7bd23106d",
+        "title": "docs(release): record mailbox changelog verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "3240396ab019c127ae42f3a93bbbdc6126b481c9",
+        "title": "docs(integration): require official SDK and account overview",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INTEGRATION.md, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "de8fd1d3b0fe0a4c1e08a5cd95a4f72c8e66474e",
+        "title": "docs(integration): record public skill synchronization",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "bf7bac7856f2d402a1d0c86a621833a91c592dcd",
+        "title": "docs(integration): require complete profiles and embedded sync settings",
+        "detail": "Changed areas: docs/INTEGRATION.md, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "0d8e08f56adc8bb7a51024109f5f5d8842c05a63",
+        "title": "feat(mail): bring the integrated mailbox to native devices",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/MAIL.md."
+      }
+    ]
+  },
+  "0.21.0": {
+    "revision": "7af31bb5dd8bd0c68ef029abf7036bb9af846942",
+    "commits": [
+      {
+        "id": "c5beb384dc730156c3c7a97422520b05218116f0",
+        "title": "chore(release): prepare dashboard 0.20.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "e1792a1ce29eeed32d9f6c66fd90436ac6b0c632",
+        "title": "docs(release): record peer update deployment and verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "bc98bb6dc189f8dfc4f97c9badad49323b90a253",
+        "title": "feat(peers): accept stock PeerJS clients through a scoped gateway",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INTEGRATION.md, docs/SECURITY.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "8179c233503ff429b157226d0a14d751d709e3ed",
+        "title": "docs(release): record stock PeerJS rollout and checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "0558bbdc468bf4919266c2d8d076e3933bc2a276",
+        "title": "feat(files): allow account edits when both app file flags are set",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/SECURITY.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "48b543a06c51ec8406117da6e8b4a33bcbd0facd",
+        "title": "feat(files): return SHA-256 hashes in file metadata and listings",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "7af31bb5dd8bd0c68ef029abf7036bb9af846942",
+        "title": "fix(dashboard): align Expo dependencies with SDK 58",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
+  "0.20.0": {
+    "revision": "f49a14ba859cfa015b19a27a177417ee74b8e3c3",
+    "commits": [
+      {
+        "id": "f376cfbf4e1db20d13cada617b6fdd3d2cb4a0aa",
+        "title": "chore(release): prepare app container files for 0.19.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "4d8e1577eaa14cb6d74d7b4ed16a20fc5d1308c5",
+        "title": "fix(storage): authenticate file visibility at rest",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "2a8f51dfe7b732b0234c6db9644796ab3f049345",
+        "title": "test(storage): deny files with tampered visibility",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "99692364143c4e639281cd17ec9178c7e1014fd9",
+        "title": "docs(release): record live container file verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/RELEASES.md, docs/operations, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "f5ece823568588842f6b566d20d918d573833beb",
+        "title": "docs(queue): record app browser and peer connection follow-ups",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "f49a14ba859cfa015b19a27a177417ee74b8e3c3",
+        "title": "feat(peers): improve scoped discovery and browser connection lifecycle",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/INTEGRATION.md, docs/SECURITY.md, services/api and 1 more."
+      }
+    ]
+  },
+  "0.19.0": {
+    "revision": "0275094efc2ec7917a2bbde200572b16035c6ce8",
+    "commits": [
+      {
+        "id": "82db70d67585f120699316d7bfdd83b85d44a25a",
+        "title": "chore(release): prepare dashboard 0.18.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "be221b024acaadba18263d07ac9b21cd780526da",
+        "title": "fix(admin): authorize same-origin browser searches without an origin header",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "0a25042f21afb97409fb1dd7163fc9bbc8cae9c0",
+        "title": "docs(release): record 0.18.0 deployment and preview evidence",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/operations."
+      },
+      {
+        "id": "3b6230710156367ba46d1132d470959415dc2584",
+        "title": "docs(auth): default to hosted stay signed in consent",
+        "detail": "Changed areas: apps/dashboard, docs/INTEGRATION.md, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "6ad528edc4d01a7c74cc1c030b66116c6d90395a",
+        "title": "docs(queue): record app container files and folder sizes",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "0275094efc2ec7917a2bbde200572b16035c6ce8",
+        "title": "feat(storage): add app container files and recursive folder sizes",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/INDEX.md, docs/SECURITY.md, services/api and 1 more."
+      }
+    ]
+  },
+  "0.18.0": {
+    "revision": "c71f3e2b755255cd87d2d2d543f4b9f85d7988ee",
+    "commits": [
+      {
+        "id": "86395cea28f5547ed31849d5cc36554221ddee86",
+        "title": "docs(testing): record callback approval and CORS verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "db0c163f6ae651d116c4e18426d415ffef5e6b22",
+        "title": "docs(integration): link to the published SDK reference",
+        "detail": "Changed areas: skills/integrate-xcenter-id."
+      },
+      {
+        "id": "7124b6b1e1683bebfe2ff54e2f7a4e58fc08177a",
+        "title": "chore(release): prepare callback approval deployment",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "07eb6db1d4b5e910687cbba6bcf4b983f49db249",
+        "title": "docs(ops): record X-Center ID 0.17.0 rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "6c94c19c811cf1dd90fbe9d463f268cd0000ef1e",
+        "title": "docs(integration): explain SDK configuration and managed sign-in",
+        "detail": "Changed areas: docs/INTEGRATION.md, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "7cf130df65bd13e81c9b1c85f5674c6a920ebd13",
+        "title": "feat(docs): add a searchable SDK function reference",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INTEGRATION.md, services/api."
+      },
+      {
+        "id": "48a38859f10024bd0d26092b38435c9e4c69c3f3",
+        "title": "fix(docs): improve guide contrast and code wrapping",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "6528cae7cc74f2967030c3101a7beb89ef6d53f8",
+        "title": "docs(ops): record SDK reference publication and checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "d6527c0c8df4dc8ccf88de344c2efe75386bcf22",
+        "title": "feat(docs): add exact SDK language views",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INTEGRATION.md."
+      },
+      {
+        "id": "aca981b250da9c9039205ed7381a35a995f82c07",
+        "title": "docs(ops): record SDK language coverage and deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "a27574fc6335040ffb87105978e66efe48076b34",
+        "title": "docs(queue): checkpoint account and SDK follow-up",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "aafbc8d3d0332fe178f00f3abc6493dcbc75113c",
+        "title": "feat(account): checkpoint confirmation, uploads and peer signaling",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, services/api."
+      },
+      {
+        "id": "ed63412fbeb50f2070940e3e6a348e64fee25b18",
+        "title": "docs(queue): record pagination and admin search",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "e81fdca87089ea6248daa6863d2ec09a22676cf0",
+        "title": "feat(account): add trusted app consent and account SDK capabilities",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INTEGRATION.md, docs/SECURITY.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "70fedf7577d0f10268da78f8600f25216c965a56",
+        "title": "docs(queue): record five-hour checkpoint and verification gaps",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "c71f3e2b755255cd87d2d2d543f4b9f85d7988ee",
+        "title": "feat(dashboard): document SDK operations and page account listings",
+        "detail": "Changed areas: apps/dashboard, docs/API.md, docs/INTEGRATION.md, docs/SECURITY.md, docs/TESTING.md, services/api."
+      }
+    ]
+  },
+  "0.17.0": {
+    "revision": "6acb662acd29684ca5c67f6a53d1939ab661f706",
+    "commits": [
+      {
+        "id": "b703d05f6a2efe008533bb3700f158a191ea17b1",
+        "title": "chore(release): refresh 0.16.0 source notes",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "308747cd8ed9d4649955bf6bd66125966ca1ae25",
+        "title": "docs(testing): record profile and configuration browser verification",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/reports."
+      },
+      {
+        "id": "785983605bb9a2d656b4d1d993a03188c44b4793",
+        "title": "docs(release): record dashboard 0.16.0 native preview",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/reports."
+      },
+      {
+        "id": "b55fe9d5d90cf15d8c0d7797d270e0fe9d2cb59c",
+        "title": "docs(ops): record dashboard 0.16.0 production rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations, docs/reports."
+      },
+      {
+        "id": "6acb662acd29684ca5c67f6a53d1939ab661f706",
+        "title": "feat(identity): approve exact app callbacks from administration",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/SECURITY.md, services/api, skills/integrate-xcenter-id."
+      }
+    ]
+  },
+  "0.16.0": {
+    "revision": "a36fd3f9bd2663b4b89df9b0f46e4f265bbb8b94",
+    "commits": [
+      {
+        "id": "316c79e1bef9e636541a46322bffb419a690c435",
+        "title": "chore(release): prepare dashboard 0.15.2",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "71292e65a43134aada32dbbd7b7731ddfbf3845a",
+        "title": "feat(api): support punctuated usernames and portable app settings",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "8f9ca75f60bd5b670ce2136b3e29aa773ba1ea08",
+        "title": "feat(dashboard): add profile photo sources and app configuration editors",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, docs/HOSTED_DATA.md, docs/IDENTITY.md, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "885ee212904a2eb03fa5dc2dbf6aa3ce8f1ba638",
+        "title": "test(dashboard): exercise configuration and modal flows",
+        "detail": "Changed areas: apps/dashboard, services/api."
+      },
+      {
+        "id": "6664a9175e1997439d24c0398ffb16c41eb16ee2",
+        "title": "chore(release): prepare dashboard 0.16.0 preview",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "26356ffbe00913a2d54c17aec64992988a3dc71a",
+        "title": "fix(dashboard): label permission selectors and clean cached profile photos",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "ca59cf9b0497f073f2a3768662d7f0ee649b8872",
+        "title": "fix(dashboard): preserve code formatting in the configuration editor",
+        "detail": "Changed areas: apps/dashboard, services/api."
+      },
+      {
+        "id": "a36fd3f9bd2663b4b89df9b0f46e4f265bbb8b94",
+        "title": "docs(integration): describe the configuration editor and portal compatibility",
+        "detail": "Changed areas: apps/dashboard, docs/RELEASES.md, skills/integrate-xcenter-id."
+      }
+    ]
+  },
+  "0.15.2": {
+    "revision": "80be3a860268ea497c9ab48b1ccd9c9536dc046f",
+    "commits": [
+      {
+        "id": "a902402a2f40a9d69ae93fe5955cfe6794dc95f7",
+        "title": "chore(release): prepare dashboard 0.15.1 preview",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "2c931ed30a4ad4ff3f80f2e5d438d57a317f2a43",
+        "title": "fix(files): clarify recursive removal confirmation",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "82e9bb3fc66593c59082d3d36f50051864750340",
+        "title": "docs(ops): record dashboard 0.15.1 rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations, docs/reports."
+      },
+      {
+        "id": "80be3a860268ea497c9ab48b1ccd9c9536dc046f",
+        "title": "fix(identity): resume authorization with the selected account",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/SECURITY.md, services/api."
+      }
+    ]
+  },
+  "0.15.1": {
+    "revision": "1acba82a180d04cd3a4d52c15338710cd9e780bb",
+    "commits": [
+      {
+        "id": "ddee0106834dc3ecc6b8360f6166a9932489e5e9",
+        "title": "chore(release): prepare dashboard 0.15.0 preview",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, docs/RELEASES.md, services/api."
+      },
+      {
+        "id": "2c08328534225ef090d7a6bee1148509aff5b372",
+        "title": "docs(ops): record dashboard 0.15.0 deployment and preview",
+        "detail": "Changed areas: config/release-metadata.json, docs/ACTIVE_TASKS.md, docs/operations, docs/reports."
+      },
+      {
+        "id": "29c8b045d64a9779c5a756f3de18f13fc43c236a",
+        "title": "docs(ops): clarify rollback for chunked file storage",
+        "detail": "Changed areas: docs/operations."
+      },
+      {
+        "id": "1acba82a180d04cd3a4d52c15338710cd9e780bb",
+        "title": "fix(dashboard): restore sign-in motion and repair account addition",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/API.md, docs/DASHBOARD.md, docs/RELEASES.md, services/api."
+      }
+    ]
+  },
+  "0.15.0": {
+    "revision": "21b643c7fee1070f1bf181b6159f38d409238453",
+    "commits": [
+      {
+        "id": "fcea370037e7d4c962c921fcf1a4f07bee075a30",
+        "title": "docs(release): document historical notes and onboarding validation",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, docs/RELEASES.md."
+      },
+      {
+        "id": "78780b5784ce3233660bc12af8e7f9a9701f72e4",
+        "title": "docs(ops): record dashboard deployment and native preview",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations, docs/reports."
+      },
+      {
+        "id": "01090af9e9b2f2f56887e633a9807bff0e416a5d",
+        "title": "fix(auth): use six editable fields for device codes",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, services/api."
+      },
+      {
+        "id": "d979b49627d14506005e1414a0c34eb3ca48d657",
+        "title": "docs(queue): save account and consent follow-ups",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "85455b32d3941c1c606a2cbc997439e656999415",
+        "title": "docs(queue): record web sign-in background follow-up",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "1145bd6c51ecbf4c50df1766661dcd5f3acb67a6",
+        "title": "docs(queue): record native background and controls polish",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "3a79577fd10a5158ffbcbe7a2293b260c379fc69",
+        "title": "docs(queue): record weekly usage checkpoint",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "21b643c7fee1070f1bf181b6159f38d409238453",
+        "title": "feat(dashboard): add multi-account controls and quota-based file transfers",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md, docs/API.md, docs/DASHBOARD.md, docs/HOSTED_DATA.md and 2 more."
+      }
+    ]
+  },
+  "0.14.0": {
+    "revision": "a65fc5c395ad11e47acccfbbc3076002d32e7b00",
+    "commits": [
+      {
+        "id": "fdde5ca807a423f47b36ec820c5148d2cf4fccf8",
+        "title": "docs(sdk): use the public SDK in integration guides",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, docs/INTEGRATION.md, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "22360dcb396f7701a4ed28892ad4c1b7afc4b26f",
+        "title": "docs(release): record native preview and SDK verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/reports."
+      },
+      {
+        "id": "3bdca936ebd56fbbbce8bf169e0b5d781f860996",
+        "title": "docs(sdk): record passing platform checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/reports."
+      },
+      {
+        "id": "16512dda7307c139d7df83e8f7d07bddd1d3e8f3",
+        "title": "chore(repo): retire the original AuthNJS application tree",
+        "detail": "Changed areas: .hintrc, .vscode/settings.json, AGENTS.md, HTML/about.html, HTML/assets, HTML/auth and 14 more."
+      },
+      {
+        "id": "7ecfbfd7c483aeafe73507cafbe437686e63943a",
+        "title": "feat(consent): group shared permissions and delegate account files",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/FRIENDS.md, docs/HOSTED_DATA.md, docs/INTEGRATION.md, docs/SECURITY.md and 4 more."
+      },
+      {
+        "id": "3a559396d6f5dacca92f81efa9e96c34a3f9a234",
+        "title": "fix(storage): allow registered apps to use private user containers",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/HOSTED_DATA.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "e3ed188d97e154db91866f43f2693e03b31939e6",
+        "title": "docs(queue): correct checkpoint reset times",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "db11c1251fe40c3e66dd7efadb53a8fdda455013",
+        "title": "feat(dashboard): refine device sign-in and the Files browser",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/FRIENDS.md, docs/HOSTED_DATA.md, docs/NAVIGATION.md, docs/SECURITY.md and 2 more."
+      },
+      {
+        "id": "49b4d5a426119b48a33027bcb18c3caeceb5caa2",
+        "title": "docs(integration): prioritize real app icons during registration",
+        "detail": "Changed areas: skills/integrate-xcenter-id."
+      },
+      {
+        "id": "cfa53ae256d95ba5f7e9a5ebc8a282124bd66d16",
+        "title": "chore(repo): remove Finder metadata from tracked skill files",
+        "detail": "Changed areas: skills/integrate-xcenter-id."
+      },
+      {
+        "id": "ee1fd30938859c35fb9e115bca09681b1a952789",
+        "title": "test(dashboard): record device and file browser verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/reports, services/api."
+      },
+      {
+        "id": "c12d206f537c6ddea52079a683e500632d5580a6",
+        "title": "docs(queue): checkpoint sign-in and release follow-up",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "e43a85fa9c35b1a66f01dadd779c7875e4f38f3b",
+        "title": "feat(dashboard): add replayable onboarding and full version history",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, scripts/generate-changelog.mjs, services/api."
+      },
+      {
+        "id": "a65fc5c395ad11e47acccfbbc3076002d32e7b00",
+        "title": "feat(onboarding): show real dashboard captures on the web tour",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
+  "0.13.0": {
+    "revision": "48d0420898b6c1c89143e53c0b164981cdf820af",
+    "commits": [
+      {
+        "id": "418f89ccf5b976e7b4c6162764ed42dadeb4e9bc",
+        "title": "docs(release): pin the 0.12.0 source history",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "9a323151d93e2c745eea65b52c5a60eae1cb41de",
+        "title": "docs(deploy): record dashboard 0.12.0 rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "762e9f97cb8aadb3ec77e52f33be0ba9003f9e25",
+        "title": "feat(expo): manage secure sign-in completion across platforms",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, packages/expo, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "f1c1e7dec4a9082b30e3e2c11eeb9407043853fe",
+        "title": "docs(queue): record native parity and public SDK requests",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "48d0420898b6c1c89143e53c0b164981cdf820af",
+        "title": "fix(dashboard): match mobile web account and administration surfaces",
+        "detail": "Changed areas: apps/dashboard, docs/DASHBOARD.md."
+      }
+    ]
+  },
+  "0.12.0": {
+    "revision": "1c3d28e2f6620155483cef880e129fff94c7fc75",
+    "commits": [
+      {
+        "id": "1c3d28e2f6620155483cef880e129fff94c7fc75",
+        "title": "feat(dashboard): improve mail setup and add version history",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/INDEX.md, docs/MAIL.md and 4 more."
+      }
+    ]
+  },
+  "0.11.0": {
+    "revision": "8db8fa0845c0ee07e62115682ce48d934169b9aa",
+    "commits": [
+      {
+        "id": "5f4892f8b9cd3b6afe58cbd02c3fbcc5a161fbe3",
+        "title": "fix(identity): restore browser consent and improve app management",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/HOSTED_DATA.md, docs/IDENTITY.md, docs/MAIL.md, packages/expo and 1 more."
+      },
+      {
+        "id": "f465477d694b500d8f0bc2c0f5286d9c8163a921",
+        "title": "feat(developer): add DNS-free registration and data trust controls",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "3c1735ed080b1494c79c119b9a0380d1a291a840",
+        "title": "docs(deploy): record consent and mail production rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "8db8fa0845c0ee07e62115682ce48d934169b9aa",
+        "title": "docs(queue): record mail polish and release history tasks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      }
+    ]
+  },
+  "0.10.0": {
+    "revision": "fe1f11fe20b7f87fa4e3caaa2ac0354f626ad492",
+    "commits": [
+      {
+        "id": "727cabce4a83b8b3b5db5f6747847eb9fbe2655c",
+        "title": "docs(queue): record storage navigation and consent requests",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "632861f89536da342b41d6c90298773d10d769d4",
+        "title": "feat(identity): confirm app and device sign-ins",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/API.md, docs/HOSTED_DATA.md, docs/IDENTITY.md, docs/MAIL.md and 2 more."
+      },
+      {
+        "id": "b4ca80c49ccd6a4b2c6c70d13b1fce58668b1067",
+        "title": "docs(queue): record identity validation checkpoint",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "fe1f11fe20b7f87fa4e3caaa2ac0354f626ad492",
+        "title": "docs(deploy): record production identity rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      }
+    ]
+  },
+  "0.9.0": {
+    "revision": "0e8a29bdcda415e2e3733ee147aa619045e64d41",
+    "commits": [
+      {
+        "id": "b6e24ea3de36ca77dee241356304b4be9ff96293",
+        "title": "fix(dashboard): refresh app branding and show trust badges",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/MAIL.md, services/api."
+      },
+      {
+        "id": "b8fadf9b24376222750c8128fa1565464dea329b",
+        "title": "fix(mail): hide delivery checks on confirmation",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "5c34bad77386642e7df64fd9e5e1811828e10a4b",
+        "title": "fix(pwa): restore offline dashboard navigation",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, services/api."
+      },
+      {
+        "id": "73f1b343d622a5a706fb98c4ed873d246132d8d5",
+        "title": "docs(ops): record dashboard and offline rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "492b5e181e5bbc8afb2e0b324e3ca9dd27892d6a",
+        "title": "docs(security): record repository publication audit",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/reports."
+      },
+      {
+        "id": "9d9e734c09186e8dd78d7b9b8460bfd5468695c2",
+        "title": "docs(security): verify retained private data after rewrite",
+        "detail": "Changed areas: docs/reports."
+      },
+      {
+        "id": "f44cda734622784e97072087d685ccfece5e871d",
+        "title": "docs(security): record GitHub purge request submission",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/reports."
+      },
+      {
+        "id": "3f8b33b737161ae3f350b2bfb3b2d91427b6f289",
+        "title": "feat(identity): add required claims and friend import",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/FRIENDS.md, docs/IDENTITY.md, packages/expo, services/api and 1 more."
+      },
+      {
+        "id": "8416eb8e21bba80621eccbe465f13b11d35df332",
+        "title": "docs(queue): record persistent app sessions and Expo account overview",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "5ddcb7a0153d3b73253e50f99cb14c71315fb407",
+        "title": "feat(identity): rotate app sessions and add Expo account overview",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, packages/expo, services/api, skills/integrate-xcenter-id and 1 more."
+      },
+      {
+        "id": "23b8e1d587ccbf89f3067b7467466c3d54517cd1",
+        "title": "docs(ops): record consent and rolling session deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "0e8a29bdcda415e2e3733ee147aa619045e64d41",
+        "title": "docs(skill): remove machine paths and specify Expo components",
+        "detail": "Changed areas: skills/integrate-xcenter-id."
+      }
+    ]
+  },
+  "0.8.0": {
+    "revision": "abafcd587811f3553c8b0f333b26a6fc67a5f6d6",
+    "commits": [
+      {
+        "id": "e89b9909cda227f123ee0b8307a39de8b37019bf",
+        "title": "fix(dashboard): restore app links and polish account flows",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/MAIL.md, docs/reports, services/api."
+      },
+      {
+        "id": "c1f02bc95d0b2dfa501ed10465b5a5377dafeda6",
+        "title": "fix(dashboard): apply mobile polish and composer motion",
+        "detail": "Changed areas: apps/dashboard, docs/reports, services/api."
+      },
+      {
+        "id": "aa9361903300eff110a6082aee74c2d10a1eaad7",
+        "title": "fix(dashboard): keep selection controls inline in stacked forms",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "0c1567e80c096897200cfd98e8f8eb797351c80d",
+        "title": "docs(ops): record dashboard deployment and integration checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "0763f72e4ffa2830860660bada8dda4a57ef7222",
+        "title": "fix(apps): expose deletion and simplify admin inventory",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INTEGRATION.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "a728db8020e912fa0019c45872328f344e0717b4",
+        "title": "feat(admin): report storage volume capacity and mount health",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/operations, services/api."
+      },
+      {
+        "id": "f24ec7118c2f30d7712494037a45c91e3f8e2d46",
+        "title": "docs(skill): explain hosted data and consent workflows",
+        "detail": "Changed areas: skills/integrate-xcenter-id."
+      },
+      {
+        "id": "6570cef86ac49c155da24bda92588eae06d5299f",
+        "title": "docs(ops): record storage recovery and unsigned app flow",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "87d37718093e85348c5416ae4fa7772756123930",
+        "title": "fix(identity): share linked profiles and restore email verification",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/IDENTITY.md, docs/MAIL.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "d33e885a5ec3788062e68f02f2f406de7b10a0fe",
+        "title": "docs(ops): record profile and verification rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "85a84200116376713c3dd5ef5be3202f0e578519",
+        "title": "fix(skill): require actionable identity setup and sync integration",
+        "detail": "Changed areas: skills/integrate-xcenter-id."
+      },
+      {
+        "id": "abafcd587811f3553c8b0f333b26a6fc67a5f6d6",
+        "title": "docs(queue): checkpoint integration and verification work",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      }
+    ]
+  },
+  "0.7.0": {
+    "revision": "a28fd8c062b7fe0366014efd6fa7643545fe6433",
+    "commits": [
+      {
+        "id": "1aeefb55c30fb2e5e3019d58d4f0154bbde5faf5",
+        "title": "feat(mail): add protected client access and dashboard aliases",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, docs/ACTIVE_TASKS.md, docs/MAIL.md, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "f21afc2122a8b926c84a0f42d7023f6de36bfd77",
+        "title": "fix(mail): polish address states and portable TLS tests",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "2ce79c58cec6524c7380ca0201ddfa16e3a1d8fd",
+        "title": "docs(mail): record verified production relay rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/MAIL.md, docs/operations, uads.json."
+      },
+      {
+        "id": "a28fd8c062b7fe0366014efd6fa7643545fe6433",
+        "title": "docs(qa): record mail checks and native preview submission",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/reports."
+      }
+    ]
+  },
+  "0.6.0": {
+    "revision": "7bf1f0f791cbdafc21424f26f4549e975c7bb672",
+    "commits": [
+      {
+        "id": "d0927a0dcdeac17a4de0c44675387c2633cb956c",
+        "title": "feat(skill): add secure X-Center ID integration guidance",
+        "detail": "Changed areas: docs/INTEGRATION.md, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "9e0584615b212ca99698c09753f5025c2ba8d2af",
+        "title": "feat(accounts): renew admin access and verify email through signed inbound mail",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, docs/MAIL.md, docs/SECURITY.md and 5 more."
+      },
+      {
+        "id": "c0bd5c347983ffabf1eb86674db0706c6f84a121",
+        "title": "fix(mail): distinguish receiver connection errors and record rollout",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/MAIL.md, docs/operations, services/api."
+      },
+      {
+        "id": "d8bf0e58210b454073c46da24688b5dd345653c2",
+        "title": "docs(operations): record verified rollout and remaining mail gates",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations, docs/reports."
+      },
+      {
+        "id": "04f071a04d08eb918c7a5bf527201a479caaf7ca",
+        "title": "fix(ci): parse certificate fingerprints across apksigner versions",
+        "detail": "Changed areas: .github/workflows, scripts/apk-certificate.awk."
+      },
+      {
+        "id": "0095197c30c10c07592e08e63497cdac21e09294",
+        "title": "feat(platform): add hosted app data and reorganize account management",
+        "detail": "Changed areas: apps/dashboard, config/performance-budgets.json, config/release-metadata.json, docs/ACTIVE_TASKS.md, docs/API.md, docs/DEVELOPMENT.md and 12 more."
+      },
+      {
+        "id": "9d1df9b4ce573d829601a94901bb21555d6b00a0",
+        "title": "fix(ci): include certificate parser directory in sparse checkout",
+        "detail": "Changed areas: .github/workflows."
+      },
+      {
+        "id": "7bf1f0f791cbdafc21424f26f4549e975c7bb672",
+        "title": "docs(verification): record private native preview and email pause",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/reports."
+      }
+    ]
+  },
+  "0.5.0": {
+    "revision": "c63f267910472c20db74163c42b22cfcf8533029",
+    "commits": [
+      {
+        "id": "546e6336cc69d23ade2c8711c2dd291fe52a7336",
+        "title": "feat(account): add admin moderation and mailbox support",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/SUPPORT.md, services/api, uads.json."
+      },
+      {
+        "id": "ae3de187a685b1cfc88c393ab3880317d9417507",
+        "title": "docs(queue): record native preview build receipt",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "3c414967061fe78253b56ecc91b35c418d0268d5",
+        "title": "feat(mail): delete selected inbox messages together",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/MAIL.md, services/api."
+      },
+      {
+        "id": "d5a4551294c4effdfd8ff4e5168538c373a475f5",
+        "title": "feat(account): separate locking and approve username changes",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, docs/SUPPORT.md, services/api."
+      },
+      {
+        "id": "ec9c8ac840d2394cd8bbc1904322a192576474dc",
+        "title": "fix(ci): explicitly sign the final Android APK",
+        "detail": "Changed areas: .github/workflows, docs/ACTIVE_TASKS.md, docs/RELEASES.md."
+      },
+      {
+        "id": "c63f267910472c20db74163c42b22cfcf8533029",
+        "title": "docs(queue): record build retry and five-hour checkpoint",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      }
+    ]
+  },
+  "0.4.0": {
+    "revision": "1f10dc86e5923f36bfc71be724a5ed095d5cec68",
+    "commits": [
+      {
+        "id": "ff24785ef60b7db3a9daf5b8b5f462d7d7c98def",
+        "title": "feat(sharing): add friend file grants and private address controls",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/FRIENDS.md, docs/INDEX.md, docs/MAIL.md, docs/RELEASES.md and 1 more."
+      },
+      {
+        "id": "4100f299461baa238d041469f8ab7c475aa1a291",
+        "title": "docs(operations): checkpoint SMTP rollout and pending verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/MAIL.md."
+      },
+      {
+        "id": "fbb56117d39614808aaaa3cf3bbceb79925ab4d4",
+        "title": "feat(sharing): let friends share publisher-approved saved places",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/FRIENDS.md, services/api."
+      },
+      {
+        "id": "b2331e46a47a382c485eb6e2f1601cd253e32ca6",
+        "title": "fix(mail): make older inbox messages accessible",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/FRIENDS.md, docs/MAIL.md, services/api."
+      },
+      {
+        "id": "b76b48af3deeb4de55ae2d2671cd947a171feb7b",
+        "title": "fix(permissions): hide unlinked apps from the directory",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/IDENTITY.md, services/api."
+      },
+      {
+        "id": "6fd0a227c00b7117388048b474e600498479c368",
+        "title": "feat(i18n): localize core mailbox actions across clients",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, docs/FRIENDS.md."
+      },
+      {
+        "id": "6ccca0e769eb96802a64ae2a3c35a58fa82b88df",
+        "title": "feat(mail): open a dedicated native composer",
+        "detail": "Changed areas: apps/dashboard, docs/MAIL.md."
+      },
+      {
+        "id": "a2b5fc78c2aed5049969f9afdcf17b3a4244b2b8",
+        "title": "fix(ci): verify Android release signing identity",
+        "detail": "Changed areas: .github/workflows, docs/RELEASES.md."
+      },
+      {
+        "id": "877704268913267f476ed9ac5a07f4955ab36e51",
+        "title": "docs(qa): record isolated account verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/TESTING.md."
+      },
+      {
+        "id": "f2d37966e53d8e7744b861dec2e5d4aded339919",
+        "title": "feat(mail): give messages dedicated readers",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/MAIL.md, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "7116d655c8a604e0cf88c72601e6e850508656d6",
+        "title": "fix(ci): require strict Android bundle signature verification",
+        "detail": "Changed areas: .github/workflows, docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/TESTING.md."
+      },
+      {
+        "id": "28b4b2c0324a1ccabf5ec14472e55c8c7b96f761",
+        "title": "fix(deps): patch Expo fingerprint glob matching",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/SECURITY.md."
+      },
+      {
+        "id": "1f10dc86e5923f36bfc71be724a5ed095d5cec68",
+        "title": "docs(queue): checkpoint at the weekly usage threshold",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      }
+    ]
+  },
+  "0.3.0": {
+    "revision": "62b523a10fb08625c54e46c1fcfeabe9d3c6c009",
+    "commits": [
+      {
+        "id": "703c9683d67f6ecf367cb1304055377b98c40b5f",
+        "title": "feat(identity): add native account management and app linking",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, docs/IDENTITY.md, docs/MAIL.md and 3 more."
+      },
+      {
+        "id": "7c195fedcb86ca15f171a152a516bf69b86521e2",
+        "title": "feat(expo): add registered sign-in entry and refresh account on return",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, docs/operations, packages/expo, uads.json."
+      },
+      {
+        "id": "e087385f4b617f1ca99294cc2d2cfabdd82d8c13",
+        "title": "feat(web): refine permissions, developer profiles and mail",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, docs/IDENTITY.md, docs/MAIL.md and 2 more."
+      },
+      {
+        "id": "4abe542c205cc19ee262fff3071c6a9cce515c46",
+        "title": "docs(release): record web rollout and native artifacts",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "9916ac63b66b0f1c00c092fd8695a670ef76ff5e",
+        "title": "feat(mail): add private message reading and cleanup",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/MAIL.md, services/api."
+      },
+      {
+        "id": "9ec3b406c0d677bdf7456859ab0c81ea16f35432",
+        "title": "fix(identity): revoke unlinked grants and support encrypted account renames",
+        "detail": "Changed areas: docs/IDENTITY.md, services/api."
+      },
+      {
+        "id": "be3ae5ec94efcb884eea5a7b6767ae65f29fac93",
+        "title": "docs(repo): brand the renamed X-Center ID repository",
+        "detail": "Changed areas: README.md, docs/ACTIVE_TASKS.md, docs/BRANDING.md, docs/assets, uads.json."
+      },
+      {
+        "id": "62b523a10fb08625c54e46c1fcfeabe9d3c6c009",
+        "title": "feat(account): improve signup, consent, mailbox and native dashboard",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, docs/IDENTITY.md, docs/MAIL.md, docs/RELEASES.md and 4 more."
+      }
+    ]
+  },
+  "0.2.0": {
+    "revision": "5eb0d8fe2d7b0d6777cbc2f3472738e5b629f0ee",
+    "commits": [
+      {
+        "id": "ba3e258b7f1353adf837e402743f4e61232c3f09",
+        "title": "feat(identity): add OIDC clients, sample apps and X-Center mail foundations",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md, docs/BRANDING.md, docs/IDENTITY.md, docs/INDEX.md and 2 more."
+      },
+      {
+        "id": "cab67aafce39178b68bf4adf7b97fdef62a163fb",
+        "title": "chore(identity): reserve infrastructure names and retain backups",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, docs/operations, services/api."
+      },
+      {
+        "id": "bf7071da20c3fd6911f20b573ac076650ebd810d",
+        "title": "feat(mail): add authenticated mailbox submission and document production checks",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md, docs/MAIL.md, docs/operations, services/api and 1 more."
+      },
+      {
+        "id": "1cf827320d8654d30188c3e538338c0f5beb9ec0",
+        "title": "docs(release): record public identity and native build receipt",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "b22eac8ace89243243b8d0e681e8e10a9c680864",
+        "title": "feat(identity): redesign the account manager and sign-in",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, services/api."
+      },
+      {
+        "id": "4889606662302335b3e23c1b6c93158716183923",
+        "title": "docs(identity): record dashboard verification and rollback",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/MAIL.md, docs/operations."
+      },
+      {
+        "id": "9d37dc330f5b8804bae700099a2e437d33d671d4",
+        "title": "feat(identity): improve web layout and account management",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, docs/IDENTITY.md, packages/expo and 1 more."
+      },
+      {
+        "id": "125906ba46cb30936de8ba63096844dbb492c528",
+        "title": "docs(identity): record responsive dashboard deployment",
+        "detail": "Changed areas: docs/operations."
+      },
+      {
+        "id": "5eb0d8fe2d7b0d6777cbc2f3472738e5b629f0ee",
+        "title": "docs(release): record native preview submission",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      }
+    ]
+  },
+  "0.1.0": {
+    "revision": "a8ea58f1bd551ae7fe786f98683fad358d508e9c",
+    "commits": [
+      {
+        "id": "0a5c489531ad22ffba817d57bd91fa28877ebeba",
+        "title": "feat(dashboard): start Expo account manager and document legacy system",
+        "detail": "Changed areas: .github/workflows, AGENTS.md, apps/dashboard, config/uads-requirements.json, config/uads-schema.json, docs/ACTIVE_TASKS.md and 7 more."
+      },
+      {
+        "id": "dbd7e0580c633acb0fc55668c0494d3cb6cbb590",
+        "title": "fix(legacy): disable archived server by default",
+        "detail": "Changed areas: docs/SECURITY.md, index.js."
+      },
+      {
+        "id": "009c7e0973ba27a6cd192c29f61aea3c6055fa0a",
+        "title": "feat(api): add encrypted account-scoped records and app grants",
+        "detail": "Changed areas: .github/workflows, docs/API.md, services/api."
+      },
+      {
+        "id": "8dd46ce2c63c6fb6781e99089f26eee0b793c44d",
+        "title": "feat(web): redesign Expo landing page and add offline shell",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DASHBOARD.md, docs/INDEX.md, uads.json."
+      },
+      {
+        "id": "09731ea34fca81fc5db45c1c40c66fcf4b58f8d1",
+        "title": "feat(api): require approved confidential app registrations",
+        "detail": "Changed areas: docs/API.md, services/api."
+      },
+      {
+        "id": "39e10476912b3ddec884f5d0d485922d1b9151d4",
+        "title": "feat(dashboard): add developer portal and shared account entry package",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/INTEGRATION.md, docs/XCENTER_PREVIEW.md and 1 more."
+      },
+      {
+        "id": "a7ca739b1ad98cedb0cc17bfae4f962326cf4fe4",
+        "title": "ci(preview): add parallel native artifact jobs",
+        "detail": "Changed areas: .github/workflows, docs/ACTIVE_TASKS.md, docs/RELEASES.md."
+      },
+      {
+        "id": "aada8a67ba63de002765f07cf27fb7f78b18850a",
+        "title": "feat(expo): add native browser authorization helper",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INTEGRATION.md, docs/XCENTER_PREVIEW.md, packages/expo, uads.json."
+      },
+      {
+        "id": "b59ee419d40d2bc6c0c38e3c4719334013cbe119",
+        "title": "feat(account): add X-Center ID passkeys and native tabs",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, packages/expo, services/api."
+      },
+      {
+        "id": "a545d8f45880fd429319d05df1a13c985a94badf",
+        "title": "fix(web): serve scoped Expo font assets",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "b18a707a221ac017d42902328d380c1e149d2166",
+        "title": "docs(account): record live X-Center ID deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/XCENTER_ID.md."
+      },
+      {
+        "id": "a8ea58f1bd551ae7fe786f98683fad358d508e9c",
+        "title": "docs(account): checkpoint live verification and pending integration",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/XCENTER_ID.md."
+      }
+    ]
+  },
+  "authnjs-1.0.0": {
+    "revision": "6ef10669d048f838ef7bf1bf7faa3c6aeb1ad35a",
+    "commits": [
+      {
+        "id": "6ef10669d048f838ef7bf1bf7faa3c6aeb1ad35a",
+        "title": "AuthNJS First Commit",
+        "detail": "Changed areas: .hintrc, .vscode/settings.json, HTML/about.html, HTML/assets, HTML/auth, HTML/dashboard and 8 more."
+      }
+    ]
+  }
+}

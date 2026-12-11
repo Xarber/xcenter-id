@@ -10,4 +10,16 @@ Connected apps use their configured image or a default app icon. Historical exam
 
 Developer documentation is public at `/docs` and explains actual package distribution, registration, callback ownership, token validation and hosted data. The SDK is not published to a public npm registry. See INTEGRATION.md and HOSTED_DATA.md.
 
-Web drawer motion respects Reduced Motion; native presents a short system modal transition and retains accessible labels and selected tab state. Native device execution, screen-reader review and full dynamic-text validation require separate runtime evidence.
+The native drawer uses Expo-compatible Gesture Handler and Reanimated around the entire tab host. It opens from the left with an edge swipe or the menu button. Swipe it closed, tap outside, pick a destination, or use Android Back. The drawer background fills the screen while the account switcher and sign-out stay above the bottom system inset. Web drawer motion respects Reduced Motion. Native device execution, screen-reader review and full dynamic-text validation require separate runtime evidence.
+
+On native, Devices opens a separate **Device sign-in** page with an on-demand QR scanner and six visible code slots. The slots use one input per platform so a full code can be pasted or entered with a screen reader. Entering or scanning a code opens review only after an explicit action. The issuer still shows the requesting app and requires confirmation before approving the sign-in. The web device page preserves its standard form and server-side confirmation.
+
+## Native tab ownership and web account shell (1.2.0)
+
+The native bottom bar derives its selected tab from the current displayed route. Home owns sidebar-only pages, except Permissions belongs to Apps. Selecting a primary tab still opens that primary page. A permission target is part of the parent navigation state, not state in the Apps section that unmounts. The selected app therefore survives direct navigation to Permissions, and All linked apps clears the target.
+
+The ordinary authenticated web dashboard now uses validated same-origin history navigation. Account identity is rechecked before loading the next page's content; the existing shell remains visible, with a section-shaped loading skeleton instead of a blocking account-opening screen. File-folder and mailbox-message history remain owned by their respective pages. Full document navigation remains for sign-in, account changes, sensitive continuations and downloads. Navigating out of Files invokes its secure-folder leave request, including on component unmount. On account identity change the shell reloads, rather than reusing another account's state. Loading placeholders are decorative and labeled for assistive technology, with static rendering when Reduced Motion is enabled.
+
+### Additional-account sign-in and system-browser approvals
+
+The additional-account form has a cancel action that aborts conditional WebAuthn and returns to the validated prior account page or authorization continuation. It does not sign out the active account. The desktop browser approval now provides a separate chooser for existing saved accounts and adding another account; named sign-in requests restrict selection to the matching username. Each choice returns to explicit approval, not automatic authorization. Browser session switching and approval remain separate, with origin and proof checks. The native-session browser page also exposes other saved accounts and the add-account flow.

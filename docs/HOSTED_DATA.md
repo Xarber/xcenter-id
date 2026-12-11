@@ -1,14 +1,18 @@
 # Hosted application database
 
-The identity service provides an encrypted JSON document database for active, administrator-verified registered apps. This is separate from account files, the historical sample-data store and the internal identity database. Its entry point is `services/api/application-data.mjs`; storage is `app-data.sqlite`, encrypted with a dedicated HKDF-derived key. Never upload or execute arbitrary SQL or database files.
+The identity service provides encrypted JSON storage for active registered apps. This is separate from account files, the historical sample-data store and the internal identity database. Its entry point is `services/api/application-data.mjs`; storage is `app-data.sqlite`, encrypted with a dedicated HKDF-derived key. Never upload or execute arbitrary SQL or database files.
 
 ## Namespaces and credentials
 
-An app's user access token needs the `app_data` scope. The server resolves its actual client and account from the provider, checks the active registration, verification and current grant, and never accepts a caller-supplied owner. Public native clients use the same supported data scope with PKCE and verified HTTPS callbacks. Existing legacy saved-place APIs retain their separate confidential-client restriction.
+An app's user access token needs the `app_data` scope. The server resolves its actual client and account from the provider, checks the active registration and current grant, and never accepts a caller-supplied owner. Public native clients use the same supported data scope with PKCE and verified HTTPS callbacks.
 
-Publishers can create one-time backend keys from the application's database page after passkey confirmation. Only a SHA-256 digest is stored. A key is scoped to one app and its app-owned namespace. It cannot impersonate a user, access user-owned private records or another app's database. Keep it off mobile clients. Replacing or revoking the key takes effect on the next request. Locking/deleting the publisher, restricting/deleting the app or removing app verification disables database access and public reads.
+Administrator-verified publishers can create one-time backend keys from the application's database page after passkey confirmation. Only a SHA-256 digest is stored. A key is scoped to one app and its app-owned namespace. It cannot impersonate a user, access user-owned private records or another app's database. Keep it off mobile clients. Replacing or revoking the key takes effect on the next request. Locking/deleting the publisher, restricting/deleting the app or removing app verification disables app-owned database access and public reads.
+
+All active registered apps can use private, user-owned storage with `app_data`, including before administrator verification. Service keys, anonymous public records, and publishing cross-app collections require verification. User-owned storage is charged to the user’s quota.
 
 ## Record API
+
+Record reads and list entries include `sha256`, the lowercase SHA-256 of the UTF-8 JSON bytes stored for the record's data. The hash excludes the ID, revision and visibility or sharing flags. Object field order and array order follow the stored JSON. Normal reads, public and delegated reads, and container record metadata use the same digest. The file hash instead covers the uploaded bytes. Use IDs for lookup and revisions for optimistic concurrency.
 
 - `GET /v1/apps/:client/data/:collection` lists the caller's records and records explicitly shared with that caller in the same app.
 - `GET /v1/apps/:client/data/:collection/:id` reads one authorized record.
@@ -47,4 +51,35 @@ The normal user-token route stores records in the owner's account container for 
 
 The existing encrypted records already carry the app and owner IDs, so this accounting change preserves IDs, revisions, permissions, payloads, and API paths. Existing records are counted under their owner immediately. Writes that increase usage are blocked when the corresponding quota is full. Reads and deletions remain available. Both namespaces share the encrypted SQLite storage engine. The account quota covers hosted records, account metadata, mail and files. This change does not relocate records to a different physical volume.
 
-Unlinking deletes that app's hosted records and saved places from the user's account, removes its incoming and outgoing grants and ends its account access. The publisher's service records and other users' records are outside that deletion. The app storage capacity editor in Administration changes the publisher service database quota. The developer page shows usage without providing a capacity editor.
+Unlinking deletes that app's hosted records and files from the user's account, removes its incoming and outgoing grants and ends its account access. The publisher's service records and other users' records are outside that deletion. The app storage capacity editor in Administration changes the publisher service database quota. The developer page shows usage without providing a capacity editor.
+
+## Cross-app consent and read-only account folders
+
+Cross-app requests are grouped under the linked publisher's name and current icon. Requests from an unlinked publisher are declined. The issuer omits switches for them, ignores submitted approvals for them, and checks the link again on every read. Linking the publisher later makes it possible to approve the request. Unlinking clears associated cross-app grants.
+
+All linked app containers containing data appear by default in account Files with their total size. Settings → Show all app containers can hide containers with no browseable content; it never hides browseable files. Developer Apps → Show my apps’ records enables private records and non-browseable files only in the developer’s own linked account for their own active app. It does not grant access to anyone else’s records, and service storage remains separately authorized. Existing legacy enabled preferences initialize the account-wide developer setting; the per-app visibility switch is retired. Record writes continue to use revisions and preserve sharing settings. The first-party `GET/POST /account/file-container-preferences` reads or updates one boolean (`showAll` or `developerRecords`) using the signed-in account and mutation intent. Older per-app visibility writes are compatible no-ops.
+
+The dashboard Permissions directory lists linked apps. Applications declare cross-app collection requests under their own registration and X-Center ID presents the eligible requests in sign-in and reauthorization. Incoming and outgoing sections show the other app and a switch for each request. The dashboard no longer creates arbitrary cross-app grants. Active linked apps retain private user-container storage before verification; app-owned service storage still requires verification.
+
+
+## Developer permissions and configuration
+
+Open a registered app and choose **Manage app storage** or **Manage sharing requests**. To publish data for user-approved cross-app reads, a verified app adds collection names under **Published collections**. To request access, select a source app and one of its published collections under **Permissions requested from other apps**. Enter a user-facing title. An optional permission name uses lowercase letters, digits, underscores or dashes. The optional description and icon appear in consent. The source client ID and collection remain the access key. Removing a collection or a request revokes matching cross-app grants.
+
+**App configuration** exports editable JSON from the selected registration. Start from its exported document, edit it, and apply it after confirming your identity. The version 1 fields are:
+
+| Field | Format |
+| --- | --- |
+| `profile` | `name`, `description`, GitHub `repository` URL or empty string, exact `callbacks` array, and `icon` containing base64 PNG/JPEG or `null`. |
+| `requirements` | `email` and `age_range` booleans. Clients must request active required scopes. |
+| `access` | `private`, `allowRequests`, and `readerTrust` set to `secure`, `verified`, or `any`. Allowlisting stays in the app access screen. |
+| `storage` | `shared` array and `requests` array. Retired `showInFiles` input is ignored for compatibility. Pending registrations export `null`. |
+
+A request has `source` (source client ID), `collection`, and `label` (the title). Optional fields include `name`, `description`, and `icon` selected from `records`, `folder`, `photo`, `calendar`, `location`, `heart`, and `shield`. Service storage and publishing require app verification, as does showing app folders in Files. Profile changes retain the verified callback origin and require app re-verification. The document excludes credentials, app approvals, user grants, capacity and database contents. Import applies to the selected registration only. Activation and consent still use their own flows.
+
+The first-party configuration route is `GET /account/developer/apps/:id/configuration`, returning `{ configuration, revision }`. The portal sends that revision with the updated configuration in a first-party `PUT`, requiring a recent passkey confirmation and rejecting stale edits. Registration and data settings are committed together. OAuth relying parties continue to use the documented authorization and data endpoints.
+
+
+## Backups and encryption
+
+[App snapshots](APP_SNAPSHOTS.md) capture a linked user's records, files or a selected subset. They share unchanged stored data across snapshots and expose a backup ID and SHA-256 manifest fingerprint. [Encryption and ADP](https://id.xcenter.it/docs/encryption) describes standard storage and the protected-storage compatibility declaration.

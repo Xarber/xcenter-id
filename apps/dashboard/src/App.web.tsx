@@ -1,10 +1,43 @@
-import ReleaseNotes from './ReleaseNotes.web';
-import {currentRelease,seenReleaseKey} from './release-info';
+import {primaryTabFor} from './native-navigation';
+import DesktopEnrollment from './DesktopEnrollment.web';
+import {desktopAddPasskey} from './desktop-approval.web';
+import ContainerPreferences from './ContainerPreferences.web';
+import Skeleton,{skeletonKind} from './Skeleton.web';
+import {
+  dashboardRoute,sameNestedRoute,routeKey,
+  addAccountHref,cancelAddAccount,
+  WebTabMemory,webTabIds,type WebTabId
+} from './web-navigation';
+import AppBackups from './AppBackups.web';
+import AccountActivity from './AccountActivity.web';
+import FinderApproval from './FinderApproval.web';
+import PasskeyCleanup from './PasskeyCleanup.web';
+import {removeFolderPasskeys} from './SecureFolderDialog.web';
+import {signalAcceptedLoginCredentials} from './passkey-signals';
+// Only reconcile the login credential user handle after successful passkey
+// authentication. Folder credentials have their own independent user handles.
+async function reconcileLoginPasskeys(authenticatedId:string){
+  if(!window.PublicKeyCredential?.signalAllAcceptedCredentials)return;
+  try{
+    const {account}=await api('me');
+    await signalAcceptedLoginCredentials(PublicKeyCredential,location.hostname,account,authenticatedId);
+  }catch{/* Password manager support is optional; sign-in has already succeeded. */}
+}
+
+import {developerModeKey,useDeveloperPanel} from './developer-panel';
+import SignInQr, {isDesktopDashboard,type SignInApp} from './SignInQr.web';
+import AccountSwitcher, {type BrowserAccount} from './AccountSwitcher.web';
+import {confirmIdentity} from './Reauthenticate.web';
+import ReleaseNotes, {DeveloperRelease, FullRelease, ReleaseArchive} from './ReleaseNotes.web';
+import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,releaseId,seenReleaseKey} from './release-info';
 import TrustBadges from './TrustBadges.web';
 import {introduction} from './introduction';
+import screenshots from '../public/assets/onboarding/manifest.json';
 import MailClients from './MailClients.web';
 import ApplicationStorage from './ApplicationStorage.web';
 import DeveloperDocumentation from './DeveloperDocumentation.web';
+import EncryptionDocumentation from './EncryptionDocumentation.web';
+import SdkReference from './SdkReference.web';
 import PreferenceControls from './PreferenceControls.web';
 import {parsePreferences,preferencesKey,type Preferences} from './preferences';
 import {setAccountLanguage} from './account-locale';
@@ -13,22 +46,24 @@ import { SupportPage } from './Support.web';
 import FriendsPage from './FriendsPage.web';
 import { accountMessage } from './account-locale';
 import { accountGreeting, accountShortcuts, accountStatus } from './account-overview';
-import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import { browserSupportsWebAuthnAutofill, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import {
   Menu, ArrowDownRight, ArrowLeft, ArrowRight, ChevronRight, CircleHelp, Code2, Fingerprint, FolderOpen,
-  Grid2X2, HardDrive, IdCard, KeyRound, Laptop, LockKeyhole, LogOut, Mail, MapPin, Settings, ShieldCheck, UserRound, X,
+  Grid2X2, Home, Smartphone, HardDrive, IdCard, KeyRound, Laptop, LockKeyhole, LogOut, Mail, MapPin, QrCode, Settings, ShieldCheck, UserRound, X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import DeveloperPortal from './DeveloperPortal';
-import { AdminPage, ConnectedApps, DevicesPage, FilesPage, MailPage } from './AccountSections.web';
+import { Activity,Fragment,useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {WebAudioContext,createWebAudioSession,useWebAudioState} from './web-audio-context.web';
+import DeveloperPortal from './DeveloperPortal.web';
+import MailPage from './MailPage.web';
+import { AdminPage, ConnectedApps, DevicesPage, FilesPage } from './AccountSections.web';
 import PermissionsPage from './PermissionsPage.web';
 import ProfilePage from './ProfilePage.web';
-import { api, type Account } from './web-account';
+import { api, AccountApiError, type Account } from './web-account';
 import { sample } from './sample';
 import './account-web.css';
 
 const sections = [
-  ['dashboard','Overview',Grid2X2],['profile','Profile',UserRound],['devices','Devices',Laptop],
+  ['dashboard','Overview',Grid2X2],['profile','Profile',UserRound],['devices','Devices',Smartphone],
   ['security','Sign-in & security',KeyRound],['apps','Apps',LayersIcon],['permissions','Permissions',ShieldCheck],
   ['storage','Data usage',HardDrive],['files','Files',FolderOpen],['friends','Friends',UserRound],['mail','Mail',Mail],['settings','Settings',Settings],
 ] as const;
@@ -49,10 +84,30 @@ const titles:Record<string,[string,string]> = {
   developer:['Developer apps','Register and verify apps that use X-Center ID.'],
   admin:['Administration','Manage X-Center ID account entitlements.'],
 };
-const introKey='authnjs.dashboard.onboarding.v1';
+
 
 function Logo({href='/dashboard'}:{href?:string}){
   return <a href={href} className="xc-brand"><img src="/authnjs-icon.svg" alt=""/><span>X-Center <b>ID</b></span></a>;
+}
+
+function ScreenshotGallery({close}:{close:()=>void}){
+  const dialog=useRef<HTMLDialogElement>(null);
+  const [selected,setSelected]=useState(screenshots.screenshots[0]);
+  useEffect(()=>{dialog.current?.showModal();},[]);
+  const asset='/assets/onboarding/'+selected.file;
+  return <dialog ref={dialog} className="xc-intro xc-tour" aria-labelledby="screenshot-heading" onCancel={event=>{event.preventDefault();close();}}>
+    <h2 id="screenshot-heading">Screenshots</h2>
+    <p>Web captures from {screenshots.version} with sample data.</p>
+    <div className="xc-stack"><label>Screen and device <select value={selected.file} onChange={event=>{
+      const shot=screenshots.screenshots.find(item=>item.file===event.target.value);
+      if(shot)setSelected(shot);
+    }}>
+      {screenshots.screenshots.map(shot=><option key={shot.file} value={shot.file}>{shot.feature} · {shot.deviceClass}</option>)}
+    </select></label>
+    <picture className="xc-tour-screenshot"><img src={asset} alt={selected.feature+' web screenshot'}/></picture>
+    <div className="xc-actions"><a href={asset} download={selected.file}>Download screenshot</a>
+      <button className="xc-button xc-secondary" onClick={close}>Done</button></div></div>
+  </dialog>;
 }
 
 function Intro({close}:{close:()=>void}){
@@ -61,34 +116,130 @@ function Intro({close}:{close:()=>void}){
   useEffect(()=>{dialog.current?.showModal();},[]);
   const page=introduction[step];
   const Icon=[UserRound,Grid2X2,ShieldCheck,Code2][step];
-  return <dialog className="xc-intro" ref={dialog} aria-labelledby="intro-title" onCancel={event=>{event.preventDefault();close();}}>
-    <button type="button" className="xc-close" aria-label="Close introduction" onClick={close}><X size={20}/></button>
-    <div className="xc-stack" aria-live="polite"><span className="xc-symbol xc-sky"><Icon size={24}/></span>
-      <small>{step+1} of {introduction.length}</small><h2 id="intro-title">{page.title}</h2><p>{page.description}</p></div>
-    <div className="xc-actions">{step>0&&<button className="xc-button xc-secondary" onClick={()=>setStep(step-1)}>Back</button>}
-      <button className="xc-button xc-primary" onClick={()=>step===introduction.length-1?close():setStep(step+1)}>{step===introduction.length-1?'Open dashboard':'Next'} <ArrowRight size={16}/></button></div>
+  return <dialog className="xc-intro xc-tour" ref={dialog} aria-labelledby="intro-title" onCancel={event=>{event.preventDefault();close();}}>
+    <img className="xc-intro-logo" src="/authnjs-icon.svg" alt="X-Center ID"/>
+    <div className="xc-stack xc-tour-step" key={step}><span className="xc-symbol xc-sky"><Icon size={24}/></span>
+      <small aria-live="polite">Step {step+1} of {introduction.length}</small><h2 id="intro-title">{page.title}</h2><p>{page.description}</p></div>
+    <picture className="xc-tour-screenshot">
+      <source media="(max-width: 640px)" srcSet={'/assets/onboarding/mobile-'+page.feature+'.png'}/>
+      <img src={'/assets/onboarding/desktop-'+page.feature+'.png'} alt={page.title+' shown with sample data'}/>
+    </picture>
+    <div className="xc-tour-progress" aria-hidden="true">{introduction.map((entry,index)=><span key={entry.title} data-active={index<=step}/>)}</div>
+    <div className="xc-actions"><button className="xc-button xc-secondary" onClick={close}>Skip</button>{step>0&&<button className="xc-button xc-secondary" onClick={()=>setStep(step-1)}>Back</button>}
+      <button className="xc-button xc-primary" onClick={()=>step===introduction.length-1?close():setStep(step+1)}>{step===introduction.length-1?'Open app':'Continue'} <ArrowRight size={16}/></button></div>
   </dialog>;
 }
 
 type SignInAction='signup'|'passkey'|'username-passkey'|'username'|'code';
 
-function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,create,continuation}:{
+function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,checkIncoming,create,onAutofill,continuation,adding,previousAccounts,onError,onCancel}:{
   signup:boolean;pending:SignInAction|null;notice:string;authenticate:(username?:string)=>void;
-  beginUsername:(username:string)=>Promise<{method:string;ticket?:string}|undefined>;
-  submitCode:(ticket:string,code:string)=>void;create:(username:string)=>void;continuation:string|null;
+  beginUsername:(username:string,method?:'code'|'incoming')=>Promise<{method:string;ticket?:string;canEmail?:boolean;canIncoming?:boolean;canPasskey?:boolean;emailLocked?:boolean;expires?:number;mailto?:string}|undefined>;
+  submitCode:(ticket:string,code:string)=>void;checkIncoming:(ticket:string,signal:AbortSignal)=>Promise<boolean>;create:(username:string)=>void;onAutofill:()=>void;continuation:string|null;adding:boolean;previousAccounts:BrowserAccount[];onError:(message:string)=>void;onCancel:()=>void;
 }){
-  const [username,setUsername]=useState('');
+  const [username,setUsername]=useState(new URLSearchParams(window.location.search).get('username')??'');
   const [ticket,setTicket]=useState('');
   const [code,setCode]=useState('');
   const [offerPasskey,setOfferPasskey]=useState(false);
-  const [motionPaused,setMotionPaused]=useState(false);
+  const [canPasskey,setCanPasskey]=useState(true);
+  const [offerEmail,setOfferEmail]=useState(false);
+  const [offerIncoming,setOfferIncoming]=useState(false);
+  const [emailLocked,setEmailLocked]=useState(false);
+  const [incoming,setIncoming]=useState<{ticket:string;mailto:string;expires:number}|null>(null);
+  const [expires,setExpires]=useState(0);
+  const [expired,setExpired]=useState(false);
+  useEffect(()=>{setExpired(false);if(!expires)return;const timer=setTimeout(()=>setExpired(true),Math.max(0,expires-Date.now()));return ()=>clearTimeout(timer);},[expires]);
+  const pollIncoming=useEffectEvent(checkIncoming);
+  const reportPoll=useEffectEvent(onError);
+  useEffect(()=>{
+    if(!incoming||expired)return;
+    const controller=new AbortController();
+    let timer:ReturnType<typeof setTimeout>;
+    async function check(){
+      if(controller.signal.aborted||!incoming)return;
+      try{
+        if(await pollIncoming(incoming.ticket,controller.signal))return;
+      }catch(error){
+        if(!controller.signal.aborted)reportPoll(error instanceof Error?error.message:'Could not check sign-in.');
+        if(!(error instanceof TypeError))return;
+      }
+      if(!controller.signal.aborted)timer=setTimeout(check,4000);
+    }
+    timer=setTimeout(check,1000);
+    return ()=>{controller.abort();clearTimeout(timer);};
+  },[incoming,expired]);
+  function resetEmail(){
+    setTicket('');setCode('');setIncoming(null);setExpires(0);onError('');
+  }
+  function returnToUsername(){resetEmail();setOfferPasskey(false);setOfferEmail(false);setOfferIncoming(false);setEmailLocked(false);}
+  async function requestEmail(method:'code'|'incoming'){
+    autofill.current?.abort();
+    const result=await beginUsername(username,method);
+    if(!result?.ticket)return;
+    setTicket(result.ticket);setCode('');setExpires(result.expires??0);
+    if(method==='incoming'&&result.mailto&&result.expires)setIncoming({ticket:result.ticket,mailto:result.mailto,expires:result.expires});
+  }
+  const [browserSignIn,setBrowserSignIn]=useState<{username?:string;signup?:boolean}|null>(null);
+  const browserPasskeys=isDesktopDashboard&&(!continuation||continuation.startsWith('/files'));
+  function usePasskey(value?:string){
+    autofill.current?.abort();
+    if(browserPasskeys)setBrowserSignIn({username:value});
+    else authenticate(value);
+  }
+  const [qr,setQr]=useState(new URLSearchParams(window.location.search).get('qr')==='1');
+  const [app,setApp]=useState<SignInApp|null>(null);
+  const appPath=continuation?.startsWith('/interaction/')?continuation:null;
+  useEffect(()=>{
+    if(!appPath)return;
+    const request=new AbortController();
+    void fetch(appPath+'?qr=info',{cache:'no-store',signal:request.signal}).then(async response=>{
+      if(response.ok)setApp(await response.json());
+    }).catch(()=>{});
+    return ()=>request.abort();
+  },[appPath]);
+  const canUseQr=!continuation||continuation.startsWith('/native-session?')||!!app?.canApproveRemotely;
   const busy=pending!==null;
-  const suffix=continuation?'?continue='+encodeURIComponent(continuation):'';
-  return <div className="xc-auth">
-    <header><Logo href="/"/><a href="/docs" className="xc-text-link">Developer documentation <ArrowDownRight size={15}/></a></header>
-    <div className="xc-auth-grid">
-      <div className="xc-auth-visual">
-        <div className="xc-constellation" aria-hidden="true" data-paused={motionPaused}>
+  const query=new URLSearchParams();
+  if(continuation)query.set('continue',continuation);
+  if(adding){query.set('addAccount','1');const returnTo=new URLSearchParams(location.search).get('returnTo');if(returnTo)query.set('returnTo',returnTo);}
+  const suffix=query.size?'?'+query:'';
+  const choose=previousAccounts.length>0&&!adding&&!signup&&(!continuation||!!appPath);
+  const autofill=useRef<AbortController|null>(null);
+  const completedAutofill=useEffectEvent(onAutofill);
+  const autofillAvailable=!isDesktopDashboard&&!signup&&!choose&&!qr&&!ticket&&!busy&&!offerPasskey;
+  useEffect(()=>{
+    if(!autofillAvailable||!window.PublicKeyCredential?.parseRequestOptionsFromJSON)return;
+    const request=new AbortController();
+    autofill.current=request;
+    let pickedCredential=false;
+    async function discover(){
+      if(!await browserSupportsWebAuthnAutofill()||request.signal.aborted)return;
+      const options=await api('login/options',{addAccount:adding,autofill:true},'POST',request.signal);
+      if(request.signal.aborted)return;
+      const publicKey=PublicKeyCredential.parseRequestOptionsFromJSON({...options,allowCredentials:[]});
+      const credential=await navigator.credentials.get({publicKey,mediation:'conditional',signal:request.signal});
+      if(!credential||request.signal.aborted)return;
+      pickedCredential=true;
+      try{
+        await api('login/finish',{response:(credential as PublicKeyCredential).toJSON(),addAccount:adding,autofill:true});
+      }catch(error){
+        if(error instanceof AccountApiError&&error.body?.code==='credential_removed')await removeFolderPasskeys([credential.id]);
+        throw error;
+      }
+      await reconcileLoginPasskeys(credential.id);
+      completedAutofill();
+    }
+    void discover().catch(error=>{
+      if(pickedCredential&&!request.signal.aborted)onError(error instanceof Error?error.message:'Could not use this passkey.');
+    });
+    return ()=>{request.abort();if(autofill.current===request)autofill.current=null;};
+  },[adding,autofillAvailable,onError]);
+  return <div className="xc-auth-night">
+    <div className="xc-auth">
+      <header><Logo href="/"/><a href="/docs" className="xc-text-link">Developer documentation <ArrowDownRight size={15}/></a></header>
+      <div className="xc-auth-grid xc-auth-night-grid">
+      <div className="xc-auth-visual xc-auth-desktop-art" aria-hidden="true">
+        <div className="xc-constellation" aria-hidden="true">
           <div className="xc-orbit xc-orbit-inner"/><div className="xc-orbit xc-orbit-outer"/>
           <div className="xc-auth-mark"><img src="/authnjs-icon.svg" alt=""/></div>
           <div className="xc-orbit-track">
@@ -100,49 +251,86 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,cre
             <div className="xc-service xc-service-lock"><LockKeyhole/></div>
           </div>
         </div>
-        <button className="xc-orbit-control" type="button" onClick={()=>setMotionPaused(value=>!value)}>{motionPaused?'Resume animation':'Pause animation'}</button>
         <div className="xc-auth-caption"><p>One account for X-Center</p><span>Profile, devices, and apps in one place.</span></div>
       </div>
       <div className="xc-card xc-auth-card">
-        <span className="xc-symbol xc-lavender">{signup?<IdCard size={24}/>:<Fingerprint size={24}/>}</span>
+
+        {app&&<div className="xc-auth-app">
+          <span className="xc-symbol xc-lavender">{app.icon?<img src={app.icon} alt=""/>:<Grid2X2 size={18}/>}</span>
+          <span>Signing into <strong>{app.name}</strong></span>
+        </div>}
+        <div className="xc-auth-icon-row"><span className="xc-symbol xc-lavender">{signup?<IdCard size={24}/>:<Fingerprint size={24}/>}</span>
+          {adding&&<button type="button" className="xc-auth-back-account" aria-label="Cancel adding account" title="Return to active account" disabled={busy} onClick={()=>{autofill.current?.abort();onCancel();}}><ArrowLeft size={18}/><span className="xc-avatar">{previousAccounts.find(entry=>entry.current)?.hasPicture?<img alt="" src={'/account/switcher/avatar/'+previousAccounts.find(entry=>entry.current)?.slot}/>:<UserRound size={17}/>}</span></button>}
+        </div>
+        {browserSignIn?<SignInQr key="browser" continuation={continuation} browser={browserSignIn} back={()=>setBrowserSignIn(null)}/>:qr&&canUseQr&&!signup?<SignInQr key="qr" continuation={continuation} back={()=>setQr(false)}/>:<>
+        {choose?<><h1>Select an account</h1><AccountSwitcher entries={previousAccounts} add={previousAccounts.length<3?'/signin?'+new URLSearchParams({...Object.fromEntries(query),addAccount:'1'}):undefined} destination={continuation??undefined} onError={onError}/></>:<>
         <h1>{signup?'Create your X-Center ID':'Sign in to X-Center ID'}</h1>
-        <p>{signup?'Choose your username, then save a passkey for it.':'Use your username or sign in directly with a passkey.'}</p>
-        {signup ? <form onSubmit={event=>{event.preventDefault();create(username);}}>
+        {(signup||!offerPasskey&&!ticket)&&<p>{signup?'Choose your username, then save a passkey for it.':'Use your username or sign in directly with a passkey.'}</p>}
+        {signup ? <form onSubmit={event=>{event.preventDefault();if(browserPasskeys)setBrowserSignIn({username,signup:true});else create(username);}}>
           <label>X-Center username<input name="username" autoComplete="username" spellCheck={false}
-            pattern="[A-Za-z][A-Za-z0-9]{2,23}" maxLength={24} required value={username} onChange={event=>setUsername(event.target.value)}/></label>
+            pattern={String.raw`[A-Za-z0-9._\-]{3,24}`} maxLength={24} required value={username} onChange={event=>setUsername(event.target.value)}/></label>
           <button type="submit" className="xc-button xc-primary xc-full" disabled={busy||!username.trim()}>
             <Fingerprint size={19}/>{busy?'Waiting for your passkey…':'Choose username and create passkey'}<ArrowRight size={17}/>
           </button>
         </form> : <>
-          {ticket?<form onSubmit={event=>{event.preventDefault();submitCode(ticket,code);}}>
+          {incoming?<div className="xc-stack">
+            <h2>Send an email to sign in</h2>
+            <p>Open the prepared message and send it from the verified address selected in Sign-in & security. Leave its subject and code unchanged. The request expires in five minutes.</p>
+            <a className="xc-button xc-primary xc-full" href={incoming.mailto}><Mail size={18}/> Open email</a>
+            <p role="status">{expired?'Request expired.':'Waiting for your email… Sign-in will finish automatically.'}</p>
+            <button className="xc-button xc-secondary" disabled={busy} onClick={resetEmail}>Choose another method</button>
+          </div>:ticket?<form onSubmit={event=>{event.preventDefault();if(!busy&&!expired&&code.length===6)submitCode(ticket,code);}}>
             <label htmlFor="signin-code">Email sign-in code</label>
             <input id="signin-code" name="one-time-code" type="text" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} pattern="[0-9]{6}"
-              autoFocus value={code} onChange={event=>setCode(event.target.value.replace(/\D/g,'').slice(0,6))} required/>
-            <p>Check your verified email for a six-digit code.</p>
-            <button className="xc-button xc-primary xc-full" disabled={busy||code.length!==6}>{pending==='code'?'Verifying…':'Verify code'} <ArrowRight size={17}/></button>
-            <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setTicket('');setCode('');}}>Use a different username</button>
-          </form>:<form onSubmit={event=>{
-            event.preventDefault();
-            if(offerPasskey){authenticate(username);return;}
+              autoFocus value={code} onChange={event=>{
+                const next=event.target.value.replace(/\D/g,'').slice(0,6);
+                setCode(next);
+                if(!busy&&!expired&&next.length===6&&next!==code)submitCode(ticket,next);
+              }} required/>
+            <p>Check your selected verified email. The six-digit code expires in five minutes or after three incorrect attempts.</p>
+            <button className="xc-button xc-primary xc-full" disabled={busy||expired||code.length!==6}>{pending==='code'?'Verifying…':'Verify code'} <ArrowRight size={17}/></button>
+            <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={resetEmail}>Choose another method</button>
+          </form>:offerPasskey?<div className="xc-stack">
+            <h2>{Number(canPasskey)+Number(offerEmail)+Number(offerIncoming)>1?'Choose how to sign in':'Sign in'}</h2><p>@{username}</p>
+            {emailLocked&&<p role="alert">Email sign-in is locked. Use your passkey to unlock the account, or contact support.</p>}
+            {canPasskey&&<button className="xc-button xc-primary xc-full" disabled={busy} onClick={()=>usePasskey(username)}><Fingerprint size={18}/> {pending==='username-passkey'?'Waiting for your passkey…':'Use passkey'}</button>}
+            {offerEmail&&<button className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>void requestEmail('code')}>Email me a verification code</button>}
+            {offerIncoming&&<button className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>void requestEmail('incoming')}>Send an email to sign in</button>}
+          </div>:<form onSubmit={event=>{
+            event.preventDefault();autofill.current?.abort();
             void beginUsername(username).then(result=>{
               if(result?.ticket)setTicket(result.ticket);
-              else if(result?.method==='passkey')setOfferPasskey(true);
+              else if(result?.method==='passkey'){
+                const passkey=result.canPasskey!==false,email=!!result.canEmail,incoming=!!result.canIncoming;
+                setOfferPasskey(true);setCanPasskey(passkey);setOfferEmail(email);setOfferIncoming(incoming);setEmailLocked(!!result.emailLocked);
+                if(Number(passkey)+Number(email)+Number(incoming)===1){
+                  if(passkey)usePasskey(username);else void requestEmail(email?'code':'incoming');
+                }
+              }
             });
           }}>
-            <label>X-Center username<input autoComplete="username webauthn" name="username" spellCheck={false}
-              value={username} onChange={event=>{setUsername(event.target.value);setOfferPasskey(false);}} placeholder="Your username" required/></label>
-            {offerPasskey&&<p>Use a passkey to sign in to this account.</p>}
-            <button className="xc-button xc-primary xc-full" disabled={busy || !username.trim()}>{pending==='username'?'Checking username…':pending==='username-passkey'?'Waiting for your passkey…':offerPasskey?'Use passkey':'Continue'} <ArrowRight size={17}/></button>
+            <label>X-Center username<input autoComplete={isDesktopDashboard?"username":"username webauthn"} name="username" spellCheck={false}
+              value={username} onChange={event=>setUsername(event.target.value)} placeholder="Your username" required/></label>
+            <button className="xc-button xc-primary xc-full" disabled={busy||!username.trim()}>{pending==='username'?'Checking username…':'Continue'} <ArrowRight size={17}/></button>
           </form>}
-          <div className="xc-divider"><span>or</span></div>
-          <button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>authenticate()}>
+          {offerPasskey&&!ticket&&!incoming?<button className="xc-button xc-secondary xc-signin-method-back" disabled={busy} onClick={returnToUsername}><ArrowLeft size={17}/> Back</button>:null}
+          {!offerPasskey&&!ticket&&<><div className="xc-divider"><span>or</span></div>
+          <button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>usePasskey()}>
             <Fingerprint size={19}/>{pending==='passkey'?'Waiting for your passkey…':'Sign in with a passkey'}
-          </button>
+          </button></>}
         </>}
+        {expired&&<p role="alert">This request expired. Choose another sign-in method or request a new code.</p>}
         {notice && <p className="xc-notice" role="alert">{notice}</p>}
-        <div className="xc-auth-footer">{signup?'Already have an account?':'New to X-Center?'}{' '}
-          <a href={(signup?'/signin':'/signup')+suffix}>{signup?'Sign in':'Create an account'}</a></div>
+        {!signup&&(ticket||emailLocked||notice)&&<a href="mailto:support@id.xcenter.it">Contact support</a>}
+        {(signup||!offerPasskey&&!ticket)&&<div className="xc-auth-footer">{signup?'Already have an account?':'New to X-Center?'}{' '}
+          <a href={(signup?'/signin':'/signup')+suffix}>{signup?'Sign in':'Create an account'}</a></div>}
+        </>}
+        {!signup&&!ticket&&!offerPasskey&&canUseQr&&<button className="xc-button xc-secondary xc-full xc-auth-qr-action" type="button" disabled={busy} onClick={()=>{autofill.current?.abort();setQr(true);}}>
+          <QrCode size={18}/> Sign in on another device
+        </button>}
+        </>}
       </div>
+    </div>
     </div>
   </div>;
 }
@@ -161,16 +349,38 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
     catch(error) { setStatus(error instanceof Error?error.message:'Action failed.'); }
     finally { setBusy(false); }
   }
+  const [choosingEmail,setChoosingEmail]=useState<'code'|'incoming'|null>(null);
+  const [selectedEmail,setSelectedEmail]=useState('');
+  function saveEmail(enabled:boolean,address?:string,method:'code'|'incoming'='code'){
+    return act(async()=>{
+      if(!(await api('session/access')).confirmed)await confirmIdentity();
+      await api('security/email-codes',{enabled,address,method});await update();setChoosingEmail(null);setStatus('Sign-in preference saved.');
+    });
+  }
   return <section className="xc-card xc-pad">
     <div className="xc-row-head"><span className="xc-symbol xc-mint"><Fingerprint size={22}/></span><div>
       <h2>Passkeys</h2><p>Use a device passkey or physical security key to sign in.</p></div></div>
+    {([{method:'code',title:'Email sign-in codes',description:'Receive a six-digit code.',enabled:account.emailCodeEnabled},{method:'incoming',title:'Send email to sign in',description:'Authorize sign-in by sending a prepared message.',enabled:account.emailIncomingEnabled}] as const).map(option=><label className="xc-list-row" key={option.method}><span className="xc-security-setting-copy"><strong>{option.title}</strong><small>{option.description} Off by default.</small></span>
+      <input type="checkbox" role="switch" checked={!!option.enabled||choosingEmail===option.method} disabled={busy||!account.emailCodeAddresses?.length} onChange={event=>{
+        if(event.currentTarget.checked){
+          if(account.emailCodeAddress)void saveEmail(true,account.emailCodeAddress,option.method);
+          else{setChoosingEmail(option.method);setSelectedEmail('');}
+        }else{setChoosingEmail(null);if(option.enabled)void saveEmail(false,undefined,option.method);}
+      }}/></label>)}
+    {!account.emailCodeAddresses?.length&&<p>Add and verify an eligible email address in your profile to enable email sign-in.</p>}
+    {(account.emailCodeEnabled||account.emailIncomingEnabled)&&!choosingEmail&&<div className="xc-list-row"><div><strong>Sign-in email</strong><p>{account.emailCodeAddress}</p></div><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setChoosingEmail(account.emailCodeEnabled?'code':'incoming');setSelectedEmail(account.emailCodeAddress??'');}}>Change</button></div>}
+    {choosingEmail&&<form className="xc-stack" onSubmit={event=>{event.preventDefault();void saveEmail(true,selectedEmail,choosingEmail);}}>
+      <label>Verified sign-in email<select value={selectedEmail} required onChange={event=>setSelectedEmail(event.target.value)}><option value="">Choose an email</option>{account.emailCodeAddresses?.map(address=><option key={address} value={address}>{address}</option>)}</select></label>
+      <small>Both email sign-in methods use this address. Three requests per day and five incorrect attempts before account lock.</small>
+      <div className="xc-actions"><button className="xc-button xc-primary" disabled={busy||!selectedEmail}>Save</button><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setChoosingEmail(null)}>Cancel</button></div>
+    </form>}
     {account.passkeys.map(key=><div className="xc-list-row" key={key.id}>
       <div className="xc-row-head"><KeyRound size={19}/><strong>{key.label}</strong></div>
       <div className="xc-actions">
         <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setEditing(key);setConfirm('');}}>Rename</button>
         {account.passkeys.length>1&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{
           if(confirm!==key.id){setConfirm(key.id);return;}
-          void act(async()=>{await api('passkey/remove',{id:key.id});await update();setConfirm('');setEditing(null);setStatus('Passkey removed.');});
+          void act(async()=>{const result=await api('passkey/remove',{id:key.id});const signaled=await removeFolderPasskeys(result.removedCredentials??[key.id],result.credentialCleanup);await update();setConfirm('');setEditing(null);setStatus(signaled?'Passkey revoked. Password manager removal requested.':'Passkey revoked. Remove its saved copy from your password manager if it remains visible.');});
         }}>{confirm===key.id?'Confirm removal':'Remove'}</button>}
       </div>
     </div>)}
@@ -214,54 +424,341 @@ export default function WebApp(){
   useEffect(()=>{document.documentElement.dataset.theme=preferences.theme;document.documentElement.lang=preferences.language==='system'?navigator.language:preferences.language;},[preferences]);
   function changePreferences(value:Preferences){setAccountLanguage(value.language);setPreferences(value);try{localStorage.setItem(preferencesKey,JSON.stringify(value));}catch{}}
   const [account,setAccount]=useState<Account|null|undefined>(undefined);
+  const [routeSnapshot,setRouteSnapshot]=useState(()=>routeKey(new URL(window.location.href)));
+  const currentRoute=useRef(new URL(window.location.href));
+  const [tabMemory]=useState(()=>new WebTabMemory());
+  const ordinaryFileRoute=useRef<string|null>(null);
+  const routeCheck=useRef<AbortController|null>(null);
+  const [routePending,setRoutePending]=useState(false);
+  const [routeFailure,setRouteFailure]=useState('');
+  const [browserAccounts,setBrowserAccounts]=useState<BrowserAccount[]>([]);
+  const [switching,setSwitching]=useState(false);
+  const [deleteText,setDeleteText]=useState<string|null>(null);
+  const adding=new URLSearchParams(window.location.search).get('addAccount')==='1';
   const [locked,setLocked]=useState(false);
+  const [webAudio]=useState(createWebAudioSession);
+  const webPlayback=useWebAudioState(webAudio);
+
+  const playbackOwner=
+    !locked&&!adding&&account?.profile
+      ?account.id??account.profile.username
+      :null;
+
+  useLayoutEffect(()=>{
+    webAudio.setScope(playbackOwner);
+    tabMemory.setScope(playbackOwner);
+    ordinaryFileRoute.current=null;
+
+    return ()=>{
+      webAudio.setScope(null);
+      tabMemory.setScope(null);
+      ordinaryFileRoute.current=null;
+    };
+  },[webAudio,tabMemory,playbackOwner]);
+
+  useEffect(()=>{
+    const leave=()=>webAudio.stop();
+
+    const refresh=()=>{
+      webAudio.reconcilePause();
+      void webAudio.verify();
+    };
+
+    const visibility=()=>{
+      if(!document.hidden)refresh();
+    };
+
+    window.addEventListener('pagehide',leave);
+    window.addEventListener('focus',refresh);
+
+    document.addEventListener(
+      'visibilitychange',visibility
+    );
+
+    return ()=>{
+      window.removeEventListener('pagehide',leave);
+      window.removeEventListener('focus',refresh);
+
+      document.removeEventListener(
+        'visibilitychange',visibility
+      );
+    };
+  },[webAudio]);
+  const [emailLock,setEmailLock]=useState(false);
+  const [unlockInBrowser,setUnlockInBrowser]=useState(false);
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const [signInAction,setSignInAction]=useState<SignInAction|null>(null);
   const [intro,setIntro]=useState(false);
-  const [releaseNotes,setReleaseNotes]=useState<'latest'|'history'|null>(null);
+  const [releaseRows,setReleaseRows]=useState<string[][]>([]);
+  const [showTechnical,setShowTechnical]=useState(false);
+  const [renderScreenshots,setRenderScreenshots]=useState(false);
   const [sampleMode,setSampleMode]=useState(false);
-  const [dev,setDev]=useState(false);
-  const taps=useRef(0);
-  const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const [dev,setDev]=useState(()=>{try{return (localStorage.getItem(developerModeKey)??sessionStorage.getItem(developerModeKey))==='on';}catch{return false;}});
+  const developerPanel=useDeveloperPanel();
+  function toggleDeveloper(enabled:boolean){
+    setDev(enabled);
+    if(!enabled){setShowTechnical(false);setSampleMode(false);setRenderScreenshots(false);}
+    try{localStorage.setItem(developerModeKey,enabled?'on':'off');}catch{}
+  }
+  useEffect(()=>{
+    if(!developerPanel.revealed){setSampleMode(false);setRenderScreenshots(false);return;}
+    const refresh=developerPanel.refresh;
+    const hide=developerPanel.hide;
+    const visibility=()=>{if(document.hidden)hide();};
+    window.addEventListener('pointerdown',refresh);
+    window.addEventListener('keydown',refresh);
+    window.addEventListener('popstate',hide);
+    document.addEventListener('visibilitychange',visibility);
+    return ()=>{
+      window.removeEventListener('pointerdown',refresh);
+      window.removeEventListener('keydown',refresh);
+      window.removeEventListener('popstate',hide);
+      document.removeEventListener('visibilitychange',visibility);
+    };
+  },[developerPanel.revealed,developerPanel.refresh,developerPanel.hide]);
   const didShow=useRef(false);
-  const path=window.location.pathname.replace(/^\//,'')||'dashboard';
+  const path=window.location.pathname.replace(/^\//,'');
+  function acknowledge(){
+    setReleaseRows([]);
+    try{localStorage.setItem(seenReleaseKey,currentRelease.version);}catch{}
+  }
+  function dismissIntro(){
+    setIntro(false);
+    try{localStorage.setItem(onboardingKey,'complete');}catch{}
+    acknowledge();
+  }
+  const backupRoute=/^apps\/([A-Za-z0-9_-]{1,100})\/backups$/.exec(path)?.[1];
   const permissionRoute=/^permissions\/([A-Za-z0-9_-]{1,100})$/.exec(path);
   const profileSection=/^profile\/(visibility|username|developer)$/.exec(path)?.[1];
   const invite=new URLSearchParams(window.location.hash.slice(1)).get('invite');
   const friendReturn=path==='friends'&&invite&&/^(?:[A-Za-z2-9]{10}|[A-Za-z0-9_-]{32})$/.test(invite)?'/friends#invite='+invite:'';
   const mailRoute=/^mail\/[0-9a-f-]{36}$/.test(path);
   const next=path==='native-session'||path==='reauth'?window.location.pathname+window.location.search:
-    new URLSearchParams(window.location.search).get('continue')??(friendReturn||(permissionRoute||mailRoute||profileSection?'/'+path:''));
-  const nativeReturn=/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}$/;
-  const continuation=/^\/friends#invite=(?:[A-Za-z2-9]{10}|[A-Za-z0-9_-]{32})$/.test(next)||/^\/profile\/(?:visibility|username|developer)$/.test(next)||/^\/reauth\?request=[A-Za-z0-9_-]{43}$/.test(next)||/^\/interaction\/[A-Za-z0-9_-]{10,160}$/.test(next)||nativeReturn.test(next)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(next)||/^\/mail\/[0-9a-f-]{36}$/.test(next)?next:null;
-  const emailToken=new URLSearchParams(window.location.hash.slice(1)).get('verify-email');
-  const authDestination=emailToken?'/profile'+window.location.hash:continuation??'/dashboard';
-  async function load(){const result=await api('me');setAccount(result.account);setLocked(!!result.locked);}
+    new URLSearchParams(window.location.search).get('continue')??(friendReturn||(backupRoute||permissionRoute||mailRoute||profileSection?'/'+path:''));
+  const nativeReturn=/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}(?:&callback_scheme=(?:authnjs-dashboard|xcenter-id))?$/;
+  const finderContinuation=/^\/files#finder-approval=[A-Za-z0-9_-]{43}(?:&account=[a-z0-9._-]{3,24})?(?:&callback_scheme=(?:authnjs-dashboard|xcenter-id))?$/;
+  const finderTicket=path==='files'?new URLSearchParams(window.location.hash.slice(1)).get('finder-approval'):null;
+  const finderAccount=path==='files'?new URLSearchParams(window.location.hash.slice(1)).get('account'):null;
+  const fileContinuation=/^\/files(?:\?(?:folder=[0-9a-f-]{36}(?:&new=secure)?|new=secure))?$/;
+  const fileDestination=path==='files'?window.location.pathname+window.location.search:'';
+  const continuation=/^\/friends#invite=(?:[A-Za-z2-9]{10}|[A-Za-z0-9_-]{32})$/.test(next)||/^\/profile\/(?:visibility|username|developer)$/.test(next)||/^\/reauth\?request=[A-Za-z0-9_-]{43}$/.test(next)||/^\/interaction\/[A-Za-z0-9_-]{10,160}$/.test(next)||/^\/(?:app-approval|account-approval)\/[A-Za-z0-9_-]{43}$/.test(next)||/^\/apps\/[A-Za-z0-9_-]{1,100}\/backups$/.test(next)||nativeReturn.test(next)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(next)||/^\/mail\/[0-9a-f-]{36}$/.test(next)||fileContinuation.test(next)||finderContinuation.test(next)?next:finderTicket&&finderContinuation.test('/files'+window.location.hash)?'/files'+window.location.hash:fileContinuation.test(fileDestination)?fileDestination:null;
+  const [emailToken,setEmailToken]=useState(()=>new URLSearchParams(window.location.hash.slice(1)).get('verify-email'));
   useEffect(()=>{
+    const update=()=>setEmailToken(new URLSearchParams(window.location.hash.slice(1)).get('verify-email'));
+    window.addEventListener('hashchange',update);
+    return ()=>window.removeEventListener('hashchange',update);
+  },[]);
+  const emailConfirmation=useRef<string|null>(null);
+  const codeSubmission=useRef(false);
+  const authDestination=emailToken?'/profile'+window.location.hash:continuation??'/dashboard';
+  function accountIdentity(value:Account|null|undefined){return value?.id??value?.profile?.username??null;}
+  async function load(){
+    const result=await api('me');
+    if(!adding&&account?.profile&&accountIdentity(result.account)!==accountIdentity(account)){
+      webAudio.stop();
+      window.location.reload();
+      return;
+    }
+    if(result.locked||!result.account?.profile)
+      webAudio.stop();
+    setAccount(result.account);setLocked(!!result.locked);setEmailLock(!!result.emailLocked);
+  }
+  async function verifyRoute(
+    controller:AbortController,
+    showSkeleton:boolean,
+    restoredFolder?:string
+  ){
+    try{
+      const result=await api('me',undefined,'GET',controller.signal);
+      if(controller.signal.aborted)return;
+      if(result.locked||!result.account?.profile||accountIdentity(result.account)!==accountIdentity(account)){
+        webAudio.stop();
+        window.location.reload();return;
+      }
+      if(restoredFolder){
+        let ordinary=false;
+
+        try{
+          const listing=await api(
+            'files?folder='+encodeURIComponent(restoredFolder),
+            undefined,'GET',controller.signal
+          );
+
+          ordinary=!!(
+            Array.isArray(listing?.breadcrumbs)&&
+            listing.breadcrumbs.at(-1)?.id===restoredFolder&&
+            !listing.breadcrumbs.some(
+              (item:any)=>item.secure||item.hidden
+            )
+          );
+        }catch{}
+
+        if(controller.signal.aborted)return;
+
+        if(!ordinary){
+          // A remembered folder may have been deleted,
+          // moved, hidden or secured since it was visited.
+          // Do not automatically restore protected content.
+          history.replaceState(null,'','/files');
+
+          currentRoute.current=new URL(
+            '/files',location.origin
+          );
+
+          ordinaryFileRoute.current=null;
+          setRouteSnapshot('/files');
+        }
+      }
+
+      setAccount(result.account);setRouteFailure('');
+    }catch(error){
+      if(controller.signal.aborted)return;
+      if(showSkeleton)setRouteFailure(error instanceof Error?error.message:'Could not load this page.');
+    }finally{if(!controller.signal.aborted&&showSkeleton)setRoutePending(false);}
+  }
+  function navigateDashboard(
+    url:URL,
+    push=true,
+    restoreTab=false
+  ){
+    if(!account?.profile||locked||adding||!dashboardRoute(url,location.origin)||
+       !dashboardRoute(currentRoute.current,location.origin))return false;
+    if(push&&routeKey(url)===routeKey(new URL(location.href))&&!routeFailure){setSidebar(false);return true;}
+    const previous=push
+      ?new URL(location.href):currentRoute.current;
+
+    tabMemory.remember(
+      previous,location.origin,ordinaryFileRoute.current
+    );
+
+    if(previous.pathname==='/files'&&
+       url.pathname!=='/files'){
+      ordinaryFileRoute.current=null;
+    }
+
+    if(push)history.pushState(null,'',routeKey(url));
+    currentRoute.current=url;
+    routeCheck.current?.abort();
+    const controller=new AbortController();routeCheck.current=controller;
+    setSidebar(false);setSwitching(false);setNotice('');setDeleteText(null);
+    developerPanel.hide();setSampleMode(false);setRenderScreenshots(false);setShowTechnical(false);
+    setRouteFailure('');setRoutePending(true);setRouteSnapshot(routeKey(url));
+    window.scrollTo({top:0,behavior:'instant'});
+    document.querySelector('.xc-main')?.scrollTo({top:0,behavior:'instant'});
+    const restoredFolder=
+      restoreTab&&url.pathname==='/files'
+        ?url.searchParams.get('folder')??undefined
+        :undefined;
+
+    void verifyRoute(controller,true,restoredFolder);
+    return true;
+  }
+  useEffect(()=>{
+    if(!account?.profile||locked||adding)return;
+    const click=(event:MouseEvent)=>{
+      if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey||!(event.target instanceof Element))return;
+      const link=event.target.closest<HTMLAnchorElement>('a[href]');
+      if(!link||link.hasAttribute('download')||link.target&&link.target!=='_self')return;
+      const tab=link.dataset.xidTab;
+
+      if(tab&&(webTabIds as readonly string[]).includes(tab)){
+        const target=tabMemory.target(
+          tab as WebTabId,
+          new URL(location.href),
+          location.origin
+        );
+
+        if(navigateDashboard(
+          new URL(target,location.origin),true,true
+        ))event.preventDefault();
+
+        return;
+      }
+
+      if(navigateDashboard(new URL(link.href),true))
+        event.preventDefault();
+    };
+    const pop=()=>{
+      const target=new URL(location.href);
+      if(dashboardRoute(target,location.origin)&&sameNestedRoute(currentRoute.current,target)){
+        currentRoute.current=target;return;
+      }
+      if(!navigateDashboard(target,false))location.reload();
+    };
+    const desktop=(event:Event)=>{
+      const target=(event as CustomEvent).detail;
+      if(typeof target==='string'&&navigateDashboard(new URL(target,location.origin),true))event.preventDefault();
+    };
+    const fresh=()=>{
+      if(routeCheck.current&&!routeCheck.current.signal.aborted&&routePending)return;
+      routeCheck.current?.abort();const controller=new AbortController();routeCheck.current=controller;
+      void verifyRoute(controller,false);
+    };
+    const nested=()=>{
+      const target=new URL(location.href);
+
+      if(
+        dashboardRoute(target,location.origin)&&
+        sameNestedRoute(currentRoute.current,target)
+      )currentRoute.current=target;
+    };
+
+    document.addEventListener('click',click);
+    window.addEventListener('popstate',pop);
+    window.addEventListener('xid:nested-navigation',nested);
+    window.addEventListener('xid:desktop-navigate',desktop);window.addEventListener('focus',fresh);
+    const restored=(event:PageTransitionEvent)=>{if(event.persisted)fresh();};
+    window.addEventListener('pageshow',restored);
+    return ()=>{
+      document.removeEventListener('click',click);
+      window.removeEventListener('popstate',pop);
+      window.removeEventListener('xid:nested-navigation',nested);
+      window.removeEventListener('xid:desktop-navigate',desktop);window.removeEventListener('focus',fresh);window.removeEventListener('pageshow',restored);};
+  },[account?.id,account?.profile?.username,locked,adding,routePending,routeFailure]);
+  useEffect(()=>()=>routeCheck.current?.abort(),[]);
+  useEffect(()=>{
+    if(path!=='profile'||!emailToken||!account||locked||adding)return;
+    const request=(account.id??account.profile?.username??'')+':'+emailToken;
+    if(emailConfirmation.current===request)return;
+    emailConfirmation.current=request;
+    setNotice('Verifying email address…');
+    void api('email/confirm',{token:emailToken}).then(async()=>{
+      window.history.replaceState(window.history.state,'','/profile');
+      setEmailToken(null);
+      setNotice('Email verified.');
+      await load();
+    }).catch(error=>setNotice(error.message));
+  },[path,emailToken,account,locked,adding]);
+  useEffect(()=>{
+    void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
     void load().catch(()=>{setNotice('The account service is temporarily unavailable.');setAccount(null);});
-    return ()=>{if(timer.current)clearTimeout(timer.current);};
   },[]);
   useEffect(()=>{
-    if(!account?.profile||path!=='dashboard'||didShow.current||continuation)return;
+    if(!account?.profile||locked||
+      !['','dashboard'].includes(path)||didShow.current||continuation||emailToken||signInAction)return;
     didShow.current=true;
     try{
-      const onboarded=localStorage.getItem(introKey);
-      const prior=localStorage.getItem(seenReleaseKey);
-      if(!onboarded){localStorage.setItem(introKey,'complete');setIntro(true);}
-      else if(prior!==currentRelease.version)setReleaseNotes('latest');
-      localStorage.setItem(seenReleaseKey,currentRelease.version);
-    }catch{ /* Without storage, the introduction remains available in Settings. */ }
-  },[account?.profile,path,continuation]);
+      if(!localStorage.getItem(onboardingKey))setIntro(true);
+      else setReleaseRows(releaseAnnouncement(localStorage.getItem(seenReleaseKey)));
+    }catch{setIntro(true);}
+  },[account,locked,path,continuation,emailToken,signInAction]);
 
   useEffect(()=>{
-    if(account?.profile&&continuation&&['signin','signup','dashboard'].includes(path)) window.location.replace(authDestination);
-  },[account?.profile,continuation,path,authDestination]);
+    if(!adding&&account?.profile&&continuation&&['','signin','signup','dashboard'].includes(path)) window.location.replace(authDestination);
+  },[adding,account?.profile,continuation,path,authDestination]);
 
   async function passkey(mode:'signup'|'login'|'add',value?:string){
-    const optionsJSON=await api(mode+'/options',mode==='add'?{name:value}:{username:value});
+    if(mode==='add'&&isDesktopDashboard){const key=await desktopAddPasskey();await load();return key as NamedPasskey;}
+    const optionsJSON=await api(mode+'/options',mode==='add'?{name:value}:{username:value,addAccount:adding});
     const response=mode==='login'?await startAuthentication({optionsJSON}):await startRegistration({optionsJSON});
-    const result=await api(mode+'/finish',{response});
+    let result;
+    try{result=await api(mode+'/finish',{response,addAccount:adding});}
+    catch(error){
+      if(mode==='login'&&error instanceof AccountApiError&&error.body?.code==='credential_removed')await removeFolderPasskeys([response.id]);
+      throw error;
+    }
+    if(mode==='login')await reconcileLoginPasskeys(response.id);
     await load();
     return result.passkey as NamedPasskey;
   }
@@ -273,52 +770,127 @@ export default function WebApp(){
     }).catch(error=>setNotice(error?.name==='NotAllowedError'?'The passkey request was canceled. Try again when ready.':error?.message??'Sign-in could not be completed.'))
       .finally(()=>setSignInAction(null));
   }
-  async function beginUsername(username:string){
+  async function beginUsername(username:string,method?:'code'|'incoming'){
     setSignInAction('username');setNotice('');
-    try {return await api('login/username',{username});}
+    try {return await api(method==='code'?'login/request-code':method==='incoming'?'login/incoming':'login/username',{username,addAccount:adding});}
     catch(error){setNotice(error instanceof Error?error.message:'Could not find this account.');}
     finally{setSignInAction(null);}
   }
+  async function checkIncoming(ticket:string,signal:AbortSignal){
+    const result=await api('login/incoming/check',{ticket,addAccount:adding},'POST',signal);
+    if(result.pending||signal.aborted)return false;
+    window.location.replace(authDestination);
+    return true;
+  }
   function submitCode(ticket:string,code:string){
+    if(codeSubmission.current)return;
+    codeSubmission.current=true;
     setSignInAction('code');setNotice('');
-    void api('login/code',{ticket,code}).then(()=>window.location.replace(authDestination))
-      .catch(error=>setNotice(error.message)).finally(()=>setSignInAction(null));
+    void api('login/code',{ticket,code,addAccount:adding}).then(()=>window.location.replace(authDestination))
+      .catch(error=>setNotice(error.message)).finally(()=>{codeSubmission.current=false;setSignInAction(null);});
+  }
+  const startupPanels=<>{intro&&<Intro close={dismissIntro}/>}
+    {!intro&&!signInAction&&releaseRows.length>0&&<ReleaseNotes rows={releaseRows} close={acknowledge} openFull={()=>{
+      acknowledge();window.location.assign('/changelog/'+currentRelease.version+'?from=dashboard');
+    }}/>}</>;
+  if(path==='changelog'||path.startsWith('changelog/')){
+    const release=releaseByVersion(path.slice('changelog/'.length));
+    const from=new URLSearchParams(window.location.search).get('from');
+    const back=from==='dashboard'?'/dashboard':from==='settings'?'/settings':release?'/changelog?from=settings':account?'/settings':'/';
+    return <main className="xc-setup xc-changelog"><Logo href="/"/>
+      <div className="xc-changelog-back"><a className="xc-button xc-secondary" href={back}><ArrowLeft size={16}/> Back</a></div>
+      {path==='changelog'?<ReleaseArchive/>:release?<FullRelease release={release}/>:<><h1>Version unavailable</h1><a href="/changelog">Version history</a></>}
+      {!!account&&dev&&release&&<section className="xc-card xc-pad">
+        <button className="xc-button xc-secondary" type="button" aria-expanded={showTechnical} onClick={()=>setShowTechnical(!showTechnical)}>Developer notes</button>
+        {showTechnical&&<DeveloperRelease version={releaseId(release)}/>}
+      </section>}
+    </main>;
   }
   if(path==='docs')return <DeveloperDocumentation/>;
-  if(account===undefined)return <div className="xc-loading"><Logo href="/"/><p role="status">Opening your account…</p></div>;
-  if(locked)return <main className="xc-setup"><Logo href="/"/><h1>Account locked</h1><SupportPage/>
+  if(path==='docs/encryption')return <EncryptionDocumentation/>;
+  if(path==='docs/sdk'||path.startsWith('docs/sdk/'))return <SdkReference slug={path.slice('docs/sdk/'.length)||undefined}/>;
+  if(path==='passkey-cleanup')return <PasskeyCleanup/>;
+  const nativeConfirmation=new URLSearchParams(window.location.search).get('request');
+  const folderApprovalParams=new URLSearchParams(location.hash.slice(1));
+  const enrollment=folderApprovalParams.get('desktop-enroll');
+  if(path==='reauth'&&enrollment&&/^[A-Za-z0-9_-]{43}$/.test(enrollment))return <DesktopEnrollment ticket={enrollment}/>;
+  const desktopFolderTicket=folderApprovalParams.get('desktop-folder-approval');
+  const desktopFolderProof=folderApprovalParams.get('proof');
+  if(path==='reauth'&&desktopFolderTicket&&desktopFolderProof&&/^[A-Za-z0-9_-]{43}$/.test(desktopFolderTicket)&&/^[A-Za-z0-9_-]{43}$/.test(desktopFolderProof))return <FinderApproval ticket={desktopFolderTicket} proof={desktopFolderProof}/>;
+  if(path==='reauth'&&nativeConfirmation)return <main className="xc-setup"><Logo href="/"/><Reauthenticate request={nativeConfirmation}/></main>;
+
+  if(account===undefined)return <div className="xc-shell xc-loading-shell">
+    <header className="xc-topbar"><Logo href="/"/><div className="xc-top-actions" aria-hidden="true"><span className="xc-skeleton-icon"/><span className="xc-skeleton-icon"/></div></header>
+    <aside className="xc-side" aria-hidden="true"><Skeleton card={false} count={7} label="Loading navigation"/></aside>
+    <main className="xc-main"><div className="xc-page-title" aria-hidden="true"><span className="xc-skeleton-line medium"/></div><Skeleton kind={skeletonKind(path.split('/')[0]||'dashboard')} label="Loading your account"/></main>
+  </div>;
+  if(locked&&!adding)return <main className="xc-setup"><Logo href="/"/><h1>Account locked</h1>
+    {emailLock&&(unlockInBrowser?<SignInQr continuation={null} browser={{username:browserAccounts.find(entry=>entry.current)?.username}}
+      back={()=>setUnlockInBrowser(false)}/>:<button className="xc-button xc-primary" disabled={!!signInAction}
+      onClick={()=>isDesktopDashboard?setUnlockInBrowser(true):login('login')}>Unlock with a passkey</button>)}<SupportPage/>
     {nativeReturn.test(path==='native-session'?window.location.pathname+window.location.search:continuation??'')&&
       <button className="xc-button xc-secondary" disabled={busy} onClick={()=>{
         const target=path==='native-session'?window.location.pathname+window.location.search:continuation!;
         const params=new URL(target,window.location.origin).searchParams;setBusy(true);
-        void api('native/authorize',{challenge:params.get('challenge'),state:params.get('state')})
+        void api('native/authorize',{
+          challenge:params.get('challenge'),
+          state:params.get('state'),
+          callback_scheme:params.get('callback_scheme')??undefined
+        })
           .then(result=>window.location.assign(result.location)).catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
       }}>Return to the app</button>}
     <button className="xc-button xc-secondary" onClick={()=>window.location.reload()}>Check again</button>
-    <button className="xc-button xc-secondary" onClick={()=>void api('logout',{}).then(()=>window.location.assign('/signin')).catch(error=>setNotice(error.message))}>Sign out</button>
+    <button className="xc-button xc-secondary" onClick={()=>{
+      webAudio.stop();
+      void api('logout',{}).then(()=>window.location.assign('/signin')).catch(error=>setNotice(error.message));
+    }}>Sign out</button>
     {notice&&<p role="alert">{notice}</p>}</main>;
-  if(!account)return <SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} create={username=>login('signup',username)}/>;
+  if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice} onCancel={()=>window.location.replace(cancelAddAccount(continuation,new URLSearchParams(location.search).get('returnTo'),location.origin))}/>{startupPanels}</>;
+
+  if(finderTicket&&/^[A-Za-z0-9_-]{43}$/.test(finderTicket)){
+    if(finderAccount&&/^[a-z0-9._-]{3,24}$/.test(finderAccount)&&account.profile?.username!==finderAccount){
+      const callbackScheme=
+        folderApprovalParams.get('callback_scheme')==='xcenter-id'
+          ?'&callback_scheme=xcenter-id':'';
+
+      const destination='/files#finder-approval='+finderTicket+
+        '&account='+finderAccount+callbackScheme;
+      return <main className="xc-setup"><Logo href="/dashboard"/><section className="xc-card xc-pad xc-stack">
+        <h1>Choose the matching account</h1><p>This Finder request belongs to @{finderAccount}.</p>
+        <AccountSwitcher entries={browserAccounts.filter(entry=>entry.username===finderAccount)} destination={destination}
+          add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(destination):undefined} onError={setNotice}/>
+        <a href="/dashboard">Open your account dashboard</a>{notice&&<p role="alert">{notice}</p>}
+      </section></main>;
+    }
+    return <FinderApproval ticket={finderTicket}/>;
+  }
 
   if(path==='native-session'&&account.profile){
     const params=new URLSearchParams(window.location.search);
     const challenge=params.get('challenge');
     const state=params.get('state');
-    const valid=!!challenge&&!!state&&nativeReturn.test('/native-session?challenge='+challenge+'&state='+state);
+    const valid=!!challenge&&!!state&&
+      nativeReturn.test(window.location.pathname+window.location.search);
     return <div className="xc-setup"><Logo href="/"/><section className="xc-card xc-pad xc-stack">
       <h1>Sign in to X-Center ID on your device</h1>
-      <p>Continue as {account.profile.givenName} {account.profile.surname}.</p><TrustBadges verified={account.verified} admin={account.admin}/>
+      <div className="xc-native-consent-account"><small>Signing in as</small><button className="xc-native-account-choice" aria-label="Switch account" onClick={()=>setSwitching(!switching)}><span className="xc-avatar">{account.profile.hasPicture?<img src="/account/avatar" alt=""/>:<UserRound size={20}/>}</span><span><strong>{account.profile.givenName} {account.profile.surname}</strong><small>@{account.profile.username}</small></span><ChevronRight size={20}/></button><TrustBadges verified={account.verified} admin={account.admin}/></div>
       {valid?<button className="xc-button xc-primary" disabled={busy} onClick={()=>{
         setBusy(true);
-        void api('native/authorize',{challenge,state}).then(({location})=>window.location.assign(location))
+        void api('native/authorize',{
+          challenge,state,
+          callback_scheme:params.get('callback_scheme')??undefined
+        }).then(({location})=>window.location.assign(location))
           .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
       }}>Return to the app <ArrowRight size={17}/></button>:<p>Start sign-in from the X-Center ID app.</p>}
+      {valid&&!busy&&switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} destination={continuation??'/dashboard'} add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(continuation!):undefined} onError={setNotice}/>}
+      <a className="xc-button xc-secondary" href="/dashboard">Cancel</a>
       {notice&&<p role="alert">{notice}</p>}
     </section></div>;
   }
   if(path==='reauth')return <main className="xc-setup"><Logo href="/"/><Reauthenticate
     request={new URLSearchParams(window.location.search).get('request')??undefined}
     complete={()=>{const target=new URLSearchParams(window.location.search).get('continue');
-      window.location.assign(target&&/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}$/.test(target)?target:'/admin');}}/></main>;
+      window.location.assign(target&&/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}(?:&callback_scheme=(?:authnjs-dashboard|xcenter-id))?$/.test(target)?target:'/admin');}}/></main>;
   const profile=account.profile;
   if(!profile) return <div className="xc-setup"><Logo href="/"/><div className="xc-page-title">
     <span className="xc-pill"><Fingerprint size={15}/> Passkey saved</span><h1>Set up your profile</h1>
@@ -331,53 +903,83 @@ export default function WebApp(){
   const picture=profile.hasPicture?'/account/avatar':null;
   const permissionClient=permissionRoute?.[1];
   const storageRoute=/^developer\/storage\/([0-9a-f-]{36})$/.exec(path)?.[1];
-  const page=profileSection?'profile':storageRoute?'developer':path==='signin'||path==='signup'?'dashboard':permissionClient?'permissions':mailRoute?'mail':path.startsWith('admin/users/')?'admin':path;
+  const page=backupRoute?'apps':profileSection?'profile':storageRoute?'developer':!path||path==='signin'||path==='signup'?'dashboard':permissionClient?'permissions':mailRoute?'mail':path.startsWith('admin/users/')?'admin':path;
   const [title,summary]=titles[page]??[accountMessage('overviewTitle','Account overview'),accountMessage('overviewSummary','Manage the details, devices, and apps connected to your X-Center ID.')];
   const shortcutIcons = {
     profile:[UserRound,'xc-sky'],security:[Fingerprint,'xc-mint'],
     permissions:[ShieldCheck,'xc-lavender'],devices:[Laptop,'xc-sky'],
   } as const;
 
-  let content:ReactNode;
-  if(storageRoute)content=<ApplicationStorage id={storageRoute} admin={account.admin}/>;
-  else if(page==='profile')content=<>
-    {emailToken&&<section className="xc-card xc-pad"><h2>Verify your email</h2>
-      <button type="button" className="xc-button xc-primary" onClick={()=>void api('email/confirm',{token:emailToken}).then(async()=>{
-        window.history.replaceState(null,'','/profile');await load();setNotice('Email verified.');
-      }).catch(error=>setNotice(error.message))}>Confirm this email address</button></section>}
-    <ProfilePage account={account} update={load} section={profileSection}/>
-  </>;
-  else if(page==='permissions')content=<PermissionsPage client={permissionClient}/>;
-  else if(page==='devices')content=<DevicesPage/>;
-  else if(page==='friends')content=<FriendsPage/>;
-  else if(page==='files'||page==='storage')content=<FilesPage key={page} summary={page==='storage'}/>;
-  else if(page==='mail-clients')content=<MailClients username={account.profile?.username}/>;
-  else if(page==='mail')content=<MailPage account={account}/>;
-  else if(page==='security')content=<Security account={account} update={load} addPasskey={()=>passkey('add')}/>;
-  else if(page==='support')content=<SupportPage/>;
-  else if(page==='admin')content=account.admin?<AdminPage/>:<section className="xc-card xc-pad">Administrator access is required.</section>;
-  else if(page==='developer')content=<section className="xc-card xc-pad"><DeveloperPortal back={()=>window.location.assign('/apps')}/></section>;
-  else if(page==='apps')content=<><section className="xc-card"><ConnectedApps/></section><section className="xc-card xc-pad">
+  const appsRoot=<><section className="xc-card"><ConnectedApps/></section><section className="xc-card xc-pad">
     <div className="xc-row-head"><span className="xc-symbol xc-lavender"><Grid2X2 size={22}/></span><div><h2>Apps using X-Center ID</h2><p>Manage your connected apps or register your own integration.</p></div></div>
     <div className="xc-list-row"><div><strong>Integration guide</strong><p>Set up sign-in and use the API from any platform.</p></div><a className="xc-button xc-secondary" href="/docs#manual"><Code2 size={16}/> Developer docs</a></div>
     <div className="xc-list-row"><div><strong>Developer portal</strong><p>Register or review your applications.</p></div><a className="xc-button xc-secondary" href="/developer"><Code2 size={16}/> Developer apps</a></div>
   </section></>;
+
+  let content:ReactNode;
+  if(backupRoute)content=<section className="xc-card"><AppBackups key={backupRoute} client={backupRoute}/></section>;
+  else if(storageRoute)content=<ApplicationStorage id={storageRoute} admin={account.admin}/>;
+  else if(page==='profile')content=<>
+    <ProfilePage account={account} update={load} section={profileSection}/>
+  </>;
+  else if(page==='permissions')content=<PermissionsPage client={permissionClient}/>;
+  else if(page==='devices')content=null;
+  else if(page==='friends')content=<FriendsPage/>;
+  else if(page==='files'||page==='storage')content=<FilesPage
+    key={page}
+    summary={page==='storage'}
+    onOrdinaryRoute={page==='files'?value=>{
+      if(location.pathname==='/files')
+        ordinaryFileRoute.current=value;
+    }:undefined}
+  />;
+  else if(page==='mail-clients')content=<MailClients username={account.profile?.username}/>;
+  else if(page==='mail')content=null;
+  else if(page==='security')content=<><Security account={account} update={load} addPasskey={()=>passkey('add')}/><AccountActivity key={account.profile?.username}/></>;
+  else if(page==='support')content=<SupportPage/>;
+  else if(page==='admin')content=account.admin?<AdminPage/>:<section className="xc-card xc-pad">Administrator access is required.</section>;
+  else if(page==='developer')content=<section className="xc-card xc-pad"><DeveloperPortal back={()=>{if(!navigateDashboard(new URL('/apps',location.origin)))window.location.assign('/apps');}}/></section>;
+  else if(page==='apps')content=null;
+  else if(page==='settings'&&dev&&developerPanel.open)content=<section className="xc-card xc-pad xc-stack">
+    <button className="xc-button xc-secondary xc-self-start" type="button" onClick={developerPanel.hide}><ArrowLeft size={16}/> Back to Settings</button>
+    <h2>Developer Options</h2><ContainerPreferences developer/>
+    <button className="xc-button xc-secondary xc-self-start" onClick={()=>setRenderScreenshots(true)}>Render screenshots</button>
+    <a href="/samples">Open sample integrations</a>
+    <button className="xc-button xc-secondary xc-self-start" onClick={()=>setSampleMode(!sampleMode)}>{sampleMode?'Exit sample dashboard':'Open sample dashboard'}</button>
+    {sampleMode&&<div className="xc-sample"><span className="xc-pill">Sample data</span><h2>Sample dashboard</h2>
+      {Object.entries(sample).map(([section,items])=><div key={section}><h3>{section}</h3>{items.map(item=><p key={item.id}>{item.title} · {item.detail}</p>)}</div>)}</div>}
+  </section>;
   else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><section className="xc-card xc-pad">
     <div className="xc-list-row xc-first-setting"><span>Mail app access</span><a className="xc-button xc-secondary" href="/mail-clients">Manage mail clients</a></div>
-    <div className="xc-list-row"><span>Feedback and support</span><a className="xc-button xc-secondary" href="/support">Contact support</a></div>
-    <div className="xc-list-row"><div className="xc-row-head"><CircleHelp size={22}/><div><strong>Introduction</strong><p>See how your X-Center ID works.</p></div></div><button className="xc-button xc-secondary" onClick={()=>setIntro(true)}>View introduction</button></div>
-    <div className="xc-list-row"><strong>Version history</strong><button className="xc-button xc-secondary" onClick={()=>setReleaseNotes('history')}>View changelog</button></div>
-    <div className="xc-list-row"><div><strong>App version</strong><p>X-Center ID for web</p></div><button className="xc-button xc-secondary" onClick={()=>{
-      taps.current+=1;
-      if(timer.current) clearTimeout(timer.current);
-      if(taps.current>=3){taps.current=0;setDev(true);}
-      timer.current=setTimeout(()=>{setDev(false);setSampleMode(false);taps.current=0;},30000);
-    }}>{currentRelease.version}</button></div>
-    {dev&&<div className="xc-stack"><h2>Developer Options</h2><a href="/samples">Open sample integrations</a>
-      <button className="xc-button xc-secondary" onClick={()=>setSampleMode(!sampleMode)}>{sampleMode?'Exit sample dashboard':'Open sample dashboard'}</button>
-      {sampleMode&&<div className="xc-sample"><span className="xc-pill">Sample data</span><h2>Sample dashboard</h2>
-        {Object.entries(sample).map(([section,items])=><div key={section}><h3>{section}</h3>{items.map(item=><p key={item.id}>{item.title} · {item.detail}</p>)}</div>)}</div>}
+    {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>Desktop settings</strong><p>Finder access, background operation and launch at login.</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">Open desktop settings</a></div>}
+    {!isDesktopDashboard&&<div className="xc-list-row">
+      <div>
+        <strong>X-Center ID app</strong>
+        <p>Continue in the installed desktop or mobile app.</p>
+      </div>
+      <a className="xc-button xc-secondary" href="xcenter-id://settings">Open in app</a>
     </div>}
+    <ContainerPreferences/><div className="xc-list-row"><span>Feedback and support</span><a className="xc-button xc-secondary" href="/support">Contact support</a></div>
+    <div className="xc-list-row"><div className="xc-row-head"><CircleHelp size={22}/><div><strong>Introduction</strong><p>See how your X-Center ID works.</p></div></div><button className="xc-button xc-secondary" onClick={()=>setIntro(true)}>View introduction</button></div>
+    <div className="xc-list-row"><strong>Version history</strong><a className="xc-button xc-secondary" href="/changelog?from=settings">View changelog</a></div>
+    <div className="xc-list-row"><div><strong>App version</strong><p>X-Center ID for web</p></div>
+      <button type="button" className="xc-button xc-secondary" onClick={developerPanel.tap}>{currentRelease.version}</button></div>
+    {developerPanel.revealed&&<>
+      <label className="xc-list-row"><span>Developer Mode</span><input type="checkbox" role="switch" checked={dev} onChange={event=>toggleDeveloper(event.target.checked)}/></label>
+      {dev&&<div className="xc-list-row"><span>Developer Options</span><button type="button" className="xc-button xc-secondary" onClick={developerPanel.show}>Open Developer Options</button></div>}
+    </>}
+    <div className="xc-list-row"><div><strong>Delete account</strong><p>Permanently remove your account and its data.</p></div>
+      <button className="xc-button xc-secondary" type="button" onClick={()=>setDeleteText('')}>Delete account</button></div>
+    {deleteText!==null&&<form className="xc-stack" onSubmit={event=>{
+      event.preventDefault();setBusy(true);setNotice('');
+      void (async()=>{await confirmIdentity();webAudio.stop();const result=await api('delete',{confirmation:deleteText});const signaled=await removeFolderPasskeys(result.removedCredentials,result.credentialCleanup);window.location.replace(!signaled&&result.credentialCleanup?'/passkey-cleanup#'+result.credentialCleanup:'/signin');})()
+        .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
+    }}>
+      <p>This revokes your sessions and removes your profile, account files, mail, and linked app data.</p>
+      <label>Enter @{profile.username} to confirm <input value={deleteText} onChange={event=>setDeleteText(event.target.value)} autoComplete="off"/></label>
+      <div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>setDeleteText(null)}>Cancel</button>
+        <button className="xc-button xc-primary" type="submit" disabled={busy||deleteText!==profile.username}>Permanently delete account</button></div>
+    </form>}
   </section></>;
   else content=<>
     <section className="xc-hero">
@@ -398,8 +1000,33 @@ export default function WebApp(){
     </section>
   </>;
 
-  return <div className="xc-shell">
-    <header className="xc-topbar"><button className="xc-icon-link xc-menu-toggle" aria-label={sidebar?'Close page sidebar':'Open page sidebar'} aria-expanded={sidebar} onClick={()=>setSidebar(!sidebar)}><Menu size={23}/></button><Logo/><div className="xc-top-actions">
+  return <WebAudioContext.Provider value={webAudio}><div className="xc-shell">
+    <header className="xc-topbar"><button className="xc-icon-link xc-menu-toggle" aria-label={sidebar?'Close page sidebar':'Open page sidebar'} aria-expanded={sidebar} onClick={()=>setSidebar(!sidebar)}><Menu size={23}/></button><Logo href="/dashboard"/><div className="xc-top-actions">
+      {webPlayback.playing&&webPlayback.track&&
+        <button
+          type="button"
+          className="xc-icon-link xc-now-playing"
+          aria-label={'Return to '+webPlayback.track.name}
+          title={'Now playing: '+webPlayback.track.name}
+          onClick={()=>{
+            const libraryId=webAudio.requestReturn();
+
+            if(!libraryId)return;
+
+            if(!navigateDashboard(
+              new URL(
+                '/files?folder='+encodeURIComponent(libraryId),
+                location.origin
+              )
+            )){
+              setNotice('Could not return to the playing library.');
+            }
+          }}
+        >
+          <span className="xc-playing-wave" aria-hidden="true">
+            <i/><i/><i/>
+          </span>
+        </button>}
       <a href="/settings" className="xc-icon-link" aria-label="Open settings"><Settings size={20}/></a>
       <a href="/profile" className="xc-avatar" aria-label="Open profile">{picture?<img src={picture} alt=""/>:<UserRound size={19}/>}</a>
     </div></header>
@@ -408,17 +1035,53 @@ export default function WebApp(){
       <nav aria-label="Account sections">{sections.map(([id,label,Icon])=><a key={id} href={'/'+id} aria-current={page===id?'page':undefined}><Icon size={19}/><span>{accountMessage(id,label)}</span></a>)}
         {account.admin&&<a href="/admin" aria-current={page==='admin'?'page':undefined}><ShieldCheck size={19}/><span>Administration</span></a>}
       </nav>
-      <button type="button" className="xc-signout" onClick={()=>void api('logout',{}).then(()=>window.location.assign('/signin')).catch(error=>setNotice(error.message))}><LogOut size={18}/> Sign out</button>
+      <div className="xc-sidebar-account">
+        {switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} add={browserAccounts.length<3?addAccountHref(location.href,location.origin):undefined} onError={setNotice}/>}
+        <div className="xc-sidebar-account-row">
+          <button type="button" className="xc-sidebar-profile" aria-expanded={switching} onClick={()=>setSwitching(!switching)}>
+            <span className="xc-avatar">{picture?<img src={picture} alt=""/>:<UserRound size={18}/>}</span><span>@{profile.username}</span>
+          </button>
+          <button type="button" className="xc-icon-link" aria-label="Sign out" title="Sign out"
+            onClick={()=>{
+      webAudio.stop();
+      void api('logout',{}).then(()=>window.location.assign('/signin')).catch(error=>setNotice(error.message));
+    }}><LogOut size={18}/></button>
+        </div>
+      </div>
     </aside>
     <main className="xc-main">
       <div className="xc-page-title"><h1>{title}</h1><p>{summary}</p></div>
       {notice&&<p className="xc-notice" role="status">{notice}</p>}
-      {content}
+      <Activity
+        key={'devices:'+playbackOwner}
+        mode={!routePending&&!routeFailure&&page==='devices'
+          ?'visible':'hidden'}
+      >
+        <DevicesPage/>
+      </Activity>
+
+      <Activity
+        key={'apps:'+playbackOwner}
+        mode={!routePending&&!routeFailure&&page==='apps'&&!backupRoute
+          ?'visible':'hidden'}
+      >
+        {appsRoot}
+      </Activity>
+
+      <Activity
+        key={'mail:'+playbackOwner}
+        mode={!routePending&&!routeFailure&&page==='mail'
+          ?'visible':'hidden'}
+      >
+        <MailPage account={account}/>
+      </Activity>
+
+      <Fragment key={routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:content}</Fragment>
     </main>
     <nav className="xc-bottom" aria-label="Main screens">{[
-      ['dashboard','Account',UserRound],['apps','Apps',Grid2X2],['settings','Settings',Settings],...(account.admin?[['admin','Admin',ShieldCheck]]:[]),
-    ].map(([id,label,Icon])=>{const ItemIcon=Icon as typeof UserRound;const selected=id==='dashboard'?!['apps','permissions','developer','settings','support','mail-clients','admin'].includes(page):id==='apps'?['apps','permissions','developer'].includes(page):id==='settings'?['settings','support','mail-clients'].includes(page):page==='admin';return <a key={String(id)} href={'/'+id} aria-current={selected?'page':undefined}><ItemIcon size={22}/><span>{String(label)}</span></a>;})}</nav>
-    {intro&&<Intro close={()=>setIntro(false)}/>}
-    {!intro&&releaseNotes&&<ReleaseNotes mode={releaseNotes} close={()=>setReleaseNotes(null)} openHistory={()=>setReleaseNotes('history')}/>}
-  </div>;
+      ['dashboard','Home',Home],['devices','Devices',Smartphone],['apps','Apps',Grid2X2],['files','Files',FolderOpen],['mail','Mail',Mail],
+    ].map(([id,label,Icon])=>{const ItemIcon=Icon as typeof UserRound;const selected=id===primaryTabFor(page);return <a key={String(id)} data-xid-tab={String(id)} href={'/'+id} aria-current={selected?'page':undefined}><ItemIcon size={22}/><span>{String(label)}</span></a>;})}</nav>
+    {dev&&developerPanel.open&&renderScreenshots&&<ScreenshotGallery close={()=>setRenderScreenshots(false)}/>}
+    {startupPanels}
+  </div></WebAudioContext.Provider>;
 }

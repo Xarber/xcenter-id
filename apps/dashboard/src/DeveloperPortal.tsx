@@ -1,19 +1,23 @@
+import ContainerPreferences from './ContainerPreferences';
+import NativeActionButton from './NativeActionButton';
+import type {NativeDetail} from './native-navigation';
+import {type DashboardTheme} from './native-surfaces';
+import AppConfiguration from './AppConfiguration';
 import CopyButton from './CopyButton';
-import { optionalClaims, type ClaimRequirements, type DeveloperIdentity } from './developer-web';
+import { optionalClaims, appEmailRestrictions, permissionDraft, type ClaimRequirements, type DeveloperIdentity } from './developer-web';
 import TrustBadges from './TrustBadges';
-import ApplicationStorage from './ApplicationStorage';
 import { getDocumentAsync } from 'expo-document-picker';
 import { File } from 'expo-file-system';
-import { accountHost } from './native-account';
+import { accountHost, nativeReauthenticate, nativeRequest } from './native-account';
 import { fileAsBase64 } from './web-account';
 import { useEffect, useState } from 'react';
 import { Image, Linking, Pressable, StyleSheet, Switch, Text, TextInput, useColorScheme, View } from 'react-native';
 import Animated, { Easing, FadeIn, ReduceMotion } from 'react-native-reanimated';
 
-type Registration = { id: string; name: string; callback: string; status: string; native?:boolean; client?: string; developerName?:string; icon?:string|null; verified?:boolean; requirements?:ClaimRequirements };
+type Registration = { id: string; name: string; callback: string; callbackApproved?:boolean; status: string; native?:boolean; client?: string; developerName?:string; icon?:string|null; verified?:boolean; requirements?:ClaimRequirements };
 const entering = FadeIn.duration(180).easing(Easing.bezier(0.23, 1, 0.32, 1)).reduceMotion(ReduceMotion.System);
 
-export default function DeveloperPortal({ back,token,colors }: { back: () => void;token?:string;colors?:{ink:string;accent:string;muted:string;soft:string} }) {
+export default function DeveloperPortal({token,colors,detail,openDetail,active}: {token:string;colors?:DashboardTheme;detail?:NativeDetail;openDetail:(detail:NativeDetail)=>void;active:boolean}) {
   const endpoint=(token?accountHost:'')+'/account/developer/apps';
   function request(path='',init:RequestInit={}){
     const url=path==='/developer-profile'?endpoint.replace(/\/apps$/,'/profile'):endpoint+path;
@@ -30,11 +34,10 @@ export default function DeveloperPortal({ back,token,colors }: { back: () => voi
   const [profile,setProfile]=useState<DeveloperIdentity|null>(null);
   const [profileName,setProfileName]=useState('');
   const [githubProfile,setGitHubProfile]=useState('');
-  const [editingDeveloper,setEditingDeveloper]=useState(false);
   const [permissionApp,setPermissionApp]=useState('');
   const [requirements,setRequirements]=useState(optionalClaims);
-  const [creating,setCreating]=useState(false);
-  const [storage,setStorage]=useState('');
+  const creating=detail?.kind==='developer-register';
+  const configuration=detail?.kind==='developer-config'?detail.id:'';
   const [apps, setApps] = useState<Registration[] | null>(null);
   const [notice, setNotice] = useState('Checking developer access…');
   const [name, setName] = useState('');
@@ -49,6 +52,9 @@ export default function DeveloperPortal({ back,token,colors }: { back: () => voi
 
 
   useEffect(() => {
+    if(!active)return;
+    if(detail?.kind==='developer-profile'){void openDeveloper();return;}
+    if(configuration)return;
     const controller = new AbortController();
     request('',{signal:controller.signal})
       .then(async (response) => {
@@ -60,7 +66,7 @@ export default function DeveloperPortal({ back,token,colors }: { back: () => voi
       })
       .catch(() => { if (!controller.signal.aborted) setNotice('Sign in through the developer account service to register an app.'); });
     return () => controller.abort();
-  }, [token]);
+  }, [token,active,detail]);
 
   async function openDeveloper(){
     setSaving(true);
@@ -68,7 +74,7 @@ export default function DeveloperPortal({ back,token,colors }: { back: () => voi
       const response=await request('/developer-profile');
       if(!response.ok)throw new Error();
       const result=await response.json();
-      setProfile(result);setProfileName(result.name);setGitHubProfile(result.githubProfile??'');setEditingDeveloper(true);setNotice('');
+      setProfile(result);setProfileName(result.name);setGitHubProfile(result.githubProfile??'');setNotice('');
     }catch{setNotice('Could not load the developer profile.');}
     finally{setSaving(false);}
   }
@@ -119,22 +125,23 @@ export default function DeveloperPortal({ back,token,colors }: { back: () => voi
     }
   }
 
-  async function activate(id: string) {
-    setNotice('Checking the DNS record…');
+  async function activate(id: string, callbackApproved=false) {
+    setNotice(callbackApproved?'Activating this registration…':'Checking the DNS record…');
     setSaving(true);
     try {
+      if(callbackApproved&&token&&!(await nativeRequest('session/access',token)).confirmed)await nativeReauthenticate(token);
       const result = await request('/'+id+'/verify', {
         method: 'POST',
         headers: { 'X-AuthNJS-Request': 'developer-portal' },
       });
-      if (!result.ok) throw new Error();
       const issued = await result.json();
+      if (!result.ok) throw new Error(issued.error??'Could not activate this registration.');
       setCredentials(issued);
       setApps((previous) => (previous ?? []).map((app) => app.id === id
         ? { ...app, status: 'active', client: issued.clientId } : app));
       setNotice('App activated.');
-    } catch {
-      setNotice('Verification failed. Confirm that the public TXT record matches and try again after thirty seconds.');
+    } catch(error) {
+      setNotice(error instanceof Error?error.message:'Could not activate this registration.');
     } finally { setSaving(false); }
   }
 
@@ -182,15 +189,9 @@ export default function DeveloperPortal({ back,token,colors }: { back: () => voi
       {icon&&action('Remove app icon',()=>setIcon(null),saving)}
     </>;
   }
-  function action(label: string, handler: () => void, disabled = false) {
-    return <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }}
-      onPress={handler} style={({ pressed }) => [styles.button, { borderColor: border, opacity: disabled || pressed ? 0.6 : 1 }]}>
-      <Text style={{ color: accent, fontWeight: '700' }}>{label}</Text>
-    </Pressable>;
-  }
+  function action(label:string,handler:()=>void,disabled=false){return <NativeActionButton label={label} onPress={handler} colors={colors??{ink,accent,line:border}} disabled={disabled}/>;}
 
-  if(editingDeveloper)return <View style={styles.content}>
-    {action('Back to developer apps',()=>setEditingDeveloper(false),saving)}
+  if(detail?.kind==='developer-profile')return <View style={styles.content}>
     <Text accessibilityRole="header" style={[styles.title,{color:ink}]}>Developer profile</Text>
     <TrustBadges kind="developer" verified={profile?.status==='verified'} color={accent}/>
     {profile?.status==='requested'&&<Text style={{color:ink}}>Verification in review</Text>}
@@ -204,14 +205,21 @@ export default function DeveloperPortal({ back,token,colors }: { back: () => voi
     {profile?.status==='unverified'&&action('Request verification',()=>void saveDeveloper(true),saving||!profileName.trim())}
     {notice&&<Text accessibilityLiveRegion="polite" style={{color:ink}}>{notice}</Text>}
   </View>;
-  if(storage&&token)return <ApplicationStorage id={storage} token={token} colors={colors??{ink,accent,muted:border,soft:dark?'#23355d':'#e9f0ff'}} back={()=>setStorage('')}/>;
+  if(configuration)return <AppConfiguration key={configuration} token={token}
+    colors={colors??{ink,accent,muted:border,soft:dark?'#23355d':'#e9f0ff'}} request={async body=>{
+      const response=await request('/'+configuration+'/configuration',body?{
+        method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+      }:undefined);
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error??'Could not load configuration.');
+      return result;
+    }}/>;
   return <Animated.View entering={entering} style={styles.content}>
-    {action('Back to X-Center ID', back)}
-    <Text accessibilityRole="header" style={[styles.title, { color: ink }]}>Developer apps</Text>
+    {!detail&&<><Text accessibilityRole="header" style={[styles.title, { color: ink }]}>Developer apps</Text>
     <Text style={{ color: ink }}>Register an exact HTTPS callback, then verify your domain to activate sign-in.</Text>
-    {action('Manage developer profile',()=>void openDeveloper(),saving)}
+    {action('Manage developer profile',()=>openDetail({kind:'developer-profile'}),saving)}<ContainerPreferences developer token={token} colors={{ink,muted:colors?.muted??ink}}/></>}
     {apps && <>
-      {action(creating?'Cancel registration':'Register a new app',()=>setCreating(!creating))}
+      {!detail&&action('Register a new app',()=>openDetail({kind:'developer-register'}))}
       {!editing&&creating&&<>
       <Text style={{ color: ink }}>Application name</Text>
       <TextInput accessibilityLabel="Application name" style={[styles.input, { color: ink, borderColor: border }]} value={name} onChangeText={setName} maxLength={80} />
@@ -222,7 +230,10 @@ export default function DeveloperPortal({ back,token,colors }: { back: () => voi
       {native&&<Text style={{color:ink}}>Use a verified HTTPS Universal Link or Android App Link as your callback. Native clients use PKCE.</Text>}
       {branding()}
       {action('Submit for review', () => { void submit(); }, saving || !name.trim() || !callback.trim())}</> }
-      {apps.filter(app=>app.status!=='revoked').map((app) => <View key={app.id} style={[styles.item, { borderColor: border }]}>
+      {apps.filter(app=>app.status!=='revoked'&&(!detail||(detail.kind==='developer-app'&&detail.id===app.id))).map((app) => !detail?<View key={app.id} style={[styles.item,{borderColor:border}]}>
+        {action(app.name,()=>openDetail({kind:'developer-app',id:app.id}))}
+        <Text style={{color:ink}}>{app.status}</Text>
+      </View>:<View key={app.id} style={[styles.item, { borderColor: border }]}>
         <Text style={{ color: ink, fontWeight: '700' }}>{app.name}</Text><TrustBadges kind="app" verified={app.verified} color={accent}/>
         <Text style={{ color: ink }}>{app.status} · {app.native?'Native':'Web'}{app.client ? ' · ' + app.client : ''}</Text>
         {app.developerName&&<Text style={{color:ink}}>Developer: {app.developerName}</Text>}
@@ -233,20 +244,39 @@ export default function DeveloperPortal({ back,token,colors }: { back: () => voi
         {permissionApp===app.id?<View style={{gap:10}}>
           <Text accessibilityRole="header" style={{color:ink,fontWeight:'700'}}>Permissions</Text>
           <Text style={{color:ink}}>The app must request the scopes you mark as required.</Text>
-          {([['email','Require a verified email address'],['age_range','Require age range']] as const).map(([key,label])=><View key={key} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12}}>
-            <Text style={{color:ink,flex:1}}>{label}</Text><Switch accessibilityLabel={label} value={requirements[key]} disabled={saving} onValueChange={value=>setRequirements({...requirements,[key]:value})}/>
-          </View>)}
+          {([['email','Require users to share an email address'],['age_range','Require age range']] as const).map(([key,label])=>{
+            const restrictedEmail=key==='email'&&app.status==='active'&&app.verified&&appEmailRestrictions.some(([restriction])=>requirements[restriction]);
+            return <View key={key} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12}}>
+              <View style={{flex:1,gap:3}}><Text style={{color:ink}}>{label}</Text>
+                {key==='email'&&<Text style={{color:colors?.muted??ink}}>{restrictedEmail?'Your eligibility restrictions already require email sharing.':'Leave off to let users continue without sharing an email address.'}</Text>}
+              </View>
+              <Switch accessibilityLabel={label} value={requirements[key]||!!restrictedEmail} disabled={saving||restrictedEmail} onValueChange={value=>setRequirements({...requirements,[key]:value})}/>
+            </View>;
+          })}
+          {app.status==='active'&&app.verified&&<View style={{gap:10}}>
+            <Text accessibilityRole="header" style={{color:ink,fontWeight:'700'}}>Email address eligibility</Text>
+            <Text style={{color:ink}}>Enabling any restriction makes email sharing required.</Text>
+            {appEmailRestrictions.map(([key,label])=><View key={key} style={{flexDirection:'row',alignItems:'center',gap:12}}>
+              <Text style={{color:ink,flex:1}}>{label}</Text><Switch accessibilityLabel={label} value={!!requirements[key]} disabled={saving} onValueChange={value=>setRequirements({...requirements,[key]:value})}/>
+            </View>)}
+          </View>}
           {action('Save permissions',()=>void savePermissions(app.id),saving)}
           {action('Cancel',()=>setPermissionApp(''),saving)}
-        </View>:action('Edit permissions',()=>{setRequirements(app.requirements??optionalClaims);setPermissionApp(app.id);},saving)}
-        {app.status==='active'&&action('Manage application database',()=>setStorage(app.id))}
+        </View>:action('Edit permissions',()=>{setRequirements(permissionDraft(app.requirements));setPermissionApp(app.id);},saving)}
+        {token&&action('App configuration',()=>openDetail({kind:'developer-config',id:app.id}),saving)}
+        {app.status==='active'&&action('Manage application database',()=>openDetail({kind:'app-storage',id:app.id}))}
         {action('Manage app access and credentials on the web',()=>void Linking.openURL(accountHost+'/developer?app='+app.id).catch(()=>setNotice('Could not open the developer portal.')))}
         {app.status !== 'revoked' && (revoking === app.id ? <>
           <Text style={{color:ink}}>This disables sign-in and API access. Stored records are retained.</Text>
           {action('Confirm app deletion', () => { void revoke(app.id); }, saving)}
           {action('Cancel', () => setRevoking(null), saving)}
         </> : action('Delete app', () => setRevoking(app.id), saving))}
-        {app.status === 'pending' && <>
+        {app.status==='pending'&&app.callbackApproved&&<>
+          <Text style={{color:ink,fontWeight:'700'}}>An administrator approved your callback URLs</Text>
+          <Text style={{color:ink}}>You can now activate this app and get its sign-in credentials.</Text>
+          {action(app.native?'Get client ID':'Get client ID and secret',()=>void activate(app.id,true),saving)}
+        </>}
+        {app.status === 'pending' && !app.callbackApproved && <>
           <Text selectable style={{ color: ink }}>Name: {'_xcenter-id.' + new URL(app.callback).hostname}</Text><CopyButton value={'_xcenter-id.'+new URL(app.callback).hostname} label="Copy DNS record name" color={accent}/>
           <Text selectable style={{ color: ink }}>TXT: {'xcenter-id=' + app.id}</Text><CopyButton value={'xcenter-id='+app.id} label="Copy DNS verification code" color={accent}/>
           {action('Verify domain and activate', () => { void activate(app.id); }, saving)}

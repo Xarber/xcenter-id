@@ -1,5 +1,36 @@
+import {
+  nativeCallbackURL,
+  parseNativeCallback,
+  defaultCallbackScheme,
+  publicCallbackScheme,
+  type NativeCallbackScheme
+} from './native-callback';
+import type {LibraryPreviewArgs} from './LibraryViewer';
+import MediaPlayer from './MediaPlayer';
+import MediaEditor from './MediaEditor';
+import LibraryViewer from './LibraryViewer';
+import {Image as AnimatedMediaImage} from 'expo-image';
+import {isVideo,isGif,durationLabel,isLibraryKind,libraryLabel,type LibraryKind,type MediaEdit} from './media-library';
+import {useFileSelection,selectionPath,type SelectionItem} from './file-selection';
+import NativeActionButton from './NativeActionButton';
+import NativeFileDrop from './NativeFileDrop';
+import {loadPhotoPreview} from './photo-preview';
+import type {NativeDetail} from './native-navigation';
+import ApplicationStorage from './ApplicationStorage';
+import AdminStorageDefaults from './AdminStorageDefaults';
+import AccountActivity from './AccountActivity';
+import AdminSearch from './AdminSearch';
+import ListPages from './ListPages';
+import {useListPage} from './list-page';
+import {useDialog} from './dialog-model';
+import type {useFileTransfers} from './file-transfers';
+import {destinationFile,type FolderDestination} from './file-destinations';
+import DestinationPicker from './DestinationPicker';
+import type { AppFileContainer as Container } from './account-file-containers';
+import NativeAdminInventory from './NativeAdminInventory';
+import { Surface, SurfaceTitle, SymbolTile, type DashboardTheme } from './native-surfaces';
 import CopyButton from './CopyButton';
-import DeviceSignIn from './DeviceSignIn';
+import DeviceSignIn,{NativeDeviceReview} from './DeviceSignIn';
 import LinkedAppPermissions from './LinkedAppPermissions';
 import TrustBadges from './TrustBadges';
 import MailClients from './MailClients';
@@ -15,29 +46,29 @@ import { placeLabel, type Friend, type SharedFile, type FriendRecordIndex, type 
 import { Ionicons } from '@expo/vector-icons';
 import { accountGreeting, accountShortcuts, accountStatus } from './account-overview';
 import BirthdayPicker from './BirthdayPicker';
-import type { MailMessage, PrivateAddress } from './mail-message';
-import { pickDocumentAsync, pickProfilePhoto, shareDownload } from './native-files';
-import { Alert, AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useEffect, useState, type ReactNode } from 'react';
+import {mailboxLabel,type MailSummary,type MailDetail,type MailFolder,type MailChange,type MailboxResult,type PrivateAddress} from './mail-message';
+import { pickDocumentAsync, pickDocumentsAsync, droppedTransfer, nativePhotoRendition, pickPhotosAsync, pickProfilePhoto, shareDownload, type ProfilePhotoSource } from './native-files';
+import { openAuthSessionAsync } from 'expo-web-browser';
+import { ActionSheetIOS, AppState, FlatList, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, StatusBar, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { AccountRequestError, accountHost, nativeRequest, nativeReauthenticate } from './native-account';
+import { AccountRequestError, accountHost, nativeRequest, nativeReauthenticate, cleanupNativePasskeys } from './native-account';
 import { formatBytes, storageCategories } from './storage-summary';
 import type { Account } from './web-account';
 import DeveloperPortal from './DeveloperPortal';
 
 type Device = {id:string;label:string;created:number;current:boolean};
 type ConnectedApp = {client:string;label:string;icon?:string|null;verified?:boolean;description?:string};
-type Entry = {id:string;name:string;size:number};
-type Files = {appContainers?:{client:string;name:string;bytes:number}[];folders:Entry[];files:Entry[];breadcrumbs:Entry[];categories:Record<string,number>;used:number;limit:number};
-type Mail = {id:string;received:number;size:number;subject?:string;from?:string;preview?:string};
+type Entry = {favorite?:boolean;kind?:LibraryKind;convertError?:string;id:string;name:string;size:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
+type Files = {appContainers?:Container[];secureFolders?:boolean;folders:Entry[];files:Entry[];breadcrumbs:Entry[];categories:Record<string,number>;used:number;limit:number};
 type Grant = {source:string;destination:string;expires:number};
 type SampleGrant = {source:string;destination:string;sourceName:string;app:string;shared:boolean;expires:number|null};
 type App = {client:string;name:string};
-type Theme = {background:string;panel:string;ink:string;muted:string;accent:string;soft:string};
-export type NativeSection = 'mail-clients'|'dashboard'|'profile'|'devices'|'security'|'apps'|'developer'|'permissions'|'storage'|'files'|'friends'|'mail'|'support'|'admin';
+type Theme = DashboardTheme;
+export type NativeSection = 'mail-clients'|'dashboard'|'profile'|'devices'|'device-signin'|'security'|'apps'|'developer'|'permissions'|'storage'|'files'|'friends'|'mail'|'support'|'admin';
 
-type Props = {
+export type NativeSectionsProps = {
   section:NativeSection;
   token:string;
   account:Account;
@@ -45,7 +76,26 @@ type Props = {
   reload:()=>Promise<void>;
   expired:()=>void;
   passkeys:()=>void;
-  navigate:(id:NativeSection)=>void;
+  permissionClient:string;
+  detail?:NativeDetail;
+  active?:boolean;
+  openDetail?:(detail:NativeDetail)=>void;
+  closeDetail?:()=>void;
+  fileNavigation?:{
+    folder:string|null;
+    openFolder:(
+      id:string|null,
+      name?:string,
+      ordinary?:boolean
+    )=>void;
+    openContainer:(app:Container)=>void;
+    openPreview?:(args:LibraryPreviewArgs)=>void;
+    onVideoSessionStart?:()=>void;
+    transfers:ReturnType<typeof useFileTransfers>;
+    active:boolean;
+    refreshRevision:number;
+  };
+  navigate:(id:NativeSection,client?:string)=>void;
 };
 
 const message = (error:unknown)=>error instanceof Error?error.message:'Could not complete the request.';
@@ -68,33 +118,53 @@ function MailScreen({colors,close,children}:{colors:Theme;close:()=>void;childre
   </Modal>;
 }
 
-export default function NativeSections({ section,token,account,colors,reload,expired,passkeys,navigate }:Props) {
+export default function NativeSections({ section,token,account,colors,reload,expired,passkeys,navigate,permissionClient,fileNavigation,detail,active=true,openDetail,closeDetail }:NativeSectionsProps) {
+  const showDialog=useDialog();
+  const compactFiles=useWindowDimensions().width<650;
+  const editingProfile=!account.profile||detail?.kind==='profile-edit';
+  const mailId=detail?.kind==='mail-message'?detail.id:null;
+  const supportId=detail?.kind==='admin-support'?detail.id:null;
+  const openAdminStorage=(id:string)=>openDetail?.({kind:'app-storage',id,admin:true});
   const [supportSubject,setSupportSubject]=useState('');
   const [supportText,setSupportText]=useState('');
+  const [heroPhotoFailed,setHeroPhotoFailed]=useState(false);
   const [adminAuthorized,setAdminAuthorized]=useState(false);
   const [newUsername,setNewUsername]=useState('');
   const [usernameRequest,setUsernameRequest]=useState<UsernameRequest|null>(null);
   const [usernameRequests,setUsernameRequests]=useState<UsernameRequest[]>([]);
   const [requests,setRequests]=useState<SupportRequest[]>([]);
+  const supportPage=useListPage(requests.length);
+
   const [request,setRequest]=useState<{id:string;message:SupportMessage}|null>(null);
   const [devices,setDevices]=useState<Device[]>([]);
-  const [permissionClient,setPermissionClient]=useState('');
   const [apps,setApps]=useState<ConnectedApp[]>([]);
+  const [appsReady,setAppsReady]=useState(false);
   const [grants,setGrants]=useState<Grant[]>([]);
   const [sampleGrants,setSampleGrants]=useState<SampleGrant[]>([]);
   const [published,setPublished]=useState<App[]>([]);
   const [source,setSource]=useState('');
   const [destination,setDestination]=useState('');
-  const [messages,setMessages]=useState<Mail[]>([]);
-  const [inboxCursor,setInboxCursor]=useState<string|null>(null);
+  const [messages,setMessages]=useState<MailSummary[]>([]);
+  const [mailFolders,setMailFolders]=useState<MailFolder[]>([]);
+  const [mailFolder,setMailFolder]=useState('INBOX');
+  const [mailFilter,setMailFilter]=useState('all');
+  const [mailSort,setMailSort]=useState('newest');
+  const [mailSearch,setMailSearch]=useState('');
+  const [mailQuery,setMailQuery]=useState('');
+  const [mailOffset,setMailOffset]=useState(0);
+  const [mailNext,setMailNext]=useState<number|null>(null);
+  const [mailTotal,setMailTotal]=useState(0);
+  const [mailLoading,setMailLoading]=useState(false);
+  const [mailFolderEdit,setMailFolderEdit]=useState<'create'|'rename'|null>(null);
+  const [mailFolderName,setMailFolderName]=useState('');
+  const [draftId,setDraftId]=useState('');
+  const [readerMove,setReaderMove]=useState(false);
+  const [readerDelete,setReaderDelete]=useState(false);
   const [selectingMail,setSelectingMail]=useState(false);
   const [selectedMail,setSelectedMail]=useState<string[]>([]);
-  const [detailsPanel,setDetailsPanel]=useState('');
-  const [editingProfile,setEditingProfile]=useState(!account.profile);
   const [premiumAliases,setPremiumAliases]=useState(false);const [aliasName,setAliasName]=useState('');const [creatingAlias,setCreatingAlias]=useState(false);
   const [aliases,setAliases]=useState<PrivateAddress[]>([]);
-  const [openMail,setOpenMail]=useState<{id:string;message:MailMessage}|null>(null);
-  const [confirmMailDeletion,setConfirmMailDeletion]=useState(false);
+  const [openMail,setOpenMail]=useState<{id:string;message:MailDetail}|null>(null);
   const [inviteMode,setInviteMode]=useState<'create'|'accept'|null>(null);
   const [friendUsername,setFriendUsername]=useState('');
   const [friendRequests,setFriendRequests]=useState<Friend[]>([]);
@@ -103,15 +173,48 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [outgoing,setOutgoing]=useState<SharedFile[]>([]);
   const [recordIndex,setRecordIndex]=useState<FriendRecordIndex>();
   const [places,setPlaces]=useState<ShareablePlace[]>([]);
-  const [publisher,setPublisher]=useState('');
+  const publisher=detail?.kind==='friend-source'?detail.id:'';
   const [placeCursor,setPlaceCursor]=useState<string|null>(null);
   const [placeSelection,setPlaceSelection]=useState('');
   const [invite,setInvite]=useState('');
   const [friendCode,setFriendCode]=useState('');
   const [sharing,setSharing]=useState('');
   const [files,setFiles]=useState<Files|null>(null);
-  const [folder,setFolder]=useState<string|null>(null);
+  const folder=fileNavigation?.folder??null;
+  const selection=useFileSelection(token+':'+section+':'+(folder??''));
+  const [thumbnailAction,setThumbnailAction]=useState<{item:Entry;action:'rename'|'share'}|null>(null);
+  const [thumbnailName,setThumbnailName]=useState('');
+  const [bulkAction,setBulkAction]=useState<'move'|'share'|null>(null);
+
+  const visibleFolder=useRef(folder);
+  visibleFolder.current=folder;
+  async function refreshFiles(){
+    const target=visibleFolder.current;
+    try{
+      const next=await api('files'+(target?'?folder='+encodeURIComponent(target):''));
+      if(visibleFolder.current===target)setFiles(next);
+    }catch(error){
+      if(visibleFolder.current===target&&error instanceof AccountRequestError&&[403,404,423].includes(error.status))setFiles(null);
+      throw error;
+    }
+  }
+  const [pinRequest,setPinRequest]=useState<{item?:Entry;create?:string;folderKind?:LibraryKind;configure?:boolean;after?:()=>void}|null>(null);
+  const [folderEdit,setFolderEdit]=useState<{action:'menu'|'hide'|'rename';item:Entry}|null>(null);
+  const [folderEditValue,setFolderEditValue]=useState('');
+  const [folderPin,setFolderPin]=useState('');
+  const [pinError,setPinError]=useState('');
+  const [pinBusy,setPinBusy]=useState(false);
   const [folderName,setFolderName]=useState('');
+  const [creatingFolder,setCreatingFolder]=useState(false);
+  const [creatingSecureFolder,setCreatingSecureFolder]=useState(false);
+  const [creatingPhotos,setCreatingPhotos]=useState(false);
+  const [selectedPhoto,setSelectedPhoto]=useState<string|null>(null);
+  const [favoritesOnly,setFavoritesOnly]=useState(false);
+  const folderSubmission=useRef(false);
+  const [renameEntry,setRenameEntry]=useState<{id:string;name:string}|null>(null);
+  const [movingFile,setMovingFile]=useState<{id:string;name:string;folder:boolean}|null>(null);
+  const [fileDestinations,setFileDestinations]=useState<FolderDestination[]>([]);
+  const [moveTarget,setMoveTarget]=useState<string|null>(null);
   const [picture,setPicture]=useState<string|null|undefined>(undefined);
   const [givenName,setGiven]=useState(account.profile?.givenName??'');
   const [surname,setSurname]=useState(account.profile?.surname??'');
@@ -128,8 +231,130 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [attachment,setAttachment]=useState<{name:string;content:string}|undefined>();
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState('');
-  const api=(path:string,data?:object,method?:string)=>nativeRequest(path,token,data,method);
-  const filesPath='files'+(folder?'?folder='+encodeURIComponent(folder):'');
+  const appsPage=useListPage(apps.length,section);
+  const devicePage=useListPage(devices.length,section);
+  const usernamePage=useListPage(usernameRequests.length);
+  const api=(path:string,data?:object,method?:string,signal?:AbortSignal)=>nativeRequest(path,token,data,method,signal);
+  function askPin(request:{item?:Entry;create?:string;folderKind?:LibraryKind;configure?:boolean;after?:()=>void}){
+    setFolderPin('');setPinError('');setPinRequest(request);
+  }
+  async function acceptPin(){
+    if(!pinRequest||pinBusy||!/^\d{4,12}$/.test(folderPin))return;
+    setPinBusy(true);setPinError('');
+    try{
+      if(pinRequest.create){
+        await api('files/folders',{folder,name:pinRequest.create,kind:pinRequest.folderKind,secure:{method:'pin',pin:folderPin}});
+        setCreatingFolder(false);setFolderName('');await refreshFiles();
+      }else if(pinRequest.configure&&pinRequest.item){
+        const result=await api('files/secure/configure',{folder:pinRequest.item.id,method:'pin',pin:folderPin});
+        await cleanupNativePasskeys(result.credentialCleanup);
+        leaveCurrentFolder();
+      }else if(pinRequest.item){
+        await api('files/secure/unlock',{folder:pinRequest.item.id,pin:folderPin});
+        pinRequest.after?.();
+      }
+      setFolderPin('');setPinRequest(null);
+    }catch(error){setPinError(message(error));}
+    finally{setPinBusy(false);}
+  }
+  async function browserFolderApproval(
+    action:'native-request'|'native-enroll',
+    folderId:string|null,
+    callbackScheme:NativeCallbackScheme=defaultCallbackScheme
+  ){
+    const {ticket}=await api('files/finder',{
+      action,
+      folder:folderId,
+      ...(callbackScheme===publicCallbackScheme
+        ?{callback_scheme:callbackScheme}:{})
+    });
+    try{
+      const params=new URLSearchParams({
+        'finder-approval':ticket,
+        account:account.profile?.username??''
+      });
+
+      if(callbackScheme===publicCallbackScheme)
+        params.set('callback_scheme',callbackScheme);
+
+      const result=await openAuthSessionAsync(
+        accountHost+'/files#'+params,
+        nativeCallbackURL('folder-approval',callbackScheme)
+      );
+      if(result.type!=='success')return null;
+      const callback=parseNativeCallback(
+        result.url,'folder-approval',callbackScheme
+      );
+
+      if(!callback||
+         callback.searchParams.get('ticket')!==ticket||
+         [...callback.searchParams.keys()].some(
+           key=>key!=='ticket'
+         ))
+        throw new Error('Invalid folder confirmation.');
+      const approved=await api('files/finder',{action:'native-status',ticket});
+      if(!approved.approved)throw new Error('Folder approval was not completed.');
+      return approved;
+    }finally{await api('files/finder',{action:'native-cancel',ticket}).catch(()=>{});}
+  }
+  function unlockFolder(item:Entry,after:()=>void){
+    if(item.method==='pin'){askPin({item,after});return;}
+    run(async()=>{
+      if(await browserFolderApproval('native-request',item.id))after();
+    });
+  }
+  function openSecureFiles(id:string|null,_creating=false,_hidden=false){
+    const item=files?.folders.find(entry=>entry.id===id);
+    if(item)unlockFolder(item,()=>fileNavigation?.openFolder(item.id,item.name));
+  }
+  function leaveCurrentFolder(){
+    const parent=files?.breadcrumbs.at(-2);
+    fileNavigation?.openFolder(parent?.id??null,parent?.name);
+  }
+  function chooseLockMethod(item?:Entry,name?:string,folderKind?:LibraryKind){
+    showDialog('Secure folder',undefined,[
+      {text:'PIN',onPress:()=>askPin(item?{item,configure:true}:{create:name,folderKind})},
+      {text:'Passkey',onPress:()=>run(async()=>{
+        const approval=await browserFolderApproval('native-enroll',item?.id??null);
+        if(!approval?.registration)return;
+        if(item){
+          const result=await api('files/secure/configure',{folder:item.id,...approval.registration});
+          await cleanupNativePasskeys(result.credentialCleanup);
+          leaveCurrentFolder();
+        }else{
+          await api('files/folders',{folder,name,kind:folderKind,secure:approval.registration});
+          setCreatingFolder(false);setFolderName('');await refreshFiles();
+        }
+      })},
+      {text:'Cancel',style:'cancel'},
+    ]);
+  }
+  function chooseMove(item:{id:string;name:string},isFolder:boolean){
+    void api('files/destinations').then(result=>{
+      setFileDestinations(result.folders);setMoveTarget(folder);setMovingFile({...item,folder:isFolder});
+    }).catch(report);
+  }
+  function folderSettings(){
+    const item=files?.breadcrumbs.at(-1);
+    if(!item)return;
+    setFolderEdit({action:'menu',item});
+  }
+  function showHiddenFolder(parent:string|null){
+    setCreatingFolder(false);setFolderName('');setRenameEntry(null);setStatus('');
+    if(parent===visibleFolder.current)void refreshFiles().catch(report);
+    else fileNavigation?.openFolder(parent);
+  }
+  useEffect(()=>{
+    if(section!=='files'||!creatingFolder||!files?.secureFolders||folderName.trim().length<8)return;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>{
+      if(folderSubmission.current)return;
+      void nativeRequest('files/secure/reveal',token,{phrase:folderName},'POST',controller.signal).then(result=>{
+        if(!controller.signal.aborted&&!folderSubmission.current&&result.folder)showHiddenFolder(result.parent);
+      }).catch(()=>{});
+    },650);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[section,creatingFolder,folderName,token,files?.secureFolders]);
 
   function report(error:unknown) {
     if(error instanceof AccountRequestError&&error.status===401)expired();
@@ -141,39 +366,129 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const {authorized}=await api('admin/access');
       setAdminAuthorized(authorized);
       if(!authorized)return;
-      setRequests((await api('admin/support')).requests);
-      setUsernameRequests((await api('admin/username-changes')).requests);
+      if(supportId){
+        const message=await api('admin/support/'+encodeURIComponent(supportId));
+        setRequest({id:supportId,message});
+      }else if(!detail){
+        setRequests((await api('admin/support')).requests);
+        setUsernameRequests((await api('admin/username-changes')).requests);
+      }else if(detail.kind==='admin-usernames'){
+        setUsernameRequests((await api('admin/username-changes')).requests);
+      }
     }
     if(section==='devices')setDevices((await api('devices')).devices);
     if(section==='apps')setApps((await api('connected-apps')).apps);
     if(section==='permissions'){
       const [active,registered,linked]=await Promise.all([api('data-grants'),api('apps'),api('connected-apps')]);
-      setApps(linked.apps);
+      setApps(linked.apps);setAppsReady(true);
       setGrants(active.grants.filter((entry:Grant & {dataset:string})=>entry.dataset==='saved-place.v1'));
       setSampleGrants([]);
       setPublished(registered.apps);
     }
-    if(section==='files'||section==='storage')setFiles(await api(filesPath));
+    if(section==='files'||section==='storage')await refreshFiles();
     if(section==='friends'||section==='files'){const people=await api('friends');setFriends(people.friends);setFriendRequests(people.requests??[]);}
     if(section==='friends'){
       const [shares,index]=await Promise.all([api('files/shared'),api('friends/records')]);
       setRecordIndex(index);
+      if(publisher){
+        const page=await api('friends/records?source='+encodeURIComponent(publisher));
+        setPlaces(page.records);setPlaceCursor(page.nextCursor);
+      }
       setIncoming(shares.incoming);setOutgoing(shares.outgoing);
     }
     if(section==='mail'&&account.canReceiveMail){
-      const [inbox,addresses]=await Promise.all([api('inbox'),api('mail/aliases')]);
-      setMessages(inbox.messages);setInboxCursor(inbox.nextCursor??null);setAliases(addresses.aliases);setPremiumAliases(addresses.premium);
+      const addresses=await api('mail/aliases');
+      setAliases(addresses.aliases);setPremiumAliases(addresses.premium);
     }
   }
-  useEffect(()=>{void load().catch(report);},[section,folder,token]);
   useEffect(()=>{
-    if(section!=='apps'&&section!=='permissions')return;
-    const subscription=AppState.addEventListener('change',state=>{
-      if(state==='active')void load().catch(report);
-    });
-    return ()=>subscription.remove();
-  },[section,token]);
+    if(!active||(section==='files'&&fileNavigation&&!fileNavigation.active))return;
+    void load().catch(report);
+  },[section,folder,token,active,detail,fileNavigation?.active,fileNavigation?.refreshRevision]);
+  useEffect(()=>{
+    if(
+      !active||
+      (section!=='apps'&&section!=='permissions')
+    )return;
 
+    const subscription=AppState.addEventListener(
+      'change',state=>{
+        if(state==='active')void load().catch(report);
+      }
+    );
+
+    return ()=>subscription.remove();
+  },[section,token,active]);
+
+  function mailPath(offset=mailOffset){
+    return 'inbox?'+new URLSearchParams({folder:mailFolder,filter:mailFilter,sort:mailSort,q:mailQuery,offset:String(offset)});
+  }
+  function applyMailbox(result:MailboxResult){
+    setMessages(result.messages);setMailFolders(result.folders);setMailNext(result.nextOffset);setMailTotal(result.total);
+    if(mailOffset&&mailOffset>=result.total)setMailOffset(Math.max(0,Math.floor((result.total-1)/50)*50));
+  }
+  async function refreshMail(){
+    const result:MailboxResult=await api(mailPath());
+    applyMailbox(result);
+  }
+  useEffect(()=>{
+    if(section!=='mail'||mailId||!active||!account.canReceiveMail&&!account.canSendMail)return;
+    const request=new AbortController();
+    setMailLoading(true);setSelectedMail([]);
+    void api(mailPath(),undefined,'GET',request.signal).then(result=>{
+      if(!request.signal.aborted)applyMailbox(result);
+    }).catch(error=>{if(!request.signal.aborted)report(error);})
+      .finally(()=>{if(!request.signal.aborted)setMailLoading(false);});
+    return ()=>request.abort();
+  },[section,token,mailId,active,mailFolder,mailFilter,mailSort,mailQuery,mailOffset,account.canReceiveMail,account.canSendMail]);
+  useEffect(()=>{
+    if(!mailId)return;
+    const controller=new AbortController();
+    const path='inbox/'+encodeURIComponent(mailId);
+    void (async()=>{
+      const mail:MailDetail=await api(path+'/view',undefined,'GET',controller.signal);
+      if(controller.signal.aborted)return;
+      setOpenMail({id:mailId,message:mail});
+      if(!mail.flags.includes('\\Seen')&&mail.folder!=='Drafts'){
+        await api(path,{action:'read',enabled:true},'PATCH',controller.signal);
+        if(!controller.signal.aborted)setOpenMail(current=>current?
+          {...current,message:{...current.message,flags:[...new Set([...current.message.flags,'\\Seen'])]}}:current);
+      }
+    })().catch(error=>{if(!controller.signal.aborted)report(error);});
+    return ()=>controller.abort();
+  },[mailId,token]);
+  useEffect(()=>{
+    if(!mailId)return;
+    const controller=new AbortController();
+    void api('inbox?folder=INBOX&offset=0',undefined,'GET',controller.signal).then(result=>{
+      if(!controller.signal.aborted)setMailFolders(result.folders);
+    }).catch(error=>{if(!controller.signal.aborted)report(error);});
+    return ()=>controller.abort();
+  },[mailId,token]);
+  function selectMailFolder(name:string){
+    setMailOffset(0);setMailFolder(name);setSelectedMail([]);setMailFolderEdit(null);
+  }
+  function chooseMailOption(title:string,items:{label:string;value:string}[],select:(value:string)=>void){
+    showDialog(title,undefined,[...items.map(item=>({text:item.label,onPress:()=>select(item.value)})),{text:'Cancel',style:'cancel'}]);
+  }
+  async function changeMail(ids:string[],change:MailChange){
+    const {updated}=await api('inbox',{ids,...change},'PATCH');
+    if(!updated)throw new Error('The selected messages are unavailable.');
+    if(openMail&&ids.includes(openMail.id)){
+      if(change.action==='move'){closeDetail?.();return;}
+      else{
+        const flag=change.action==='read'?'\\Seen':'\\Flagged';
+        const flags=new Set(openMail.message.flags);
+        if(change.enabled)flags.add(flag);else flags.delete(flag);
+        setOpenMail({...openMail,message:{...openMail.message,flags:[...flags]}});
+      }
+    }
+    setSelectedMail([]);setSelectingMail(false);
+    if(!mailId)await refreshMail();
+  }
+  function moveMail(ids:string[]){
+    chooseMailOption('Move to folder',mailFolders.filter(item=>item.name!=='Drafts'&&item.name!=='Sent').map(item=>({label:mailboxLabel(item.name),value:item.name})),name=>run(()=>changeMail(ids,{action:'move',folder:name})));
+  }
   function run(work:()=>Promise<unknown>,success?:string) {
     if(busy)return;
     setStatus('');
@@ -182,22 +497,12 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   }
 
   async function mutate(path:string,data:object,method?:string) {
-    await api(path,data,method);
+    const result=await api(path,data,method);
+    await cleanupNativePasskeys(result?.credentialCleanup);
     await Promise.all([load(),reload()]);
   }
   function button(label:string,work:()=>void,disabled=busy) {
-    const adminIcons:Record<string,React.ComponentProps<typeof Ionicons>['name']>={
-      'Authenticate':'finger-print','Approve change':'checkmark','Decline request':'close',
-      'All requests':'arrow-back','Send mailbox reply':'send-outline','Remove request':'trash-outline','Refresh requests':'refresh',
-    };
-    if(section==='admin'&&adminIcons[label])return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={work}
-      style={[styles.fileAction,{backgroundColor:colors.soft,opacity:disabled?0.6:1}]}>
-      <Ionicons name={adminIcons[label]} size={22} color={colors.accent}/><Text style={{fontSize:12,color:colors.accent}}>{label}</Text>
-    </Pressable>;
-    return <Pressable accessibilityRole="button" disabled={disabled} onPress={work}
-      style={({pressed})=>[styles.button,{backgroundColor:colors.soft,opacity:pressed||disabled?.6:1}]}>
-      <Text style={{color:colors.accent,fontWeight:'700'}}>{label}</Text>
-    </Pressable>;
+    return <NativeActionButton label={label} onPress={work} colors={colors} disabled={disabled}/>;
   }
   function fileAction(label:string, icon:'download-outline'|'trash-outline'|'folder-open-outline', work:()=>void) {
     return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={work}
@@ -212,51 +517,107 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     </View>;
   }
   function paragraph(value:string) {return <Text style={{color:colors.muted}}>{value}</Text>;}
+  function chooseProfilePhoto() {
+    const sources: {text:string;source:ProfilePhotoSource}[] = [
+      {text:'Photo Library',source:'library'},
+      {text:'Take Photo',source:'camera'},
+      {text:'Choose File',source:'files'},
+    ];
+    const pick=(source:ProfilePhotoSource)=>run(async()=>{
+      const selected=await pickProfilePhoto(source);
+      if(selected)setPicture(selected);
+    });
+    if(Platform.OS==='ios'){
+      ActionSheetIOS.showActionSheetWithOptions({
+        options:[...sources.map(choice=>choice.text),'Cancel'],cancelButtonIndex:sources.length,
+      },index=>{if(sources[index])pick(sources[index].source);});
+      return;
+    }
+    showDialog('Choose profile photo',undefined,[
+      ...sources.map(({text,source})=>({text,onPress:()=>pick(source)})),{text:'Cancel',style:'cancel'},
+    ]);
+  }
+
   function confirm(title:string,body:string,operation:()=>void) {
-    Alert.alert(title,body,[{text:'Cancel',style:'cancel'},{text:'Confirm',style:'destructive',onPress:operation}]);
+    showDialog(title,body,[{text:'Cancel',style:'cancel'},{text:'Confirm',style:'destructive',onPress:operation}]);
   }
   function row(key:string,label:string,description:string,actions?:ReactNode) {
-    return <View style={[styles.row,{borderColor:colors.soft}]} key={key}><Text style={[styles.label,{color:colors.ink}]}>{label}</Text>
+    return <View style={[styles.row,{borderColor:colors.line}]} key={key}><Text style={[styles.label,{color:colors.ink}]}>{label}</Text>
       {description?paragraph(description):null}{actions}</View>;
   }
 
   let content:ReactNode;
+  if(detail?.kind==='app-storage'||detail?.kind==='service-files'||detail?.kind==='service-collection'){
+    if(detail.admin&&!account.admin)return paragraph('Administrator access is required.');
+    const {id,admin}=detail;
+    return <ApplicationStorage id={id} admin={admin} token={token} colors={colors}
+      openBrowser={()=>openDetail?.({kind:'service-files',id,admin})}
+      collection={detail.collection}
+      openCollection={detail.kind==='app-storage'?undefined:collection=>openDetail?.({kind:'service-collection',id,admin,collection})}/>;
+  }
   switch(section) {
     case 'mail-clients':content=<MailClients token={token} colors={colors} username={account.profile?.username}/>;break;
-    case 'dashboard':
+    case 'dashboard': {
+      const shortcutIcons = {
+        profile: ['person-outline', 'blue'],
+        security: ['shield-checkmark-outline', 'mint'],
+        permissions: ['key-outline', 'lavender'],
+        devices: ['phone-portrait-outline', 'blue'],
+      } as const;
       content=<>
-        <View style={[styles.overviewHero,{backgroundColor:colors.soft}]}>
-          <Text accessibilityRole="header" style={[styles.overviewTitle,{color:colors.ink}]}>{accountGreeting(account.profile?.givenName||account.name)}</Text>
-          {account.profile&&paragraph('@'+account.profile.username)}
-          <TrustBadges verified={account.verified} admin={account.admin} color={colors.ink}/>
-          {button(accountMessage('viewProfile','View profile'),()=>navigate('profile'))}
+        <View style={styles.overviewHero}>
+          <View style={styles.heroContent}>
+            <Text style={styles.heroSecondary}>{accountMessage('personalAccount','Personal account')}</Text>
+            <Text accessibilityRole="header" style={styles.overviewTitle}>{accountGreeting(account.profile?.givenName||account.name)}</Text>
+            {account.profile&&<Text style={styles.heroSecondary}>@{account.profile.username}</Text>}
+            <TrustBadges verified={account.verified} admin={account.admin} color="#f9fbff"/>
+            <Pressable accessibilityRole="button" onPress={()=>navigate('profile')}
+              style={({pressed})=>[styles.heroButton,{opacity:pressed?0.8:1}]}>
+              <Text style={styles.heroButtonText}>{accountMessage('viewProfile','View profile')}</Text>
+              <Ionicons name="arrow-forward" size={16} color="#233887" accessible={false}/>
+            </Pressable>
+          </View>
+          {account.profile?.hasPicture&&!heroPhotoFailed?<Image style={styles.heroAvatar} accessibilityLabel="Profile photo" onError={()=>setHeroPhotoFailed(true)} source={{
+            uri:accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},
+          }}/>:<View style={styles.heroAvatar}><Ionicons accessible={false} name="person-outline" size={30} color="#3144a5"/></View>}
         </View>
-        {accountShortcuts().map(({id,label,description})=><Pressable key={id} accessibilityRole="button" onPress={()=>navigate(id)}
-          style={({pressed})=>[styles.overviewShortcut,{borderColor:colors.soft,opacity:pressed?0.7:1}]}>
-          <Text style={[styles.label,{color:colors.ink}]}>{label}</Text>{paragraph(description)}
-        </Pressable>)}
-        {row('account-status',accountMessage('accountStatus','Account status'),accountStatus(account.passkeys.length,account.emails.filter(email=>email.verified).length))}
+        <View style={styles.shortcutGrid}>
+          {accountShortcuts().map(({id,label,description})=>{
+            const [icon,tint]=shortcutIcons[id];
+            return <Pressable key={id} accessibilityRole="button" onPress={()=>navigate(id)}
+              style={({pressed})=>[styles.overviewShortcut,{borderColor:colors.line,backgroundColor:pressed?colors.soft:colors.panel}]}>
+              <SymbolTile colors={colors} icon={icon} tint={tint}/>
+              <Text style={[styles.label,{color:colors.ink}]}>{label}</Text>
+              {paragraph(description)}
+            </Pressable>;
+          })}
+        </View>
+        <Surface colors={colors}>
+          <SurfaceTitle colors={colors} title={accountMessage('accountStatus','Account status')} icon="shield-checkmark-outline" tint="mint"/>
+          {paragraph(accountStatus(account.passkeys.length,account.emails.filter(email=>email.verified).length))}
+        </Surface>
       </>;
       break;
+    }
     case 'profile':
       content=<>{paragraph(account.profile?'@'+account.profile.username:'Complete your profile to finish creating your account.')}
         <TrustBadges verified={account.verified} admin={account.admin} color={colors.ink}/>
-        {editingProfile?<>{(picture||(picture===undefined&&account.profile?.hasPicture))&&<Image accessibilityLabel="Profile photo" style={styles.avatar}
+        {(!detail||editingProfile)&&(editingProfile?<>{(picture||(picture===undefined&&account.profile?.hasPicture))&&<Image accessibilityLabel="Profile photo" style={styles.avatar}
           source={picture?{uri:'data:image/jpeg;base64,'+picture}:{
             uri:accountHost+'/account/avatar',
             headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},cache:'reload',
           }}/>}
         <View style={styles.actions}>
-          {button('Choose profile photo',()=>run(async()=>{const selected=await pickProfilePhoto();if(selected)setPicture(selected);}))}
+          {button('Choose profile photo',chooseProfilePhoto)}
           {(picture||(picture===undefined&&account.profile?.hasPicture))&&button('Remove photo',()=>setPicture(null))}
         </View>
         {field('Given name',givenName,setGiven,{maxLength:64,autoComplete:'given-name'})}
         {field('Surname',surname,setSurname,{maxLength:64,autoComplete:'family-name'})}
         {<BirthdayPicker value={birthday} onChange={setBirthday} ink={colors.ink} accent={colors.accent}/>}
-        {button('Save profile',()=>run(async()=>{await mutate('profile',{givenName,surname,birthday,picture});setEditingProfile(false);},'Profile saved.'))}
-        {account.profile&&button('Cancel editing',()=>setEditingProfile(false))}</>:<>{account.profile?.hasPicture&&<Image accessibilityLabel="Profile photo" style={styles.avatar} source={{uri:accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}}/>} {paragraph(givenName+' '+surname)}{paragraph('Age group: '+(account.profile?.ageRange??'Not set'))}{paragraph(birthday?new Date(birthday+'T12:00:00Z').toLocaleDateString(accountLocale(),{timeZone:'UTC'}):'Birthday not set')}{button('Edit profile',()=>setEditingProfile(true))}</>}
-        {button('Change username',()=>setDetailsPanel(detailsPanel==='username'?'':'username'))}
-        {account.profile&&detailsPanel==='username'&&<>
+        {button('Save profile',()=>run(async()=>{await mutate('profile',{givenName,surname,birthday,picture});if(detail)closeDetail?.();},'Profile saved.'))}
+        </>:<>{account.profile?.hasPicture&&<Image accessibilityLabel="Profile photo" style={styles.avatar} source={{uri:accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}}/>} {paragraph([account.profile?.givenName,account.profile?.surname].filter(Boolean).join(' '))}{paragraph('Age group: '+(account.profile?.ageRange??'Not set'))}{paragraph(account.profile?.birthday?new Date(account.profile.birthday+'T12:00:00Z').toLocaleDateString(accountLocale(),{timeZone:'UTC'}):'Birthday not set')}{button('Edit profile',()=>openDetail?.({kind:'profile-edit'}))}</>)}
+        {!detail&&account.profile&&button('Change username',()=>openDetail?.({kind:'profile-username'}))}
+        {account.profile&&detail?.kind==='profile-username'&&<>
           <Text accessibilityRole="header" style={[styles.label,{color:colors.ink}]}>Username change</Text>
           {paragraph('Confirm your request here. An administrator must approve the change, including your mailbox address.')}
           {usernameRequest?<>
@@ -268,74 +629,90 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {button('Request change',()=>run(()=>mutate('username-change',{action:'request',username:newUsername})),busy||!newUsername.trim())}
           </>}
         </>}
-        {account.emails.map(item=>row(item.address,item.address,item.verified?'Verified email':'Unverified · Cannot be used'))}
-        {button('Manage email addresses',()=>setDetailsPanel(detailsPanel==='email'?'':'email'))}
-        {detailsPanel==='email'&&<IncomingEmail token={token} updated={reload} addresses={account.emails} colors={colors}/>}
-        <PublicProfile token={token} colors={colors}/></>;
+        {(!detail||detail.kind==='profile-email')&&account.emails.map(item=>row(item.address,item.address,item.verified?'Verified email':'Unverified · Cannot be used'))}
+        {!detail&&button('Manage email addresses',()=>openDetail?.({kind:'profile-email'}))}
+        {detail?.kind==='profile-email'&&<IncomingEmail token={token} updated={reload} addresses={account.emails} colors={colors}/>}
+        {!detail&&account.profile&&button('Public profile settings',()=>openDetail?.({kind:'profile-visibility'}))}
+        {detail?.kind==='profile-visibility'&&<PublicProfile token={token} colors={colors} close={()=>closeDetail?.()}/>}</>;
+      break;
+    case 'device-signin':
+      content=detail?.kind==='device-review'
+        ?<NativeDeviceReview review={detail.review} token={token} colors={colors} close={()=>closeDetail?.()}/>
+        :<DeviceSignIn token={token} colors={colors} active={active} openReview={review=>openDetail?.({kind:'device-review',review})}/>;
       break;
     case 'devices':
-      content=<><DeviceSignIn colors={colors}/>{devices.map(device=>row(device.id,device.label,device.current?'This device':'Signed in '+date(device.created),
+      content=<>{button('Sign in on another device',()=>navigate('device-signin'))}{devices.slice(devicePage.start,devicePage.end).map(device=>row(device.id,device.label,device.current?'This device':'Signed in '+date(device.created),
         !device.current&&button('Sign out device',()=>confirm('Sign out this device?','It will need to sign in again.',
-          ()=>run(()=>mutate('devices/revoke',{id:device.id}),'Device signed out.')))))}</>;
+          ()=>run(()=>mutate('devices/revoke',{id:device.id}),'Device signed out.')))))}<ListPages state={devicePage} label="Devices" colors={colors}/></>;
       break;
-    case 'security':
-      content=<>{account.passkeys.map(key=>row(key.id,key.label,'Added '+date(key.created),<View style={styles.actions}>
+    case 'security':{
+      const saveEmailPreference=(enabled:boolean,address?:string,method:'code'|'incoming'='code')=>run(async()=>{
+        if(!(await api('session/access')).confirmed&&!await nativeReauthenticate(token))return;
+        await mutate('security/email-codes',{enabled,address,method});
+      },'Sign-in preference saved.');
+      const pickSignInEmail=(method:'code'|'incoming')=>showDialog('Choose your sign-in email','Both email sign-in methods use the same verified address.',[
+        ...(account.emailCodeAddresses??[]).map(address=>({text:address,onPress:()=>saveEmailPreference(true,address,method)})),{text:'Cancel',style:'cancel'},
+      ]);
+      content=<>{([{method:'code',title:'Email sign-in codes',description:'Receive a six-digit code.',enabled:account.emailCodeEnabled},{method:'incoming',title:'Send email to sign in',description:'Authorize by sending a prepared message.',enabled:account.emailIncomingEnabled}] as const).map(option=><View key={option.method} style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={{flex:1,gap:6}}><Text style={{color:colors.ink,fontWeight:'700'}}>{option.title}</Text>{paragraph(option.description+' Off by default.')}</View>
+        <Switch accessibilityLabel={option.title} disabled={busy||!account.emailCodeAddresses?.length} value={!!option.enabled} onValueChange={enabled=>enabled&&!account.emailCodeAddress?pickSignInEmail(option.method):saveEmailPreference(enabled,account.emailCodeAddress??undefined,option.method)}/></View>)}
+        {!account.emailCodeAddresses?.length&&paragraph('Add and verify an eligible email address in your profile first.')}
+        {(account.emailCodeEnabled||account.emailIncomingEnabled)&&<View style={[styles.row,{borderColor:colors.line}]}>{paragraph('Sign-in email: '+account.emailCodeAddress)}{button('Change email',()=>pickSignInEmail(account.emailCodeEnabled?'code':'incoming'))}</View>}
+        {account.passkeys.map(key=>row(key.id,key.label,'Added '+date(key.created),<View style={styles.actions}>
         {button('Rename',()=>{setSelectedKey(key.id);setKeyName(key.label);})}
-        {account.passkeys.length>1&&button('Remove',()=>confirm('Remove this passkey?','It will no longer unlock your X-Center ID.',
+        {account.passkeys.length>1&&button('Remove',()=>confirm('Remove this passkey?','It will no longer unlock your X-Center ID. Your password manager will be asked to remove its saved copy.',
           ()=>run(()=>mutate('passkey/remove',{id:key.id}),'Passkey removed.')))}
       </View>))}
         {selectedKey&&<>{field('Passkey name',keyName,setKeyName,{maxLength:64})}{button('Save name',()=>run(async()=>{
           await mutate('passkey/rename',{id:selectedKey,name:keyName});setSelectedKey(null);
         },'Passkey renamed.'))}</>}
-        {button('Add a passkey in secure browser',passkeys)}</>;
-      break;
+        {button('Add a passkey in secure browser',passkeys)}<AccountActivity key={token} token={token} colors={colors}/></>;
+      break;}
     case 'apps':
       content=<>{apps.length===0&&paragraph('No linked apps yet.')}
-        {apps.map(app=><View key={app.client} style={{gap:10,borderBottomWidth:1,borderColor:colors.soft,paddingVertical:12}}><View style={{flexDirection:'row',gap:12,alignItems:'center'}}>
+        {apps.slice(appsPage.start,appsPage.end).map(app=><View key={app.client} style={{gap:10,borderBottomWidth:1,borderColor:colors.soft,paddingVertical:12}}><View style={{flexDirection:'row',gap:12,alignItems:'center'}}>
           <AppIcon key={app.icon} icon={app.icon} color={colors.accent}/>
           <View style={{flexShrink:1,gap:4}}><Text style={{color:colors.ink,fontWeight:'700'}}>{app.label}</Text><TrustBadges kind="app" verified={app.verified} color={colors.ink}/></View></View>
-          {button('Manage permissions',()=>{setPermissionClient(app.client);navigate('permissions');})}
+          {button('Manage permissions',()=>navigate('permissions',app.client))}
+          {button('Backups',()=>navigate('apps',app.client))}
           {button('Unlink app',()=>confirm('Unlink '+app.label+'?','This ends the app’s access and permanently deletes the copies it saved in your X-Center ID account.',()=>run(()=>mutate('connected-apps/unlink',{client:app.client}),'App unlinked.')))}</View>)}
-        {button('Manage developer apps',()=>navigate('developer'))}</>;
+        {!!apps.length&&button('Sign out of connected apps',()=>confirm('Sign out of all connected apps?',
+          'Your links, permissions and stored data are kept. Apps may ask you to sign in again.',
+          ()=>run(async()=>{
+            if(!(await api('session/access')).confirmed&&!await nativeReauthenticate(token))return;
+            await api('connected-apps/sign-out',{});
+            setStatus('Connected app access ended.');
+          })))}
+        {button('Manage developer apps',()=>navigate('developer'))}<ListPages state={appsPage} label="Authorized apps" colors={colors}/></>;
       break;
     case 'developer':
-      content=<DeveloperPortal back={()=>navigate('apps')} token={token} colors={colors}/>;
+      content=openDetail&&<DeveloperPortal token={token} colors={colors} detail={detail} openDetail={openDetail} active={active}/>;
       break;
     case 'permissions': {
-      const appName=(id:string)=>apps.find(app=>app.client===id)?.label??published.find(app=>app.client===id)?.name??id;
-      const grantText=(expires:number)=>expires===Number.MAX_SAFE_INTEGER?'Until revoked':'Expires '+date(expires);
-      const change=(route:string,grant:Pick<Grant,'source'|'destination'>,method:string,persistent=false)=>
-        run(()=>mutate(route,{...grant,persistent,expires:Date.now()+86_400_000},method),method==='DELETE'?'Access revoked.':'Access allowed.');
       const selected=apps.find(app=>app.client===permissionClient);
+      if(permissionClient&&!selected){
+        content=paragraph(appsReady?'This app is no longer linked.':'Loading app permissions…');break;
+      }
       if(selected){
-        content=<>{button('All apps',()=>setPermissionClient(''))}
-          <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{selected.label}</Text>
+        content=<>
+          <View style={styles.actions}><AppIcon icon={selected.icon} color={colors.accent}/>
+            <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{selected.label}</Text></View>
           <LinkedAppPermissions key={selected.client} client={selected.client} token={token} colors={colors}/>
-          <HostedDataPermissions token={token} colors={colors} client={selected.client}/></>;
+          <HostedDataPermissions token={token} colors={colors} client={selected.client}/>
+          {grants.filter(grant=>grant.source===selected.client||grant.destination===selected.client).map(grant=>{
+            const other=grant.source===selected.client?grant.destination:grant.source;
+            return row(grant.source+grant.destination,apps.find(app=>app.client===other)?.label??'Another app',
+              'Previously shared data',button('Revoke access',()=>run(()=>mutate('data-grants',grant,'DELETE'),'Access revoked.')));
+          })}</>;
         break;
       }
-      content=<>{apps.map(app=><View key={app.client} style={{gap:12}}>
-        <AppIcon key={app.icon} icon={app.icon} color={colors.accent}/>
-        <View style={{flexShrink:1,gap:4}}><Text style={{color:colors.ink,fontWeight:'700'}}>{app.label}</Text>
-          <TrustBadges kind="app" verified={app.verified} color={colors.ink}/>
-          {!!app.description&&paragraph(app.description)}</View>
-        {button('Manage permissions for '+app.label,()=>setPermissionClient(app.client))}
-      </View>)}<HostedDataPermissions token={token} colors={colors}/>{grants.map(grant=>row(grant.source+grant.destination,appName(grant.source)+' → '+appName(grant.destination),
-        'Saved places · '+grantText(grant.expires),button('Revoke access',()=>change('data-grants',grant,'DELETE'))))}
-        {published.length>1&&<>{paragraph('Choose the app that owns the records')}{published.map(app=><View key={app.client}>
-          {button((source===app.client?'✓ ':'')+app.name,()=>{setSource(app.client);setDestination('');})}</View>)}
-          {source&&<>{paragraph('Choose which app can read them')}{published.filter(app=>app.client!==source).map(app=><View key={app.client}>
-            {button((destination===app.client?'✓ ':'')+app.name,()=>setDestination(app.client))}</View>)}</>}
-          {destination&&<View style={styles.actions}>
-            {button('Allow for one day',()=>change('data-grants',{source,destination},'PUT'))}
-            {button('Allow until revoked',()=>change('data-grants',{source,destination},'PUT',true))}
-          </View>}</>}
-        {sampleGrants.map(grant=>row(grant.source+grant.destination,grant.app+' · '+grant.sourceName,
-          (grant.shared?'Read and write':'Read only')+(grant.expires?' · '+grantText(grant.expires):''),grant.expires
-            ?button('Revoke access',()=>change('sample-grants',grant,'DELETE'))
-            :<View style={styles.actions}>{button('Allow for one hour',()=>change('sample-grants',grant,'PUT'))}
-              {button('Allow until revoked',()=>change('sample-grants',grant,'PUT',true))}</View>))}
-      </>;
+      content=<>{!apps.length&&paragraph('No linked apps.')}
+        {apps.map(app=><Pressable key={app.client} accessibilityRole="button" onPress={()=>navigate('permissions',app.client)}
+          style={{paddingVertical:12,gap:12,flexDirection:'row',alignItems:'center',borderBottomWidth:1,borderColor:colors.line}}>
+          <AppIcon icon={app.icon} color={colors.accent}/>
+          <View style={{flex:1,gap:4}}><Text style={{color:colors.ink,fontWeight:'700'}}>{app.label}</Text>
+            <TrustBadges kind="app" verified={app.verified} color={colors.ink}/></View>
+          <Ionicons name="chevron-forward" size={18} color={colors.muted}/>
+        </Pressable>)}</>;
       break;
     }
     case 'storage':
@@ -350,32 +727,333 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           <Text style={{color:colors.muted}}>{formatBytes(files.categories[id]??0)}</Text>
         </View>)}
         {!!files.appContainers?.length&&<><Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>App containers in your account</Text>
-          {files.appContainers.map(app=>row(app.client,app.name,formatBytes(app.bytes)))}</>}
+          {files.appContainers.map(app=><View key={app.client} style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:8}}><AppIcon icon={app.icon} color={colors.accent}/><View style={{flex:1}}><Text numberOfLines={1} style={{color:colors.ink,fontWeight:'700'}}>{app.name}</Text><Text style={{color:colors.muted}}>{formatBytes(app.bytes)}</Text></View></View>)}</>}
       </>;
       break;
-    case 'files':
-      content=<><View style={styles.actions}>{button('Your files',()=>setFolder(null))}
-        {files?.breadcrumbs.map(item=><View key={item.id}>{button(item.name,()=>setFolder(item.id))}</View>)}</View>
-        {files?.folders.map(item=>row(item.id,item.name,'Folder',<View style={styles.actions}>
-          {fileAction('Open folder '+item.name,'folder-open-outline',()=>setFolder(item.id))}
-          {fileAction('Remove folder '+item.name,'trash-outline',()=>confirm('Remove empty folder?','This action removes the folder.',
-            ()=>run(()=>mutate('files/folders/'+item.id,{},'DELETE'),'Folder removed.')))}
-        </View>))}
-        {files?.files.map(item=>row(item.id,item.name,formatBytes(item.size),<View style={styles.actions}>
-          {fileAction('Download '+item.name,'download-outline',()=>run(()=>shareDownload('files/'+item.id,item.name,token)))}
-          {button('Share',()=>setSharing(value=>value===item.id?'':item.id))}
+    case 'files': {
+      if(!fileNavigation)break;
+      const {transfers}=fileNavigation;
+      const folderKind=files?.breadcrumbs.at(-1)?.kind;
+      const photoLibrary=folderKind==='photos';
+      const specializedLibrary=isLibraryKind(folderKind)&&folderKind!=='photos';
+      const anyLibrary=isLibraryKind(folderKind);
+      const folderIconName=(item:Entry):React.ComponentProps<typeof Ionicons>['name']=>
+        item.hidden?'eye-off-outline':item.secure?'lock-closed-outline':item.kind==='photos'?'images-outline':item.kind==='music'?'musical-notes-outline':item.kind==='recordings'?'mic-outline':item.kind==='notes'?'document-text-outline':item.kind==='pdfs'?'book-outline':item.kind==='code'?'code-slash-outline':item.kind==='zip'?'archive-outline':item.kind==='library'?'library-outline':'folder-outline';
+      const photoItems=(files?.files??[]).filter(item=>!favoritesOnly||item.favorite);
+      const selectable:SelectionItem[]=[...(files?.folders??[]).map(item=>({...item,folder:true})),...photoItems];
+      const picked=selectable.filter(item=>selection.selection?.has(item.id));
+      const filesOnly=picked.length>0&&picked.every(item=>!item.folder);
+      const canMutate=picked.length>0&&picked.every(item=>!item.secure);
+      const mark=(id:string)=><Ionicons accessible={false} name={selection.selection?.has(id)?'checkbox':'square-outline'} size={23} color={colors.accent}/>;
+      const choose=(item:SelectionItem)=><Pressable accessibilityRole="checkbox" accessibilityState={{checked:selection.selection?.has(item.id)}} disabled={selection.working} style={[styles.finderName,{minHeight:44,flexDirection:'row',alignItems:'center',gap:8}]} onPress={()=>selection.toggle(item.id)}>{mark(item.id)}<Text style={{color:colors.ink,flex:1}}>{item.name}</Text></Pressable>;
+      async function applyBulk(action:'move'|'share'|'download'|'delete',target:string|null=null) {
+        const error=await selection.apply(picked,async item=>{
+          const path=selectionPath(item);
+          if(action==='download')await shareDownload(path,item.name,token);
+          else if(action==='share')await api('files/shared',{file:item.id,friend:target});
+          else if(action==='move')await api(path,{folder:target},'PATCH');
+          else {
+            const result=await api(path+(item.folder?'?recursive=1':''),{},'DELETE');
+            if(item.folder)await cleanupNativePasskeys(result.credentialCleanup);
+          }
+        });
+        setBulkAction(null);
+        await refreshFiles();
+        setStatus(error||'Selection updated.');
+      }
+
+      const icon=(label:string,name:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void)=>
+        <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress}
+          style={({pressed})=>[styles.fileToolbarButton,{opacity:pressed||busy?0.55:1}]}><Ionicons accessible={false} name={name} size={20} color={colors.accent}/></Pressable>;
+      const openFolder=(id:string|null,name?:string)=>{
+        setFavoritesOnly(false);
+        setCreatingFolder(false);
+        setRenameEntry(null);
+
+        const destination=files?.folders.find(
+          item=>item.id===id
+        );
+
+        const ordinary=!!(
+          files&&destination&&
+          !destination.secure&&!destination.hidden&&
+          !files.breadcrumbs.some(
+            item=>item.secure||item.hidden
+          )
+        );
+
+        fileNavigation.openFolder(id,name,ordinary);
+      };
+      const fileLine=[styles.finderRow,{borderColor:colors.line}];
+      function renderNameEditor(label:string,name:string,onChange:(value:string)=>void,save:()=>void,cancel:()=>void,protect=false,creating=false){
+        return <View style={styles.finderName}>
+          <TextInput autoFocus accessibilityLabel={label} value={name} onChangeText={onChange}
+            onSubmitEditing={save} maxLength={160} returnKeyType="done" editable={!busy}
+            style={[styles.finderInput,{color:colors.ink,borderColor:colors.line}]}/>
+          <View style={{flexDirection:'row',justifyContent:'flex-end',alignItems:'center',gap:4}}>
+          {creating&&<Pressable accessibilityRole="switch" accessibilityLabel="Library" accessibilityState={{checked:creatingPhotos}} onPress={()=>setCreatingPhotos(!creatingPhotos)} style={[styles.fileToolbarButton,{backgroundColor:creatingPhotos?colors.soft:undefined}]}><Ionicons name="library-outline" color={colors.accent} size={20}/></Pressable>}
+          {protect&&<Pressable accessibilityRole="switch" accessibilityLabel="Secure folder" accessibilityState={{checked:creatingSecureFolder}}
+            disabled={busy} onPress={()=>setCreatingSecureFolder(!creatingSecureFolder)}
+            style={[styles.fileToolbarButton,{backgroundColor:creatingSecureFolder?colors.soft:undefined}]}>
+            <Ionicons name="lock-closed-outline" color={colors.accent} size={20}/>
+          </Pressable>}
+          {icon('Save name','checkmark-outline',save)}
+          {icon('Cancel','close-outline',cancel)}
+          </View>
+        </View>;
+      }
+      function saveRename(id:string,isFolder:boolean){
+        const name=renameEntry?.name.trim();
+        if(!name)return;
+        run(async()=>{await mutate('files/'+(isFolder?'folders/':'')+id,{name},'PATCH');setRenameEntry(null);},isFolder?'Folder renamed.':'File renamed.');
+      }
+      function itemActions(item:Entry,isFolder:boolean){
+        const actions=[
+          {text:'Select',onPress:()=>{setCreatingFolder(false);setRenameEntry(null);setSharing('');selection.select([{...item,folder:isFolder}]);}},
+          {text:'Rename',onPress:()=>{const rename=()=>{if(photoLibrary&&!isFolder){setThumbnailName(item.name);setThumbnailAction({item,action:'rename'});return;}setCreatingFolder(false);setRenameEntry(item);};if(item.secure)openSecureFiles(item.id,false,item.hidden);else rename();}},
+          ...(!isFolder&&!files?.breadcrumbs.some(ancestor=>ancestor.secure)?[{text:'Share',onPress:()=>{if(photoLibrary)setThumbnailAction({item,action:'share'});else setSharing(value=>value===item.id?'':item.id);}}]:[]),
+          {text:'Move',onPress:()=>item.secure?openSecureFiles(item.id,false,item.hidden):chooseMove(item,isFolder)},
+          {text:'Delete',style:'destructive' as const,onPress:()=>{const remove=()=>confirm(isFolder?'Remove folder and contents?':'Remove file?',isFolder?'This permanently removes the folder and everything inside it.':'This permanently removes the file.',()=>run(()=>mutate('files/'+(isFolder?'folders/':'')+item.id+(isFolder?'?recursive=1':''),{},'DELETE'),isFolder?'Folder removed.':'File removed.'));if(item.secure)openSecureFiles(item.id,false,item.hidden);else remove();}},
+        ];
+        return actions;
+      }
+      function menuProps(item:Entry,isFolder:boolean){
+        const actions=itemActions(item,isFolder);
+        return {
+          onLongPress:()=>{if(!busy&&!selection.selection)showDialog(item.name,undefined,[...actions,{text:'Cancel',style:'cancel'}]);},
+          onPointerDown:({nativeEvent}:{nativeEvent:{button:number}})=>{if(nativeEvent.button===2&&!busy&&!selection.selection)showDialog(item.name,undefined,[...actions,{text:'Cancel',style:'cancel'}]);},
+          accessibilityActions:actions.map(action=>({name:action.text,label:action.text})),
+          onAccessibilityAction:({nativeEvent}:{nativeEvent:{actionName:string}})=>{if(!busy)actions.find(action=>action.text===nativeEvent.actionName)?.onPress();},
+        };
+      }
+      function createFolder(){
+        const name=folderName.trim();
+        if(!name||folderSubmission.current)return;
+        folderSubmission.current=true;
+        run(async()=>{
+          try{
+            const found=files?.secureFolders&&name.length>=8?await api('files/secure/reveal',{phrase:name}):{};
+            if(found.folder){showHiddenFolder(found.parent);return;}
+            if(creatingSecureFolder){chooseLockMethod(undefined,name,creatingPhotos?'library':undefined);return;}
+            await mutate('files/folders',{name,folder,kind:creatingPhotos?'library':'regular'});setFolderName('');setCreatingFolder(false);setStatus('Folder created.');
+          }finally{folderSubmission.current=false;}
+        });
+      }
+      content=<>
+        <Modal visible={active&&(!!pinRequest)} transparent animationType="fade" onRequestClose={()=>{if(!pinBusy){setPinRequest(null);setFolderPin('');}}}>
+          <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
+            <View style={{gap:14,padding:20,borderRadius:18,backgroundColor:colors.panel}}>
+              <Ionicons name="lock-closed-outline" size={28} color={colors.accent}/>
+              <Text style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>{pinRequest?.create||pinRequest?.configure?'Set folder PIN':'Unlock '+pinRequest?.item?.name}</Text>
+              <Text style={{color:colors.muted}}>Use 4–12 digits. Six or more is recommended.</Text>
+              <TextInput accessibilityLabel="Folder PIN" autoFocus secureTextEntry keyboardType="number-pad" maxLength={12} value={folderPin} onChangeText={value=>setFolderPin(value.replace(/[^0-9]/g,''))} style={{minHeight:46,padding:10,borderWidth:1,borderRadius:8,borderColor:colors.line,color:colors.ink}}/>
+              {!!pinError&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{pinError}</Text>}
+              <View style={styles.actions}>{button('Cancel',()=>{setPinRequest(null);setFolderPin('');},pinBusy)}{button(pinRequest?.create?'Create':pinRequest?.configure?'Save':'Unlock',()=>void acceptPin(),pinBusy||!/^\d{4,12}$/.test(folderPin))}</View>
+            </View>
+          </View>
+        </Modal>
+        <Modal visible={active&&(!!folderEdit)} transparent animationType="fade" onRequestClose={()=>setFolderEdit(null)}>
+          <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
+            <View style={{gap:10,padding:20,borderRadius:18,backgroundColor:colors.panel}}>
+              {folderEdit?.action==='menu'?(()=>{
+                const item=files?.breadcrumbs.at(-1)??folderEdit.item;
+                const convertBlocked=!item.kind&&!!item.convertError;
+                const rowBtn=(label:string,onPress:()=>void,disabled=false,danger=false)=><Pressable accessibilityRole="button" disabled={disabled||busy} onPress={onPress} style={{paddingVertical:11,paddingHorizontal:12,borderRadius:10,backgroundColor:colors.soft,opacity:disabled?0.45:1}}><Text style={{color:danger?colors.danger:colors.ink,fontWeight:'600'}}>{label}</Text></Pressable>;
+                return <>
+                  <Text style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>{item.name}</Text>
+                  {files?.secureFolders&&(item.secure?<>
+                    {rowBtn(item.hidden?'Unhide folder':'Hide folder',()=>{setFolderEdit(null);if(item.hidden)void run(async()=>{await api('files/secure/unhide',{folder:item.id});await refreshFiles();});else{setFolderEditValue('');setFolderEdit({action:'hide',item});}})}
+                    {rowBtn('Change PIN / Passkey',()=>{setFolderEdit(null);chooseLockMethod(item);})}
+                    {rowBtn('Make regular folder',()=>{setFolderEdit(null);confirm('Make regular folder?','This removes the folder lock.',()=>run(async()=>{const result=await api('files/secure/configure',{folder:item.id,method:'regular'});await cleanupNativePasskeys(result.credentialCleanup);await refreshFiles();}));})}
+                  </>:rowBtn('Make secure folder',()=>{setFolderEdit(null);chooseLockMethod(item);}))}
+                  <View>
+                    {rowBtn(item.kind?'Convert to regular folder':'Convert to library',()=>{
+                      setFolderEdit(null);
+                      confirm('Convert folder?','Original files and folder protection are preserved.',()=>run(async()=>{await api('files/folders/'+item.id,{kind:item.kind?'regular':'library'},'PATCH');await refreshFiles();}));
+                    },convertBlocked)}
+                    {convertBlocked&&<Text style={{color:'#dc2626',fontSize:12,marginTop:4}}>{item.convertError}</Text>}
+                  </View>
+                  {rowBtn('Rename folder',()=>{setFolderEditValue(item.name);setFolderEdit({action:'rename',item});})}
+                  {rowBtn('Move folder',()=>{setFolderEdit(null);chooseMove(item,true);})}
+                  {rowBtn('Delete folder',()=>{setFolderEdit(null);confirm('Remove folder and contents?','This permanently removes the folder and everything inside it.',()=>run(async()=>{const result=await api('files/folders/'+item.id+'?recursive=1',{},'DELETE');await cleanupNativePasskeys(result.credentialCleanup);leaveCurrentFolder();}));},false,true)}
+                  {button('Cancel',()=>setFolderEdit(null))}
+                </>;
+              })():<>
+              <Text style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>{folderEdit?.action==='hide'?'Hide folder':'Rename folder'}</Text>
+              {folderEdit?.action==='hide'&&<Text style={{color:colors.muted}}>Enter a passphrase of at least 8 characters. Use it in New folder to reveal this folder.</Text>}
+              <TextInput accessibilityLabel={folderEdit?.action==='hide'?'Folder passphrase':'Folder name'} autoFocus secureTextEntry={folderEdit?.action==='hide'} value={folderEditValue} onChangeText={setFolderEditValue} maxLength={160} style={{minHeight:46,padding:10,borderWidth:1,borderRadius:8,borderColor:colors.line,color:colors.ink}}/>
+              <View style={styles.actions}>{button('Cancel',()=>setFolderEdit(null))}{button('Save',()=>run(async()=>{
+                if(!folderEdit)return;
+                if(folderEdit.action==='hide')await api('files/secure/hide',{folder:folderEdit.item.id,phrase:folderEditValue});
+                else await api('files/folders/'+folderEdit.item.id,{name:folderEditValue},'PATCH');
+                setFolderEdit(null);setFolderEditValue('');await refreshFiles();
+              }),busy||folderEditValue.trim().length<(folderEdit?.action==='hide'?8:1))}</View>
+              </>}
+            </View>
+          </View>
+        </Modal>
+        <Modal visible={active&&(!!movingFile)} onRequestClose={()=>setMovingFile(null)} presentationStyle="pageSheet">
+          <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
+            <ScrollView contentContainerStyle={{padding:20,gap:10}}>
+              {movingFile&&<>
+                <Text accessibilityRole="header" style={{fontSize:21,fontWeight:'700',color:colors.ink}}>Move {movingFile.name}</Text>
+                <DestinationPicker
+                  colors={colors}
+                  folders={fileDestinations}
+                  items={[destinationFile(
+                    movingFile.folder?movingFile:
+                      files?.files.find(file=>file.id===movingFile.id)??movingFile,
+                    folderKind
+                  )]}
+                  current={folder}
+                  busy={busy}
+                  onCancel={()=>setMovingFile(null)}
+                  onConfirm={target=>run(async()=>{
+                    await mutate(
+                      'files/'+(movingFile.folder?'folders/':'')+movingFile.id,
+                      {folder:target},
+                      'PATCH'
+                    );
+                    if(movingFile.id===folder)leaveCurrentFolder();
+                    setMovingFile(null);
+                  },'Item moved.')}
+                />
+              </>}
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
+<NativeFileDrop enabled={!!files&&fileNavigation.active&&active} color={colors.muted} line={colors.line} maxBytes={Math.max(0,(files?.limit??0)-(files?.used??0))} accept={(uri,name)=>{try{transfers.add([droppedTransfer(uri,name)],folder,api,()=>void refreshFiles().catch(report),report);}catch(error){report(error);}}} report={setStatus}>
+        <View style={styles.finderToolbar}><View style={[styles.actions,{flex:1}]}>
+          {button('Your files',()=>openFolder(null))}
+          {files?.breadcrumbs.map(item=><View key={item.id}>{button(item.name,()=>openFolder(item.id,item.name))}</View>)}
+        </View>
+        <View style={styles.fileToolbarGroup}>
+        {folder&&icon('Folder settings','settings-outline',folderSettings)}
+        {icon(photoLibrary?'Add photos':anyLibrary?'Add to '+libraryLabel(folderKind).toLowerCase():'Upload files',photoLibrary?'images-outline':'cloud-upload-outline',()=>{setStatus('');void (photoLibrary?pickPhotosAsync():pickDocumentsAsync()).then(selected=>{
+          transfers.add(selected,folder,api,()=>void refreshFiles().catch(report),report);
+        }).catch(report);})}
+        </View>
+        </View>
+        {photoLibrary&&<View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>{paragraph('Photo library · '+photoItems.length+' photos')}{button(favoritesOnly?'All photos':'Favorites only',()=>setFavoritesOnly(value=>!value))}</View>}
+        {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files" request={api} canEdit={!busy}
+          selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
+          onOpenPreview={fileNavigation.openPreview?(item,queueFavoritesOnly,queueItems)=>fileNavigation.openPreview!({item,kind:folderKind,items:queueItems??files?.files??[],token,queueFavoritesOnly,
+            musicLibraryId:(folderKind==='music'||folderKind==='recordings')&&folder&&
+              files?.breadcrumbs.at(-1)?.id===folder&&
+              !files.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)
+                ?folder:undefined,
+            mediaPathPrefix:'/account/files',apiPathPrefix:'files',request:api,canEdit:!busy,onDownload:(f:any)=>void shareDownload('files/'+f.id,f.name,token).catch(report),onRename:(f:any,name:string)=>api('files/'+f.id,{name},'PATCH').then(()=>refreshFiles()),onShare:(f:any)=>{setThumbnailAction({item:f,action:'share'});if(!friends.length)void api('friends').then(r=>setFriends(r.friends??[])).catch(report);},onMove:(f:any)=>chooseMove(f,false),onDelete:(f:any)=>confirm('Remove file?','This permanently removes the file.',()=>run(()=>mutate('files/'+f.id,{},'DELETE'),'File removed.')),onRefresh:refreshFiles}):undefined}
+          onDownload={item=>void shareDownload('files/'+item.id,item.name,token).catch(report)}
+          onRename={(item,name)=>api('files/'+item.id,{name},'PATCH').then(()=>refreshFiles())}
+          onShare={item=>{setThumbnailAction({item,action:'share'});if(!friends.length)void api('friends').then(r=>setFriends(r.friends??[])).catch(report);}}
+          onMove={item=>chooseMove(item,false)}
+          onDelete={item=>confirm('Remove file?','This permanently removes the file.',()=>run(()=>mutate('files/'+item.id,{},'DELETE'),'File removed.'))}
+          onCreateNote={async(name,noteContent)=>{const b64=btoa(unescape(encodeURIComponent(noteContent)));await api('files',{name,folder,content:b64},'POST');await refreshFiles();}}
+          onRefresh={refreshFiles} colors={colors}/>}
+        <View style={styles.actions}>{selection.selection?<>{button(selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All',()=>selection.select(picked.length===selectable.length?[]:selectable),selection.working)}{button('Cancel',selection.cancel,selection.working)}<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{picked.length} selected</Text></>:button('Select',()=>{setCreatingFolder(false);setRenameEntry(null);setSharing('');selection.select([]);},!selectable.length||busy)}</View>
+        {selection.selection&&<View style={styles.actions}>
+          {button('Move',()=>{setMoveTarget(folder);void api('files/destinations').then(result=>{setFileDestinations(result.folders);setBulkAction('move');}).catch(report);},!canMutate||selection.working)}
+          {button('Share',()=>setBulkAction('share'),!filesOnly||!!files?.breadcrumbs.some(item=>item.secure)||selection.working)}
+          {button('Download',()=>void applyBulk('download').catch(report),!filesOnly||selection.working)}
+          {button('Delete',()=>confirm('Remove selected items?','This permanently removes the selected items and any folder contents.',()=>void applyBulk('delete').catch(report)),!canMutate||selection.working)}
+          {picked.some(item=>item.folder)&&paragraph('Share and Download are available for files.')}
+          {picked.some(item=>item.secure)&&paragraph('Open a secure folder to authorize moving or deleting it.')}
+        </View>}
+        {bulkAction&&selection.selection&&<Modal visible={active} onRequestClose={()=>{if(!selection.working)setBulkAction(null);}} presentationStyle="pageSheet">
+          <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:12}}>
+            <Text accessibilityRole="header" style={{color:colors.ink,fontSize:21,fontWeight:'700'}}>{bulkAction==='move'?'Move selected items':'Share selected files'}</Text>
+            {bulkAction==='move'?<>
+              <DestinationPicker
+                colors={colors}
+                folders={fileDestinations}
+                items={picked.map(item=>destinationFile(item,folderKind))}
+                current={folder}
+                busy={selection.working}
+                onConfirm={target=>void applyBulk('move',target).catch(report)}
+              />
+            </>:friends.length?friends.map(friend=><Pressable key={friend.id} accessibilityRole="button" disabled={selection.working} onPress={()=>void applyBulk('share',friend.id).catch(report)} style={{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:10,paddingHorizontal:12,minHeight:48,borderRadius:10,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel}}>
+              {friend.avatar?<Image source={{uri:accountHost+friend.avatar}} style={{width:32,height:32,borderRadius:16}}/>:<Ionicons name="person-circle-outline" size={32} color={colors.muted}/>}
+              <Text style={{color:colors.ink,fontWeight:'600',flex:1}}>@{friend.username}</Text>
+            </Pressable>):paragraph('Invite a friend from Friends.')}
+            {button('Cancel',()=>setBulkAction(null),selection.working)}
+          </ScrollView></SafeAreaView>
+        </Modal>}
+        {!anyLibrary&&<View style={fileLine}><Text accessibilityRole="header" style={[styles.finderName,{color:colors.muted}]}>Name</Text>
+          <Text accessibilityRole="header" style={{color:colors.muted}}>Size</Text></View>}
+        {!anyLibrary&&<View style={fileLine}>
+          <Ionicons name="folder-outline" size={21} color={colors.accent} accessible={false}/>
+          {creatingFolder?renderNameEditor('New folder name',folderName,setFolderName,createFolder,()=>setCreatingFolder(false),!!files?.secureFolders,true):
+            <Pressable accessibilityRole="button" disabled={busy} style={[styles.finderName,{minHeight:44,justifyContent:'center'}]}
+              onPress={()=>{setFolderName('');setRenameEntry(null);setCreatingSecureFolder(false);setCreatingPhotos(false);setCreatingFolder(true);}}>
+              <Text style={{color:colors.accent,fontWeight:'700'}}>New folder</Text>
+            </Pressable>}
+        </View>}
+        {!folder&&files?.appContainers?.filter(app=>app.showInFiles).map(app=>
+          <Pressable accessibilityRole={(app.canBrowse??app.canManage)?"button":undefined} disabled={!(app.canBrowse??app.canManage)} key={app.client} onPress={()=>fileNavigation.openContainer(app)} style={fileLine}>
+            <AppIcon icon={app.icon} color={colors.accent} compact/>
+            <Text style={[styles.finderName,{color:colors.ink,fontWeight:'700'}]}>{app.name}</Text>
+            {paragraph(formatBytes(app.bytes))}
+            {(app.canBrowse??app.canManage)&&<Ionicons accessible={false} name="chevron-forward" size={18} color={colors.muted}/>}
+          </Pressable>)}
+        {files?.folders.map(item=><View style={fileLine} key={item.id}>
+          <Ionicons name={folderIconName(item)} size={21} color={colors.accent} accessible={false}/>
+          {selection.selection?choose({...item,folder:true}):renameEntry?.id===item.id?renderNameEditor('Folder name',renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,true),()=>setRenameEntry(null)):
+            <Pressable accessibilityRole="button" {...menuProps(item,true)} style={[styles.finderName,{minHeight:44,justifyContent:'center'}]} onPress={()=>item.secure?openSecureFiles(item.id,false,item.hidden):openFolder(item.id,item.name)}>
+              <Text style={{color:colors.ink,fontWeight:'700'}}>{item.name}</Text>
+            </Pressable>}
+          {paragraph(formatBytes(item.size??0))}
+          {!selection.selection&&!compactFiles&&itemActions(item,true).filter(action=>action.text!=='Select').map((action,index)=><View key={action.text}>{icon(action.text+' '+item.name,(['pencil-outline','folder-open-outline','trash-outline'] as const)[index],action.onPress)}</View>)}
+        </View>)}
+        {transfers.rows.filter(row=>row.folder===folder).map(row=>{
+          const percent=row.size?Math.floor(row.sent/row.size*100):0;
+          return <View key={'upload-'+row.key} style={fileLine}>
+            <Ionicons name="document-outline" size={20} color={colors.accent}/>
+            <Text numberOfLines={2} style={[styles.finderName,{color:colors.ink,fontWeight:'700'}]}>{row.name}</Text>
+            <View style={{minWidth:94,gap:4}} accessibilityRole="progressbar" accessibilityLabel={'Upload '+row.name} accessibilityValue={{min:0,max:100,now:percent}}>
+              <View style={{height:4,borderRadius:3,backgroundColor:colors.line}}><View style={{height:4,borderRadius:3,width:`${percent}%`,backgroundColor:colors.accent}}/></View>
+              <Text style={{fontSize:11,color:colors.muted}}>{percent}% ({formatBytes(row.sent)} / {formatBytes(row.size)})</Text>
+            </View>
+            {!row.finishing&&icon('Cancel upload of '+row.name,'close-outline',()=>transfers.cancel(row.key))}
+          </View>;
+        })}
+        {photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{photoItems.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} accessibilityState={{selected:selection.selection?.has(item.id)}} disabled={selection.working} {...menuProps(item,false)} onPress={()=>selection.selection?selection.toggle(item.id):setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} name={item.name} token={token} color={colors.accent}/>} {selection.selection&&<View style={{position:'absolute',top:5,right:5,backgroundColor:colors.panel,borderRadius:12}}>{mark(item.id)}</View>}{item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4,textShadowOffset:{width:0,height:1}}}/>}</Pressable>)}</View>}
+        {photoLibrary&&favoritesOnly&&!photoItems.length&&paragraph('No favorite photos.')}
+        {thumbnailAction&&<Modal visible={active} onRequestClose={()=>setThumbnailAction(null)} presentationStyle="pageSheet">
+          <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:12}}>
+            <Text accessibilityRole="header" style={{color:colors.ink,fontSize:21,fontWeight:'700'}}>{thumbnailAction.action==='rename'?'Rename file':'Share file'}</Text>
+            {thumbnailAction.action==='rename'?<><TextInput accessibilityLabel="File name" value={thumbnailName} onChangeText={setThumbnailName} maxLength={160} style={{color:colors.ink,borderColor:colors.line,borderWidth:1,borderRadius:8,padding:12}}/>{button('Save',()=>run(async()=>{await api('files/'+thumbnailAction.item.id,{name:thumbnailName.trim()},'PATCH');setThumbnailAction(null);await refreshFiles();}),busy||!thumbnailName.trim())}</>:friends.length?friends.map(friend=><Pressable key={friend.id} accessibilityRole="button" disabled={busy} onPress={()=>run(async()=>{await api('files/shared',{file:thumbnailAction.item.id,friend:friend.id});setThumbnailAction(null);},'Access granted.')} style={{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:10,paddingHorizontal:12,minHeight:48,borderRadius:10,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel}}>
+              {friend.avatar?<Image source={{uri:accountHost+friend.avatar}} style={{width:32,height:32,borderRadius:16}}/>:<Ionicons name="person-circle-outline" size={32} color={colors.muted}/>}
+              <Text style={{color:colors.ink,fontWeight:'600',flex:1}}>@{friend.username}</Text>
+            </Pressable>):paragraph('No friends available.')}
+            {button('Cancel',()=>setThumbnailAction(null))}
+          </ScrollView></SafeAreaView>
+        </Modal>}
+        {photoLibrary&&selectedPhoto&&photoItems.some(item=>item.id===selectedPhoto)&&fileNavigation.active&&active&&<NativePhotoViewer
+          onVideoSessionStart={fileNavigation.onVideoSessionStart}
+          allowBackgroundVideo={!files?.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)}
+          items={photoItems} selected={selectedPhoto} token={token} close={()=>setSelectedPhoto(null)}
+          select={setSelectedPhoto} download={item=>run(()=>shareDownload('files/'+item.id,item.name,token))}
+          folder={folder} favoritesOnly={favoritesOnly} secure={!!files?.breadcrumbs.some(ancestor=>ancestor.secure)} refresh={refreshFiles}/>}
+        {!specializedLibrary&&<View>{files?.files.filter(()=>!photoLibrary).map(item=><View key={item.id} style={undefined}>
+          <View style={photoLibrary?{gap:8}:fileLine}>
+            {photoLibrary&&fileNavigation.active?<NativePhotoPreview key={item.id} id={item.id} token={token} color={colors.accent}/>:<Ionicons name="document-outline" size={20} color={colors.accent} accessible={false}/>}
+            {selection.selection?choose(item):renameEntry?.id===item.id?renderNameEditor('File name',renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,false),()=>setRenameEntry(null)):
+              <Pressable accessibilityRole="button" {...menuProps(item,false)} style={styles.finderName} onPress={()=>run(()=>shareDownload('files/'+item.id,item.name,token))}><Text style={{color:colors.ink,fontWeight:'700'}}>{item.name}</Text></Pressable>}
+            <View style={styles.finderActions}>
+              {paragraph(formatBytes(item.size??0))}
+              {!selection.selection&&!compactFiles&&itemActions(item,false).filter(action=>action.text!=='Select').map(action=><View key={action.text}>{icon(action.text+' '+item.name,({Rename:'pencil-outline',Share:'share-social-outline',Move:'folder-open-outline',Delete:'trash-outline'} as const)[action.text as 'Rename'|'Share'|'Move'|'Delete'],action.onPress)}</View>)}
+            </View>
+          </View>
           {sharing===item.id&&(friends.length?friends.map(friend=><View key={friend.id}>{button('Share with @'+friend.username,
             ()=>run(async()=>{await api('files/shared',{file:item.id,friend:friend.id});setSharing('');},'Access granted.'))}</View>):paragraph('Invite a friend from Friends.'))}
-          {fileAction('Remove '+item.name,'trash-outline',()=>confirm('Remove file?','This permanently removes the file.',
-            ()=>run(()=>mutate('files/'+item.id,{},'DELETE'),'File removed.')))}
-        </View>))}
-        {button('Upload file',()=>run(async()=>{const file=await pickDocumentAsync();if(file)await mutate('files',{...file,folder});}))}
-        {field('New folder name',folderName,setFolderName,{maxLength:160})}
-        {button('Create folder',()=>run(async()=>{await mutate('files/folders',{name:folderName,folder});setFolderName('');},'Folder created.'))}
+        </View>)}</View>}
+        {!specializedLibrary&&transfers.rows.every(row=>row.folder!==folder)&&files&&!files.files.length&&!files.folders.length&&(folder||!files.appContainers?.some(app=>app.showInFiles))&&paragraph('This folder is empty.')}
+        </NativeFileDrop>
       </>;
       break;
+    }
     case 'friends':
-      content=<>
+      content=<>{!publisher&&<>
         {paragraph('Create a one-time code and share it privately. It expires after 15 minutes.')}
         {button('Create invitation',()=>{setInvite('');setInviteMode('create');run(async()=>setInvite((await api('friends/invite',{})).code));})}
         {button('Enter invitation code',()=>setInviteMode('accept'))}
@@ -385,7 +1063,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           {button('Accept',()=>run(()=>mutate('friends/respond',{id:item.id,accept:true})))}
           {button('Decline',()=>run(()=>mutate('friends/respond',{id:item.id,accept:false})))}
         </View>))}
-        {inviteMode&&<MailScreen colors={colors} close={()=>setInviteMode(null)}>
+        {active&&inviteMode&&<MailScreen colors={colors} close={()=>setInviteMode(null)}>
           {inviteMode==='create'?<>
             {paragraph('Share this invitation')}
             {!!invite&&<Text selectable style={{color:colors.ink}}>{invite}</Text>}
@@ -414,10 +1092,13 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           ()=>run(()=>mutate('files/shared/'+file.id,{},'DELETE'),'Access revoked.'))))}
         {recordIndex&&(recordIndex.sources.length>0||recordIndex.incoming.length>0||recordIndex.outgoing.length>0)&&<>
           <Text accessibilityRole="header" style={[styles.label,{color:colors.ink}]}>{accountMessage('sharedAppData','Shared app data')}</Text>
-          {recordIndex.sources.map(app=><View key={app.id}>{button(app.name,()=>run(async()=>{
-            const page=await api('friends/records?source='+encodeURIComponent(app.id));
-            setPublisher(app.id);setPlaces(page.records);setPlaceCursor(page.nextCursor);setPlaceSelection('');
-          }))}</View>)}
+          {recordIndex.sources.map(app=><View key={app.id}>{button(app.name,()=>openDetail?.({kind:'friend-source',id:app.id}))}</View>)}
+          {recordIndex.incoming.map(item=>row(item.id,placeLabel(item.value),'From @'+item.username))}
+          {recordIndex.outgoing.map(item=>row(item.id,placeLabel(item.value),'To @'+item.username,button('Revoke access',
+            ()=>run(()=>mutate('friends/records/'+item.id,{},'DELETE'),'Access revoked.'))))}
+        </>}</>}
+        {publisher&&<>
+          {!places.length&&paragraph('No shareable places in this app.')}
           {places.map(place=>row(place.id,placeLabel(place.value),'',button(
             placeSelection===place.id?'Cancel selection':'Select place',()=>setPlaceSelection(previous=>previous===place.id?'':place.id),
           )))}
@@ -428,9 +1109,6 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           {!!placeSelection&&friends.map(friend=><View key={friend.id}>{button('Share this place with @'+friend.username,()=>run(async()=>{
             await api('friends/records',{friend:friend.id,source:publisher,id:placeSelection});setPlaceSelection('');await load();
           },'Place shared.'))}</View>)}
-          {recordIndex.incoming.map(item=>row(item.id,placeLabel(item.value),'From @'+item.username))}
-          {recordIndex.outgoing.map(item=>row(item.id,placeLabel(item.value),'To @'+item.username,button('Revoke access',
-            ()=>run(()=>mutate('friends/records/'+item.id,{},'DELETE'),'Access revoked.'))))}
         </>}
       </>;
       break;
@@ -444,18 +1122,36 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         break;
       }
       content=<>
-        {button('Authenticate',()=>run(async()=>{if(await nativeReauthenticate(token))await load();}))}
-        <NativeAdminUsers token={token} colors={colors}/>
-        <Text accessibilityRole="header" style={[styles.label,{color:colors.ink}]}>Username requests</Text>
+        {!detail&&<AdminSearch token={token} colors={colors} open={(category,item)=>{
+          if(category==='support'){
+            openDetail?.({kind:'admin-support',id:item.id});
+          }else if(category==='storage'||category==='usernames'){
+            openDetail?.({kind:category==='storage'?'admin-volumes':'admin-usernames'});
+          }else if(category==='apps'){
+            openDetail?.({kind:'admin-app',id:item.id,owner:item.username});
+          }else if(item.username){
+            openDetail?.({kind:'admin-account',id:item.username});
+          }
+        }}/>}
+        {!detail&&<AdminStorageDefaults token={token} colors={colors}/>}
+        {(!detail||detail.kind==='admin-account'||(detail.kind==='admin-app'&&detail.owner))&&<NativeAdminUsers token={token} colors={colors}
+          requested={detail?.kind==='admin-account'?{username:detail.id}:detail?.kind==='admin-app'&&detail.owner?{username:detail.owner,app:detail.id}:undefined}
+          active={active} close={()=>closeDetail?.()} openAccount={id=>openDetail?.({kind:'admin-account',id})}
+          openApp={(id,owner)=>openDetail?.({kind:'admin-app',id,owner})} openStorage={openAdminStorage}/>}
+        {(!detail||detail.kind==='admin-usernames')&&<Surface colors={colors}>
+        <SurfaceTitle colors={colors} title="Username requests" icon="id-card-outline" tint="lavender"/>
         {usernameRequests.length===0&&paragraph('No confirmed requests.')}
-        {usernameRequests.map(item=>row(item.id,'@'+item.previous+' → @'+item.proposed,'Confirmed by the account holder',
+        {usernameRequests.slice(usernamePage.start,usernamePage.end).map(item=>row(item.id,'@'+item.previous+' → @'+item.proposed,'Confirmed by the account holder',
           <View style={styles.actions}>{(['approve','reject'] as const).map(action=><View key={action}>
             {button(action==='approve'?'Approve change':'Decline request',()=>run(async()=>{
               await api('admin/username-changes',{id:item.id,action});await load();
             },action==='approve'?'Username changed.':'Request declined.'))}
           </View>)}</View>))}
-        <Text accessibilityRole="header" style={[styles.label,{color:colors.ink}]}>Support inbox</Text>
-        {request?<>{button('All requests',()=>{setRequest(null);setSupportText('');})}
+        <ListPages state={usernamePage} label="Username requests" colors={colors}/>
+        </Surface>}
+        {(!detail||supportId)&&<Surface colors={colors}>
+        <SurfaceTitle colors={colors} title="Support inbox" icon="mail-open-outline" tint="mint"/>
+        {request?<>
           {row(request.id,request.message.subject||'(No subject)',request.message.sender)}
           {paragraph(request.message.text)}
           {request.message.external&&paragraph('Unverified email sender. External replies require a configured sender.')}
@@ -463,88 +1159,87 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {field('Reply',supportText,setSupportText,{multiline:true,maxLength:3000,editable:!busy})}
             {button('Send mailbox reply',()=>run(async()=>{
               await api('admin/support/'+request.id,{text:supportText});
-              setRequest(null);setSupportText('');await load();
+              closeDetail?.();
             },'Reply delivered to Mail.'),busy||!supportText.trim())}
           </>}
           {button('Remove request',()=>confirm('Remove this support request?','This removes it for every administrator.',()=>run(async()=>{
-            await api('admin/support/'+request.id,{},'DELETE');setRequest(null);await load();
+            await api('admin/support/'+request.id,{},'DELETE');closeDetail?.();
           },'Request removed.')))}
-        </>:<>
+        </>:supportId?(status?null:paragraph('Loading support request…')):<>
           {button('Refresh requests',()=>run(load))}
           {!requests.length&&paragraph('No support requests.')}
-          {requests.map(item=><View key={item.id}>{button((item.external?'Incoming email':item.replied?'Answered request':'Account request')+' · '+new Date(item.received).toLocaleString(),
-            ()=>run(async()=>{setRequest({id:item.id,message:await api('admin/support/'+item.id)});setSupportText('');}))}</View>)}
+          {requests.slice(supportPage.start,supportPage.end).map(item=><View key={item.id}>{button((item.external?'Incoming email':item.replied?'Answered request':'Account request')+' · '+new Date(item.received).toLocaleString(),
+            ()=>openDetail?.({kind:'admin-support',id:item.id}))}</View>)}
+          <ListPages state={supportPage} label="Support requests" colors={colors}/>
         </>}
+        </Surface>}
+        {(!detail||detail.kind==='admin-volumes'||(detail.kind==='admin-app'&&!detail.owner))&&<NativeAdminInventory token={token} colors={colors}
+          volumesOnly={detail?.kind==='admin-volumes'} active={active} selectedApp={detail?.kind==='admin-app'?detail.id:undefined}
+          openApp={id=>openDetail?.({kind:'admin-app',id})} openStorage={openAdminStorage}/>}
       </>;
       break;
-    case 'mail':
-      content=<>{paragraph(account.mailbox??'No mailbox has been reserved.')}
-        {paragraph(account.canReceiveMail?(messages.length?'Your inbox':accountMessage('inboxEmpty','Your inbox is empty.')):'Mailbox delivery is unavailable.')}
-        {account.canReceiveMail&&!account.externalMail&&paragraph('This inbox can receive local X-Center mail. External delivery is unavailable.')}
-        {openMail&&<MailScreen colors={colors} close={()=>{if(!busy){setOpenMail(null);setConfirmMailDeletion(false);}}}>
-          {button(accountMessage('backToInbox','Back to inbox'),()=>{setOpenMail(null);setConfirmMailDeletion(false);})}
-          {row(openMail.id,openMail.message.subject||accountMessage('noSubject','(No subject)'),openMail.message.from)}
+    case 'mail':{
+      const filters=[{label:'All messages',value:'all'},{label:'Unread',value:'unread'},{label:'Read',value:'read'},{label:'Flagged',value:'flagged'},{label:'Attachments',value:'attachments'}];
+      const sorts=[{label:'Newest first',value:'newest'},{label:'Oldest first',value:'oldest'},{label:'Subject',value:'subject'},{label:'Sender',value:'sender'},{label:'Size',value:'size'}];
+      const custom=!['INBOX','Archive','Sent','Drafts','Junk','Trash','*'].includes(mailFolder);
+      const permanentlyDelete=(ids:string[])=>run(async()=>{
+        const {deleted}=await api('inbox',{ids,folder:'Trash'},'DELETE');
+        if(!deleted)throw new Error('Mail is no longer in Trash.');
+        if(mailId){closeDetail?.();return;}
+        setReaderDelete(false);setSelectedMail([]);setSelectingMail(false);await refreshMail();
+      },'Mail deleted.');
+      const deleteMail=(ids:string[])=>confirm('Delete permanently?','Permanently remove the selected email'+(ids.length===1?'':'s')+' from Trash.',()=>permanentlyDelete(ids));
+      const startCompose=(values?:{to:string;subject:string;text:string},id='',file?:{name:string;content:string},format=false,from='')=>{
+        setRecipient(values?.to??'');setSubject(values?.subject??'');setMailText(values?.text??'');setDraftId(id);
+        setSender(from);setAttachment(file);setFormatted(format);setReaderMove(false);setReaderDelete(false);setStatus('');setCompose(true);
+      };
+      const quote=(forward:boolean)=>{
+        if(!openMail)return;
+        const mail=openMail.message,prefix=forward?'Fwd: ':'Re: ';
+        startCompose({to:forward?'':mail.address??'',subject:(mail.subject.toLowerCase().startsWith(prefix.toLowerCase())?mail.subject:prefix+mail.subject).slice(0,120),text:'\n\n'+mail.from+' wrote:\n'+mail.text.split('\n').map(line=>'> '+line).join('\n').slice(0,27000)});
+      };
+      const reader=openMail?<>
+          {row(openMail.id,openMail.message.subject||'(No subject)',[openMail.message.from,openMail.message.to?'To '+openMail.message.to:'',date(openMail.message.received)].filter(Boolean).join(' · '))}
           {openMail.message.badges?.verified&&paragraph('✓ Verified sender')}{openMail.message.badges?.admin&&paragraph('◆ Administrator')}
+          <View style={styles.actions}>
+            {account.canSendMail&&(openMail.message.folder==='Drafts'?button('Edit draft',()=>run(async()=>{
+              const mail=openMail.message;
+              if(mail.hasHtml&&!mail.formatted||mail.attachments.length>1||mail.attachments[0]?.size>256*1024)throw new Error('Finish this draft in your external mail client to preserve its formatting or attachments.');
+              let file;
+              if(mail.attachments[0]){
+                const item=mail.attachments[0];
+                const response=await fetch(accountHost+'/account/inbox/'+openMail.id+'/attachments/'+item.index,{credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}});
+                if(!response.ok)throw new Error('Could not load the draft attachment.');
+                const bytes=new Uint8Array(await response.arrayBuffer());
+                if(bytes.length>256*1024)throw new Error('Attachment exceeds the composer limit.');
+                let raw='';for(let start=0;start<bytes.length;start+=8192)raw+=String.fromCharCode(...bytes.subarray(start,start+8192));
+                file={name:item.name,content:btoa(raw)};
+              }
+              startCompose({to:mail.toAddress??'',subject:mail.subject,text:mail.text},openMail.id,file,mail.formatted,aliases.some(item=>item.active&&item.premium&&item.address===mail.address)?mail.address:'');
+            })): <>{button('Reply',()=>quote(false))}{button('Forward',()=>quote(true))}</>)}
+            {button(openMail.message.flags.includes('\\Flagged')?'Unflag':'Flag',()=>run(()=>changeMail([openMail.id],{action:'flagged',enabled:!openMail.message.flags.includes('\\Flagged')})))}
+            {button(openMail.message.flags.includes('\\Seen')?'Mark unread':'Mark read',()=>run(()=>changeMail([openMail.id],{action:'read',enabled:!openMail.message.flags.includes('\\Seen')})))}
+            {button(['Archive','Trash','Junk'].includes(openMail.message.folder)?'Move to Inbox':'Archive',()=>run(()=>changeMail([openMail.id],{action:'move',folder:['Archive','Trash','Junk'].includes(openMail.message.folder)?'INBOX':'Archive'})))}
+            {button('Move to…',()=>{setReaderMove(!readerMove);setReaderDelete(false);})}
+            {button(openMail.message.folder==='Trash'?'Delete permanently':'Move to Trash',()=>openMail.message.folder==='Trash'?(setReaderDelete(true),setReaderMove(false)):run(()=>changeMail([openMail.id],{action:'move',folder:'Trash'})))}
+          </View>
+          {readerMove&&<View style={[styles.row,{borderColor:colors.line}]}><Text style={{fontWeight:'700',color:colors.ink}}>Move to folder</Text>
+            {mailFolders.filter(item=>item.name!==openMail.message.folder&&item.name!=='Drafts'&&item.name!=='Sent').map(item=><View key={item.name}>{button(mailboxLabel(item.name),()=>run(()=>changeMail([openMail.id],{action:'move',folder:item.name})))}</View>)}
+            {button('Cancel',()=>setReaderMove(false))}
+          </View>}
+          {readerDelete&&<View style={[styles.row,{borderColor:colors.line}]}>{paragraph('Permanently remove this email from Trash?')}
+            <View style={styles.actions}>{button('Confirm permanent deletion',()=>permanentlyDelete([openMail.id]))}{button('Cancel',()=>setReaderDelete(false))}</View>
+          </View>}
           {paragraph(openMail.message.text)}
           {openMail.message.attachments.map(file=><View key={file.index}>
             {paragraph(file.name+' · '+formatBytes(file.size))}
             {button('Download attachment',()=>run(()=>shareDownload('inbox/'+openMail.id+'/attachments/'+file.index,'attachment-'+(file.index+1),token)))}
           </View>)}
-          {button(accountMessage('downloadEmail','Download original email'),()=>run(()=>shareDownload('inbox/'+openMail.id,'message.eml',token)))}
-          {button(confirmMailDeletion?accountMessage('confirmEmailDeletion','Confirm permanent deletion'):accountMessage('deleteEmail','Delete email'),()=>{
-            if(!confirmMailDeletion){setConfirmMailDeletion(true);return;}
-            run(async()=>{
-              await api('inbox/'+openMail.id,{},'DELETE');
-              setMessages(items=>items.filter(item=>item.id!==openMail.id));
-              setOpenMail(null);setConfirmMailDeletion(false);
-            },accountMessage('emailDeleted','Email deleted.'));
-          })}
-          {confirmMailDeletion&&button('Cancel deletion',()=>setConfirmMailDeletion(false))}
+          {button('Download original email',()=>run(()=>shareDownload('inbox/'+openMail.id,'message.eml',token)))}
           {status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}
-        </MailScreen>}
-        {!!messages.length&&button(selectingMail?'Cancel selection':'Select messages',()=>{
-          setSelectingMail(!selectingMail);setSelectedMail([]);
-        })}
-        {selectingMail&&button('Delete selected ('+selectedMail.length+')',()=>{
-          const ids=[...selectedMail];
-          confirm('Permanently delete selected messages?', 'This removes '+ids.length+' selected messages from your inbox.',()=>run(async()=>{
-            await api('inbox',{ids},'DELETE');
-            const removed=new Set(ids);
-            setMessages(items=>items.filter(item=>!removed.has(item.id)));
-            setSelectedMail([]);setSelectingMail(false);
-          },'Selected messages deleted.'));
-        },busy||!selectedMail.length)}
-        {messages.map(item=>{
-          const checked=selectedMail.includes(item.id);
-          return row(item.id,item.subject||'(No subject)',[item.from,item.preview,date(item.received)].filter(Boolean).join(' · '),selectingMail?
-            <Pressable accessibilityRole="checkbox" accessibilityState={{checked}} disabled={busy||(!checked&&selectedMail.length>=100)}
-              onPress={()=>setSelectedMail(previous=>checked?previous.filter(id=>id!==item.id):[...previous,item.id])}
-              style={[styles.button,{backgroundColor:colors.soft}]}>
-              <Text style={{color:colors.ink}}>{checked?'Deselect message':'Select message'}</Text>
-            </Pressable>:
-            button(accountMessage('readEmail','Read email'),()=>run(async()=>setOpenMail({id:item.id,message:await api('inbox/'+item.id+'/view')}))));
-        })}
-        {inboxCursor&&button(accountMessage('olderEmail','Load older email'),()=>run(async()=>{
-          const page=await api('inbox?cursor='+encodeURIComponent(inboxCursor));
-          setMessages(previous=>[...previous,...page.messages]);setInboxCursor(page.nextCursor);
-        }))}
-        {account.externalMailLimits&&paragraph('External mail: '+account.externalMailLimits.usedToday+' / '+(account.externalMailLimits.daily??'unlimited')+' today · '+account.externalMailLimits.usedMonth+' / '+(account.externalMailLimits.monthly??'unlimited')+' this month')}
-        <View style={styles.actions}>
-        {account.canReceiveMail&&button('Create private email address',()=>setCreatingAlias(!creatingAlias))}
-        {button('Mail clients',()=>navigate('mail-clients'))}
-        </View>
-        {creatingAlias&&<>{premiumAliases&&account.admin&&field('Address name (optional)',aliasName,setAliasName,{autoCapitalize:'none',maxLength:24})}{button('Create address',()=>run(async()=>{await api('mail/aliases',{name:aliasName||undefined});setCreatingAlias(false);setAliasName('');await load();},'Private address created.'))}</>}
-        {aliases.length>0&&<Text accessibilityRole="header" style={[styles.label,{color:colors.ink}]}>{accountMessage('privateAddresses','Hide My Email addresses')}</Text>}
-        {aliases.map(item=>row(item.address,item.address,[item.active?'On · '+(item.premium?'Premium address':'Private address'):'Off · Not receiving mail',item.clientLabel??(item.client.startsWith('dashboard')?'Created by you':item.client)].join(' · '),
-          item.active?button(accountMessage('disableAddress','Disable address'),()=>confirm('Disable this address?','Future messages to this address will be rejected.',
-            ()=>run(async()=>{await api('mail/aliases/'+item.address,{},'DELETE');await load();},'Private address disabled.'),
-          )):<View style={styles.actions}>
-            {button('Turn on',()=>run(async()=>{await api('mail/aliases/'+item.address,{active:true},'PUT');await load();},'Private address enabled.'))}
-            {button('Delete address',()=>confirm('Permanently delete '+item.address+'?','Future messages to this address will be rejected.',
-              ()=>run(async()=>{await api('mail/aliases/'+item.address+'?permanent=true',{},'DELETE');await load();},'Private address deleted.')))}
-          </View>))}
-        {account.canSendMail&&button(accountMessage('newEmail','New email'),()=>{setStatus('');setCompose(true);})}
-        {compose&&<MailScreen colors={colors} close={()=>{if(!busy)setCompose(false);}}>
+        </>:status?null:paragraph('Loading message…');
+
+      const composer=compose&&<MailScreen colors={colors} close={()=>{if(!busy)setCompose(false);}}>
           <View style={styles.composeHeader}>
             <Text accessibilityRole="header" style={[styles.overviewTitle,{color:colors.ink,flex:1}]}>{accountMessage('newEmail','New email')}</Text>
             {button(accountMessage('cancel','Cancel'),()=>{setStatus('');setCompose(false);})}
@@ -562,17 +1257,104 @@ export default function NativeSections({ section,token,account,colors,reload,exp
               const file=await pickDocumentAsync(256*1024);
               if(file)setAttachment(file);
             }))}
-          {button(accountMessage('sendEmail','Send email'),()=>run(async()=>{
-            await api('mail/send',{from:sender||undefined,to:recipient,subject,text:mailText,formatted,attachment});
-            setRecipient('');setSubject('');setMailText('');setFormatted(false);setAttachment(undefined);
-            setCompose(false);
-          },'Mail accepted for delivery.'),busy||!recipient.trim()||!subject.trim()||!mailText.trim())}
+          {button('Save draft',()=>run(async()=>{
+            const {id}=await api('inbox/drafts',{id:draftId||undefined,from:sender||undefined,to:recipient,subject,text:mailText,formatted,attachment});
+            setDraftId(id);setCompose(false);
+            if(mailId){closeDetail?.();return;}
+            selectMailFolder('Drafts');setMailSearch('');setMailQuery('');setMailFilter('all');if(mailFolder==='Drafts')await refreshMail();
+          },'Draft saved.'))}
+          {button(accountMessage('sendEmail','Send email'),()=>{
+            if(busy)return;
+            setBusy(true);setStatus('');
+            void api('mail/send',{from:sender||undefined,to:recipient,subject,text:mailText,formatted,attachment,draftId:draftId||undefined}).then(result=>{
+              setRecipient('');setSubject('');setMailText('');setFormatted(false);setAttachment(undefined);setDraftId('');setCompose(false);
+              setStatus(result.sentCopy===false?'Message sent. The Sent copy could not be saved.':'Mail accepted for delivery.');
+              if(mailId){closeDetail?.();return;}
+              void refreshMail().catch(()=>setStatus('Mail accepted for delivery. Refresh the mailbox to see it.'));
+            }).catch(report).finally(()=>setBusy(false));
+          },busy||!recipient.trim()||!subject.trim()||!mailText.trim())}
           {status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}
-        </MailScreen>}
-      </>;
+        </MailScreen>;
+      if(mailId){content=<>{reader}{composer}</>;break;}
+      content=<>{paragraph(account.mailbox??'No mailbox has been reserved.')}
+        {account.canReceiveMail||account.canSendMail?<><View style={styles.actions}>
+          {button(mailboxLabel(mailFolder)+' ▾',()=>chooseMailOption('Mail folders',[...mailFolders.map(item=>({value:item.name,label:mailboxLabel(item.name)+(item.unread?' · '+item.unread+' unread':'')})),{value:'*',label:'All mail'}],selectMailFolder))}
+          {account.canSendMail&&button('New email',()=>startCompose())}
+          {button('Refresh',()=>run(refreshMail))}
+        </View>
+        <View style={styles.actions}>
+          {button('New folder',()=>{setMailFolderName('');setMailFolderEdit('create');})}
+          {custom&&button('Rename folder',()=>{setMailFolderName(mailFolder);setMailFolderEdit('rename');})}
+          {custom&&mailFolders.find(item=>item.name===mailFolder)?.total===0&&button('Delete empty folder',()=>confirm('Delete empty folder?','Remove '+mailFolder+'?',()=>run(async()=>{await api('inbox/folders',{action:'delete',name:mailFolder});selectMailFolder('INBOX');})))}
+        </View>
+        {mailFolderEdit&&<>{field('Folder name',mailFolderName,setMailFolderName,{maxLength:120})}<View style={styles.actions}>
+          {button('Save folder',()=>run(async()=>{
+            const name=mailFolderName.trim();
+            await api('inbox/folders',{action:mailFolderEdit,name:mailFolderEdit==='create'?name:mailFolder,next:name});
+            selectMailFolder(name);setMailFolderEdit(null);
+          }),busy||!mailFolderName.trim())}
+          {button('Cancel',()=>setMailFolderEdit(null))}
+        </View></>}
+        {field('Search mail',mailSearch,setMailSearch,{returnKeyType:'search',maxLength:200,onSubmitEditing:()=>{setMailQuery(mailSearch.trim());setMailOffset(0);}})}
+        <View style={styles.actions}>
+          {button('Search',()=>{setMailQuery(mailSearch.trim());setMailOffset(0);})}
+          {button((filters.find(item=>item.value===mailFilter)?.label??'Filter')+' ▾',()=>chooseMailOption('Filter mail',filters,value=>{setMailFilter(value);setMailOffset(0);}))}
+          {button((sorts.find(item=>item.value===mailSort)?.label??'Sort')+' ▾',()=>chooseMailOption('Sort mail',sorts,value=>{setMailSort(value);setMailOffset(0);}))}
+        </View>
+        {mailLoading?paragraph('Loading mail…'):!messages.length?paragraph('No messages in this view.'):null}
+        {!!messages.length&&button(selectingMail?'Cancel selection':'Select messages',()=>{setSelectingMail(!selectingMail);setSelectedMail([]);})}
+        {selectingMail&&<View style={styles.actions}>
+          {button('Select all',()=>setSelectedMail(messages.map(item=>item.id)))}
+          {button('Mark read',()=>run(()=>changeMail(selectedMail,{action:'read',enabled:true})),busy||!selectedMail.length)}
+          {button('Mark unread',()=>run(()=>changeMail(selectedMail,{action:'read',enabled:false})),busy||!selectedMail.length)}
+          {button('Flag',()=>run(()=>changeMail(selectedMail,{action:'flagged',enabled:true})),busy||!selectedMail.length)}
+          {button('Unflag',()=>run(()=>changeMail(selectedMail,{action:'flagged',enabled:false})),busy||!selectedMail.length)}
+          {button('Archive',()=>run(()=>changeMail(selectedMail,{action:'move',folder:'Archive'})),busy||!selectedMail.length)}
+          {button('Move to…',()=>moveMail(selectedMail),busy||!selectedMail.length)}
+          {button(mailFolder==='Trash'?'Delete permanently':'Move to Trash',()=>mailFolder==='Trash'?deleteMail(selectedMail):run(()=>changeMail(selectedMail,{action:'move',folder:'Trash'})),busy||!selectedMail.length)}
+        </View>}
+        {messages.map(item=>{
+          const checked=selectedMail.includes(item.id),unread=!item.flags.includes('\\Seen');
+          return <Pressable key={item.id} accessibilityRole={selectingMail?'checkbox':'button'} accessibilityState={selectingMail?{checked}:undefined} disabled={busy} onPress={()=>{
+            if(selectingMail){setSelectedMail(previous=>checked?previous.filter(id=>id!==item.id):[...previous,item.id]);return;}
+            openDetail?.({kind:'mail-message',id:item.id});
+          }} style={[styles.finderRow,{borderColor:colors.line,minHeight:76}]}>
+            <Ionicons name={selectingMail?(checked?'checkbox':'square-outline'):'person-circle-outline'} color={colors.accent} size={22}/>
+            <View style={{flex:1,minWidth:0,gap:4}}>
+              <Text numberOfLines={1} style={{color:colors.muted}}>{['Sent','Drafts'].includes(item.folder)?item.to:item.from||'Unknown sender'}{item.badges?.verified?' ✓':''}{item.badges?.admin?' ◆':''}</Text>
+              <Text numberOfLines={1} style={{color:colors.ink,fontWeight:unread?'700':'500'}}>{unread?'• ':''}{item.subject||'(No subject)'}</Text>
+              <Text numberOfLines={2} style={{color:colors.muted}}>{item.preview}</Text>
+            </View>
+            <View style={{alignItems:'flex-end',gap:5}}><Text style={{color:colors.muted,fontSize:12}}>{date(item.received)}</Text><View style={styles.actions}>{item.flags.includes('\\Flagged')&&<Ionicons name="star" color={colors.accent} size={15}/>}
+              {item.hasAttachments&&<Ionicons name="attach" color={colors.muted} size={15}/>}</View></View>
+          </Pressable>;
+        })}
+        {(mailOffset>0||mailNext!==null)&&<View style={styles.actions}>
+          {button('Previous',()=>setMailOffset(Math.max(0,mailOffset-50)),busy||mailLoading||!mailOffset)}
+          {paragraph((mailOffset+1)+'–'+Math.min(mailOffset+messages.length,mailTotal)+' of '+mailTotal)}
+          {button('Next',()=>setMailOffset(mailNext??mailOffset),busy||mailLoading||mailNext===null)}
+        </View>}</>:paragraph('Mailbox delivery is unavailable.')}
+        {account.externalMailLimits&&paragraph('External mail: '+account.externalMailLimits.usedToday+' / '+(account.externalMailLimits.daily??'unlimited')+' today · '+account.externalMailLimits.usedMonth+' / '+(account.externalMailLimits.monthly??'unlimited')+' this month')}
+        <View style={styles.actions}>
+        {account.canReceiveMail&&button('Create private email address',()=>setCreatingAlias(!creatingAlias))}
+        {button('Mail clients',()=>navigate('mail-clients'))}
+        </View>
+        {creatingAlias&&<>{premiumAliases&&account.admin&&field('Address name (optional)',aliasName,setAliasName,{autoCapitalize:'none',maxLength:24})}{button('Create address',()=>run(async()=>{await api('mail/aliases',{name:aliasName||undefined});setCreatingAlias(false);setAliasName('');await load();},'Private address created.'))}</>}
+        {aliases.length>0&&<Text accessibilityRole="header" style={[styles.label,{color:colors.ink}]}>{accountMessage('privateAddresses','Hide My Email addresses')}</Text>}
+        {aliases.map(item=>row(item.address,item.address,[item.active?'On · '+(item.premium?'Premium address':'Private address'):'Off · Not receiving mail',item.clientLabel??(item.client.startsWith('dashboard')?'Created by you':item.client)].join(' · '),
+          item.active?button(accountMessage('disableAddress','Disable address'),()=>confirm('Disable this address?','Future messages to this address will be rejected.',
+            ()=>run(async()=>{await api('mail/aliases/'+item.address,{},'DELETE');await load();},'Private address disabled.'),
+          )):<View style={styles.actions}>
+            {button('Turn on',()=>run(async()=>{await api('mail/aliases/'+item.address,{active:true},'PUT');await load();},'Private address enabled.'))}
+            {button('Delete address',()=>confirm('Permanently delete '+item.address+'?','Future messages to this address will be rejected.',
+              ()=>run(async()=>{await api('mail/aliases/'+item.address+'?permanent=true',{},'DELETE');await load();},'Private address deleted.')))}
+          </View>))}
+        {composer}
+      </>;break;}
   }
-  return <View style={[styles.card,{backgroundColor:colors.panel}]}>{content}
-    {status&&!compose&&!openMail&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}</View>;
+  const statusMessage=status&&!compose&&(!mailId||!openMail)?<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>:null;
+  if(section==='dashboard'||section==='admin')return <View style={styles.sectionStack}>{content}{statusMessage}</View>;
+  return <Surface colors={colors}>{content}{statusMessage}</Surface>;
 }
 
 const styles=StyleSheet.create({
@@ -580,11 +1362,26 @@ const styles=StyleSheet.create({
   mailScreen:{flex:1},
   mailContent:{width:'100%',maxWidth:680,alignSelf:'center'},
   composeHeader:{flexDirection:'row',alignItems:'center',gap:12},
+  adminAction:{minHeight:44,flexDirection:'row',alignItems:'center',alignSelf:'flex-start',gap:7,borderWidth:1,borderRadius:10,paddingHorizontal:11,paddingVertical:7},
+  finderToolbar:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
+  finderRow:{minHeight:52,flexDirection:'row',alignItems:'center',gap:7,borderTopWidth:1,paddingVertical:3},
+  finderName:{flex:1,minWidth:0},
+  finderInput:{minHeight:44,borderWidth:1,borderRadius:8,paddingHorizontal:8,fontSize:16},
+  finderActions:{maxWidth:96,flexDirection:'row',flexWrap:'wrap',justifyContent:'flex-end',gap:2},
+  fileToolbarButton:{width:44,height:44,alignItems:'center',justifyContent:'center'},
+  fileToolbarGroup:{flexDirection:'row',alignItems:'center',gap:4},
   fileAction:{width:44,height:44,borderRadius:11,alignItems:'center',justifyContent:'center'},
-  overviewHero:{gap:9,borderRadius:18,padding:16},
-  overviewTitle:{fontSize:25,fontWeight:'700'},
-  overviewShortcut:{gap:4,borderWidth:1,borderRadius:12,padding:12,minHeight:52},
-  card:{gap:14,padding:17,borderRadius:20},
+  card:{gap:14,padding:16,borderRadius:20},
+  sectionStack:{gap:14},
+  overviewHero:{flexDirection:'row',alignItems:'center',gap:14,borderRadius:19,padding:20,backgroundColor:'#263b93'},
+  heroContent:{flex:1,gap:6},
+  heroSecondary:{color:'#e1e8ff'},
+  overviewTitle:{fontSize:26,fontWeight:'800',letterSpacing:-0.6,color:'#f9fbff'},
+  heroAvatar:{width:66,height:66,borderRadius:33,borderWidth:4,borderColor:'#aab9ea',backgroundColor:'#e0e7ff',alignItems:'center',justifyContent:'center'},
+  heroButton:{flexDirection:'row',alignItems:'center',alignSelf:'flex-start',gap:8,minHeight:44,paddingHorizontal:12,borderRadius:10,backgroundColor:'#ffffff',marginTop:6},
+  heroButtonText:{color:'#233887',fontWeight:'700',flexShrink:1},
+  shortcutGrid:{flexDirection:'row',flexWrap:'wrap',gap:8},
+  overviewShortcut:{flexBasis:'47%',flexGrow:1,gap:6,borderWidth:1,borderRadius:14,padding:11},
   row:{gap:7,borderBottomWidth:StyleSheet.hairlineWidth,paddingBottom:12},
   avatar:{width:72,height:72,borderRadius:36},
   label:{fontSize:16,fontWeight:'700'},
@@ -596,3 +1393,187 @@ const styles=StyleSheet.create({
   legend:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:10},
   dot:{width:10,height:10,borderRadius:6},
 });
+
+type CachedPhotoRendition=Awaited<ReturnType<typeof nativePhotoRendition>>;
+type PhotoViewerCache=Map<string,CachedPhotoRendition>;
+
+function retainPhotoRendition(cache:PhotoViewerCache,key:string,result:CachedPhotoRendition){
+  // Bound retained base64 data and the number of entries.
+  const limit=16*1024*1024;
+  if(result.preview.length>limit)return;
+  cache.delete(key);
+  cache.set(key,result);
+  let length=0;
+  for(const entry of cache.values())length+=entry.preview.length;
+  while(cache.size>6||length>limit){
+    const oldest=cache.keys().next().value;
+    if(oldest===undefined)break;
+    length-=cache.get(oldest)?.preview.length??0;
+    cache.delete(oldest);
+  }
+}
+
+function NativePhotoPreview({id,name='',token,color,full=false,onDetails,cache,reportDetails=full,viewer=false}:{id:string;name?:string;token:string;color:string;full?:boolean;onDetails?:(details:{shootTime?:string;location?:string})=>void;cache?:PhotoViewerCache;reportDetails?:boolean;viewer?:boolean}){
+  const [preview,setPreview]=useState('');
+  const [duration,setDuration]=useState<number|null>(null);
+  const [failed,setFailed]=useState(false);
+  const [metadata,setMetadata]=useState<{shootTime?:string;location?:string}|null>(null);
+  const detailsCallback=useRef(onDetails);
+  detailsCallback.current=onDetails;
+  const cacheKey=JSON.stringify([id,name,full]);
+  useEffect(()=>{
+    if(reportDetails&&metadata)detailsCallback.current?.(metadata);
+  },[reportDetails,metadata]);
+
+  useEffect(()=>{
+    setFailed(false);
+    setDuration(null);
+    const controller=new AbortController();
+
+    function apply(result:CachedPhotoRendition){
+      if(controller.signal.aborted)return;
+      setPreview(result.preview);
+      setDuration('duration' in result&&typeof result.duration==='number'?result.duration:null);
+      setMetadata({
+        shootTime:'shootTime' in result?result.shootTime:undefined,
+        location:'location' in result?result.location:undefined
+      });
+    }
+
+    const cached=cache?.get(cacheKey);
+    if(cached){
+      cache!.delete(cacheKey);
+      cache!.set(cacheKey,cached);
+      apply(cached);
+      return ()=>controller.abort();
+    }
+
+    setPreview('');
+    setMetadata(null);
+
+    void loadPhotoPreview(controller.signal,()=>nativePhotoRendition(id,token,full,controller.signal),full).then(result=>{
+      if(controller.signal.aborted)return;
+      if(cache)retainPhotoRendition(cache,cacheKey,result);
+      apply(result);
+    }).catch(()=>{
+      if(!controller.signal.aborted)setFailed(true);
+    });
+
+    return ()=>controller.abort();
+  },[id,name,token,full,cache,cacheKey]);
+  return <View style={{width:'100%',...(viewer||full?{flex:1,minHeight:0}:{aspectRatio:1}),borderRadius:8,overflow:'hidden',alignItems:'center',justifyContent:'center'}}>
+    {full&&isGif(name)?<AnimatedMediaImage source={{uri:accountHost+'/account/files/'+id+'?media=1',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}} cachePolicy="none" contentFit="contain" style={{width:'100%',height:'100%'}}/>:preview?<Image source={{uri:'data:image/jpeg;base64,'+preview}} style={{width:'100%',height:'100%'}} resizeMode={viewer||full?"contain":"cover"} onError={()=>{setPreview('');setFailed(true);}} accessible={false}/>:<Ionicons name={failed?"alert-circle-outline":"images-outline"} accessibilityLabel={failed?"Photo preview unavailable":"Loading photo"} size={28} color={color}/>}
+    {!full&&isVideo(name)&&<Text style={{position:'absolute',bottom:5,right:5,padding:3,borderRadius:4,backgroundColor:'#101828bb',color:'white',fontSize:11}}>{duration===null?'Video':durationLabel(duration)}</Text>}
+  </View>;
+}
+
+function NativePhotoViewer({items,selected,token,close,select,download,folder,secure,refresh,favoritesOnly,allowBackgroundVideo=false,onVideoSessionStart}:{allowBackgroundVideo?:boolean;onVideoSessionStart?:()=>void;favoritesOnly:boolean;items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;folder:string|null;secure:boolean;refresh:()=>Promise<unknown>}){
+  const {width,height}=useWindowDimensions(),landscape=width>height,list=useRef<FlatList<Entry>>(null);
+  const [viewerWidth,setViewerWidth]=useState(0);
+  const [viewerHeight,setViewerHeight]=useState(0);
+  const pageWidth=viewerWidth||width;
+  const pageHeight=viewerHeight||Math.max(1,height-120);
+
+  const cacheRef=useRef<{token:string;entries:PhotoViewerCache}>({token,entries:new Map()});
+  if(cacheRef.current.token!==token){
+    cacheRef.current.entries.clear();
+    cacheRef.current={token,entries:new Map()};
+  }
+  const viewerCache=cacheRef.current.entries;
+  useEffect(()=>()=>viewerCache.clear(),[viewerCache]);
+  const index=Math.max(0,items.findIndex(item=>item.id===selected)),item=items[index];
+  const [immersive,setImmersive]=useState(false);
+  const toggleImmersive=()=>setImmersive(value=>!value);
+  const [action,setAction]=useState<'menu'|'rename'|'move'|'friend'|'delete'|'edit'|null>(null);
+  const [details,setDetails]=useState<{shootTime?:string;location?:string}>({});
+  const [mediaTime,setMediaTime]=useState(0),[mediaDuration,setMediaDuration]=useState(0);
+  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[name,setName]=useState('');
+  const [destinations,setDestinations]=useState<FolderDestination[]>([]),[target,setTarget]=useState<string|null>(folder);
+  const [people,setPeople]=useState<Friend[]>([]);
+  useEffect(()=>{setDetails({});setAction(null);setError('');setMediaTime(0);setMediaDuration(0);},[selected]);
+  if(!item)return null;
+  const control=(label:string,icon:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void,caption?:string)=> <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} style={({pressed})=>({minWidth:48,height:48,paddingHorizontal:caption?18:0,borderRadius:16,backgroundColor:pressed?'#334054':'#202b3c',alignItems:'center',justifyContent:'center',flexDirection:'row',gap:7})}><View><Ionicons name={icon} size={23} color={label==='Delete photo'?'#ff9c9c':'#edf3ff'}/>{label==='Unfavorite'&&<View style={{position:'absolute',left:1,top:11,width:22,height:2,backgroundColor:'#edf3ff',transform:[{rotate:'-45deg'}]}}/>}</View>{caption&&<Text style={{color:'#edf3ff',fontWeight:'600'}}>{caption}</Text>}</Pressable>;
+  const choice=(label:string,icon:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void)=><Pressable disabled={busy} accessibilityRole="button" onPress={onPress} style={{flexDirection:'row',alignItems:'center',gap:12,padding:12,minHeight:46,borderBottomWidth:1,borderColor:'#39465d'}}><Ionicons name={icon} size={20} color="#edf3ff"/><Text style={{color:'#edf3ff',flex:1}}>{label}</Text></Pressable>;
+  function go(next:number){if(!items[next])return;select(items[next].id);list.current?.scrollToIndex({index:next,animated:true});}
+  async function mutate(data:object,method='PATCH',dismiss=false){if(busy)return;setBusy(true);setError('');try{
+    if(method==='friend')await nativeRequest('files/shared',token,{file:item.id,...data});
+    else await nativeRequest('files/'+item.id,token,data,method);
+    if(Object.hasOwn(data,'mediaEdit'))viewerCache.clear();
+    if(dismiss)close();setAction(null);await refresh();
+  }catch(e){setError(e instanceof Error?e.message:'Could not complete action.');}finally{setBusy(false);}}
+  function fetchDestinations(){setAction('move');setTarget(folder);void nativeRequest('files/destinations',token).then(result=>setDestinations(result.folders)).catch(e=>setError(e.message));}
+  function fetchFriends(){setAction('friend');setPeople([]);void nativeRequest('friends',token).then(result=>setPeople(result.friends)).catch(e=>setError(e.message));}
+  return <Modal visible presentationStyle="fullScreen" supportedOrientations={['portrait','landscape']} onRequestClose={()=>action?setAction(null):immersive?setImmersive(false):close()}>
+    <StatusBar hidden={immersive&&action!=='edit'}/>
+    <SafeAreaView edges={action==='edit'?['top','bottom','left','right']:immersive?[]:['top','bottom','left','right']} style={{flex:1,backgroundColor:'#0b1220'}}>
+      {action==='edit'?<MediaEditor id={item.id} token={token} duration={mediaDuration} video={isVideo(item.name)} busy={busy} onSave={edit=>void mutate({mediaEdit:edit})} onCancel={()=>setAction(null)} onExportFrame={time=>void mutate({mediaEdit:{kind:'frame',time} satisfies MediaEdit})}/>:<>
+      {!immersive&&<View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:14,paddingVertical:landscape?4:8,gap:12}}>
+        {control('Back','chevron-back',close)}
+        <View style={{flex:1,minWidth:0,alignItems:'center'}}><Text numberOfLines={1} style={{color:'#edf3ff',fontWeight:'700'}}>{item.name}</Text>{!landscape&&details.shootTime&&<Text numberOfLines={1} style={{color:'#aebdd7',fontSize:12}}>{details.shootTime}</Text>}{!landscape&&details.location&&<Text numberOfLines={1} style={{color:'#aebdd7',fontSize:12}}>{details.location}</Text>}</View>
+        {control('Photo options','ellipsis-horizontal',()=>setAction(action?null:'menu'))}
+      </View>}
+      <View style={{flex:1,minHeight:0,overflow:'hidden'}} onLayout={e=>{
+        const {width:nextWidth,height:nextHeight}=e.nativeEvent.layout;
+        if(nextWidth>0&&Math.abs(nextWidth-viewerWidth)>1)setViewerWidth(nextWidth);
+        if(nextHeight>0&&Math.abs(nextHeight-viewerHeight)>1)setViewerHeight(nextHeight);
+      }}>
+      <FlatList key={'pager-'+Math.round(pageWidth)} ref={list} horizontal pagingEnabled snapToInterval={pageWidth} snapToAlignment="start" decelerationRate="fast" data={items} extraData={`${immersive}:${index}:${Math.round(pageHeight)}`} keyExtractor={file=>file.id} initialScrollIndex={index}
+        getItemLayout={(_data,i)=>({length:pageWidth,offset:pageWidth*i,index:i})} showsHorizontalScrollIndicator={false}
+        initialNumToRender={2} maxToRenderPerBatch={3} windowSize={3} style={{flex:1}} scrollEnabled={!action}
+        onMomentumScrollEnd={event=>{const next=items[Math.round(event.nativeEvent.contentOffset.x/pageWidth)];if(next)select(next.id);}}
+        renderItem={({item:file,index:i})=><View style={{width:pageWidth,height:pageHeight,overflow:'hidden',alignItems:'stretch',justifyContent:'center'}}>{Math.abs(i-index)<=1&&(i===index&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} name={file.name} token={token}
+              allowBackgroundVideo={allowBackgroundVideo}
+              onSessionStart={onVideoSessionStart} paused={!!action} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?"Show preview controls":"Hide preview controls"} onPress={toggleImmersive}><NativePhotoPreview
+      key={token+':'+file.id}
+      id={file.id}
+      name={file.name}
+      token={token}
+      color="#a5bdff"
+      viewer
+      cache={viewerCache}
+      full={i===index||(!isVideo(file.name)&&!isGif(file.name))}
+      reportDetails={i===index}
+      onDetails={setDetails}
+    /></Pressable>)}</View>}/>
+      </View>
+      {!immersive&&<>{!landscape&&<FlatList horizontal data={items} keyExtractor={file=>file.id} showsHorizontalScrollIndicator={false} style={{flexGrow:0,height:58,marginVertical:10}} contentContainerStyle={{gap:5,paddingHorizontal:14}}
+        renderItem={({item:file,index:i})=><Pressable accessibilityRole="button" accessibilityLabel={'View '+file.name} accessibilityState={{selected:i===index}} onPress={()=>go(i)} style={{width:52,height:52,borderRadius:7,borderWidth:i===index?2:0,borderColor:'#a5bdff',overflow:'hidden'}}><NativePhotoPreview id={file.id} name={file.name} token={token} color="#a5bdff"/></Pressable>}/>}
+      <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:18,paddingBottom:landscape?2:6}}>
+        {control('Share original','share-outline',()=>download(item))}
+        {control(item.favorite?'Unfavorite':'Favorite','star-outline',()=>void mutate({favorite:!item.favorite},'PATCH',favoritesOnly&&!!item.favorite),' '+(item.favorite?'Unfavorite':'Favorite'))}
+        {control('Delete photo','trash-outline',()=>setAction('delete'))}
+      </View></>}
+      {action&&<View style={{position:'absolute',top:78,right:14,left:14,maxHeight:'70%',backgroundColor:'#202b3c',borderRadius:16,padding:12,borderWidth:1,borderColor:'#39465d'}}>
+        <ScrollView keyboardShouldPersistTaps="handled">
+        {action==='menu'?<>{(!isVideo(item.name)||mediaDuration>0)&&choice('Edit media','crop-outline',()=>setAction('edit'))}{isVideo(item.name)&&mediaDuration>0&&choice('Export current frame','image-outline',()=>void mutate({mediaEdit:{kind:'frame',time:mediaTime} satisfies MediaEdit}))}{!secure&&choice('Share with friend','person-add-outline',fetchFriends)}{choice('Rename','pencil-outline',()=>{setName(item.name);setAction('rename');})}{choice('Move','folder-open-outline',fetchDestinations)}{choice('Delete','trash-outline',()=>setAction('delete'))}</>:
+        action==='rename'?<><TextInput accessibilityLabel="File name" value={name} onChangeText={setName} style={{color:'#edf3ff',borderWidth:1,borderColor:'#39465d',padding:10,borderRadius:8}}/>{choice('Save','checkmark-outline',()=>{if(name.trim())void mutate({name:name.trim()});})}</>:
+        action==='move'?<DestinationPicker
+          colors={{
+            ink:'#edf3ff',
+            muted:'#aab9cf',
+            accent:'#b7caff',
+            panel:'#202b3c',
+            soft:'#334054',
+            line:'#39465d'
+          }}
+          folders={destinations}
+          items={[{id:item.id,libraryKind:'photos'}]}
+          current={folder}
+          busy={busy}
+          onConfirm={destination=>void mutate(
+            {folder:destination},'PATCH',true
+          )}
+        />:
+        action==='friend'?people.length?people.map(person=><Pressable key={person.id} disabled={busy} accessibilityRole="button" onPress={()=>void mutate({friend:person.id},'friend')} style={{flexDirection:'row',alignItems:'center',gap:10,padding:12,minHeight:48,borderBottomWidth:1,borderColor:'#39465d'}}>
+          {person.avatar?<Image source={{uri:accountHost+person.avatar}} style={{width:28,height:28,borderRadius:14}}/>:<Ionicons name="person-circle-outline" size={28} color="#edf3ff"/>}
+          <Text style={{color:'#edf3ff',flex:1}}>@{person.username}</Text>
+        </Pressable>):<Text style={{color:'#edf3ff'}}>No friends available.</Text>:
+        <><Text style={{color:'#edf3ff',padding:12}}>Delete this photo permanently?</Text>{choice('Delete','trash-outline',()=>void mutate({},'DELETE',true))}</>}
+        {choice('Cancel','close-outline',()=>setAction(null))}
+        </ScrollView>
+      </View>}
+      </>}
+      {!!error&&<Text accessibilityRole="alert" style={{position:'absolute',bottom:70,left:16,right:16,color:'#ffb6b6',backgroundColor:'#202b3c',padding:12}}>{error}</Text>}
+    </SafeAreaView>
+  </Modal>;
+}

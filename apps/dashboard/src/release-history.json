@@ -1,67 +1,1558 @@
 [
   {
-    "version":"0.12.0","date":"2026-11-19","revision":"1c3d28e","title":"Mail setup and app approvals",
-    "features":[["mail","Copy generated mail passwords and find mail-client setup in the inbox."],["people","Manage private-app access from a searchable list. Administrators can verify developers directly."],["history","Browse version history from Settings."]],
-    "fixes":["Sign-in separates the developer from the account you’re using, suggests email code AutoFill where supported, and shows progress on the action you started.","Mail clients gain additional reconnect authentication support."]
+    "version": "1.9.13",
+    "date": "2026-12-10",
+    "revision": "988a5ec5228447077fa1949711962d9f2438ed30",
+    "title": "Desktop dashboard updates and persistent media",
+    "status": "Development",
+    "features": [
+      [
+        "desktop",
+        "Signed desktop dashboard updates",
+        "Introduce verified packaged and downloadable dashboard bundles, persistent update storage and automatic rollback. Production activation remains subject to deployment acceptance."
+      ],
+      [
+        "storage",
+        "Persistent media and library navigation",
+        "Refine persistent audio and recording playback, favorites-based playback queues, system media controls and independent library navigation."
+      ],
+      [
+        "storage",
+        "Improved Finder and iOS file handling",
+        "Improve concurrent Finder transfers and audio file handling, and expand iOS share-extension file representation support."
+      ]
+    ],
+    "fixes": [
+      "Preserve playback state and authorized file routes across navigation.",
+      "Improve web video integration with supported system media controls.",
+      "Reduce unnecessary serialization of unrelated Finder transfers.",
+      "Improve handling of MP3 files without optional ID3 metadata.",
+      "Strengthen iOS shared-container signing diagnostics.",
+      "Preserve app-container upload and overwrite restrictions.",
+      "Add verified automated desktop build signing infrastructure.",
+      "Restore automatic production SQLite backups."
+    ]
   },
   {
-    "version":"0.11.0","date":"2026-11-19","revision":"8db8fa0","title":"Private and self-hosted apps",
-    "features":[["shield","Private apps support approved users and access requests. Local apps can register without DNS, with reader trust controls for shared data."],["key","Rotate or revoke client secrets."],["people","Use the Expo account overview for sign-in, profile, sync settings, and account management."]],
-    "fixes":["Fixed browser consent and stacked sidebar navigation, made linked emails read-only, and removed user-owned data on unlink.","Improved mail connection setup and reconnect limits."]
+    "version": "1.9.12",
+    "date": "2026-12-09",
+    "revision": "09749316c7777bf014c6b01d71c74b1675773f97",
+    "title": "Individual library favorites and persistent recording playback",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Favorites in every library",
+        "Keep independent favorite lists in Photos, Music, Recordings, Notes, PDF, Code and ZIP libraries, preserving existing photo and music favorites."
+      ],
+      [
+        "storage",
+        "Persistent voice recording playback",
+        "Continue listening to recordings after leaving their preview, with system media controls and an active playback indicator."
+      ],
+      [
+        "storage",
+        "Finder initiation diagnostics",
+        "Measure request arrival, mutation queue waits, directory lookup and upload timing using bounded anonymous diagnostic logs."
+      ]
+    ],
+    "fixes": [
+      "Position the native audio favorite button opposite the volume controls.",
+      "Hide the audio indicator while playback is paused and restore it when playback resumes.",
+      "Clear inactive system media controls after five minutes while retaining playback position.",
+      "Improve repeated note and code editing sessions and separate completed saves from file-list refreshes.",
+      "Keep favorite metadata scoped to the individual library membership."
+    ]
   },
   {
-    "version":"0.10.0","date":"2026-11-19","revision":"fe1f11f","title":"Device sign-in and linked permissions",
-    "features":[["key","Sign in on another device with a QR code or short code."],["shield","Review and adjust app sign-in grants and confirm returning sign-ins."],["storage","User-owned records count toward account storage. Service databases have independent quotas."],["mail","Account activity emails use an HTML template. Developer profiles can link to GitHub."]],
-    "fixes":["Storage navigation returns to the appropriate developer or administrator page."]
+    "version": "1.9.11",
+    "date": "2026-12-09",
+    "revision": "431840edea7f833602ea9d65e5d1f9190048ae7c",
+    "title": "Persistent music playback, favorites and fullscreen refinements",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Persistent native music player",
+        "Keep music playing while browsing the app or using supported background media controls. Return to the active song from the animated header indicator."
+      ],
+      [
+        "storage",
+        "Music favorites",
+        "Mark songs as favorites and filter personal Music libraries across native, web and desktop using synchronized account metadata."
+      ],
+      [
+        "storage",
+        "System music controls",
+        "Publish track metadata and embedded artwork to supported system players, with library-specific transport and favorite feedback integrations."
+      ],
+      [
+        "desktop",
+        "Faster Finder upload protocol",
+        "Submit up to four existing encrypted storage chunks in a single request while preserving validation and compatibility with older servers."
+      ]
+    ],
+    "fixes": [
+      "Use a bounded, shared fullscreen viewport for native library previews.",
+      "Hide the native tab bar while specialized fullscreen previews are open.",
+      "Expand the native ZIP entry table to the available viewport.",
+      "Keep note and code editors internally scrolling, remove redundant bottom actions and improve save feedback.",
+      "Replace the iOS share composer with automatic file preparation and explicit shared-storage error reporting.",
+      "Validate incompatible Finder library content earlier and retain atomic upload rollback.",
+      "Add anonymous Finder transfer timing diagnostics.",
+      "Preserve the existing photo carousel, destination browser and app-container restrictions."
+    ]
   },
   {
-    "version":"0.9.0","date":"2026-11-19","revision":"0e8a29b","title":"App trust and longer sign-ins",
-    "features":[["shield","See verified and administrator badges across account and app views."],["people","Apps can import accepted friends with app-specific identifiers and require optional claims during setup."],["key","App sessions can renew for another 14 days during use."]],
-    "fixes":["App branding refreshes on the permissions page, verification actions appear only as needed, and offline dashboard navigation works."]
+    "version": "1.9.10",
+    "date": "2026-12-09",
+    "revision": "808da73a3ac8b7581f098efe948f8615552a94c4",
+    "title": "Native media previews and Finder write compatibility",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Native audio player",
+        "Centered album artwork, track metadata, timeline and compact playback controls."
+      ],
+      [
+        "storage",
+        "Fullscreen text editing",
+        "A bounded, internally scrolling text editor that adapts to the available keyboard-safe viewport."
+      ],
+      [
+        "storage",
+        "Improved Finder uploads",
+        "Support preliminary lock sequences and chunked uploads while retaining server-side validation."
+      ]
+    ],
+    "fixes": [
+      "Position the PDF external-opening action above the document viewport.",
+      "Increase the rounded glassy macOS menu bar icon size.",
+      "Improve iOS sharing file-representation handling and distinguish shared-storage failures.",
+      "Correct Finder Content-Length validation.",
+      "Preserve provisional resources across WebDAV lock release and reacquisition.",
+      "Remove rejected provisional upload resources.",
+      "Preserve synthetic Finder icon read-only behavior.",
+      "Add regression coverage for Finder upload and duplication transactions.",
+      "Preserve the working native photo viewer and hierarchical destination browser."
+    ]
   },
   {
-    "version":"0.8.0","date":"2026-11-18","revision":"abafcd5","title":"App management and dashboard polish",
-    "features":[["storage","Administrators can inspect volume health and app quotas. App owners and administrators can delete registrations."],["key","Linked apps can retrieve the authorized profile and photo. The integration skill explains public, private, shared, and unsigned-client integration."]],
-    "fixes":["Improved small-screen layout, mail composer motion, controls, app links, and verification delivery."]
+    "version": "1.9.9",
+    "date": "2026-12-09",
+    "revision": "6d8eb01aa3d2114442cb323081744baf7f8403e7",
+    "title": "Refined library previews and destination browsing",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Hierarchical destination browser",
+        "Navigate nested folders with breadcrumbs, library icons, compatible destinations and a Move here action."
+      ],
+      [
+        "storage",
+        "Redesigned audio player",
+        "Centered artwork, embedded track metadata, improved playback controls and compact volume adjustment."
+      ],
+      [
+        "storage",
+        "Improved photo previews",
+        "Preload neighboring web photo previews and render higher-resolution first frames for videos."
+      ],
+      [
+        "storage",
+        "Native fullscreen editing",
+        "More viewing space, compact keyboard dismissal and text actions at both ends of editable content."
+      ],
+      [
+        "storage",
+        "Photos sharing improvements",
+        "Prefer original media file representations in the iOS share extension while preserving the existing file-sharing fallback."
+      ]
+    ],
+    "fixes": [
+      "Restore the original Move, Share, Download and Delete selection actions.",
+      "Truncate long filenames correctly in selected library file-list rows.",
+      "Correct ZIP fullscreen table alignment and spacing.",
+      "Restore provisional Finder upload compatibility and add file duplication support.",
+      "Keep new Finder AppleDouble metadata out of account file storage.",
+      "Use the rounded glassy Finder volume icon in the macOS menu bar.",
+      "Add searchable friend selection to web file-sharing dialogs.",
+      "Distinguish Ogg Opus recordings from Ogg music for incoming destination selection.",
+      "Improve native PDF viewport sizing and preview safe-area handling.",
+      "Hide redundant application headers during specialized native fullscreen previews.",
+      "Preserve the existing native photo carousel geometry and offset calculations."
+    ]
   },
   {
-    "version":"0.7.0","date":"2026-11-18","revision":"a28fd8c","title":"Mail clients and private addresses",
-    "features":[["mail","Connect mail apps over authenticated IMAP and SMTP. Create premium mailbox aliases and check the state of private addresses."]],
-    "fixes":["Validated the production email relay and improved address state feedback."]
+    "version": "1.9.8",
+    "date": "2026-12-09",
+    "revision": "0674001fffb42e95815e859dc865168417746475",
+    "title": "Native document gestures, library fixes and universal app protocol",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Native PDF interaction",
+        "Read PDFs with continuous page scrolling, pinch zoom and panning on iOS and Android."
+      ],
+      [
+        "security",
+        "Cross-platform X-Center ID links",
+        "Open supported account pages and authorization requests using the xcenter-id URL protocol on desktop and mobile."
+      ],
+      [
+        "security",
+        "Desktop authorization notifications",
+        "Receive local sign-in request notifications and open the corresponding authorization review."
+      ],
+      [
+        "security",
+        "Compatible authentication callbacks",
+        "Support the new xcenter-id authentication callbacks alongside the existing authnjs-dashboard callbacks."
+      ],
+      [
+        "storage",
+        "Incoming document reception",
+        "Support an additional iOS document-opening mechanism alongside system share extension delivery."
+      ]
+    ],
+    "fixes": [
+      "Keep bulk library actions inside an overflow menu instead of overflowing the available toolbar width.",
+      "Present native Share and Move dialogs from the active file preview.",
+      "Add searchable friend selection to native file preview sharing.",
+      "Make editor Save and Cancel controls easier to access while the keyboard is open.",
+      "Provide an explicit native keyboard dismissal action.",
+      "Cache high-quality photo renditions and recalculate vertical carousel alignment.",
+      "Require successful server upload receipts before acknowledging committed Finder files.",
+      "Reject unfinished upload probes and prevent them from appearing as committed library files.",
+      "Preserve browser-based authentication initiated by the desktop and mobile applications.",
+      "Correct video poster positioning for the installed React Native version."
+    ]
   },
   {
-    "version":"0.6.0","date":"2026-11-18","revision":"7bf1f0f","title":"Hosted data and client integrations",
-    "features":[["storage","Verified apps can manage encrypted hosted data, published data and user-approved cross-app sharing."],["key","Published X-Center ID integration skill guidance and added authenticated inbound email verification."],["people","Reorganized account management with an administrator workspace."]],
-    "fixes":["Improved admin access renewal, mail receiver error reporting and native build validation."]
+    "version": "1.9.7",
+    "date": "2026-12-09",
+    "revision": "4be23abee0ed5cc7079bb6fa11961e4668b5e3dc",
+    "title": "Fullscreen libraries, PDF reading and native sharing",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Fullscreen library workspaces",
+        "Open library files in dedicated preview screens, edit notes and code, and view syntax-colored source code."
+      ],
+      [
+        "storage",
+        "Native PDF reader",
+        "Navigate PDF pages inside the mobile app with zoom controls and an external download fallback."
+      ],
+      [
+        "storage",
+        "Save shared files",
+        "Receive individual files from supported system share sheets and choose an eligible account-files destination."
+      ]
+    ],
+    "fixes": [
+      "Edit library file names directly in the preview toolbar.",
+      "Display profile photos in library friend selection.",
+      "Request the first video frame while playback remains paused.",
+      "Use measured viewport widths for landscape photo paging.",
+      "Restrict app-container file mutations to permitted existing-file rename and deletion operations.",
+      "Handle transient Finder metadata operations separately from stored library contents."
+    ]
   },
   {
-    "version":"0.5.0","date":"2026-11-17","revision":"c63f267","title":"Account moderation and support",
-    "features":[["shield","Administrators can lock accounts separately from signing out devices and approve username changes."],["mail","Send support requests and replies through the mailbox or delete selected messages together."]],
-    "fixes":["Updated native signing and verification workflow checks."]
+    "version": "1.9.6",
+    "date": "2026-12-08",
+    "revision": "2c41a8488a6ce2a37d8f6e438fec8b1f3c2c3923",
+    "title": "Library multi-select, expandable ZIP trees and code preview polish",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Multi-select and expandable ZIP folder trees",
+        "Select, move, share, download and delete multiple items inside music, recordings, notes, PDFs, code and ZIP libraries, and browse ZIP archives as an expandable nested folder tree."
+      ]
+    ],
+    "fixes": [
+      "Fix the rename action in music, recordings, notes, code and ZIP libraries so clicking the pencil opens the inline file rename editor.",
+      "Keep unwrapped code previews and textareas scrolling horizontally inside the stage instead of widening the container, separate the line-number column with border and bottom padding, and show a checkmark for two seconds when copying code."
+    ]
   },
   {
-    "version":"0.4.0","date":"2026-11-17","revision":"1f10dc8","title":"Friends and mail sharing",
-    "features":[["people","Share selected files and publisher-approved saved places with friends."],["mail","Manage private addresses, browse older messages, and read or compose mail on dedicated screens. Core mailbox actions support multiple languages."]],
-    "fixes":["Removed unlinked apps from the permission directory and improved Android package verification."]
+    "version": "1.9.5",
+    "date": "2026-12-08",
+    "revision": "7ce7b5cf3175463d0bdd94d3e94ecc22ed17dc26",
+    "title": "ZIP libraries, Finder library icons, .library/.folder suffixes and viewer polish",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "ZIP libraries without extraction",
+        "Store ZIP archives in libraries and browse entry names, sizes, compression methods and timestamps from a strictly bounded central-directory preview — archives are never expanded on the server."
+      ],
+      [
+        "desktop",
+        "Finder library icons and .library / .folder conversions",
+        "Library folders display distinct per-kind icons in Finder; creating or renaming with .library or .folder converts between regular folders and libraries while removing the suffix cleanly once Finder completes the operation."
+      ]
+    ],
+    "fixes": [
+      "Replace ordinary file lists with the library viewer across web, desktop and native while keeping uploads, rename, share, move, delete and photo container views intact.",
+      "Hide New note and Record audio controls inside empty generic libraries until content sets the library kind.",
+      "Add a wrap/horizontal-scroll toggle for code library previews, consistent mobile file-browser control spacing, post-rotation photo carousel realignment, Finder uploads into libraries, and Browseable flag support on app-container folders."
+    ]
   },
   {
-    "version":"0.3.0","date":"2026-11-17","revision":"62b523a","title":"Native account management",
-    "features":[["people","Manage accounts in Expo and use a reusable registered sign-in entry."],["shield","Manage app linking and consent in the dashboard."],["mail","Read and clean up private mailbox messages."]],
-    "fixes":["Revoked unlinked grants, supported encrypted account renames, and improved signup, developer profiles and navigation."]
+    "version": "1.9.4",
+    "date": "2026-12-08",
+    "revision": "64feb64a44ab35c54fbda2c9d1ca41d711a7f9df",
+    "title": "Unified libraries, container folders, landscape viewer and longer native sessions",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Unified auto-detected libraries",
+        "Toggle Library on any new or converted folder to support photos, music, recordings, notes, PDFs and code with dedicated built-in viewers, automatic detection from file contents, reset on empty, and mixed-type warnings."
+      ],
+      [
+        "apps",
+        "Folders and libraries in app containers",
+        "Organize files inside app data containers with folders and libraries, and grant apps separate Manage photo libraries and per-kind library permissions."
+      ],
+      [
+        "devices",
+        "Rounded volume and DMG icon",
+        "Use the rounded glass Electron bundle icon for mounted macOS WebDAV volumes and the macOS DMG installer."
+      ]
+    ],
+    "fixes": [
+      "Keep native X-Center ID sessions signed in with an independent 30-day rolling lifetime instead of expiring with the browser sign-in session.",
+      "Add landscape orientation support to media previews and fix mobile MediaEditor safe areas, freeform handle resizing, and touch text-selection callouts."
+    ]
   },
   {
-    "version":"0.2.0","date":"2026-11-16","revision":"5eb0d8f","title":"X-Center ID sign-in and mail",
-    "features":[["key","OpenID Connect for registered apps, plus sample integrations."],["mail","Reserved mail identities and added authenticated mailbox submission."],["people","Introduced a redesigned responsive account and sign-in experience."]],
-    "fixes":["Recorded web deployments and prepared parallel native previews."]
+    "version": "1.9.3",
+    "date": "2026-12-08",
+    "revision": "dae0209cda160347e2f066cca4fa7e98939020e6",
+    "title": "Gesture media editor and volume icons",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Gesture crop and trim editor",
+        "Crop photos and videos directly with corner and edge handles, aspect ratio presets, and a filmstrip trim timeline."
+      ],
+      [
+        "devices",
+        "Custom macOS volume icon",
+        "Display the X-Center ID icon directly on mounted macOS account volumes and simplify volume names to the account username."
+      ]
+    ],
+    "fixes": [
+      "Align the video seek timeline thumb with the filled track across Safari and Chromium."
+    ]
   },
   {
-    "version":"0.1.0","date":"2026-11-16","revision":"a8ea58f","title":"Passwordless dashboard foundation",
-    "features":[["key","Added passkey accounts, registered confidential clients, a developer portal and a reusable native authorization helper."],["storage","Introduced encrypted account-scoped records and permission grants."],["people","Built an Expo dashboard, native account tabs and offline web shell."]],
-    "fixes":["Disabled the legacy server by default and fixed exported font delivery."]
+    "version": "1.9.2",
+    "date": "2026-12-07",
+    "revision": "0d910b224ef11cf5c5c0a9db8e79dedd92e003a2",
+    "title": "Immersive media preview",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Immersive playback",
+        "Tap a full-screen photo or video to hide controls and expand the preview."
+      ]
+    ],
+    "fixes": [
+      "Keep gallery selection checkboxes above loaded thumbnails."
+    ]
   },
   {
-    "version":"1.0.0","date":"2025-04-19","revision":"6ef1066","title":"Original AuthNJS","legacy":true,
-    "features":[["key","Original Node.js authentication API, account and app management, and administrative and developer pages."]],
-    "fixes":[]
+    "version": "1.9.1",
+    "date": "2026-12-07",
+    "revision": "dcffa340c00b93e7a277919ab4ebb30f98219e74",
+    "title": "Media library playback",
+    "status": "Development",
+    "features": [],
+    "fixes": [
+      "Temporarily hide crop and trim while the gesture-based editor is prepared. Video playback and frame export remain available."
+    ]
+  },
+  {
+    "version": "1.9.0",
+    "date": "2026-12-07",
+    "revision": "e37bf67badd2f39d3cb10b230e4408e6c1b5aa20",
+    "title": "Photo and video library editing",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "GIFs and videos",
+        "Play supported videos and animated GIFs in the photo library."
+      ],
+      [
+        "storage",
+        "Edit media",
+        "Crop pictures or videos, trim video duration, and save a video frame as a picture."
+      ],
+      [
+        "navigation",
+        "Improved selection",
+        "Select All switches to Deselect All, with filled square checkboxes."
+      ]
+    ],
+    "fixes": [
+      "Added a small bottom inset to the sidebar account row."
+    ]
+  },
+  {
+    "version": "1.8.0",
+    "date": "2026-12-07",
+    "revision": "556b2c13ada9b6fe844cf8df3dafcd8a76ec77ed",
+    "title": "Multi-item file selection",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Select multiple files",
+        "Select, Select All, move, share, download or delete selected items."
+      ]
+    ],
+    "fixes": [
+      "Pinned account footer to the sidebar bottom.",
+      "Restored thumbnail context menus with a Select shortcut."
+    ]
+  },
+  {
+    "version": "1.7.1",
+    "date": "2026-12-07",
+    "revision": "111a765659b6f9bbac3beb8554ade8b5ecf0fe77",
+    "title": "Photo favorites, file visibility and sign-in polish",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Favorites filter",
+        "Identify favorite photos in the gallery and filter to favorites."
+      ]
+    ],
+    "fixes": [
+      "Hide empty app containers and disable opening opaque containers.",
+      "Match the desktop browser approval account card and primary navigation across platforms.",
+      "Expand the native file drop target and improve the container settings layout."
+    ]
+  },
+  {
+    "version": "1.7.0",
+    "date": "2026-12-07",
+    "revision": "9becac5cdbd8a26253bfdd3c185c54356482ae78",
+    "title": "Photo controls and account-wide storage preferences",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Photo favorites and details",
+        "Favorite photos and view original capture time and coordinates when available."
+      ],
+      [
+        "navigation",
+        "Photo actions stay in the viewer",
+        "Share, rename, move and delete without an expanded gallery row."
+      ],
+      [
+        "lock",
+        "Account-wide app folder preferences",
+        "See all linked app containers by default; developers can browse their own records when enabled."
+      ]
+    ],
+    "fixes": [
+      "Desktop account passkey enrollment opens the system browser.",
+      "Improved account chooser, native drop feedback and storage row alignment."
+    ]
+  },
+  {
+    "version": "1.6.0",
+    "date": "2026-12-07",
+    "revision": "7145384054233569ea616a5a180b66f2a9ae84e7",
+    "title": "Photo browsing and secure desktop improvements",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Photo libraries and folder conversion",
+        "Swipe through photos, use keyboard arrows on desktop, and convert compatible folders without changing their contents."
+      ],
+      [
+        "lock",
+        "Safer desktop folder and account confirmation",
+        "Confirm passkeys in your system browser and authorize Finder folder deletion."
+      ],
+      [
+        "navigation",
+        "More consistent file actions",
+        "Use compact contextual menus and drag-and-drop uploads on supported devices."
+      ]
+    ],
+    "fixes": [
+      "Added HEIC preview decoding.",
+      "Improved compact account switching, Finder folder glyphs, and native file row and action alignment.",
+      "The macOS installer uses the sign-in night sky artwork."
+    ]
+  },
+  {
+    "version": "1.5.1",
+    "date": "2026-12-06",
+    "revision": "630790adf1311bb0991a1e5a9ac62bdfee4e0832",
+    "title": "Photo-first gallery and preview",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Photo-first library",
+        "Browse a compact grid and open protected photo previews without downloading the original."
+      ]
+    ],
+    "fixes": []
+  },
+  {
+    "version": "1.5.0",
+    "date": "2026-12-06",
+    "revision": "64244cf0224a4b3b0dbdac68a20aeb64ce2b1292",
+    "title": "Photo libraries and improved account access",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Photo library folders",
+        "Import multiple photos and keep the original bytes, with optional PIN or passkey protection."
+      ],
+      [
+        "lock",
+        "More reliable protected folders",
+        "Secure folders stay visible in Finder and hide their contents until authorized."
+      ],
+      [
+        "navigation",
+        "Easier account switching",
+        "Cancel adding an account or choose another saved account in browser sign-in."
+      ]
+    ],
+    "fixes": [
+      "Mobile Files now resets secure-folder access correctly.",
+      "Secondary native Home and Apps screens have a Back button.",
+      "Finder volumes have a branded account name and clearer protected-folder icons.",
+      "Hidden folder reveal acknowledges the Finder operation without creating a duplicate.",
+      "The macOS installer has branded artwork."
+    ]
+  },
+  {
+    "version": "1.4.0",
+    "date": "2026-12-06",
+    "revision": "f88a909d6fe14bffe9153acbc7926bbef040b7ee",
+    "title": "Native navigation, secure folders and Finder",
+    "status": "Development",
+    "features": [
+      [
+        "navigation",
+        "Native Back across account screens",
+        "Developer and admin pages, messages, profile settings, and device sign-in review now open on the native navigation stack."
+      ],
+      [
+        "lock",
+        "Secure folders on mobile",
+        "Create or unlock folders with a PIN. Passkey approval uses the trusted browser and returns you to the folder."
+      ],
+      [
+        "storage",
+        "Folder icons in Finder",
+        "Mounted app folders use their app icon. Secure and revealed hidden folders have distinct icons."
+      ]
+    ],
+    "fixes": [
+      "Use Desktop Settings to pause Finder integration and eject account volumes.",
+      "Long-press a file on a narrow mobile screen to open its actions.",
+      "X-Center ID signals compatible password managers to remove revoked sign-in and folder passkeys."
+    ]
+  },
+  {
+    "version": "1.3.0",
+    "date": "2026-12-06",
+    "revision": "70082bef427409c207cc9e06e7e03a96e3e75112",
+    "title": "Native detail screens and secure folders",
+    "status": "Development",
+    "nativeOnly": true,
+    "features": [
+      [
+        "navigation",
+        "Native Back across account screens",
+        "Developer and admin pages, messages, profile settings, and device sign-in review now open on the native navigation stack."
+      ],
+      [
+        "security",
+        "Secure folders in the native app",
+        "Create or unlock folders with a PIN. Passkey approval uses the trusted browser and returns you to the folder."
+      ],
+      [
+        "storage",
+        "Compact file actions",
+        "Long-press a file on a narrow screen to open its actions."
+      ]
+    ],
+    "fixes": [
+      "Revoked passkeys are sent to compatible password managers for cleanup."
+    ]
+  },
+  {
+    "version": "1.2.1",
+    "date": "2026-12-06",
+    "revision": "b93f3dd6a63c7fc51f13786ee2f46244ab6df508",
+    "title": "Native folder navigation",
+    "status": "Development",
+    "nativeOnly": true,
+    "features": [
+      [
+        "navigation",
+        "Swipe back from folders",
+        "Personal folders, app folders and collections open on a native navigation stack."
+      ]
+    ],
+    "fixes": [
+      "Returning to a parent preserves its browsing context."
+    ]
+  },
+  {
+    "version": "1.3.5",
+    "date": "2026-12-06",
+    "revision": "8a3e43fbd9411775bf204f7b0b94b15ec0b6fa6f",
+    "title": "Sidebar and desktop navigation",
+    "status": "Development",
+    "webOnly": true,
+    "features": [
+      [
+        "navigation",
+        "Account always visible",
+        "The sidebar keeps your account and sign-out controls at the bottom while the navigation links scroll."
+      ]
+    ],
+    "fixes": [
+      "The Mac app supports Command–W, history shortcuts, supported trackpad swipes, and pinch to zoom.",
+      "Web and desktop use the same release version."
+    ]
+  },
+  {
+    "version": "1.2.0",
+    "date": "2026-12-06",
+    "revision": "a6ff9b6c3de79104e170d46f7d243c8f318dced9",
+    "title": "Account volumes and smoother navigation",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Multiple Finder accounts",
+        "Every saved desktop account mounts automatically, with a branded Finder shortcuts location and optional background and startup settings."
+      ],
+      [
+        "code",
+        "App records in Finder",
+        "Authorized developers can work with their own app collections and JSON records directly in Finder."
+      ],
+      [
+        "navigation",
+        "Faster account navigation",
+        "Web and desktop keep the account shell visible with content skeletons while pages load."
+      ]
+    ],
+    "fixes": [
+      "The native sidebar highlights Home for secondary sections and Apps for permissions.",
+      "Manage permissions opens the selected linked app directly.",
+      "Folder approval identifies the account that owns the selected desktop volume.",
+      "Finder shortcuts use app icons and account profile pictures or a default person icon."
+    ]
+  },
+  {
+    "version": "1.1.0",
+    "date": "2026-12-06",
+    "revision": "47062b9e9d4e55b965f3993f6b48d01329284cba",
+    "title": "Finder and navigation",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Read and write in Finder",
+        "Mount account files on macOS and create, replace, rename or delete them."
+      ],
+      [
+        "lock",
+        "Protected folders in Finder",
+        "Reveal hidden folders and confirm secure folder access with a PIN or passkey."
+      ],
+      [
+        "navigation",
+        "Slide-out mobile sidebar",
+        "Open the full-height sidebar from any tab, with swipe and outside-tap dismissal."
+      ]
+    ],
+    "fixes": [
+      "Desktop passkey sign-in uses the system browser, and the macOS mount uses the native NetFS interface."
+    ]
+  },
+  {
+    "version": "1.0.0",
+    "date": "2026-12-06",
+    "revision": "69120489716fa0893678a7505c16a214c42ced9e",
+    "title": "X-Center ID 1.0",
+    "status": "Development",
+    "features": [
+      [
+        "desktop",
+        "X-Center ID for desktop",
+        "Use your account in the macOS, Windows, or Linux desktop app."
+      ],
+      [
+        "storage",
+        "Open account files in Finder",
+        "Mount your regular account files and folders as a read-only volume on macOS."
+      ],
+      [
+        "navigation",
+        "Native mobile tabs",
+        "Open Home, Devices, Apps, Files, or Mail from the system tab bar."
+      ]
+    ],
+    "fixes": [
+      "The original X-Center website moved to legacy.xcenter.it. The domain homepage now opens X-Center ID."
+    ]
+  },
+  {
+    "version": "0.26.0",
+    "date": "2026-12-05",
+    "revision": "a282b01aca6c92ec1cb67f8308a174e020bce904",
+    "title": "Change folder protection",
+    "status": "Development",
+    "features": [
+      [
+        "lock",
+        "Change a folder lock",
+        "Switch an unlocked secure folder between a PIN and a dedicated passkey."
+      ],
+      [
+        "storage",
+        "Make a folder secure or regular",
+        "Keep files in place while adding or removing protection from a personal folder."
+      ]
+    ],
+    "fixes": [
+      "Folder settings use a list menu. Secure subfolders keep their own locks when a parent becomes regular."
+    ]
+  },
+  {
+    "version": "0.25.1",
+    "date": "2026-12-05",
+    "revision": "c38df3b91a88f6cdc8ea320c473984ed4dd2ce2b",
+    "title": "Secure folder settings",
+    "status": "Development",
+    "features": [],
+    "fixes": [
+      "Secure folders relock when leaving their folder tree, and hidden folders disappear again.",
+      "Secure folder settings open beside Upload and provide controls to hide, unhide, change the passphrase or PIN, rename and delete.",
+      "Folder PINs accept 4–12 digits. Rename and Delete require a folder unlock."
+    ]
+  },
+  {
+    "version": "0.25.0",
+    "date": "2026-12-05",
+    "revision": "370a1949d2f59e6a4480765e34bd500e394063ce",
+    "title": "Secure folders",
+    "status": "Development",
+    "features": [
+      [
+        "lock",
+        "Protect a folder",
+        "Unlock a secure folder with its own PIN or passkey and browse its subfolders without another prompt."
+      ],
+      [
+        "hidden",
+        "Hide a secure folder",
+        "Find it again by entering its passphrase in the New folder name field."
+      ]
+    ],
+    "fixes": [
+      "Connected apps can’t access secure files, and moving a file into a protected folder revokes its existing shares.",
+      "The native dashboard opens secure folders on the website after explaining the handoff."
+    ]
+  },
+  {
+    "version": "0.24.2",
+    "date": "2026-12-05",
+    "revision": "b1a7fed4288bd8d5ea736f74e4d90fe31e1b796b",
+    "title": "Email verification and app recovery",
+    "status": "Development",
+    "features": [],
+    "fixes": [
+      "Connected apps can recover access when the same email is verified again or the app relaxes its eligibility rules.",
+      "Email verification links confirm automatically after sign-in. Complete email sign-in codes submit automatically.",
+      "Added spacing below the sign-in methods."
+    ]
+  },
+  {
+    "version": "0.24.1",
+    "date": "2026-12-05",
+    "revision": "6c6b5a704bcdb0c1402362bf4779ab8eb245a4eb",
+    "title": "Clearer email consent",
+    "status": "Development",
+    "features": [],
+    "fixes": [
+      "Choose a required email before approving app access. Hide My Email always requires an explicit selection.",
+      "See email eligibility in a compact notice and open your profile directly if no address qualifies.",
+      "Developer Apps clarifies when sharing an email is mandatory."
+    ]
+  },
+  {
+    "version": "0.24.0",
+    "date": "2026-12-05",
+    "revision": "56f2ad87700a0e94b2eee5939542e88450cd31ee",
+    "title": "Verified app email requirements",
+    "status": "Development",
+    "features": [
+      [
+        "mail",
+        "Choose which email addresses an app accepts",
+        "Verified apps can require an active verified address and exclude X-Center ID mailboxes or Hide My Email in Developer Apps."
+      ],
+      [
+        "key",
+        "Replace a shared email while keeping app access",
+        "If an address stops qualifying, authorize again with a verified replacement. The app keeps the same account identifier and stored data."
+      ]
+    ],
+    "fixes": []
+  },
+  {
+    "version": "0.23.1",
+    "date": "2026-12-05",
+    "revision": "da2b7645268ebebb76e0ee864418df0355f713c2",
+    "title": "Email sign-in improvements",
+    "status": "Development",
+    "features": [
+      [
+        "mail",
+        "Choose email sign-in methods separately",
+        "Receiving codes and sending sign-in emails have independent opt-in settings and share the selected verified address."
+      ],
+      [
+        "key",
+        "Continue sign-in automatically",
+        "The only available method starts automatically. Multiple methods have their own selection screen, and incoming requests complete after email approval."
+      ]
+    ],
+    "fixes": [
+      "Accept strongly authenticated DKIM mail from domains without a published DMARC policy."
+    ]
+  },
+  {
+    "version": "0.23.0",
+    "date": "2026-12-05",
+    "revision": "886d68e7a7541282c5f4f7d0f5bdb0f01af9068e",
+    "title": "Safer email sign-in",
+    "status": "Development",
+    "features": [
+      [
+        "key",
+        "Choose your sign-in email",
+        "Email sign-in is off by default. Select one verified email in Sign-in & security after confirming your identity."
+      ],
+      [
+        "mail",
+        "Send an email to sign in",
+        "Open a prepared message from the selected verified address and check sign-in on your original device."
+      ],
+      [
+        "shield",
+        "Recover from incorrect sign-in attempts",
+        "Codes expire after five minutes or three incorrect attempts. Three requests per day and five cumulative incorrect attempts protect the account; unlock with a passkey or contact support."
+      ]
+    ],
+    "fixes": [
+      "Email-authenticated sessions require a passkey before privileged account operations.",
+      "The native mailbox preview includes the integrated mail workspace."
+    ]
+  },
+  {
+    "version": "0.22.0",
+    "date": "2026-12-04",
+    "revision": "0d8e08f56adc8bb7a51024109f5f5d8842c05a63",
+    "title": "Mail, rebuilt",
+    "status": "Web rollout",
+    "features": [
+      [
+        "mail",
+        "A complete mailbox inside the dashboard",
+        "Open Inbox, Sent, Drafts, Archive, Junk, Trash or All mail. Create and rename custom folders or delete empty ones. The web folder bar scrolls horizontally on phones and the native preview includes a folder picker."
+      ],
+      [
+        "mail",
+        "Find and organize messages faster",
+        "Search by sender, recipient, subject or message text. Filter unread, read, flagged or attachment mail, sort by date, subject, sender or size, and page through the results."
+      ],
+      [
+        "mail",
+        "Keep folders and flags in sync with mail clients",
+        "Dashboard changes use the same folders and read and flagged states as connected IMAP clients."
+      ],
+      [
+        "mail",
+        "Manage messages from the list or reader",
+        "Flag a message, mark it read or unread, archive it or move it to a folder. Select multiple messages to apply an action together."
+      ],
+      [
+        "mail",
+        "Review, restore or delete mail",
+        "Preview the sender, subject and message in the list. Opening an email marks it read. In the reader, see verified and administrator sender badges, download attachments or save the original email. Move mail to Trash, restore it, or confirm permanent deletion."
+      ],
+      [
+        "mail",
+        "Write, reply and forward",
+        "Use the in-dashboard composer with quoted replies, forwarding, bold and italic formatting, and one attachment up to 256 KB. Save a draft and finish it later. Messages sent from the dashboard appear in Sent."
+      ],
+      [
+        "mail",
+        "Manage private addresses and connect mail apps",
+        "Create a Hide My Email address or open connection settings from Mail. IMAP clients can discover standard folders, synchronize flags and use search, sorting, move and copy."
+      ],
+      [
+        "key",
+        "Choose how you sign in",
+        "Choose a passkey or an email code after entering your username. Supported browsers can offer passkeys in the username field. You can turn email sign-in codes off in Sign-in & Security."
+      ],
+      [
+        "key",
+        "Approve sign-in from another device",
+        "Request a QR code from sign-in or app authorization, then approve it on a signed-in device. The native app can review the request in Devices."
+      ],
+      [
+        "shield",
+        "Review account activity and end app sessions",
+        "See account activity and permission history. End connected app sessions centrally without asking each app to add its own sign-out integration."
+      ],
+      [
+        "storage",
+        "Create incremental app backups",
+        "Snapshot selected collections or files from apps that opt in. Unchanged data can be shared across snapshots, and every backup has a stable ID and a fingerprint."
+      ],
+      [
+        "storage",
+        "Identify matching records and manage storage defaults",
+        "File and record metadata includes a SHA-256 hash. Administrators can set default account and app-service storage while preserving manually assigned limits."
+      ]
+    ],
+    "fixes": [
+      "Aligned the Replace action with Rename and Delete in app storage.",
+      "Added spacing between Email sign-in codes and its explanation.",
+      "Documented hosted encryption and the inactive Advanced Data Protection pilot, and removed the app-specific Saved Places examples from the public SDK guide."
+    ]
+  },
+  {
+    "version": "0.21.0",
+    "date": "2026-11-26",
+    "revision": "7af31bb5dd8bd0c68ef029abf7036bb9af846942",
+    "title": "File details and editable app files",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Recognize files by their contents",
+        "Apps can read the SHA-256 hash in file lists and details to recognize files after a rename."
+      ],
+      [
+        "storage",
+        "Edit files an app has made editable",
+        "When an app allows it, rename, replace, or delete files inside its folder."
+      ]
+    ],
+    "fixes": []
+  },
+  {
+    "version": "0.20.0",
+    "date": "2026-11-26",
+    "revision": "f49a14ba859cfa015b19a27a177417ee74b8e3c3",
+    "title": "App folders and peer connections",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Records appear above files",
+        "Browse record collections first in account and service app storage."
+      ],
+      [
+        "people",
+        "Connect with peers in the same app",
+        "Verified apps can use the browser SDK for calls, screen streams and files, with an optional app-only directory."
+      ]
+    ],
+    "fixes": [
+      "Peer connections settings close when you return to the registered app list."
+    ]
+  },
+  {
+    "version": "0.19.0",
+    "date": "2026-11-26",
+    "revision": "0275094efc2ec7917a2bbde200572b16035c6ce8",
+    "title": "Backups in app folders",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Open backups from an app’s folder",
+        "Apps can save files in their own branded account container and mark individual files as Browseable."
+      ],
+      [
+        "storage",
+        "See what folders contain by size",
+        "Files shows the total bytes of nested files for each folder."
+      ],
+      [
+        "shield",
+        "Browse private service files",
+        "Developers of verified apps can browse service files alongside their record collections."
+      ]
+    ],
+    "fixes": []
+  },
+  {
+    "version": "0.18.0",
+    "date": "2026-11-26",
+    "revision": "c71f3e2b755255cd87d2d2d543f4b9f85d7988ee",
+    "title": "Trusted apps and Administration search",
+    "status": "Development",
+    "features": [
+      [
+        "shield",
+        "Choose what trusted apps can manage",
+        "Grant overview or account settings access separately, with confirmation for sensitive permissions."
+      ],
+      [
+        "storage",
+        "Resume larger uploads from apps",
+        "Supported integrations can resume a transfer up to the remaining storage on your account."
+      ],
+      [
+        "people",
+        "Find records across Administration",
+        "Search users, registrations, developers, support requests, username requests and storage."
+      ],
+      [
+        "people",
+        "Connect app users over WebRTC",
+        "Verified apps can enable signaling and optionally make peers discoverable."
+      ],
+      [
+        "key",
+        "Approve device sign-in from the app",
+        "Zoom the QR scanner and approve with the account already selected in the native app."
+      ],
+      [
+        "storage",
+        "Browse long lists by page",
+        "Choose 10, 25, 50 or 100 rows per page, or enter a page number."
+      ]
+    ],
+    "fixes": [
+      "Email removal now opens identity confirmation when needed."
+    ]
+  },
+  {
+    "version": "0.17.0",
+    "date": "2026-11-25",
+    "revision": "6acb662acd29684ca5c67f6a53d1939ab661f706",
+    "title": "Administrator callback approval",
+    "status": "Development",
+    "features": [
+      [
+        "key",
+        "Get sign-in credentials after callback approval",
+        "An administrator can approve your exact HTTPS callback URLs. Confirm your identity in Developer Apps to activate the registration and claim its credentials."
+      ],
+      [
+        "storage",
+        "Access files from browser integrations",
+        "Registered apps can make authorized file requests from the browser. Public profiles and icons can be read without signing in."
+      ]
+    ],
+    "fixes": []
+  },
+  {
+    "version": "0.16.0",
+    "date": "2026-11-24",
+    "revision": "a36fd3f9bd2663b4b89df9b0f46e4f265bbb8b94",
+    "title": "Profiles and app configuration",
+    "status": "Development",
+    "features": [
+      [
+        "people",
+        "More flexible usernames",
+        "Use dots, underscores, and dashes in your X-Center ID username."
+      ],
+      [
+        "key",
+        "More ways to add a photo",
+        "Choose a photo from the library, take one with your camera, or open an image file. Saved photos count toward your storage."
+      ],
+      [
+        "shield",
+        "Edit app permissions visually",
+        "Select an app and collection, write a consent title, or update the full registration from a single configuration document."
+      ]
+    ],
+    "fixes": [
+      "Dashboard confirmations use in-app dialogs across web and mobile."
+    ]
+  },
+  {
+    "version": "0.15.2",
+    "date": "2026-11-24",
+    "revision": "80be3a860268ea497c9ab48b1ccd9c9536dc046f",
+    "title": "App authorization and account switching",
+    "status": "Development",
+    "features": [],
+    "fixes": [
+      "App authorization uses the signed-in account and lets you choose a different one from consent or a private app’s access screen.",
+      "Native admin confirmation uses the passkey for the account signed into the app.",
+      "Grouped permission switches are visible, permission arrows align right, and all sign-in tiles line up on the orbit."
+    ]
+  },
+  {
+    "version": "0.15.1",
+    "date": "2026-11-24",
+    "revision": "1acba82a180d04cd3a4d52c15338710cd9e780bb",
+    "title": "Sign-in and dashboard fixes",
+    "status": "Development",
+    "features": [],
+    "fixes": [
+      "The desktop constellation is back, with gently moving stars on the fixed web backdrop.",
+      "Add another account now preserves your sign-ins, and the switcher fits inside the sidebar.",
+      "Files can remove a folder and its contents after confirmation.",
+      "The version triple-tap reveals Developer Mode, and Developer Options opens separately.",
+      "Device-code fields accept letters and digits.",
+      "Connected apps align left, permissions group by app, and the changelog Back button has its own row."
+    ]
+  },
+  {
+    "version": "0.15.0",
+    "date": "2026-11-24",
+    "revision": "21b643c7fee1070f1bf181b6159f38d409238453",
+    "title": "File transfers and account switching",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Files upload in parallel",
+        "Upload as much as your account can hold. Track and cancel individual transfers, or move existing files between folders."
+      ],
+      [
+        "people",
+        "Switch between accounts",
+        "Keep up to three signed-in accounts in the website or app. Delete your own account from Settings."
+      ],
+      [
+        "shield",
+        "See requested app access",
+        "Review cross-app requests with the app name and icon. The Permissions directory lists your linked apps."
+      ],
+      [
+        "key",
+        "Start with sign-in",
+        "The night background now appears on the main website. Native sign-in uses a continuous sky with subtle motion."
+      ],
+      [
+        "history",
+        "Browse full version notes",
+        "Use Back from changelog pages and turn on Developer Mode to read commit notes inside a version."
+      ]
+    ],
+    "fixes": [
+      "Device sign-in uses six separate code inputs. Administration shows current app artwork. The first tour follows sign-in."
+    ]
+  },
+  {
+    "version": "0.14.0",
+    "date": "2026-11-23",
+    "revision": "a65fc5c395ad11e47acccfbbc3076002d32e7b00",
+    "title": "Device sign-in, Files and release history",
+    "status": "Development",
+    "features": [
+      [
+        "key",
+        "Sign in on another device",
+        "Scan a device QR code or enter its six-character code, then review the sign-in before approving."
+      ],
+      [
+        "storage",
+        "A better Files browser",
+        "Upload several files at once, rename files and folders, and see the storage used by app containers."
+      ],
+      [
+        "history",
+        "Onboarding and release history",
+        "Take a tour without an account and open full notes for individual versions."
+      ],
+      [
+        "shield",
+        "Clearer app permissions",
+        "Review permissions by linked source app. Apps can request access to owned files or read shared files."
+      ]
+    ],
+    "fixes": [
+      "The native sign-in screen includes a subtle night backdrop that respects Reduce Motion.",
+      "Registered apps can store private user records without verification. Dedicated service storage remains available to verified apps."
+    ]
+  },
+  {
+    "version": "0.13.0",
+    "date": "2026-11-20",
+    "revision": "48d0420",
+    "title": "Native dashboard and administration",
+    "features": [
+      [
+        "people",
+        "Account administration",
+        "Review accounts, developers and registered apps in separate Administration cards."
+      ],
+      [
+        "storage",
+        "Storage controls",
+        "Check server storage and open verified-app storage from the native app."
+      ]
+    ],
+    "fixes": [
+      "The account overview brings back the colored profile card, shortcut tiles and section dividers from the mobile website."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "0.12.0",
+    "date": "2026-11-19",
+    "revision": "1c3d28e",
+    "title": "Mail setup and app approvals",
+    "features": [
+      [
+        "mail",
+        "Mail client setup",
+        "Copy generated mail passwords and find mail-client setup in the inbox."
+      ],
+      [
+        "people",
+        "Private app access",
+        "Manage private-app access from a searchable list. Administrators can verify developers directly."
+      ],
+      [
+        "history",
+        "Version history",
+        "Browse version history from Settings."
+      ]
+    ],
+    "fixes": [
+      "Sign-in separates the developer from the account you’re using, suggests email code AutoFill where supported, and shows progress on the action you started.",
+      "Mail clients gain additional reconnect authentication support."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "0.11.0",
+    "date": "2026-11-19",
+    "revision": "8db8fa0",
+    "title": "Private and self-hosted apps",
+    "features": [
+      [
+        "shield",
+        "Private apps and trust",
+        "Private apps support approved users and access requests. Local apps can register without DNS, with reader trust controls for shared data."
+      ],
+      [
+        "key",
+        "Client secret rotation",
+        "Rotate or revoke client secrets."
+      ],
+      [
+        "people",
+        "Account overview",
+        "Use the Expo account overview for sign-in, profile, sync settings, and account management."
+      ]
+    ],
+    "fixes": [
+      "Fixed browser consent and stacked sidebar navigation, made linked emails read-only, and removed user-owned data on unlink.",
+      "Improved mail connection setup and reconnect limits."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "0.10.0",
+    "date": "2026-11-19",
+    "revision": "fe1f11f",
+    "title": "Device sign-in and linked permissions",
+    "features": [
+      [
+        "key",
+        "Device sign-in",
+        "Sign in on another device with a QR code or short code."
+      ],
+      [
+        "shield",
+        "Linked permissions",
+        "Review and adjust app sign-in grants and confirm returning sign-ins."
+      ],
+      [
+        "storage",
+        "Storage ownership",
+        "User-owned records count toward account storage. Service databases have independent quotas."
+      ],
+      [
+        "mail",
+        "Account emails and GitHub",
+        "Account activity emails use an HTML template. Developer profiles can link to GitHub."
+      ]
+    ],
+    "fixes": [
+      "Storage navigation returns to the appropriate developer or administrator page."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "0.9.0",
+    "date": "2026-11-19",
+    "revision": "0e8a29b",
+    "title": "App trust and longer sign-ins",
+    "features": [
+      [
+        "shield",
+        "Trust badges",
+        "See verified and administrator badges across account and app views."
+      ],
+      [
+        "people",
+        "Friend import and required claims",
+        "Apps can import accepted friends with app-specific identifiers and require optional claims during setup."
+      ],
+      [
+        "key",
+        "Renewable app sessions",
+        "App sessions can renew for another 14 days during use."
+      ]
+    ],
+    "fixes": [
+      "App branding refreshes on the permissions page, verification actions appear only as needed, and offline dashboard navigation works."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "0.8.0",
+    "date": "2026-11-18",
+    "revision": "abafcd5",
+    "title": "App management and dashboard polish",
+    "features": [
+      [
+        "storage",
+        "Storage and app management",
+        "Administrators can inspect volume health and app quotas. App owners and administrators can delete registrations."
+      ],
+      [
+        "key",
+        "Profile and integration",
+        "Linked apps can retrieve the authorized profile and photo. The integration skill explains public, private, shared, and unsigned-client integration."
+      ]
+    ],
+    "fixes": [
+      "Improved small-screen layout, mail composer motion, controls, app links, and verification delivery."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "0.7.0",
+    "date": "2026-11-18",
+    "revision": "a28fd8c",
+    "title": "Mail clients and private addresses",
+    "features": [
+      [
+        "mail",
+        "Mail clients and private addresses",
+        "Connect mail apps over authenticated IMAP and SMTP. Create premium mailbox aliases and check the state of private addresses."
+      ]
+    ],
+    "fixes": [
+      "Validated the production email relay and improved address state feedback."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "0.6.0",
+    "date": "2026-11-18",
+    "revision": "7bf1f0f",
+    "title": "Hosted data and client integrations",
+    "features": [
+      [
+        "storage",
+        "Hosted app data",
+        "Verified apps can manage encrypted hosted data, published data and user-approved cross-app sharing."
+      ],
+      [
+        "key",
+        "Integrations and email verification",
+        "Published X-Center ID integration skill guidance and added authenticated inbound email verification."
+      ],
+      [
+        "people",
+        "Administrator workspace",
+        "Reorganized account management with an administrator workspace."
+      ]
+    ],
+    "fixes": [
+      "Improved admin access renewal, mail receiver error reporting and native build validation."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "0.5.0",
+    "date": "2026-11-17",
+    "revision": "c63f267",
+    "title": "Account moderation and support",
+    "features": [
+      [
+        "shield",
+        "Account moderation",
+        "Administrators can lock accounts separately from signing out devices and approve username changes."
+      ],
+      [
+        "mail",
+        "Support and mailbox cleanup",
+        "Send support requests and replies through the mailbox or delete selected messages together."
+      ]
+    ],
+    "fixes": [
+      "Updated native signing and verification workflow checks."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "0.4.0",
+    "date": "2026-11-17",
+    "revision": "1f10dc8",
+    "title": "Friends and mail sharing",
+    "features": [
+      [
+        "people",
+        "Friend sharing",
+        "Share selected files and publisher-approved saved places with friends."
+      ],
+      [
+        "mail",
+        "Mailbox and languages",
+        "Manage private addresses, browse older messages, and read or compose mail on dedicated screens. Core mailbox actions support multiple languages."
+      ]
+    ],
+    "fixes": [
+      "Removed unlinked apps from the permission directory and improved Android package verification."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "0.3.0",
+    "date": "2026-11-17",
+    "revision": "62b523a",
+    "title": "Native account management",
+    "features": [
+      [
+        "people",
+        "Native account management",
+        "Manage accounts in Expo and use a reusable registered sign-in entry."
+      ],
+      [
+        "shield",
+        "App linking",
+        "Manage app linking and consent in the dashboard."
+      ],
+      [
+        "mail",
+        "Mailbox cleanup",
+        "Read and clean up private mailbox messages."
+      ]
+    ],
+    "fixes": [
+      "Revoked unlinked grants, supported encrypted account renames, and improved signup, developer profiles and navigation."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "0.2.0",
+    "date": "2026-11-16",
+    "revision": "5eb0d8f",
+    "title": "X-Center ID sign-in and mail",
+    "features": [
+      [
+        "key",
+        "Registered app sign-in",
+        "OpenID Connect for registered apps, plus sample integrations."
+      ],
+      [
+        "mail",
+        "Mail identities",
+        "Reserved mail identities and added authenticated mailbox submission."
+      ],
+      [
+        "people",
+        "Responsive dashboard",
+        "Introduced a redesigned responsive account and sign-in experience."
+      ]
+    ],
+    "fixes": [
+      "Recorded web deployments and prepared parallel native previews."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "0.1.0",
+    "date": "2026-11-16",
+    "revision": "a8ea58f",
+    "title": "Passwordless dashboard foundation",
+    "features": [
+      [
+        "key",
+        "Passkey accounts",
+        "Added passkey accounts, registered confidential clients, a developer portal and a reusable native authorization helper."
+      ],
+      [
+        "storage",
+        "Encrypted storage",
+        "Introduced encrypted account-scoped records and permission grants."
+      ],
+      [
+        "people",
+        "Account dashboard",
+        "Built an Expo dashboard, native account tabs and offline web shell."
+      ]
+    ],
+    "fixes": [
+      "Disabled the legacy server by default and fixed exported font delivery."
+    ],
+    "status": "Reconstructed source history"
+  },
+  {
+    "version": "1.0.0",
+    "date": "2025-04-19",
+    "revision": "6ef1066",
+    "title": "Original AuthNJS",
+    "legacy": true,
+    "features": [
+      [
+        "key",
+        "Authentication and app management",
+        "Original Node.js authentication API, account and app management, and administrative and developer pages."
+      ]
+    ],
+    "fixes": [],
+    "status": "Reconstructed source history"
   }
 ]

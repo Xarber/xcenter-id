@@ -2,16 +2,38 @@
   "expo": {
     "name": "X-Center ID",
     "slug": "authnjs-dashboard",
-    "version": "0.12.0",
-    "scheme": "authnjs-dashboard",
+    "version": "1.9.13",
+    "scheme": [
+      "authnjs-dashboard",
+      "xcenter-id"
+    ],
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "12",
-      "bundleIdentifier": "com.xarber.authnjs.dashboard"
+      "buildNumber": "58",
+      "bundleIdentifier": "com.xarber.authnjs.dashboard",
+      "infoPlist": {
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "X-Center ID documents",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.image",
+              "public.movie",
+              "public.audio",
+              "public.text",
+              "public.source-code",
+              "com.adobe.pdf",
+              "public.zip-archive"
+            ]
+          }
+        ],
+        "LSSupportsOpeningDocumentsInPlace": false
+      }
     },
     "android": {
-      "versionCode": 12,
+      "versionCode": 58,
       "package": "com.xarber.authnjs.dashboard"
     },
     "web": {
@@ -20,10 +42,74 @@
     "plugins": [
       "expo-web-browser",
       "expo-secure-store",
-      "expo-sharing",
-      ["expo-camera", { "cameraPermission": "Allow X-Center ID to scan a device sign-in code.", "recordAudioAndroid": false }],
-      "@react-native-community/datetimepicker"
+      [
+        "expo-sharing",
+        {
+          "ios": {
+            "enabled": true,
+            "activationRule": {
+              "supportsFileWithMaxCount": 1,
+              "supportsImageWithMaxCount": 1,
+              "supportsMovieWithMaxCount": 1,
+              "supportsAttachmentsWithMaxCount": 1
+            }
+          },
+          "android": {
+            "enabled": true,
+            "singleShareMimeTypes": [
+              "*/*"
+            ]
+          }
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow X-Center ID to take a profile photo or scan a device sign-in code.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose profile photos and add originals to your photo libraries.",
+          "cameraPermission": "Allow X-Center ID to take a profile photo or scan a device sign-in code.",
+          "microphonePermission": false
+        }
+      ],
+      "@react-native-community/datetimepicker",
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": true,
+          "enableBackgroundRecording": false,
+          "recordAudioAndroid": false,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-video",
+        {
+          "supportsBackgroundPlayback": true,
+          "supportsPictureInPicture": true
+        }
+      ]
     ],
-    "icon": "./public/authnjs-512.png"
+    "icon": "./public/authnjs-512.png",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "enabled": true,
+      "url": "https://id.xcenter.it/mobile-updates/manifest",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "useEmbeddedUpdate": true,
+      "codeSigningCertificate": "./certs/mobile-update-certificate.pem",
+      "codeSigningMetadata": {
+        "keyid": "main",
+        "alg": "rsa-v1_5-sha256"
+      }
+    }
   }
 }

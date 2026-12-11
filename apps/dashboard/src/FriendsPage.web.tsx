@@ -1,3 +1,4 @@
+import Skeleton from './Skeleton.web';
 import CopyButton from './CopyButton.web';
 import TrustBadges from './TrustBadges.web';
 import { accountMessage } from './account-locale';
@@ -8,6 +9,7 @@ import { placeLabel, type Friend, type SharedFile, type FriendRecordIndex, type 
 
 export default function FriendsPage() {
   const [friends,setFriends]=useState<Friend[]>([]);
+  const [ready,setReady]=useState(false);
   const [incoming,setIncoming]=useState<SharedFile[]>([]);
   const [outgoing,setOutgoing]=useState<SharedFile[]>([]);
   const [code,setCode]=useState(()=>new URLSearchParams(location.hash.slice(1)).get('invite')??'');
@@ -31,7 +33,7 @@ export default function FriendsPage() {
   async function load() {
     const [people,shares,index]=await Promise.all([api('friends'),api('files/shared'),api('friends/records')]);
     setRecords(index);
-    setFriends(people.friends);setRequests(people.requests??[]);setIncoming(shares.incoming);setOutgoing(shares.outgoing);
+    setFriends(people.friends);setRequests(people.requests??[]);setIncoming(shares.incoming);setOutgoing(shares.outgoing);setReady(true);
   }
   async function action(task:()=>Promise<void>) {
     setBusy(true);setStatus('');
@@ -51,6 +53,7 @@ export default function FriendsPage() {
       <label>Friend’s username<input value={username} onChange={event=>setUsername(event.target.value)} maxLength={24} required autoComplete="off"/></label>
       <button className="xc-button xc-primary" disabled={busy}>Send request</button>
     </form>
+    {!ready&&!status&&<Skeleton card={false} label="Loading friends"/>}
     {requests.map(item=><div className="xc-list-row" key={item.id}><span className="xc-identity-label"><strong>@{item.username}</strong><TrustBadges compact verified={item.verified} admin={item.admin}/></span><div className="xc-actions">{[true,false].map(accept=><button type="button" key={String(accept)} className="xc-button xc-secondary" onClick={()=>void action(async()=>{await api('friends/respond',{id:item.id,accept});await load();})}>{accept?'Accept':'Decline'}</button>)}</div></div>)}
     {mode&&<dialog ref={dialog} className="xc-intro" onCancel={event=>{event.preventDefault();closeInvite();}} aria-labelledby="friend-invite-title">
     <h2 id="friend-invite-title">{mode==='create'?'Share an invitation':'Accept an invitation'}</h2>
@@ -69,13 +72,13 @@ export default function FriendsPage() {
       }}>{confirm===friend.id?'Confirm removal and revoke sharing':'Remove friend'}</button>
     </div>)}
     </section><section className="xc-card xc-pad xc-stack"><h2 className="xc-row-head"><ArrowDownLeft size={20}/> Shared with you</h2>
-    {incoming.length===0&&<p>No files have been shared with you.</p>}
+    {ready&&incoming.length===0&&<p>No files have been shared with you.</p>}
     {incoming.map(file=><div className="xc-list-row" key={file.id}>
       <span>{file.name} · @{file.from}</span>
       <a className="xc-button xc-secondary" href={'/account/files/shared/'+file.id} aria-label={'Download '+file.name}><Download size={17}/></a>
     </div>)}
     </section><section className="xc-card xc-pad xc-stack"><h2 className="xc-row-head"><ArrowUpRight size={20}/> Files you shared</h2>
-    {outgoing.length===0&&<p>Choose a file in Files to share with a friend.</p>}
+    {ready&&outgoing.length===0&&<p>Choose a file in Files to share with a friend.</p>}
     {outgoing.map(file=><div className="xc-list-row" key={file.id}>
       <span>{file.name} · @{file.to}</span>
       <button className="xc-button xc-secondary" disabled={busy} onClick={()=>void action(async()=>{

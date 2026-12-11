@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 export const untilRevoked = Number.MAX_SAFE_INTEGER;
@@ -84,9 +84,10 @@ export function openStore(path, key) {
       try {
         if (source !== destination && !allowed.get(owner, source, destination, dataset, Date.now())) return null;
         const page = list.all(owner, source, dataset, after);
-        const records = page.slice(0, 100).map(({ id, revision, envelope }) => ({
-          id, revision, value: unseal(envelope, bindings(owner, source, dataset, id, revision)),
-        }));
+        const records = page.slice(0, 100).map(({id,revision,envelope})=>{
+          const value=unseal(envelope,bindings(owner,source,dataset,id,revision));
+          return {id,revision,value,sha256:createHash('sha256').update(JSON.stringify(value)).digest('hex')};
+        });
         return { records, nextCursor: page.length > 100 ? records.at(-1).id : null };
       } finally {
         db.exec('ROLLBACK');
@@ -100,6 +101,14 @@ export function openStore(path, key) {
     grant: (...parameters) => grant.run(...parameters),
     revoke: (...parameters) => revoke.run(...parameters),
     listGrants: (owner) => listGrants.all(owner, Date.now()),
+    removeAccount(owner){
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        db.prepare('DELETE FROM grants WHERE owner=?').run(owner);
+        db.prepare('DELETE FROM records WHERE owner=?').run(owner);
+        db.exec('COMMIT');
+      }catch(error){db.exec('ROLLBACK');throw error;}
+    },
     revokeApp(owner,client){
       db.exec('BEGIN IMMEDIATE');
       try{

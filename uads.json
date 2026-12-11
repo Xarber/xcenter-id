@@ -7,12 +7,16 @@
     "profiles": [
       "web-app",
       "mobile-app",
+      "desktop-app",
       "backend-service"
     ],
     "platforms": [
       "web",
       "ios",
-      "android"
+      "android",
+      "macos",
+      "windows",
+      "linux"
     ],
     "framework": "Node.js identity and data services with an Expo SDK 58 dashboard",
     "hosting": "X-Center public HTTPS identity, private account service, and local SMTP listener"
@@ -32,6 +36,10 @@
     "mailIngress": "implemented",
     "outboundMail": "implemented",
     "nativeAccountManagement": "implemented",
+    "desktopAccountManagement": "implemented",
+    "macOSFinderReadOnly": "implemented",
+    "macOSFinderReadWrite": "implemented",
+    "macOSFinderSecureFolderApproval": "implemented",
     "accountStorageBreakdown": "implemented",
     "linkedAppRevocation": "implemented",
     "externalSampleOrigins": "implemented",
@@ -47,6 +55,9 @@
     "inboundEmailVerification": "implemented",
     "sessionReauthentication": "implemented",
     "hostedApplicationData": "implemented",
+    "deviceSignIn": "implemented",
+    "accountFileBrowser": "implemented",
+    "developerManagedAppContainers": "implemented",
     "publicProfileFlags": "implemented",
     "administratorDelegation": "implemented",
     "dashboardPreferences": "implemented",
@@ -57,7 +68,12 @@
     "tlsMailClientSubmission": "implemented",
     "imapMailboxAccess": "implemented",
     "mailSenderBadges": "implemented",
-    "externalMailAllowances": "implemented"
+    "externalMailAllowances": "implemented",
+    "macOSFinderMultiAccount": "implemented",
+    "macOSFinderDeveloperRecords": "implemented",
+    "macOSNativeFileProvider": "planned",
+    "desktopBackgroundPreferences": "implemented",
+    "webSkeletonNavigation": "implemented"
   },
   "distribution": {
     "githubReleases": "pending authorization and verification"

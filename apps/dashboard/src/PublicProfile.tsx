@@ -1,8 +1,50 @@
-import {useEffect,useState} from 'react';import {Pressable,Switch,Text,View} from 'react-native';import {nativeRequest} from './native-account';
-export default function PublicProfile({token,colors}:{token:string;colors:{ink:string;muted:string;accent:string;soft:string}}){
- const [editing,setEditing]=useState(false),[fields,setFields]=useState<string[]>([]),[status,setStatus]=useState('');
- useEffect(()=>{void nativeRequest('profile/visibility',token).then(r=>setFields(r.fields)).catch(e=>setStatus(e.message));},[token]);
- return <View style={{gap:12}}><Pressable accessibilityRole="button" onPress={()=>setEditing(!editing)} style={{minHeight:44,padding:12,backgroundColor:colors.soft,borderRadius:10}}><Text style={{color:colors.accent}}>Public profile settings</Text></Pressable>
- {editing&&<><Text style={{color:colors.muted}}>These fields can be read by anyone. Email and birthday remain private.</Text>{['username','givenName','surname','picture'].map(field=><View key={field} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}><Text style={{color:colors.ink}}>{field==='givenName'?'Given name':field==='surname'?'Surname':field==='picture'?'Profile picture':'Public username'}</Text><Switch accessibilityLabel={field} value={fields.includes(field)} onValueChange={checked=>setFields(old=>field==='username'?(checked?['username']:[]):checked?[...new Set(['username',...old,field])]:old.filter(x=>x!==field))}/></View>)}
- <Pressable accessibilityRole="button" onPress={()=>void nativeRequest('profile/visibility',token,{fields}).then(()=>{setStatus('Visibility saved.');setEditing(false);}).catch(e=>setStatus(e.message))} style={{minHeight:44,padding:12,backgroundColor:colors.soft,borderRadius:10}}><Text style={{color:colors.accent}}>Save visibility</Text></Pressable></>}{status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}</View>;
+import {useEffect,useState} from 'react';
+import {Pressable,Switch,Text,View} from 'react-native';
+import {nativeRequest} from './native-account';
+
+const options=[['username','Public username'],['givenName','Given name'],['surname','Surname'],['picture','Profile picture']] as const;
+
+export default function PublicProfile({token,colors,close}:{
+  token:string;
+  colors:{ink:string;muted:string;accent:string;soft:string};
+  close:()=>void;
+}){
+  const [fields,setFields]=useState<string[]|null>(null);
+  const [status,setStatus]=useState('');
+  const [saving,setSaving]=useState(false);
+  useEffect(()=>{
+    const request=new AbortController();
+    void nativeRequest('profile/visibility',token,undefined,'GET',request.signal)
+      .then(result=>{if(!request.signal.aborted)setFields(result.fields);})
+      .catch(error=>{if(!request.signal.aborted)setStatus(error.message);});
+    return ()=>request.abort();
+  },[token]);
+  async function save(){
+    if(!fields||saving)return;
+    setSaving(true);
+    setStatus('');
+    try{
+      await nativeRequest('profile/visibility',token,{fields});
+      close();
+    }catch(error){setStatus(error instanceof Error?error.message:'Could not save visibility.');}
+    finally{setSaving(false);}
+  }
+  return <View style={{gap:12}}>
+    <Text style={{color:colors.muted}}>These fields can be read by anyone. Email and birthday remain private.</Text>
+    {fields&&options.map(([field,label])=><View key={field} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}>
+      <Text style={{color:colors.ink}}>{label}</Text>
+      <Switch accessibilityLabel={label} disabled={saving} value={fields.includes(field)} onValueChange={checked=>{
+        setFields(previous=>{
+          const current=previous??[];
+          if(field==='username')return checked?['username']:[];
+          return checked?[...new Set(['username',...current,field])]:current.filter(item=>item!==field);
+        });
+      }}/>
+    </View>)}
+    <Pressable accessibilityRole="button" disabled={!fields||saving} onPress={()=>void save()}
+      style={{minHeight:44,padding:12,backgroundColor:colors.soft,borderRadius:10}}>
+      <Text style={{color:colors.accent}}>{saving?'Saving…':'Save visibility'}</Text>
+    </Pressable>
+    {status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}
+  </View>;
 }

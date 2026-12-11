@@ -1,38 +1,63 @@
+import MediaPlayer from './MediaPlayer.web';
+import MediaEditor from './MediaEditor.web';
+import LibraryViewer from './LibraryViewer.web';
+import {isVideo,isGif,durationLabel,isLibraryKind,libraryAccept,libraryLabel,type LibraryKind,type MediaEdit} from './media-library';
+import {useFileSelection,selectionPath} from './file-selection';
+import {
+  useWebPhotoRendition,
+  type WebPhotoCache,
+  type WebPhotoRendition
+} from './web-photo-rendition.web';
+import Skeleton from './Skeleton.web';
+import AdminStorageDefaults from './AdminStorageDefaults.web';
+import AdminSearch from './AdminSearch.web';
+import ListPages from './ListPages.web';
+import {useListPage} from './list-page';
+import CallbackApproval,{type ReviewedRegistration} from './CallbackApproval.web';
+import {useConfirmDialog,useDialog} from './dialog-model';
+import SecureFolderDialog,{removeFolderPasskeys,type FolderProtection, type FolderSetting} from './SecureFolderDialog.web';
+import {useFileTransfers} from './file-transfers';
+import {destinationFile,type FolderDestination} from './file-destinations';
+import DestinationPicker from './DestinationPicker.web';
+import AppFileContainer from './AppFileContainer.web';
+import type { AppFileContainer as Container } from './account-file-containers';
 import TrustBadges from './TrustBadges.web';
 import AdminStorageVolumes from './AdminStorageVolumes.web';
 import AppIcon from './AppIcon.web';
-import Reauthenticate from './Reauthenticate.web';
+import Reauthenticate,{confirmIdentity} from './Reauthenticate.web';
 import { AdminAccounts, IconAction } from './AdminUsers.web';
 import { AdminUsernameChanges } from './UsernameChange.web';
 import { AdminSupport } from './Support.web';
 import { accountMessage } from './account-locale';
 import type { Friend } from './friends-model';
-import type { MailMessage, PrivateAddress } from './mail-message';
 import { formatBytes, storageCategories } from './storage-summary';
-import { Database, Bold, Italic, Paperclip, UserRound, Grid2X2, BadgeCheck, Download, File, FileUp, Folder, FolderPlus, HardDrive, Laptop, Mail, MailPlus, Monitor, ShieldCheck, Trash2, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { api, fileAsBase64, type Account } from './web-account';
+import { Archive, BookOpen, Code2, FileText, Image as PhotoIcon, Library, Mic, Music, Ellipsis, Share2, Star, StarOff, ChevronLeft, ChevronRight, Database, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, EyeOff, LockKeyhole, Settings2, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
+import { Fragment as FileTableRows, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent, type MouseEvent } from 'react';
+import { AccountApiError, api, fileAsBase64, type Account } from './web-account';
 
 function notice(error:unknown) { return error instanceof Error ? error.message : 'Could not complete this action.'; }
 const date = (value:number)=>new Date(value).toLocaleDateString(undefined,{dateStyle:'medium'});
 const size = (value:number)=>value>1024*1024 ? (value/(1024*1024)).toFixed(1)+' MB' : Math.ceil(value/1024)+' KB';
 
 type Session = { id:string;label:string;created:number;current:boolean };
-type StoredFile = { id:string;name:string;size:number;created:number };
-type FolderItem = {id:string;name:string};
-type Files = { appContainers?:{client:string;name:string;bytes:number}[]; files:StoredFile[]; folders:FolderItem[]; breadcrumbs:FolderItem[]; categories:Record<string,number>; used:number; total:number; limit:number };
+type StoredFile = { id:string;name:string;size:number;created:number;favorite?:boolean };
+type FolderItem = {kind?:LibraryKind;convertError?:string;id:string;name:string;size?:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
+type Files = { appContainers?:Container[]; secureFolders?:boolean; files:StoredFile[]; folders:FolderItem[]; breadcrumbs:FolderItem[]; categories:Record<string,number>; used:number; total:number; limit:number };
 
 export function DevicesPage() {
   const [devices,setDevices]=useState<Session[]>([]);
+  const [devicesReady,setDevicesReady]=useState(false);
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
   const [confirm,setConfirm]=useState('');
-  async function load(){setDevices((await api('devices')).devices);}
+  const page=useListPage(devices.length);
+  async function load(){setDevices((await api('devices')).devices);setDevicesReady(true);}
   useEffect(()=>{void load().catch(error=>setStatus(notice(error)));},[]);
   return <section className="xc-card xc-pad">
     <div className="xc-row-head"><span className="xc-symbol xc-sky"><Monitor size={21}/></span><div><h2>Signed-in devices</h2><p>Review and end active browser sessions.</p></div></div>
     <p><a className="xc-button xc-secondary" href="/device">Enter a device code</a></p>
-    {devices.map(device=><div className="xc-list-row" key={device.id}>
+    {!devicesReady&&!status&&<Skeleton card={false} label="Loading devices"/>}
+    {devices.slice(page.start,page.end).map(device=><div className="xc-list-row" key={device.id}>
       <div className="xc-row-head"><Laptop size={20}/><div><strong>{device.label}</strong><p>Signed in {date(device.created)}</p></div></div>
       {device.current?<span className="xc-pill">This device</span>:<button type="button" className="xc-button xc-secondary" disabled={busy}
         onClick={()=>{if(confirm!==device.id){setConfirm(device.id);return;}setBusy(true);void api('devices/revoke',{id:device.id}).then(load)
@@ -40,35 +65,527 @@ export function DevicesPage() {
         {confirm===device.id?'Confirm sign-out':'Sign out'}</button>}
     </div>)}
     {status && <p role="status">{status}</p>}
+    <ListPages state={page} label="Devices"/>
   </section>;
 }
 
-export function FilesPage({ summary=false }: { summary?:boolean }) {
-  const [state,setState]=useState<Files|null>(null);
+function PhotoPreview({
+  id,
+  name='',
+  full=false,
+  cache,
+  reportDetails=full,
+  onDetails
+}:{
+  id:string;
+  name?:string;
+  full?:boolean;
+  cache?:WebPhotoCache;
+  reportDetails?:boolean;
+  onDetails?:(details:{
+    shootTime?:string;
+    location?:string;
+  })=>void;
+}){
+  const rendition=useWebPhotoRendition(id,full,cache);
+
+  const detailsCallback=useRef(onDetails);
+  detailsCallback.current=onDetails;
+
+  useEffect(()=>{
+    if(reportDetails&&rendition)
+      detailsCallback.current?.(rendition);
+  },[rendition,reportDetails]);
+
+  return <span className={
+    full?"xc-photo-preview xc-photo-full":"xc-photo-preview"
+  }>
+    {full&&isGif(name)?
+      <img src={'/account/files/'+id+'?media=1'} alt=""/>:
+      rendition?.preview?
+        <img
+          src={'data:image/jpeg;base64,'+rendition.preview}
+          alt=""
+          decoding="async"
+        />:
+        <PhotoIcon size={28}/>
+    }
+
+    {!full&&isVideo(name)&&
+      <span className="xc-media-duration">
+        {rendition?.duration===undefined
+          ?'Video'
+          :durationLabel(rendition.duration)}
+      </span>}
+  </span>;
+}
+
+export function FilesPage({
+  summary=false,onOrdinaryRoute
+}:{
+  summary?:boolean;
+  onOrdinaryRoute?:(route:string|null)=>void;
+}){
+  const confirmAction=useConfirmDialog();
+  const showContext=useDialog();
+  const press=useRef<{x:number;y:number;timer:ReturnType<typeof setTimeout>}|null>(null);
+  const held=useRef(false);
+  useEffect(()=>()=>{if(press.current)clearTimeout(press.current.timer);},[]);
+  const [loaded,setLoaded]=useState<{folder:string|null;state:Files}|null>(null);
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
   const [confirm,setConfirm]=useState('');
-  const [creating,setCreating]=useState(false);
+  const createOnEntry=!summary&&new URLSearchParams(location.search).get('new')==='secure';
+  const [creating,setCreating]=useState(createOnEntry);
+  const [secureCreation,setSecureCreation]=useState(createOnEntry);
+  const [photoCreation,setPhotoCreation]=useState(false);
+  const [selectedPhoto,setSelectedPhoto]=useState<string|null>(null);
+  const [favoritesOnly,setFavoritesOnly]=useState(false);
+  const [photoAction,setPhotoAction]=useState<'menu'|'rename'|'move'|'friend'|'delete'|'edit'|null>(null);
+  const [photoDetails,setPhotoDetails]=useState<{shootTime?:string;location?:string}>({});
+  const [photoError,setPhotoError]=useState('');
+  const [photoName,setPhotoName]=useState('');
+  const [photoTarget,setPhotoTarget]=useState('');
+  const [photoBusy,setPhotoBusy]=useState(false);
+  const [mediaTime,setMediaTime]=useState(0),[mediaDuration,setMediaDuration]=useState(0);
+  const [viewPhoto,setViewPhoto]=useState<string|null>(null);
+
+  const photoViewerOpen=!!viewPhoto;
+
+  // A fresh cache when opening or closing the viewer, or
+  // replacing its authorized directory listing.
+  const photoViewerCache=useMemo<WebPhotoCache>(
+    ()=>new Map<string,WebPhotoRendition>(),
+    [photoViewerOpen,loaded]
+  );
+
+  useEffect(()=>{
+    return ()=>photoViewerCache.clear();
+  },[photoViewerCache]);
+  const [immersive,setImmersive]=useState(false);
+  const toggleImmersive=()=>setImmersive(value=>!value);
+  useEffect(()=>{if(!viewPhoto)setImmersive(false);},[viewPhoto]);
+  const photoDialog=useRef<HTMLDialogElement>(null);
+  const photoTrack=useRef<HTMLDivElement>(null);
+  const photoScrollTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  useEffect(()=>()=>clearTimeout(photoScrollTimer.current),[]);
+  useEffect(()=>{if(viewPhoto&&!photoDialog.current?.open)photoDialog.current?.showModal();},[viewPhoto]);
+  useEffect(()=>{if(viewPhoto&&!photoAction)photoDialog.current?.focus();},[viewPhoto,photoAction]);
+  useEffect(()=>{setSelectedPhoto(null);setViewPhoto(null);setFavoritesOnly(false);},[new URLSearchParams(location.search).get('folder')]);
+  const [draftName,setDraftName]=useState('');
+  const [protection,setProtection]=useState<FolderProtection|null>(null);
+  const checkingName=useRef(false);
+  const pendingSetting=useRef<{folder:string;editing:FolderSetting}|null>(null);
+  const navigation=useRef(0);
+  const [renaming,setRenaming]=useState<{id:string;name:string}|null>(null);
   const [sharing,setSharing]=useState('');
   const [friends,setFriends]=useState<Friend[]>([]);
-  const folder=summary?null:new URLSearchParams(window.location.search).get('folder');
+  const [friendQuery,setFriendQuery]=useState('');
+
+  useEffect(()=>setFriendQuery(''),[friends]);
+
+  const normalizedFriendQuery=
+    friendQuery.trim().replace(/^@/,'').toLowerCase();
+
+  const matchingFriends=friends.filter(friend=>
+    friend.username.toLowerCase().includes(normalizedFriendQuery)
+  );
+
+  const friendSearch=<input
+    type="search"
+    aria-label="Search friends"
+    placeholder="Search friends"
+    value={friendQuery}
+    onChange={event=>setFriendQuery(event.currentTarget.value)}
+    className="xc-share-friend-search"
+  />;
+  const [query,setQuery]=useState(()=>new URLSearchParams(window.location.search));
+  const container=summary?null:query.get('app');
+  const folder=summary||container?null:query.get('folder');
+  const state=loaded?.folder===folder?loaded.state:null;
+  const photoItems=(state?.files??[]).filter(file=>!favoritesOnly||file.favorite);
+  const selection=useFileSelection((container??'')+':'+(folder??''));
+  const [thumbnailAction,setThumbnailAction]=useState<{id:string;name:string;action:'rename'|'share'}|null>(null);
+  const thumbnailDialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{if(thumbnailAction)thumbnailDialog.current?.showModal();},[thumbnailAction]);
+  const [bulkAction,setBulkAction]=useState<'move'|'share'|null>(null);
+  const bulkDialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{if(bulkAction)bulkDialog.current?.showModal();},[bulkAction]);
+  const selectable=[...(state?.folders??[]).map(item=>({...item,folder:true})),...photoItems.map(file=>({...file,folder:false,secure:false}))];
+  const picked=selectable.filter(item=>selection.selection?.has(item.id));
+  const fileOnly=picked.every(item=>!item.folder);
+  const canMutateSelection=picked.length>0&&picked.every(item=>!item.secure);
+  const mark=(id:string)=><span className="xc-file-selection-mark" data-checked={selection.selection?.has(id)||undefined} aria-hidden="true">{selection.selection?.has(id)&&<Check size={16}/>}</span>;
+  async function applySelection(action:'delete'|'move'|'share',target:string|null=null) {
+    const message=await selection.apply(picked,async item=>{
+      const path=selectionPath(item);
+      if(action==='move')await api(path,{folder:target},'PATCH');
+      else if(action==='share')await api('files/shared',{file:item.id,friend:target});
+      else {
+        const result=await api(path+(item.folder?'?recursive=1':''),{},'DELETE');
+        if(item.folder)await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup);
+      }
+    });
+    setBulkAction(null);
+    await load();
+    setStatus(message||'Selection updated.');
+  }
+  const photoIndex=photoItems.findIndex(file=>file.id===viewPhoto);
+  const currentPhoto=photoItems[photoIndex];
+  useEffect(()=>{setPhotoAction(null);setPhotoDetails({});setPhotoError('');setMediaTime(0);setMediaDuration(0);},[viewPhoto]);
+  async function photoMutation(data:object,close=false,method='PATCH'){
+    if(!currentPhoto||photoBusy)return;setPhotoBusy(true);setPhotoError('');
+    try{if(method==='friend')await api('files/shared',{file:currentPhoto.id,...data});else await api('files/'+currentPhoto.id,data,method);
+      if(Object.hasOwn(data,'mediaEdit'))setPhotoError('Saved an edited copy.');
+      if(close||favoritesOnly&&Object.hasOwn(data,"favorite")&&currentPhoto.favorite)setViewPhoto(null);setPhotoAction(null);await load();
+    }catch(error){setPhotoError(notice(error));}finally{setPhotoBusy(false);}
+  }
+  function saveMedia(edit:MediaEdit){if(photoIndex>=0)void photoMutation({mediaEdit:edit});}
+  function scrollPhoto(index:number,smooth=true){
+    const item=photoItems[index],track=photoTrack.current;
+    if(!item||!track)return;
+    setViewPhoto(item.id);
+    track.scrollTo({left:index*track.clientWidth,behavior:smooth&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'instant'});
+  }
+  function openPhoto(id:string){
+    setViewPhoto(id);setSharing('');setConfirm('');
+    requestAnimationFrame(()=>{const track=photoTrack.current;const index=photoItems.findIndex(file=>file.id===id);if(track&&index>=0)track.scrollLeft=index*track.clientWidth;});
+  }
+  // Rotation and viewport changes resize each slide, so realign the carousel to
+  // the photo that is currently open instead of keeping the old pixel offset.
+  useEffect(()=>{
+    if(!viewPhoto)return;
+    let frame=0;
+    const align=()=>{
+      cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(()=>{
+        const track=photoTrack.current;
+        if(!track)return;
+        const index=photoItems.findIndex(file=>file.id===viewPhoto);
+        if(index>=0)track.scrollLeft=index*track.clientWidth;
+      });
+    };
+    window.addEventListener('resize',align);
+    window.addEventListener('orientationchange',align);
+    window.visualViewport?.addEventListener('resize',align);
+    return ()=>{
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize',align);
+      window.removeEventListener('orientationchange',align);
+      window.visualViewport?.removeEventListener('resize',align);
+    };
+  },[viewPhoto,photoItems.length]);
+  const secureHere=state?.breadcrumbs.at(-1);
+  const folderKind=secureHere?.kind;
+  const photoLibrary=folderKind==='photos';
+  const specializedLibrary=isLibraryKind(folderKind)&&folderKind!=='photos';
+  const anyLibrary=isLibraryKind(folderKind);
+  const insideSecure=state?.breadcrumbs.some(item=>item.secure);
+  const currentFolder=useRef(folder);
+  currentFolder.current=folder;
+
+  const protectedLocation=useRef<boolean|undefined>(
+    insideSecure
+  );
+
+  protectedLocation.current=state
+    ?state.breadcrumbs.some(
+      item=>item.secure||item.hidden
+    )
+    :undefined;
+
+  const mounted=useRef(true);
+
+  useEffect(()=>{
+    mounted.current=true;
+    return ()=>{mounted.current=false;};
+  },[]);
+
+  const routeReporter=useRef(onOrdinaryRoute);
+  routeReporter.current=onOrdinaryRoute;
+  const transfers=useFileTransfers();
+  const [moving,setMoving]=useState<{id:string;name:string;folder:boolean}|null>(null);
+  const [destinations,setDestinations]=useState<FolderDestination[]>([]);
+  const [dragging,setDragging]=useState(false);
+  const [dropTarget,setDropTarget]=useState<string|null>(null);
+  const dragged=useRef<typeof moving>(null);
+  const moveDialog=useRef<HTMLDialogElement>(null);
   const folderPath=(id:string|null)=>id?'/files?folder='+encodeURIComponent(id):'/files';
-  async function load(){setState(await api('files'+(folder?'?folder='+encodeURIComponent(folder):'')));}
+  async function load(){
+    const target=currentFolder.current;
+    try{
+      const next=await api('files'+(target?'?folder='+encodeURIComponent(target):''));
+      if(!mounted.current||currentFolder.current!==target)
+        return;
+
+      if(!summary&&location.pathname==='/files'){
+        const currentQuery=new URLSearchParams(location.search);
+
+        const ordinary=!!(
+          !currentQuery.has('app')&&
+          Array.isArray(next.breadcrumbs)&&
+          (
+            target===null||
+            next.breadcrumbs.at(-1)?.id===target
+          )&&
+          !next.breadcrumbs.some(
+            (item:any)=>item.secure||item.hidden
+          )
+        );
+
+        routeReporter.current?.(
+          ordinary?folderPath(target):null
+        );
+      }
+
+      setLoaded({folder:target,state:next});
+      const requested=pendingSetting.current;
+      const item=next.breadcrumbs.at(-1) as FolderItem|undefined;
+      if(requested&&requested.folder===target&&item){
+        pendingSetting.current=null;
+        setProtection({kind:'settings',folder:item.id,name:item.name,folderKind:item.kind,convertError:item.convertError,method:item.method,hidden:!!item.hidden,editing:requested.editing});
+      }
+    }catch(error){
+      if(!mounted.current||currentFolder.current!==target)
+        return;
+
+      routeReporter.current?.(null);
+      setLoaded(null);
+      if(error instanceof AccountApiError&&error.status===423&&error.body?.folder&&error.body.method){
+        setProtection({kind:'unlock',folder:error.body.folder,method:error.body.method});
+        return;
+      }
+      throw error;
+    }
+  }
+  async function goTo(target:string|null,push=true){
+    const from=currentFolder.current;
+    const transition=++navigation.current;
+
+    if(from!==target)
+      routeReporter.current?.(null);
+
+    if(pendingSetting.current?.folder!==target)pendingSetting.current=null;
+    setCreating(false);setDraftName('');setSharing('');setRenaming(null);setStatus('');setProtection(null);
+    if(from&&from!==target&&protectedLocation.current!==false){
+      try{await api('files/secure/leave',{from,target});}
+      catch(error){
+        if(transition===navigation.current){
+          if(!push)history.replaceState(null,'',folderPath(from));
+          setStatus(notice(error));
+        }
+        return;
+      }
+    }
+    if(
+      !mounted.current||
+      transition!==navigation.current||
+      location.pathname!=='/files'
+    )return;
+
+    if(push&&target!==from)
+      history.pushState(null,'',folderPath(target));
+
+    setQuery(new URLSearchParams(location.search));
+
+    window.dispatchEvent(
+      new Event('xid:nested-navigation')
+    );
+  }
+  function manageFolder(item:FolderItem,editing?:FolderSetting){
+    if(item.id===currentFolder.current){
+      setProtection({kind:'settings',folder:item.id,name:item.name,folderKind:item.kind,convertError:item.convertError,method:item.method,hidden:!!item.hidden,editing});
+    }else if(editing){
+      pendingSetting.current={folder:item.id,editing};
+      void goTo(item.id);
+    }
+  }
   function change(operation:()=>Promise<unknown>, message:string){
     setBusy(true);
     setStatus('');
-    void operation().then(load).then(()=>{setConfirm('');setCreating(false);setStatus(message);})
+    void operation().then(async result=>{await load();setConfirm('');setCreating(false);setRenaming(null);setStatus(typeof result==='string'?result:message);})
       .catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
   }
-  useEffect(()=>{void load().catch(error=>setStatus(notice(error)));},[]);
-  function upload(event:ChangeEvent<HTMLInputElement>){
-    const file=event.target.files?.[0];
-    event.target.value='';
-    if(!file)return;
-    if(file.size<1||file.size>2*1024*1024){setStatus('Choose a file between 1 byte and 2 MB.');return;}
-    change(async()=>api('files',{name:file.name,content:await fileAsBase64(file),folder}),'File uploaded.');
+  useEffect(()=>{
+    const sync=()=>{
+      if(location.pathname==='/files')
+        void goTo(
+          new URLSearchParams(location.search).get('folder'),
+          false
+        );
+    };
+    const leave=()=>{const from=currentFolder.current;if(from&&protectedLocation.current!==false)void fetch('/account/files/secure/leave',{
+      method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-AuthNJS-Request':'account-consent'},
+      body:JSON.stringify({from,target:null}),
+    }).catch(()=>{});};
+    const restore=(event:PageTransitionEvent)=>{
+      if(event.persisted&&currentFolder.current&&protectedLocation.current!==false){
+        setLoaded(null);
+        void api('files/secure/leave',{from:currentFolder.current,target:null}).then(load).catch(error=>setStatus(notice(error)));
+      }
+    };
+    window.addEventListener('popstate',sync);
+    window.addEventListener('pagehide',leave);
+    window.addEventListener('pageshow',restore);
+    return ()=>{
+      navigation.current++;
+
+      if(location.pathname!=='/files'||new URLSearchParams(location.search).get('folder')!==currentFolder.current)leave();
+      window.removeEventListener('popstate',sync);
+      window.removeEventListener('pagehide',leave);
+      window.removeEventListener('pageshow',restore);
+    };
+  },[]);
+  useEffect(()=>{void load().catch(error=>setStatus(notice(error)));},[folder]);
+  useEffect(()=>{
+    if(!creating||!state?.secureFolders||protection||draftName.trim().length<8)return;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>{
+      if(checkingName.current)return;
+      void api('files/secure/reveal',{phrase:draftName},'POST',controller.signal).then(result=>{
+        if(!controller.signal.aborted&&!checkingName.current&&result.folder)revealFolder(result.parent);
+      }).catch(()=>{});
+    },650);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[creating,protection,draftName,state?.secureFolders]);
+  async function revealFolder(parent:string|null){
+    const same=parent===currentFolder.current;
+    await goTo(parent);
+    if(same)await load();
   }
-  return <section className="xc-card xc-pad">
+  async function createFolder(){
+    const name=draftName.trim();
+    if(!name||checkingName.current)return;
+    checkingName.current=true;setBusy(true);setStatus('');
+    try{
+      const revealed=state?.secureFolders&&name.length>=8?await api('files/secure/reveal',{phrase:name}):{};
+      if(revealed.folder){await revealFolder(revealed.parent);return;}
+      if(state?.secureFolders&&secureCreation){setProtection({kind:'create',name,parent:folder,folderKind:photoCreation?'library':undefined});return;}
+      await api('files/folders',{name,folder,kind:photoCreation?'library':'regular'});await load();
+      setCreating(false);setDraftName('');setStatus('Folder created.');
+    }catch(error){setStatus(notice(error));}
+    finally{checkingName.current=false;setBusy(false);}
+  }
+  async function finishProtection(id?:string,outcome?:'deleted',cleanupNotice?:string){
+    setProtection(current=>current===protection?null:current);
+    if(outcome==='deleted'){await goTo(state?.breadcrumbs.at(-2)?.id??null);if(cleanupNotice)setStatus(cleanupNotice);return;}
+    if(id){await goTo(id);return;}
+    await load();
+    if(cleanupNotice)setStatus(cleanupNotice);
+  }
+  useEffect(()=>{if(moving)moveDialog.current?.showModal();},[moving]);
+  function folderBadge(item:FolderItem){
+    if(item.hidden)return <EyeOff size={18} aria-label="Hidden secure folder"/>;
+    if(item.secure)return <LockKeyhole size={18} aria-label="Secure folder"/>;
+    switch(item.kind){
+      case 'photos':return <PhotoIcon size={18} aria-label="Photo library"/>;
+      case 'music':return <Music size={18} aria-label="Music library"/>;
+      case 'recordings':return <Mic size={18} aria-label="Recordings library"/>;
+      case 'notes':return <FileText size={18} aria-label="Notes library"/>;
+      case 'pdfs':return <BookOpen size={18} aria-label="PDF library"/>;
+      case 'code':return <Code2 size={18} aria-label="Code library"/>;
+      case 'zip':return <Archive size={18} aria-label="ZIP library"/>;
+      case 'library':return <Library size={18} aria-label="Library"/>;
+      default:return <Folder size={18}/>;
+    }
+  }
+  async function createLibraryFile(name:string,bytes:Uint8Array){
+    const copy=new Uint8Array(bytes.byteLength);copy.set(bytes);
+    const file=new globalThis.File([copy.buffer],name);
+    add([file]);
+  }
+  function add(files:FileList|File[]){
+    if(!files.length||!state)return;
+    setStatus('');
+    transfers.add(Array.from(files,file=>({name:file.name,size:file.size,read:(offset,size)=>fileAsBase64(file.slice(offset,offset+size))})),
+      folder,api,()=>void load().catch(error=>setStatus(notice(error))),error=>setStatus(notice(error)));
+  }
+  function upload(event:ChangeEvent<HTMLInputElement>){
+    if(event.target.files)add(event.target.files);
+    event.target.value='';
+  }
+  function move(entry:NonNullable<typeof moving>,target:string|null){
+    if(target===folder)return;
+    change(()=>api('files/'+(entry.folder?'folders/':'')+entry.id,{folder:target},'PATCH'),entry.name+' moved.');
+  }
+  function chooseMove(entry:NonNullable<typeof moving>){
+    void api('files/destinations').then(result=>{setDestinations(result.folders);setMoving(entry);}).catch(error=>setStatus(notice(error)));
+  }
+  function startDrag(event:DragEvent,entry:NonNullable<typeof moving>){
+    if(busy){event.preventDefault();return;}
+    dragged.current=entry;
+    event.dataTransfer.effectAllowed='move';
+    event.dataTransfer.setData('application/x-xcenter-file',entry.id);
+  }
+  function drop(event:DragEvent,target=folder){
+    event.preventDefault();
+    event.stopPropagation();
+    setDragging(false);
+    setDropTarget(null);
+    if(event.dataTransfer.files.length){
+      if(target===folder)add(event.dataTransfer.files);
+      else transfers.add(Array.from(event.dataTransfer.files,file=>({name:file.name,size:file.size,read:(offset,size)=>fileAsBase64(file.slice(offset,offset+size))})),
+        target,api,()=>void load().catch(error=>setStatus(notice(error))),error=>setStatus(notice(error)));
+    }else if(dragged.current&&!busy&&dragged.current.id!==target&&event.dataTransfer.getData('application/x-xcenter-file')===dragged.current.id){
+      move(dragged.current,target);
+    }
+    dragged.current=null;
+  }
+  function folderTarget(target:string|null){
+    return {
+      onDragOver:(event:DragEvent)=>{event.preventDefault();event.stopPropagation();setDropTarget(target??'root');},
+      onDragLeave:()=>setDropTarget(null),
+      onDrop:(event:DragEvent)=>drop(event,target),
+    };
+  }
+  function showEntryMenu(entry:{id:string;name:string;folder:boolean;secure?:boolean}){
+    if(selection.selection)return;
+
+    if(busy||selection.selection)return;
+    showContext(entry.name,undefined,[
+      {text:'Select',onPress:()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([entry]);}},
+      {text:'Rename',onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'name');return;}if(photoLibrary&&!entry.folder){setThumbnailAction({...entry,action:'rename'});return;}setCreating(false);setRenaming(entry);}},
+      {text:'Move',onPress:()=>chooseMove(entry)},
+      ...(!entry.folder?[{text:'Download original',onPress:()=>{window.location.assign('/account/files/'+entry.id);}}]:[]),
+      ...(!entry.folder&&!insideSecure?[{text:'Share',onPress:()=>{if(photoLibrary)setThumbnailAction({...entry,action:'share'});else{setSelectedPhoto(entry.id);setSharing(entry.id);}setFriends([]);void api('friends').then(result=>setFriends(result.friends)).catch(error=>setStatus(notice(error)));}}]:[]),
+      {text:'Delete',style:'destructive',onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'delete');return;}void confirmAction('Permanently remove '+entry.name+'?').then(ok=>{if(ok)change(async()=>{const result=await api('files/'+(entry.folder?'folders/':'')+entry.id+(entry.folder?'?recursive=1':''),{},'DELETE');if(entry.folder)await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup);},'Item removed.');});}},
+      {text:'Cancel',style:'cancel'}
+    ]);
+  }
+  function entryMenuProps(entry:{id:string;name:string;folder:boolean;secure?:boolean}){
+    const cancel=()=>{if(press.current)clearTimeout(press.current.timer);press.current=null;};
+    return {
+      onContextMenu:(event:MouseEvent)=>{event.preventDefault();cancel();held.current=false;showEntryMenu(entry);},
+      onPointerDown:(event:PointerEvent)=>{if(event.button!==0||event.pointerType==='mouse'&&!matchMedia('(max-width:650px)').matches)return;cancel();held.current=false;press.current={x:event.clientX,y:event.clientY,timer:setTimeout(()=>{held.current=true;showEntryMenu(entry);},500)};},
+      onPointerMove:(event:PointerEvent)=>{if(press.current&&Math.hypot(event.clientX-press.current.x,event.clientY-press.current.y)>10)cancel();},
+      onPointerUp:cancel,onPointerCancel:cancel,onPointerLeave:cancel,
+      onClickCapture:(event:MouseEvent)=>{if(held.current){event.preventDefault();event.stopPropagation();held.current=false;}},
+      onKeyDown:(event:React.KeyboardEvent)=>{if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){event.preventDefault();showEntryMenu(entry);}}
+    };
+  }
+  function nameField(label:string,value:string,submit:(name:string)=>void,cancel:()=>void){
+    return <form className="xc-file-name-form" onSubmit={event=>{
+      event.preventDefault();
+      const name=String(new FormData(event.currentTarget).get('name')??'').trim();
+      if(name)submit(name);
+    }} onKeyDown={event=>{if(event.key==='Escape')cancel();}}>
+      <input name="name" autoFocus aria-label={label} defaultValue={value} maxLength={160} required/>
+      <button type="submit" className="xc-file-icon" aria-label="Save name" disabled={busy}><Check size={17}/></button>
+      <button type="button" className="xc-file-icon" aria-label="Cancel" onClick={cancel}><X size={17}/></button>
+    </form>;
+  }
+  if(!state&&!protection&&!status)return <Skeleton kind={summary?'storage':'files'} label={summary?'Loading storage':'Loading your files'}/>;
+  if(container){
+    const app=state?.appContainers?.find(item=>item.client===container&&(item.canBrowse??item.canManage));
+    if(app)return <AppFileContainer app={app}/>;
+    return <section className="xc-card xc-pad"><a href="/files">Back to your files</a><p role="status">{status||(state?'App folder unavailable.':'Loading folder…')}</p></section>;
+  }
+  return <section className="xc-card xc-pad" data-selecting={!!selection.selection} data-file-drop={dragging||undefined}
+    onDragOver={summary?undefined:event=>{
+      if(event.dataTransfer.types.includes('Files')){event.preventDefault();setDragging(true);}
+    }}
+    onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDragging(false);}}
+    onDrop={summary?undefined:event=>drop(event)}>
     <div className="xc-row-head"><span className="xc-symbol xc-lavender">{summary?<HardDrive size={21}/>:<File size={21}/>}</span>
       <div><h2>{summary?'Account storage':'Your private files'}</h2><p>{summary?'Files, app containers and other data in this account.':'Uploads are available only in your X-Center ID account.'}</p></div></div>
     {state && summary && <><div className="xc-storage"><strong>{formatBytes(state.used)}</strong><span> of {formatBytes(state.limit)} used</span></div>
@@ -78,251 +595,251 @@ export function FilesPage({ summary=false }: { summary?:boolean }) {
       </div>
       <ul className="xc-storage-legend">{storageCategories.map(([id,label,color])=><li key={id}><span style={{backgroundColor:color}}/>{label}<strong>{formatBytes(state.categories[id]??0)}</strong></li>)}</ul>
       {!!state.appContainers?.length&&<div className="xc-stack"><h3>App containers in your account</h3>
-        {state.appContainers.map(app=><div className="xc-list-row" key={app.client}><span>{app.name}</span><strong>{formatBytes(app.bytes)}</strong></div>)}</div>}
+        {state.appContainers.map(app=><div className="xc-list-row" key={app.client}><div className="xc-row-head"><AppIcon icon={app.icon}/><span>{app.name}</span></div><strong>{formatBytes(app.bytes)}</strong></div>)}</div>}
       </>}
 
     {!summary && <>
-      <nav className="xc-actions xc-file-path" aria-label="Current folder">
-        <a href={folderPath(null)} aria-current={folder?undefined:'page'}>Your files</a>
-        {state?.breadcrumbs.map(item=><a key={item.id} href={folderPath(item.id)} aria-current={item.id===folder?'page':undefined}>{item.name}</a>)}
-      </nav>
-      <div className="xc-actions">
-        <label className="xc-button xc-primary"><FileUp size={17}/> Upload file<input className="xc-sr" type="file" disabled={busy} onChange={upload}/></label>
-        <button className="xc-button xc-secondary" type="button" onClick={()=>setCreating(!creating)} disabled={busy}><FolderPlus size={17}/> New folder</button>
-      </div>
-      {creating&&<form className="xc-inline-form" onSubmit={event=>{
-        event.preventDefault();
-        const name=new FormData(event.currentTarget).get('name');
-        change(()=>api('files/folders',{name,folder}),'Folder created.');
-      }}><label>Folder name<input name="name" maxLength={160} required/></label>
-        <button className="xc-button xc-primary" disabled={busy}>Create folder</button>
-      </form>}
-      {state?.folders.map(item=><div className="xc-list-row" key={item.id}>
-        <a className="xc-row-head" href={folderPath(item.id)}><Folder size={18}/><strong>{item.name}</strong></a>
-        <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{
-          if(confirm!==item.id){setConfirm(item.id);return;}
-          change(()=>api('files/folders/'+item.id,{},'DELETE'),'Folder removed.');
-        }} aria-label={confirm===item.id?'Confirm permanently removing '+item.name:'Remove folder '+item.name}><Trash2 size={16}/>{confirm===item.id?'Confirm removal':null}</button>
-      </div>)}
-      {state?.files.map(file=><div className="xc-list-row" key={file.id}>
-        <div className="xc-file-meta"><a href={'/account/files/'+file.id}><strong>{file.name}</strong></a><p>{size(file.size)} · {date(file.created)}</p></div>
-        <div className="xc-actions">
-        <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{
-          if(sharing===file.id){setSharing('');return;}
-          setSharing(file.id);setFriends([]);
-          void api('friends').then(result=>setFriends(result.friends)).catch(error=>setStatus(notice(error)));
-        }}>Share</button>
-        <a className="xc-button xc-secondary" href={'/account/files/'+file.id} aria-label={'Download '+file.name}><Download size={16}/></a>
-        <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{
-          if(confirm!==file.id){setConfirm(file.id);return;}
-          change(()=>api('files/'+file.id,{},'DELETE'),'File removed.');
-        }} aria-label={confirm===file.id?'Confirm permanently removing '+file.name:'Remove '+file.name}><Trash2 size={16}/>{confirm===file.id?'Confirm removal':null}</button></div>
-        {sharing===file.id&&<div className="xc-stack">
-          {!friends.length&&<p>Find or invite a friend from Friends.</p>}
-          {friends.map(friend=><button type="button" className="xc-button xc-secondary" key={friend.id} disabled={busy}
-            onClick={()=>change(async()=>{await api('files/shared',{file:file.id,friend:friend.id});setSharing('');},'Access granted.')}>Share with @{friend.username}</button>)}
-        </div>}
+      <div className="xc-file-toolbar">
+        <nav className="xc-actions xc-file-path" aria-label="Current folder">
+          <a href={folderPath(null)} {...folderTarget(null)} data-file-target={dropTarget==='root'||undefined} onClick={event=>{event.preventDefault();goTo(null);}} aria-current={folder?undefined:'page'}>Your files</a>
+          {state?.breadcrumbs.map(item=><a key={item.id} href={folderPath(item.id)} {...folderTarget(item.id)} data-file-target={dropTarget===item.id||undefined} onClick={event=>{event.preventDefault();goTo(item.id);}} aria-current={item.id===folder?'page':undefined}>{item.name}</a>)}
+        </nav>
+        <div className="xc-file-toolbar-actions">
+        {selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(picked.length===selectable.length?[]:selectable)}>{selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All'}</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>Cancel</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>Select</button>}
 
-      </div>)}
-      {state?.files.length===0 && state.folders.length===0 && <div className="xc-empty">This folder is empty.</div>}
+        {secureHere&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
+          onClick={()=>manageFolder(secureHere)}><Settings2 size={18}/></button>}
+        <label className="xc-file-icon" title={photoLibrary?"Add photos":anyLibrary?"Add to "+libraryLabel(folderKind).toLowerCase():"Upload files"}><FileUp size={19} aria-hidden="true"/>
+          <input className="xc-sr" type="file" multiple accept={libraryAccept(folderKind)} aria-label={photoLibrary?"Add photos":anyLibrary?"Add files":"Upload files"} disabled={busy||!state} onChange={upload}/>
+        </label>
+        </div>
+      </div>
+      {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(value=>!value)}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
+      {specializedLibrary&&folderKind&&<LibraryViewer
+        key={folder??'root'}
+        persistentLibraryId={
+          folder&&state&&
+          !state.breadcrumbs.some(item=>item.secure||item.hidden)
+            ?folder:undefined
+        }
+        kind={folderKind} items={state?.files??[]} mediaBase="/account/files" apiPrefix="files" canEdit={!busy}
+        selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
+        onDownload={item=>window.location.assign('/account/files/'+item.id)}
+        onRename={async(item,name)=>{
+          setBusy(true);
+          try{
+            await api('files/'+item.id,{name},'PATCH');
+            await load();
+            setStatus('File renamed.');
+          }finally{setBusy(false);}
+        }}
+        onShare={item=>{setFriends([]);setThumbnailAction({id:item.id,name:item.name,action:'share'});void api('friends').then(result=>setFriends(result.friends??[])).catch(error=>setStatus(notice(error)));}}
+        onMove={item=>chooseMove({...item,folder:false})}
+        onDelete={item=>void confirmAction('Permanently remove '+item.name+'?').then(ok=>{if(ok)change(()=>api('files/'+item.id,{},'DELETE'),'File removed.');})}
+        onCreateFile={createLibraryFile} onRefresh={load}/>}
+      {selection.selection&&<div className="xc-file-selection-bar" aria-label="Selection actions">
+        <span role="status">{picked.length} selected</span>
+        <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={()=>void api('files/destinations').then(result=>{setDestinations(result.folders);setBulkAction('move');}).catch(error=>setStatus(notice(error)))}>Move</button>
+        <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||insideSecure||selection.working} onClick={()=>void api('friends').then(result=>{setFriends(result.friends);setBulkAction('share');}).catch(error=>setStatus(notice(error)))}>Share</button>
+        <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||selection.working} onClick={()=>{for(const item of picked){const link=document.createElement('a');link.href='/account/'+selectionPath(item);link.download=item.name;document.body.append(link);link.click();link.remove();}}}>Download</button>
+        <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={async()=>{if(await confirmAction('Permanently remove '+picked.length+' selected items and any folder contents?'))await applySelection('delete');}}>Delete</button>
+        {picked.length>0&&!fileOnly&&<small>Share and Download are available for files.</small>}
+        {picked.length>0&&!canMutateSelection&&<small>Open a secure folder to authorize moving or deleting it.</small>}
+      </div>}
+      {bulkAction&&selection.selection&&<dialog ref={bulkDialog} className="xc-intro xc-release-dialog" aria-label={bulkAction==='move'?'Move selected items':'Share selected files'} onCancel={event=>{event.preventDefault();if(!selection.working)setBulkAction(null);}}>
+        {bulkAction==='move'?<DestinationPicker
+          folders={destinations}
+          items={picked.map(item=>destinationFile(item,folderKind))}
+          current={folder}
+          busy={selection.working}
+          onConfirm={target=>void applySelection('move',target)}
+          onCancel={()=>setBulkAction(null)}
+        />:<div className="xc-stack">
+          <h2>Share selected files</h2>
+          <div className="xc-share-friend-list">{friendSearch}{matchingFriends.length?matchingFriends.map(friend=><button key={friend.id} type="button" className="xc-button xc-secondary xc-share-friend-row" disabled={selection.working} onClick={()=>void applySelection('share',friend.id)}>
+            <span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={18}/>}</span>
+            <span className="xc-identity-label"><strong>@{friend.username}</strong><TrustBadges compact verified={friend.verified} admin={friend.admin}/></span>
+          </button>):<p>{friends.length?'No matching friends.':'No friends available.'}</p>}</div>
+          <div className="xc-actions"><button type="button" className="xc-button xc-secondary" disabled={selection.working} onClick={()=>setBulkAction(null)}>Cancel</button></div>
+        </div>}
+      </dialog>}
+      {!specializedLibrary&&<>
+      <table className={photoLibrary?"xc-file-table xc-photo-library":"xc-file-table"}>
+        <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col" className="xc-file-date">Added</th><th scope="col"><span className="xc-sr">Actions</span></th></tr></thead>
+        <tbody>
+        {state&&!anyLibrary&&<tr><td colSpan={4}>{creating?<div className="xc-file-name">{secureCreation?<LockKeyhole size={18}/>:<Folder size={18}/>}
+          <form className="xc-file-name-form" onSubmit={event=>{event.preventDefault();void createFolder();}}
+            onKeyDown={event=>{if(event.key==='Escape'){setCreating(false);setDraftName('');}}}>
+            <input autoFocus aria-label="New folder name" value={draftName} onChange={event=>setDraftName(event.target.value)} autoComplete="off" maxLength={160} required/>
+            <button type="button" className="xc-file-icon xc-folder-secure-toggle" aria-label="Library" title="Library" aria-pressed={photoCreation} onClick={()=>setPhotoCreation(!photoCreation)}><Library size={17}/></button>
+            {state.secureFolders&&<button type="button" className="xc-file-icon xc-folder-secure-toggle" aria-label="Secure folder" title="Secure folder"
+              aria-pressed={secureCreation} onClick={()=>setSecureCreation(!secureCreation)}><LockKeyhole size={17}/></button>}
+            <button type="submit" className="xc-file-icon" aria-label="Save name" disabled={busy}><Check size={17}/></button>
+            <button type="button" className="xc-file-icon" aria-label="Cancel" disabled={busy} onClick={()=>{setCreating(false);setDraftName('');}}><X size={17}/></button>
+          </form>
+          </div>:<button type="button" className="xc-file-new" onClick={()=>{setDraftName('');setSecureCreation(false);setPhotoCreation(false);setCreating(true);setRenaming(null);}} disabled={busy}><FolderPlus size={18}/> New folder</button>}</td></tr>}
+        {!folder&&state?.appContainers?.filter(app=>app.showInFiles).map(app=><tr key={app.client}>
+          <td>{(app.canBrowse??app.canManage)?<a className="xc-file-name" href={'/files?app='+encodeURIComponent(app.client)}><AppIcon icon={app.icon} compact/><strong>{app.name}</strong></a>
+            :<div className="xc-file-name"><AppIcon icon={app.icon} compact/><strong>{app.name}</strong></div>}</td>
+          <td>{formatBytes(app.bytes)}</td><td className="xc-file-date">—</td><td/>
+        </tr>)}
+        {state?.folders.map(item=><tr className="xc-context-row" {...entryMenuProps({...item,folder:true})} key={item.id} draggable={!selection.selection&&!renaming&&!busy} {...folderTarget(item.id)}
+          data-file-target={dropTarget===item.id||undefined} onDragStart={event=>startDrag(event,{...item,folder:true})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
+          <td>{selection.selection?<button className="xc-file-name xc-file-selection-choice" aria-pressed={selection.selection.has(item.id)} disabled={selection.working} onClick={()=>selection.toggle(item.id)}>{mark(item.id)}<Folder size={18}/><strong>{item.name}</strong></button>:renaming?.id===item.id?<div className="xc-file-name"><Folder size={18}/>
+            {nameField('Folder name',renaming.name,name=>change(()=>api('files/folders/'+item.id,{name},'PATCH'),'Folder renamed.'),()=>setRenaming(null))}
+          </div>:<a className="xc-file-name" href={folderPath(item.id)} onClick={event=>{event.preventDefault();goTo(item.id);}}>
+              {folderBadge(item)}<strong>{item.name}</strong></a>}</td>
+          <td>{formatBytes(item.size??0)}</td><td className="xc-file-date">—</td><td><button className="xc-compact-file-menu xc-file-icon" aria-label={'Actions for '+item.name} onClick={()=>showEntryMenu({...item,folder:true})}><Settings2 size={17}/></button><div className="xc-file-actions">
+            <button className="xc-file-icon" aria-label={'Rename '+item.name} onClick={()=>{if(item.secure){manageFolder(item,'name');return;}setCreating(false);setRenaming(item);}} disabled={busy}><Pencil size={16}/></button>
+            <button type="button" className="xc-file-icon" aria-label={'Move '+item.name} disabled={busy} onClick={()=>chooseMove({...item,folder:true})}><FolderInput size={16}/></button>
+            <button type="button" className="xc-file-icon" disabled={busy} onClick={async()=>{
+              if(item.secure){manageFolder(item,'delete');return;}
+              if(!await confirmAction('Permanently remove '+item.name+' and everything inside it?'))return;
+              change(async()=>{
+                const result=await api('files/folders/'+item.id+'?recursive=1',{},'DELETE');
+                if(!await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup))return 'Folder removed. Remove any remaining saved folder passkeys in your password manager.';
+              },'Folder and contents removed.');
+            }} aria-label={'Remove folder '+item.name}><Trash2 size={16}/></button>
+          </div></td>
+        </tr>)}
+        {transfers.rows.filter(row=>row.folder===folder).map(row=><tr key={'upload-'+row.key}>
+          <td><div className="xc-file-name"><File size={18}/><strong>{row.name}</strong></div></td><td>{formatBytes(row.size)}</td>
+          <td className="xc-file-date">—</td><td><div className="xc-file-actions xc-transfer">
+            <div><progress aria-label={'Upload progress for '+row.name} max={Math.max(row.size,1)} value={row.sent}/>
+              <small>{row.size?Math.floor(row.sent/row.size*100):0}% ({formatBytes(row.sent)} / {formatBytes(row.size)})</small></div>
+            <button type="button" className="xc-file-icon" disabled={row.finishing} aria-label={'Cancel upload of '+row.name} onClick={()=>transfers.cancel(row.key)}><X size={16}/></button>
+          </div></td>
+        </tr>)}
+        {(photoLibrary?photoItems:state?.files)?.map(file=><FileTableRows key={file.id}>
+          <tr {...entryMenuProps({...file,folder:false})} className={photoLibrary?"xc-photo-row":"xc-context-row"} draggable={!selection.selection&&!renaming&&!busy} onDragStart={event=>startDrag(event,{...file,folder:false})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
+            <td>{selection.selection?<button className={photoLibrary?"xc-photo-tile":"xc-file-name xc-file-selection-choice"} aria-label={file.name} aria-pressed={selection.selection.has(file.id)} disabled={selection.working} onClick={()=>selection.toggle(file.id)}>{mark(file.id)}{photoLibrary?<PhotoPreview id={file.id} name={file.name}/>:<><File size={18}/><strong>{file.name}</strong></>}</button>:renaming?.id===file.id?<div className="xc-file-name"><File size={18}/>
+              {nameField('File name',renaming.name,name=>change(()=>api('files/'+file.id,{name},'PATCH'),'File renamed.'),()=>setRenaming(null))}
+            </div>:photoLibrary?<button type="button" className="xc-photo-tile" aria-label={'View '+file.name}  onClick={()=>openPhoto(file.id)}><PhotoPreview key={folder+file.id} id={file.id} name={file.name}/>{file.favorite&&<Star className="xc-photo-star" size={17} aria-label="Favorite"/>}</button>:<a className="xc-file-name" href={'/account/files/'+file.id}><File size={18}/><strong>{file.name}</strong></a>}</td>
+            <td>{formatBytes(file.size)}</td><td className="xc-file-date">{date(file.created)}</td>
+            <td>{!photoLibrary&&<button className="xc-compact-file-menu xc-file-icon" aria-label={'Actions for '+file.name} onClick={()=>showEntryMenu({...file,folder:false})}><Settings2 size={17}/></button>}<div className="xc-file-actions">
+              {photoLibrary&&<a className="xc-file-icon" href={'/account/files/'+file.id} aria-label={'Download '+file.name}><FileUp size={16}/></a>}
+              <button className="xc-file-icon" aria-label={'Rename '+file.name} onClick={()=>{setCreating(false);setRenaming(file);}} disabled={busy}><Pencil size={16}/></button>
+              {!insideSecure&&<button type="button" className="xc-file-icon" aria-label={'Share '+file.name} disabled={busy} onClick={()=>{
+                if(sharing===file.id){setSharing('');return;}
+                setSharing(file.id);setFriends([]);
+                void api('friends').then(result=>setFriends(result.friends)).catch(error=>setStatus(notice(error)));
+              }}><UserRound size={16}/></button>}
+              <button type="button" className="xc-file-icon" aria-label={'Move '+file.name} disabled={busy} onClick={()=>chooseMove({...file,folder:false})}><FolderInput size={16}/></button>
+              <button type="button" className="xc-file-icon" disabled={busy} onClick={()=>{
+                if(confirm!==file.id){setConfirm(file.id);return;}
+                change(()=>api('files/'+file.id,{},'DELETE'),'File removed.');
+              }} aria-label={confirm===file.id?'Confirm permanently removing '+file.name:'Remove '+file.name}>{confirm===file.id?<Check size={16}/>:<Trash2 size={16}/>}</button>
+            </div></td>
+          </tr>
+          {sharing===file.id&&(!photoLibrary||selectedPhoto===file.id)&&<tr><td colSpan={4}><div className="xc-stack">
+            {!friends.length&&<p>Find or invite a friend from Friends.</p>}
+            {friendSearch}{matchingFriends.map(friend=><button type="button" className="xc-button xc-secondary" key={friend.id} disabled={busy}
+              onClick={()=>change(async()=>{await api('files/shared',{file:file.id,friend:friend.id});setSharing('');},'Access granted.')}>Share with @{friend.username}</button>)}
+          </div></td></tr>}
+        </FileTableRows>)}
+        </tbody>
+      </table>
+      </>}
+      {photoLibrary&&favoritesOnly&&!photoItems.length&&<div className="xc-empty">No favorite photos.</div>}
+      {!specializedLibrary&&transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">This folder is empty.</div>}
     </>}
+    {thumbnailAction&&<dialog ref={thumbnailDialog} className="xc-intro xc-release-dialog" aria-label={thumbnailAction.action==='rename'?'Rename file':'Share file'} onCancel={event=>{event.preventDefault();setThumbnailAction(null);}}>
+      <h2>{thumbnailAction.action==='rename'?'Rename file':'Share file'}</h2>
+      {thumbnailAction.action==='rename'?<form className="xc-stack" onSubmit={event=>{event.preventDefault();const name=String(new FormData(event.currentTarget).get('name')??'').trim();if(name)change(async()=>{await api('files/'+thumbnailAction.id,{name},'PATCH');setThumbnailAction(null);},'File renamed.');}}>
+        <label>File name<input name="name" defaultValue={thumbnailAction.name} required maxLength={160}/></label>
+        <button className="xc-button xc-primary" disabled={busy}>Save</button>
+      </form>:<div className="xc-share-friend-list">{friendSearch}{matchingFriends.length?matchingFriends.map(friend=><button key={friend.id} type="button" className="xc-button xc-secondary xc-share-friend-row" disabled={busy} onClick={()=>change(async()=>{await api('files/shared',{file:thumbnailAction.id,friend:friend.id});setThumbnailAction(null);},'Access granted.')}>
+        <span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={18}/>}</span>
+        <span className="xc-identity-label"><strong>@{friend.username}</strong><TrustBadges compact verified={friend.verified} admin={friend.admin}/></span>
+      </button>):<p>{friends.length?'No matching friends.':'No friends available.'}</p>}</div>}
+      <button className="xc-button xc-secondary" onClick={()=>setThumbnailAction(null)}>Cancel</button>
+    </dialog>}
+    {photoLibrary&&viewPhoto&&photoItems.some(file=>file.id===viewPhoto)&&<dialog ref={photoDialog} className="xc-photo-viewer" data-immersive={immersive} tabIndex={-1} aria-label="Photo preview" onCancel={event=>{event.preventDefault();if(photoAction)setPhotoAction(null);else if(immersive)setImmersive(false);else setViewPhoto(null);}} onKeyDown={event=>{if(!photoAction&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();scrollPhoto(photoIndex+(event.key==='ArrowLeft'?-1:1));}}}>
+      <header className="xc-photo-header"><button className="xc-photo-control" aria-label="Back" onClick={()=>setViewPhoto(null)}><ChevronLeft/></button><div className="xc-photo-heading"><strong title={currentPhoto?.name}>{currentPhoto?.name}</strong>{photoDetails.shootTime&&<small>{photoDetails.shootTime}</small>}{photoDetails.location&&<small>{photoDetails.location}</small>}</div><button className="xc-photo-control" aria-label="Photo options" onClick={()=>setPhotoAction(photoAction?'menu'===photoAction?null:'menu':'menu')}><Ellipsis/></button></header>
+      <div className="xc-photo-carousel-wrap">
+        <div ref={photoTrack} className="xc-photo-carousel" onScroll={()=>{clearTimeout(photoScrollTimer.current);photoScrollTimer.current=setTimeout(()=>{const track=photoTrack.current;if(!track)return;const item=photoItems[Math.round(track.scrollLeft/track.clientWidth)];if(item){setViewPhoto(item.id);}},100);}}>
+          {photoItems.map((file,index)=><div key={file.id} className="xc-photo-slide" aria-hidden={index!==photoIndex}>{Math.abs(index-photoIndex)<=1&&(index===photoIndex&&isVideo(file.name)?<MediaPlayer
+          key={file.id}
+          id={file.id}
+          name={file.name}
+          libraryId={folder??undefined}
+          allowExternalMedia={!!(
+            folder&&state&&
+            !state.breadcrumbs.some(item=>item.secure||item.hidden)
+          )}
+          cache={photoViewerCache} paused={!!photoAction} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<button type="button" className="xc-photo-media-surface" tabIndex={index===photoIndex?0:-1} aria-label={immersive?"Show preview controls":"Hide preview controls"} onClick={toggleImmersive}><PhotoPreview
+      id={file.id}
+      name={file.name}
+      full={!isGif(file.name)||index===photoIndex}
+      cache={photoViewerCache}
+      reportDetails={index===photoIndex}
+      onDetails={setPhotoDetails}
+    /></button>)}</div>)}
+        </div>
+        <button type="button" className="xc-photo-edge xc-photo-left" aria-label="Previous" disabled={photoIndex<=0} onClick={()=>scrollPhoto(photoIndex-1)}><ChevronLeft size={28}/></button>
+        <button type="button" className="xc-photo-edge xc-photo-right" aria-label="Next" disabled={photoIndex>=photoItems.length-1} onClick={()=>scrollPhoto(photoIndex+1)}><ChevronRight size={28}/></button>
+      </div>
+      <div className="xc-photo-strip">{photoItems.map((file,i)=><button key={file.id} aria-label={'View '+file.name} aria-current={i===photoIndex} onClick={()=>scrollPhoto(i)}><PhotoPreview id={file.id} name={file.name}/></button>)}</div>
+      <footer className="xc-photo-footer">
+        <button className="xc-photo-control" aria-label="Share original" onClick={()=>{const file=currentPhoto;if(!file)return;void (async()=>{if(navigator.share&&file.size<=32*1024*1024){const response=await fetch('/account/files/'+file.id,{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error('Photo unavailable.');const original=new globalThis.File([await response.blob()],file.name);if(navigator.canShare?.({files:[original]})){await navigator.share({files:[original]});return;}}window.location.assign('/account/files/'+file.id);})().catch(error=>{if(error.name!=='AbortError')setPhotoError(notice(error));});}}><Share2/></button>
+        <button className="xc-photo-control xc-photo-favorite" disabled={photoBusy} onClick={()=>void photoMutation({favorite:!currentPhoto?.favorite})}>{currentPhoto?.favorite?<StarOff/>:<Star/>}{currentPhoto?.favorite?'Unfavorite':'Favorite'}</button>
+        <button className="xc-photo-control xc-photo-danger" aria-label="Delete photo" onClick={()=>setPhotoAction('delete')}><Trash2/></button>
+      </footer>
+      {photoAction&&photoAction!=='edit'&&<div className="xc-photo-actions-panel" aria-label="Photo actions">
+        {photoAction==='menu'?<><button disabled={!!currentPhoto&&isVideo(currentPhoto.name)&&!mediaDuration} onClick={()=>setPhotoAction('edit')}><Pencil/>Edit media</button>{currentPhoto&&isVideo(currentPhoto.name)&&<button disabled={!mediaDuration||photoBusy} onClick={()=>saveMedia({kind:'frame',time:mediaTime})}>Export current frame</button>}<button onClick={()=>{setPhotoName(currentPhoto?.name??'');setPhotoAction('rename');}}><Pencil/>Rename</button><button onClick={()=>{setPhotoTarget(folder??'');setPhotoAction('move');void api('files/destinations').then(r=>setDestinations(r.folders)).catch(e=>setPhotoError(notice(e)));}}><FolderInput/>Move</button>{!insideSecure&&<button onClick={()=>{setFriends([]);setPhotoAction('friend');void api('friends').then(r=>setFriends(r.friends)).catch(e=>setPhotoError(notice(e)));}}><UserRound/>Share with friend</button>}<button onClick={()=>setPhotoAction('delete')}><Trash2/>Delete</button></>:
+        photoAction==='rename'?<><label>File name<input value={photoName} onChange={e=>setPhotoName(e.target.value)}/></label><button disabled={photoBusy||!photoName.trim()} onClick={()=>void photoMutation({name:photoName.trim()})}><Check/>Save</button></>:
+        photoAction==='move'?<DestinationPicker
+          folders={destinations}
+          items={[{id:currentPhoto?.id,libraryKind:'photos'}]}
+          current={folder}
+          busy={photoBusy}
+          onConfirm={target=>void photoMutation({folder:target},true)}
+        />:
+        photoAction==='friend'?<div className="xc-share-friend-list">{friendSearch}{matchingFriends.length?matchingFriends.map(friend=><button key={friend.id} disabled={photoBusy} onClick={()=>void photoMutation({friend:friend.id},false,'friend')}><span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={16}/>}</span>@{friend.username}</button>):<p>{friends.length?'No matching friends.':'No friends available.'}</p>}</div>:
+        <><p>Delete this photo permanently?</p><button className="xc-photo-danger" disabled={photoBusy} onClick={()=>void photoMutation({},true,'DELETE')}><Trash2/>Delete</button></>}
+        <button onClick={()=>setPhotoAction(null)}><X/>Cancel</button>
+      </div>}
+      {photoAction==='edit'&&currentPhoto&&<MediaEditor id={currentPhoto.id} duration={mediaDuration} video={isVideo(currentPhoto.name)} busy={photoBusy} onSave={saveMedia} onCancel={()=>setPhotoAction(null)} onExportFrame={time=>void saveMedia({kind:'frame',time})}/>}
+      {photoError&&<p className="xc-photo-error" role="alert">{photoError}</p>}
+    </dialog>}
+    {protection&&<SecureFolderDialog key={protection.kind+('folder' in protection?protection.folder:'')} task={protection}
+      complete={finishProtection} cancel={()=>{const blocked=protection.kind==='unlock';setProtection(null);if(blocked)goTo(null);}}/>}
+    {moving&&<dialog className="xc-intro xc-release-dialog" ref={moveDialog} aria-labelledby="move-heading" onCancel={event=>{event.preventDefault();setMoving(null);}}>
+      <h2 id="move-heading">Move {moving.name}</h2>
+      <DestinationPicker
+        folders={destinations}
+        items={[destinationFile(
+          moving.folder?moving:
+            state?.files.find(file=>file.id===moving.id)??moving,
+          folderKind
+        )]}
+        current={folder}
+        busy={busy}
+        onConfirm={target=>{
+          move(moving,target);
+          setMoving(null);
+        }}
+        onCancel={()=>setMoving(null)}
+      />
+    </dialog>}
     {status && <p role="status">{status}</p>}
   </section>;
 }
 
-const mailLocation=()=>/^\/mail\/([0-9a-f-]{36})$/.exec(window.location.pathname)?.[1]??null;
-
-export function MailPage({ account }:{account:Account}) {
-  const [messages,setMessages]=useState<{id:string;received:number;size:number;subject?:string;from?:string;preview?:string}[]|null>(null);
-  const [inboxCursor,setInboxCursor]=useState<string|null>(null);
-  const [selecting,setSelecting]=useState(false);
-  const [selected,setSelected]=useState<string[]>([]);
-  const [confirmSelection,setConfirmSelection]=useState(false);
-  const [status,setStatus]=useState('');
-  const [messageId,setMessageId]=useState(mailLocation);
-  const [loaded,setLoaded]=useState<{id:string;message:MailMessage}|null>(null);
-  const open=loaded?.id===messageId?loaded:null;
-  const [confirmDelete,setConfirmDelete]=useState(false);
-  const [premiumAliases,setPremiumAliases]=useState(false);const [aliasName,setAliasName]=useState('');const [creatingAlias,setCreatingAlias]=useState(false);
-  const [aliases,setAliases]=useState<PrivateAddress[]>([]);
-  const [confirmAlias,setConfirmAlias]=useState('');
-  const [compose,setCompose]=useState(false);
-  const [draft,setDraft]=useState({to:'',subject:'',text:''});
-  const [sender,setSender]=useState('');
-  const [busy,setBusy]=useState(false);
-  const [formatted,setFormatted]=useState(false);
-  const [attachment,setAttachment]=useState<{name:string;content:string}|undefined>();
-  const [deliveryError,setDeliveryError]=useState('');
-  const dialog=useRef<HTMLDialogElement>(null);
-  const editor=useRef<HTMLTextAreaElement>(null);
-  const filePicker=useRef<HTMLInputElement>(null);
-  function wrapSelection(marker:string){
-    const field=editor.current;
-    if(!field)return;
-    const {selectionStart:start,selectionEnd:end}=field;
-    setFormatted(true);
-    setDraft(value=>({...value,text:value.text.slice(0,start)+marker+value.text.slice(start,end)+marker+value.text.slice(end)}));
-    requestAnimationFrame(()=>{field.focus();field.setSelectionRange(start+marker.length,end+marker.length);});
-  }
-  useEffect(()=>{void api('inbox').then(result=>{
-    setMessages(result.messages);setInboxCursor(result.nextCursor??null);
-  }).catch(error=>setStatus(notice(error)));},[]);
-  useEffect(()=>{
-    if(account.canReceiveMail)void api('mail/aliases').then(result=>{setAliases(result.aliases);setPremiumAliases(result.premium);}).catch(()=>{});
-  },[account.canReceiveMail]);
-  useEffect(()=>{if(compose&&!dialog.current?.open)dialog.current?.showModal();},[compose]);
-  useEffect(()=>{
-    const sync=()=>{setStatus('');setConfirmDelete(false);setMessageId(mailLocation());};
-    window.addEventListener('popstate',sync);
-    return ()=>window.removeEventListener('popstate',sync);
-  },[]);
-  useEffect(()=>{
-    if(!messageId)return;
-    let current=true;
-    void api('inbox/'+messageId+'/view').then(message=>{
-      if(current)setLoaded({id:messageId,message});
-    }).catch(error=>{if(current)setStatus(notice(error));});
-    return ()=>{current=false;};
-  },[messageId]);
-
-  function returnToInbox() {
-    if(window.history.state?.inboxNavigation) window.history.back();
-    else {
-      window.history.replaceState(null,'','/mail');
-      setMessageId(null);setConfirmDelete(false);
-    }
-  }
-
-  return <section className={'xc-card xc-pad xc-mailbox'+(account.canSendMail?' xc-inbox':'')}>
-    <div className="xc-row-head"><span className="xc-symbol xc-sky"><Mail size={21}/></span><div><h2>{account.mailbox??'X-Center mailbox'}</h2>
-    <p>{messages?'Your private mailbox.':'This address is reserved. Mailbox delivery is unavailable.'}</p></div></div>
-    {messages&&!account.externalMail&&<p>This inbox can receive local X-Center mail. External delivery is unavailable.</p>}
-    {!messageId&&messages?.length===0 && <div className="xc-empty">{accountMessage('inboxEmpty','Your inbox is empty.')}</div>}
-    {messageId&&<button className="xc-button xc-secondary xc-self-start" onClick={()=>{
-      setStatus('');returnToInbox();
-    }}>{accountMessage('backToInbox','Back to inbox')}</button>}
-    {!messageId&&!!messages?.length&&<div className="xc-actions">
-      <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{
-        setSelecting(!selecting);setSelected([]);setConfirmSelection(false);
-      }}>{selecting?'Cancel selection':'Select messages'}</button>
-      {selecting&&<button type="button" className="xc-button xc-secondary" disabled={busy||!selected.length} onClick={()=>{
-        if(!confirmSelection){setConfirmSelection(true);return;}
-        setBusy(true);setStatus('');
-        void api('inbox',{ids:selected},'DELETE').then(({deleted})=>{
-          const ids=new Set(selected);
-          setMessages(previous=>previous?.filter(message=>!ids.has(message.id))??null);
-          setSelecting(false);setSelected([]);setConfirmSelection(false);
-          setStatus(deleted+' messages deleted.');
-        }).catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
-      }}>{confirmSelection?'Confirm permanent deletion':'Delete selected ('+selected.length+')'}</button>}
-    </div>}
-    {open ? <article className="xc-stack">
-      <h3>{open.message.subject || accountMessage('noSubject','(No subject)')}</h3>
-      <p>{open.message.from}</p>{open.message.badges?.verified&&<span className="xc-pill"><BadgeCheck size={16}/> Verified sender</span>}{open.message.badges?.admin&&<span className="xc-pill"><ShieldCheck size={16}/> Administrator</span>}
-      <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{open.message.text}</p>
-      {open.message.attachments.map(file=><a key={file.index} href={'/account/inbox/'+open.id+'/attachments/'+file.index}>{file.name} · {size(file.size)}</a>)}
-      <a href={'/account/inbox/'+open.id}>{accountMessage('downloadEmail','Download original email')}</a>
-      <div className="xc-row-head">
-        <button type="button" disabled={busy} className="xc-button xc-secondary" onClick={()=>{
-          if(!confirmDelete){setConfirmDelete(true);return;}
-          const id=open.id;
-          setBusy(true);
-          void api('inbox/'+id,{},'DELETE').then(()=>{
-            setMessages(previous=>previous?.filter(message=>message.id!==id)??null);
-            window.history.replaceState(null,'','/mail');
-            setMessageId(null);setLoaded(null);setConfirmDelete(false);setStatus(accountMessage('emailDeleted','Email deleted.'));
-          }).catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
-        }}><Trash2 size={18}/> {confirmDelete?accountMessage('confirmEmailDeletion','Confirm permanent deletion'):accountMessage('deleteEmail','Delete email')}</button>
-        {confirmDelete&&<button className="xc-button xc-secondary" disabled={busy} onClick={()=>setConfirmDelete(false)}>{accountMessage('cancel','Cancel')}</button>}
-      </div>
-    </article> : !messageId&&messages?.map(message=><div className="xc-list-row" key={message.id}>
-      <span className="xc-avatar"><UserRound size={18}/></span><div className="xc-mail-preview"><strong>{message.subject||'(No subject)'}</strong><span>{message.from||'Unknown sender'}</span>{message.preview&&<p>{message.preview}</p>}<small>{date(message.received)}</small></div>
-      {selecting?<label><input type="checkbox" checked={selected.includes(message.id)}
-        disabled={busy||(!selected.includes(message.id)&&selected.length>=100)} onChange={event=>{
-          const checked=event.target.checked;
-          setSelected(previous=>checked?[...previous,message.id]:previous.filter(id=>id!==message.id));setConfirmSelection(false);
-        }}/> Select message</label>:
-      <button className="xc-button xc-secondary" disabled={busy} onClick={()=>{
-        setStatus('');
-        window.history.pushState({inboxNavigation:true},'','/mail/'+message.id);
-        setMessageId(message.id);
-      }}>{accountMessage('readEmail','Read email')}</button>}
-    </div>)}
-    {!messageId&&inboxCursor&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{
-      setBusy(true);setStatus('');
-      void api('inbox?cursor='+encodeURIComponent(inboxCursor)).then(result=>{
-        setMessages(previous=>[...(previous??[]),...result.messages]);setInboxCursor(result.nextCursor);
-      }).catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
-    }}>{accountMessage('olderEmail','Load older email')}</button>}
-    {!messageId&&account.externalMailLimits&&<p>External email allowance: {account.externalMailLimits.usedToday} / {account.externalMailLimits.daily??'unlimited'} today · {account.externalMailLimits.usedMonth} / {account.externalMailLimits.monthly??'unlimited'} this month.</p>}
-    {!messageId&&account.canReceiveMail&&<section className="xc-mail-tools"><div className="xc-actions"><button className="xc-button xc-secondary" onClick={()=>setCreatingAlias(!creatingAlias)}>Create private email address</button><a className="xc-button xc-secondary" href="/mail-clients">Mail clients</a></div>{creatingAlias&&<form className="xc-stack" onSubmit={event=>{event.preventDefault();setBusy(true);void api('mail/aliases',{name:aliasName||undefined}).then(()=>api('mail/aliases')).then(result=>{setAliases(result.aliases);setAliasName('');setCreatingAlias(false);setStatus('Private address created.');}).catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));}}>{account.admin&&premiumAliases&&<label>Address name (optional)<input value={aliasName} maxLength={24} pattern="[a-zA-Z][a-zA-Z0-9]{2,23}" onChange={e=>setAliasName(e.target.value)}/></label>}<p>Generate a separate address that delivers to this inbox.</p><button className="xc-button xc-primary" disabled={busy}>Create address</button></form>}</section>}
-    {!messageId&&aliases.length>0&&<section id="private-addresses" className="xc-stack">
-      <h3>{accountMessage('privateAddresses','Hide My Email addresses')} · {aliases.filter(item=>item.active).length} On / {aliases.filter(item=>!item.active).length} Off</h3><p>On forwards incoming mail to your inbox. Off stops new deliveries to that address.</p>
-      {aliases.map(item=><div className="xc-list-row" key={item.address}>
-        <div><strong>{item.address}</strong><p>{item.active?'On · '+(item.premium?'Premium address':'Private address'):'Off · Not receiving mail'}</p><small>{item.clientLabel??(item.client.startsWith('dashboard')?'Created by you':item.client)}</small></div>
-        {!item.active&&<button type="button" className="xc-button xc-secondary" onClick={()=>{if(!window.confirm('Permanently delete '+item.address+'?'))return;void api('mail/aliases/'+item.address+'?permanent=true',{},'DELETE').then(()=>setAliases(items=>items.filter(alias=>alias.address!==item.address))).catch(error=>setStatus(notice(error)));}}>Delete address</button>}
-        {!item.active&&<button className="xc-button xc-secondary" disabled={busy} onClick={()=>{setBusy(true);void api('mail/aliases/'+item.address,{active:true},'PUT').then(()=>api('mail/aliases')).then(r=>{setAliases(r.aliases);setStatus('Private address enabled.');}).catch(e=>setStatus(notice(e))).finally(()=>setBusy(false));}}>Turn on</button>}
-        {item.active&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{
-          if(confirmAlias!==item.address){setConfirmAlias(item.address);return;}
-          setBusy(true);
-          void api('mail/aliases/'+item.address,{},'DELETE').then(()=>api('mail/aliases'))
-            .then(result=>{setAliases(result.aliases);setConfirmAlias('');setStatus('Private address disabled.');})
-            .catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
-        }}>{confirmAlias===item.address?'Confirm stopping delivery':accountMessage('disableAddress','Disable address')}</button>}
-        {confirmAlias===item.address&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setConfirmAlias('')}>{accountMessage('cancel','Cancel')}</button>}
-      </div>)}
-    </section>}
-    {account.canSendMail&&<div className="xc-mail-compose-action">
-      <button type="button" className="xc-button xc-primary" onClick={()=>{setDeliveryError('');setCompose(true);}}><MailPlus size={18}/> {accountMessage('newEmail','New email')}</button>
-    </div>}
-    {compose&&<dialog ref={dialog} className="xc-compose-dialog" aria-labelledby="compose-title"
-      onCancel={event=>{event.preventDefault();if(!busy)setCompose(false);}}>
-      <div className="xc-compose-header"><h2 id="compose-title">{accountMessage('newEmail','New email')}</h2>
-        <button type="button" className="xc-button xc-secondary" aria-label="Close compose" disabled={busy} onClick={()=>setCompose(false)}><X size={19}/></button>
-      </div>
-      <form className="xc-stack" onSubmit={event=>{
-        event.preventDefault();setBusy(true);setDeliveryError('');
-        void api('mail/send',{...draft,from:sender||undefined,formatted,attachment}).then(()=>{
-          setFormatted(false);setAttachment(undefined);
-          setDraft({to:'',subject:'',text:''});setCompose(false);setStatus('Message accepted for delivery.');
-        }).catch(error=>setDeliveryError(notice(error))).finally(()=>setBusy(false));
-      }}>
-        {!account.externalMailSubmission&&<p>Send to a X-Center mailbox.</p>}
-        <label>From<select value={sender} onChange={event=>setSender(event.target.value)}><option value="">{account.mailbox}</option>{aliases.filter(item=>item.active&&item.premium).map(item=><option key={item.address} value={item.address}>{item.address}</option>)}</select></label>
-        <label>{accountMessage('recipient','Recipient')}<input type="email" autoFocus required value={draft.to} onChange={event=>setDraft({...draft,to:event.target.value})}/></label>
-        <label>{accountMessage('subject','Subject')}<input required maxLength={120} value={draft.subject} onChange={event=>setDraft({...draft,subject:event.target.value})}/></label>
-        <label>{accountMessage('message','Message')}<textarea ref={editor} aria-label={accountMessage('message','Message')} required rows={5} value={draft.text} onChange={event=>setDraft({...draft,text:event.target.value})}/></label>
-        <div className="xc-compose-tools" role="group" aria-label="Message tools">
-          <button type="button" className="xc-button xc-secondary" aria-label="Bold selected text" onClick={()=>wrapSelection('**')}><Bold size={18}/></button>
-          <button type="button" className="xc-button xc-secondary" aria-label="Italicize selected text" onClick={()=>wrapSelection('_')}><Italic size={18}/></button>
-          <button type="button" className="xc-button xc-secondary" aria-label="Attach a file up to 256 KB" onClick={()=>filePicker.current?.click()}><Paperclip size={18}/></button>
-        </div>
-        <input hidden ref={filePicker} type="file" onChange={event=>{
-          const file=event.target.files?.[0];event.target.value='';
-          if(!file)return;
-          if(file.size>256*1024 || !file.size){setDeliveryError('Choose a file between 1 byte and 256 KB.');return;}
-          setBusy(true);
-          void fileAsBase64(file).then(content=>{setAttachment({name:file.name,content});setDeliveryError('');})
-            .catch(error=>setDeliveryError(notice(error))).finally(()=>setBusy(false));
-        }}/>
-        {attachment&&<button type="button" className="xc-button xc-secondary" onClick={()=>setAttachment(undefined)}>Remove {attachment.name}</button>}
-        {deliveryError&&<p role="alert">{deliveryError}</p>}
-        <button className="xc-button xc-primary xc-self-start" disabled={busy}>{busy?'Sending…':accountMessage('sendEmail','Send email')}</button>
-      </form>
-    </dialog>}
-    {status&&<p role="status">{status}</p>}
-  </section>;
-}
-
-type AdminApp={id:string;name:string;status:string;callback:string;developerName?:string;repository?:string;verified:boolean};
+type AdminApp=ReviewedRegistration&{icon?:string|null;id:string;name:string;status:string;callback:string;developerName?:string;repository?:string;verified:boolean;administration?:boolean};
 type AdminDeveloper={owner:string;name:string;status:string;githubProfile?:string};
 function AdminContent() {
+  const confirm=useConfirmDialog();
   const [apps,setApps]=useState<AdminApp[]>([]);
   const [developers,setDevelopers]=useState<AdminDeveloper[]>([]);
+  const [inventoryReady,setInventoryReady]=useState(false);
+  const registered=apps.filter(app=>app.status!=='revoked');
+  const appPage=useListPage(registered.length);
+  const developerPage=useListPage(developers.length);
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
   async function refresh(){
-    const inventory=await api('admin/apps');setApps(inventory.apps);setDevelopers(inventory.developers);
+    const inventory=await api('admin/apps');setApps(inventory.apps);setDevelopers(inventory.developers);setInventoryReady(true);
   }
   useEffect(()=>{void refresh().catch(error=>setStatus(notice(error)));},[]);
   function save(path:string,value:object,success:string){
@@ -331,44 +848,62 @@ function AdminContent() {
       .catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
   }
   return <>
+    {!inventoryReady&&!status&&<Skeleton label="Loading developer inventory"/>}
+    <AdminSearch/>
     <AdminAccounts/>
     <AdminUsernameChanges refreshAccounts={refresh}/>
     <AdminSupport/>
+    <AdminStorageDefaults/>
     <AdminStorageVolumes/>
     <section className="xc-card xc-pad"><div className="xc-row-head"><BadgeCheck size={21}/><h2>Developer verification</h2></div>
       {developers.length===0&&<p className="xc-empty">No developer reviews.</p>}
-      {developers.map(developer=><div className="xc-list-row xc-permission-row" key={developer.owner}>
+      {developers.slice(developerPage.start,developerPage.end).map(developer=><div className="xc-list-row xc-permission-row" key={developer.owner}>
         <div><strong>{developer.name}</strong><p>{developer.status==='verified'?'Verified':developer.status==='requested'?'Review requested':'Unverified'}</p>
           {developer.githubProfile&&<a href={developer.githubProfile} target="_blank" rel="noreferrer">Review GitHub profile</a>}</div>
         <IconAction label={developer.status==='verified'?'Remove verification':'Verify developer'} disabled={busy} onClick={()=>
           save('admin/apps',{type:'developer',id:developer.owner,verified:developer.status!=='verified'},'Developer verification updated.')}><BadgeCheck size={20}/></IconAction>
       </div>)}
+      <ListPages state={developerPage} label="Developers"/>
     </section>
     <section className="xc-card xc-pad"><div className="xc-row-head"><BadgeCheck size={21}/><h2>Registered apps</h2></div>
       {apps.length===0&&<p className="xc-empty">No registered developer apps.</p>}
-      {apps.filter(app=>app.status!=='revoked').map(app=><div className="xc-list-row xc-permission-row" key={app.id}>
-        <div><strong className="xc-identity-label">{app.name}<TrustBadges compact kind="app" verified={app.verified}/></strong><p>{app.developerName??'Developer'} · {app.status}</p>
-          <p>{new URL(app.callback).hostname}</p>{app.repository&&<a href={app.repository} rel="noreferrer" target="_blank">Review repository</a>}</div>
+      {registered.slice(appPage.start,appPage.end).map(app=><div className="xc-list-row xc-permission-row" key={app.id}>
+        <div className="xc-row-head"><AppIcon icon={app.icon}/><div><strong className="xc-identity-label">{app.name}<TrustBadges compact kind="app" verified={app.verified}/></strong><p>{app.developerName??'Developer'} · {app.status}</p>
+          <p>{new URL(app.callback).hostname}</p>{app.repository&&<a href={app.repository} rel="noreferrer" target="_blank">Review repository</a>}</div></div>
         <div className="xc-actions xc-registration-actions">{app.status==='active'&&app.verified&&<a className="xc-button xc-secondary" href={'/developer/storage/'+app.id+'?from=admin'}><Database size={17}/> Manage app storage</a>}
+        {!app.local&&app.status==='active'&&(app.verified||app.administration)&&<IconAction
+          label={app.administration?'Remove Administration app trust':'Enable Administration app'} disabled={busy}
+          onClick={async()=>{
+            const label=app.administration?'Remove Administration app trust':'Enable Administration app';
+            if(await confirm(label+'?',label,'Users must separately approve account access. Trusted apps can request storage totals and manage public profile visibility and optional linked permissions.',!!app.administration)){
+              save('admin/apps',{type:'administration',id:app.id,verified:!app.administration},'Administration app trust updated.');
+            }
+          }}><Shield size={20}/></IconAction>}
+        <CallbackApproval app={app} disabled={busy} save={body=>save('admin/apps',body,'Callback approval updated.')}/>
         {app.status!=='revoked'&&<IconAction label={app.verified?'Remove verification':'Verify app'} disabled={busy}
           onClick={()=>save('admin/apps',{type:'app',id:app.id,verified:!app.verified},'App verification updated.')}><BadgeCheck size={20}/></IconAction>}</div>
       </div>)}
+      <ListPages state={appPage} label="Registered apps"/>
     </section>
     {status&&<p className="xc-notice" role="status">{status}</p>}
   </>;
 }
 
 export function ConnectedApps() {
+  const confirmAction=useConfirmDialog();
   const [apps,setApps]=useState<{client:string;label:string;updated:number;icon?:string;verified?:boolean}[]|null>(null);
+  const page=useListPage(apps?.length??0);
   const [status,setStatus]=useState('');
   const [confirm,setConfirm]=useState('');
   const [busy,setBusy]=useState(false);
   useEffect(()=>{void api('connected-apps').then(data=>setApps(data.apps)).catch(error=>setStatus(notice(error)));},[]);
   return <div className="xc-pad">
     <h2>Authorized apps</h2>
+    {!apps&&!status&&<Skeleton card={false} label="Loading connected apps"/>}
     {apps?.length===0 && <div className="xc-empty">No apps have been authorized yet.</div>}
-    {apps?.map(item=><div className="xc-list-row" key={item.client}><div className="xc-row-head"><AppIcon key={item.icon} icon={item.icon}/><div><strong className="xc-identity-label">{item.label}<TrustBadges compact kind="app" verified={item.verified}/></strong><p>Last authorized {date(item.updated)}</p></div></div>
+    {apps?.slice(page.start,page.end).map(item=><div className="xc-list-row" key={item.client}><div className="xc-row-head"><AppIcon key={item.icon} icon={item.icon}/><div><strong className="xc-identity-label">{item.label}<TrustBadges compact kind="app" verified={item.verified}/></strong><p>Last authorized {date(item.updated)}</p></div></div>
       <div className="xc-actions"><a href={'/permissions/'+encodeURIComponent(item.client)}>Manage data access</a>
+        <a className="xc-button xc-secondary" href={'/apps/'+encodeURIComponent(item.client)+'/backups'}>Backups</a>
         {confirm===item.client?<><span>This ends the app’s access and permanently deletes the copies it saved in your X-Center ID account.</span><button className="xc-button xc-secondary" disabled={busy} onClick={()=>{
           setBusy(true);
           void api('connected-apps/unlink',{client:item.client}).then(()=>{
@@ -378,6 +913,18 @@ export function ConnectedApps() {
         }}>Confirm unlink</button><button className="xc-button xc-secondary" disabled={busy} onClick={()=>setConfirm('')}>Cancel</button></>
           :<button className="xc-button xc-secondary" disabled={busy} onClick={()=>setConfirm(item.client)}>Unlink app</button>}
       </div></div>)}
+    <ListPages state={page} label="Authorized apps"/>
+    {!!apps?.length&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={async()=>{
+      if(busy||!await confirmAction('Sign out of all connected apps?','Sign out','Your links, permissions and stored data are kept. Apps may ask you to sign in again.',false))return;
+      setBusy(true);
+      setStatus('');
+      try{
+        if(!(await api('session/access')).confirmed)await confirmIdentity();
+        await api('connected-apps/sign-out',{});
+        setStatus('Connected app access ended.');
+      }catch(error){setStatus(notice(error));}
+      finally{setBusy(false);}
+    }}>Sign out of connected apps</button>}
     {status&&<p role="status">{status}</p>}
   </div>;
 }
@@ -387,6 +934,6 @@ export function AdminPage(){
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
   useEffect(()=>{void api('admin/access').then(result=>setAuthorized(result.authorized)).catch(error=>setError(error.message)).finally(()=>setLoading(false));},[]);
-  if(loading)return <p role="status">Checking administrator access…</p>;
+  if(loading)return <Skeleton label="Checking administrator access"/>;
   return authorized?(/^\/admin\/users\//.test(location.pathname)?<AdminAccounts/>:<AdminContent/>):<><Reauthenticate complete={()=>setAuthorized(true)}/>{error&&<p role="alert">{error}</p>}</>;
 }

@@ -4,11 +4,13 @@ The Expo app in `apps/dashboard` supports iOS, Android and web. Both the web and
 
 ## Account navigation
 
-The web sidebar and native navigation include account status, profile, devices, sign-in and security, connected apps, permissions, data usage, files, mail and settings. Web accounts show Administration when the API confirms the account is in the deployment's admin allowlist. Settings can replay the introduction. Three taps on the version unlock Developer Options, including the isolated sample dashboard. The first automatic introduction is recorded in local browser storage and survives reloads.
+The web sidebar and native navigation include account status, profile, devices, sign-in and security, connected apps, permissions, data usage, files, mail and settings. Web accounts show Administration when the API confirms the account is in the deployment's admin allowlist. Settings can replay the introduction. Three taps on the version unlock Developer Options, including the isolated sample dashboard. Completing or skipping the introduction records it locally. See [version history and onboarding](RELEASES.md#version-history-and-onboarding) for the replay, update prompt and screenshot workflow.
+
+The native Overview uses the mobile web dashboard's profile hero, tinted shortcut tiles, and separate account-status card. Native Administration groups Accounts, Username requests, Support inbox, Server storage, Developer verification and Registered apps into bordered cards with row dividers. Selecting an account or opening app storage shows its own detail view. Native sidebar and bottom tabs, platform dialogs, account operations and secure browser reauthentication stay available.
 
 Signup registers a passkey before asking for a username and profile. Sign-in can start with a username or go directly to the passkey chooser. The birthday determines the age range, and OAuth clients receive the range only when the corresponding profile access is granted. Profile photos are private to the signed-in account. Additional email addresses require verification.
 
-The sign-in illustration uses six Lucide icons for Mail, Files, Saved Places, Apps, Devices and Security around the X-Center ID mark. CSS animates their initial appearance and leaves them static under Reduced Motion. The illustration is decorative and hidden from assistive technology.
+The sign-in illustration uses six Lucide icons for Mail, Files, Places, Apps, Devices and Security around the X-Center ID mark. CSS animates their initial appearance and leaves them static under Reduced Motion. The illustration is decorative and hidden from assistive technology.
 
 ## Storage, mail and permissions
 
@@ -53,3 +55,19 @@ The private file list has labeled download and trash actions on both platforms. 
 The native account overview no longer constructs Intl.PluralRules. The catalog uses its supported language rules and falls back to decimal digits when Intl.NumberFormat is unavailable. A regression test removes those constructors to exercise the Hermes failure reported by the user. Passing source checks and browser QA do not establish an installed iOS result.
 
 The service worker checks the network first when opening dashboard routes such as Profile, Permissions, and Mail. If that request fails offline, it displays a cached public fallback with a retry action. Private API responses, login and consent transactions, and account data stay outside the worker cache.
+
+Web and native device sign-in render six independently focusable code fields. Paste can fill the code, and entering a character advances focus. The web page keeps the issuer form as a fallback and submits the combined code to the same confirmation step.
+
+## Transfers, account switching and Developer Mode
+
+Files uploads reserve account quota and transfer bounded encrypted segments. Up to three files progress independently. The row shows confirmed bytes and cancellation until finalization. The modern dashboard can upload beyond the legacy inline API limit. Web supports dropping local files and dragging existing entries into folders. Both platforms have an explicit Move picker. Native uses the platform Files picker for adding documents. Select the file name to download. App containers use the same row layout for collections and JSON records, and keep their existing access and visibility controls.
+
+The root opens sign-in for a signed-out visitor. A completed profile is required before the first tour. The sidebar holds the account switcher and active account sign-out button. Saved sessions are limited to three per switcher and remain separate from the reusable SDK. Browser sessions are kept in protected cookies and native sessions in device-only SecureStore. Changing accounts resets the dashboard view.
+
+The account deletion action is in Settings. Tap the app version three times to reveal the saved Developer Mode switch. With the switch enabled, open Developer Options as a separate panel. Leaving Settings or timing out hides its entry. Each full changelog has Back. Developer Mode adds a Developer notes control to the full page with commit titles, summaries, and identifiers. Release-note screenshots are reviewed separately from user-account screenshots.
+
+The desktop sign-in constellation runs over the fixed night backdrop. The star layer moves independently and respects Reduced Motion. Device-code fields accept ASCII letters and digits, including lowercase input, and the issuer validates the combined code against an issued transaction.
+
+In Profile → Edit profile, mobile offers the camera, photo library, and Files through the system pickers. On iOS the source menu is a platform action sheet. Saved photos are normalized to JPEG and contribute their encrypted stored size to Data usage. New or larger photos that would exceed the remaining account quota are rejected.
+
+Dashboard confirmations use the shared in-app dialog provider on web, iOS and Android. Escape or Back cancels where supported. System camera, file selection and passkey UI remain platform-owned.

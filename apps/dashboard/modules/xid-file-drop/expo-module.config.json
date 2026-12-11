@@ -1,0 +1,22 @@
+{
+  "platforms": [
+    "apple",
+    "android"
+  ],
+  "apple": {
+    "modules": [
+      "XIDFileDropModule",
+      "XIDPdfModule",
+      "XIDIncomingDocumentModule"
+    ],
+    "appDelegateSubscribers": [
+      "XIDIncomingDocumentSubscriber"
+    ]
+  },
+  "android": {
+    "modules": [
+      "it.xcenter.id.drop.XIDFileDropModule",
+      "it.xcenter.id.drop.XIDPdfModule"
+    ]
+  }
+}

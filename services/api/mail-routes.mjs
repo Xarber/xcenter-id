@@ -1,3 +1,6 @@
+import {mailboxPage,mailboxFolders,validMailboxName,draftMessage} from './mailbox-views.mjs';
+import {readJson} from './server.mjs';
+import {createHash} from 'node:crypto';
 import { simpleParser } from 'mailparser';
 import { convert } from 'html-to-text';
 
@@ -6,19 +9,16 @@ const itemPath = /^\/account\/inbox\/([0-9a-f-]{36})(?:\/(view|attachments\/([0-
 const privateHeaders = { 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff' };
 const messageId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
+function attachmentMetadata({filename,size,content},index){
+  return {index,name:(filename??'Attachment').slice(0,180),size,sha256:createHash('sha256').update(content).digest('hex')};
+}
+
 async function selection(req) {
-  if (!/^application\/json(?:;|$)/i.test(req.headers['content-type']??'')) return null;
-  const chunks=[];
-  let size=0;
-  for await (const chunk of req.iterator({destroyOnReturn:false})) {
-    size+=chunk.length;
-    if(size>4096){req.resume();return null;}
-    chunks.push(chunk);
-  }
   try {
-    const {ids}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const {ids,folder}=await readJson(req,4096);
+    if(folder!==undefined&&folder!=='Trash')return null;
     return Array.isArray(ids)&&ids.length>0&&ids.length<=100&&
-      ids.every(id=>typeof id==='string'&&messageId.test(id))?[...new Set(ids)]:null;
+      ids.every(id=>typeof id==='string'&&messageId.test(id))?{ids:[...new Set(ids)],folder}:null;
   } catch { return null; }
 }
 
@@ -49,7 +49,7 @@ export async function handleMailAliases(req,res,path,accounts,mail) {
       const address=mail.createPrivateAddress(session.owner,input?.name);json(res,address?{address}:{error:'Private address unavailable.'},address?201:422);
     }catch(error){json(res,{error:error.status?error.message:'Could not create this address.'},error.status??422);}return true;
   }
-  const address=/^\/account\/mail\/aliases\/([a-z0-9.-]+@(?:hme\.|mail\.)xcenter\.it)$/.exec(path)?.[1];
+  const address=/^\/account\/mail\/aliases\/([a-z0-9._-]+@(?:hme\.|mail\.)xcenter\.it)$/.exec(path)?.[1];
   if(address&&req.method==='PUT'){
     if(!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent'){json(res,{error:'Invalid origin.'},403);return true;}
     let text='';try{for await(const chunk of req.iterator({destroyOnReturn:false})){text+=chunk.toString();if(text.length>256){req.resume();json(res,{error:'Request too large.'},413);return true;}}
@@ -68,18 +68,58 @@ export async function handleMailAliases(req,res,path,accounts,mail) {
 
 export async function handleInbox(req, res, path, accounts, mail) {
   const match = itemPath.exec(path);
-  if (!mail || (path !== inbox && !match)) return false;
+  if (!mail || (path !== inbox && !match && ![inbox+'/folders',inbox+'/drafts'].includes(path))) return false;
   const session = accounts.current(req);
   if (!session) { json(res, {error:'Sign in to access your inbox.'},401); return true; }
   try {
+    const owner=session.owner;
+    const params=new URL(req.url,'http://localhost').searchParams;
+    const mutation=()=>accounts.current(req)?.owner===owner&&accounts.allowsMutation(req)&&req.headers['x-authnjs-request']==='account-consent';
+    if(path===inbox+'/folders'||path===inbox+'/drafts'||req.method==='PATCH'){
+      if(!mutation())return json(res,{error:'Invalid origin.'},403),true;
+      let input;
+      try{input=await readJson(req,path===inbox+'/drafts'?512*1024:16384);}catch{return json(res,{error:'Invalid mailbox request.'},422),true;}
+      if(!mutation())return json(res,{error:'Sign in again.'},403),true;
+      const folders=mailboxFolders(mail,owner);
+      if(req.method==='POST'&&path===inbox+'/folders'){
+        const {name,next,action}=input;
+        const custom=mail.imapFolders(owner);
+        const ok=validMailboxName(name)&&(action==='create'?!folders.some(folder=>folder.toLowerCase()===name.toLowerCase())&&mail.imapCreate(owner,name):
+          action==='rename'?custom.includes(name)&&validMailboxName(next)&&!folders.some(folder=>folder.toLowerCase()===next.toLowerCase())&&mail.imapFolderChange(owner,name,next):
+          action==='delete'&&custom.includes(name)&&mail.imapFolderChange(owner,name,undefined));
+        return json(res,ok?{ok:true}:{error:'Choose an available folder name. Delete only empty folders.'},ok?200:409),true;
+      }
+      if(req.method==='POST'&&path===inbox+'/drafts'){
+        const from=input.from||accounts.username(owner)+'@mail.xcenter.it';
+        if(typeof from!=='string'||!accounts.mailboxSender(owner,from)||input.id!==undefined&&(typeof input.id!=='string'||!messageId.test(input.id)))return json(res,{error:'Invalid sender or draft.'},422),true;
+        const raw=await draftMessage(input,from);
+        if(!mutation())return json(res,{error:'Sign in again.'},403),true;
+        const id=raw&&mail.saveDraft(owner,raw,input.id);
+        return json(res,id?{id}:{error:'Draft unavailable or mailbox full.'},id?201:409),true;
+      }
+      if(req.method==='PATCH'&&(path===inbox||match&&!match[2])){
+        const ids=match?[match[1]]:input.ids;
+        const flag=input.action==='read'?'\\Seen':input.action==='flagged'?'\\Flagged':null;
+        const folder=input.action==='move'&&input.folder;
+        if(!Array.isArray(ids)||!ids.length||ids.length>100||ids.some(id=>typeof id!=='string'||!messageId.test(id))||
+          !(flag&&typeof input.enabled==='boolean'||folder&&folders.includes(folder)))return json(res,{error:'Choose valid messages and an action.'},422),true;
+        return json(res,{updated:mail.updateMessages(owner,[...new Set(ids)],{folder,flag,enabled:input.enabled})}),true;
+      }
+      return json(res,{error:'Method not allowed.'},405),true;
+    }
+    if(req.method==='GET'&&path===inbox&&params.has('folder')){
+      const result=await mailboxPage(mail,owner,params);
+      if(accounts.current(req)?.owner!==owner)return json(res,{error:'Sign in again.'},403),true;
+      return json(res,result??{error:'Invalid mailbox filters.'},result?200:422),true;
+    }
     if (req.method === 'DELETE' && path === inbox) {
       const canDelete=()=>accounts.allowsMutation(req)&&req.headers['x-authnjs-request']==='account-consent';
       if (!canDelete()) json(res,{error:'Invalid origin.'},403);
       else {
-        const ids=await selection(req);
-        if (!ids) json(res,{error:'Select up to 100 messages.'},422);
+        const selected=await selection(req);
+        if (!selected) json(res,{error:'Select up to 100 messages.'},422);
         else if (accounts.current(req)?.owner!==session.owner || !canDelete()) json(res,{error:'Sign in again to continue.'},403);
-        else json(res,{deleted:mail.removeMany(session.owner,ids)});
+        else json(res,{deleted:mail.removeMany(session.owner,selected.ids,selected.folder)});
       }
     } else if (req.method === 'DELETE' && match && !match[2]) {
       if (!accounts.allowsMutation(req) || req.headers['x-authnjs-request'] !== 'account-consent') {
@@ -119,21 +159,28 @@ export async function handleInbox(req, res, path, accounts, mail) {
         });
         if (match[2] === 'view') {
           json(res,{
+            ...mail.messageState?.(session.owner,match[1]),
+            sha256:createHash('sha256').update(message).digest('hex'),
+            address:parsed.from?.value?.[0]?.address??'',
+            toAddress:parsed.to?.value?.[0]?.address??'',
+            hasHtml:!!parsed.html,
+            formatted:parsed.headers.get('x-xcenter-formatted')==='1',
+            to:(parsed.to?.text??'').slice(0,500),
             badges:mail.trust?.(session.owner,match[1])??{verified:false,admin:false},
             from:(parsed.from?.text ?? '').slice(0,500),
             subject:(parsed.subject ?? '').slice(0,500),
             text:(parsed.text ?? (parsed.html ? convert(parsed.html, {
               wordwrap:false, selectors:[{selector:'img',format:'skip'},{selector:'a',options:{ignoreHref:true}}],
             }) : '')).slice(0,150000),
-            attachments:parsed.attachments.map(({filename,size},index)=>({
-              index, name:(filename ?? 'Attachment').slice(0,180), size,
-            })),
+            attachments:parsed.attachments.map(attachmentMetadata),
           });
         } else {
           const index = Number(match[3]);
           const attachment = parsed.attachments[index];
           if (!attachment) json(res,{error:'Attachment not found.'},404);
-          else download(res,'attachment-'+(index+1),attachment.content);
+          else if(new URL(req.url,'http://localhost').searchParams.get('metadata')==='1'){
+            json(res,attachmentMetadata(attachment,index));
+          }else download(res,'attachment-'+(index+1),attachment.content);
         }
       }
     }

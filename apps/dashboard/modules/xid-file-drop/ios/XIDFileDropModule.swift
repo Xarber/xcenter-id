@@ -1,0 +1,105 @@
+import ExpoModulesCore
+import UIKit
+import UniformTypeIdentifiers
+
+public class XIDFileDropModule: Module {
+  public func definition() -> ModuleDefinition {
+    Name("XIDFileDrop")
+    View(XIDFileDropView.self) {
+      Events("onFile", "onFailure", "onDrag")
+      Prop("maxBytes") { (view, value: Double) in view.maxBytes = max(0, value) }
+    }
+  }
+}
+
+final class XIDFileDropView: ExpoView, UIDropInteractionDelegate {
+  let onFile = EventDispatcher()
+  let onFailure = EventDispatcher()
+  let onDrag = EventDispatcher()
+  var maxBytes: Double = 0
+  private var copying = false
+
+  required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    addInteraction(UIDropInteraction(delegate: self))
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+    !copying && maxBytes > 0 && session.items.contains { item in
+      item.itemProvider.hasItemConformingToTypeIdentifier(UTType.data.identifier) || item.itemProvider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+    }
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnter session: UIDropSession) { onDrag(["active": true]) }
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: UIDropSession) { onDrag(["active": false]) }
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession) { onDrag(["active": false]) }
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+    UIDropProposal(operation: .copy)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+    guard !copying else { return }
+    copying = true
+    copyNext(Array(session.items.prefix(100).map(\.itemProvider)), index: 0, remaining: maxBytes)
+  }
+
+  private func copyNext(_ providers: [NSItemProvider], index: Int, remaining: Double) {
+    guard index < providers.count, window != nil else { copying = false; return }
+    let provider = providers[index]
+    guard let type = provider.registeredTypeIdentifiers.first(where: { identifier in
+      UTType(identifier)?.conforms(to: .data) == true && UTType(identifier)?.conforms(to: .url) != true
+    }) ?? (provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) ? UTType.fileURL.identifier : nil) else {
+      onFailure(["message": "This item was not offered as a file."])
+      copyNext(providers, index: index + 1, remaining: remaining)
+      return
+    }
+    let name = provider.suggestedName
+    let copy: (URL?) -> Void = { [weak self] url in
+      var target: URL?
+      var result: [String: Any]?
+      var used: Double = 0
+      var failure = "Could not read the dropped file."
+      do {
+        guard let url, url.isFileURL else { throw CocoaError(.fileReadUnknown) }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
+        let cache = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let capacity = try cache.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        guard values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize, Double(size) <= remaining,
+              capacity.map({ Int64(size) <= $0 - 32 * 1024 * 1024 }) ?? true else {
+          failure = "The dropped file exceeds available storage or is not a file."
+          throw CocoaError(.fileWriteOutOfSpace)
+        }
+        let destination = cache.appendingPathComponent("xid-drop-" + UUID().uuidString)
+        target = destination
+        try FileManager.default.copyItem(at: url, to: destination)
+        let providedName = name ?? url.lastPathComponent
+        let ext = UTType(type)?.preferredFilenameExtension ?? url.pathExtension
+        let filename = (providedName as NSString).pathExtension.isEmpty && !ext.isEmpty ? providedName + "." + ext : providedName
+        result = ["uri": destination.absoluteString, "name": filename]
+        used = Double(size)
+      } catch {
+        if let target { try? FileManager.default.removeItem(at: target) }
+        target = nil
+      }
+      DispatchQueue.main.async {
+        guard let self, self.window != nil else {
+          if let target { try? FileManager.default.removeItem(at: target) }
+          return
+        }
+        if let result { self.onFile(result) } else { self.onFailure(["message": failure]) }
+        self.copyNext(providers, index: index + 1, remaining: remaining - used)
+      }
+    }
+    if type == UTType.fileURL.identifier {
+      provider.loadItem(forTypeIdentifier: type, options: nil) { item, _ in
+        if let url = item as? URL { copy(url) }
+        else if let data = item as? Data { copy(URL(dataRepresentation: data, relativeTo: nil)) }
+        else { copy(nil) }
+      }
+    } else {
+      provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in copy(url) }
+    }
+  }
+}

@@ -3,6 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {Resolver} from 'node:dns/promises';
 import {authenticate} from 'mailauth';
 import {simpleParser} from 'mailparser';
+import {incomingSignInRequest,approveIncomingSignIn} from './email-signin.mjs';
 
 const recipient='verify@mail.xcenter.it';
 const digest=value=>createHash('sha256').update(value).digest('hex');
@@ -64,17 +65,23 @@ export function openInboundVerification(database,{enabled=false,resolver}={}){
       const record=owner.get(account);
       return record&&record.expires>Date.now()?{address:record.address,expires:record.expires}:null;
     },
+    receiveAuthenticatedSignIn(from,subject,text){
+      const code=typeof subject==='string'&&/^X-Center ID email sign-in ([A-Za-z0-9_-]{43})$/.exec(subject)?.[1];
+      if(!enabled||!code||typeof text!=='string'||!text.includes('Verification code: '+code))return false;
+      return approveIncomingSignIn(db,code,from.toLowerCase());
+    },
     async receive(raw,{ip,helo,sender}){
       if(!enabled||raw.length>64*1024)return false;
-      const parsed=await simpleParser(raw,{skipHtmlToText:true,skipTextToHtml:true,skipImageLinks:true});
+      const parsed=await simpleParser(raw,{skipHtmlToText:false,skipTextToHtml:true,skipImageLinks:true});
       if(parsed.headerLines.filter(header=>header.key==='dkim-signature').length>8)return false;
       if(parsed.headerLines.filter(header=>header.key==='from').length!==1||
         parsed.from?.value.length!==1)return false;
       const from=parsed.from.value[0].address?.toLowerCase();
-      const code=/^X-Center ID email verification ([A-Za-z0-9_-]{43})$/.exec(parsed.subject??'')?.[1];
-      if(!code)return false;
-      const record=lookup.get(digest(code),Date.now());
-      if(!record||record.address!==from||!parsed.text?.includes('Verification code: '+code))return false;
+      const signIn=/^X-Center ID email sign-in ([A-Za-z0-9_-]{43})$/.exec(parsed.subject??'')?.[1];
+      const code=signIn??/^X-Center ID email verification ([A-Za-z0-9_-]{43})$/.exec(parsed.subject??'')?.[1];
+      if(!code||!from)return false;
+      const record=signIn?incomingSignInRequest(db,code,from):lookup.get(digest(code),Date.now());
+      if(!record||!signIn&&record.address!==from||!parsed.text?.includes('Verification code: '+code))return false;
       const domain=from.split('@')[1];
       // Recompute authentication from the original message and SMTP peer. Sender headers are untrusted.
       const result=await authenticate(raw,{ip,helo,sender,trustReceived:false,mta:'mail.xcenter.it',
@@ -83,7 +90,14 @@ export function openInboundVerification(database,{enabled=false,resolver}={}){
         signature.signingDomain?.toLowerCase()===domain&&['rsa-sha256','ed25519-sha256'].includes(signature.algo)&&
         signature.canonBodyLength===signature.canonBodyLengthTotal&&
         ['from','subject'].every(field=>signature.signingHeaders?.keys?.split(':').map(key=>key.trim().toLowerCase()).includes(field)));
-      if(result.dmarc?.status?.result!=='pass'||!signed)return false;
+      // Exact-domain, full-message DKIM remains mandatory. Domains without a DMARC policy
+      // (including some iCloud custom domains) can have an authentic signature and DMARC=none.
+      const dmarc=result.dmarc?.status?.result;
+      if(!signed||!['pass','none'].includes(dmarc)){
+        if(signIn)console.info('email_signin_delivery_rejected',!signed?'dkim':'dmarc');
+        return false;
+      }
+      if(signIn)return approveIncomingSignIn(db,code,from);
       db.exec('BEGIN IMMEDIATE');
       try{
         const current=lookup.get(digest(code),Date.now());
@@ -93,6 +107,7 @@ export function openInboundVerification(database,{enabled=false,resolver}={}){
         const previous=db.prepare('SELECT owner FROM verified_emails WHERE address=?').get(from)?.owner;
         const competing=db.prepare('SELECT owner FROM inbound_verifications WHERE address=?').all(from);
         db.prepare('DELETE FROM verified_emails WHERE address=?').run(from);
+        if(previous&&previous!==record.owner&&db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='email_signin_preferences'").get())db.prepare('DELETE FROM email_signin_preferences WHERE owner=? AND address=?').run(previous,from);
         db.prepare('INSERT INTO verified_emails VALUES(?,?,?)').run(record.owner,from,Date.now());
         // Invalidate sign-in/verification capabilities issued before this address transfer.
         if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='email_signins'").get()){

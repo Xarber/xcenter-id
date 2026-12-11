@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { handleInbox } from './mail-routes.mjs';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -164,6 +164,8 @@ test('inbox routes expose text and attachments to their owner and protect deleti
   assert.match(view.text,/Message text/);
   assert.equal(view.html,undefined);
   assert.equal(view.attachments[0].name,'report.txt');
+  assert.equal(view.attachments[0].sha256,createHash('sha256').update('document bytes').digest('hex'));
+  assert.deepEqual(await (await fetch(root+'/attachments/0?metadata=1',{headers:reader})).json(),view.attachments[0]);
   const attachment = await fetch(root+'/attachments/0',{headers:reader});
   assert.equal(attachment.headers.get('content-disposition'),'attachment; filename="attachment-1"');
   assert.equal(await attachment.text(),'document bytes');
@@ -183,4 +185,69 @@ test('outgoing formatting escapes markup and attachments use verified bytes', as
   assert.equal(mail.attachments[0].content.toString(),'abc');
   assert.equal(composeContent(text,{attachment:{name:'example.txt',content:'YWJj==='}}),null);
   assert.equal(composeContent(text,{attachment:{name:'unsafe/name',content:'YWJj'}}),null);
+});
+
+test('dashboard mailbox uses IMAP folders and flags, with account-scoped drafts and deletion',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'authnjs-mail-dashboard-'));
+  const accountsPath=join(dir,'accounts.sqlite');
+  const db=new DatabaseSync(accountsPath);
+  db.exec("CREATE TABLE identity_profiles(owner TEXT,username TEXT); CREATE TABLE mailbox_aliases(local TEXT,owner TEXT,client TEXT,active INTEGER,created INTEGER); CREATE TABLE account_restrictions(owner TEXT,status TEXT); INSERT INTO identity_profiles VALUES ('reader','reader');");
+  db.close();
+  const mail=openMailStore({accountsPath,mailPath:join(dir,'mail.sqlite'),configuration:{inboundDomains:['mail.xcenter.it'],storageKey:randomBytes(32).toString('hex')}});
+  t.after(()=>{mail.close();rmSync(dir,{recursive:true,force:true});});
+  const transport=nodemailer.createTransport({streamTransport:true,buffer:true});
+  const {message}=await transport.sendMail({from:'sender@example.test',to:'reader@mail.xcenter.it',subject:'Meeting files',text:'Agenda for Thursday',attachments:[{filename:'agenda.txt',content:'agenda'}]});
+  assert.ok(mail.receive(['reader@mail.xcenter.it'],message,{verified:true}));
+  const [{id}]=mail.imapList('reader','INBOX');
+  const accounts={current:req=>({owner:req.headers['x-test-account']??'reader'}),allowsMutation:req=>req.headers.origin==='https://identity.example.test',
+    username:owner=>owner,mailboxSender:(owner,from)=>from===owner+'@mail.xcenter.it'};
+  const server=createServer((req,res)=>void handleInbox(req,res,new URL(req.url,'http://localhost').pathname,accounts,mail));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const root='http://127.0.0.1:'+server.address().port+'/account/inbox';
+  async function request(path='',payload,method=payload?'POST':'GET',owner='reader'){
+    const response=await fetch(root+path,{method,headers:{'X-Test-Account':owner,origin:'https://identity.example.test','Content-Type':'application/json','X-AuthNJS-Request':'account-consent'},body:payload?JSON.stringify(payload):undefined});
+    return [response.status,await response.json()];
+  }
+  const [status,initial]=await request('?folder=INBOX&filter=attachments&q=thursday');
+  assert.equal(status,200);
+  assert.equal(initial.total,1);
+  assert.equal(initial.messages[0].sha256,createHash('sha256').update(message).digest('hex'));
+  assert.equal(initial.messages[0].badges.verified,true);
+  assert.equal((await request('?folder=INBOX&filter=flagged'))[1].total,0);
+  assert.deepEqual(await request('',{ids:[id],action:'flagged',enabled:true},'PATCH','other'),[200,{updated:0}]);
+  assert.equal((await request('',{ids:[id],action:'constructor',enabled:true},'PATCH'))[0],422);
+  assert.equal((await fetch(root,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[id],action:'move',folder:'Trash'})})).status,403);
+  assert.deepEqual(await request('',{ids:[id],action:'flagged',enabled:true},'PATCH'),[200,{updated:1}]);
+  assert.equal((await request('?folder=INBOX&filter=flagged'))[1].total,1);
+  assert.deepEqual(await request('',{ids:[id],action:'move',folder:'Archive'},'PATCH'),[200,{updated:1}]);
+  assert.equal(mail.imapList('reader','INBOX').length,0);
+  assert.equal(mail.imapList('reader','Archive')[0].flags.includes('\\Flagged'),true);
+  assert.equal((await request(''))[1].messages.length,0);
+  assert.deepEqual(await request('',{ids:[id],folder:'Trash'},'DELETE'),[200,{deleted:0}]);
+
+  assert.deepEqual(await request('/folders',{action:'create',name:'Projects'}),[200,{ok:true}]);
+  assert.deepEqual(await request('',{ids:[id],action:'move',folder:'Projects'},'PATCH'),[200,{updated:1}]);
+  assert.equal((await request('/folders',{action:'delete',name:'Projects'}))[0],409);
+  assert.deepEqual(await request('/folders',{action:'rename',name:'Projects',next:'Work'}),[200,{ok:true}]);
+  assert.equal((await request('?folder=Work'))[1].messages[0].id,id);
+
+  const [saved,draft]=await request('/drafts',{subject:'Note',text:'**Draft**',formatted:true});
+  assert.equal(saved,201);
+  assert.equal(mail.imapList('reader','Drafts')[0].flags.includes('\\Draft'),true);
+  assert.equal((await request('/'+draft.id+'/view'))[1].formatted,true);
+  assert.equal((await request('/drafts',{id:draft.id,subject:'Other account'},'POST','other'))[0],409);
+  const [updated,revision]=await request('/drafts',{id:draft.id,to:'sender@example.test',subject:'Revised note',text:'Ready'});
+  assert.equal(updated,201);
+  assert.equal((await request('/'+revision.id+'/view'))[1].toAddress,'sender@example.test');
+  assert.equal((await request('/'+draft.id+'/view'))[0],404);
+  assert.equal(mail.saveSent('reader',message,revision.id),true);
+  assert.equal(mail.imapList('reader','Drafts').length,0);
+  assert.equal(mail.imapList('reader','Sent')[0].flags.includes('\\Seen'),true);
+
+  assert.deepEqual(await request('',{ids:[id],action:'move',folder:'Trash'},'PATCH'),[200,{updated:1}]);
+  assert.deepEqual(await request('',{ids:[id],folder:'Trash'},'DELETE'),[200,{deleted:1}]);
+  assert.equal((await request('/'+id+'/view'))[0],404);
+  assert.equal(mail.imapList('reader','Trash').length,0);
 });

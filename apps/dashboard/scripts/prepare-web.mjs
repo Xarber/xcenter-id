@@ -11,7 +11,7 @@ const assets = paths.filter((path) => path.startsWith('/_expo/') || path.startsW
 const htmlPath = join(root, 'index.html');
 const original = await readFile(htmlPath, 'utf8');
 const head = '<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/authnjs-icon.svg"><link rel="apple-touch-icon" href="/authnjs-192.png"><meta name="theme-color" content="#264eb5">';
-const registration = "<script>if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/service-worker.js').catch(()=>{}));</script>";
+const registration = "<script>if('serviceWorker' in navigator&&!navigator.userAgent.includes('XCenterIDDesktop/'))window.addEventListener('load',()=>navigator.serviceWorker.register('/service-worker.js').catch(()=>{}));</script>";
 if (!original.includes('</head>') || !original.includes('</body>')) throw new Error('Expo HTML template is missing');
 const html = original
   .replace(/<style id="expo-reset">[\s\S]*?<\/style>/, '')
@@ -30,6 +30,13 @@ self.addEventListener('activate', event => event.waitUntil(caches.keys().then(ke
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (event.request.mode === 'navigate' && (url.pathname === '/changelog' || url.pathname.startsWith('/changelog/') || url.pathname === '/docs' || url.pathname.startsWith('/docs/'))) {
+    event.respondWith(fetch(event.request).catch(async () => {
+      const cache = await caches.open(CACHE);
+      return await cache.match('/') ?? Response.error();
+    }));
+    return;
+  }
   if (event.request.mode === 'navigate' && ACCOUNT_PAGE.test(url.pathname)) {
     event.respondWith(fetch(event.request).catch(async () => {
       const cache = await caches.open(CACHE);

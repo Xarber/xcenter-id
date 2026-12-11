@@ -1,5 +1,5 @@
 const en = {
-  dashboard:'Overview',profile:'Profile',devices:'Devices',security:'Sign-in & security',apps:'Apps',
+  home:'Home',dashboard:'Overview',profile:'Profile',devices:'Devices',security:'Sign-in & security',apps:'Apps',
   permissions:'Permissions',storage:'Data usage',files:'Files',friends:'Friends',sharedAppData:'Shared app data',mail:'Mail',settings:'Settings',
   birthday:'Birthday',chooseBirthday:'Choose birthday',useDate:'Use this date',cancel:'Cancel',
   inboxEmpty:'Your inbox is empty.',readEmail:'Read email',backToInbox:'Back to inbox',
@@ -20,7 +20,7 @@ const en = {
 
 type Message = keyof typeof en;
 const catalogs:Record<string,Partial<Record<Message,string>>> = {
-  it:{dashboard:'Panoramica',profile:'Profilo',devices:'Dispositivi',security:'Accesso e sicurezza',apps:'App',
+  it:{home:'Home',dashboard:'Panoramica',profile:'Profilo',devices:'Dispositivi',security:'Accesso e sicurezza',apps:'App',
     permissions:'Autorizzazioni',storage:'Utilizzo dei dati',files:'File',friends:'Amici',sharedAppData:'Dati delle app condivisi',mail:'Posta',settings:'Impostazioni',
     birthday:'Data di nascita',chooseBirthday:'Scegli la data di nascita',useDate:'Usa questa data',cancel:'Annulla',
     inboxEmpty:'La posta in arrivo è vuota.',readEmail:'Leggi email',backToInbox:'Torna alla posta in arrivo',
@@ -37,7 +37,7 @@ const catalogs:Record<string,Partial<Record<Message,string>>> = {
     devicesDescription:'Controlla gli accessi attivi',enrolledOne:'{count} passkey registrata',
     enrolledOther:'{count} passkey registrate',verifiedOne:'{count} email verificata',
     verifiedOther:'{count} email verificate'},
-  es:{dashboard:'Resumen',profile:'Perfil',devices:'Dispositivos',security:'Acceso y seguridad',apps:'Aplicaciones',
+  es:{home:'Inicio',dashboard:'Resumen',profile:'Perfil',devices:'Dispositivos',security:'Acceso y seguridad',apps:'Aplicaciones',
     permissions:'Permisos',storage:'Uso de datos',files:'Archivos',friends:'Amigos',sharedAppData:'Datos de aplicaciones compartidos',mail:'Correo',settings:'Ajustes',
     birthday:'Fecha de nacimiento',chooseBirthday:'Elige tu fecha de nacimiento',useDate:'Usar esta fecha',cancel:'Cancelar',
     inboxEmpty:'La bandeja de entrada está vacía.',readEmail:'Leer correo',backToInbox:'Volver a la bandeja de entrada',
@@ -54,7 +54,7 @@ const catalogs:Record<string,Partial<Record<Message,string>>> = {
     devicesDescription:'Revisa las sesiones activas',enrolledOne:'{count} llave de acceso registrada',
     enrolledOther:'{count} llaves de acceso registradas',verifiedOne:'{count} correo verificado',
     verifiedOther:'{count} correos verificados'},
-  fr:{dashboard:'Vue d’ensemble',profile:'Profil',devices:'Appareils',security:'Connexion et sécurité',apps:'Applications',
+  fr:{home:'Accueil',dashboard:'Vue d’ensemble',profile:'Profil',devices:'Appareils',security:'Connexion et sécurité',apps:'Applications',
     permissions:'Autorisations',storage:'Utilisation des données',files:'Fichiers',friends:'Amis',sharedAppData:'Données d’applications partagées',mail:'Messagerie',settings:'Réglages',
     birthday:'Date de naissance',chooseBirthday:'Choisir la date de naissance',useDate:'Utiliser cette date',cancel:'Annuler',
     inboxEmpty:'Votre boîte de réception est vide.',readEmail:'Lire le message',backToInbox:'Retour à la boîte de réception',
@@ -71,7 +71,7 @@ const catalogs:Record<string,Partial<Record<Message,string>>> = {
     devicesDescription:'Vérifiez les connexions actives',enrolledOne:'{count} clé d’accès enregistrée',
     enrolledOther:'{count} clés d’accès enregistrées',verifiedOne:'{count} adresse e-mail vérifiée',
     verifiedOther:'{count} adresses e-mail vérifiées'},
-  de:{dashboard:'Übersicht',profile:'Profil',devices:'Geräte',security:'Anmeldung und Sicherheit',apps:'Apps',
+  de:{home:'Start',dashboard:'Übersicht',profile:'Profil',devices:'Geräte',security:'Anmeldung und Sicherheit',apps:'Apps',
     permissions:'Berechtigungen',storage:'Datennutzung',files:'Dateien',friends:'Freunde',sharedAppData:'Geteilte App-Daten',mail:'E-Mail',settings:'Einstellungen',
     birthday:'Geburtsdatum',chooseBirthday:'Geburtsdatum auswählen',useDate:'Dieses Datum verwenden',cancel:'Abbrechen',
     inboxEmpty:'Dein Posteingang ist leer.',readEmail:'E-Mail lesen',backToInbox:'Zum Posteingang',
@@ -88,7 +88,7 @@ const catalogs:Record<string,Partial<Record<Message,string>>> = {
     devicesDescription:'Überprüfe aktive Anmeldungen',enrolledOne:'{count} registrierter Passkey',
     enrolledOther:'{count} registrierte Passkeys',verifiedOne:'{count} bestätigte E-Mail-Adresse',
     verifiedOther:'{count} bestätigte E-Mail-Adressen'},
-  pt:{dashboard:'Visão geral',profile:'Perfil',devices:'Dispositivos',security:'Acesso e segurança',apps:'Apps',
+  pt:{home:'Início',dashboard:'Visão geral',profile:'Perfil',devices:'Dispositivos',security:'Acesso e segurança',apps:'Apps',
     permissions:'Permissões',storage:'Uso de dados',files:'Arquivos',friends:'Amigos',sharedAppData:'Dados de aplicativos compartilhados',mail:'E-mail',settings:'Configurações',
     birthday:'Data de nascimento',chooseBirthday:'Escolher a data de nascimento',useDate:'Usar esta data',cancel:'Cancelar',
     inboxEmpty:'Sua caixa de entrada está vazia.',readEmail:'Ler e-mail',backToInbox:'Voltar à caixa de entrada',

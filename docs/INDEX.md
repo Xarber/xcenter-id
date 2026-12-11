@@ -1,25 +1,41 @@
 # X-Center ID
 
-X-Center ID is a passkey-first identity and consent service with an Expo account manager for web, iOS and Android. The replacement API lives in `services/api` and the account manager in `apps/dashboard`. A separate preview supports synthetic data. The [legacy review](LEGACY_REVIEW.md) documents the original AuthNJS code preserved in Git history.
+X-Center ID is a passkey-first identity and consent service with an Expo account manager for web, iOS, Android, macOS, Windows and Linux. The replacement API lives in `services/api` and the account manager in `apps/dashboard`. A separate preview supports synthetic data. The [legacy review](LEGACY_REVIEW.md) documents the original AuthNJS code preserved in Git history.
 
+- [Incremental app snapshots](APP_SNAPSHOTS.md) covers developer opt-in, snapshot scope and restore behavior.
+- [Photo libraries](PHOTO_LIBRARIES.md) covers photo-only folders, originals and protected previews.
+- [Secure folders](SECURE_FOLDERS.md) covers folder locks, hidden folders, credential handling and safe deployment.
+- [Binary files in app storage](APP_CONTAINER_FILES.md) describes uploads, visibility, quotas and recursive folder sizes.
 - [Legacy code review](LEGACY_REVIEW.md) inventories the runtime, user flows, data model, integrations and findings.
 - [Replacement API](API.md) documents routes, deployment configuration and API gaps.
+- [Advanced Data Protection design and pilot](ADVANCED_DATA_PROTECTION.md) describes opt-in trusted-device keys, recovery, web approval and app compatibility.
 - [Security findings](SECURITY.md) covers file boundaries and encryption.
 - [Redevelopment plan](AUTHNJS_REDEVELOPMENT_PLAN.md) describes the planned passwordless identity service, Expo SDK and data-sharing contract.
 - [Dashboard development and testing](DASHBOARD.md) explains the Expo entry point, data isolation and checks.
 - [Version history](../CHANGELOG.md) records the original AuthNJS and subsequent X-Center ID milestones.
 - [Testing](TESTING.md) documents source checks, isolated browser verification and device coverage.
+- [Native File Provider migration](FILE_PROVIDER.md) documents the requested true macOS cloud domain, signing and secure-folder constraints.
+- [Desktop app and Finder access](DESKTOP.md) explains desktop previews and mounting regular account files.
 - [Navigation and preferences](NAVIGATION.md) describes the sidebar, main tabs and grouped editing.
 - [Hosted application data](HOSTED_DATA.md) documents private databases, recipient sharing, public flags and quotas.
+- [Developer sandbox](DEVELOPER_SANDBOX.md) explains test credentials and the separate issuer.
 - [Integration guide](INTEGRATION.md) covers registering apps, trust, and integrating web and Expo clients.
 - [X-Center preview](XCENTER_PREVIEW.md) records how to access and roll back the deployed web shell.
 - [X-Center ID integration](IDENTITY.md) covers production OIDC, developer activation and sample apps.
 - [Friends and file sharing](FRIENDS.md) covers invitations, grants and revocation.
 - [Support and moderation](SUPPORT.md) covers administrator actions, feedback and external intake.
 - [Mail delivery](MAIL.md) records SMTP, verification and address reservations.
+- [Storage defaults](STORAGE_DEFAULTS.md) explains inherited quotas, manual overrides and administrator endpoints.
+
 - [Branding](BRANDING.md) describes the original identity-card icon.
 - [Active tasks](ACTIVE_TASKS.md) records current work and pending verification.
 - [Publication review](reports/REPOSITORY_PUBLICATION_2026-11-19.md) records the historical cleanup, artifact audit and visibility status.
 - [UADS verification baseline](UADS_REQUIREMENTS.md) describes the current manifest and quality checks.
 
 The last tree containing the retired AuthNJS server, website and developer examples is `3bdca936ebd56fbbbce8bf169e0b5d781f860996`. The rewritten branches exclude historical account records, logs, keys and private configuration. Keep pre-rewrite clones and backups private. Use `apps/dashboard` to develop the replacement locally.
+
+
+- [Library previews and incoming sharing](features/library-previews-and-sharing.md) — fullscreen viewers, native PDFs, incoming files and container mutation restrictions.
+
+
+- [Library interaction fixes and cross-platform links](features/library-interactions-and-deep-links.md) — 1.9.8 library follow-up, URL protocol and callback compatibility.
