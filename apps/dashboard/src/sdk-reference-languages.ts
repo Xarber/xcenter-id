@@ -698,14 +698,24 @@ dataExamples("list-app-files",'user',
   [["cursor","Optional String","Cursor returned by the preceding page. Omit for the first page."]],
   ["listAppFiles()","listAppFiles()","listAppFiles()"]);
 
+dataExamples("get-app-root-access",'user',
+  ["getAppRootAccess()","getAppRootAccess()","getAppRootAccess()"],
+  [],
+  ["getAppRootAccess()","getAppRootAccess()","getAppRootAccess()"]);
+
+dataExamples("set-app-root-access",'user',
+  ["setAppRootAccess(rootWritable:)","setAppRootAccess(rootWritable)","setAppRootAccess(rootWritable)"],
+  [["rootWritable","Boolean","Allow root creation."]],
+  ["setAppRootAccess(rootWritable: true)","setAppRootAccess(true)","setAppRootAccess(true)"]);
+
 dataExamples("create-app-folder",'user',
-  ["createAppFolder(name:parent:kind:browseable:)","createAppFolder(name, parent, kind, browseable)","createAppFolder(name, {parent, kind, browseable})"],
+  ["createAppFolder(name:parent:kind:browseable:editable:writable:)","createAppFolder(name, parent, kind, browseable, editable, writable)","createAppFolder(name, {parent, kind, browseable, editable, writable})"],
   [["name","String","Folder name."],["kind","Optional String","Regular folder or library kind."],["parent","Optional String","Parent folder ID."],["browseable","Optional Boolean","Allow the account holder to browse the folder."]],
   ['createAppFolder(name: "Album", kind: "photos")','createAppFolder("Album", kind = "photos")','createAppFolder("Album", kind: "photos")']);
 
 dataExamples("update-app-folder",'user',
   ["updateAppFolder(_ id: String, patch: Data)","updateAppFolder(id: String, patch: JSONObject)","updateAppFolder(String id, Map<String, Object?> patch)"],
-  [idArg,["patch","JSON","Optional name, folder, kind and browseable fields."]],
+  [idArg,["patch","JSON","Optional name, folder, kind, browseable, editable and writable fields."]],
   ['updateAppFolder(id, patch: Data(#"{"kind":"regular"}"#.utf8))','updateAppFolder(id, JSONObject().put("kind", "regular"))','updateAppFolder(id, {"kind": "regular"})']);
 
 dataExamples("delete-app-folder",'user',

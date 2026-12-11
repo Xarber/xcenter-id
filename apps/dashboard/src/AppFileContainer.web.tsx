@@ -36,6 +36,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
   const transfers=useFileTransfers();
   const replacement=useRef<string|null>(null);
   const replacePicker=useRef<HTMLInputElement>(null);
+  const uploadPicker=useRef<HTMLInputElement>(null);
 
   function chooseReplacement(id:string){
     replacement.current=id;
@@ -79,14 +80,42 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
       transfers.add([{name:current.name,size:source.size,read:(offset,size)=>fileAsBase64(source.slice(offset,offset+size))}],
         folderId,api,reload,edits.report,()=>({path:filePath+'/uploads',body:{replace:current.id,size:source.size}}));
     }}/>
+    {!service&&!collection&&files?.canUpload&&<div className="xc-actions">
+      <input type="file" hidden multiple ref={uploadPicker} onChange={event=>{
+        const picked=Array.from(event.currentTarget.files??[]);
+        event.currentTarget.value='';
+        transfers.add(picked.map(source=>({name:source.name,size:source.size,
+          read:(offset,size)=>fileAsBase64(source.slice(offset,offset+size))})),folderId,api,reload,edits.report,
+          source=>({path:filePath+'/uploads',body:{name:source.name,size:source.size,folder:folderId}}));
+      }}/>
+      <button className="xc-button xc-secondary" type="button" onClick={()=>uploadPicker.current?.click()}><Upload size={16}/> Upload here</button>
+      {files.canCreate&&<>
+        <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setFolderDraft({name:'',parent:folderId})}>New folder</button>
+        <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setFolderDraft({name:'',parent:folderId,library:true})}>New library</button>
+      </>}
+    </div>}
+    {!collection&&edits.moving&&<div className="xc-actions">
+      <span>{'Moving '+edits.moving.name}</span>
+      {(edits.moving.directory?files?.canCreate:files?.canUpload)&&edits.moving.parent!==folderId&&edits.moving.id!==folderId&&
+        <button className="xc-button xc-primary" type="button" disabled={edits.busy} onClick={()=>void edits.moveHere(folderId)}>Move here</button>}
+      <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setMoving(undefined)}>Cancel move</button>
+    </div>}
+    {edits.folderDraft&&<form className="xc-inline-form" onSubmit={event=>{event.preventDefault();edits.saveFolder();}}>
+      <label>Folder name<input required maxLength={160} value={edits.folderDraft.name} onChange={event=>{
+        if(edits.folderDraft)edits.setFolderDraft({...edits.folderDraft,name:event.currentTarget.value});
+      }}/></label>
+      <button className="xc-button xc-primary" disabled={edits.busy}>Save folder</button>
+      <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setFolderDraft(undefined)}>Cancel</button>
+    </form>}
     {transfers.rows.map(row=><div key={row.key} className="xc-actions" role="status">
-      <span>{row.finishing?'Saving':'Replacing'} {row.name}</span>
-      <progress value={row.sent} max={Math.max(1,row.size)} aria-label={'Replacing '+row.name}/>
+      <span>{row.finishing?'Saving':'Uploading'} {row.name}</span>
+      <progress value={row.sent} max={Math.max(1,row.size)} aria-label={'Uploading '+row.name}/>
       <button type="button" className="xc-button xc-secondary" disabled={row.finishing} onClick={()=>transfers.cancel(row.key)}>Cancel</button>
     </div>)}
     <p>{service?'Service storage':'App folder'} · {formatBytes(service?app.bytes:app.visibleBytes??app.bytes)}</p>
     {!collection&&anyLibrary&&folderKind&&folderKind!=='photos'&&<LibraryViewer kind={folderKind} items={files?.files??[]}
       mediaBase={'/account/'+filePath} apiPrefix={filePath} canEdit={false}
+      onMove={!service&&files?.canUpload?item=>edits.setMoving({...item,parent:folderId,directory:false}):undefined}
       onReplace={!service?item=>chooseReplacement(item.id):undefined}
       onDownload={item=>window.location.assign('/account/'+filePath+'/'+item.id)}
       onRename={!service?(item,name)=>{const match=files?.files.find(f=>f.id===item.id);if(!match?.browseable||!match?.editable)return Promise.reject(new Error('This file cannot be renamed.'));return edits.change(match,'PUT',{name});}:undefined}
@@ -124,7 +153,15 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
         {app.canManage&&!service&&!folderId&&<tr><td colSpan={3}><button className="xc-file-new" type="button" disabled={busy} onClick={()=>editor.create(collection)}><Plus size={18}/> New record</button></td></tr>}
         {!collection&&files?.folders?.map(item=><tr key={item.id}><td>
           <button className="xc-file-name" style={{background:'none',border:0,cursor:'pointer'}} type="button" onClick={()=>setFolderId(item.id)}>{folderIcon(item)}<strong>{item.name}</strong>{item.kind&&<small style={{color:'var(--muted)',marginLeft:6}}>{libraryLabel(item.kind)}</small>}</button>
-        </td><td>{formatBytes(item.size??0)}</td><td/></tr>)}
+        </td><td>{formatBytes(item.size??0)}</td><td>{!service&&item.editable&&
+          <button type="button" className="xc-file-icon" aria-label={'Actions for '+item.name} onClick={()=>showDialog(item.name,undefined,[
+            ...(files.canUpload&&item.writable?[{text:'Move',onPress:()=>edits.setMoving({...item,parent:folderId,directory:true})}]:[]),
+            {text:'Rename',onPress:()=>edits.setFolderDraft({item,name:item.name,parent:folderId})},
+            {text:'Delete',style:'destructive',onPress:()=>void confirmAction('Delete '+item.name+'?','Delete folder').then(ok=>{
+              if(ok)void edits.changeFolder(item,'DELETE',{});
+            })},
+            {text:'Cancel',style:'cancel'},
+          ])}><Settings2 size={16}/></button>}</td></tr>)}
         {!folderId&&folder?.collections.map(item=><tr key={item.collection}><td>
           <button className="xc-file-new" type="button" onClick={()=>setCollection(item.collection)}><Folder size={18}/>{item.collection}</button>
         </td><td>{formatBytes(item.bytes)}</td><td/></tr>)}
@@ -139,6 +176,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
           const menu=()=>showDialog(file.name,undefined,[
             {text:'Download',onPress:()=>window.location.assign('/account/'+filePath+'/'+file.id)},
             ...(!service&&file.writable?[{text:'Replace',onPress:()=>chooseReplacement(file.id)}]:[]),
+            ...(editable&&files.canUpload&&file.writable?[{text:'Move',onPress:()=>edits.setMoving({...file,parent:folderId,directory:false})}]:[]),
             ...(editable?[{text:'Rename',onPress:()=>edits.setRename({file,name:file.name})},{text:'Delete',style:'destructive' as const,onPress:()=>void confirmAction('Permanently remove '+file.name+'?').then(ok=>{if(ok)void edits.change(file,'DELETE',{});})}]:[]),
             {text:'Cancel',style:'cancel'}
           ]);

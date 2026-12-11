@@ -13,7 +13,7 @@ import {mkdtemp,open,unlink,rmdir,statfs} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {createFinderAccounts,sessionName,switcherName} from './finder-accounts.mjs';
 import {createListingCache} from './finder-listing-cache.mjs';
-import {validEntryId} from './finder-entries.mjs';
+import {containerId,validEntryId} from './finder-entries.mjs';
 import {openFinderClient} from './finder-client.mjs';
 import {createFinderIconMetadata} from './finder-icons.mjs';
 import {createFinderTimingLog} from './finder-timing.mjs';
@@ -638,7 +638,7 @@ export function finderHandler({password, list, download, write, protectedFolders
           ))
             throw problem(412,'Destination revision changed.');
 
-          if(chunked&&!isAccountFolder(parent))
+          if(chunked&&!isAccountFolder(parent)&&!(containerId(parent.id)&&(parent.canUpload||entry?.writable)))
             throw problem(411,'Unsupported upload framing.');
 
           const metadata=isAccountFolder(parent)&&
@@ -1082,12 +1082,14 @@ export function finderHandler({password, list, download, write, protectedFolders
           const targetName=destination.at(-1);
 
           if(request.method==='COPY'){
-            // No app-container copying, directory copying,
-            // virtual metadata copying or probe copying.
-            if(!isAccountFile(entry)||
-               !isAccountFolder(target.parent)||
+            const fromApp=!!containerId(entry.id)?.[2];
+            const toApp=!!containerId(target.parent.id)&&target.parent.canUpload===true;
+            // App copies create a new destination. The source download and destination upload
+            // each recheck their account authorization through their normal routes.
+            if(!(isAccountFile(entry)||fromApp&&entry.browseable)||
+               !(isAccountFolder(target.parent)||toApp)||
                isFinderNoise(targetName)||
-               target.entry&&!isAccountFile(target.entry))
+               target.entry&&(fromApp||toApp||!isAccountFile(target.entry)))
               return send(403);
 
             if(!Number.isSafeInteger(entry.size)||entry.size<0)
