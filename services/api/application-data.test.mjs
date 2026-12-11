@@ -359,7 +359,8 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   assert.equal((await edit(uploadPath,'DELETE')).status,200);
 
   assert.equal((await setVisibility({browseable:true,editable:true,writable:true})).status,200);
-  const second=await edit('/uploads','POST',{replace:id,size:3});
+  assert.equal((await edit('/uploads','POST',{replace:id,size:3,revision:digest('stale')})).status,409);
+  const second=await edit('/uploads','POST',{replace:id,size:3,revision:digest('xyz')});
   assert.equal(second.status,201);
   const secondPath='/uploads/'+(await second.json()).id;
   assert.equal((await edit(secondPath,'PUT',{position:0,content:'eHl6'})).status,200);
@@ -518,11 +519,12 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     const registry=openRegistry(join(dir,'apps.sqlite'));
     const submitted=registry.submit('developer','Gallery App','https://gallery.example.test/cb');
     registry.approve(submitted.id,'gallery-app');
-    const basicToken='b'.repeat(24),photoToken='p'.repeat(24),pdfToken='q'.repeat(24);
+    const basicToken='b'.repeat(24),photoToken='p'.repeat(24),pdfToken='q'.repeat(24),notesToken='n'.repeat(24);
     const tokens={
       [basicToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data']},
       [photoToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_photo_libraries']},
       [pdfToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_pdf_libraries']},
+      [notesToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_note_libraries']},
     };
     const data=openApplicationData({
       path:join(dir,'data.sqlite'),key:randomBytes(32),registry,
@@ -636,6 +638,19 @@ test('app data containers support folders, auto-detected libraries, conversion, 
 
     console.log('Dashboard folder creation and uploads denied; scoped application library creation and eligible user deletion verified.');
 
+    const notes=await app('/folders','POST',notesToken,{name:'Notes',kind:'notes'});
+    assert.equal(notes.status,201);
+    const note=await app('/uploads','POST',notesToken,{
+      name:'note.txt',size:3,folder:notes.json().id,browseable:true,editable:true,writable:true
+    });
+    assert.equal(note.status,201);
+    const noteId=note.json().id;
+    assert.equal((await app('/uploads/'+noteId,'PUT',notesToken,{position:0,content:'YWJj'})).status,200);
+    assert.equal((await app('/uploads/'+noteId,'POST',notesToken,{})).status,201);
+    assert.equal((await portal('/'+noteId,'PATCH',{text:'Edited by the account holder'})).status,200);
+    assert.equal((await app('/'+noteId,'PUT',notesToken,{browseable:true,editable:true,writable:false})).status,200);
+    assert.equal((await portal('/'+noteId,'PATCH',{text:'Denied edit'})).status,403);
+
     // Library folders honour Browseable for account holders: hidden folders and
     // their files stay unreachable until the app or dashboard exposes them.
     const hidden=await app('/folders','POST',photoToken,{name:'Hidden library',kind:'library',browseable:false});
@@ -647,6 +662,7 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     assert.equal((await app('/uploads/'+hiddenFileId,'PUT',photoToken,{position:0,content:jpg.toString('base64')})).status,200);
     assert.equal((await app('/uploads/'+hiddenFileId,'POST',photoToken,{})).status,201);
     assert.equal((await portal('?folder='+hiddenId)).status,404);
+    assert.equal((await portal('/'+hiddenFileId)).status,404);
     assert.ok(!(await portal('')).json().folders.some(folder=>folder.id===hiddenId));
     assert.equal((await app('/folders/'+hiddenId,'PATCH',basicToken,{browseable:true})).status,403);
     assert.equal((await app('/folders/'+hiddenId,'PATCH',photoToken,{browseable:'yes'})).status,422);

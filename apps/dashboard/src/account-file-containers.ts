@@ -13,7 +13,7 @@ export type AppFileContainer = {
 };
 type Collection = { collection: string; records: number; bytes: number };
 type RecordEntry = { id: string; bytes: number };
-export type ContainerFile = {id:string;size:number;name:string;browseable?:boolean;editable?:boolean;favorite?:boolean};
+export type ContainerFile = {id:string;size:number;name:string;browseable?:boolean;editable?:boolean;writable?:boolean;favorite?:boolean};
 export type ContainerFolder = {id:string;name:string;kind?:LibraryKind;convertError?:string;size?:number;created?:number;browseable?:boolean};
 type FilePage = {files:ContainerFile[];folders?:ContainerFolder[];breadcrumbs?:ContainerFolder[];nextCursor:string|null};
 

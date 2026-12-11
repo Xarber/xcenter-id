@@ -290,13 +290,20 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
         if(recordId(folder))
           return putRecord(folder,name,entry,size,stream,signal);
 
-        if(containerId(folder))throw forbidden();
+        const appFolder=containerId(folder);
+        const appEntry=appFolder&&entry?containerId(entry.id):null;
+        if(appFolder&&(!appEntry?.[2]||appEntry[1]!==appFolder[1]||!entry.writable||entry.name!==name))
+          throw forbidden();
+
+        const replace=appEntry?.[2]??entry?.id;
+        const submit=appEntry
+          ?(path,options)=>appJson('/account/app-files/'+appEntry[1]+path,options)
+          :json;
 
         if(!Number.isSafeInteger(size)||size<0)
           throw problem(400,'Invalid file size.');
 
         let transfer;
-        const replace=entry?.id;
         const started=performance.now();
 
         let initializeMs=0;
@@ -310,9 +317,9 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
         try{
           const initializeStarted=performance.now();
 
-          transfer=await json('/uploads',{
+          transfer=await submit('/uploads',{
             method:'POST',
-            body:{
+            body:appEntry?{size,replace,revision:entry.revision}:{
               name,
               size,
               folder:folder??null,
@@ -371,7 +378,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
 
             requestCount++;
 
-            const result=await json(
+            const result=await submit(
               '/uploads/'+transfer.id,
               {
                 method:'PUT',
@@ -457,7 +464,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
 
           const commitStarted=performance.now();
 
-          const committed=await json(
+          const committed=await submit(
             '/uploads/'+transfer.id,
             {
               method:'POST',
@@ -482,10 +489,10 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
 
           sent=true;
 
-          return committed;
+          return appEntry?{...committed,id:entry.id}:committed;
         }catch(error){
           if(transfer?.id){
-            await json(
+            await submit(
               '/uploads/'+transfer.id,
               {
                 method:'DELETE',

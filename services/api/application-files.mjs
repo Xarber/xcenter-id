@@ -131,9 +131,15 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
     return {contentId:transfer.id,id:current.id,size:current.size,created:current.created,browseable:!!current.browseable,
       editable:metadata.editable===true,writable:metadata.writable===true,name:metadata.name,sha256};
   }
+  function visibleFolderPath(row){
+    const folder=folderForFile.get(row.id)?.folder;
+    if(!folder)return true;
+    const trail=folderTrail(row.owner,row.client,folder);
+    return !!trail&&trail.every(item=>item.browseable);
+  }
   function editTarget(owner,client,id){
     const row=file.get(owner,client,id,1);
-    if(!row)return [404,hidden];
+    if(!row||!visibleFolderPath(row))return [404,hidden];
     const content=committed(row);
     return content.metadata.editable===true?{row,...content}:[405,{error:'This app file is read-only.'}];
   }
@@ -265,7 +271,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           return respond(200,{files:visible,folders,breadcrumbs,nextCursor:rows.length>100?rows[99].id:null});
         }
         const row=file.get(owner,client,fileId,Number(browseableOnly));
-        if(!row)return respond(404,hidden);
+        if(!row||(browseableOnly&&!visibleFolderPath(row)))return respond(404,hidden);
         const parentKind=folderKindOf(owner,client,folderForFile.get(fileId)?.folder);
         if(dashboard&&['1','full'].includes(url.searchParams.get('preview')??'')&&parentKind==='photos'){
           const full=url.searchParams.get('preview')==='full';
@@ -562,6 +568,19 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         }catch{return respond(422,{error:'Unable to edit media.'});}
         finally{previewCount--;}
       }
+      let expectedReplacement;
+      if(dashboard&&uploading&&!uploadId&&Object.hasOwn(input??{},'revision')){
+        if(typeof input.revision!=='string'||!/^[a-f0-9]{64}$/.test(input.revision)||
+           typeof input.replace!=='string'||!uuid.test(input.replace)){
+          return respond(422,{error:'Invalid replacement revision.'});
+        }
+        const target=writeTarget(owner,client,input.replace);
+        if(Array.isArray(target))return respond(...target);
+        const descriptor=await view(target.row,true);
+        if(!await live())return respond(403,{error:'File authorization changed.'});
+        if(descriptor?.sha256!==input.revision)return respond(409,{error:'The original file changed. Refresh and retry.'});
+        expectedReplacement=descriptor.contentId;
+      }
       const [status,value]=transaction(()=>{
         if(fileId){
           if(Object.hasOwn(input??{},'favorite')){
@@ -575,24 +594,31 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             return [200,{ok:true}];
           }
           if(Object.hasOwn(input??{},'text')){
-            if(dashboard)return [403,{error:'Users can rename or delete editable files, not overwrite container contents.'}];
             const row=file.get(owner,client,fileId,Number(dashboard));
             const parent=row&&folderForFile.get(fileId)?.folder;
             const pKind=folderKindOf(owner,client,parent);
             if(!row||!['notes','code'].includes(pKind??''))return [404,hidden];
             const {metadata}=committed(row);
-            if(dashboard&&metadata.editable!==true)return [405,{error:'This app file is read-only.'}];
-            const content=Buffer.from(typeof input.text==='string'?input.text:'','utf8');
+            if(dashboard){
+              const target=writeTarget(owner,client,fileId);
+              if(Array.isArray(target))return target;
+            }
+            if(!checkScope(pKind))return [403,{error:'Library management permission is required.'}];
+            if(typeof input.text!=='string'||(dashboard&&Object.keys(input).some(key=>key!=='text'))){
+              return [422,{error:'Provide the edited text.'}];
+            }
+            const content=Buffer.from(input.text,'utf8');
             const nextName=input.name!==undefined?fileName(input.name):metadata.name;
             if(!nextName||detectLibraryFile(content,nextName)?.kind!==pKind)return [422,{error:'Content does not match this library type.'}];
             if(content.length-row.size>remaining(owner,client))return [409,{error:'Storage quota exceeded.'}];
+            if(!hasDiskRoom())return [503,{error:'File storage temporarily unavailable.'}];
             const newId=randomUUID();
             const nextMeta={...metadata,name:nextName,target:fileId};
             transfers.begin.run(newId,owner,fileId,Date.now(),content.length,seal(owner,client,newId,content.length,nextMeta),client);
             for(let offset=0;offset<content.length;offset+=uploadChunkSize){
               const chunk=content.subarray(offset,offset+uploadChunkSize);
               const step=appendTransferChunk(transfers,transfers.byId.get(owner,newId),{position:offset,content:chunk.toString('base64')},hasDiskRoom);
-              if(step[0]!==200)return step;
+              if(step[0]!==200){transfers.cancel.run(owner,newId);return step;}
             }
             const oldTransfer=committed(row).transfer;
             swap.run(newId,content.length,fileId);
@@ -658,6 +684,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             }
             const target=writeTarget(owner,client,targetId);
             if(Array.isArray(target))return target;
+            if(expectedReplacement&&target.transfer.id!==expectedReplacement)return [409,{error:"The original file changed. Refresh and retry."}];
             if(replacement.get(owner,client,targetId,Date.now()-uploadIdleMs))return [409,{error:'A replacement is already in progress.'}];
             if(Math.max(0,Math.max(1,input.size)-Math.max(1,target.row.size))>remaining(owner,client)){
               return [409,{error:'Storage quota exceeded.'}];

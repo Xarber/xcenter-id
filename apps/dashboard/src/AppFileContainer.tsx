@@ -1,4 +1,5 @@
 import type {LibraryPreviewArgs} from './LibraryViewer';
+import {useFileTransfers} from './file-transfers';
 import {useAppFileEdits} from './app-file-edits';
 import LibraryViewer from './LibraryViewer';
 import {isLibraryKind,libraryLabel} from './media-library';
@@ -9,7 +10,7 @@ import { Pressable, Text, TextInput, View, useWindowDimensions } from 'react-nat
 import AppIcon from './AppIcon';
 import { useAppFileContainer, useAppRecordEditor, useContainerFiles, type AppFileContainer as Container, type ContainerFolder } from './account-file-containers';
 import { nativeRequest } from './native-account';
-import { shareDownload } from './native-files';
+import { pickDocumentsAsync, shareDownload } from './native-files';
 import type { DashboardTheme } from './native-surfaces';
 import { formatBytes } from './storage-summary';
 
@@ -25,6 +26,18 @@ export default function AppFileContainer({ app, token, colors, back, service, in
   const { collection, setCollection, folder, loading, error, more, path, refresh } = useAppFileContainer(root, !!(service||app.canManage), request, initialCollection);
   const {page:files,folderId,setFolderId,failure,moreFiles,reload}=useContainerFiles(filePath,!collection,request);
   const edits=useAppFileEdits(filePath,request,reload);
+  const transfers=useFileTransfers();
+  async function replace(id:string){
+    const current=files?.files.find(file=>file.id===id);
+    if(!current?.writable||service)return;
+    try{
+      const picked=await pickDocumentsAsync(false);
+      if(!picked.length)return;
+      transfers.add(picked,folderId,request,reload,edits.report,
+        source=>({path:filePath+'/uploads',body:{replace:current.id,size:source.size}}));
+    }catch(error){edits.report(error);}
+  }
+
   const editor=useAppRecordEditor(app.client,request,refresh);
   const {draft,setDraft,busy}=editor;
   const [downloadError, setDownloadError] = useState('');
@@ -59,11 +72,16 @@ export default function AppFileContainer({ app, token, colors, back, service, in
       <AppIcon icon={app.icon} color={colors.accent}/>
       <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18,color:colors.ink,flex:1}}>{collection || activeCrumb?.name || app.name}</Text>
     </View>
+    {transfers.rows.map(row=><View key={row.key} style={{flexDirection:'row',alignItems:'center',gap:12}}>
+      <Text accessibilityLiveRegion="polite" style={{color:colors.ink,flex:1}}>{row.finishing?'Saving':('Replacing '+Math.floor(row.sent/Math.max(1,row.size)*100)+'%')} · {row.name}</Text>
+      {!row.finishing&&action('Cancel',()=>transfers.cancel(row.key),'close-outline')}
+    </View>)}
     <Text style={{color:colors.muted}}>{service?'Service storage':'App folder'} · {formatBytes(service?app.bytes:app.visibleBytes??app.bytes)}</Text>
     {!collection&&specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token}
       mediaPathPrefix={'/account/'+filePath} apiPathPrefix={filePath} request={request} canEdit={false}
-      onOpenPreview={openPreview?(item)=>openPreview({item,kind:folderKind,items:files?.files??[],token,request,mediaPathPrefix:'/account/'+filePath,apiPathPrefix:filePath,canEdit:false,onRename:!service?(target,name)=>{const match=files?.files.find(f=>f.id===target.id);if(!match?.browseable||!match?.editable)return Promise.reject(new Error('This file cannot be renamed.'));return edits.change(match,'PUT',{name});}:undefined,onDelete:!service?target=>{const match=files?.files.find(f=>f.id===target.id);if(!match?.browseable||!match?.editable)return;showDialog('Permanently delete '+target.name+'?',undefined,[{text:'Cancel',style:'cancel'},{text:'Delete file',style:'destructive',onPress:()=>void edits.change(match,'DELETE',{})}]);}:undefined,onDownload:target=>{setDownloadError('');void shareDownload(filePath+'/'+target.id,target.name,token).catch(()=>setDownloadError('Could not download this file.'));},onRefresh:async()=>{reload();}}):undefined}
+      onOpenPreview={openPreview?(item)=>openPreview({item,kind:folderKind,items:files?.files??[],token,request,mediaPathPrefix:'/account/'+filePath,apiPathPrefix:filePath,canEdit:false,onReplace:!service?target=>void replace(target.id):undefined,onRename:!service?(target,name)=>{const match=files?.files.find(f=>f.id===target.id);if(!match?.browseable||!match?.editable)return Promise.reject(new Error('This file cannot be renamed.'));return edits.change(match,'PUT',{name});}:undefined,onDelete:!service?target=>{const match=files?.files.find(f=>f.id===target.id);if(!match?.browseable||!match?.editable)return;showDialog('Permanently delete '+target.name+'?',undefined,[{text:'Cancel',style:'cancel'},{text:'Delete file',style:'destructive',onPress:()=>void edits.change(match,'DELETE',{})}]);}:undefined,onDownload:target=>{setDownloadError('');void shareDownload(filePath+'/'+target.id,target.name,token).catch(()=>setDownloadError('Could not download this file.'));},onRefresh:async()=>{reload();}}):undefined}
       onDownload={item=>{setDownloadError('');void shareDownload(filePath+'/'+item.id,item.name,token).catch(()=>setDownloadError('Could not download this file.'));}}
+      onReplace={!service?item=>void replace(item.id):undefined}
       onRename={!service?(item,name)=>{const match=files?.files.find(f=>f.id===item.id);if(!match?.browseable||!match?.editable)return Promise.reject(new Error('This file cannot be renamed.'));return edits.change(match,'PUT',{name});}:undefined}
       onDelete={!service?item=>{const match=files?.files.find(f=>f.id===item.id);if(!match?.browseable||!match?.editable)return;showDialog('Permanently delete '+item.name+'?',undefined,[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>void edits.change(match,'DELETE',{})}],);}:undefined}
       onRefresh={async()=>{reload();}} colors={colors}/>}
@@ -115,6 +133,7 @@ export default function AppFileContainer({ app, token, colors, back, service, in
     {!!folder?.nextCursor&&action('Load more',()=>void more(),'ellipsis-horizontal')}
     {!collection&&files?.files.map(file=>{
       const actions=!service&&file.browseable&&file.editable?([
+        ...(file.writable?[['Replace','cloud-upload-outline',()=>void replace(file.id)] as const]:[]),
         ['Rename','pencil-outline',()=>edits.setRename({file,name:file.name})],
         ['Delete','trash-outline',()=>showDialog('Permanently delete '+file.name+'?',undefined,[
           {text:'Cancel',style:'cancel'},{text:'Delete file',style:'destructive',onPress:()=>void edits.change(file,'DELETE',{})},

@@ -5,13 +5,13 @@ import {api} from './web-account';
 import {formatBytes} from './storage-summary';
 import {useWebAudio,useWebAudioState} from './web-audio-context.web';
 
-export type LibraryEntry={id:string;name:string;size:number;favorite?:boolean};
+export type LibraryEntry={id:string;name:string;size:number;favorite?:boolean;writable?:boolean};
 
-export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId}:{
+export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId}:{
   persistentLibraryId?:string;
   kind:LibraryKind;items:LibraryEntry[];mediaBase:string;apiPrefix:string;canEdit:boolean;
   selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
-  onDownload:(item:LibraryEntry)=>void;onDelete?:(item:LibraryEntry)=>void;
+  onDownload:(item:LibraryEntry)=>void;onDelete?:(item:LibraryEntry)=>void;onReplace?:(item:LibraryEntry)=>void;
   onRename?:(item:LibraryEntry,name:string)=>Promise<unknown>;onShare?:(item:LibraryEntry)=>void;onMove?:(item:LibraryEntry)=>void;
   onCreateFile?:(name:string,bytes:Uint8Array)=>Promise<void>;onRefresh:()=>Promise<unknown>;
 }){
@@ -404,7 +404,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   }
 
   async function saveNote(){
-    if(!active||saving)return;
+    if(!active||saving||(!canEdit&&!active.writable))return;
     setSaving(true);setStatus('');
     try{
       await api(apiPrefix+'/'+active.id,{text:draft},'PATCH');
@@ -656,6 +656,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
                 setFullscreen(v=>!v);
               }}>{fullscreen?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>}
               <button type="button" className="xc-file-icon" aria-label={'Download '+active.name} title="Download" onClick={()=>onDownload(active)}><Download size={16}/></button>
+              {onReplace&&active.writable&&<button type="button" className="xc-file-icon" aria-label={'Replace '+active.name} onClick={()=>onReplace(active)}>Replace</button>}
               {onDelete&&<button type="button" className="xc-file-icon" aria-label={'Delete '+active.name} title="Delete" onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
             </div>
           </>}
@@ -805,7 +806,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
         </div>:<div className="xc-stack">
           {kind==='code'?<pre className={'xc-code-view '+(wrapCode?'xc-code-wrap':'xc-code-scroll')}><code>{text.split('\n').map((line,idx)=><span key={idx} className="xc-code-line"><span className="xc-code-num">{idx+1}</span><span>{highlightCodeLine(line,active.name).map((tok,tIdx)=>tok.type==='plain'?tok.text:<span key={tIdx} className={'xc-tok-'+tok.type}>{tok.text}</span>)}</span></span>)}</code></pre>:
             <pre className="xc-note-view">{text}</pre>}
-          {canEdit&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
+          {(canEdit||active.writable)&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
         </div>)}
         {!!status&&<p role="status">{status}</p>}
       </div>}

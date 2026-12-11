@@ -451,7 +451,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
           }:undefined}
           onShare={screen.preview.onShare||screen.preview.musicLibraryId?item=>setPreviewAction({key:screen.key,kind:'share',item}):undefined}
           onMove={screen.preview.onMove||screen.preview.musicLibraryId?item=>setPreviewAction({key:screen.key,kind:'move',item}):undefined}
-          onDelete={screen.preview.onDelete} onRefresh={screen.preview.onRefresh} colors={props.colors}/> :
+          onDelete={screen.preview.onDelete} onReplace={screen.preview.onReplace} onRefresh={screen.preview.onRefresh} colors={props.colors}/> :
         screen.app?<AppFileContainer app={screen.app} token={props.token} colors={props.colors} initialCollection={screen.collection}
           openCollection={collection=>setScreens(items=>pushFileScreen(items,{...screen,key:JSON.stringify(['collection',screen.app!.client,collection]),title:collection,collection}))}
           openPreview={preview=>setScreens(items=>pushFileScreen(items,{key:'preview:'+preview.item.id,title:preview.item.name,folder:screen.folder,app:screen.app,preview:{...preview,token:props.token}}))}/> :

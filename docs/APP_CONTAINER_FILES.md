@@ -36,7 +36,7 @@ Use `kind: "library"` to infer the kind from compatible contents, or request a s
 
 ## Account dashboard edits
 
-Account sessions use `/account/app-files/{clientId}` and the account-consent mutation header. Rename with `PUT /{id}` and `{name}`. Delete with `DELETE /{id}`. A replacement transfer is available through the account API when a file is Writable. Ordinary dashboard controls for replacement and account-holder upload or folder creation are pending. A file listing exposes `editable` separately from `browseable`. Applications manage their container contents and visibility through their authorized application credentials.
+Account sessions use `/account/app-files/{clientId}` and the account-consent mutation header. Rename with `PUT /{id}` and `{name}`. Delete with `DELETE /{id}`. A replacement transfer is available through the account API when a file is Writable. The dashboard offers Replace for Writable files and Edit for Writable notes and code. Finder can replace an existing Writable app file and uses its observed SHA-256 to reject stale replacements. New account-holder uploads, folder creation and moves still require additional permission support. A file listing exposes `editable` separately from `browseable`. Applications manage their container contents and visibility through their authorized application credentials.
 
 A replacement stores new encrypted content behind the original file ID. When rolling back the dashboard, keep the API on a revision that understands that content pointer. An older API cannot read files whose content has already been replaced.
 

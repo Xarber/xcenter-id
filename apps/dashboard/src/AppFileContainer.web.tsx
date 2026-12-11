@@ -1,14 +1,15 @@
 import {useEffect,useRef,useState,type PointerEvent,type MouseEvent} from 'react';
 import Skeleton from './Skeleton.web';
 import LibraryViewer from './LibraryViewer.web';
+import {useFileTransfers} from './file-transfers';
 import {useAppFileEdits} from './app-file-edits';
 import {useConfirmDialog,useDialog} from './dialog-model';
-import { Archive, BookOpen, Code2, File, FileText, Folder, Image as PhotoIcon, Library, Mic, Music, Pencil, Plus, Trash2, Settings2 } from 'lucide-react';
+import { Archive, BookOpen, Code2, File, FileText, Folder, Image as PhotoIcon, Library, Mic, Music, Pencil, Plus, Trash2, Settings2, Upload } from 'lucide-react';
 import { useAppFileContainer, useAppRecordEditor, useContainerFiles, type AppFileContainer as Container, type ContainerFolder } from './account-file-containers';
 import { isLibraryKind, libraryLabel } from './media-library';
 import AppIcon from './AppIcon.web';
 import { formatBytes } from './storage-summary';
-import { api } from './web-account';
+import { api, fileAsBase64 } from './web-account';
 
 export default function AppFileContainer({ app, service, back }: { app: Container; service?:string; back?:()=>void }) {
   const confirmAction=useConfirmDialog();
@@ -32,6 +33,15 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
   const { collection, setCollection, folder, loading, error, more, path, refresh } = useAppFileContainer(root, !!(service||app.canManage), api);
   const {page:files,folderId,setFolderId,failure,moreFiles,reload}=useContainerFiles(filePath,!collection,api);
   const edits=useAppFileEdits(filePath,api,reload);
+  const transfers=useFileTransfers();
+  const replacement=useRef<string|null>(null);
+  const replacePicker=useRef<HTMLInputElement>(null);
+
+  function chooseReplacement(id:string){
+    replacement.current=id;
+    replacePicker.current?.click();
+  }
+
   const editor = useAppRecordEditor(app.client,api,refresh);
   const {draft,setDraft,busy} = editor;
   const activeCrumb=files?.breadcrumbs?.at(-1);
@@ -59,9 +69,25 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
       {!collection&&files?.breadcrumbs?.map(crumb=><button key={crumb.id} className="xc-button xc-secondary" type="button" onClick={()=>setFolderId(crumb.id)}>{crumb.name}</button>)}
     </nav>
     <div className="xc-row-head"><AppIcon icon={app.icon}/><h2>{collection || activeCrumb?.name || app.name}</h2></div>
+    <input type="file" hidden ref={replacePicker} onChange={event=>{
+      const source=event.currentTarget.files?.[0];
+      const id=replacement.current;
+      replacement.current=null;
+      event.currentTarget.value='';
+      const current=files?.files.find(file=>file.id===id);
+      if(!source||!current?.writable||service)return;
+      transfers.add([{name:current.name,size:source.size,read:(offset,size)=>fileAsBase64(source.slice(offset,offset+size))}],
+        folderId,api,reload,edits.report,()=>({path:filePath+'/uploads',body:{replace:current.id,size:source.size}}));
+    }}/>
+    {transfers.rows.map(row=><div key={row.key} className="xc-actions" role="status">
+      <span>{row.finishing?'Saving':'Replacing'} {row.name}</span>
+      <progress value={row.sent} max={Math.max(1,row.size)} aria-label={'Replacing '+row.name}/>
+      <button type="button" className="xc-button xc-secondary" disabled={row.finishing} onClick={()=>transfers.cancel(row.key)}>Cancel</button>
+    </div>)}
     <p>{service?'Service storage':'App folder'} · {formatBytes(service?app.bytes:app.visibleBytes??app.bytes)}</p>
     {!collection&&anyLibrary&&folderKind&&folderKind!=='photos'&&<LibraryViewer kind={folderKind} items={files?.files??[]}
       mediaBase={'/account/'+filePath} apiPrefix={filePath} canEdit={false}
+      onReplace={!service?item=>chooseReplacement(item.id):undefined}
       onDownload={item=>window.location.assign('/account/'+filePath+'/'+item.id)}
       onRename={!service?(item,name)=>{const match=files?.files.find(f=>f.id===item.id);if(!match?.browseable||!match?.editable)return Promise.reject(new Error('This file cannot be renamed.'));return edits.change(match,'PUT',{name});}:undefined}
       onDelete={!service?item=>{const match=files?.files.find(f=>f.id===item.id);if(!match?.browseable||!match?.editable)return;void confirmAction('Permanently remove '+item.name+'?').then(ok=>{if(ok)void edits.change(match,'DELETE',{});});}:undefined}
@@ -112,6 +138,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
           const editable=!service&&file.browseable&&file.editable;
           const menu=()=>showDialog(file.name,undefined,[
             {text:'Download',onPress:()=>window.location.assign('/account/'+filePath+'/'+file.id)},
+            ...(!service&&file.writable?[{text:'Replace',onPress:()=>chooseReplacement(file.id)}]:[]),
             ...(editable?[{text:'Rename',onPress:()=>edits.setRename({file,name:file.name})},{text:'Delete',style:'destructive' as const,onPress:()=>void confirmAction('Permanently remove '+file.name+'?').then(ok=>{if(ok)void edits.change(file,'DELETE',{});})}]:[]),
             {text:'Cancel',style:'cancel'}
           ]);
@@ -120,6 +147,8 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
         </td><td>{formatBytes(file.size)}</td><td>
           {editable&&<button type="button" className="xc-file-icon xc-compact-file-menu" aria-label={'Actions for '+file.name} onClick={menu}><Settings2 size={16}/></button>}
           {editable&&<div className="xc-file-actions xc-app-file-actions">
+            {file.writable&&<button type="button" className="xc-file-icon" aria-label={'Replace '+file.name}
+              onClick={()=>chooseReplacement(file.id)}><Upload size={16}/></button>}
             <button type="button" className="xc-file-icon" aria-label={'Rename '+file.name} disabled={edits.busy}
               onClick={()=>edits.setRename({file,name:file.name})}><Pencil size={16}/></button>
             <button type="button" className="xc-file-icon" aria-label={'Delete '+file.name} disabled={edits.busy} onClick={async()=>{
