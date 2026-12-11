@@ -1,0 +1,46 @@
+name: Verify a production release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Completed production workflow run ID
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the completed installer matrix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.run }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > "$RUNNER_TEMP/production-run.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg run "$CANDIDATE_RUN" '
+            (.id|tostring) == $run and
+            .head_repository.full_name == $repo and
+            .head_branch == "main" and
+            .path == ".github/workflows/production-release.yml" and
+            .status == "completed" and
+            .conclusion == "success" and
+            (.event == "push" or .event == "workflow_dispatch")
+          ' "$RUNNER_TEMP/production-run.json" >/dev/null
+          revision="$(jq -er .head_sha "$RUNNER_TEMP/production-run.json")"
+          attempt="$(jq -er .run_attempt "$RUNNER_TEMP/production-run.json")"
+          [[ "$revision" =~ ^[0-9a-f]{40}$ && "$attempt" =~ ^[1-9][0-9]*$ ]]
+          gh run download "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "X-Center-ID-release-candidate-$revision-$attempt" \
+            --dir "$RUNNER_TEMP/release-candidate"
+          python3 scripts/collect-release-candidate.py --verify "$RUNNER_TEMP/release-candidate" \
+            "$RUNNER_TEMP/production-run.json" "$GITHUB_REPOSITORY"

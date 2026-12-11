@@ -72,6 +72,21 @@ class CandidateTest(unittest.TestCase):
             target = root / "output"
             candidate.collect(root, target, sha, version, run, attempt)
             self.assertEqual(len(json.loads((target / "candidate.json").read_text())["assets"]), 9)
+            metadata = {
+                "head_repository": {"full_name":"Xarber/xcenter-id"},
+                "head_branch":"main", "conclusion":"success", "status":"completed",
+                "event":"push", "path":".github/workflows/production-release.yml",
+                "head_sha":sha, "id":int(run), "run_attempt":int(attempt),
+            }
+            self.assertEqual(candidate.verify(target, metadata, "Xarber/xcenter-id")["revision"], sha)
+            with self.assertRaisesRegex(ValueError, "head_branch"):
+                candidate.verify(target, {**metadata,"head_branch":"testing"}, "Xarber/xcenter-id")
+            with self.assertRaisesRegex(ValueError, "workflowAttempt"):
+                candidate.verify(target, {**metadata,"run_attempt":2}, "Xarber/xcenter-id")
+            installer = next(target.glob("*.ipa"))
+            installer.write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "integrity"):
+                candidate.verify(target, metadata, "Xarber/xcenter-id")
             file.write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "integrity"):
                 candidate.collect(root, root / "bad-output", sha, version, run, attempt)

@@ -122,6 +122,67 @@ def collect(source, target, revision, version, run, attempt):
     }, indent=2) + "\n")
 
 
+def verify(directory, metadata, repository):
+    if metadata.get("head_repository", {}).get("full_name") != repository:
+        raise ValueError("Release candidate comes from a different repository")
+    require_fields(metadata, {
+        "path": ".github/workflows/production-release.yml", "head_branch": "main",
+        "status": "completed", "conclusion": "success",
+    })
+    if metadata.get("event") not in {"push", "workflow_dispatch"}:
+        raise ValueError("Release candidate comes from an unauthorized event")
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Missing or invalid candidate directory")
+    for filename in ("candidate.json", "SHA256SUMS"):
+        path = directory / filename
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 64 * 1024:
+            raise ValueError(f"Missing or invalid candidate metadata: {filename}")
+    candidate = read(directory / "candidate.json")
+    revision = metadata.get("head_sha", "")
+    version = candidate.get("version", "")
+    if not re.fullmatch(r"[a-f0-9]{40}", revision) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError("Invalid candidate revision or version")
+    run,attempt = str(metadata.get("id")),str(metadata.get("run_attempt"))
+    if not all(re.fullmatch(r"[1-9][0-9]*", value) for value in (run,attempt)):
+        raise ValueError("Invalid production workflow run or attempt")
+    require_fields(candidate, {
+        "state": "Built", "revision": revision, "workflowRun": run, "workflowAttempt": attempt,
+    })
+    if not re.fullmatch(r"[a-f0-9]{64}", candidate.get("dashboardDigest", "")):
+        raise ValueError("Invalid canonical dashboard digest")
+    if type(candidate.get("dashboardSequence")) is not int or candidate["dashboardSequence"] < 1:
+        raise ValueError("Invalid canonical dashboard sequence")
+
+    assets = candidate.get("assets", {})
+    sums = checksums(directory)
+    if not isinstance(assets, dict) or set(assets) != set(sums) or len(assets) != 9:
+        raise ValueError("Candidate must contain the complete installer matrix")
+    if {path.name for path in directory.iterdir()} != set(assets) | {"SHA256SUMS", "candidate.json"}:
+        raise ValueError("Unexpected candidate files")
+    native = {
+        f"AuthNJS-v{version}-{suffix}" for suffix in (
+            "ios-unsigned.ipa", "ios-simulator.app.zip", "android-universal.apk", "android.aab",
+        )
+    }
+    desktop = set(assets) - native
+    if not native <= set(assets) or sorted(Path(name).suffix for name in desktop) != [
+        ".AppImage", ".deb", ".dmg", ".dmg", ".exe",
+    ]:
+        raise ValueError("Incomplete native or desktop matrix")
+    if not all(re.fullmatch(r"X-Center-ID-[A-Za-z0-9_.+-]+", name) for name in desktop):
+        raise ValueError("Invalid desktop installer name")
+    for name, info in assets.items():
+        path = directory / name
+        if digest(path) != sums[name] or info.get("sha256") != sums[name] or info.get("bytes") != path.stat().st_size:
+            raise ValueError(f"Installer integrity check failed: {name}")
+    return candidate
+
+
 if __name__ == "__main__":
-    source, target, revision, version, run, attempt = sys.argv[1:]
-    collect(Path(source), Path(target), revision, version, run, attempt)
+    if len(sys.argv) > 1 and sys.argv[1] == "--verify":
+        _, _, directory, run_metadata, repository = sys.argv
+        verified = verify(Path(directory), read(Path(run_metadata)), repository)
+        print(f"Verified installer candidate {verified['version']} at {verified['revision']}.")
+    else:
+        source, target, revision, version, run, attempt = sys.argv[1:]
+        collect(Path(source), Path(target), revision, version, run, attempt)
