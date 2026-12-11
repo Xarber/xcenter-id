@@ -45,6 +45,7 @@ type Session={
   pausedSince:number|null;
   pausedTimer:ReturnType<typeof setTimeout>|null;
   tracks:MusicTrack[];
+  originalOrder:string[];
   playlist:AudioPlaylist;
   listeners:{remove():void}[];
   metadataRequest:AbortController|null;
@@ -722,12 +723,16 @@ export function usePersistentMusic(token:string|null){
       available.delete(track.id);
       return [fresh];
     })??[];
-    const scoped=shuffleChange
-      ?authorized.filter(track=>retained.some(item=>item.id===track.id))
+    const authorizedById=new Map(authorized.map(track=>[track.id,track]));
+    const original=shuffleChange
+      ?shuffleChange.originalOrder.flatMap(id=>{
+          const track=authorizedById.get(id);
+          return track?[track]:[];
+        })
       :authorized;
     const tracks=shuffleChange
-      ?shuffle?shufflePlaybackQueue(scoped,selectedId):scoped
-      :shuffle?[...retained,...shufflePlaybackQueue([...available.values()],selectedId)]:scoped;
+      ?shuffle?shufflePlaybackQueue(original,selectedId):original
+      :shuffle?[...retained,...shufflePlaybackQueue([...available.values()],selectedId)]:original;
     const index=tracks.findIndex(item=>item.id===selectedId);
 
     if(index<0)
@@ -749,6 +754,7 @@ export function usePersistentMusic(token:string|null){
       )
     ){
       existing.tracks=tracks;
+      existing.originalOrder=original.map(track=>track.id);
 
       if(existing.playlist.currentIndex!==index){
         if(!autoplay)existing.playlist.pause();
@@ -817,6 +823,7 @@ export function usePersistentMusic(token:string|null){
       pausedSince:null,
       pausedTimer:null,
       tracks,
+      originalOrder:original.map(track=>track.id),
       playlist,
       listeners:[],
       metadataRequest:null,
