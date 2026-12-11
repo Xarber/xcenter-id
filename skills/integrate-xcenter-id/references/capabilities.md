@@ -43,6 +43,10 @@ Use the discovery document's `userinfo_endpoint` after sign-in. Check that UserI
 3. Wire changes through the app’s existing data entry points. Use stable record IDs and revision checks, handle offline retries and conflicts, and isolate caches and queues per signed-in account. Stop sync on logout or revoked consent. Never use the backend-wide key as a fallback for a user who declined.
 4. When the request is for **another app** to read those categories, configure shared collections on the publisher, declare the exact collections and labels on the requesting app, and use the issuer’s individual cross-app consent controls. Test opt-in, category denial, enabling later, offline retry, account switching and revoked access using synthetic records.
 
+## Calendars and contacts
+
+Request the specific calendar or contacts read/write scope your app needs. The user must also choose which DAV collections to share in X-Center ID Settings. Use the delegated SDK and the current resource ETag for writes. Friend-to-contact links remain private to the account or device. See the [DAV contract](https://github.com/Xarber/xcenter-id/blob/testing/docs/DAV.md).
+
 ## Account-holder access to app files
 
 App containers support cumulative Browseable, Editable and Writable grants on files, folders and libraries. Use the linked user's app-data client to set folder flags explicitly and call the SDK's root access method only when the account holder should be able to create entries at the root. Keep private app state outside Writable folders. Existing individual file grants and destination grants have different effects. See the [app container contract](https://github.com/Xarber/xcenter-id/blob/testing/docs/APP_CONTAINER_FILES.md).

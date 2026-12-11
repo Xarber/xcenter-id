@@ -698,6 +698,24 @@ dataExamples("list-app-files",'user',
   [["cursor","Optional String","Cursor returned by the preceding page. Omit for the first page."]],
   ["listAppFiles()","listAppFiles()","listAppFiles()"]);
 
+dataExamples("dav-collections",'user',
+  ["listDavCollections()","listDavCollections()","listDavCollections()"],[],
+  ["listDavCollections()","listDavCollections()","listDavCollections()"]);
+dataExamples("dav-resources",'user',
+  ["listDavResources(collection:)","listDavResources(collection)","listDavResources(collection)"],
+  [["collection","String","ID from listDavCollections."]],
+  ["listDavResources(collection: id)","listDavResources(id)","listDavResources(id)"]);
+dataExamples("dav-get",'user',
+  ["getDavResource(collection:name:)","getDavResource(collection, name)","getDavResource(collection, name)"],
+  [["collection","String","Shared collection ID."],["name","String","Resource filename."]],
+  ['getDavResource(collection: id, name: "meeting.ics")','getDavResource(id, "meeting.ics")','getDavResource(id, "meeting.ics")']);
+dataExamples("dav-write",'user',
+  ["replaceDavResource(collection:name:content:etag:)","replaceDavResource(collection, name, content, etag)","replaceDavResource(collection, name, content, etag)"],
+  [["collection","String","Shared collection ID."],["name","String","Resource filename."],["content","String","Complete resource text."],["etag","String","Current strong ETag."]],
+  ["replaceDavResource(collection: id, name: name, content: document, etag: etag)",
+   "replaceDavResource(id, name, document, etag)","replaceDavResource(id, name, document, etag)"],
+  "Use createDavResource for a new filename and deleteDavResource with the current ETag to remove a resource.");
+
 dataExamples("get-app-root-access",'user',
   ["getAppRootAccess()","getAppRootAccess()","getAppRootAccess()"],
   [],

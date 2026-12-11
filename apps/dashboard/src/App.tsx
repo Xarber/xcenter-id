@@ -1,3 +1,4 @@
+import DavSettings from './DavSettings';
 import {isAuthenticationCallback} from './native-callback';
 import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links';
 import ContainerPreferences from './ContainerPreferences';
@@ -700,7 +701,7 @@ function NativeAccount() {
           </Modal>
           {action('Theme · '+preferences.theme,'contrast-outline',()=>setPicker('theme'))}
           {action('Language · '+(languages.find(([id])=>id===preferences.language)?.[1]??'System language'),'language-outline',()=>setPicker('language'))}
-          {token&&<ContainerPreferences token={token} colors={colors}/>}
+          {token&&<><ContainerPreferences token={token} colors={colors}/><DavSettings key={token} token={token} colors={colors}/></>}
           {action('Mail app access','mail-open-outline',()=>pushTab(pages.find(page=>page[0]==='mail-clients')!))}
           {action('Support','help-circle-outline',()=>pushTab(pages.find(page=>page[0]==='support')!))}
           {action('Developer documentation','book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}

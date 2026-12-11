@@ -1,3 +1,4 @@
+import DavSettings from './DavSettings.web';
 import {primaryTabFor} from './native-navigation';
 import DesktopEnrollment from './DesktopEnrollment.web';
 import {desktopAddPasskey} from './desktop-approval.web';
@@ -949,7 +950,7 @@ export default function WebApp(){
     {sampleMode&&<div className="xc-sample"><span className="xc-pill">Sample data</span><h2>Sample dashboard</h2>
       {Object.entries(sample).map(([section,items])=><div key={section}><h3>{section}</h3>{items.map(item=><p key={item.id}>{item.title} · {item.detail}</p>)}</div>)}</div>}
   </section>;
-  else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><section className="xc-card xc-pad">
+  else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><DavSettings key={account.id??account.profile?.username}/><section className="xc-card xc-pad">
     <div className="xc-list-row xc-first-setting"><span>Mail app access</span><a className="xc-button xc-secondary" href="/mail-clients">Manage mail clients</a></div>
     {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>Desktop settings</strong><p>Finder access, background operation and launch at login.</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">Open desktop settings</a></div>}
     {!isDesktopDashboard&&<div className="xc-list-row">

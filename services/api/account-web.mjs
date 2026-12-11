@@ -20,9 +20,12 @@ import { createAdminUsers } from './admin-users.mjs';
 import { createSupportRoutes } from './support-routes.mjs';
 import { createFriendRecordRoutes, openFriendRecords } from './friend-records.mjs';
 import { createAppFriendRoutes, createFriendRoutes, openFriends } from './account-friends.mjs';
+import {createDavRoutes,davScope,openDavAccounts} from './dav-accounts.mjs';
+import {createDelegatedDavRoutes} from './dav-delegated.mjs';
+import {createDavFriendRoutes,openDavFriendLinks} from './dav-friend-links.mjs';
 import { handleInbox, handleMailAliases } from './mail-routes.mjs';
 import { createAdminAppRoutes } from './admin-apps.mjs';
-import { hkdfSync } from 'node:crypto';
+import { createHmac,hkdfSync } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
 import { createServer } from 'node:http';
 import {
@@ -87,6 +90,8 @@ const accounts = createAccounts({
     accountFiles?.removeAccount(owner);
     applicationData?.removeAccount(owner);
     friends?.removeAccount(owner);
+    davAccounts?.removeOwner(owner);
+    davFriendLinks?.removeOwner(owner);
     mail?.removeAccount(owner);
     store?.removeAccount(owner);
     registry.removeAccount(owner);
@@ -105,7 +110,39 @@ let nativeApproval;
 const state = process.env.AUTHNJS_DATA_DIR;
 const storageVolumes=parseStorageVolumes(process.env.AUTHNJS_STORAGE_VOLUMES);
 const friends = configuration ? openFriends(join(state,'accounts.sqlite'),accounts.available) : null;
-const friendRoutes = friends && createFriendRoutes({accounts,friends});
+const contactLinkKey=configuration?Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.friend-contact.v1',32)):null;
+const friendRoutes = friends && createFriendRoutes({accounts,friends,onRemove:id=>davFriendLinks?.removeRelationship(id),
+  contactReference:(owner,friend,relationship)=>createHmac('sha256',contactLinkKey)
+    .update(JSON.stringify([owner,friend,relationship])).digest('hex'),
+});
+const davAccounts=configuration?openDavAccounts(join(state,'accounts.sqlite'),
+  Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.dav.v1',32))):null;
+async function davAppPermissions(owner,client,kind){
+  const permissions=await provider?.connectedPermissions(owner,client);
+  return permissions&&{
+    client,name:registry.brand(client)?.name??client,
+    canRead:permissions.some(entry=>entry.scope===davScope(kind,false)&&entry.enabled),
+    canWrite:permissions.some(entry=>entry.scope===davScope(kind,true)&&entry.enabled),
+  };
+}
+const davFriendLinks=configuration?openDavFriendLinks(join(state,'accounts.sqlite'),
+  Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.dav-friends.v1',32))):null;
+const davFriendRoutes=davFriendLinks&&davAccounts&&friends&&createDavFriendRoutes({accounts,friends,
+  collections:davAccounts,links:davFriendLinks,
+});
+const davRoutes=davAccounts&&createDavRoutes({
+  accounts,store:davAccounts,appPermissions:davAppPermissions,
+  collectionRemoved:(owner,id)=>davFriendLinks?.removeCollection(owner,id),
+  linkedApps:async(owner,kind)=>{
+    const clients=[...new Set(accounts.linkGrants(owner).map(entry=>entry.client))].slice(0,100);
+    return (await Promise.all(clients.map(client=>davAppPermissions(owner,client,kind))))
+      .filter(app=>app?.canRead||app?.canWrite);
+  },
+});
+const delegatedDavRoutes=davAccounts&&createDelegatedDavRoutes({
+  accounts,store:davAccounts,authorize:token=>provider?.davAccess(token),
+});
+
 const otherStorage=(owner,includeHosted=true)=>{
   const data=accounts.usage(owner);
   return {...data,apps:data.apps+(store?.usage(owner)??0)+(includeHosted?applicationData?.accountUsage(owner)??0:0),mail:mail?.usage(owner)??0,...(protectedVault?{protected:protectedVault.usage(owner)}:{})};
@@ -123,6 +160,7 @@ const mail = mailConfig?.inboundDomains?.length ? openMailStore({ configuration:
   accountService:accounts,accountsPath:join(state,'accounts.sqlite'), mailPath:join(state,'mail.sqlite') }) : null;
 function notifyAppChange(owner,client,kind,detail){
   if(!accounts.available(owner))return;
+  if(kind==='permissions'&&detail?.removed?.length)davAccounts?.revokePermissions(owner,client,detail.removed);
   const name=registry.publicDetails(client)?.name??accounts.linkedAppLabel(owner,client)??'A connected app';
   try{accounts.recordActivity(owner,kind,name,detail);}
   catch{console.warn('Account activity could not be recorded.');}
@@ -401,6 +439,13 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     void peerSettings(req,res,peerSettingsId).catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});res.end();});
     return;
   }
+  if(delegatedDavRoutes&&(path==='/v1/dav/collections'||path.startsWith('/v1/dav/collections/'))){
+    void delegatedDavRoutes(req,res,path).catch(()=>{
+      if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'});
+      res.end();
+    });
+    return;
+  }
   if(path==='/v1/profile/friends'&&appFriendRoutes){
     void appFriendRoutes(req,res).catch(()=>{
       if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});
@@ -469,6 +514,20 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
   if (friendRecordRoutes && /^\/account\/friends\/records(?:\/[0-9a-f-]{36})?$/.test(path)) {
     void friendRecordRoutes(req,res,path,target).catch(()=>{
       if(!res.headersSent) res.writeHead(500,{'Cache-Control':'no-store'});
+      res.end();
+    });
+    return;
+  }
+  if(davRoutes&&(path==='/account/dav-accounts'||path.startsWith('/account/dav-accounts/'))){
+    void davRoutes(req,res,path).catch(()=>{
+      if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});
+      res.end();
+    });
+    return;
+  }
+  if(davFriendRoutes&&/^\/account\/friends\/[0-9a-f-]{36}\/contact-link(?:\/[0-9a-f-]{36})?$/.test(path)){
+    void davFriendRoutes(req,res,path).catch(()=>{
+      if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});
       res.end();
     });
     return;
@@ -559,7 +618,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
       if(typeof client!=='string'||client.length>100)return answer(422,{error:'Choose a connected app.'});
       const unlinked = await provider.unlink(identity.owner,client);
       if(!unlinked && !accounts.isDisconnected(identity.owner,client))return answer(404,{error:'App is already unlinked.'});
-      store?.revokeApp(identity.owner,client);applicationData?.revokeApp(identity.owner,client);
+      store?.revokeApp(identity.owner,client);applicationData?.revokeApp(identity.owner,client);davAccounts?.revokeClient(identity.owner,client);
       if(unlinked)notifyAppChange(identity.owner,client,'unlinked');
       return answer(200,{ok:true});
     })().catch(()=>answer(400,{error:'Could not unlink the app.'}));

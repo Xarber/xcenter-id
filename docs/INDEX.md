@@ -24,6 +24,7 @@ X-Center ID is a passkey-first identity and consent service with an Expo account
 - [X-Center ID integration](IDENTITY.md) covers production OIDC, developer activation and sample apps.
 - [Friends and file sharing](FRIENDS.md) covers invitations, grants and revocation.
 - [Support and moderation](SUPPORT.md) covers administrator actions, feedback and external intake.
+- [Calendar and contact accounts](DAV.md) covers DAV configuration, per-collection app access and friend contact links.
 - [Mail delivery](MAIL.md) records SMTP, verification and address reservations.
 - [Storage defaults](STORAGE_DEFAULTS.md) explains inherited quotas, manual overrides and administrator endpoints.
 

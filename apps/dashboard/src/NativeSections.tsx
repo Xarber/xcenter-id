@@ -1,3 +1,5 @@
+import DavContactLink from './DavContactLink';
+import FriendContactLink from './FriendContactLink';
 import {
   nativeCallbackURL,
   parseNativeCallback,
@@ -1081,6 +1083,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {friend.avatar?<Image style={{width:36,height:36,borderRadius:18}} source={{uri:accountHost+friend.avatar}}/>:<Ionicons name="person-circle-outline" size={36} color={colors.muted}/>}
             <View style={{flexShrink:1,gap:4}}>{paragraph('@'+friend.username)}<TrustBadges verified={friend.verified} admin={friend.admin} color={colors.ink}/></View>
           </View>
+          {friend.contactLinkKey&&<FriendContactLink linkKey={friend.contactLinkKey} colors={colors}/>}
+          <DavContactLink friend={friend.id} token={token} colors={colors}/>
           {button('Remove friend',()=>confirm('Remove friend?','Both accounts will lose access to files shared through this friendship.',
             ()=>run(()=>mutate('friends/'+friend.id,{},'DELETE'),'Friend removed.')))}
         </View>)}
