@@ -1,3 +1,4 @@
+import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,useColorScheme,Platform,Image,useWindowDimensions} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -146,6 +147,9 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
 
   const tokenColor=(t:CodeTokenType)=>t==='keyword'?(dark?'#c4b5fd':'#7c3aed'):t==='string'?(dark?'#86efac':'#15803d'):t==='comment'?colors.muted:t==='number'?(dark?'#fcd34d':'#b45309'):t==='type'?(dark?'#7dd3fc':'#0369a1'):colors.ink;
 
+  const [shuffleOrder,setShuffleOrder]=useState<string[]|null>(null);
+  const [localRepeat,setLocalRepeat]=useState<PlaybackRepeat>('none');
+  const autoplayTrack=useRef<string|null>(null);
   const audio=(kind==='music'||kind==='recordings')&&(mode==='preview'||!onOpenPreview);
   const player=useVideoPlayer(audio&&active&&!managed?{uri:accountHost+mediaPathPrefix+'/'+active.id+'?media=1',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},useCaching:false}:null,p=>{
     p.timeUpdateEventInterval=.25;
@@ -416,7 +420,17 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     return ()=>{canceled=true;};
   },[active?.id,kind,apiPathPrefix]);
 
-  function stepTrack(delta:number){
+  function toggleShuffle(){
+    if(managed){
+      void musicRef.current?.toggleShuffle().catch(error=>{
+        setStatus(error instanceof Error?error.message:'Could not shuffle tracks.');
+      });
+    }else if(active){
+      setShuffleOrder(current=>current?null:shufflePlaybackQueue(visibleItems,active.id).map(item=>item.id));
+    }
+  }
+
+  function stepTrack(delta:number,automatic=false){
     if(managed){
       if(!managedState)return;
       if(delta<0)musicRef.current?.previous();
@@ -424,11 +438,37 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       return;
     }
 
-    if(!items.length||!active)return;
-    const idx=items.findIndex(i=>i.id===active.id);
-    const next=items[(idx+delta+items.length)%items.length];
-    if(next)setSelected(next.id);
+    if(!active)return;
+    const queue=reconcilePlaybackOrder(visibleItems,shuffleOrder??[]);
+    const nextIndex=playbackStep(queue.findIndex(item=>item.id===active.id),queue.length,delta,
+      kind==='music'?localRepeat:'all',automatic);
+    if(nextIndex===null)return;
+    const next=queue[nextIndex];
+    const continuePlaying=kind==='music'&&(automatic||player.playing);
+    if(next.id===active.id){
+      if(continuePlaying){player.currentTime=0;player.play();}
+      return;
+    }
+    if(continuePlaying)autoplayTrack.current=next.id;
+    setSelected(next.id);
   }
+
+  useEffect(()=>{
+    if(managed||!audio||!active||autoplayTrack.current!==active.id)return;
+    autoplayTrack.current=null;
+    player.play();
+  },[active?.id,audio,managed,player]);
+
+  const onLocalEnd=useRef<()=>void>(()=>{});
+  onLocalEnd.current=()=>stepTrack(1,true);
+  useEffect(()=>{
+    if(managed||!audio||kind!=='music')return;
+    const subscription=player.addListener('playToEnd',()=>onLocalEnd.current());
+    return ()=>subscription.remove();
+  },[audio,kind,managed,player]);
+
+  const shuffled=managed?!!managedState?.shuffle:!!shuffleOrder;
+  const repeat=managed?managedState?.status.loop??'none':localRepeat;
 
   async function saveNote(){
     if(!active||savingRef.current||!editing||(!canEdit&&!active.writable))return;
@@ -937,30 +977,28 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
                 <Ionicons name="play-skip-forward"
                   size={23} color={colors.ink}/>
               </Pressable>
-              {kind==='music'&&managedState&&<Pressable
+              {kind==='music'&&(!managed||managedState)&&<Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Shuffle"
-                accessibilityState={{selected:managedState.shuffle}}
+                accessibilityState={{selected:shuffled}}
                 hitSlop={8}
-                onPress={()=>void musicRef.current?.toggleShuffle().catch(error=>{
-                  setStatus(error instanceof Error?error.message:'Could not shuffle tracks.');
-                })}>
+                onPress={toggleShuffle}>
                 <Ionicons name="shuffle" size={23} color={
-                  managedState.shuffle?colors.accent:colors.ink
+                  shuffled?colors.accent:colors.ink
                 }/>
               </Pressable>}
-              {kind==='music'&&managedState&&<Pressable
+              {kind==='music'&&(!managed||managedState)&&<Pressable
                 accessibilityRole="button"
-                accessibilityLabel={managedState.status.loop==='single'
-                  ?'Repeat one':managedState.status.loop==='all'
+                accessibilityLabel={repeat==='single'
+                  ?'Repeat one':repeat==='all'
                     ?'Repeat all':'Repeat off'}
-                accessibilityState={{selected:managedState.status.loop!=='none'}}
+                accessibilityState={{selected:repeat!=='none'}}
                 hitSlop={8}
-                onPress={()=>musicRef.current?.cycleRepeat()}>
+                onPress={()=>managed?musicRef.current?.cycleRepeat():setLocalRepeat(nextPlaybackRepeat)}>
                 <Ionicons name="repeat" size={23} color={
-                  managedState.status.loop==='none'?colors.ink:colors.accent
+                  repeat==='none'?colors.ink:colors.accent
                 }/>
-                {managedState.status.loop==='single'&&<Text style={{
+                {repeat==='single'&&<Text style={{
                   position:'absolute',alignSelf:'center',top:5,
                   color:colors.accent,fontSize:10,fontWeight:'700'
                 }}>1</Text>}

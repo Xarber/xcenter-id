@@ -1,3 +1,4 @@
+import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronLeft,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,Shuffle,Repeat,Repeat1,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
 import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,libraryLabel,type LibraryKind,type ZipEntry} from './media-library';
@@ -42,17 +43,17 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   );
 
   const audioRef=useRef<HTMLAudioElement>(null);
-  const localMediaLease=useRef<(()=>void)|null>(null);
+  const localMediaLease=useRef<{player:HTMLAudioElement;release:()=>void}|null>(null);
 
   useEffect(()=>()=>{
-    localMediaLease.current?.();
+    localMediaLease.current?.release();
     localMediaLease.current=null;
-  },[active?.id,managed]);
+  },[managed]);
 
   function claimLocalAudio(player:HTMLAudioElement){
-    if(localMediaLease.current||!webAudio)
-      return true;
+    if(!webAudio||localMediaLease.current?.player===player)return true;
 
+    localMediaLease.current?.release();
     const release=webAudio.claimPreviewMedia(()=>{
       localMediaLease.current=null;
       player.pause();
@@ -60,11 +61,14 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
       player.load();
     });
 
-    localMediaLease.current=release;
+    localMediaLease.current=release?{player,release}:null;
 
     return !!release;
   }
 
+  const [shuffleOrder,setShuffleOrder]=useState<string[]|null>(null);
+  const [localRepeat,setLocalRepeat]=useState<PlaybackRepeat>('none');
+  const autoplayTrack=useRef<string|null>(null);
   const [localPlaying,setPlaying]=useState(false);
   const [localTime,setTime]=useState(0);
   const [localDuration,setDuration]=useState(0);
@@ -432,7 +436,8 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     },id,autoplay);
   }
 
-  function chooseTrack(id:string){
+  function chooseTrack(id:string,autoplay=false){
+    autoplayTrack.current=autoplay?id:null;
     setSelected(id);
 
     if(ownedLibrary)
@@ -471,25 +476,41 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     }else player.pause();
   }
 
-  function stepTrack(delta:number){
+  function toggleShuffle(){
+    if(!active)return;
+    if(managed){
+      if(ownedTrack)webAudio?.toggleShuffle();
+      return;
+    }
+    setShuffleOrder(current=>current?null:shufflePlaybackQueue(visibleItems,active.id).map(item=>item.id));
+  }
+
+  function stepTrack(delta:number,automatic=false){
     if(managed&&ownedTrack){
       void webAudio?.step(delta);
       return;
     }
 
-    if(!visibleItems.length||!active)return;
-
-    const index=visibleItems.findIndex(
-      item=>item.id===active.id
-    );
-
-    const next=visibleItems[
-      (Math.max(0,index)+delta+visibleItems.length)%
-        visibleItems.length
-    ];
-
-    if(next)chooseTrack(next.id);
+    if(!active)return;
+    const queue=reconcilePlaybackOrder(visibleItems,shuffleOrder??[]);
+    const index=queue.findIndex(item=>item.id===active.id);
+    const nextIndex=playbackStep(index,queue.length,delta,kind==='music'?localRepeat:'all',automatic);
+    if(nextIndex===null)return;
+    const next=queue[nextIndex];
+    const continuePlaying=kind==='music'&&(automatic||audioRef.current?.paused===false);
+    if(next.id===active.id){
+      const player=audioRef.current;
+      if(player&&continuePlaying){
+        player.currentTime=0;
+        void player.play().catch(()=>setStatus('Unable to start audio playback.'));
+      }
+      return;
+    }
+    chooseTrack(next.id,!managed&&continuePlaying);
   }
+
+  const repeat=managed?playback.repeat:localRepeat;
+  const shuffled=managed?playback.shuffle:!!shuffleOrder;
 
   if(kind==='library'){
     return <div className="xc-library-empty-banner" role="region" aria-label="Empty library">
@@ -693,12 +714,17 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
               if(claimLocalAudio(event.currentTarget))
                 setPlaying(true);
               else event.currentTarget.pause();
-            }} onPause={()=>setPlaying(false)} onEnded={()=>stepTrack(1)}
+            }} onPause={()=>setPlaying(false)} onEnded={()=>stepTrack(1,true)}
             onTimeUpdate={e=>setTime(e.currentTarget.currentTime)}
             onLoadedMetadata={e=>{
               e.currentTarget.volume=volume;
               const seconds=e.currentTarget.duration;
               setDuration(Number.isFinite(seconds)?seconds:0);
+              if(autoplayTrack.current===active.id){
+                autoplayTrack.current=null;
+                const player=e.currentTarget;
+                if(claimLocalAudio(player))void player.play().catch(()=>setStatus('Unable to start audio playback.'));
+              }
             }}
             onError={()=>setStatus('This audio format could not be played in this browser.')}/>}
           <div className="xc-media-controls">
@@ -720,7 +746,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
             <span>{durationLabel(duration)}</span>
           </div>
           <div className="xc-audio-controls">
-            {kind==='music'&&managed&&ownedTrack&&<button type="button" className="xc-photo-control" aria-label="Shuffle" aria-pressed={playback.shuffle} onClick={()=>webAudio?.toggleShuffle()}><Shuffle size={18}/></button>}
+            {kind==='music'&&(!managed||ownedTrack)&&<button type="button" className="xc-photo-control" aria-label="Shuffle" aria-pressed={shuffled} onClick={toggleShuffle}><Shuffle size={18}/></button>}
 
             <button type="button" className="xc-photo-control" aria-label="Previous track" onClick={()=>stepTrack(-1)}><SkipBack size={18}/></button>
             <button type="button" className="xc-photo-control" aria-label={playing?'Pause':'Play'} onClick={toggleAudio}>{playing?<Pause size={20}/>:<Play size={20}/>}</button>
@@ -735,7 +761,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
               >
                 <Airplay size={20}/>
               </button>}
-            {kind==='music'&&managed&&ownedTrack&&<button type="button" className="xc-photo-control" aria-label={playback.repeat==='none'?'Repeat off':playback.repeat==='all'?'Repeat all':'Repeat one'} aria-pressed={playback.repeat!=='none'} onClick={()=>webAudio?.cycleRepeat()}>{playback.repeat==='single'?<Repeat1 size={18}/>:<Repeat size={18}/>}</button>}
+            {kind==='music'&&(!managed||ownedTrack)&&<button type="button" className="xc-photo-control" aria-label={repeat==='none'?'Repeat off':repeat==='all'?'Repeat all':'Repeat one'} aria-pressed={repeat!=='none'} onClick={()=>managed?webAudio?.cycleRepeat():setLocalRepeat(nextPlaybackRepeat)}>{repeat==='single'?<Repeat1 size={18}/>:<Repeat size={18}/>}</button>}
             <div className="xc-audio-volume">
               <button type="button" className="xc-photo-control"
                 aria-label={muted?'Unmute':'Mute'}

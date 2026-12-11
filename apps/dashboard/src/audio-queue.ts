@@ -38,3 +38,20 @@ export function playbackStep(index:number,length:number,delta:number,
   if(next>=0&&next<length)return next;
   return repeat==='all'?((next%length)+length)%length:null;
 }
+
+export function reconcilePlaybackOrder<T extends {id:string}>(
+  tracks:readonly T[], order:readonly string[]
+):T[]{
+  const available=new Map(tracks.map(track=>[track.id,track]));
+  const retained=order.flatMap(id=>{
+    const track=available.get(id);
+    if(!track)return [];
+    available.delete(id);
+    return [track];
+  });
+  return [...retained,...available.values()];
+}
+
+export function nextPlaybackRepeat(repeat:PlaybackRepeat):PlaybackRepeat{
+  return repeat==='none'?'all':repeat==='all'?'single':'none';
+}
