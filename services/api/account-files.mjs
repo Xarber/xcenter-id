@@ -48,6 +48,40 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     ) STRICT;
     CREATE INDEX IF NOT EXISTS file_shares_recipient ON user_file_shares(recipient);
   `);
+  // Dedicated upload-only credentials for the iOS
+  // share extension. Persist hashes, never raw credentials.
+  db.exec(`CREATE TABLE IF NOT EXISTS share_upload_grants(
+    digest TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    session TEXT NOT NULL,
+    expires INTEGER NOT NULL,
+    UNIQUE(owner,session)
+  ) STRICT`);
+
+  const shareUploadGrant=db.prepare(
+    'SELECT * FROM share_upload_grants WHERE digest=?'
+  );
+
+  const storeShareUploadGrant=db.prepare(
+    'INSERT INTO share_upload_grants VALUES(?,?,?,?)'
+  );
+
+  const renewShareUploadGrant=db.prepare(
+    'UPDATE share_upload_grants SET expires=? WHERE digest=?'
+  );
+
+  const revokeShareUploadGrant=db.prepare(
+    'DELETE FROM share_upload_grants WHERE owner=? AND session=?'
+  );
+
+  const removeOwnerShareUploadGrants=db.prepare(
+    'DELETE FROM share_upload_grants WHERE owner=?'
+  );
+
+  const pruneShareUploadGrants=db.prepare(
+    'DELETE FROM share_upload_grants WHERE expires<=?'
+  );
+
   const secure=openSecureFolders({db,key,origin,accounts,protectContents:(owner,folder)=>
     clearFolderShares.run(owner,JSON.stringify(subtree.all(owner,folder,owner).map(row=>row.id)))});
   const transfers=openFileTransfers(db,key);
@@ -637,12 +671,15 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   }
   const finderUploadBatchSize=4;
 
-  async function upload(req,res,owner,id,client,authorized,folderAccess,fileAccess,mount,delegatedScopes=null){
+  async function upload(req,res,owner,id,client,authorized,folderAccess,fileAccess,mount,delegatedScopes=null,shareOnly=false){
     if(id&&['GET','DELETE'].includes(req.method)){
       const row=transfers.byId.get(owner,id);
       if(!row||row.client!==client||transfers.isExpired(row)||
         (row.committed?fileAccess(id):folderAccess(row.folder)))return json(res,404,{error:'Upload unavailable.'});
       if(req.method==='GET')return json(res,200,{id,size:row.size,received:row.received,chunkSize:uploadChunkSize,committed:!!row.committed});
+      if(shareOnly&&row.committed)
+        return json(res,409,{error:'This upload is already saved.'});
+
       transfers.cancel.run(owner,id);
       return json(res,200,{ok:true});
     }
@@ -660,6 +697,22 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
     catch{return json(res,422,{error:'Invalid upload request.'});}
     if(!await authorized())return json(res,403,{error:'Your upload authorization is no longer active.'});
+    if(shareOnly){
+      const allowed=!id
+        ?['name','size','folder']
+        :req.method==='PUT'
+          ?['position','content']
+          :[];
+
+      if(!input||typeof input!=='object'||
+         Array.isArray(input)||
+         Object.keys(input).some(key=>!allowed.includes(key)))
+        return json(res,422,{error:'Invalid share upload request.'});
+
+      if(!id&&input.size>512*1024*1024)
+        return json(res,413,{error:'Shared file exceeds the 512 MB limit.'});
+    }
+
     const [status,result]=transaction(()=>{
       if(!id&&req.method==='POST'){
         transfers.purge();
@@ -875,7 +928,237 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     return json(res,status,result);
   }
 
+
+  const shareUploadPrefix='/account/files/share-extension';
+
+  const shareUploadLifetime=7*24*60*60*1000;
+
+  const shareUploadDigest=value=>
+    createHash('sha256')
+      .update('xid-share-upload-v1\0')
+      .update(value)
+      .digest('hex');
+
+  function readShareUploadGrant(value){
+    if(typeof value!=='string'||
+       !/^[A-Za-z0-9_-]{43}$/.test(value))
+      return null;
+
+    const row=shareUploadGrant.get(
+      shareUploadDigest(value)
+    );
+
+    if(!row||
+       row.expires<=Date.now()||
+       !accounts.shareUploadSessionActive?.(
+         row.owner,row.session
+       ))return null;
+
+    return row;
+  }
+
+  async function handleShareExtension(req,res,path){
+
+    if(new URL(req.url,origin).search||
+       req.headers.origin!==undefined||
+       req.headers.cookie!==undefined||
+       req.headers['x-xid-finder-mount']!==undefined)
+      return json(res,403,{error:'Invalid share extension request.'});
+
+    const credential=req.headers['x-xid-share-upload'];
+
+    if(path===shareUploadPrefix+'/credential'){
+
+      // Only a valid native iOS account session may
+      // provision or revoke the extension credential.
+      if(credential!==undefined||
+         req.headers['x-authnjs-native']!=='account-manager'||
+         req.headers['x-authnjs-device-platform']!=='ios'||
+         req.headers['x-authnjs-request']!=='account-consent'||
+         !/^Bearer [A-Za-z0-9_-]{43}$/.test(
+           req.headers.authorization??''
+         ))
+        return json(res,403,{error:'Use the signed-in iOS application.'});
+
+      const identity=accounts.nativeCurrent?.(req);
+
+      if(!identity?.owner||!identity.hash||
+         !accounts.shareUploadSessionActive?.(
+           identity.owner,identity.hash
+         ))
+        return json(res,401,{error:'Sign in again.'});
+
+      if(req.method==='DELETE'){
+        revokeShareUploadGrant.run(
+          identity.owner,identity.hash
+        );
+        return json(res,200,{ok:true});
+      }
+
+      if(req.method!=='POST')
+        return json(res,405,{error:'Method unavailable.'});
+
+      let input;
+
+      try{
+        input=await readInput(req,4096);
+      }catch{
+        return json(res,422,{error:'Invalid credential request.'});
+      }
+
+      if(!input||typeof input!=='object'||
+         Array.isArray(input)||
+         Object.keys(input).some(key=>key!=='credential'))
+        return json(res,422,{error:'Invalid credential request.'});
+
+      if(input.credential!==undefined&&
+         (typeof input.credential!=='string'||
+          !/^[A-Za-z0-9_-]{43}$/.test(input.credential)))
+        return json(res,422,{error:'Invalid credential request.'});
+
+      if(!accounts.shareUploadSessionActive?.(
+        identity.owner,identity.hash
+      ))
+        return json(res,401,{error:'Sign in again.'});
+
+      const expires=Math.min(
+        Date.now()+shareUploadLifetime,
+        identity.expires
+      );
+
+      if(!Number.isSafeInteger(expires)||
+         expires<=Date.now())
+        return json(res,401,{error:'Sign in again.'});
+
+      const result=transaction(()=>{
+        pruneShareUploadGrants.run(Date.now());
+
+        const existing=readShareUploadGrant(
+          input.credential
+        );
+
+        // Renewal retains the same credential and any
+        // in-progress uploads belonging to it.
+        if(existing&&
+           existing.owner===identity.owner&&
+           existing.session===identity.hash){
+
+          renewShareUploadGrant.run(
+            expires,existing.digest
+          );
+
+          return {
+            credential:input.credential,
+            expires
+          };
+        }
+
+        // Replacing a credential invalidates the previous
+        // credential for this exact native session.
+        revokeShareUploadGrant.run(
+          identity.owner,identity.hash
+        );
+
+        const value=randomBytes(32).toString('base64url');
+
+        storeShareUploadGrant.run(
+          shareUploadDigest(value),
+          identity.owner,
+          identity.hash,
+          expires
+        );
+
+        return {credential:value,expires};
+      });
+
+      return json(res,200,result);
+    }
+
+    // The extension never sends the ordinary account
+    // bearer token or browser cookies.
+    if(req.headers.authorization!==undefined||
+       req.headers['x-authnjs-native']!==undefined)
+      return json(res,403,{error:'Mixed account authorization refused.'});
+
+    const grant=readShareUploadGrant(credential);
+
+    if(!grant)
+      return json(res,401,{error:'Open X-Center ID to enable sharing again.'});
+
+    const owner=grant.owner;
+
+    const authorized=async()=>{
+      const current=readShareUploadGrant(credential);
+
+      return current?.digest===grant.digest&&
+        current.owner===owner&&
+        current.session===grant.session;
+    };
+
+    const folderAccess=folder=>{
+      const ids=destination(owner,folder??null);
+
+      return !ids||
+        ids.some(id=>secure.lock(owner,id))
+          ?{status:404,error:'Folder unavailable.'}
+          :null;
+    };
+
+    const fileAccess=id=>{
+      if(!select.get(owner,id))
+        return {status:404,error:'File unavailable.'};
+
+      return folderAccess(
+        folderForFile.get(id)?.folder??null
+      );
+    };
+
+    if(path===shareUploadPrefix+'/destinations'){
+
+      if(req.method!=='GET')
+        return json(res,405,{error:'Method unavailable.'});
+
+      // Return only destination metadata, never file
+      // listings or hidden/protected folder names.
+      const folders=directory.all(owner)
+        .filter(row=>!folderAccess(row.id))
+        .map(row=>({
+          id:row.id,
+          name:unpack(row,false).name,
+          parent:row.parent,
+          kind:folderKindOf(owner,row.id)
+        }));
+
+      return json(res,200,{folders});
+    }
+
+    const route=/^\/account\/files\/share-extension\/uploads(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/.exec(path);
+
+    if(!route)
+      return json(res,404,{error:'Method unavailable.'});
+
+    const id=route[1];
+
+    if(!id&&req.method!=='POST'||
+       id&&!['GET','POST','PUT','DELETE'].includes(req.method))
+      return json(res,405,{error:'Method unavailable.'});
+
+    // Reuse the canonical encrypted, quota-checked upload
+    // implementation. The client namespace isolates
+    // transfers from ordinary accounts and other grants.
+    return upload(
+      req,res,owner,id,
+      'share-extension:'+grant.digest,
+      authorized,folderAccess,fileAccess,
+      null,null,true
+    );
+  }
+
   const handle=async (req,res,path)=>{
+    if(path===shareUploadPrefix||
+       path.startsWith(shareUploadPrefix+'/'))
+      return handleShareExtension(req,res,path);
+
     if(path.startsWith('/airplay-media/'))
       return receiveAirplay(req,res,path);
 
@@ -1569,6 +1852,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     folderCredentialIds:owner=>secure.credentialIds(owner),
     fileBytes:owner=>count.get(owner).bytes+transfers.reserved(owner),
     removeAccount:owner=>transaction(()=>{
+      removeOwnerShareUploadGrants.run(owner);
       removeOwnedShares.run(owner,owner);
       removeOwnedFiles.run(owner);
       detachOwnedFolders.run(owner);

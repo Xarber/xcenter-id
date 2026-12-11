@@ -326,6 +326,201 @@ if(!v.includes('XID_GENERATED_VIDEO_ARTWORK_V2')){
 }
 
 
+
+// Artwork must have an independent lifetime.
+// Repeated Now Playing metadata refreshes may cancel
+// updateNowPlayingTask, but must not cancel artwork
+// generation for an unchanged AVPlayerItem.
+
+if(!v.includes('XID_STABLE_VIDEO_ARTWORK_V3')){
+
+  v=replace(
+    v,
+    '  private var xidNowPlayingGeneration = UUID()',
+    `  private var xidNowPlayingGeneration = UUID()
+
+  // XID_STABLE_VIDEO_ARTWORK_V3
+
+  private weak var xidArtworkOwnerItem: AVPlayerItem?
+  private var xidArtworkTask: Task<Void, Never>?`
+  );
+
+  v=replace(
+    v,
+    `    xidGeneratedArtworkItem = nil
+    xidGeneratedArtwork = nil
+    xidNowPlayingGeneration = UUID()`,
+    `    xidArtworkTask?.cancel()
+    xidArtworkTask = nil
+    xidArtworkOwnerItem = nil
+
+    xidGeneratedArtworkItem = nil
+    xidGeneratedArtwork = nil
+    xidNowPlayingGeneration = UUID()`
+  );
+
+  v=replace(
+    v,
+    `    if xidGeneratedArtworkItem !== currentItem {
+      xidGeneratedArtworkItem = nil
+      xidGeneratedArtwork = nil
+    }`,
+    `    if xidArtworkOwnerItem !== currentItem {
+      xidArtworkTask?.cancel()
+      xidArtworkTask = nil
+      xidArtworkOwnerItem = currentItem
+
+      xidGeneratedArtworkItem = nil
+      xidGeneratedArtwork = nil
+
+      xidLocalArtworkURL = nil
+      xidLocalArtwork = nil
+    }`
+  );
+
+  v=replace(
+    v,
+    '      var nowPlayingInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]',
+    `      var nowPlayingInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+
+      // Do not mistake artwork from the previous item
+      // for successfully loaded artwork of this item.
+      // Preserve the explicit remote-image loader.
+      if userMetadata?.artwork == nil ||
+         userMetadata?.artwork?.isFileURL == true {
+        nowPlayingInfo.removeValue(
+          forKey: MPMediaItemPropertyArtwork
+        )
+      }`
+  );
+
+  const start=v.indexOf(
+    '      if #available(iOS 16.0, tvOS 16.0, *) {\n\n        let generator = AVAssetImageGenerator('
+  );
+
+  const end=v.indexOf(
+    '\n    }\n  }\n\n  private func loadMetadata',
+    start
+  );
+
+  assert.ok(start>=0&&end>start);
+
+  assert.ok(
+    v.slice(start,end).includes(
+      'xidNowPlayingGeneration == generation'
+    )
+  );
+
+  v=v.slice(0,start)+String.raw`
+      if #available(iOS 16.0, tvOS 16.0, *) {
+
+        guard xidArtworkTask == nil else { return }
+
+        NSLog("[XIDVideoArtwork] generation-started")
+
+        xidArtworkTask = Task {
+          [weak self, weak player, weak currentItem] in
+
+          guard let self,
+                let player,
+                let currentItem else { return }
+
+          // Use at most two attempts for this item.
+          // An asset may not be ready during its first
+          // metadata update.
+          for attempt in 0..<2 {
+
+            guard !Task.isCancelled,
+                  self.xidArtworkOwnerItem === currentItem,
+                  self.mostRecentInteractionPlayer === player,
+                  player.currentItem === currentItem,
+                  self.players.allObjects.contains(
+                    where: { $0.ref === player }
+                  ) else {
+              return
+            }
+
+            let generator = AVAssetImageGenerator(
+              asset: currentItem.asset
+            )
+
+            generator.appliesPreferredTrackTransform = true
+
+            generator.maximumSize = CGSize(
+              width: 512,
+              height: 512
+            )
+
+            do {
+              let result = try await generator.image(
+                at: .zero
+              )
+
+              guard !Task.isCancelled,
+                    self.xidArtworkOwnerItem === currentItem,
+                    self.mostRecentInteractionPlayer === player,
+                    player.currentItem === currentItem,
+                    self.players.allObjects.contains(
+                      where: { $0.ref === player }
+                    ) else {
+                return
+              }
+
+              let image = UIImage(cgImage: result.image)
+
+              guard image.size.width > 0,
+                    image.size.height > 0 else {
+                return
+              }
+
+              let generated = MPMediaItemArtwork(
+                boundsSize: image.size
+              ) { _ in image }
+
+              self.xidGeneratedArtworkItem = currentItem
+              self.xidGeneratedArtwork = generated
+
+              guard var latest =
+                MPNowPlayingInfoCenter.default().nowPlayingInfo
+              else {
+                return
+              }
+
+              if !(latest[MPMediaItemPropertyArtwork]
+                   is MPMediaItemArtwork) {
+
+                latest[MPMediaItemPropertyArtwork] =
+                  generated
+
+                MPNowPlayingInfoCenter.default()
+                  .nowPlayingInfo = latest
+              }
+
+              NSLog("[XIDVideoArtwork] generation-succeeded")
+
+              return
+
+            } catch {
+
+              if Task.isCancelled { return }
+
+              if attempt == 0 {
+
+                try? await Task.sleep(
+                  nanoseconds: 500_000_000
+                )
+              }
+            }
+          }
+
+          if !Task.isCancelled {
+            NSLog("[XIDVideoArtwork] generation-unavailable")
+          }
+        }
+      }`+v.slice(end);
+}
+
+
 writeFileSync(audio,a);
 writeFileSync(video,v);
 

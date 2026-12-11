@@ -3,6 +3,11 @@ import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links
 import ContainerPreferences from './ContainerPreferences';
 import {clearInterruptedPhotoImports} from './native-files';
 import {useDialog} from './dialog-model';
+import NativeUpdateDiagnostics from './NativeUpdateDiagnostics';
+import {
+  invalidateShareUploadSession,
+  provisionShareUploadSession
+} from './share-upload-session';
 import {developerModeKey,useDeveloperPanel} from './developer-panel';
 import { dashboardThemes } from './native-surfaces';
 import ReleaseNotes from './ReleaseNotes';
@@ -494,6 +499,9 @@ function NativeAccount() {
     setReleaseNotes(mode);
   }
   async function remember(value:string|null,entries:StoredAccount[]){
+    if(activeRef.current!==value)
+      invalidateShareUploadSession();
+
     await saveStoredAccounts({active:value,entries});
     activeRef.current=value;
     setStoredAccounts(entries);
@@ -507,6 +515,8 @@ function NativeAccount() {
     const result=await nativeRequest('me',value);
     if(!select&&activeRef.current!==value)return;
     if(result.locked){
+      invalidateShareUploadSession();
+
       if(select)await remember(value,storedRef.current);
       closeSidebar();setSidebarOpen(false);setSwitching(false);
       setToken(value);setAccount(null);setLocked(true);setEmailLock(!!result.emailLocked);return;
@@ -531,11 +541,19 @@ function NativeAccount() {
     if(select||JSON.stringify(next)!==JSON.stringify(storedRef.current))await remember(value,next);
     if(existing&&existing.token!==value)void nativeRequest('logout',existing.token,{}).catch(()=>{});
     setLocked(false);setToken(value);setAccount(result.account);
+
+    if(person?.username)
+      provisionShareUploadSession(value,person.username);
+    else
+      invalidateShareUploadSession();
   }
   useEffect(()=>{
     void readStoredAccounts().then(async saved=>{
       setStoredAccounts(saved.entries);activeRef.current=saved.active;
-      if(saved.active)await load(saved.active);
+      if(saved.active)
+        await load(saved.active);
+      else
+        invalidateShareUploadSession();
     }).catch(()=>setError('Could not restore your session. Sign in to try again.'))
       .finally(()=>setLoading(false));
   },[]);
@@ -569,6 +587,7 @@ function NativeAccount() {
   }
   async function signOut(){
     if(!token||pending)return;
+    invalidateShareUploadSession();
     setPending(true);setError('');
     try {await nativeRequest('logout',token,{});await forget(token);}
     catch(failure){
@@ -697,7 +716,8 @@ function NativeAccount() {
             <SafeAreaView style={{flex:1,backgroundColor:colors.panel}} onTouchStart={developerPanel.refresh}>
               <ScrollView contentContainerStyle={[styles.content,{gap:16}]}>
                 {action('Back to Settings','arrow-back-outline',developerPanel.hide)}
-                <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>Developer Options</Text>{token&&<ContainerPreferences developer token={token} colors={colors}/> }
+                <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>Developer Options</Text>
+                <NativeUpdateDiagnostics colors={colors}/>{token&&<ContainerPreferences developer token={token} colors={colors}/> }
                 {action(sampleMode?'Exit sample dashboard':'Open sample dashboard','eye-outline',()=>setSampleMode(!sampleMode))}
                 {sampleMode&&<View style={styles.card}><Text style={{color:colors.ink,fontWeight:'700'}}>Sample data</Text>
                   {Object.values(sample).flat().map(item=><Text key={item.id} style={{color:colors.muted}}>{item.title}</Text>)}</View>}

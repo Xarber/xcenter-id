@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {requireNativeModule} from 'expo';
-import {ActivityIndicator,Alert,AppState,Platform,StyleSheet,Modal,Pressable,ScrollView,Text,View} from 'react-native';
+import {ActivityIndicator,AppState,Platform,StyleSheet,Modal,Pressable,ScrollView,Text,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {FullWindowOverlay} from 'react-native-screens';
 import {Ionicons} from '@expo/vector-icons';
@@ -9,6 +9,7 @@ import {useIncomingShare} from 'expo-sharing';
 import {nativeRequest} from './native-account';
 import {eligibleDestinations,type FolderDestination,type DestinationItem} from './file-destinations';
 import DestinationPicker from './DestinationPicker';
+import {useDialog} from './dialog-model';
 import {isLibraryKind} from './media-library';
 import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
@@ -57,6 +58,8 @@ function candidateKind(name:string,mime:string){
 export default function IncomingFileShare({token,username,colors,onUploaded}:{
   token:string;username:string;colors:DashboardTheme;onUploaded:()=>void;
 }){
+  const showDialog=useDialog();
+
   const {
     sharedPayloads,resolvedSharedPayloads,isResolving,error:resolveError,
     clearSharedPayloads,
@@ -279,7 +282,23 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
     folders,incomingItems,true
   );
 
+  const [selectedDestination,setSelectedDestination]=useState<{
+    uri:string;
+    id:string|null;
+  }|null>(null);
+
+  const destination=
+    selectedDestination?.uri===uri&&
+    selectedDestination.id!==null&&
+    destinations.some(folder=>folder.id===selectedDestination.id)
+      ?selectedDestination.id
+      :null;
+
+  const uploadDisabled=
+    busy||loading||!supported||!ready||isResolving;
+
   function clearIncoming(){
+    setSelectedDestination(null);
     if(localDocument){
       incomingDocument?.clearPendingFile(localDocument.id);
       setForwarded(null);
@@ -332,10 +351,13 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
             raw+=String.fromCharCode(...bytes.subarray(index,index+8192));
           }
 
-          await nativeRequest(
+          const accepted=await nativeRequest(
             'files/uploads/'+id,token,
             {position:offset,content:btoa(raw)},'PUT',controller.signal
           );
+
+          if(accepted?.received!==offset+length)
+            throw new Error('The server did not confirm the uploaded bytes.');
 
           setProgress((offset+length)/Math.max(size,1));
         }
@@ -343,12 +365,22 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
 
       if(controller.signal.aborted)throw new Error('Upload canceled.');
 
-      await nativeRequest('files/uploads/'+id,token,{},'POST');
+      const committed=await nativeRequest(
+        'files/uploads/'+id,token,{},'POST'
+      );
+
+      if(committed?.id!==id)
+        throw new Error('The server did not confirm the saved file.');
+
       id=undefined;
 
       clearIncoming();
       onUploaded();
-      Alert.alert('Upload complete',name+' was saved to your files.');
+      showDialog(
+        'Upload complete',
+        name+' was saved to your files.',
+        [{text:'Done',style:'default'}]
+      );
     }catch(error){
       if(!controller.signal.aborted){
         setFailure(error instanceof Error?error.message:'Upload failed.');
@@ -360,20 +392,14 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
     }
   }
 
-  const button=(label:string,action:()=>void,primary=false,disabled=false)=>
-    <Pressable accessibilityRole="button" disabled={disabled}
-      onPress={action} style={{
-        minHeight:48,padding:12,borderRadius:12,
-        alignItems:'center',justifyContent:'center',
-        opacity:disabled ? 0.5 : 1,
-        backgroundColor:primary?colors.accent:colors.soft
-      }}>
-      <Text style={{color:primary?'#fff':colors.ink,fontWeight:'700'}}>{label}</Text>
-    </Pressable>;
-
   const content=<SafeAreaView
       style={{flex:1,backgroundColor:colors.background}}>
-      <ScrollView contentContainerStyle={{padding:20,gap:14}}>
+      <ScrollView
+        style={{flex:1,minHeight:0}}
+        contentContainerStyle={{padding:20,gap:14}}
+        keyboardShouldPersistTaps="handled"
+        contentInsetAdjustmentBehavior="never"
+      >
         <Text accessibilityRole="header" style={{fontSize:24,fontWeight:'800',color:colors.ink}}>
           Save to X-Center ID
         </Text>
@@ -400,8 +426,10 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
                 items={incomingItems}
                 incoming
                 busy={busy||!ready}
-                actionLabel="Upload here"
-                onConfirm={destination=>void upload(destination)}
+                hideActions
+                selectedLocation={destination}
+                onLocationChange={id=>setSelectedDestination({uri,id})}
+                onConfirm={id=>void upload(id)}
               />
             }
           </>}
@@ -412,8 +440,65 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
           {progress>=1?'Saving file…':`Uploading… ${Math.round(progress*100)}%`}
         </Text>:null}
 
-        {button('Cancel',dismiss,false,busy)}
       </ScrollView>
+
+      <View style={{
+        flexDirection:'row',
+        alignItems:'center',
+        gap:10,
+        paddingHorizontal:16,
+        paddingVertical:12,
+        borderTopWidth:1,
+        borderTopColor:colors.line,
+        backgroundColor:colors.background,
+        flexShrink:0
+      }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Upload here"
+          disabled={uploadDisabled}
+          onPress={()=>void upload(destination)}
+          style={{
+            flex:1,
+            minHeight:52,
+            borderRadius:14,
+            backgroundColor:colors.accent,
+            alignItems:'center',
+            justifyContent:'center',
+            opacity:uploadDisabled?0.45:1
+          }}
+        >
+          <Text style={{
+            color:'#fff',
+            fontWeight:'700',
+            fontSize:16
+          }}>
+            {busy?'Uploading…':'Upload here'}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Cancel sharing"
+          disabled={busy}
+          onPress={dismiss}
+          style={{
+            width:52,
+            height:52,
+            borderRadius:14,
+            backgroundColor:colors.soft,
+            alignItems:'center',
+            justifyContent:'center',
+            opacity:busy?0.45:1
+          }}
+        >
+          <Ionicons
+            name="close"
+            size={24}
+            color={colors.ink}
+          />
+        </Pressable>
+      </View>
     </SafeAreaView>;
 
   if(Platform.OS==='ios'){

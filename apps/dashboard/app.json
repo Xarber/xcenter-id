@@ -10,7 +10,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "58",
+      "buildNumber": "59",
       "bundleIdentifier": "com.xarber.authnjs.dashboard",
       "infoPlist": {
         "CFBundleDocumentTypes": [
@@ -29,11 +29,12 @@
             ]
           }
         ],
-        "LSSupportsOpeningDocumentsInPlace": false
+        "LSSupportsOpeningDocumentsInPlace": false,
+        "XIDBinaryRevision": "$(XID_BINARY_REVISION)"
       }
     },
     "android": {
-      "versionCode": 58,
+      "versionCode": 59,
       "package": "com.xarber.authnjs.dashboard"
     },
     "web": {

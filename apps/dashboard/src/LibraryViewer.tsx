@@ -1095,8 +1095,8 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
               borderWidth:1,
               borderColor:colors.line,
               borderRadius:8,
-              padding:10,
-              paddingBottom:12,
+              paddingHorizontal:10,
+              paddingVertical:8,
               fontFamily:kind==='code'?'monospace':undefined
             }}
           />

@@ -281,6 +281,9 @@ jobs:
             "$XID_DASHBOARD_DIGEST" \
             "$XID_DASHBOARD_PUBLIC_KEY_FILE"
 
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node -e 'const revision=process.env.GITHUB_SHA;if(!/^[a-f0-9]{40}$/.test(revision))throw Error("Invalid revision");require("node:fs").writeFileSync("desktop-build-revision.json",JSON.stringify({revision}))'
+
           npm run package -- $BUILD_ARGS
 
           cp "$INPUT/receipt.json" dist/dashboard-receipt.json

@@ -1,4 +1,4 @@
-import {app, BrowserWindow, dialog, Menu, session, shell, Tray, nativeImage, ipcMain, Notification} from 'electron';
+import {app, clipboard, BrowserWindow, dialog, Menu, session, shell, Tray, nativeImage, ipcMain, Notification} from 'electron';
 import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links.mjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {readFile,access} from 'node:fs/promises';
@@ -23,6 +23,24 @@ const offlinePage = fileURLToPath(new URL('./offline.html', import.meta.url));
 const mac = process.platform === 'darwin';
 let window;
 let recoveringDashboard=false;
+let dashboardRuntime=null;
+let runningDashboard=null;
+let startingDashboard=null;
+let lastDashboardEvent=null;
+
+function describeDashboard(candidate){
+  if(!candidate)return null;
+
+  return {
+    revision:candidate.manifest.revision,
+    version:candidate.manifest.version,
+    sequence:candidate.manifest.sequence,
+    digest:candidate.digest,
+    source:candidate.source,
+    verified:true
+  };
+}
+
 let accountWindowStarting=true;
 let showAfterStartup=false;
 let queuedMenuPath=null;
@@ -315,7 +333,67 @@ function settingsModel(){
   const login=app.getLoginItemSettings();
   return {...preferences,openAtLogin:login.openAtLogin,loginStatus:login.status,finderStatus,desktopVersion:app.getVersion()};
 }
+async function desktopSourceRevision(){
+  try{
+    const stamp=JSON.parse(
+      await readFile(
+        new URL('./desktop-build-revision.json',import.meta.url),
+        'utf8'
+      )
+    );
+
+    return typeof stamp.revision==='string'&&
+      /^[a-f0-9]{40}$/.test(stamp.revision)
+        ?stamp.revision:null;
+  }catch{
+    return null;
+  }
+}
+
+async function dashboardDiagnostics(){
+  const local=dashboardRuntime
+    ?await dashboardRuntime.diagnostics()
+    :null;
+
+  const active=
+    window&&!window.isDestroyed()
+      ?runningDashboard:null;
+
+  return {
+    desktopVersion:app.getVersion(),
+    shellRevision:await desktopSourceRevision(),
+    active,
+    mode:active?'local':'hosted-or-unavailable',
+    lastEvent:lastDashboardEvent,
+    local
+  };
+}
+
 function configureSettings(){
+  ipcMain.handle(
+    'xid-desktop-settings:copy-diagnostics',
+    async event=>{
+      validateSettingsSender(event);
+
+      clipboard.writeText(
+        JSON.stringify(
+          await dashboardDiagnostics(),
+          null,
+          2
+        )
+      );
+
+      return true;
+    }
+  );
+
+  ipcMain.handle(
+    'xid-desktop-settings:diagnostics',
+    async event=>{
+      validateSettingsSender(event);
+      return dashboardDiagnostics();
+    }
+  );
   ipcMain.handle('xid-desktop-settings:get',event=>{validateSettingsSender(event);return settingsModel();});
   ipcMain.handle('xid-desktop-settings:set',async(event,input)=>{
     validateSettingsSender(event);
@@ -451,6 +529,7 @@ function createWindow(accountSession,{
   onLocalFailure=null,
   onExpectedClose=null
 }={}) {
+  runningDashboard=null;
   window = new BrowserWindow({
     title: 'X-Center ID', width: 1200, height: 860, minWidth: 420, minHeight: 520, show: false,
     autoHideMenuBar: !mac, backgroundColor: '#101c36',
@@ -559,7 +638,14 @@ function createWindow(accountSession,{
 // Local dashboard activation is startup-only.
 // Never hot-swap an existing document.
 async function startAccountWindow({hidden=false}={}){
+  runningDashboard=null;
+  startingDashboard=null;
+  dashboardRuntime=null;
+
   const prepared=await prepareDesktopDashboard({
+    onRuntime:runtime=>{
+      dashboardRuntime=runtime;
+    },
     packaged:app.isPackaged,
     trust:desktopBundleTrust,
     root:join(app.getPath('userData'),'desktop-web-bundles'),
@@ -629,12 +715,37 @@ async function startAccountWindow({hidden=false}={}){
     hidden,
     url:issuer,
 
-    createWindow:options=>
-      createWindow(accountSession,options),
+    createWindow:options=>{
+      runningDashboard=null;
+      startingDashboard=null;
+      return createWindow(accountSession,options);
+    },
 
-    install:installChromiumDashboard,
+    install:async options=>{
+      const adapter=await installChromiumDashboard(options);
+
+      startingDashboard=describeDashboard(options.candidate);
+
+      return adapter;
+    },
 
     onDiagnostic:diagnostic=>{
+      lastDashboardEvent={
+        stage:diagnostic.stage,
+        event:diagnostic.event
+      };
+
+      if(diagnostic.event==='recover'||
+         diagnostic.event==='failed'){
+        runningDashboard=null;
+        startingDashboard=null;
+      }
+
+      if(diagnostic.stage==='active'&&
+         diagnostic.event==='complete'){
+        runningDashboard=startingDashboard;
+      }
+
       console.info(
         'Desktop dashboard diagnostic',
         JSON.stringify({

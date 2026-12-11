@@ -7,7 +7,7 @@
     "start": "expo start",
     "typecheck": "tsc --noEmit",
     "export:web": "expo export --platform web && node scripts/prepare-web.mjs",
-    "prepare:ios-sharing": "node scripts/prepare-ios-sharing.mjs && node scripts/prepare-ios-share-presentation.mjs && node scripts/prepare-ios-share-providers.mjs && node scripts/prepare-ios-share-bookmarks.mjs",
+    "prepare:ios-sharing": "node scripts/prepare-ios-sharing.mjs && node scripts/prepare-ios-share-presentation.mjs && node scripts/prepare-ios-share-providers.mjs && node scripts/prepare-ios-share-bookmarks.mjs && node scripts/prepare-ios-direct-share-upload.mjs",
     "prepare:ios-audio": "node scripts/prepare-ios-audio.mjs && node scripts/prepare-ios-audio-routing.mjs && node scripts/prepare-ios-media-metadata.mjs",
     "prepare:ios-music-feedback": "node scripts/prepare-ios-music-feedback.mjs",
     "prepare:android-music-feedback": "node scripts/prepare-android-music-feedback.mjs"

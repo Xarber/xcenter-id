@@ -8750,3 +8750,135 @@ The LiveContainer Photos correction remains separate.
 - The production website revision endpoint returned `b9bb02d35abd6cdf38a6065f29eae5e6d0cab632`. Recovery rollout, installed-device OTA, actual AirPlay playback, standalone share acceptance and large Finder uploads still require evidence. The separate LiveContainer Photos correction remains open.
 - **AUTHN-334 — In Progress.** Managed web and desktop account playback supports shuffle and all three repeat modes. Managed native account playback supports repeat. Shared queue tests cover shuffling, restoring order inputs, and repeat boundaries. Next implement native shuffle with position restoration and extend controls to protected and app-container local playback. Check foreground and lock-screen playback on physical targets.
 - **AUTHN-332, AUTHN-333, AUTHN-335–339 — Queued.** App-granted Writable, production deployment automation, and the five new library kinds remain separate implementation items. **AUTHN-340** remains in progress pending installed acceptance and production activation.
+### Native device acceptance follow-up
+
+Actual device feedback after the combined release build:
+
+- Sharing from Photos and Files both succeeds after manually
+  opening the containing application.
+- Automatic foreground app launch is still not working.
+- Upload here and Cancel must be fixed at the bottom,
+  with a dominant Upload button and compact X.
+- Note editor still has excessive keyboard/safe-area space.
+- Swipe-down dismissal is still present.
+- System video artwork is still absent.
+- Native library layout requires further correction.
+
+Follow-up source changes:
+- Controlled destination selection and fixed bottom actions.
+- Removed manual measured keyboard-overlap padding.
+- Single outer keyboard height adjustment.
+- Disabled native dismissal gestures in note/code previews.
+- Replaced old native photo grid with thumbnail file rows
+  and right chevrons.
+- Retained existing fullscreen photo/video viewer.
+- Independent, item-scoped video artwork generation task.
+- Bounded generation retry and stale-artwork cleanup.
+- Small server thumbnail and artwork cache length verification.
+
+The automatic launch problem remains open.
+Do not declare it fixed merely because file transfer works.
+
+Native source syntax and dashboard type checks are not
+a substitute for actual installed-device acceptance.
+
+The verified d2ea679 release artifacts remain unchanged.
+Production web/API deployment remains outstanding.
+
+### Clarified responsive library and direct sharing requirements
+
+- Native library layout was already correct.
+- Restore the existing native Photos grid exactly.
+- Preserve the existing fullscreen photo/video viewer.
+- Narrow browser AND desktop shell viewports must use
+  file list -> fullscreen preview navigation.
+- Wide desktop viewports retain their original split layout.
+- Keep the approved fixed bottom Upload here button
+  and compact X action.
+- Replace the system upload completion alert with the
+  existing custom application dialog.
+- Confirm exact received offsets and committed file identity
+  before showing upload success.
+
+Direct iOS Share Extension uploads:
+- Do not depend on unsupported automatic app foregrounding.
+- Present the same destination-selection flow in the extension.
+- Use an independently scoped upload-only credential.
+- The backend stores credential hashes and checks the live
+  originating native account session.
+- Maximum credential lifetime is seven days, renewable
+  only through the authenticated native application.
+- Never grant access to existing file contents, protected
+  folder ancestry, replacement or account mutations.
+- Reuse canonical encrypted chunk uploads and quota checks.
+- Require explicit server commit acknowledgement.
+
+The restricted backend upload path is prepared and has
+a focused HTTP regression covering actual uploaded bytes.
+
+Still required:
+- Native credential provisioning and revocation lifecycle.
+- Protected App Group credential storage.
+- Swift Share Extension destination picker and uploader.
+- Additional protected-folder and expiry regressions.
+- Real installed-device extension upload acceptance.
+- Custom extension-local completion presentation.
+- Distinct native build identification for acceptance.
+
+The seven-day credential lifetime is an implementation
+default, subject to acceptance and security review.
+
+Keep the previously verified OTA artifacts intact.
+Production web/API and desktop/mobile OTA deployment
+remain outstanding.
+
+### Direct share upload and OTA diagnostics
+
+Mobile:
+- Developer Options expose the active source revision,
+  update ID, runtime version, channel and launch source.
+- CI stamps the exact revision into the native and
+  matching OTA JavaScript exports.
+- Native build number advances from 58 to 59.
+- Marketing version remains 1.9.13.
+- Independent embedded binary revision identification
+  still requires a native build stamp.
+- Only a restricted upload credential is stored in
+  the dedicated App Group, with complete file protection.
+- Account switches and sign-out clear the shared credential.
+- Direct Share Extension destination selection uses the
+  existing encrypted and quota-checked upload protocol.
+- The extension does not require foreground app launching.
+- Upload here and compact X remain at the bottom.
+- Upload progress replaces the entire picker.
+- The screen displays an upload symbol, filename,
+  acknowledged byte count and progress percentage.
+- Exact server commit confirmation is required.
+- Completion replaces the entire progress screen with
+  a checkmark and Upload complete heading.
+- Success dismisses the extension after approximately
+  1.5 seconds, without a native alert.
+
+Desktop:
+- Three clicks on the settings version reveal diagnostics.
+- The embedded, active, downloaded, rollback and trial
+  bundle identities are displayed separately.
+- Shell revision is embedded during CI packaging.
+- The existing OTA store performs read-only inspection.
+- No reset, activation or downgrade controls are exposed.
+- Diagnostic IPC remains restricted to desktop settings.
+- Native clipboard integration copies the diagnostic record.
+
+Remaining:
+- Compile generated Swift in the actual native build.
+- Confirm protected-folder and expiry negative cases.
+- Verify credential lifecycle during account switches.
+- Test partial uploads and uncertain commit recovery.
+- Verify desktop diagnostic state with real OTA activation.
+- Verify correct installed build and active mobile revision.
+- Deploy matching production API and canonical dashboard.
+- Publish and activate verified mobile and desktop updates.
+- Perform real installed-device acceptance.
+
+No production activation or additional builds were
+performed during this implementation batch.

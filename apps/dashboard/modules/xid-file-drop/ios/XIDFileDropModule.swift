@@ -5,6 +5,19 @@ import UniformTypeIdentifiers
 public class XIDFileDropModule: Module {
   public func definition() -> ModuleDefinition {
     Name("XIDFileDrop")
+
+    Function("getBuildIdentity") {
+      let info = Bundle.main.infoDictionary ?? [:]
+
+      let revision = info["XIDBinaryRevision"] as? String ?? ""
+
+      return [
+        "revision": revision,
+        "version": info["CFBundleShortVersionString"] as? String ?? "",
+        "build": info["CFBundleVersion"] as? String ?? ""
+      ]
+    }
+
     View(XIDFileDropView.self) {
       Events("onFile", "onFailure", "onDrag")
       Prop("maxBytes") { (view, value: Double) in view.maxBytes = max(0, value) }

@@ -68,7 +68,8 @@
       "web-bundle-health.mjs",
       "web-bundle-trial.mjs",
       "desktop-airplay.mjs",
-      "desktop-airplay-preload.cjs"
+      "desktop-airplay-preload.cjs",
+      "desktop-build-revision.json"
     ],
     "artifactName": "X-Center-ID-${version}-${os}-${arch}.${ext}",
     "mac": {

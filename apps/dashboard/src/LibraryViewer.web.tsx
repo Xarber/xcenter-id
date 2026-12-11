@@ -217,11 +217,11 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const [fullscreen,setFullscreen]=useState(false);
 
-  // Phone-sized web viewports use list -> preview
-  // navigation. Electron always retains desktop UI.
+  // Narrow viewports use list -> fullscreen preview
+  // navigation in browsers and the desktop shell.
+  // Wide viewports retain their existing split layout.
   const [narrowWeb,setNarrowWeb]=useState(()=>{
     return typeof window!=='undefined'&&
-      !navigator.userAgent.toLowerCase().includes('xcenteriddesktop/')&&
       window.matchMedia('(max-width: 650px)').matches;
   });
 
@@ -229,7 +229,6 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     const query=window.matchMedia('(max-width: 650px)');
 
     const update=()=>setNarrowWeb(
-      !navigator.userAgent.toLowerCase().includes('xcenteriddesktop/')&&
       query.matches
     );
 
@@ -530,7 +529,10 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
       <button type="button" className="xc-button xc-secondary" onClick={()=>setCreatingNote(false)}>Cancel</button>
     </form>}
 
-    {!items.length?<p>No files in this {libraryLabel(kind).toLowerCase()}.</p>:<div className="xc-library-split">
+    {!items.length?<p>No files in this {libraryLabel(kind).toLowerCase()}.</p>:<div className={
+      'xc-library-split'+
+      (narrowWeb?' xc-narrow-library':'')
+    }>
       <ul className={
         narrowWeb
           ?'xc-library-list xc-mobile-file-list'
@@ -545,11 +547,47 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
               <strong>{item.name}</strong>
               <small>{formatBytes(item.size)}</small>
             </span>
-          </button>:<button type="button" aria-current={active?.id===item.id?'true':undefined} onClick={event=>openFilePreview(item.id,event.currentTarget)}>
-            <strong>{item.name}</strong>
-            <small>{formatBytes(item.size)}
-              {libraryFavorites&&isFavorite(item)?' · Favorite':''}
-            </small>
+          </button>:<button
+            type="button"
+            className={narrowWeb?'xc-narrow-file-row':undefined}
+            aria-current={
+              (!narrowWeb||fullscreen)&&active?.id===item.id
+                ?'true':undefined
+            }
+            onClick={event=>openFilePreview(item.id,event.currentTarget)}
+          >
+            {narrowWeb?<>
+
+              <span className="xc-narrow-file-symbol">
+                {kind==='music'?<Music size={20}/>:
+                 kind==='recordings'?<Mic size={20}/>:
+                 kind==='pdfs'?<BookOpen size={20}/>:
+                 kind==='code'?<Code2 size={20}/>:
+                 kind==='zip'?<Archive size={20}/>:
+                 <FileText size={20}/>}
+              </span>
+
+              <span className="xc-narrow-file-name">
+                <strong>{item.name}</strong>
+                <small>{formatBytes(item.size)}</small>
+              </span>
+
+              {libraryFavorites&&isFavorite(item)&&
+                <Star
+                  size={16}
+                  fill="currentColor"
+                  aria-label="Favorite file"
+                />
+              }
+
+              <ChevronRight size={18} aria-hidden="true"/>
+
+            </>:<>
+              <strong>{item.name}</strong>
+              <small>{formatBytes(item.size)}
+                {libraryFavorites&&isFavorite(item)?' · Favorite':''}
+              </small>
+            </>}
           </button>}
         </li>)}
       </ul>

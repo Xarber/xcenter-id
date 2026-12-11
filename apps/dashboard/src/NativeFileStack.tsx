@@ -1,4 +1,4 @@
-import {useCallback,useEffect, useRef, useState,type ReactNode} from 'react';
+import {useEffect, useRef, useState,type ReactNode} from 'react';
 import {Alert, BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Keyboard, Platform, useWindowDimensions} from 'react-native';
 import {
   SafeAreaProvider,
@@ -408,7 +408,8 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
   </View>;
   return <ScreenStack style={{flex:1}}>{screens.map((screen,index)=>
     <ScreenStackItem key={screen.key} screenId={screen.key} stackPresentation="push"
-      gestureEnabled={index>0} fullScreenSwipeEnabled={index>0&&screen.preview?.kind!=='pdfs'}
+      gestureEnabled={index>0&&screen.preview?.kind!=='notes'&&screen.preview?.kind!=='code'}
+      fullScreenSwipeEnabled={index>0&&!screen.preview}
       onDismissed={({nativeEvent})=>pop(screen.key,nativeEvent.dismissCount)}
       headerConfig={{
         title:screen.title,
@@ -683,122 +684,46 @@ function FullscreenPreviewViewport({
   backgroundColor:string;
   children:ReactNode;
 }){
-  const viewportRef=useRef<
-    import('react').ComponentRef<typeof View>
-  >(null);
+  const avoidKeyboard=
+    boundedText&&Platform.OS==='ios';
 
-  const keyboardTop=useRef<number|null>(null);
-  const measurement=useRef(0);
-
-  const [keyboardOverlap,setKeyboardOverlap]=useState(0);
-
-  const measureOverlap=useCallback(()=>{
-    const generation=++measurement.current;
-
-    if(!boundedText||
-       Platform.OS!=='ios'||
-       keyboardTop.current===null){
-      setKeyboardOverlap(0);
-      return;
-    }
-
-    viewportRef.current?.measureInWindow(
-      (_x,y,_width,height)=>{
-        if(generation!==measurement.current)return;
-
-        const top=keyboardTop.current;
-
-        if(top===null||
-           !Number.isFinite(y)||
-           !Number.isFinite(height)||
-           height<=0){
-          setKeyboardOverlap(0);
-          return;
-        }
-
-        // SafeAreaView has already accounted for its
-        // bottom edge. Measure the remaining viewport.
-        //
-        // Never feed an absolute screen coordinate into
-        // KeyboardAvoidingView as an additional offset.
-
-        const overlap=Math.max(
-          0,
-          Math.min(height,y+height-top)
-        );
-
-        setKeyboardOverlap(overlap);
-
-        console.info('Fullscreen keyboard geometry',{
-          viewportTop:Math.round(y),
-          viewportHeight:Math.round(height),
-          keyboardTop:Math.round(top),
-          overlap:Math.round(overlap)
-        });
-      }
-    );
-  },[boundedText]);
+  const [keyboardOpen,setKeyboardOpen]=useState(false);
 
   useEffect(()=>{
-    if(!boundedText||Platform.OS!=='ios'){
-      keyboardTop.current=null;
-      setKeyboardOverlap(0);
+    if(!avoidKeyboard){
+      setKeyboardOpen(false);
       return;
     }
 
-    function update(event:import('react-native').KeyboardEvent){
-      const frame=event.endCoordinates;
+    setKeyboardOpen(Keyboard.isVisible());
 
-      keyboardTop.current=
-        frame.height>0&&Number.isFinite(frame.screenY)
-          ?frame.screenY
-          :null;
-
-      measureOverlap();
-    }
-
-    function hide(){
-      ++measurement.current;
-      keyboardTop.current=null;
-      setKeyboardOverlap(0);
-    }
-
-    const change=Keyboard.addListener(
-      'keyboardWillChangeFrame',update
+    const show=Keyboard.addListener(
+      'keyboardWillShow',
+      ()=>setKeyboardOpen(true)
     );
 
-    const shown=Keyboard.addListener(
-      'keyboardDidShow',update
+    const hide=Keyboard.addListener(
+      'keyboardWillHide',
+      ()=>setKeyboardOpen(false)
     );
-
-    const hiding=Keyboard.addListener(
-      'keyboardWillHide',hide
-    );
-
-    const hidden=Keyboard.addListener(
-      'keyboardDidHide',hide
-    );
-
-    const current=Keyboard.metrics();
-
-    if(current&&Keyboard.isVisible()){
-      keyboardTop.current=current.screenY;
-      measureOverlap();
-    }
 
     return ()=>{
-      ++measurement.current;
-      keyboardTop.current=null;
-      change.remove();
-      shown.remove();
-      hiding.remove();
-      hidden.remove();
+      show.remove();
+      hide.remove();
     };
-  },[boundedText,measureOverlap]);
+  },[avoidKeyboard]);
 
-  return <SafeAreaView
-    edges={['top','bottom','left','right']}
-    mode="padding"
+  // Exactly one keyboard avoidance mechanism.
+  // Never apply calculated keyboard-height padding
+  // to a viewport that may already have resized.
+  //
+  // Height avoidance belongs at the outer viewport,
+  // with safe-area handling inside it.
+
+  return <KeyboardAvoidingView
+    enabled={avoidKeyboard}
+    behavior={avoidKeyboard?'height':undefined}
+    keyboardVerticalOffset={0}
     style={{
       flex:1,
       minHeight:0,
@@ -806,29 +731,22 @@ function FullscreenPreviewViewport({
       backgroundColor
     }}
   >
-    <View
-      ref={viewportRef}
-      collapsable={false}
-      onLayout={measureOverlap}
+    <SafeAreaView
+      edges={
+        avoidKeyboard&&keyboardOpen
+          ?['top','left','right']
+          :['top','bottom','left','right']
+      }
       style={{
         flex:1,
         minHeight:0,
-        minWidth:0
+        minWidth:0,
+        backgroundColor
       }}
     >
-      <View style={{
-        flex:1,
-        minHeight:0,
-        minWidth:0,
-        paddingBottom:
-          boundedText&&Platform.OS==='ios'
-            ?keyboardOverlap
-            :0
-      }}>
-        {children}
-      </View>
-    </View>
-  </SafeAreaView>;
+      {children}
+    </SafeAreaView>
+  </KeyboardAvoidingView>;
 }
 
 function FileScreenSurface({

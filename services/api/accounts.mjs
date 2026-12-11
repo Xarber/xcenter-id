@@ -1177,6 +1177,10 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     current: (req) => session(req),
     sessionActive:(owner,hash)=>lookupSession.get(hash,now())?.owner===owner,
     nativeCurrent: req => nativeRequest(req) ? session(req) : null,
+    shareUploadSessionActive:(owner,hash)=>
+      native.accepts(hash)&&
+      lookupSession.get(hash,now())?.owner===owner&&
+      available(owner),
     receiveLocalSignIn: (owner,from,subject,text)=>available(owner)&&
       (from===profile(owner)?.username+'@mail.xcenter.it'||!!q('SELECT 1 FROM mailbox_aliases WHERE owner=? AND active=1 AND local=?').get(owner,/^([a-z0-9._-]{3,24})@mail\.xcenter\.it$/.exec(from)?.[1]??''))&&
       inbound.receiveAuthenticatedSignIn(from,subject,text),

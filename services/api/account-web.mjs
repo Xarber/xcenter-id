@@ -480,7 +480,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     });
     return;
   }
-  if (accountFiles && (/^\/account\/files\/(?:finder|destinations|uploads(?:\/[0-9a-f-]{36})?|secure\/(?:enroll|configure|reveal|unlock|options|hide|unhide|pin|leave|lock|reset))$/.test(path)||/^\/v1\/files\/uploads(?:\/[0-9a-f-]{36})?$/.test(path)||/^\/(?:account|v1)\/files(?:\/(?:folders|shared)(?:\/[0-9a-f-]{36})?|\/[0-9a-f-]{36})?$/.test(path))) {
+  if (accountFiles && (/^\/account\/files\/(?:finder|destinations|share-extension\/(?:credential|destinations|uploads(?:\/[0-9a-f-]{36})?)|uploads(?:\/[0-9a-f-]{36})?|secure\/(?:enroll|configure|reveal|unlock|options|hide|unhide|pin|leave|lock|reset))$/.test(path)||/^\/v1\/files\/uploads(?:\/[0-9a-f-]{36})?$/.test(path)||/^\/(?:account|v1)\/files(?:\/(?:folders|shared)(?:\/[0-9a-f-]{36})?|\/[0-9a-f-]{36})?$/.test(path))) {
     if(path.startsWith('/v1/')){
       res.setHeader('Access-Control-Allow-Origin','*');
       res.setHeader('Access-Control-Expose-Headers','Content-Disposition');

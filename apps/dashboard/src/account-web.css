@@ -1182,11 +1182,66 @@ button.xc-now-playing:focus-visible {
 }
 
 
-/* Phone web libraries: explicit list -> fullscreen
-   preview navigation. These classes are never applied
-   in the Electron desktop application. */
+/* Narrow browser and desktop libraries:
+   explicit list -> fullscreen preview navigation. */
 
 @media(max-width:650px){
+  .xc-library-split.xc-narrow-library{
+    grid-template-columns:minmax(0,1fr);
+    gap:0;
+  }
+
+  .xc-narrow-library .xc-mobile-file-list{
+    width:100%;
+    border:1px solid var(--line);
+    border-radius:12px;
+    background:var(--surface);
+    overflow:hidden;
+    gap:0;
+  }
+
+  .xc-mobile-file-list>li+li{
+    border-top:1px solid var(--line);
+  }
+
+  .xc-mobile-file-list button.xc-narrow-file-row{
+    display:flex;
+    align-items:center;
+    gap:12px;
+    min-height:58px;
+    padding:12px;
+    border:0;
+    border-radius:0;
+    background:transparent;
+  }
+
+  .xc-mobile-file-list button.xc-narrow-file-row:hover{
+    background:#8080800d;
+  }
+
+  .xc-narrow-file-symbol{
+    display:flex;
+    flex-shrink:0;
+    color:var(--blue);
+  }
+
+  .xc-narrow-file-name{
+    display:grid;
+    flex:1;
+    min-width:0;
+    gap:4px;
+  }
+
+  .xc-narrow-file-name strong{
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+
+  .xc-narrow-file-row>svg:last-child{
+    flex-shrink:0;
+    color:var(--muted);
+  }
+
   .xc-library-list.xc-mobile-file-list{
     max-height:none;
     overflow:visible;

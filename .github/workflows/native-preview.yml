@@ -5,6 +5,8 @@ on:
     branches: ['native-preview/**']
 permissions:
   contents: read
+env:
+  EXPO_PUBLIC_XID_REVISION: ${{ github.sha }}
 concurrency:
   group: native-preview-${{ github.ref }}
   cancel-in-progress: false
@@ -59,7 +61,7 @@ jobs:
           fi
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
             -destination "$destination" -derivedDataPath "$RUNNER_TEMP/authnjs-ios" \
-            CODE_SIGNING_ALLOWED=NO build
+            XID_BINARY_REVISION="$GITHUB_SHA" CODE_SIGNING_ALLOWED=NO build
           product=$(find "$RUNNER_TEMP/authnjs-ios/Build/Products" -maxdepth 2 -name '*.app' -print -quit)
           test -d "$product"
           mkdir -p "$RUNNER_TEMP/output"
@@ -193,6 +195,13 @@ jobs:
           EXPO_OFFLINE=1 npx expo export --platform android --output-dir "$RUNNER_TEMP/mobile-export"
           EXPO_OFFLINE=1 npx expo config --type public --json > "$RUNNER_TEMP/mobile-export/expo-client.json"
       - run: npx expo prebuild --platform android --no-install
+      - name: Stamp installed Android binary revision
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p android/app/src/main/assets
+          printf '%s\n' "$GITHUB_SHA" > android/app/src/main/assets/xid-binary-revision.txt
       - name: Build signed release
         env:
           TARGET: ${{ matrix.target }}

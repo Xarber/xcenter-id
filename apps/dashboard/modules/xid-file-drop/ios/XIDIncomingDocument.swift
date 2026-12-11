@@ -446,9 +446,117 @@ public final class XIDIncomingDocumentSubscriber:
   }
 }
 
+
+private enum XIDShareCredentialStore {
+  private static func location() throws -> URL {
+    guard let group = xidAuthorizedShareGroup(
+      configured: Bundle.main.object(
+        forInfoDictionaryKey: "ExpoShareIntoAppGroupId"
+      ) as? String
+    ),
+    let root = FileManager.default.containerURL(
+      forSecurityApplicationGroupIdentifier: group
+    ) else {
+      throw NSError(
+        domain: "XIDShareCredential",
+        code: 1
+      )
+    }
+
+    return root.appendingPathComponent(
+      "XIDShareUploadCredential.json",
+      isDirectory: false
+    )
+  }
+
+  static func clear() throws {
+    let path = try location()
+
+    if FileManager.default.fileExists(atPath: path.path) {
+      try FileManager.default.removeItem(at: path)
+    }
+  }
+
+  static func read() -> String? {
+    guard let path = try? location(),
+          let properties = try? path.resourceValues(
+            forKeys: [.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]
+          ),
+          properties.isRegularFile == true,
+          properties.isSymbolicLink != true,
+          let size = properties.fileSize,
+          size > 0,
+          size <= 4096,
+          let data = try? Data(contentsOf: path),
+          data.count == size else {
+      return nil
+    }
+
+    return String(data: data, encoding: .utf8)
+  }
+
+  static func write(_ value: String) throws {
+    let data = Data(value.utf8)
+
+    guard data.count <= 4096,
+          let record = try JSONSerialization.jsonObject(
+            with: data
+          ) as? [String: Any],
+          Set(record.keys) == Set([
+            "credential","username","expires"
+          ]),
+          let credential = record["credential"] as? String,
+          credential.range(
+            of: "^[A-Za-z0-9_-]{43}$",
+            options: .regularExpression
+          ) != nil,
+          let username = record["username"] as? String,
+          !username.isEmpty,
+          username.count <= 80,
+          let expires = record["expires"] as? Double,
+          expires.isFinite,
+          expires > Date().timeIntervalSince1970 * 1000 else {
+      throw NSError(
+        domain: "XIDShareCredential",
+        code: 2
+      )
+    }
+
+    let path = try location()
+
+    try data.write(
+      to: path,
+      options: [.atomic,.completeFileProtection]
+    )
+
+    do {
+      try FileManager.default.setAttributes(
+        [.posixPermissions: NSNumber(value: 0o600)],
+        ofItemAtPath: path.path
+      )
+    } catch {
+      try? FileManager.default.removeItem(at: path)
+      throw error
+    }
+  }
+}
+
 public final class XIDIncomingDocumentModule: Module {
   public func definition() -> ModuleDefinition {
     Name("XIDIncomingDocument")
+
+    Function("readShareUploadCredential") {
+      XIDShareCredentialStore.read()
+    }
+
+    Function("writeShareUploadCredential") { (value: String) in
+      try XIDShareCredentialStore.write(value)
+    }
+
+    Function("clearShareUploadCredential") {
+      try XIDShareCredentialStore.clear()
+    }
+
 
     Function("getPendingFile") {
       IncomingDocumentStore.shared.pollSharedBookmark()

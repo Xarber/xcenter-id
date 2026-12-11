@@ -100,7 +100,7 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
 
       try{
         const result=await nativeRequest(
-          'files/'+id+'?preview=full',
+          'files/'+id+'?preview=1',
           token,undefined,'GET',controller.signal
         );
 
@@ -131,7 +131,17 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
             binary,c=>c.charCodeAt(0)
           )
         );
+
+        if(!artwork.exists||artwork.size!==binary.length)
+          throw new Error('Incomplete artwork cache file');
+
+        console.info('[XIDVideoArtwork] thumbnail-prepared');
+
       }catch{
+
+        if(!disposed)
+          console.info('[XIDVideoArtwork] thumbnail-unavailable');
+
         try{
           if(artwork?.exists)artwork.delete();
         }catch{}
@@ -185,7 +195,7 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
 
       const metadata={
         title:nameRef.current,
-        artwork:artwork?.uri
+        artwork:allowBackgroundVideo?artwork?.uri:undefined
       };
 
       try{

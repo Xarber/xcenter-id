@@ -15,6 +15,46 @@ import java.util.UUID
 class XIDFileDropModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("XIDFileDrop")
+
+    Function("getBuildIdentity") {
+      val context = appContext.reactContext
+
+      if (context == null) {
+        mapOf(
+          "revision" to "",
+          "version" to "",
+          "build" to ""
+        )
+      } else {
+        val revision = try {
+          context.assets.open("xid-binary-revision.txt")
+            .bufferedReader()
+            .use { it.readText().trim() }
+        } catch (_: Exception) {
+          ""
+        }
+
+        val info = context.packageManager.getPackageInfo(
+          context.packageName, 0
+        )
+
+        @Suppress("DEPRECATION")
+        val build = if (
+          android.os.Build.VERSION.SDK_INT >= 28
+        ) {
+          info.longVersionCode.toString()
+        } else {
+          info.versionCode.toString()
+        }
+
+        mapOf(
+          "revision" to revision,
+          "version" to (info.versionName ?: ""),
+          "build" to build
+        )
+      }
+    }
+
     View(XIDFileDropView::class) {
       Events("onFile", "onFailure", "onDrag")
       GroupView<XIDFileDropView> {}
