@@ -3,6 +3,21 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.11.0 · 2026-12-12
+
+Development
+
+### Internet Accounts and offline dashboard
+
+- **Internet Accounts**. Set up mail, calendars and contacts using one revocable app password.
+- **Open your dashboard offline**. Browse saved account sections and see which files are available on this device.
+- **Read a summary of your updates**. See what changed across skipped releases, directly in What’s New.
+
+### Fixes & Improvements
+
+- Improve iOS sharing for batches of photos, mixed files and app packages.
+- Prepare square first-frame artwork for videos in iOS media controls.
+
 ## 1.10.2 · 2026-12-12
 
 Development
