@@ -93,6 +93,7 @@ jobs:
           python3 scripts/nightly-distribution.test.py
           python3 scripts/generate-altsource.test.py
           bash -n scripts/publish-nightly.sh
+          bash -n scripts/plan-production-deployment.sh
           bash -n deploy/xcenter/production-readiness.sh
           node --check scripts/verify-production-dashboard.mjs
       - run: npm audit --audit-level=high

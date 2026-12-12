@@ -9016,3 +9016,9 @@ Provider and SDK promotion reviews are open as drafts. `testing` contains the pu
 | AUTHN-340 | Signed mobile manifest, asset staging and activation and rollback code implemented | Real runtime builds and installed update and rollback proof, update-only reuse with approved native evidence, and production activation. |
 | AUTHN-341 | Updated provider documentation and [SDK beta draft](https://github.com/Xarber/xcenter-id-sdk/pull/1). [SDK quality](https://github.com/Xarber/xcenter-id-sdk/actions/runs/48911887673) passed all four platforms. | Publish with the matching live issuer and verify installed integrations. |
 | AUTHN-342 | Settings, encrypted DAV credentials, scoped grants and explicit friend contact links implemented | Provider interoperability and installed contact picker acceptance. |
+
+#### 1.9.14 browser and release verification
+
+- Provider quality [run 48914188995](https://github.com/Xarber/xcenter-id/actions/runs/48914188995) passed dashboard, API and desktop at `ce7ec3f`. Local API verification passed 136 tests, with the HEVC runtime test skipped. The synchronized web export and 65 dashboard tests passed.
+- Chromium used a synthetic account to verify download digest rejection, retry, file export without network, removal, protected-folder exclusion, ordinary Files scroll restoration, DAV account management, distinct collection grant controls and explicit duplicate-name contact selection and unlinking.
+- A simulated GitHub release verified complete draft asset uploads for nightly and stable and refused an altered asset digest before publication. Appliance planning detected API changes between live `b9bb02d` and the 1.9.14 candidate.

@@ -32,6 +32,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -71,6 +72,13 @@ jobs:
           node scripts/verify-production-dashboard.mjs "$RUNNER_TEMP/release-dashboard" \
             "$RUNNER_TEMP/production-run.json" "${matrix[@]}"
           printf 'revision=%s\nattempt=%s\n' "$revision" "$attempt" >> "$GITHUB_OUTPUT"
+      - name: Compare web and API deployment requirements
+        env:
+          CANDIDATE_REVISION: ${{ steps.candidate.outputs.revision }}
+        run: |
+          set -euo pipefail
+          live="$(curl --fail --silent --show-error --max-time 15 --max-filesize 128 https://id.xcenter.it/revision.txt)"
+          bash scripts/plan-production-deployment.sh "$live" "$CANDIDATE_REVISION" >> "$GITHUB_STEP_SUMMARY"
 
   appliance:
     needs: verify
