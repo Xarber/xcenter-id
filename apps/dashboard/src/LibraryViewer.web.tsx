@@ -9,7 +9,9 @@ import {api} from './web-account';
 import {formatBytes} from './storage-summary';
 import {useWebAudio,useWebAudioState} from './web-audio-context.web';
 
-export type LibraryEntry={id:string;name:string;size:number;favorite?:boolean;writable?:boolean};
+import {offlineDownloadState} from './offline-download-state';
+
+export type LibraryEntry={id:string;name:string;size:number;sha256?:string;favorite?:boolean;writable?:boolean};
 
 export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineOwner,offlineFolder}:{
   persistentLibraryId?:string;
@@ -168,8 +170,9 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const offline=useOfflineLibrary(kind==='music'?offlineOwner:undefined,kind==='music'?offlineFolder:undefined);
   const offlineAvailable=kind==='music'&&!!offlineOwner&&!!offlineFolder;
   const downloaded=new Map(offline.tracks.map(track=>[track.id,track]));
+  const downloadState=(item:LibraryEntry)=>offlineDownloadState(downloaded.get(item.id),item);
   const visibleItems=(libraryFavorites&&favoritesOnly&&!selection?items.filter(isFavorite):items)
-    .filter(item=>!offline.downloadedOnly||!!selection||(downloaded.get(item.id)?.leaseExpiresAt??0)>Date.now());
+    .filter(item=>!offline.downloadedOnly||!!selection||downloadState(item)==='downloaded');
 
   useEffect(()=>{
     if(
@@ -465,7 +468,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
       libraryId:persistentLibraryId,
       kind,
       favoritesOnly:libraryFavorites&&favoritesOnly&&!selection,
-      offlineIds:offline.tracks.filter(item=>item.leaseExpiresAt>Date.now()).map(item=>item.id),
+      offlineIds:items.filter(item=>downloadState(item)==='downloaded').map(item=>item.id),
       tracks:visibleItems.map(item=>({
         ...item,favorite:isFavorite(item)
       }))
@@ -565,7 +568,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     {offlineAvailable&&<section aria-label="Offline Music" className="xc-stack">
       <div className="xc-actions">
         <button type="button" className="xc-button xc-secondary" disabled={!!offline.progress||!items.length}
-          onClick={()=>void offline.download(items.filter(item=>(downloaded.get(item.id)?.leaseExpiresAt??0)<=Date.now()).map(item=>item.id))}>Keep library downloaded</button>
+          onClick={()=>void offline.download(items.filter(item=>downloadState(item)!=='downloaded').map(item=>item.id))}>Keep library downloaded</button>
         <button type="button" className="xc-button xc-secondary" aria-pressed={offline.downloadedOnly}
           onClick={()=>offline.setDownloadedOnly(value=>!value)}>Downloaded only</button>
         <label><input type="checkbox" checked={offline.wifiOnly} onChange={event=>offline.changeWifiOnly(event.currentTarget.checked)}/> Wi-Fi only</label>
@@ -582,7 +585,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
           {downloaded.has(active.id)?'Refresh download':'Keep this track downloaded'}
         </button>
         {downloaded.has(active.id)&&<>
-          <span>{downloaded.get(active.id)!.leaseExpiresAt>Date.now()?'Downloaded':'Download expired'}</span>
+          <span>{downloadState(active)==='downloaded'?'Downloaded':downloadState(active)==='stale'?'Download needs refresh':'Download expired'}</span>
           <button type="button" className="xc-button xc-secondary" disabled={!!offline.progress}
             onClick={()=>void offline.remove(active.id)}>Remove download</button>
         </>}

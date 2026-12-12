@@ -3,10 +3,11 @@ import {Pressable,Switch,Text,View} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {DashboardTheme} from './native-surfaces';
 import {formatBytes} from './storage-summary';
+import {offlineDownloadState} from './offline-download-state';
 import {cancelNativeDownload,downloadNativeTrack,nativeOfflineTracks,removeNativeTrack,type DeviceOfflineTrack} from './native-offline-music';
 
 export default function NativeOfflineDownloads({owner,token,folder,items,colors}:{
-  owner:string;token:string;folder:string;items:readonly {id:string;name:string;favorite?:boolean}[];
+  owner:string;token:string;folder:string;items:readonly {id:string;name:string;size:number;sha256?:string;favorite?:boolean}[];
   colors:Pick<DashboardTheme,'ink'|'accent'|'muted'|'danger'>;
 }){
   const [opened,setOpened]=useState(false);
@@ -27,8 +28,9 @@ export default function NativeOfflineDownloads({owner,token,folder,items,colors}
     return ()=>{current=false;operation.current++;running.current=false;cancelNativeDownload(owner);};
   },[opened,owner,token,folder,wifiKey]);
 
-  const saved=new Map(tracks.map(track=>[track.id,track]));
-  const usable=(id:string)=>!!saved.get(id)&&saved.get(id)!.leaseExpiresAt>Date.now();
+  const scopedTracks=tracks.filter(track=>track.owner===owner&&track.folder===folder);
+  const saved=new Map(scopedTracks.map(track=>[track.id,track]));
+  const downloadState=(item:typeof items[number])=>offlineDownloadState(saved.get(item.id),item);
   async function download(entries:typeof items){
     if(running.current||!entries.length)return;
     const generation=++operation.current;
@@ -58,20 +60,21 @@ export default function NativeOfflineDownloads({owner,token,folder,items,colors}
     {button(opened?'Hide offline downloads':'Offline downloads',()=>setOpened(value=>!value))}
     {opened&&<>
       <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap'}}>
-        {button('Keep library downloaded',()=>void download(items.filter(item=>!usable(item.id))),!!progress)}
+        {button('Keep library downloaded',()=>void download(items.filter(item=>downloadState(item)!=='downloaded')),!!progress)}
         {button(downloadedOnly?'Show all tracks':'Downloaded only',()=>setDownloadedOnly(value=>!value))}
         <Text style={{color:colors.ink}}>Wi-Fi only</Text>
         <Switch accessibilityLabel="Wi-Fi only" value={wifiOnly} onValueChange={value=>{
           setWifiOnly(value);void AsyncStorage.setItem(wifiKey,value?'yes':'no').catch(()=>{});
         }}/>
       </View>
-      <Text style={{color:colors.muted}}>{tracks.length} downloads · {formatBytes(tracks.reduce((sum,track)=>sum+track.size,0))}</Text>
+      <Text style={{color:colors.muted}}>{scopedTracks.length} downloads · {formatBytes(scopedTracks.reduce((sum,track)=>sum+track.size,0))}</Text>
       {!!progress&&<View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap'}}>
         <Text accessibilityLiveRegion="polite" style={{color:colors.ink}}>{progress.name} · {Math.floor(progress.received/Math.max(1,progress.size)*100)}%</Text>
         {button('Cancel download',()=>{operation.current++;running.current=false;cancelNativeDownload(owner);setProgress(undefined);})}
       </View>}
-      {items.filter(item=>!downloadedOnly||usable(item.id)).map(item=><View key={item.id} style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap'}}>
-        <Text style={{color:colors.ink,flex:1,minWidth:100}}>{item.name}{usable(item.id)?' · Downloaded':saved.has(item.id)?' · Expired':''}</Text>
+      {items.filter(item=>!downloadedOnly||downloadState(item)==='downloaded').map(item=><View key={item.id} style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap'}}>
+        <Text style={{color:colors.ink,flex:1,minWidth:100}}>{item.name}{downloadState(item)==='downloaded'?' · Downloaded':
+          downloadState(item)==='stale'?' · Needs refresh':saved.has(item.id)?' · Expired':''}</Text>
         {button(saved.has(item.id)?'Refresh':'Keep downloaded',()=>void download([item]),!!progress)}
         {saved.has(item.id)&&button('Remove download',()=>void removeNativeTrack(owner,token,item.id).then(()=>{
           setTracks(rows=>rows.filter(row=>row.id!==item.id));

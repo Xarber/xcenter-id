@@ -9,6 +9,7 @@ export function useOfflineLibrary(owner?:string,folder?:string){
   const [error,setError]=useState('');
   const current=useRef<AbortController|null>(null);
   useEffect(()=>{
+    setDownloadedOnly(false);
     if(!owner||!folder)return;
     const controller=new AbortController();
     try{setWifiOnly(localStorage.getItem('xid.offline.wifi.'+owner)==='yes');}catch{}
@@ -56,6 +57,7 @@ export function useOfflineLibrary(owner?:string,folder?:string){
     setWifiOnly(value);
     if(owner)try{localStorage.setItem('xid.offline.wifi.'+owner,value?'yes':'no');}catch{}
   }
-  return {tracks,progress,downloadedOnly,setDownloadedOnly,wifiOnly,changeWifiOnly,error,download,remove,
+  const scopedTracks=tracks.filter(track=>track.owner===owner&&track.folder===folder);
+  return {tracks:scopedTracks,progress,downloadedOnly,setDownloadedOnly,wifiOnly,changeWifiOnly,error,download,remove,
     cancel:()=>current.current?.abort()};
 }
