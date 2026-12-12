@@ -3,6 +3,22 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.14 · 2026-12-12
+
+Development
+
+### Offline Music, new library previews and calendar and contact access
+
+- **Offline Music and synchronized lyrics**. Keep tracks available in ordinary account Music libraries and follow imported or embedded lyrics during playback.
+- **Five new library kinds**. Preview supported apps, 3D models, vector images, spreadsheets and presentations while keeping the original files available.
+- **Calendar and contact connections**. Connect CalDAV and CardDAV accounts, select which collections an app can use and privately link a friend to a contact you choose.
+
+### Fixes & Improvements
+
+- Extend app-granted file creation and moves to destinations with explicit Writable permissions.
+- Carry shuffle and repeat settings into protected and app-managed Music previews.
+- Add a layered iOS home screen icon and prepare verified installer release candidates.
+
 ## 1.9.13 · 2026-12-10
 
 Development

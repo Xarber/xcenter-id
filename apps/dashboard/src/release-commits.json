@@ -1,4 +1,229 @@
 {
+  "1.9.14": {
+    "revision": "150fa459ea98bf3d41074adee0124f95c544de4e",
+    "commits": [
+      {
+        "id": "8df94c4c5afa88536733103944ce19d8e7260043",
+        "title": "chore(repo): retire the original AuthNJS application tree",
+        "detail": "Changed areas: .hintrc, .vscode/settings.json, AGENTS.md, HTML/about.html, HTML/assets, HTML/auth and 14 more."
+      },
+      {
+        "id": "9491f4e57c9e0fec5b54ef87a1c4e3876c44bbff",
+        "title": "chore(release): prepare version 1.9.13",
+        "detail": "Synchronize web, desktop, iOS and Android versions and native build 58. Generate shared release history and technical notes. Production signing, HTTPS acceptance and deployment remain separate gates."
+      },
+      {
+        "id": "ab79ec74368820e2260914f39a89b0474c0466a5",
+        "title": "feat(desktop): activate signed dashboard updates",
+        "detail": "Fix Windows public-key verification, preserve safe disposable previews, refine Now Playing styling, improve iOS App Group discovery, and queue agentic library and mobile OTA work."
+      },
+      {
+        "id": "8efb02da03d3834c157ac92dd83602d884bda0ea",
+        "title": "feat(mobile): add self-hosted signed Expo updates",
+        "detail": "Add durable mobile update publication, runtime fingerprint validation and artifact-bound export receipts."
+      },
+      {
+        "id": "b95ac84b64e6438f54c6bf1be82700cce7801128",
+        "title": "feat(mobile): add signed rollback directives",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, services/api."
+      },
+      {
+        "id": "e3859c3f34f1b550f03b322abebf4dd537adb441",
+        "title": "ci(mobile): verify native artifacts before OTA signing",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "73e449dcda5e07d05e945a0f930a0117f410e538",
+        "title": "fix(mobile): verify served OTA asset integrity",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, services/api."
+      },
+      {
+        "id": "293a7aa1572f0b3eae69ae2e0696cb2182fda076",
+        "title": "docs(permissions): clarify cumulative app access levels",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "ba3f34183fff20eb09be439055f035023ac89e19",
+        "title": "docs(releases): define unified GitHub release orchestration",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "91ea195de5c6b3faaba7b10b05e59c205a07440e",
+        "title": "fix(native): add scoped AirPlay and bookmark sharing",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md, services/api."
+      },
+      {
+        "id": "cb81e49b6f22dbc3adea0bca619a7c6508ebc36c",
+        "title": "fix(ci): preserve verified native artifacts across signing repairs",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "bf21ba63919faf1425489eb18131d581d02ae13f",
+        "title": "feat(deploy): verify and stage signed mobile update candidates",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "39a7afe034f91432875618c57207de1a28143859",
+        "title": "feat(deploy): activate signed mobile releases monotonically",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "b9bb02d35abd6cdf38a6065f29eae5e6d0cab632",
+        "title": "feat(release): prepare independent OTA delivery",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "a94fa021cea6b1c309bad115efbc8b6338376d3e",
+        "title": "fix(ci): dispatch protected mobile signing through registered workflow",
+        "detail": "Changed areas: .github/workflows, deploy/xcenter, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "541380dd7c193b6d06893f989151231fb870f9df",
+        "title": "fix: verify Android OTA trust from compiled binary manifest",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "550ac1e5d05ee4afbd82c9e2f3cd8516ef3dc704",
+        "title": "Run mobile OTA signing directly in protected environment",
+        "detail": "Changed areas: .github/workflows."
+      },
+      {
+        "id": "d2ea6791af62e8dba2e3aeef6bb5a76036e106da",
+        "title": "Fix desktop OTA, native sharing, media playback and Finder reliability",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, services/api."
+      },
+      {
+        "id": "7025eb0598feb9611bb9a527821864db6e4d7121",
+        "title": "feat(music): add managed playback shuffle and repeat controls",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/PHOTO_LIBRARIES.md."
+      },
+      {
+        "id": "2149854c469e783d78cbad09479c7d421c71ba69",
+        "title": "chore(release): merge deployed X-Center ID 1.9.13 into main",
+        "detail": ""
+      },
+      {
+        "id": "7a6addf19b1e515a34aa5570ca2a9286a1fab0e4",
+        "title": "feat(music): add native shuffle with position restoration",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "973223f7d65f98ca1e4cd727c0a2a69ba87c26d1",
+        "title": "chore(repo): synchronize stable main into testing",
+        "detail": ""
+      },
+      {
+        "id": "adfc69764a43e2d64aa03983130b267a1354b8f8",
+        "title": "feat(sharing): integrate direct iOS uploads and OTA diagnostics",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, services/api."
+      },
+      {
+        "id": "f14ed9123c68a4261189fca15656c3efb288acac",
+        "title": "fix(music): preserve original native queue order",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "3b33ab02322ff3e879c4632a7ff6e56074573ef3",
+        "title": "ci(release): stage main-only build and OTA signing orchestration",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, docs/ACTIVE_TASKS.md, docs/RELEASES.md."
+      },
+      {
+        "id": "63133a8421083e91ef0b20a1cb2b5f8fd2f68599",
+        "title": "docs(release): record stable signing environment access",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md."
+      },
+      {
+        "id": "df53bd501861296bb7d79c1015f24e054a7190f1",
+        "title": "fix(libraries): apply app folder edits atomically",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "6f63178ca3ae5197d36909f924457247e9e8d7d0",
+        "title": "docs(sdk): document app container library operations",
+        "detail": "Changed areas: apps/dashboard, docs/APP_CONTAINER_FILES.md, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "1506283f1cfe893b5bbc1326a2a5f44e0370dc0d",
+        "title": "ci(release): verify complete production candidates",
+        "detail": "Changed areas: .github/workflows, deploy/xcenter, docs/ACTIVE_TASKS.md, scripts/collect-release-candidate.py, scripts/collect-release-candidate.test.py."
+      },
+      {
+        "id": "6b977013a204a5c824926dc71003167eb7680740",
+        "title": "feat(files): enforce app-granted replacement access",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, services/api."
+      },
+      {
+        "id": "33ed66539f7cbd747e53db2a5fad58ce014b02e6",
+        "title": "feat(files): enable Writable file edits in dashboard and Finder",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, services/api."
+      },
+      {
+        "id": "3e05faa0c26d9df82c57c7a0c6390099b2cbb356",
+        "title": "docs(release): explain SDK access and alternative installs",
+        "detail": "Changed areas: apps/dashboard, docs/RELEASES.md."
+      },
+      {
+        "id": "8a95ffb109b135f43c2db9237fda5c7f41725cff",
+        "title": "docs(queue): record verified OTA staging and remaining gates",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "32cefded6db14d966b66693e1a996a6b7d3cf936",
+        "title": "docs(queue): save five-hour usage checkpoint",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "6b20696b402e295353695b5ebe8d697867d44b88",
+        "title": "docs(queue): record verified media items and contacts request",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "7d265d8069cf6859ee60c01ae832e7e0763edf44",
+        "title": "feat(files): enforce app container folder and root write grants",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/FILE_PROVIDER.md, services/api and 1 more."
+      },
+      {
+        "id": "e0014a914c44a37e714595fb1666afec7923a34b",
+        "title": "feat(music): add shuffle and repeat to local library previews",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "c51b621e2c986f532033a598985ffa43e8fc082a",
+        "title": "feat(libraries): add bounded previews for apps and rich documents",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, services/api."
+      },
+      {
+        "id": "b512102fa53f3d7f3c224e3473bc09ec619332c1",
+        "title": "ci(release): verify completed production installer candidates",
+        "detail": "Changed areas: .github/workflows, scripts/collect-release-candidate.py, scripts/collect-release-candidate.test.py."
+      },
+      {
+        "id": "06dc194fdf5cf049f25c3c346506d3d355b0ba8a",
+        "title": "feat(account): add scoped DAV collections and private contact links",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DAV.md, docs/INDEX.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "0f06033e185673c2da992fa60640e575aaf1e18e",
+        "title": "feat(music): add managed downloads and synchronized lyrics",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/OFFLINE_MUSIC.md, services/api."
+      },
+      {
+        "id": "e2a56ca735af14a8aa0187826ce50fb8a4323ac1",
+        "title": "ci(release): verify and stage permanent nightly installers",
+        "detail": "Changed areas: .github/workflows, docs/ACTIVE_TASKS.md, docs/RELEASES.md, scripts/nightly-distribution.py, scripts/nightly-distribution.test.py, scripts/publish-nightly.sh."
+      },
+      {
+        "id": "e5a7cb7ca40694f60bdb4a08b83db3df6b90c736",
+        "title": "feat(release): prepare layered iOS icons and appliance readiness checks",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "150fa459ea98bf3d41074adee0124f95c544de4e",
+        "title": "feat(music): preserve supplemental TTML lyrics and vocal timing",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md, services/api."
+      }
+    ]
+  },
   "1.9.13": {
     "revision": "988a5ec5228447077fa1949711962d9f2438ed30",
     "commits": [

@@ -1,5 +1,34 @@
 [
   {
+    "version": "1.9.14",
+    "date": "2026-12-12",
+    "revision": "150fa459ea98bf3d41074adee0124f95c544de4e",
+    "title": "Offline Music, new library previews and calendar and contact access",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Offline Music and synchronized lyrics",
+        "Keep tracks available in ordinary account Music libraries and follow imported or embedded lyrics during playback."
+      ],
+      [
+        "storage",
+        "Five new library kinds",
+        "Preview supported apps, 3D models, vector images, spreadsheets and presentations while keeping the original files available."
+      ],
+      [
+        "privacy",
+        "Calendar and contact connections",
+        "Connect CalDAV and CardDAV accounts, select which collections an app can use and privately link a friend to a contact you choose."
+      ]
+    ],
+    "fixes": [
+      "Extend app-granted file creation and moves to destinations with explicit Writable permissions.",
+      "Carry shuffle and repeat settings into protected and app-managed Music previews.",
+      "Add a layered iOS home screen icon and prepare verified installer release candidates."
+    ]
+  },
+  {
     "version": "1.9.13",
     "date": "2026-12-10",
     "revision": "988a5ec5228447077fa1949711962d9f2438ed30",

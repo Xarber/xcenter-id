@@ -1,9 +1,9 @@
 {
   "name": "@authnjs/dashboard",
-  "version": "1.9.13",
+  "version": "1.9.14",
   "main": "index.ts",
   "scripts": {
-    "test": "node --test src/*.test.mjs scripts/web-video-receiver.test.mjs",
+    "test": "node --test src/*.test.mjs scripts/web-video-receiver.test.mjs scripts/web-audio-session.test.mjs",
     "start": "expo start",
     "typecheck": "tsc --noEmit",
     "export:web": "expo export --platform web && node scripts/prepare-web.mjs",
