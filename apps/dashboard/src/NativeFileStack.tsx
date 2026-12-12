@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState,type ReactNode} from 'react';
+import {useEffect, useRef, useState,type ComponentRef,type ReactNode} from 'react';
 import {Alert, BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Keyboard, Platform, useWindowDimensions} from 'react-native';
 import {
   SafeAreaProvider,
@@ -775,7 +775,7 @@ function FileScreenSurface({
   active:boolean;
   children:ReactNode;
 }){
-  const scroll=useRef<ScrollView>(null);
+  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
   const pendingScroll=useRef(fileView?.get(folder)?.scroll??0);
   const viewport=useRef(0);
   if(preview){
