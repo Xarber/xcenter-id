@@ -92,6 +92,8 @@ jobs:
           python3 scripts/collect-release-candidate.test.py
           python3 scripts/nightly-distribution.test.py
           python3 scripts/generate-altsource.test.py
+          python3 deploy/xcenter/production-cutover.test.py
+          python3 apps/dashboard/scripts/verify-mobile-signing-revision.test.py
           bash -n scripts/publish-nightly.sh
           bash -n scripts/plan-production-deployment.sh
           bash -n deploy/xcenter/production-readiness.sh

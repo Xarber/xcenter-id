@@ -12,6 +12,11 @@ on:
         required: true
         type: string
 
+      update_only:
+        description: Export new dashboard code against the pinned installed native runtimes
+        type: boolean
+        default: false
+
   workflow_call:
     inputs:
       native_run:
@@ -38,6 +43,7 @@ jobs:
 
     env:
       XID_NATIVE_SOURCE_REVISION: ${{ inputs.source_revision }}
+      XID_MOBILE_UPDATE_ONLY: ${{ inputs.update_only == true }}
 
     steps:
       - uses: actions/checkout@v4
@@ -102,6 +108,24 @@ jobs:
             "$RUNNER_TEMP/native-jobs.json" \
             "$RUNNER_TEMP/verified-mobile-inputs.json"
 
+      - name: Install locked dashboard dependencies
+        if: inputs.update_only == true && github.event_name == 'workflow_dispatch'
+        working-directory: apps/dashboard
+        run: npm ci
+
+      - name: Export dashboard-only updates for the approved installed runtimes
+        if: inputs.update_only == true && github.event_name == 'workflow_dispatch'
+        working-directory: apps/dashboard
+        env:
+          XID_APPROVED_INSTALLED_NATIVE_REVISION: ${{ vars.XID_APPROVED_INSTALLED_NATIVE_REVISION }}
+          XID_APPROVED_INSTALLED_IOS_RUNTIME: ${{ vars.XID_APPROVED_INSTALLED_IOS_RUNTIME }}
+          XID_APPROVED_INSTALLED_ANDROID_RUNTIME: ${{ vars.XID_APPROVED_INSTALLED_ANDROID_RUNTIME }}
+        run: |
+          node scripts/prepare-mobile-update-only.mjs \
+            "$RUNNER_TEMP/verified-mobile-inputs.json" \
+            "$RUNNER_TEMP/native-inputs" \
+            "$RUNNER_TEMP/verified-update-only-inputs.json"
+
       - name: Run publication regressions
         run: |
           node --test services/api/mobile-updates.test.mjs
@@ -110,14 +134,18 @@ jobs:
         env:
           XID_MOBILE_SIGNING_KEY: ${{ secrets.AUTHNJS_MOBILE_UPDATE_SIGNING_KEY }}
         run: |
+          receipt="$RUNNER_TEMP/verified-mobile-inputs.json"
+          if [[ "$XID_MOBILE_UPDATE_ONLY" == true ]]; then
+            receipt="$RUNNER_TEMP/verified-update-only-inputs.json"
+          fi
           node apps/dashboard/scripts/sign-ci-mobile.mjs \
             "$RUNNER_TEMP/native-inputs" \
-            "$RUNNER_TEMP/verified-mobile-inputs.json" \
+            "$receipt" \
             "$RUNNER_TEMP/signed-mobile-candidates"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: X-Center-ID-signed-mobile-${{ inputs.source_revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: X-Center-ID-signed-mobile-${{ inputs.update_only && github.sha || inputs.source_revision }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/signed-mobile-candidates
           if-no-files-found: error
           retention-days: 30

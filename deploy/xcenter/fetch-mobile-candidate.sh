@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-test "$#" -eq 5 || {
-  echo "Usage: $0 NATIVE_RUN NATIVE_SHA SIGNING_RUN SIGNING_SHA VERSION" >&2
+{ test "$#" -eq 5 || test "$#" -eq 6; } || {
+  echo "Usage: $0 NATIVE_RUN NATIVE_SHA SIGNING_RUN SIGNING_SHA VERSION [UPDATE_ONLY_SHA]" >&2
   exit 1
 }
 
@@ -11,11 +11,13 @@ NATIVE_SHA="$2"
 SIGNING_RUN="$3"
 SIGNING_SHA="$4"
 VERSION="$5"
+RELEASE_SHA="${6:-$NATIVE_SHA}"
 
 [[ "$NATIVE_RUN" =~ ^[1-9][0-9]*$ ]]
 [[ "$SIGNING_RUN" =~ ^[1-9][0-9]*$ ]]
 [[ "$NATIVE_SHA" =~ ^[a-f0-9]{40}$ ]]
 [[ "$SIGNING_SHA" =~ ^[a-f0-9]{40}$ ]]
+[[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
 REPO="Xarber/xcenter-id"
@@ -90,6 +92,11 @@ case "$SIGNING_WORKFLOW" in
     ;;
 esac
 
+if [[ "$RELEASE_SHA" != "$NATIVE_SHA" ]]; then
+  test "$SIGNING_WORKFLOW" = .github/workflows/mobile-update-signing.yml
+  test "$RELEASE_SHA" = "$SIGNING_SHA"
+fi
+
 verify_run "$WORK/native-run.json" "$NATIVE_SHA" "$NATIVE_WORKFLOW" "$NATIVE_RUN" "$BRANCH"
 verify_run "$WORK/signing-run.json" "$SIGNING_SHA" "$SIGNING_WORKFLOW" "$SIGNING_RUN" "$BRANCH"
 
@@ -125,7 +132,7 @@ jq -e --arg verify "$VERIFY_STEP" --arg sign "$SIGN_STEP" '
 
 echo "Protected signing job independently verified."
 
-NAME="X-Center-ID-signed-mobile-$NATIVE_SHA-$SIGNING_RUN-$SIGNING_ATTEMPT"
+NAME="X-Center-ID-signed-mobile-$RELEASE_SHA-$SIGNING_RUN-$SIGNING_ATTEMPT"
 
 gh api \
   "repos/$REPO/actions/runs/$SIGNING_RUN/artifacts?per_page=100" \
@@ -183,11 +190,18 @@ python3 "$ROOT/deploy/xcenter/unpack-mobile-candidate.py" \
   "$WORK/candidate.zip" \
   "$WORK/candidate"
 
+if [[ "$RELEASE_SHA" != "$NATIVE_SHA" ]]; then
+  jq -e --arg baseline "$NATIVE_SHA" --arg revision "$RELEASE_SHA" '
+    .updateOnlyReuseAuthorized == true and
+    .nativeSourceRevision == $baseline and .revision == $revision
+  ' "$WORK/candidate/signing-receipt.json" >/dev/null
+fi
+
 node "$ROOT/deploy/xcenter/stage-mobile-update.mjs" \
   "$WORK/candidate" \
   "$WORK/verified" \
   "$ROOT/apps/dashboard/certs/mobile-update-certificate.pem" \
-  "$NATIVE_SHA" \
+  "$RELEASE_SHA" \
   "$SIGNING_SHA" \
   "$VERSION" \
   "$NATIVE_RUN" \

@@ -45,10 +45,16 @@ const verified=JSON.parse(
   await readFile(verifiedFile,'utf8')
 );
 
+const updateOnly=process.env.XID_MOBILE_UPDATE_ONLY==='true';
+assert.equal(verified.updateOnlyReuseAuthorized,updateOnly);
 assert.equal(
-  verified.revision,
+  updateOnly?verified.nativeSourceRevision:verified.revision,
   process.env.XID_NATIVE_SOURCE_REVISION
 );
+if(updateOnly){
+  assert.ok(!production);
+  assert.equal(verified.revision,process.env.GITHUB_SHA);
+}
 
 assert.match(
   verified.revision,/^[a-f0-9]{40}$/
