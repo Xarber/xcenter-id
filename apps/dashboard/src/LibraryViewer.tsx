@@ -847,8 +847,10 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             onPress={()=>setLyricsOpen(value=>!value)}><Text style={{color:colors.accent,padding:8}}>
               {lyricsOpen?'Show artwork':'Show lyrics'}
             </Text></Pressable>}
-          {lyricsOpen&&kind==='music'&&apiPathPrefix==='files'?<LyricsPanel key={active.id} path={apiPathPrefix+'/'+active.id}
-            time={currentTime} request={request} colors={colors} onSeek={seekPlayback}/>:
+          {lyricsOpen&&kind==='music'&&apiPathPrefix==='files'?<View style={{flex:mode==='preview'?1:undefined,minHeight:mode==='preview'?0:180}}>
+            <LyricsPanel key={active.id} path={apiPathPrefix+'/'+active.id}
+              time={currentTime} request={request} colors={colors} onSeek={seekPlayback}/>
+          </View>:
           <View style={{
             flex:mode==='preview'?1:undefined,
             minHeight:0,
@@ -1003,6 +1005,16 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
               justifyContent:'center',
               gap:18
             }}>
+              {kind==='music'&&(!managed||managedState)&&<Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Shuffle"
+                accessibilityState={{selected:shuffled}}
+                hitSlop={8}
+                onPress={toggleShuffle}>
+                <Ionicons name="shuffle" size={23} color={
+                  shuffled?colors.accent:colors.ink
+                }/>
+              </Pressable>}
               <Pressable accessibilityRole="button"
                 accessibilityLabel="Previous"
                 hitSlop={8}
@@ -1031,16 +1043,6 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
                 <Ionicons name="play-skip-forward"
                   size={23} color={colors.ink}/>
               </Pressable>
-              {kind==='music'&&(!managed||managedState)&&<Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Shuffle"
-                accessibilityState={{selected:shuffled}}
-                hitSlop={8}
-                onPress={toggleShuffle}>
-                <Ionicons name="shuffle" size={23} color={
-                  shuffled?colors.accent:colors.ink
-                }/>
-              </Pressable>}
               {kind==='music'&&(!managed||managedState)&&<Pressable
                 accessibilityRole="button"
                 accessibilityLabel={repeat==='single'

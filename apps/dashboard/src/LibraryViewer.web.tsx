@@ -766,9 +766,9 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
         {audio&&<div className="xc-audio-card">
           {kind==='music'&&apiPrefix==='files'&&<button type="button" className="xc-button xc-secondary"
             aria-pressed={lyricsOpen} onClick={()=>setLyricsOpen(value=>!value)}>{lyricsOpen?'Show artwork':'Show lyrics'}</button>}
-          {lyricsOpen&&kind==='music'&&apiPrefix==='files'?<LyricsPanel key={active.id} path={apiPrefix+'/'+active.id} time={time}
+          {lyricsOpen&&kind==='music'&&apiPrefix==='files'?<div className="xc-audio-lyrics-stage"><LyricsPanel key={active.id} path={apiPrefix+'/'+active.id} time={time}
             onSeek={seconds=>{if(managed){if(ownedTrack)webAudio?.seek(seconds);}
-              else if(audioRef.current)audioRef.current.currentTime=seconds;}}/>:
+              else if(audioRef.current)audioRef.current.currentTime=seconds;}}/></div>:
           <div className="xc-audio-presentation">
             <div className="xc-audio-artwork" aria-hidden="true">
               {kind==='music'&&trackDetails?.artwork?
@@ -836,6 +836,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
             <button type="button" className="xc-photo-control" aria-label="Previous track" onClick={()=>stepTrack(-1)}><SkipBack size={18}/></button>
             <button type="button" className="xc-photo-control" aria-label={playing?'Pause':'Play'} onClick={toggleAudio}>{playing?<Pause size={20}/>:<Play size={20}/>}</button>
             <button type="button" className="xc-photo-control" aria-label="Next track" onClick={()=>stepTrack(1)}><SkipForward size={18}/></button>
+            {kind==='music'&&(!managed||ownedTrack)&&<button type="button" className="xc-photo-control" aria-label={repeat==='none'?'Repeat off':repeat==='all'?'Repeat all':'Repeat one'} aria-pressed={repeat!=='none'} onClick={()=>managed?webAudio?.cycleRepeat():setLocalRepeat(nextPlaybackRepeat)}>{repeat==='single'?<Repeat1 size={18}/>:<Repeat size={18}/>}</button>}
             {managed&&ownedTrack&&webAudio?.canPickAudioRoute()&&
               <button
                 type="button"
@@ -846,7 +847,6 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
               >
                 <Airplay size={20}/>
               </button>}
-            {kind==='music'&&(!managed||ownedTrack)&&<button type="button" className="xc-photo-control" aria-label={repeat==='none'?'Repeat off':repeat==='all'?'Repeat all':'Repeat one'} aria-pressed={repeat!=='none'} onClick={()=>managed?webAudio?.cycleRepeat():setLocalRepeat(nextPlaybackRepeat)}>{repeat==='single'?<Repeat1 size={18}/>:<Repeat size={18}/>}</button>}
             <div className="xc-audio-volume">
               <button type="button" className="xc-photo-control"
                 aria-label={muted?'Unmute':'Mute'}

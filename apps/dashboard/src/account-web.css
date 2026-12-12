@@ -1289,3 +1289,6 @@ button.xc-now-playing:focus-visible {
   background:#354a72;
   border-color:#a5bdff;
 }
+
+.xc-audio-lyrics-stage { flex: 1 1 auto; min-height: 12rem; overflow: auto; }
+.xc-library-stage.xc-fullscreen .xc-audio-lyrics-stage { min-height: 0; }
