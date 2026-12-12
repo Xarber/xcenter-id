@@ -1,5 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
+import {ActivityIndicator,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer,VideoView,VideoAirPlayButton} from 'expo-video';
 import {useEvent} from 'expo';
@@ -62,6 +62,7 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
   const [firstFrame,setFirstFrame]=useState(false);
   const [sourceReady,setSourceReady]=useState(false);
   const [wantsPlay,setWantsPlay]=useState(false);
+  const playIssued=useRef(false);
   const [sourceError,setSourceError]=useState(false);
   const [receiverReady,setReceiverReady]=useState(false);
 
@@ -79,6 +80,7 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
     setFirstFrame(false);
     setSourceReady(false);
     setWantsPlay(false);
+    playIssued.current=false;
     setSourceError(false);
     setReceiverReady(false);
 
@@ -188,10 +190,17 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
     };
 
     void (async()=>{
-      await Promise.all([
-        loadArtwork(),
-        prepareReceiver()
-      ]);
+      const artworkTask=loadArtwork();
+      if(allowBackgroundVideo){
+        // Keep artwork optional and bound receiver preparation so the
+        // main video can play even when the optional requests are slow.
+        let timeout:ReturnType<typeof setTimeout>|undefined;
+        await Promise.race([
+          Promise.all([artworkTask,prepareReceiver()]),
+          new Promise<void>(resolve=>{timeout=setTimeout(resolve,750);})
+        ]);
+        if(timeout)clearTimeout(timeout);
+      }
 
       if(disposed)return;
 
@@ -247,26 +256,48 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
   },[id,token,player,allowBackgroundVideo]);
 
   const duration=player.duration||0;
+  const buffering=!paused&&!sourceError&&status.status!=='error'&&
+    (wantsPlay&&!isPlaying||status.status==='loading'&&isPlaying);
+
   useEffect(()=>{
-    if(paused){
+    if(paused||sourceError||status.status==='error'){
+      playIssued.current=false;
       player.pause();
       setWantsPlay(false);
       return;
     }
-    if(!wantsPlay||!sourceReady||status.status==='loading')return;
-    if(status.status!=='error')player.play();
-    setWantsPlay(false);
-  },[paused,player,sourceReady,status.status,wantsPlay]);
+    if(isPlaying)return;
+    // The native player decides how much data is enough. Calling play
+    // while it loads lets it start as soon as a playable range arrives.
+    if(!wantsPlay||!sourceReady||playIssued.current)return;
+    playIssued.current=true;
+    const end=player.duration;
+    if(end>0&&player.currentTime>=end-.05)player.currentTime=0;
+    player.play();
+  },[paused,player,sourceReady,sourceError,status.status,wantsPlay,isPlaying]);
+
+  useEffect(()=>{
+    const ended=player.addListener('playToEnd',()=>{
+      playIssued.current=false;
+      setWantsPlay(false);
+    });
+    const playback=player.addListener('playingChange',event=>{
+      if(!event.isPlaying&&event.oldIsPlaying&&player.status==='readyToPlay'){
+        playIssued.current=false;
+        setWantsPlay(false);
+      }
+    });
+    return ()=>{ended.remove();playback.remove();};
+  },[player]);
+
   function togglePlayback(){
     if(paused)return;
     if(player.playing||wantsPlay){
+      playIssued.current=false;
       setWantsPlay(false);
       player.pause();
-    }else if(sourceReady&&status.status==='readyToPlay'){
-      const end=player.duration;
-      if(end>0&&player.currentTime>=end-.05)player.currentTime=0;
-      player.play();
     }else{
+      playIssued.current=false;
       setWantsPlay(true);
     }
   }
@@ -281,6 +312,9 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
       nativeControls={false} contentFit="contain" surfaceType="textureView" onFirstFrameRender={()=>setFirstFrame(true)}/>
       {!firstFrame&&!!poster&&<View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Image source={{uri:poster}} resizeMode="contain" style={{width:'100%',height:'100%'}} accessible={false}/>
+      </View>}
+      {buffering&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,styles.buffering]}>
+        <ActivityIndicator size="large" color="white" accessibilityLabel="Buffering video"/>
       </View>}
     </View></Pressable>
     {!immersive&&<View style={{flexDirection:'row',alignItems:'center',gap:10,padding:10}}>
@@ -300,3 +334,5 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
     </View>}{(sourceError||status.status==='error')&&<Text accessibilityRole="alert" style={{color:'white'}}>This video format cannot be played on this device.</Text>}
   </View>;
 }
+
+const styles=StyleSheet.create({buffering:{alignItems:'center',justifyContent:'center'}});

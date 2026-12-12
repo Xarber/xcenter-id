@@ -1292,3 +1292,8 @@ button.xc-now-playing:focus-visible {
 
 .xc-audio-lyrics-stage { flex: 1 1 auto; min-height: 12rem; overflow: auto; }
 .xc-library-stage.xc-fullscreen .xc-audio-lyrics-stage { min-height: 0; }
+.xc-media-player{position:relative}
+.xc-video-buffering{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.xc-video-buffering svg{filter:drop-shadow(0 1px 5px #000);animation:xc-video-buffer-spin 1s linear infinite}
+@keyframes xc-video-buffer-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.xc-video-buffering svg{animation:none}}

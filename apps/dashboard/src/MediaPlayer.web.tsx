@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
-import {Airplay,PictureInPicture2,Play,Pause,Volume2,VolumeX} from 'lucide-react';
+import {Airplay,LoaderCircle,PictureInPicture2,Play,Pause,Volume2,VolumeX} from 'lucide-react';
 import {durationLabel} from './media-library';
 import {api} from './web-account';
 import {createVideoReceiver} from './web-video-receiver';
@@ -136,6 +136,28 @@ export default function MediaPlayer({
   const webAudio=useWebAudio();
 
   const [playing,setPlaying]=useState(false);
+  const [buffering,setBuffering]=useState(false);
+  const pendingPlay=useRef(false);
+  const playRequest=useRef(0);
+
+  function cancelPlay(){
+    playRequest.current++;
+    pendingPlay.current=false;
+    setPlaying(false);
+    setBuffering(false);
+  }
+
+  function startPlayback(player:HTMLVideoElement){
+    const request=++playRequest.current;
+    pendingPlay.current=true;
+    setPlaying(true);
+    setBuffering(player.readyState<HTMLMediaElement.HAVE_FUTURE_DATA);
+    void player.play().catch(error=>{
+      if(request!==playRequest.current)return;
+      cancelPlay();
+      if(error.name!=='AbortError')setError('Unable to play this video. Tap Play to try again.');
+    });
+  }
   const [time,setTime]=useState(0);
   const [duration,setDuration]=useState(0);
   const [muted,setMuted]=useState(false);
@@ -225,13 +247,15 @@ export default function MediaPlayer({
     setError('');
     setTime(0);
     setDuration(0);
-    setPlaying(false);
+    cancelPlay();
 
     function stop(){
       if(disposed)return;
 
       disposed=true;
       revoked.current=true;
+      playRequest.current++;
+      pendingPlay.current=false;
 
       stopNativePlayback(false);
 
@@ -382,6 +406,7 @@ export default function MediaPlayer({
       sourceAssigned=true;
 
       setSourceReady(true);
+      if(pendingPlay.current&&!pausedRef.current&&!nativeLease.current)startPlayback(player);
 
       const nativeSupported=!!(
         external&&isDesktop&&desktopAirPlayBridge()
@@ -452,25 +477,29 @@ export default function MediaPlayer({
 
   useEffect(()=>{
     if(paused){
+      cancelPlay();
       video.current?.pause();
       stopNativePlayback();
     }
   },[paused]);
 
-  async function togglePlayback(){
+  function togglePlayback(){
     const player=video.current;
+    if(!player||revoked.current||paused||nativeLease.current)return;
 
-    if(!player||revoked.current||
-       paused||!sourceReady||nativeLease.current)return;
-
-    if(player.paused){
-      try{
-        await player.play();
-      }catch{
-        setError('Unable to play this video.');
-      }
-    }else{
+    if(pendingPlay.current||!player.paused){
+      cancelPlay();
       player.pause();
+      return;
+    }
+
+    setError('');
+    if(sourceReady){
+      startPlayback(player);
+    }else{
+      pendingPlay.current=true;
+      setPlaying(true);
+      setBuffering(true);
     }
   }
 
@@ -648,8 +677,10 @@ export default function MediaPlayer({
 
         setPlaying(true);
       }}
-      onPause={()=>setPlaying(false)}
-      onEnded={()=>setPlaying(false)}
+      onPlaying={()=>{pendingPlay.current=false;setPlaying(true);setBuffering(false);}}
+      onWaiting={event=>{if(!event.currentTarget.paused)setBuffering(true);}}
+      onPause={cancelPlay}
+      onEnded={cancelPlay}
       onTimeUpdate={event=>{
         setTime(event.currentTarget.currentTime);
         onTime(event.currentTarget.currentTime);
@@ -667,16 +698,20 @@ export default function MediaPlayer({
         );
       }}
       onError={()=>{
+        cancelPlay();
         if(!revoked.current)
           setError('This video format cannot be played on this device.');
       }}
     />
 
+    {buffering&&<div className="xc-video-buffering" role="status" aria-label="Buffering video">
+      <LoaderCircle size={32} aria-hidden="true"/>
+    </div>}
     <div className="xc-media-controls" hidden={immersive}>
       <button
         aria-label={playing?'Pause':'Play'}
-        disabled={!sourceReady||nativeActive}
-        onClick={()=>void togglePlayback()}
+        disabled={paused||nativeActive}
+        onClick={togglePlayback}
       >
         {playing?<Pause/>:<Play/>}
       </button>
