@@ -28,11 +28,33 @@ export function releaseOverview(release:Release){
   return features;
 }
 
-export function releaseAnnouncement(previous:string|null){
+export const releaseBaselineKey='authnjs.dashboard.releaseBaseline';
+
+export function savedReleaseBaseline(seen:string|null,snapshot:string|null){
+  if(seen!==currentRelease.version)return seen;
+  try{
+    const value=JSON.parse(snapshot??'null');
+    if(value?.version===currentRelease.version&&
+      (value.previous===null||typeof value.previous==='string'))return value.previous as string|null;
+  }catch{}
+  return seen;
+}
+
+export function releaseBaselineSnapshot(previous:string|null){
+  return JSON.stringify({version:currentRelease.version,previous});
+}
+
+export function releasesSince(previous:string|null){
   if(previous===currentRelease.version)return [];
-  const previousIndex=releaseHistory.findIndex(release=>release.version===previous);
-  if(previousIndex<1)return releaseOverview(currentRelease);
-  const unseen=releaseHistory.slice(0,previousIndex);
+  const current=releases.indexOf(currentRelease);
+  const baseline=releases.findIndex(release=>!release.legacy&&release.version===previous);
+  if(baseline<=current)return [currentRelease];
+  return releases.slice(current,baseline).filter(release=>releaseHistory.includes(release));
+}
+
+export function releaseAnnouncement(previous:string|null){
+  const unseen=releasesSince(previous);
+  if(unseen.length<=1)return unseen.flatMap(releaseOverview);
   const features=unseen.flatMap(release=>release.features);
   return features.length ? features.slice(0,3) : releaseOverview(currentRelease);
 }

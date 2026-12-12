@@ -217,3 +217,5 @@ Mobile and desktop expose **Update diagnostics** directly in Settings. Web Setti
 The macOS DMG retains the two Finder drop targets and uses white tiles and a minimal drag guide. The editable overlay lives in `apps/desktop/macos/dmg-install-guide.svg`. The usual background generator produces both PNG scales.
 
 For appliance fixture verification, the `verification` target in `deploy/xcenter/photo-runtime.Dockerfile` adds the OpenSSL CLI. Use the complete source checkout so the test-only `packages/protected-storage` import resolves, and put temporary storage on a dedicated test volume. The default `production` target retains the slim runtime.
+
+What's New keeps the previous acknowledged release as the baseline for the current upgrade. Full changelog opens the complete range from that baseline to the current build, with every applicable release's features and fixes. Version history retains all earlier releases. Browser summaries use that same range and split long inputs into batches. The complete notes remain readable without a browser model.

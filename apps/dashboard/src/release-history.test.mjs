@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const source=await readFile(new URL('./release-info.ts',import.meta.url),'utf8');
 const releases=JSON.parse(await readFile(new URL('./release-history.json',import.meta.url),'utf8'));
 const moduleSource=stripTypeScriptTypes(source.replace(/^import .*?;\n/gm,'').replace(/^export /gm,''));
-const releaseModel=OS=>runInNewContext(moduleSource+'\n({currentRelease,releaseByVersion,releaseId,releaseOverview,releaseAnnouncement})',{releases,Platform:{OS}});
+const releaseModel=OS=>runInNewContext(moduleSource+'\n({currentRelease,releaseByVersion,releaseId,releaseOverview,releaseAnnouncement,releasesSince,savedReleaseBaseline,releaseBaselineSnapshot})',{releases,Platform:{OS}});
 const model=releaseModel('web');
 
 const json=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
@@ -53,4 +53,20 @@ test('same marketing version suppresses the announcement and skipped versions co
   const freshOverview=model.releaseAnnouncement(null);
   assert.ok(freshOverview.length>=1&&freshOverview.length<=3);
   assert.equal(JSON.stringify(freshOverview),JSON.stringify(model.releaseOverview(model.currentRelease)));
+});
+
+test('upgrade details include every applicable release after the saved baseline',()=>{
+  const previous='1.9.13';
+  const after=releases.slice(0,releases.findIndex(release=>release.version===previous));
+  const webRange=model.releasesSince(previous);
+  assert.deepEqual(Array.from(webRange,release=>release.version),after.filter(release=>!release.nativeOnly).map(release=>release.version));
+  assert.ok(webRange.some(release=>release.version==='1.9.14'&&release.fixes.length>0));
+  assert.equal(model.releasesSince(model.currentRelease.version).length,0);
+  assert.equal(model.releasesSince(null).length,1);
+  assert.equal(model.savedReleaseBaseline(model.currentRelease.version,model.releaseBaselineSnapshot(previous)),previous);
+  assert.equal(model.savedReleaseBaseline('1.9.15',model.releaseBaselineSnapshot(previous)),'1.9.15');
+  const native=releaseModel('ios');
+  const platformBaseline='1.3.0';
+  assert.ok(model.releasesSince(platformBaseline).length>1);
+  assert.ok(native.releasesSince(platformBaseline).every(release=>!release.webOnly));
 });

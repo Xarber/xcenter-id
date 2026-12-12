@@ -35,7 +35,7 @@ import SignInQr, {isDesktopDashboard,type SignInApp} from './SignInQr.web';
 import AccountSwitcher, {type BrowserAccount} from './AccountSwitcher.web';
 import {confirmIdentity} from './Reauthenticate.web';
 import ReleaseNotes, {DeveloperRelease, FullRelease, ReleaseArchive} from './ReleaseNotes.web';
-import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,releaseId,seenReleaseKey} from './release-info';
+import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,releaseId,releaseBaselineKey,releaseBaselineSnapshot,savedReleaseBaseline,seenReleaseKey} from './release-info';
 import TrustBadges from './TrustBadges.web';
 import {introduction} from './introduction';
 import screenshots from '../public/assets/onboarding/manifest.json';
@@ -534,7 +534,11 @@ function AccountWebApp(){
   const path=window.location.pathname.replace(/^\//,'');
   function acknowledge(){
     setReleaseRows([]);
-    try{localStorage.setItem(seenReleaseKey,currentRelease.version);}catch{}
+    try{
+      const seen=localStorage.getItem(seenReleaseKey);
+      if(seen!==currentRelease.version)localStorage.setItem(releaseBaselineKey,releaseBaselineSnapshot(seen));
+      localStorage.setItem(seenReleaseKey,currentRelease.version);
+    }catch{}
   }
   function dismissIntro(){
     setIntro(false);
@@ -806,15 +810,26 @@ function AccountWebApp(){
   }
   const startupPanels=<>{intro&&<Intro close={dismissIntro}/>}
     {!intro&&!signInAction&&releaseRows.length>0&&<ReleaseNotes rows={releaseRows} close={acknowledge} openFull={()=>{
-      acknowledge();window.location.assign('/changelog/'+currentRelease.version+'?from=dashboard');
+      let seen='';
+      try{seen=localStorage.getItem(seenReleaseKey)??'';}catch{}
+      acknowledge();
+      window.location.assign('/changelog?from=dashboard&changes=1&since='+encodeURIComponent(seen));
     }}/>}</>;
   if(path==='changelog'||path.startsWith('changelog/')){
     const release=releaseByVersion(path.slice('changelog/'.length));
-    const from=new URLSearchParams(window.location.search).get('from');
+    const query=new URLSearchParams(window.location.search);
+    const from=query.get('from');
+    const changesOnly=query.get('changes')==='1';
+    let previous:string|null=null;
+    try{previous=savedReleaseBaseline(localStorage.getItem(seenReleaseKey),localStorage.getItem(releaseBaselineKey));}catch{}
+    if(changesOnly&&query.has('since')){
+      const since=query.get('since');
+      previous=since&&releaseByVersion(since)?since:null;
+    }
     const back=from==='dashboard'?'/dashboard':from==='settings'?'/settings':release?'/changelog?from=settings':account?'/settings':'/';
     return <main className="xc-setup xc-changelog"><Logo href="/"/>
       <div className="xc-changelog-back"><a className="xc-button xc-secondary" href={back}><ArrowLeft size={16}/> Back</a></div>
-      {path==='changelog'?<ReleaseArchive/>:release?<FullRelease release={release}/>:<><h1>Version unavailable</h1><a href="/changelog">Version history</a></>}
+      {path==='changelog'?<ReleaseArchive previous={previous} changesOnly={changesOnly}/>:release?<FullRelease release={release}/>:<><h1>Version unavailable</h1><a href="/changelog">Version history</a></>}
       {!!account&&dev&&release&&<section className="xc-card xc-pad">
         <button className="xc-button xc-secondary" type="button" aria-expanded={showTechnical} onClick={()=>setShowTechnical(!showTechnical)}>Developer notes</button>
         {showTechnical&&<DeveloperRelease version={releaseId(release)}/>}

@@ -4,20 +4,22 @@ import * as Clipboard from 'expo-clipboard';
 import {useState} from 'react';
 import {Modal,Pressable,ScrollView,Text,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {currentRelease,releaseByVersion,releaseHistory,releaseId,releaseOverview,releaseStatus} from './release-info';
+import {currentRelease,releaseByVersion,releaseHistory,releaseId,releaseOverview,releaseStatus,releasesSince} from './release-info';
 import technicalNotes from './release-commits.json';
 
 const icons={desktop:'desktop-outline',navigation:'compass-outline',mail:'mail-outline',people:'people-outline',history:'book-outline',shield:'shield-checkmark-outline',key:'key-outline',storage:'server-outline',lock:'lock-closed-outline',hidden:'eye-off-outline'} as const;
 const notes=technicalNotes as Record<string,{revision:string;commits:{id:string;title:string;detail:string}[]}>;
 
-export default function ReleaseNotes({mode,rows,colors,developer,close,open,back}:{
-  mode:string|null;rows:string[][];colors:{panel:string;ink:string;muted:string;accent:string;line:string};
+export default function ReleaseNotes({mode,rows,previous,colors,developer,close,open,back}:{
+  mode:string|null;rows:string[][];previous:string|null;colors:{panel:string;ink:string;muted:string;accent:string;line:string};
   developer:boolean;close:()=>void;back:()=>void;open:(mode:string)=>void;
 }){
   const [copyStatus,setCopyStatus]=useState('');
   const [technicalVersion,setTechnicalVersion]=useState<string|null>(null);
   const latest=mode==='latest';
   const archive=mode==='history';
+  const changes=mode==='changes';
+  const unseen=releasesSince(previous);
   const version=mode;
   const technical=developer&&mode===technicalVersion&&!archive&&!latest;
   const release=latest?currentRelease:releaseByVersion(version??'');
@@ -38,8 +40,8 @@ export default function ReleaseNotes({mode,rows,colors,developer,close,open,back
       }} style={{padding:12}}><Ionicons name="copy-outline" size={20} color={colors.accent}/></Pressable>
     </View>;
   }
-  const title=latest?'What’s new in '+currentRelease.version:archive?'Version history':release?.version+' · '+release?.title;
-  if(!mode||(!archive&&!release)||(technical&&!details))return null;
+  const title=latest?'What’s new in '+currentRelease.version:archive?'Version history':changes?(previous?'Changes since '+previous:'What’s new in '+currentRelease.version):release?.version+' · '+release?.title;
+  if(!mode||(!archive&&!changes&&!release)||(technical&&!details))return null;
   return <Modal visible onRequestClose={latest||archive?close:back} presentationStyle={latest?'pageSheet':'fullScreen'}>
     <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
       <ScrollView contentContainerStyle={{padding:22,gap:16}}>
@@ -49,8 +51,13 @@ export default function ReleaseNotes({mode,rows,colors,developer,close,open,back
             <Ionicons name="close" size={22} color={colors.accent}/>
           </Pressable>
         </View>
-        {latest?<>{entries(rows)}{button('Full changelog',()=>open(currentRelease.version))}{button('Done',close)}</>:
-          archive?<>{button('Back',back)}{releaseHistory.map(item=><View key={releaseId(item)} style={{gap:10,paddingTop:16,borderTopWidth:1,borderColor:colors.line}}>
+        {latest?<>{entries(rows)}{button('Full changelog',()=>open('changes'))}{button('Done',close)}</>:
+          changes?<>{button('Back',back)}{unseen.map(item=><View key={releaseId(item)} style={{gap:10}}>
+            <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {item.title}</Text>
+            {entries(item.features)}
+            {item.fixes.map(fix=><Text key={fix} style={{color:colors.muted}}>{fix}</Text>)}
+          </View>)}</>:
+          archive?<>{button('Back',back)}{previous&&unseen.length>0&&button('Changes since '+previous,()=>open('changes'))}{releaseHistory.map(item=><View key={releaseId(item)} style={{gap:10,paddingTop:16,borderTopWidth:1,borderColor:colors.line}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {item.title}</Text>
             <Text style={{color:colors.muted}}>{releaseStatus(item)} · {item.date}</Text>
             {entries(releaseOverview(item))}

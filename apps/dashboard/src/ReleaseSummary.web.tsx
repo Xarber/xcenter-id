@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {releaseHistory,releaseId} from './release-info';
+import {currentRelease,type Release} from './release-info';
 
 type LocalSession={
   summarize(input:string,options:{signal:AbortSignal}):Promise<string>;
@@ -10,8 +10,7 @@ type LocalSummarizer={
   create(options:object):Promise<LocalSession>;
 };
 
-export default function ReleaseSummary(){
-  const [start,setStart]=useState(1);
+export default function ReleaseSummary({previous,releases}:{previous:string|null;releases:Release[]}){
   const [summary,setSummary]=useState('');
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
@@ -22,7 +21,7 @@ export default function ReleaseSummary(){
     setSupported(Boolean(engine));
     return ()=>active.current?.abort();
   },[engine]);
-  if(!supported||!engine||releaseHistory.length<2)return null;
+  if(!supported||!engine||!releases.length)return null;
 
   async function summarize(){
     if(!engine||active.current)return;
@@ -32,13 +31,13 @@ export default function ReleaseSummary(){
     setNotice('');
     let session:LocalSession|undefined;
     try{
-      const releases=releaseHistory.slice(0,start);
-      const input=releases.map(release=>[
+      const sections=releases.map(release=>[
         release.version,...release.features.map(([,title,detail])=>title+': '+detail),...release.fixes,
-      ].join('\n')).join('\n\n');
+      ].join('\n'));
+      const input=sections.join('\n\n');
       const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input));
       controller.signal.throwIfAborted();
-      const key='xid.release-summary.v1.'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+      const key='xid.release-summary.v2.'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
       let cached='';
       try{cached=localStorage.getItem(key)??'';}catch{}
       if(cached){setSummary(cached);return;}
@@ -48,8 +47,21 @@ export default function ReleaseSummary(){
         return;
       }
       session=await engine.create({...options,signal:controller.signal});
-      const result=(await session.summarize(input,{signal:controller.signal})).trim().slice(0,4000);
-      if(!result)throw new Error('Empty summary');
+      // Keep old upgrade ranges within the browser model's input budget.
+      const batches:string[]=[];
+      let batch='';
+      for(const section of sections){
+        if(batch&&batch.length+section.length>4500){batches.push(batch);batch='';}
+        batch+=(batch?'\n\n':'')+section;
+      }
+      if(batch)batches.push(batch);
+      const summaries:string[]=[];
+      for(const notes of batches){
+        const result=(await session.summarize(notes,{signal:controller.signal})).trim();
+        if(!result)throw new Error('Empty summary');
+        summaries.push(result);
+      }
+      const result=summaries.join('\n\n');
       controller.signal.throwIfAborted();
       try{localStorage.setItem(key,result);}catch{}
       setSummary(result);
@@ -63,12 +75,8 @@ export default function ReleaseSummary(){
   }
 
   return <section className="xc-card xc-pad xc-stack">
-    <h2>Summarize recent changes</h2>
-    <p>Your browser may download its on-device model on first use.</p>
-    <label>Changes since <select value={start} disabled={busy} onChange={event=>{
-      setStart(Number(event.currentTarget.value));setSummary('');setNotice('');
-    }}>{releaseHistory.slice(1,6).map((release,index)=>
-      <option key={releaseId(release)} value={index+1}>{release.version}</option>)}</select></label>
+    <h2>{previous?'Summarize changes since '+previous:'Summarize '+currentRelease.version}</h2>
+    <p>Includes {releases.length===1?'the release':'all '+releases.length+' releases'} between these versions. Your browser may download its on-device model on first use.</p>
     <div><button className="xc-button xc-secondary" disabled={busy} onClick={()=>void summarize()}>
       {busy?'Summarizing…':'Summarize on this device'}
     </button></div>

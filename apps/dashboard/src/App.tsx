@@ -15,7 +15,7 @@ import {
 import {developerModeKey,useDeveloperPanel} from './developer-panel';
 import { dashboardThemes } from './native-surfaces';
 import ReleaseNotes from './ReleaseNotes';
-import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,seenReleaseKey} from './release-info';
+import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,releaseBaselineKey,releaseBaselineSnapshot,savedReleaseBaseline,seenReleaseKey} from './release-info';
 import SignInSky from './SignInSky';
 import {StatusBar} from 'react-native';
 import Animated, {Easing, FadeIn, ReduceMotion} from 'react-native-reanimated';
@@ -305,6 +305,7 @@ function NativeAccount() {
   const [pendingAction,setPendingAction]=useState<'passkey'|'signup'>('passkey');
   const [intro,setIntro]=useState(false);
   const [releaseNotes,setReleaseNotes]=useState<string|null>(null);
+  const [releaseBaseline,setReleaseBaseline]=useState<string|null>(null);
   const [releaseRows,setReleaseRows]=useState<string[][]>([]);
   const [startup,setStartup]=useState<{onboarded:string|null;seen:string|null}|null>(null);
   const [foreground,setForeground]=useState(AppState.currentState==='active');
@@ -330,8 +331,8 @@ function NativeAccount() {
 
   useEffect(()=>{
     let live=true;
-    void Promise.all([AsyncStorage.getItem(onboardingKey),AsyncStorage.getItem(seenReleaseKey)]).then(([onboarded,seen])=>{
-      if(live)setStartup({onboarded,seen});
+    void Promise.all([AsyncStorage.getItem(onboardingKey),AsyncStorage.getItem(seenReleaseKey),AsyncStorage.getItem(releaseBaselineKey)]).then(([onboarded,seen,baseline])=>{
+      if(live){setStartup({onboarded,seen});setReleaseBaseline(savedReleaseBaseline(seen,baseline));}
     }).catch(()=>{if(live)setStartup({onboarded:null,seen:null});});
     return ()=>{live=false;};
   },[]);
@@ -493,7 +494,7 @@ function NativeAccount() {
   ]);
 
   function acknowledge(){
-    void AsyncStorage.setItem(seenReleaseKey,currentRelease.version).catch(()=>{});
+    void AsyncStorage.multiSet([[seenReleaseKey,currentRelease.version],[releaseBaselineKey,releaseBaselineSnapshot(releaseBaseline)]]).catch(()=>{});
   }
   function dismissIntro(){
     setIntro(false);
@@ -839,7 +840,7 @@ function NativeAccount() {
           }}
         />}
     </View>}
-    <ReleaseNotes mode={releaseNotes} rows={releaseRows} colors={colors} developer={developer}
+    <ReleaseNotes mode={releaseNotes} rows={releaseRows} previous={releaseBaseline} colors={colors} developer={developer}
       close={()=>openRelease(null)} open={openRelease} back={releaseBack?()=>{setReleaseNotes(releaseBack);setReleaseBack(null);}:()=>openRelease(null)}/>
     {token&&account&&!locked&&!releaseNotes&&
       <IncomingFileShare key={token} token={token}
