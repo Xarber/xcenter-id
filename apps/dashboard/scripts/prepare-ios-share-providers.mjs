@@ -96,12 +96,7 @@ source=source.slice(0,start)+String.raw`
         return result
       }
 
-      // Files sharing already works. Do not retry
-      // additional representations for generic files
-      // and audio unnecessarily.
-      if type != .image && type != .video {
-        return nil
-      }
+
     }
 
     // Some Photos providers expose an original

@@ -60,11 +60,24 @@ source=source.slice(0,start)+String.raw`
       )
     }
 
-    if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) ||
-       provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
-      return await handleFile(
-        provider,type:.file,utType:.data
-      )
+    if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+      // Files can provide only a security-scoped URL when several items
+      // are selected. Ask for the URL explicitly before trying data.
+      let local: SharePayload? = await withCheckedContinuation { continuation in
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+          guard let url = item as? URL, url.isFileURL else {
+            continuation.resume(returning: nil)
+            return
+          }
+          continuation.resume(returning: self.copyAndProcessFile(url: url, type: .file))
+        }
+      }
+      if let local { return local }
+      return await handleFile(provider,type:.file,utType:.data)
+    }
+
+    if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
+      return await handleFile(provider,type:.file,utType:.pdf)
     }
 
     if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {

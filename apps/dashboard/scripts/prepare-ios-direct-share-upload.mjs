@@ -25,6 +25,15 @@ const swift=String.raw`
   // XID_DIRECT_SHARE_UPLOAD_V1
 
   private var xidClient: XIDShareUploadClient?
+  private struct XIDPendingFile {
+    let url: URL
+    let name: String
+    let size: Int64
+  }
+
+  private var xidPending: [XIDPendingFile] = []
+  private var xidTotal = 0
+  private var xidIndex = 0
   private var xidFile: URL?
   private var xidName = ""
   private var xidSize: Int64 = 0
@@ -123,8 +132,13 @@ const swift=String.raw`
   }
 
   private func xidRemoveCopy() {
-    guard let url = xidFile, xidOwnFile(url) else { return }
+    guard let url = xidFile else { return }
+    xidFile = nil
+    xidRemoveCopy(at: url)
+  }
 
+  private func xidRemoveCopy(at url: URL) {
+    guard xidOwnFile(url) else { return }
     try? FileManager.default.removeItem(at: url)
 
     // Remove only this invocation's now-empty directory.
@@ -136,49 +150,67 @@ const swift=String.raw`
       try? FileManager.default.removeItem(at: directory)
     }
 
-    xidFile = nil
   }
 
-  private func xidDirectStart(_ payloads: [SharePayload]) {
-    guard payloads.count == 1,
-          let payload = payloads.first,
-          [.file,.image,.video,.audio].contains(payload.type),
-          let url = URL(string: payload.value),
-          xidOwnFile(url),
-          let info = try? url.resourceValues(
-            forKeys: [.fileSizeKey]
-          ),
-          let size = info.fileSize,
-          size >= 0,
-          size <= 512 * 1024 * 1024 else {
-      xidError(
-        "Choose one supported local file, up to 512 MB.",
-        retry: nil
-      )
+  private func xidDiscardCopies() {
+    xidRemoveCopy()
+    for entry in xidPending { xidRemoveCopy(at: entry.url) }
+    xidPending.removeAll()
+  }
+
+  private func xidSelectNextFile() {
+    let file = xidPending.removeFirst()
+    xidFile = file.url
+    xidName = file.name
+    xidSize = file.size
+    xidIndex += 1
+  }
+
+  nonisolated private func xidSupportsFile(_ provider: NSItemProvider) -> Bool {
+    if [UTType.fileURL,.image,.movie,.audio,.pdf].contains(where: {
+      provider.hasItemConformingToTypeIdentifier($0.identifier)
+    }) { return true }
+    return provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) &&
+      !provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+  }
+
+  private func xidDirectStart(_ payloads: [SharePayload], expectedCount: Int) {
+    let prepared = payloads.compactMap { payload -> XIDPendingFile? in
+      guard [.file,.image,.video,.audio].contains(payload.type),
+            let url = URL(string: payload.value),
+            xidOwnFile(url),
+            let info = try? url.resourceValues(forKeys: [.fileSizeKey]),
+            let size = info.fileSize, size >= 0,
+            size <= 512 * 1024 * 1024 else { return nil }
+
+      let name = payload.metadata?.originalName ?? url.lastPathComponent
+      guard !name.isEmpty, name.count <= 160, name != ".", name != "..",
+            !name.contains("/"),
+            !name.unicodeScalars.contains(where: {
+              $0.value == 92 || $0.value < 32
+            }) else { return nil }
+      return XIDPendingFile(url: url, name: name, size: Int64(size))
+    }
+    guard expectedCount > 0, expectedCount <= 20,
+          payloads.count == expectedCount, prepared.count == expectedCount,
+          Set(prepared.map(\.url)).count == expectedCount else {
+      for payload in payloads {
+        if let url = URL(string: payload.value) { xidRemoveCopy(at: url) }
+      }
+      xidError("One or more selected files could not be opened. Select up to 20 files, each up to 512 MB.", retry: nil)
       return
     }
 
-    xidFile = url
-    xidSize = Int64(size)
-    xidName = payload.metadata?.originalName ?? url.lastPathComponent
-
-    guard !xidName.isEmpty,
-          xidName.count <= 160,
-          xidName != ".",
-          xidName != "..",
-          xidName.range(
-            of: "[/\\\\\\x00-\\x1F]",
-            options: .regularExpression
-          ) == nil else {
-      xidError("The file name is not supported.", retry: nil)
-      return
-    }
+    xidTotal = prepared.count
+    xidPending = prepared
+    xidSelectNextFile()
 
     guard let root = FileManager.default.containerURL(
       forSecurityApplicationGroupIdentifier: appGroupId
     ),
     let credential = XIDShareUploadClient.readCredential(root: root)
     else {
+      xidDiscardCopies()
       xidError(
         "Open X-Center ID once while signed in to enable direct sharing.",
         retry: nil
@@ -283,9 +315,9 @@ const swift=String.raw`
     )
 
     let fileInfo = UIStackView(arrangedSubviews: [
-      xidLabel(xidName,style: .headline),
+      xidLabel(xidTotal == 1 ? xidName : "\(xidTotal) files",style: .headline),
       xidLabel(
-        xidBytes(xidSize),
+        xidBytes(xidSize + xidPending.reduce(0) { $0 + $1.size }),
         style: .subheadline,
         secondary: true
       )
@@ -333,7 +365,7 @@ const swift=String.raw`
       var config = UIButton.Configuration.plain()
       config.title = folder.name
       config.subtitle = folder.kind?.capitalized
-      config.image = UIImage(systemName: "folder")
+      config.image = UIImage(systemName: folder.symbol)
       config.imagePadding = 12
       config.titleAlignment = .leading
       config.contentInsets = NSDirectionalEdgeInsets(
@@ -403,7 +435,7 @@ const swift=String.raw`
     let cancel = xidButton("") { [weak self] in
       guard let self, !self.xidBusy else { return }
 
-      self.xidRemoveCopy()
+      self.xidDiscardCopies()
       self.close()
     }
 
@@ -748,7 +780,7 @@ const swift=String.raw`
 
           guard let self else { return }
 
-          self.xidRemoveCopy()
+          self.xidDiscardCopies()
           self.close()
         }
       }
@@ -783,7 +815,7 @@ const swift=String.raw`
 
     xidCentered(
       icon: "icloud.and.arrow.up",
-      title: "Uploading file...",
+      title: xidTotal == 1 ? "Uploading file..." : "Uploading file \(xidIndex) of \(xidTotal)…",
       detail: name,
       success: false,
       progress: true
@@ -970,7 +1002,9 @@ const swift=String.raw`
         // final commit.
 
         self.xidError(
-          error.localizedDescription,
+          self.xidIndex > 1 ?
+            "\(self.xidIndex - 1) of \(self.xidTotal) files uploaded. " + error.localizedDescription :
+            error.localizedDescription,
           retry: { [weak self] in
             self?.xidBeginUpload()
           }
@@ -982,11 +1016,15 @@ const swift=String.raw`
   private func xidFinishSuccess() {
     guard !xidCompleted else { return }
 
-    xidCompleted = true
     xidBusy = false
     xidTransfer = nil
-
     xidRemoveCopy()
+    if !xidPending.isEmpty {
+      xidSelectNextFile()
+      xidBeginUpload()
+      return
+    }
+    xidCompleted = true
 
     // Completely replace uploading state:
     // no filename, progress bar or size information.
@@ -1029,6 +1067,25 @@ private struct XIDShareFolder: Decodable {
   let name: String
   let parent: String?
   let kind: String?
+
+  var symbol: String {
+    switch kind {
+    case "library": return "books.vertical"
+    case "photos": return "photo.on.rectangle"
+    case "music": return "music.note.list"
+    case "recordings": return "waveform"
+    case "notes": return "note.text"
+    case "pdfs": return "book"
+    case "code": return "chevron.left.forwardslash.chevron.right"
+    case "zip": return "archivebox"
+    case "apps": return "app.badge"
+    case "models": return "cube"
+    case "vector": return "point.topleft.down.to.point.bottomright.curvepath"
+    case "spreadsheets": return "tablecells"
+    case "presentations": return "rectangle.on.rectangle"
+    default: return "folder"
+    }
+  }
 }
 
 private struct XIDShareDestinations: Decodable {
@@ -1388,8 +1445,18 @@ assert.ok(
 
 source=
   source.slice(0,start)+
-  '      xidDirectStart(payload)\n'+
+  '      xidDirectStart(payload, expectedCount: providerCount)\n'+
   source.slice(end+'      openParentApp()'.length);
+
+const loadAnchor = '    NSLog("[XIDShare] extension: storage-accessible")';
+assert.equal(source.split(loadAnchor).length, 2);
+source = source.replace(loadAnchor, `    let providerCount = items.flatMap { $0.attachments ?? [] }
+      .filter { xidSupportsFile($0) }.count
+    guard (1...20).contains(providerCount) else {
+      showShareFailure("Select between 1 and 20 supported files.")
+      return
+    }
+` + loadAnchor);
 
 // When a durable copy cannot be prepared, retain a
 // visible failure rather than attempting an unreliable
@@ -1412,6 +1479,15 @@ if(bookmarkStart>=0){
     source.slice(0,bookmarkStart)+
     source.slice(next);
 }
+
+const emptyPayload = source.indexOf('      guard !payload.isEmpty else {', source.indexOf('private func handleShare()'));
+const submitPayload = source.indexOf('      xidDirectStart(payload, expectedCount: providerCount)', emptyPayload);
+assert.ok(emptyPayload >= 0 && submitPayload > emptyPayload);
+source = source.slice(0, emptyPayload) + source.slice(submitPayload);
+
+const providerLoop = '      for provider in attachments {';
+assert.equal(source.split(providerLoop).length, 2);
+source = source.replace(providerLoop, '      for provider in attachments where xidSupportsFile(provider) {');
 
 // Replace ordinary preparation failure alerts with
 // the same custom extension-local error presentation.
@@ -1450,7 +1526,7 @@ source=source.replace(
 source+='\n'+helper+'\n';
 
 assert.ok(
-  source.includes('xidDirectStart(payload)')
+  source.includes('xidDirectStart(payload, expectedCount: providerCount)')
 );
 
 assert.ok(
