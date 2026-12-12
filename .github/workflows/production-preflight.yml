@@ -7,6 +7,10 @@ on:
         description: Completed production workflow run ID
         required: true
         type: string
+      appliance:
+        description: Check production readiness through the restricted appliance connection
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -14,12 +18,17 @@ permissions:
 
 jobs:
   verify:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    outputs:
+      revision: ${{ steps.candidate.outputs.revision }}
+      attempt: ${{ steps.candidate.outputs.attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Fetch and verify the completed installer matrix
+        id: candidate
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_RUN: ${{ inputs.run }}
@@ -44,3 +53,39 @@ jobs:
             --dir "$RUNNER_TEMP/release-candidate"
           python3 scripts/collect-release-candidate.py --verify "$RUNNER_TEMP/release-candidate" \
             "$RUNNER_TEMP/production-run.json" "$GITHUB_REPOSITORY"
+          printf 'revision=%s\nattempt=%s\n' "$revision" "$attempt" >> "$GITHUB_OUTPUT"
+
+  appliance:
+    needs: verify
+    if: inputs.appliance
+    runs-on: ubuntu-24.04
+    environment: production-appliance
+    steps:
+      - name: Check backup health and live issuer without changing routing
+        env:
+          XID_HOST: ${{ vars.XID_APPLIANCE_HOST }}
+          XID_USER: ${{ vars.XID_APPLIANCE_USER }}
+          XID_KEY: ${{ secrets.XID_APPLIANCE_PREFLIGHT_KEY }}
+          XID_KNOWN_HOSTS: ${{ secrets.XID_APPLIANCE_KNOWN_HOSTS }}
+          CANDIDATE_RUN: ${{ inputs.run }}
+          CANDIDATE_ATTEMPT: ${{ needs.verify.outputs.attempt }}
+          CANDIDATE_REVISION: ${{ needs.verify.outputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$XID_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$XID_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ -n "$XID_KEY" && -n "$XID_KNOWN_HOSTS" ]]
+          [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ && "$CANDIDATE_ATTEMPT" =~ ^[1-9][0-9]*$ &&
+             "$CANDIDATE_REVISION" =~ ^[a-f0-9]{40}$ ]]
+          umask 077
+          ssh_dir="$(mktemp -d "$RUNNER_TEMP/appliance-ssh.XXXXXX")"
+          trap 'rm -r -- "$ssh_dir"' EXIT
+          printf '%s\n' "$XID_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$XID_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          ssh -T -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            -o UpdateHostKeys=no -o ConnectTimeout=15 -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null -i "$ssh_dir/key" -l "$XID_USER" "$XID_HOST" \
+            preflight "$CANDIDATE_RUN" "$CANDIDATE_ATTEMPT" "$CANDIDATE_REVISION" > "$RUNNER_TEMP/appliance-preflight.txt"
+          grep -qx 'preflight=passed' "$RUNNER_TEMP/appliance-preflight.txt"
+          grep -qx "candidate=$CANDIDATE_REVISION" "$RUNNER_TEMP/appliance-preflight.txt"
+          sed -n -E '/^(preflight|live_revision|backup_created_utc)=[a-zA-Z0-9:-]+$/p' "$RUNNER_TEMP/appliance-preflight.txt" \
+            >> "$GITHUB_STEP_SUMMARY"

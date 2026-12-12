@@ -10,6 +10,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
+      "icon": "./assets/XCenterID.icon",
       "buildNumber": "59",
       "bundleIdentifier": "com.xarber.authnjs.dashboard",
       "infoPlist": {

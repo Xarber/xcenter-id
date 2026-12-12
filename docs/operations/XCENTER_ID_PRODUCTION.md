@@ -431,3 +431,11 @@ Remaining limitations:
   deferred by user request.
 - Appliance root storage remains critically low.
 - Automatic backup timer scheduling requires attention.
+
+## Protected CI readiness
+
+The manually dispatched **Verify a production release candidate** workflow checks a completed `main` installer matrix by run ID, source revision, attempt, asset size and SHA-256. The optional appliance step is read-only. It checks the configured production data mount, backup disk headroom, timer and most recent backup result, verified snapshot freshness, and the live issuer and anonymous files boundary. It reports the live revision and backup timestamp.
+
+To connect the appliance, a GitHub repository administrator can create the `production-appliance` environment, restrict it to `main` and configure reviewers. Set `XID_APPLIANCE_HOST` and `XID_APPLIANCE_USER` as environment variables. An appliance administrator can install `deploy/xcenter/production-readiness.sh` as a fixed, root-owned authorized-key command on a dedicated account. Use the SSH `restrict` key option, deny interactive shells and grant read-only access to the hosts and resources used by the command. No general sudo or Docker access is needed. Store only this connection's private key as `XID_APPLIANCE_PREFLIGHT_KEY`. Supply the independently verified server host key as `XID_APPLIANCE_KNOWN_HOSTS` in OpenSSH known-hosts format. Keep credentials in the protected GitHub environment.
+
+The first live run requires the authorized appliance route and a verified installer candidate. The existing operational cutover and rollback procedure still applies. Before enabling automatic activation, verify isolated database snapshots and rollback, candidate health, Nginx validation, signed desktop and mobile activation, and the web-only path on the appliance.
