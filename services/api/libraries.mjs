@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {crc32,inflateRawSync} from 'node:zlib';
+import sharp from 'sharp';
 import {applicationPackage} from './application-package.mjs';
 import {isModelHeader} from './model-library.mjs';
 import {isVectorHeader} from './vector-library.mjs';
@@ -259,21 +260,47 @@ export function readZipMember(bytes,entries,name,limit){
 
 export const appPackagePreviewLimit=32*1024*1024;
 
-export function appPackageDetails(header,name,readArchive){
+export async function appPackageDetails(header,name,readArchive){
   const info=applicationPackage(header,name);
   if(!info?.archive)return info;
   const archive=readArchive?.();
   if(!archive)return info;
   const {entries}=readZipDirectory(archive,{includeLocations:true});
   if(!entries)return info;
+  if(info.platform==='Android'){
+    const architectures=new Set(entries.flatMap(entry=>{
+      const match=/^(?:base\/)?lib\/(arm64-v8a|armeabi-v7a|x86_64|x86|riscv64)\/[^/]+\.so$/.exec(entry.name);
+      return match?[match[1]]:[];
+    }));
+    return architectures.size?{...info,architecture:[...architectures].sort().join(', ')}:info;
+  }
 
   const appleBundle=entries.find(entry=>/^(?:Payload\/[^/]+\.app\/|[^/]+\.app\/Contents\/)Info\.plist$/.test(entry.name));
   if(!appleBundle)return info;
   const plist=readZipMember(archive,entries,appleBundle.name,64*1024)?.toString('utf8');
   if(!plist||!plist.includes('<plist'))return info;
   const key=name=>new RegExp('<key>\\s*'+name+'\\s*</key>\\s*<string>([^<]{0,800})</string>').exec(plist)?.[1]?.trim();
+  const iconList=/<key>\s*CFBundleIconFiles\s*<\/key>\s*<array>([\s\S]{1,2000}?)<\/array>/.exec(plist)?.[1]??'';
+  const iconStem=[key('CFBundleIconFile'),...[...iconList.matchAll(/<string>([^<]+)<\/string>/g)].map(match=>match[1])]
+    .find(value=>value&&/^[a-z0-9_.-]{1,100}$/i.test(value))?.replace(/\.png$/i,'');
+  let icon;
+  if(iconStem){
+    const folder=appleBundle.name.slice(0,-'Info.plist'.length);
+    const location=entries.find(entry=>{
+      const sibling=entry.name.slice(folder.length);
+      return entry.name.startsWith(folder)&&!sibling.includes('/')&&sibling.startsWith(iconStem)&&/\.png$/i.test(sibling);
+    });
+    const raw=location&&readZipMember(archive,entries,location.name,512*1024);
+    if(raw?.subarray(0,8).toString('hex')==='89504e470d0a1a0a'){
+      try{
+        icon=(await sharp(raw,{limitInputPixels:1024*1024}).resize(128,128,{fit:'inside',withoutEnlargement:true})
+          .png().toBuffer()).toString('base64');
+      }catch{}
+    }
+  }
   return {...info,title:key('CFBundleDisplayName')??key('CFBundleName'),version:key('CFBundleShortVersionString')??key('CFBundleVersion'),
-    identifier:key('CFBundleIdentifier'),description:key('CFBundleGetInfoString'),developer:key('NSHumanReadableCopyright')};
+    identifier:key('CFBundleIdentifier'),description:key('CFBundleGetInfoString'),developer:key('NSHumanReadableCopyright'),
+    ...(icon?{icon}:{})};
 }
 
 export function folderConversionTarget(entries){

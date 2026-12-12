@@ -56,7 +56,8 @@ export default function OfflineFiles({owner,folder,items}:{owner:string;folder:s
           state(item)==='downloaded'?' · Downloaded':''}</span>
         <div className="xc-actions">
           <button type="button" className="xc-button xc-secondary" disabled={!!offline.progress}
-            onClick={()=>void offline.download([item.id])}>{records.has(item.id)?'Refresh':'Keep downloaded'}</button>
+            onClick={()=>void offline.download([item.id])}>{offline.failed===item.id?'Retry download':
+              records.has(item.id)?'Refresh':'Keep downloaded'}</button>
           {state(item)==='downloaded'&&<button type="button" className="xc-button xc-secondary"
             onClick={()=>void exportFile(item)}>Save a copy</button>}
           {records.has(item.id)&&<button type="button" className="xc-button xc-secondary" disabled={!!offline.progress}

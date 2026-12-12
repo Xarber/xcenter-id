@@ -419,7 +419,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         if(dashboard&&url.searchParams.get('appInfo')==='1'&&parentKind==='apps'){
           const {transfer,metadata}=committed(row);
           const bytes=transfers.read(transfer).next().value;
-          const app=bytes&&appPackageDetails(bytes,metadata.name,()=>
+          const app=bytes&&await appPackageDetails(bytes,metadata.name,()=>
             row.size<=appPackagePreviewLimit?Buffer.concat([...transfers.read(transfer)]):null
           );
           if(!app)return respond(415,{error:'Application metadata unavailable.'});

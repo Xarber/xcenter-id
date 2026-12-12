@@ -128,6 +128,7 @@ export function workbookPreview(bytes,name,selected){
   const sheetData=parseXml(member(location));
   const shared=member('xl/sharedStrings.xml');
   const strings=shared?children(parseXml(shared),'si').map(node=>descendants(node,'t').map(string).join('')):[];
+  const formulas={};
   let rows=[],truncated=allSheets.length>sheets.length;
   for(const row of descendants(sheetData,'row')){
     const number=Number(row.attributes.r??rows.length+1);
@@ -139,6 +140,7 @@ export function workbookPreview(bytes,name,selected){
       if(index>=columnLimit){truncated=true;continue;}
       const raw=children(cell,'v')[0]?.text;
       const formula=children(cell,'f')[0]?.text;
+      if(formula)formulas[`${number-1},${index}`]='='+formula.slice(0,2000);
       let value;
       if(cell.attributes.t==='s')value=strings[Number(raw)];
       else if(cell.attributes.t==='inlineStr')value=descendants(cell,'t').map(string).join('');
@@ -150,7 +152,8 @@ export function workbookPreview(bytes,name,selected){
     rows[number-1]=Array.from(cells,value=>value??'');
   }
   rows=Array.from(rows,row=>row??[]);
-  return {sheets:sheets.map(item=>(item.attributes.name??'Worksheet').slice(0,100)),sheet,rows,truncated};
+  return {sheets:sheets.map(item=>(item.attributes.name??'Worksheet').slice(0,100)),sheet,rows,truncated,
+    ...(Object.keys(formulas).length?{formulas}:{})};
 }
 
 function slideLayout(shape,width,height){
@@ -207,5 +210,15 @@ export async function presentationPreview(bytes,selected){
       }catch{continue;}
     }
   }
-  return {slide,count:ordered.length,paragraphs:slideParagraphs(document),aspect,rectangles};
+  let speakerNotes=[];
+  const notesPath=[...linked.values()].find(target=>/^ppt\/notesSlides\/notesSlide[0-9]+\.xml$/.test(target));
+  if(notesPath){
+    try{
+      const notes=parseXml(member(notesPath));
+      const bodies=descendants(notes,'sp').filter(shape=>descendants(shape,'ph').some(placeholder=>placeholder.attributes.type==='body'));
+      speakerNotes=bodies.flatMap(shape=>slideParagraphs(shape,25)).slice(0,50);
+    }catch{}
+  }
+  return {slide,count:ordered.length,paragraphs:slideParagraphs(document),aspect,rectangles,
+    ...(speakerNotes.length?{speakerNotes}:{})};
 }

@@ -1,9 +1,11 @@
 import LibraryModel from './LibraryModel';
 import {api} from './web-account';
 import {useLibraryDocument} from './library-document';
+import {useState} from 'react';
 
 export default function LibraryDocument({path}: {path:string}){
   const {page,setPage,result,error,loading}=useLibraryDocument(path,api);
+  const [formulas,setFormulas]=useState(false);
   return <section className="xc-stack" aria-busy={loading}>
     {error&&<p role="alert">{error}</p>}
     {!result&&loading&&<p role="status">Loading preview…</p>}
@@ -12,12 +14,15 @@ export default function LibraryDocument({path}: {path:string}){
       <label>Worksheet <select value={page} disabled={loading} onChange={event=>setPage(Number(event.currentTarget.value))}>
         {result.sheets.map((sheet,index)=><option key={index} value={index}>{sheet}</option>)}
       </select></label>
+      {result.formulas&&<label><input type="checkbox" checked={formulas}
+        onChange={event=>setFormulas(event.currentTarget.checked)}/> Show formulas</label>}
       {result.truncated&&<p>Showing the first 200 rows and 40 columns.</p>}
       <div style={{overflow:'auto',maxHeight:'60vh'}}>
         <table className="xc-file-table" aria-label={result.sheets[result.sheet]}><tbody>
           {result.rows.map((row,index)=><tr key={index}>
             <th scope="row">{index+1}</th>
-            {row.map((cell,column)=><td key={column} style={{whiteSpace:'pre-wrap',minWidth:80}}>{cell}</td>)}
+            {row.map((cell,column)=><td key={column} style={{whiteSpace:'pre-wrap',minWidth:80}}>
+              {formulas?result.formulas?.[`${index},${column}`]??cell:cell}</td>)}
           </tr>)}
         </tbody></table>
       </div>
@@ -38,6 +43,9 @@ export default function LibraryDocument({path}: {path:string}){
       <article aria-label="Slide text" className="xc-card xc-pad xc-stack" style={{minHeight:240}}>
         {result.paragraphs.length?result.paragraphs.map((text,index)=><p key={index}>{text}</p>):<p>This slide has no text to preview.</p>}
       </article>
+      {!!result.speakerNotes?.length&&<details><summary>Speaker notes</summary>
+        {result.speakerNotes.map((text,index)=><p key={index}>{text}</p>)}
+      </details>}
     </>}
   </section>;
 }

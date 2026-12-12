@@ -1540,8 +1540,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           const transfer=transfers.byId.get(row.owner,row.id);
           return transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
         };
-        const info=bytes&&appPackageDetails(bytes,unpack(row,false).name,readArchive);
+        const info=bytes&&await appPackageDetails(bytes,unpack(row,false).name,readArchive);
         if(!await stillAuthorized()||guardFile(id))return json(res,404,{error:'File unavailable.'});
+        const current=select.get(owner,id);
+        if(!current||revision(current)!==revision(row))return json(res,404,{error:'File unavailable.'});
         return info?json(res,200,info):json(res,415,{error:'Application metadata unavailable.'});
       }
       if(!delegated&&!mount&&!finderView&&query.get('zip')==='1'&&parentKind==='zip')return zipPreview(res,row,stillAuthorized,()=>guardFile(id));

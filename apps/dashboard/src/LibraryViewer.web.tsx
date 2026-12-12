@@ -582,7 +582,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
       {active&&<div className="xc-actions">
         <button type="button" className="xc-button xc-secondary" disabled={!!offline.progress}
           onClick={()=>void offline.download([active.id])}>
-          {downloaded.has(active.id)?'Refresh download':'Keep this track downloaded'}
+          {offline.failed===active.id?'Retry download':downloaded.has(active.id)?'Refresh download':'Keep this track downloaded'}
         </button>
         {downloaded.has(active.id)&&<>
           <span>{downloadState(active)==='downloaded'?'Downloaded':downloadState(active)==='stale'?'Download needs refresh':'Download expired'}</span>
@@ -884,6 +884,8 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
 
         {kind==='apps'&&<section aria-label="Application details" className="xc-card xc-pad xc-stack">
           <h3>{appInfo?.id===active.id&&appInfo.data?.title||active.name}</h3>
+          {appInfo?.id===active.id&&appInfo.data?.icon&&
+            <img src={'data:image/png;base64,'+appInfo.data.icon} alt="" width={96} height={96}/>}
           {appInfo?.id!==active.id?<p role="status">Reading application details…</p>:
             appInfo.data?<dl>
               <dt>Platform</dt><dd>{appInfo.data.platform}</dd>

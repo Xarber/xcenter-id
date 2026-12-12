@@ -1129,6 +1129,8 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
 
         {kind==='apps'&&<View style={{gap:10,padding:16,backgroundColor:colors.panel}}>
           <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18,color:colors.ink}}>{appInfo?.id===active.id&&appInfo.data?.title||active.name}</Text>
+          {appInfo?.id===active.id&&appInfo.data?.icon&&
+            <Image source={{uri:'data:image/png;base64,'+appInfo.data.icon}} style={{width:96,height:96}} resizeMode="contain"/>}
           {appInfo?.id!==active.id?<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>Reading application details…</Text>:
             appInfo.data?<View style={{gap:8}}>
               <Text style={{color:colors.ink}}>{appInfo.data.platform}</Text>

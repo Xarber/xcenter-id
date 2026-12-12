@@ -80,7 +80,7 @@ export type MediaEdit={kind:'crop';crop:Crop}|{kind:'trim';start:number;end:numb
 
 export type VectorPreview={data:string;mime:'image/svg+xml'|'image/png';width:number;height:number};
 
-export type ApplicationPackageInfo={platform:string;format:string;architecture?:string;title?:string;version?:string;identifier?:string;description?:string;developer?:string};
+export type ApplicationPackageInfo={platform:string;format:string;architecture?:string;title?:string;version?:string;identifier?:string;description?:string;developer?:string;icon?:string};
 
 export type ZipEntry={name:string;size:number;compressedSize:number;method:string;encrypted:boolean;directory:boolean;modified:string|null};
 export type ZipTreeRow={key:string;name:string;path:string;depth:number;directory:boolean;hasChildren:boolean;expanded:boolean;size:number;compressedSize:number;method:string;encrypted:boolean;modified:string|null};

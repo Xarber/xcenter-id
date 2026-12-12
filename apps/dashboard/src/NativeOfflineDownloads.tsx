@@ -17,6 +17,7 @@ export default function NativeOfflineDownloads({owner,token,folder,items,colors,
   const [downloadedOnly,setDownloadedOnly]=useState(false);
   const [progress,setProgress]=useState<{name:string;received:number;size:number}>();
   const [error,setError]=useState('');
+  const [failed,setFailed]=useState<string>();
   const running=useRef(false);
   const operation=useRef(0);
   const exportRequest=useRef<AbortController|null>(null);
@@ -38,9 +39,12 @@ export default function NativeOfflineDownloads({owner,token,folder,items,colors,
     const generation=++operation.current;
     running.current=true;
     setError('');
+    setFailed(undefined);
+    let downloading:string|undefined;
     try{
       for(const entry of entries){
         if(operation.current!==generation)break;
+        downloading=entry.id;
         setProgress({name:entry.name,received:0,size:0});
         const track=await downloadNativeTrack(owner,token,folder,entry.id,wifiOnly,(received,size)=>{
           if(operation.current===generation)setProgress({name:entry.name,received,size});
@@ -48,7 +52,10 @@ export default function NativeOfflineDownloads({owner,token,folder,items,colors,
         if(operation.current===generation)setTracks(rows=>[...rows.filter(row=>row.id!==track.id),track]);
       }
     }catch(error){
-      if(operation.current===generation)setError(error instanceof Error?error.message:'Could not download the track.');
+      if(operation.current===generation){
+        setFailed(downloading);
+        setError(error instanceof Error?error.message:'Could not download the file.');
+      }
     }finally{
       if(operation.current===generation){running.current=false;setProgress(undefined);}
     }
@@ -87,7 +94,7 @@ export default function NativeOfflineDownloads({owner,token,folder,items,colors,
       {items.filter(item=>!downloadedOnly||downloadState(item)==='downloaded').map(item=><View key={item.id} style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap'}}>
         <Text style={{color:colors.ink,flex:1,minWidth:100}}>{item.name}{downloadState(item)==='downloaded'?' · Downloaded':
           downloadState(item)==='stale'?' · Needs refresh':saved.has(item.id)?' · Expired':''}</Text>
-        {button(saved.has(item.id)?'Refresh':'Keep downloaded',()=>void download([item]),!!progress)}
+        {button(failed===item.id?'Retry download':saved.has(item.id)?'Refresh':'Keep downloaded',()=>void download([item]),!!progress)}
         {storage==='file'&&downloadState(item)==='downloaded'&&button('Save a copy',()=>exportFile(saved.get(item.id)!))}
         {saved.has(item.id)&&button('Remove download',()=>void removeNativeTrack(owner,token,item.id).then(()=>{
           setTracks(rows=>rows.filter(row=>row.id!==item.id));

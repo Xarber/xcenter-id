@@ -7,9 +7,11 @@ export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'mus
   const [downloadedOnly,setDownloadedOnly]=useState(false);
   const [wifiOnly,setWifiOnly]=useState(false);
   const [error,setError]=useState('');
+  const [failed,setFailed]=useState<string>();
   const current=useRef<AbortController|null>(null);
   useEffect(()=>{
     setDownloadedOnly(false);
+    setFailed(undefined);
     if(!owner||folder===undefined)return;
     const controller=new AbortController();
     try{setWifiOnly(localStorage.getItem('xid.offline.wifi.'+owner)==='yes');}catch{}
@@ -29,16 +31,22 @@ export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'mus
     const controller=new AbortController();
     current.current=controller;
     setError('');
+    setFailed(undefined);
     void navigator.storage?.persist?.().catch(()=>{});
+    let downloading:string|undefined;
     try{
       for(const id of ids){
         controller.signal.throwIfAborted();
+        downloading=id;
         setProgress({id,received:0,size:0});
         const track=await downloadOfflineTrack(owner,folder,id,controller.signal,(received,size)=>setProgress({id,received,size}),storage);
         setTracks(rows=>[...rows.filter(row=>row.id!==track.id),track]);
       }
     }catch(error){
-      if(!controller.signal.aborted)setError(error instanceof Error?error.message:'Could not keep this track downloaded.');
+      if(!controller.signal.aborted){
+        setFailed(downloading);
+        setError(error instanceof Error?error.message:'Could not keep this file downloaded.');
+      }
     }finally{
       if(current.current===controller){
         current.current=null;
@@ -59,6 +67,6 @@ export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'mus
     if(owner)try{localStorage.setItem('xid.offline.wifi.'+owner,value?'yes':'no');}catch{}
   }
   const scopedTracks=tracks.filter(track=>track.owner===owner&&track.folder===folder&&(track.storage??'music')===storage);
-  return {tracks:scopedTracks,progress,downloadedOnly,setDownloadedOnly,wifiOnly,changeWifiOnly,error,download,remove,
+  return {tracks:scopedTracks,progress,failed,downloadedOnly,setDownloadedOnly,wifiOnly,changeWifiOnly,error,download,remove,
     cancel:()=>current.current?.abort()};
 }

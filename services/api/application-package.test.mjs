@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
+import sharp from 'sharp';
 import {workbookPreview,presentationPreview} from './office-library.mjs';
 import {previewModel} from './model-library.mjs';
 import {appPackageDetails,detectLibraryFile,readZipDirectory,readZipMember} from './libraries.mjs';
@@ -37,14 +38,14 @@ function zipPackage(files){
   return Buffer.concat([...locals,...index,end]);
 }
 
-test('Apps libraries identify a PE architecture without opening an executable',()=>{
+test('Apps libraries identify a PE architecture without opening an executable',async()=>{
   const header=Buffer.alloc(80);
   header.write('MZ');
   header.writeUInt32LE(64,60);
   header.writeUInt32LE(0x4550,64);
   header.writeUInt16LE(0xaa64,68);
   assert.equal(detectLibraryFile(header,'test.exe').kind,'apps');
-  assert.deepEqual(appPackageDetails(header,'test.exe'),{
+  assert.deepEqual(await appPackageDetails(header,'test.exe'),{
     platform:'Windows',format:'Portable Executable',architecture:'ARM64',
   });
   assert.equal(detectLibraryFile(header,'test.txt'),null);
@@ -52,22 +53,33 @@ test('Apps libraries identify a PE architecture without opening an executable',(
   assert.equal(detectLibraryFile(header,'test.exe'),null);
 });
 
-test('Apps previews read a bounded Apple bundle member and keep ZIP library compatibility',()=>{
+test('Apps previews read bounded Apple metadata and icons and keep ZIP library compatibility',async()=>{
   const name='Payload/Example.app/Info.plist';
   const plist='<plist><dict><key>CFBundleName</key><string>Example</string>'+
     '<key>CFBundleIdentifier</key><string>it.example.test</string>'+
+    '<key>CFBundleIconFiles</key><array><string>AppIcon</string></array>'+
     '<key>CFBundleShortVersionString</key><string>2.3</string></dict></plist>';
-  const bytes=zipPackage({[name]:plist});
+  const png=await sharp({create:{width:160,height:160,channels:3,background:'#34456b'}}).png().toBuffer();
+  const bytes=zipPackage({[name]:plist,'Payload/Example.app/AppIcon@2x.png':png});
   const {entries}=readZipDirectory(bytes,{includeLocations:true});
   assert.equal(readZipMember(bytes,entries,name,2048).toString(),plist);
   assert.equal(readZipMember(bytes,entries,name,2),null);
   assert.equal(readZipMember(bytes,[...entries,...entries],name,2048),null);
   assert.equal(detectLibraryFile(bytes,'example.ipa').kind,'apps');
   assert.equal(detectLibraryFile(bytes,'example.ipa','zip').kind,'zip');
-  assert.equal(appPackageDetails(bytes,'example.ipa',()=>bytes).version,'2.3');
-  assert.equal(appPackageDetails(bytes,'example.ipa',()=>bytes).identifier,'it.example.test');
+  const app=await appPackageDetails(bytes,'example.ipa',()=>bytes);
+  assert.equal(app.version,'2.3');
+  assert.equal(app.identifier,'it.example.test');
+  assert.equal((await sharp(Buffer.from(app.icon,'base64')).metadata()).width,128);
   bytes[30+name.length]^=0xff;
   assert.equal(readZipMember(bytes,entries,name,2048),null);
+});
+
+test('Android architecture inspection uses only known native ABI directories',async()=>{
+  const apk=zipPackage({'lib/arm64-v8a/libexample.so':'binary','lib/fake/libunrelated.so':'binary'});
+  const bundle=zipPackage({'base/lib/x86_64/libexample.so':'binary'});
+  assert.equal((await appPackageDetails(apk,'sample.apk',()=>apk)).architecture,'arm64-v8a');
+  assert.equal((await appPackageDetails(bundle,'sample.aab',()=>bundle)).architecture,'x86_64');
 });
 
 test('Spreadsheet previews preserve sparse columns and leave formulas unevaluated',()=>{
@@ -88,7 +100,7 @@ test('Spreadsheet previews preserve sparse columns and leave formulas unevaluate
   });
   assert.equal(detectLibraryFile(workbook,'table.xlsx').kind,'spreadsheets');
   assert.deepEqual(workbookPreview(workbook,'table.xlsx',0),{
-    sheets:['Scores'],sheet:0,rows:[[],['','Score','=SUM(1,2)']],truncated:false,
+    sheets:['Scores'],sheet:0,rows:[[],['','Score','=SUM(1,2)']],truncated:false,formulas:{'1,2':'=SUM(1,2)'},
   });
 });
 
@@ -99,10 +111,15 @@ test('Presentation previews follow document order and refuse external slide rela
     'ppt/_rels/presentation.xml.rels':'<Relationships><Relationship Id="two" Target="slides/slide2.xml"/>'+
       '<Relationship Id="one" Target="slides/slide1.xml"/><Relationship Id="remote" Target="https://invalid.example/a.xml" TargetMode="External"/></Relationships>',
     'ppt/slides/slide2.xml':'<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><a:p><a:r><a:t>First</a:t></a:r></a:p></p:sld>',
+    'ppt/slides/_rels/slide2.xml.rels':'<Relationships><Relationship Id="notes" Target="../notesSlides/notesSlide1.xml"/></Relationships>',
+    'ppt/notesSlides/notesSlide1.xml':'<notes><sp><ph type="slideImg"/><p><t>Thumbnail placeholder</t></p></sp>'+
+      '<sp><ph type="body"/><p><t>Speaker text</t></p></sp></notes>',
     'ppt/slides/slide1.xml':'<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><a:p><a:r><a:t>Second</a:t></a:r></a:p></p:sld>',
   });
   assert.equal(detectLibraryFile(presentation,'slides.pptx').kind,'presentations');
-  assert.deepEqual(await presentationPreview(presentation,0),{slide:0,count:3,paragraphs:['First'],aspect:16/9,rectangles:[]});
+  assert.deepEqual(await presentationPreview(presentation,0),{
+    slide:0,count:3,paragraphs:['First'],aspect:16/9,rectangles:[],speakerNotes:['Speaker text'],
+  });
   assert.deepEqual((await presentationPreview(presentation,1)).paragraphs,['Second']);
   await assert.rejects(presentationPreview(presentation,2),/unavailable/);
 });
