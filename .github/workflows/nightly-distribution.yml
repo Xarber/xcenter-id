@@ -38,6 +38,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+            if jq -e --arg revision "$GITHUB_SHA" '
+              any(.[][]; .draft == false and .target_commitish == $revision and
+                (.tag_name | test("^(stable|nightly)-[1-9][0-9]*-[1-9][0-9]*-[0-9a-f]{12}$")) and
+                (.assets | length) == 12 and any(.assets[]; .name == "distribution.json"))
+            ' "$RUNNER_TEMP/releases.json" >/dev/null; then
+              echo "Installers for this source revision are already published." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
           gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/production-release.yml/runs" \
             -f branch=main -f status=success -f head_sha="$GITHUB_SHA" -F per_page=20 > "$RUNNER_TEMP/runs.json"
           jq -r --arg repo "$GITHUB_REPOSITORY" --arg revision "$GITHUB_SHA" '
