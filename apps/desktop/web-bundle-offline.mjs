@@ -27,6 +27,12 @@ export function createOfflineDashboardHandler(candidate){
       referrer:request.referrer,
       headers:request.headers,
     };
+    // Electron's HTTPS handler supplies Chromium's navigation hint
+    // even when Fetch does not preserve the request mode and destination.
+    if(request.url===offlineDownloadsURL&&request.headers.get('upgrade-insecure-requests')==='1'){
+      normalized.mode='navigate';
+      normalized.destination='document';
+    }
     const decision=responder.classify(normalized);
     if(decision.kind!=='local'||decision.asset==='index.html'&&request.url!==offlineDownloadsURL)
       return new Response(null,{status:503,headers:{'Cache-Control':'no-store'}});

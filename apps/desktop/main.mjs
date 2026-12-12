@@ -681,6 +681,8 @@ async function startOfflineAccountWindow(hidden){
     void target.loadFile(offlinePage).catch(()=>undefined);
   }});
   offlineDashboardWindow=target;
+  const contents=target.webContents;
+  contents.setUserAgent(contents.getUserAgent()+' XCenterIDOffline/1');
   target.once('closed',()=>{
     offlineDashboardWindow=null;
     close();

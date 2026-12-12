@@ -498,6 +498,8 @@ test('offline Electron serves signed downloads and assets while blocking account
   assert.equal(response.status,200);
   assert.match(response.headers.get('content-security-policy'),/connect-src 'none'/);
   assert.equal(await response.text(),'<html>Verified</html>');
+  const electronNavigation=request('/offline-downloads',{headers:new Headers({'upgrade-insecure-requests':'1'})});
+  assert.equal((await handle(electronNavigation)).status,200);
   assert.equal((await handle(request('/_expo/static/js/web/main.js'))).status,200);
 
   for(const entry of [
@@ -506,5 +508,5 @@ test('offline Electron serves signed downloads and assets while blocking account
     request('/_expo/static/js/web/main.js',{headers:new Headers({authorization:'Bearer test'})}),
     request('/_expo/static/js/web/main.js',{url:'https://other.example.test/_expo/static/js/web/main.js'}),
   ])assert.equal((await handle(entry)).status,503);
-  assert.deepEqual(reads,['index.html','_expo/static/js/web/main.js']);
+  assert.deepEqual(reads,['index.html','index.html','_expo/static/js/web/main.js']);
 });

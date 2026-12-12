@@ -43,7 +43,7 @@ export function OfflineVaultSettings({owner}:{owner:string}){
 
 export default function OfflineDownloadsHome(){
   const [owner]=useState(offlineVaultOwner);
-  const [offline,setOffline]=useState(!navigator.onLine);
+  const [offline,setOffline]=useState(()=>!navigator.onLine||/\bXCenterIDOffline\/1\b/.test(navigator.userAgent));
   const [downloads,setDownloads]=useState<OfflineTrack[]>();
   const [passphrase,setPassphrase]=useState('');
   const [message,setMessage]=useState('');
@@ -87,7 +87,7 @@ export default function OfflineDownloadsHome(){
     setBusy(true);setMessage('');
     try{
       await unlockOfflineVault(owner,passphrase);
-      if(generation!==operation.current||offlineVaultOwner()!==owner||navigator.onLine){
+      if(generation!==operation.current||offlineVaultOwner()!==owner){
         lockOfflineVault(owner);return;
       }
       const rows=await listOfflineTracks(owner);
