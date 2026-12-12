@@ -1,3 +1,4 @@
+import {summarizeReleaseRange} from './release-summary';
 import ReleaseSummary from './ReleaseSummary.web';
 import { Compass, EyeOff, Monitor, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -16,8 +17,17 @@ function Rows({rows}:{rows:string[][]}){
 
 export function ReleaseArchive({previous=null,changesOnly=false}:{previous?:string|null;changesOnly?:boolean}){
   const unseen=releasesSince(previous);
+  const summary=summarizeReleaseRange(unseen);
   return <div className="xc-stack">
     <h1>{changesOnly?(previous&&unseen.length?'Changes since '+previous:'What’s new in '+currentRelease.version):'Version history'}</h1>
+    {!!summary.length&&<section className="xc-card xc-pad xc-stack" aria-label="Update summary">
+      <h2>{previous?'Summary since '+previous:'Update summary'}</h2>
+      {summary.map(item=><div key={item.version} className="xc-stack">
+        <h3>{item.version} · {item.title}</h3>
+        {!!item.features.length&&<p>{item.features.join(' · ')}</p>}
+        {!!item.fixes.length&&<ul>{item.fixes.map(fix=><li key={fix}>{fix}</li>)}</ul>}
+      </div>)}
+    </section>}
     <ReleaseSummary key={previous??'current'} previous={previous} releases={unseen}/>
     {!changesOnly&&previous&&unseen.length>0&&<div>
       <a className="xc-button xc-secondary" href="/changelog?changes=1">Read all changes since {previous}</a>

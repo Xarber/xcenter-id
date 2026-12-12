@@ -221,3 +221,12 @@ For appliance fixture verification, the `verification` target in `deploy/xcenter
 What's New keeps the previous acknowledged release as the baseline for the current upgrade. Full changelog opens the complete range from that baseline to the current build, with every applicable release's features and fixes. Version history retains all earlier releases. Browser summaries use that same range and split long inputs into batches. The complete notes remain readable without a browser model.
 
 Every official desktop installer now embeds enabled OTA trust. Use the protected preview workflow on `testing`; branch-triggered disposable desktop packaging has been retired. Native signing covers the compiled runtime of every device, Simulator, APK and AAB artifact. It signs once per distinct platform and runtime pair. Same-platform variants may reuse a JS export only after their managed source fingerprints match. A build can receive an update when a matching signed candidate is published.
+
+
+### Summaries across skipped updates
+
+Version history and the full changes view use the same release range since the
+last version the user acknowledged. Web, Electron and native mobile can
+summarize the authored release notes locally without a model or network
+connection. Supported browsers also offer the optional on-device AI summary.
+The full notes remain available for every included release.
