@@ -20,18 +20,16 @@ import {
   publishMobileUpdate
 } from '../../../services/api/mobile-updates.mjs';
 
+import {isMainRelease} from '../../../scripts/ci-release-context.mjs';
+
 assert.equal(
   process.env.GITHUB_ACTIONS,'true'
 );
 
-assert.equal(
-  process.env.GITHUB_REF,'refs/heads/testing'
-);
-
-assert.equal(
-  process.env.GITHUB_EVENT_NAME,
-  'workflow_dispatch'
-);
+const production=isMainRelease(process.env);
+assert.equal(production,process.env.XID_PRODUCTION_RELEASE_RUN==='1');
+assert.ok(production||process.env.GITHUB_REF==='refs/heads/testing'&&
+  process.env.GITHUB_EVENT_NAME==='workflow_dispatch');
 
 const [
   incoming,
@@ -72,6 +70,11 @@ assert.equal(
 assert.match(verified.sourceRun,/^[0-9]+$/);
 
 assert.match(verified.sourceAttempt,/^[0-9]+$/);
+if(production){
+  assert.equal(verified.revision,process.env.GITHUB_SHA);
+  assert.equal(verified.sourceRun,process.env.GITHUB_RUN_ID);
+  assert.equal(verified.sourceAttempt,process.env.GITHUB_RUN_ATTEMPT);
+}
 
 const certificate=await readFile(
   new URL(

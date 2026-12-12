@@ -36,17 +36,16 @@ import {
   dashboardApiProtocol
 } from '../../services/api/desktop-bundle-routes.mjs';
 
+import {isMainRelease} from '../../scripts/ci-release-context.mjs';
+
 const repository=resolve(
   import.meta.dirname,'../..'
 );
 
 assert.equal(process.env.GITHUB_ACTIONS,'true');
-assert.equal(process.env.GITHUB_REF,'refs/heads/testing');
-
-assert.ok([
-  'push',
-  'workflow_dispatch'
-].includes(process.env.GITHUB_EVENT_NAME));
+const production=isMainRelease(process.env);
+assert.ok(production||process.env.GITHUB_REF==='refs/heads/testing'&&
+  ['push','workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME));
 
 const revision=process.env.GITHUB_SHA;
 
@@ -54,7 +53,8 @@ assert.match(revision,/^[a-f0-9]{40}$/);
 
 const sequence=ciReleaseSequence(
   process.env.GITHUB_RUN_NUMBER,
-  process.env.GITHUB_RUN_ATTEMPT
+  process.env.GITHUB_RUN_ATTEMPT,
+  production
 );
 
 const [source,destination]=process.argv.slice(2);
