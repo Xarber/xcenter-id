@@ -42,6 +42,15 @@ test('library archive round trips original bytes and favorites under fresh accou
   const restored=importLibraryArchive(Buffer.from(await download.arrayBuffer()));
   assert.deepEqual(restored.files,[{name:'first.txt',data:bytes,favorite:true}]);
 
+  const file=listing.files[0].id;
+  const text=await (await request('first','/'+file+'?text=1')).json();
+  assert.equal(text.content,bytes.toString());
+  const edited=await request('first','/'+file,'PATCH',{text:'Edited by the first session',baseSha256:text.sha256});
+  assert.equal(edited.status,200);
+  assert.equal((await request('first','/'+file,'PATCH',{text:'Stale overwrite',baseSha256:text.sha256})).status,409);
+  assert.equal((await request('second','/'+file+'?text=1')).status,404);
+  assert.equal(await (await request('first','/'+file)).text(),'Edited by the first session');
+
   const invalid=Buffer.from(outgoing);
   invalid[invalid.indexOf(bytes)]^=1;
   assert.equal((await request('second','','POST',{name:'archive.library',content:invalid.toString('base64')})).status,422);
