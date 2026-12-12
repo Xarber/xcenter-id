@@ -2,7 +2,7 @@
   "expo": {
     "name": "X-Center ID",
     "slug": "authnjs-dashboard",
-    "version": "1.10.1",
+    "version": "1.10.2",
     "scheme": [
       "authnjs-dashboard",
       "xcenter-id"
@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "icon": "./assets/XCenterID.icon",
-      "buildNumber": "63",
+      "buildNumber": "64",
       "bundleIdentifier": "com.xarber.authnjs.dashboard",
       "infoPlist": {
         "CFBundleDocumentTypes": [
@@ -35,7 +35,7 @@
       }
     },
     "android": {
-      "versionCode": 63,
+      "versionCode": 64,
       "package": "com.xarber.authnjs.dashboard",
       "blockedPermissions": [
         "android.permission.WRITE_CONTACTS"

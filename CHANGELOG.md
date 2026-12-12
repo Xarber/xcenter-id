@@ -3,6 +3,17 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.10.2 · 2026-12-12
+
+Development
+
+### Progressive video playback
+
+
+### Fixes & Improvements
+
+- Show a buffering indicator after pressing Play and start as soon as the video has enough data. Pause also cancels playback while it buffers.
+
 ## 1.10.1 · 2026-12-12
 
 Development

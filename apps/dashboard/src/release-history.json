@@ -1,8 +1,19 @@
 [
   {
+    "version": "1.10.2",
+    "date": "2026-12-12",
+    "revision": "bbe114f30f33238ad360ef235c1eacf58a531571",
+    "title": "Progressive video playback",
+    "status": "Development",
+    "features": [],
+    "fixes": [
+      "Show a buffering indicator after pressing Play and start as soon as the video has enough data. Pause also cancels playback while it buffers."
+    ]
+  },
+  {
     "version": "1.10.1",
     "date": "2026-12-12",
-    "revision": "3a48de43f342c50b97cb09c2e36445c1b059dca3",
+    "revision": "015038beefd9e42fc72c32379742203c40ca0e9a",
     "title": "Offline Files and multi-file sharing",
     "status": "Development",
     "features": [

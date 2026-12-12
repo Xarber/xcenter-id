@@ -1,6 +1,21 @@
 {
+  "1.10.2": {
+    "revision": "bbe114f30f33238ad360ef235c1eacf58a531571",
+    "commits": [
+      {
+        "id": "37414fce39c422566459250ed5bc3300757171ac",
+        "title": "fix(ci): permit desktop preview workflow to read actions",
+        "detail": "Changed areas: .github/workflows, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "bbe114f30f33238ad360ef235c1eacf58a531571",
+        "title": "fix(media): show buffering and start progressive playback",
+        "detail": "Changed areas: AGENTS.md, apps/dashboard, docs/ACTIVE_TASKS.md."
+      }
+    ]
+  },
   "1.10.1": {
-    "revision": "3a48de43f342c50b97cb09c2e36445c1b059dca3",
+    "revision": "015038beefd9e42fc72c32379742203c40ca0e9a",
     "commits": [
       {
         "id": "5ccdc41e538303c21e28ba02f4555385ff320c5e",
@@ -41,6 +56,11 @@
         "id": "3a48de43f342c50b97cb09c2e36445c1b059dca3",
         "title": "feat(files): open cached folder listings and manage local copies",
         "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/OFFLINE_MUSIC.md, services/api."
+      },
+      {
+        "id": "015038beefd9e42fc72c32379742203c40ca0e9a",
+        "title": "chore(release): prepare version 1.10.1 and build 63",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
       }
     ]
   },
