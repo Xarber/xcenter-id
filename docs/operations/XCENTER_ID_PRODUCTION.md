@@ -441,3 +441,20 @@ To connect the appliance, a GitHub repository administrator can create the `prod
 The first live run requires the authorized appliance route and a verified installer candidate. The existing operational cutover and rollback procedure still applies. Before enabling automatic activation, verify isolated database snapshots and rollback, candidate health, Nginx validation, signed desktop and mobile activation, and the web-only path on the appliance.
 
 Preflight compares the live web revision with the tested candidate's API source, data layer and appliance runtime definition. A changed runtime calls for web and API staging together. A matching runtime is a candidate for web-only staging after confirming the running API revision on the appliance. The exact 1.9.14 candidate changes API runtime files.
+
+## Operator-staged cutover
+
+After GitHub verifies the candidate, stage the exact signed web export and compatible API in the existing versioned deployment layout. Use isolated SQLite snapshots for API staging and probe the candidate on a free loopback port. Keep the prior web/API service available. Review database migration compatibility before approving a cutover. Use a forward fix or explicit operator recovery for a migration that cannot roll back safely.
+
+Install the root-owned `production-cutover.sh` and `production-readiness.sh` together in an appliance-managed directory. In `/srv/xcenter/data/.xcenter-id-releases/<revision>/approved-cutover`, write four lines in this order.
+
+```text
+run=<verified main production run ID>
+attempt=<verified run attempt>
+previous=<current 40-character web revision>
+port=<staged loopback port>
+```
+
+The versioned directory, its parent and the approval file must be root-owned and protected against non-root writes. The local operator can invoke the fixed command as `production-cutover.sh "deploy <run> <attempt> <revision>"`. The optional GitHub dispatch uses the separate `production-cutover` environment after the existing candidate verification job. Restrict that environment to `main`, require approval and use a separate `XID_APPLIANCE_CUTOVER_KEY` bound to this command only. Reuse the pinned host identity. Keep the preflight connection read-only.
+
+The cutover takes an appliance lock, verifies the candidate and a fresh checked online backup, then replaces the single issuer upstream and reloads validated Nginx. Use the existing manual procedure if the live issuer configuration has multiple upstreams or a different site layout. A failed public check restores the prior issuer configuration and verifies the previous revision. The script retains both the prior service and the backup receipt alongside the cutover result. It leaves sample-site routing, mail listeners and SQLite state under the existing operator policies.
