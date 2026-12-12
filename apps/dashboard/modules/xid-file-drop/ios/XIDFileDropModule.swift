@@ -18,11 +18,63 @@ public class XIDFileDropModule: Module {
       ]
     }
 
+    AsyncFunction("offlineDirectory") { (owner: String) throws -> String in
+      try offlineDirectory(owner).absoluteString
+    }
+
+    AsyncFunction("commitOfflineFile") { (owner: String, temporary: String, destination: String) in
+      let directory = try offlineDirectory(owner)
+      guard temporary.range(of: #"^pending-[a-f0-9-]{36}$"#, options: .regularExpression) != nil,
+            destination.range(of: #"^[a-f0-9-]{36}(-[a-f0-9]{64}\.(mp3|m4a|aac|ogg|flac|aiff|jpg)|\.json)$"#, options: .regularExpression) != nil else {
+        throw CocoaError(.fileWriteInvalidFileName)
+      }
+      let source = directory.appendingPathComponent(temporary)
+      let target = directory.appendingPathComponent(destination)
+      let manager = FileManager.default
+      let sourceValues = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+      guard sourceValues.isRegularFile == true, sourceValues.isSymbolicLink != true else {
+        throw CocoaError(.fileReadUnsupportedScheme)
+      }
+      if manager.fileExists(atPath: target.path) {
+        let targetValues = try target.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard targetValues.isRegularFile == true, targetValues.isSymbolicLink != true else {
+          throw CocoaError(.fileWriteInvalidFileName)
+        }
+        _ = try manager.replaceItemAt(target, withItemAt: source)
+      } else {
+        try manager.moveItem(at: source, to: target)
+      }
+      try manager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: target.path)
+    }
+
     View(XIDFileDropView.self) {
       Events("onFile", "onFailure", "onDrag")
       Prop("maxBytes") { (view, value: Double) in view.maxBytes = max(0, value) }
     }
   }
+}
+
+private func offlineDirectory(_ owner: String) throws -> URL {
+  guard UUID(uuidString: owner) != nil else { throw CocoaError(.fileWriteInvalidFileName) }
+  let manager = FileManager.default
+  let base = try manager.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                             appropriateFor: nil, create: true)
+  var root = base.appendingPathComponent("XCenterOfflineMusic", isDirectory: true)
+  try manager.createDirectory(at: root, withIntermediateDirectories: true)
+  guard try root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+    throw CocoaError(.fileWriteInvalidFileName)
+  }
+  var options = URLResourceValues()
+  options.isExcludedFromBackup = true
+  try root.setResourceValues(options)
+  let directory = root.appendingPathComponent(owner.lowercased(), isDirectory: true)
+  try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+  guard try directory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+    throw CocoaError(.fileWriteInvalidFileName)
+  }
+  try manager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                            ofItemAtPath: directory.path)
+  return directory
 }
 
 final class XIDFileDropView: ExpoView, UIDropInteractionDelegate {

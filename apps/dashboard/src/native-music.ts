@@ -1,3 +1,5 @@
+import {getNetworkStateAsync} from 'expo-network';
+import {activeOfflineOwner,getNativeOfflineSource,nativeOfflineTracks,type DeviceOfflineTrack} from './native-offline-music';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {AppState,Platform} from 'react-native';
 import {Directory,File,Paths} from 'expo-file-system';
@@ -17,6 +19,7 @@ export type MusicTrack={
   name:string;
   size:number;
   favorite?:boolean;
+  sha256?:string;
 };
 
 export type MusicDetails={
@@ -45,6 +48,7 @@ type Session={
   pausedSince:number|null;
   pausedTimer:ReturnType<typeof setTimeout>|null;
   tracks:MusicTrack[];
+  offline:Map<string,DeviceOfflineTrack>;
   originalOrder:string[];
   playlist:AudioPlaylist;
   listeners:{remove():void}[];
@@ -800,15 +804,24 @@ export function usePersistentMusic(token:string|null){
     const position=shuffleChange?.playlist.currentTime??0;
     const wasPlaying=shuffleChange?shuffleChange.playlist.playing:autoplay;
     const loop=sameQueue?.playlist.loop??'none';
+    const candidates=kind==='music'?await activeOfflineOwner(credential).then(owner=>
+      owner?nativeOfflineTracks(owner,credential):[]
+    ).catch(()=>[]):[];
+    if(scope.current!==credential||generation.current!==requestGeneration||signal?.aborted)return;
+    const downloads=new Map(candidates.filter(track=>track.folder===libraryId).map(track=>[track.id,track]));
+    const offline=new Map<string,DeviceOfflineTrack>();
+    const sources=await Promise.all(tracks.map(async track=>{
+      const stored=downloads.get(track.id);
+      if(stored&&track.sha256===stored.sha256){
+        const uri=await getNativeOfflineSource(stored,credential).catch(()=>null);
+        if(uri){offline.set(track.id,stored);return {uri,name:fallbackTitle(track)};}
+      }
+      return {uri:accountHost+'/account/files/'+track.id+'?media=1',name:fallbackTitle(track),
+        headers:{Authorization:'Bearer '+credential,'X-AuthNJS-Native':'account-manager'}};
+    }));
+    if(scope.current!==credential||generation.current!==requestGeneration||signal?.aborted)return;
     const playlist=createAudioPlaylist({
-      sources:tracks.map(track=>({
-        uri:accountHost+'/account/files/'+track.id+'?media=1',
-        name:fallbackTitle(track),
-        headers:{
-          Authorization:'Bearer '+credential,
-          'X-AuthNJS-Native':'account-manager'
-        }
-      })),
+      sources,
       updateInterval:250,
       loop
     });
@@ -823,6 +836,7 @@ export function usePersistentMusic(token:string|null){
       pausedSince:null,
       pausedTimer:null,
       tracks,
+      offline,
       originalOrder:original.map(track=>track.id),
       playlist,
       listeners:[],
@@ -851,6 +865,8 @@ export function usePersistentMusic(token:string|null){
               return;
             }
 
+            const stored=current.offline.get(current.tracks[status.currentIndex]?.id);
+            if(stored&&stored.leaseExpiresAt<=Date.now()){dispose();return;}
             void handleSystemFavorite(current,status);
 
             updateMetadata(current,status);
@@ -914,7 +930,11 @@ export function usePersistentMusic(token:string|null){
 
       // Stop rather than continue through a queue that
       // includes moved, deleted or inaccessible files.
-      if(current.tracks.some(item=>!byId.has(item.id))){
+      if(current.tracks.some(item=>{
+        const latest=byId.get(item.id);
+        const stored=current.offline.get(item.id);
+        return !latest||!!stored&&(stored.leaseExpiresAt<=Date.now()||stored.sha256!==latest.sha256);
+      })){
         dispose();
         return;
       }
@@ -929,10 +949,10 @@ export function usePersistentMusic(token:string|null){
 
       publish(current,current.playlist.currentStatus);
     }catch{
-      if(
-        session.current===current&&
-        scope.current===credential
-      )dispose();
+      const network=await getNetworkStateAsync().catch(()=>null);
+      const stored=current.offline.get(current.tracks[current.playlist.currentIndex]?.id);
+      if((network?.isConnected===false||network?.isInternetReachable===false)&&stored&&stored.leaseExpiresAt>Date.now())return;
+      if(session.current===current&&scope.current===credential)dispose();
     }
   }
 

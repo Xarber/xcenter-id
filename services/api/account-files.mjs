@@ -1,3 +1,4 @@
+import {lyricsLimit,openLyrics,parseLyrics} from './music-lyrics.mjs';
 import {modelPreviewLimit,previewModel} from './model-library.mjs';
 import {officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
 import {vectorLimit,vectorPreview} from './vector-library.mjs';
@@ -88,6 +89,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   const secure=openSecureFolders({db,key,origin,accounts,protectContents:(owner,folder)=>
     clearFolderShares.run(owner,JSON.stringify(subtree.all(owner,folder,owner).map(row=>row.id)))});
   const transfers=openFileTransfers(db,key);
+  const lyrics=openLyrics(db,key);
   const digests=openFileDigests(db,key,'user_files');
   const hasDiskRoom=()=>{
     if(database===':memory:')return true;
@@ -436,7 +438,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
 
   let audioMetadataCount=0;
 
-  async function audioPreviewMetadata(res,row,authorized,guard){
+  async function audioPreviewMetadata(res,row,authorized,guard,lyricsOnly=false){
     const detected=detectLibraryFile(
       firstBytes(row),
       unpack(row,false).name
@@ -446,7 +448,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       return json(res,415,{error:'Audio metadata unavailable.'});
 
     if(row.size>audioMetadataLimit)
-      return json(res,200,{});
+      return json(res,200,lyricsOnly?{lyrics:null}:{});
 
     if(audioMetadataCount>=1)
       return json(res,429,{error:'Audio metadata is temporarily busy.'});
@@ -466,7 +468,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const metadata=await readAudioMetadata(
         original,
         detected.mime,
-        detected.kind==='music'
+        detected.kind==='music'&&!lyricsOnly,
+        lyricsOnly
       ).catch(()=>({}));
 
       const current=select.get(row.owner,row.id);
@@ -477,6 +480,13 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
          revision(current)!==revision(row))
         return json(res,404,{error:'File unavailable.'});
 
+      if(lyricsOnly){
+        let document=null;
+        if(metadata.lyrics){
+          try{document={...parseLyrics(metadata.lyrics,'auto'),source:'embedded'};}catch{}
+        }
+        return json(res,200,{lyrics:document});
+      }
       return json(res,200,metadata);
     }finally{
       audioMetadataCount--;
@@ -1477,6 +1487,23 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const row=individual&&select.get(owner,id);
       if(!row||guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
       const parentKind=folderKindOf(owner,folderForFile.get(id)?.folder);
+      if(!delegated&&!mount&&!finderView&&query.get('offlineDescriptor')==='1'){
+        if(protectedFile(owner,id))return json(res,404,{error:'This file is unavailable for managed offline storage.'});
+        const entry=await describe(owner,id);
+        if(!await stillAuthorized()||!entry||guardFile(id)||protectedFile(owner,id)){
+          return json(res,404,{error:'File unavailable.'});
+        }
+        const folder=folderForFile.get(id)?.folder??null;
+        return json(res,200,{id:entry.id,owner,name:entry.name,size:entry.size,sha256:entry.sha256,
+          folder,kind:folderKindOf(owner,folder),leaseExpiresAt:Date.now()+24*60*60*1000});
+      }
+      if(!delegated&&!mount&&!finderView&&query.get('lyrics')==='1'&&parentKind==='music'){
+        const entry=await describe(owner,id);
+        if(!entry||!await stillAuthorized()||guardFile(id))return json(res,404,{error:'Track unavailable.'});
+        const saved=lyrics.read(owner,id,entry.sha256);
+        if(saved)return json(res,200,{lyrics:saved});
+        return audioPreviewMetadata(res,row,stillAuthorized,()=>guardFile(id),true);
+      }
       if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&parentKind==='photos')return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
       if(!delegated&&!mount&&!finderView&&query.get('text')==='1'&&['notes','code'].includes(parentKind??''))return textPreview(res,row,stillAuthorized,()=>guardFile(id),parentKind);
       if(!delegated&&!mount&&!finderView&&query.get('document')==='1'&&['spreadsheets','presentations','models'].includes(parentKind)){
@@ -1533,6 +1560,35 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
     if(!delegated&&(!(accounts.allowsMutation?.(req) ?? req.headers.origin===origin)||req.headers['x-authnjs-request']!=='account-consent')){
       return json(res,403,{error:'Only the account manager can change your files.'});
+    }
+    if(!delegated&&!mount&&!finderView&&individual&&!folderItem&&query.get('lyrics')==='1'&&['PUT','DELETE'].includes(req.method)){
+      const row=select.get(owner,id);
+      if(!row||guardFile(id,false,true)||folderKindOf(owner,folderForFile.get(id)?.folder)!=='music'){
+        return json(res,404,{error:'Track unavailable.'});
+      }
+      if(req.method==='DELETE'){
+        lyrics.remove(owner,id);
+        return json(res,200,{ok:true});
+      }
+      let parsed;
+      try{
+        const input=await readInput(req,lyricsLimit*2);
+        let text=input?.content;
+        if(typeof input?.base64==='string'){
+          const bytes=Buffer.from(input.base64,'base64');
+          if(bytes.length>lyricsLimit||bytes.toString('base64')!==input.base64)throw new Error('Invalid lyrics encoding.');
+          text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+        }
+        parsed={...parseLyrics(text,input?.format),source:'imported'};
+      }catch{return json(res,422,{error:'Choose a valid TTML, LRC or plain text lyrics file under 128 KB.'});}
+      const entry=await describe(owner,id);
+      if(!await stillAuthorized()||!entry||guardFile(id)||folderKindOf(owner,folderForFile.get(id)?.folder)!=='music'){
+        return json(res,404,{error:'Track unavailable.'});
+      }
+      const current=select.get(owner,id);
+      if(!current||revision(current)!==revision(row))return json(res,409,{error:'Track changed. Refresh and retry.'});
+      lyrics.write(owner,id,entry.sha256,parsed);
+      return json(res,200,{lyrics:parsed});
     }
     if(req.method==='DELETE'&&individual&&folderItem){
       const recursive=(!delegated||new URL(req.url,origin).searchParams.get('recursive')==='1')&&new URL(req.url,origin).searchParams.get('recursive')==='1';

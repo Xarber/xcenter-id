@@ -1,3 +1,5 @@
+import {useOfflineLibrary} from './offline-library.web';
+import LyricsPanel from './LyricsPanel.web';
 import LibraryDocument from './LibraryDocument.web';
 import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
@@ -9,8 +11,9 @@ import {useWebAudio,useWebAudioState} from './web-audio-context.web';
 
 export type LibraryEntry={id:string;name:string;size:number;favorite?:boolean;writable?:boolean};
 
-export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId}:{
+export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineOwner,offlineFolder}:{
   persistentLibraryId?:string;
+  offlineOwner?:string;offlineFolder?:string;
   kind:LibraryKind;items:LibraryEntry[];mediaBase:string;apiPrefix:string;canEdit:boolean;
   selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
   onDownload:(item:LibraryEntry)=>void;onDelete?:(item:LibraryEntry)=>void;onReplace?:(item:LibraryEntry)=>void;
@@ -68,6 +71,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   }
 
   const [shuffleOrder,setShuffleOrder]=useState<string[]|null>(null);
+  const [lyricsOpen,setLyricsOpen]=useState(false);
   const [localRepeat,setLocalRepeat]=useState<PlaybackRepeat>('none');
   const autoplayTrack=useRef<string|null>(null);
   const [localPlaying,setPlaying]=useState(false);
@@ -161,20 +165,22 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     return favoriteOverrides[item.id]??!!item.favorite;
   }
 
-  const visibleItems=libraryFavorites&&favoritesOnly&&!selection
-    ?items.filter(isFavorite):items;
+  const offline=useOfflineLibrary(kind==='music'?offlineOwner:undefined,kind==='music'?offlineFolder:undefined);
+  const offlineAvailable=kind==='music'&&!!offlineOwner&&!!offlineFolder;
+  const downloaded=new Map(offline.tracks.map(track=>[track.id,track]));
+  const visibleItems=(libraryFavorites&&favoritesOnly&&!selection?items.filter(isFavorite):items)
+    .filter(item=>!offline.downloadedOnly||!!selection||(downloaded.get(item.id)?.leaseExpiresAt??0)>Date.now());
 
   useEffect(()=>{
     if(
-      !libraryFavorites||
-      !favoritesOnly||
+      (!(libraryFavorites&&favoritesOnly)&&!offline.downloadedOnly)||
       selection||
       !visibleItems.length
     )return;
 
     if(!visibleItems.some(item=>item.id===selected))
       setSelected(visibleItems[0].id);
-  },[libraryFavorites,favoritesOnly,selection,visibleItems,selected]);
+  },[libraryFavorites,favoritesOnly,offline.downloadedOnly,selection,visibleItems,selected]);
 
 
   async function toggleFavorite(item:LibraryEntry){
@@ -459,6 +465,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
       libraryId:persistentLibraryId,
       kind,
       favoritesOnly:libraryFavorites&&favoritesOnly&&!selection,
+      offlineIds:offline.tracks.filter(item=>item.leaseExpiresAt>Date.now()).map(item=>item.id),
       tracks:visibleItems.map(item=>({
         ...item,favorite:isFavorite(item)
       }))
@@ -555,6 +562,33 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const fill=duration>0?Math.min(100,Math.max(0,(time/duration)*100)):0;
 
   return <section className="xc-library-viewer" aria-label={libraryLabel(kind)}>
+    {offlineAvailable&&<section aria-label="Offline Music" className="xc-stack">
+      <div className="xc-actions">
+        <button type="button" className="xc-button xc-secondary" disabled={!!offline.progress||!items.length}
+          onClick={()=>void offline.download(items.filter(item=>(downloaded.get(item.id)?.leaseExpiresAt??0)<=Date.now()).map(item=>item.id))}>Keep library downloaded</button>
+        <button type="button" className="xc-button xc-secondary" aria-pressed={offline.downloadedOnly}
+          onClick={()=>offline.setDownloadedOnly(value=>!value)}>Downloaded only</button>
+        <label><input type="checkbox" checked={offline.wifiOnly} onChange={event=>offline.changeWifiOnly(event.currentTarget.checked)}/> Wi-Fi only</label>
+      </div>
+      {!!offline.tracks.length&&<p>{offline.tracks.length} downloads · {formatBytes(offline.tracks.reduce((sum,track)=>sum+track.size,0))}</p>}
+      {offline.progress&&<div className="xc-actions" role="status">
+        <progress value={offline.progress.received} max={Math.max(1,offline.progress.size)} aria-label="Download progress"/>
+        <button type="button" className="xc-button xc-secondary" onClick={offline.cancel}>Cancel download</button>
+      </div>}
+      {offline.error&&<p role="alert">{offline.error}</p>}
+      {active&&<div className="xc-actions">
+        <button type="button" className="xc-button xc-secondary" disabled={!!offline.progress}
+          onClick={()=>void offline.download([active.id])}>
+          {downloaded.has(active.id)?'Refresh download':'Keep this track downloaded'}
+        </button>
+        {downloaded.has(active.id)&&<>
+          <span>{downloaded.get(active.id)!.leaseExpiresAt>Date.now()?'Downloaded':'Download expired'}</span>
+          <button type="button" className="xc-button xc-secondary" disabled={!!offline.progress}
+            onClick={()=>void offline.remove(active.id)}>Remove download</button>
+        </>}
+      </div>}
+    </section>}
+
     <div className="xc-library-bar">
       <span>{kind==='music'?<Music size={17}/>:kind==='recordings'?<Mic size={17}/>:kind==='pdfs'?<BookOpen size={17}/>:kind==='code'?<Code2 size={17}/>:kind==='zip'?<Archive size={17}/>:<FileText size={17}/>} {libraryLabel(kind)} · {items.length} {items.length===1?'item':'items'}</span>
       <div className="xc-actions">
@@ -713,6 +747,11 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
         </header>
 
         {audio&&<div className="xc-audio-card">
+          {kind==='music'&&apiPrefix==='files'&&<button type="button" className="xc-button xc-secondary"
+            aria-pressed={lyricsOpen} onClick={()=>setLyricsOpen(value=>!value)}>{lyricsOpen?'Show artwork':'Show lyrics'}</button>}
+          {lyricsOpen&&kind==='music'&&apiPrefix==='files'?<LyricsPanel key={active.id} path={apiPrefix+'/'+active.id} time={time}
+            onSeek={seconds=>{if(managed){if(ownedTrack)webAudio?.seek(seconds);}
+              else if(audioRef.current)audioRef.current.currentTime=seconds;}}/>:
           <div className="xc-audio-presentation">
             <div className="xc-audio-artwork" aria-hidden="true">
               {kind==='music'&&trackDetails?.artwork?
@@ -737,7 +776,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
                     .filter(Boolean).join(' · ')}
                 </span>}
             </div>
-          </div>
+          </div>}
           {!managed&&<audio key={active.id} ref={audioRef} src={mediaBase+'/'+active.id+'?media=1'} preload="metadata" muted={muted}
             onPlay={event=>{
               if(claimLocalAudio(event.currentTarget))

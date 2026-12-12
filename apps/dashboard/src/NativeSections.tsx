@@ -1,3 +1,4 @@
+import NativeOfflineDownloads from './NativeOfflineDownloads';
 import DavContactLink from './DavContactLink';
 import FriendContactLink from './FriendContactLink';
 import {
@@ -952,6 +953,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           onDelete={item=>confirm('Remove file?','This permanently removes the file.',()=>run(()=>mutate('files/'+item.id,{},'DELETE'),'File removed.'))}
           onCreateNote={async(name,noteContent)=>{const b64=btoa(unescape(encodeURIComponent(noteContent)));await api('files',{name,folder,content:b64},'POST');await refreshFiles();}}
           onRefresh={refreshFiles} colors={colors}/>}
+        {folderKind==='music'&&folder&&account.id&&files&&!files.breadcrumbs.some(item=>item.secure||item.hidden)&&
+          <NativeOfflineDownloads owner={account.id} token={token} folder={folder} items={files.files} colors={colors}/>}
         <View style={styles.actions}>{selection.selection?<>{button(selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All',()=>selection.select(picked.length===selectable.length?[]:selectable),selection.working)}{button('Cancel',selection.cancel,selection.working)}<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{picked.length} selected</Text></>:button('Select',()=>{setCreatingFolder(false);setRenameEntry(null);setSharing('');selection.select([]);},!selectable.length||busy)}</View>
         {selection.selection&&<View style={styles.actions}>
           {button('Move',()=>{setMoveTarget(folder);void api('files/destinations').then(result=>{setFileDestinations(result.folders);setBulkAction('move');}).catch(report);},!canMutate||selection.working)}

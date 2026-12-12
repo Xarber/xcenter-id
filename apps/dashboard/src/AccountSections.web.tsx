@@ -121,9 +121,10 @@ function PhotoPreview({
 }
 
 export function FilesPage({
-  summary=false,onOrdinaryRoute
+  summary=false,onOrdinaryRoute,offlineOwner
 }:{
   summary?:boolean;
+  offlineOwner?:string;
   onOrdinaryRoute?:(route:string|null)=>void;
 }){
   const confirmAction=useConfirmDialog();
@@ -617,6 +618,8 @@ export function FilesPage({
       {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(value=>!value)}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
       {specializedLibrary&&folderKind&&<LibraryViewer
         key={folder??'root'}
+        offlineOwner={folder&&state&&!state.breadcrumbs.some(item=>item.secure||item.hidden)?offlineOwner:undefined}
+        offlineFolder={folder??undefined}
         persistentLibraryId={
           folder&&state&&
           !state.breadcrumbs.some(item=>item.secure||item.hidden)

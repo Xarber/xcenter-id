@@ -1,3 +1,4 @@
+import LyricsPanel from './LyricsPanel';
 import LibraryDocument from './LibraryDocument';
 import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
 import {useEffect,useRef,useState} from 'react';
@@ -149,6 +150,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const tokenColor=(t:CodeTokenType)=>t==='keyword'?(dark?'#c4b5fd':'#7c3aed'):t==='string'?(dark?'#86efac':'#15803d'):t==='comment'?colors.muted:t==='number'?(dark?'#fcd34d':'#b45309'):t==='type'?(dark?'#7dd3fc':'#0369a1'):colors.ink;
 
   const [shuffleOrder,setShuffleOrder]=useState<string[]|null>(null);
+  const [lyricsOpen,setLyricsOpen]=useState(false);
   const [localRepeat,setLocalRepeat]=useState<PlaybackRepeat>('none');
   const autoplayTrack=useRef<string|null>(null);
   const audio=(kind==='music'||kind==='recordings')&&(mode==='preview'||!onOpenPreview);
@@ -824,6 +826,12 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           gap:10,
           padding:8
         }}>
+          {kind==='music'&&apiPathPrefix==='files'&&<Pressable accessibilityRole="button" accessibilityState={{selected:lyricsOpen}}
+            onPress={()=>setLyricsOpen(value=>!value)}><Text style={{color:colors.accent,padding:8}}>
+              {lyricsOpen?'Show artwork':'Show lyrics'}
+            </Text></Pressable>}
+          {lyricsOpen&&kind==='music'&&apiPathPrefix==='files'?<LyricsPanel key={active.id} path={apiPathPrefix+'/'+active.id}
+            time={currentTime} request={request} colors={colors} onSeek={seekPlayback}/>:
           <View style={{
             flex:mode==='preview'?1:undefined,
             minHeight:0,
@@ -888,7 +896,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
                 {[details.artist,details.album]
                   .filter(Boolean).join(' · ')}
               </Text>}
-          </View>
+          </View>}
 
           <View style={{
             flexDirection:'row',

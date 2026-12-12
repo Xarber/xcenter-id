@@ -5,6 +5,7 @@ export type WebAudioTrack={
   name:string;
   size:number;
   favorite?:boolean;
+  sha256?:string;
 };
 
 export type WebAudioDetails={
@@ -20,6 +21,7 @@ export type WebAudioQueue={
   kind:'music'|'recordings';
   favoritesOnly:boolean;
   tracks:readonly WebAudioTrack[];
+  offlineIds?:readonly string[];
 };
 
 export type WebAudioState={
@@ -50,6 +52,10 @@ type Dependencies={
   createAudio:()=>HTMLAudioElement;
   mediaSession:()=>MediaSession|undefined;
   createMetadata:(details:MediaMetadataInit)=>MediaMetadata;
+  online?:()=>boolean;
+  offlineSource?:(owner:string,folder:string,file:string)=>Promise<{url:string;expires:number;sha256:string;dispose:()=>void}|null>;
+  offlineQueue?:(owner:string,folder:string)=>Promise<readonly WebAudioTrack[]>;
+
 };
 
 const empty:WebAudioState={
@@ -100,6 +106,10 @@ export class WebAudioSession{
   private listeners=new Set<()=>void>();
 
   private queue:WebAudioTrack[]=[];
+  private offlineIds=new Set<string>();
+  private localSource:Awaited<ReturnType<NonNullable<Dependencies['offlineSource']>>>=null;
+  private leaseTimer:ReturnType<typeof setTimeout>|null=null;
+
   private originalQueue:WebAudioTrack[]=[];
   private audio:HTMLAudioElement|null=null;
 
@@ -647,16 +657,43 @@ export class WebAudioSession{
       error:''
     });
 
-    audio.src='/account/files/'+track.id+'?media=1';
+    this.releaseLocalSource();
+    const epoch=this.epoch;
+    const start=(source:string)=>{
+      audio.src=source;
+      this.updateMetadata();
+      audio.load();
+      if(this.dependencies.online?.()!==false)this.loadDetails(track);
+      if(autoplay)this.resume();
+      else if(this.ownsSystemControls)this.markPaused();
+    };
+    const streaming=()=>start('/account/files/'+track.id+'?media=1');
+    const offline=this.dependencies.online?.()===false;
+    const scope=this.scope,folder=this.state.libraryId;
+    if(this.state.kind==='music'&&scope&&folder&&this.dependencies.offlineSource&&(offline||this.offlineIds.has(track.id))){
+      audio.removeAttribute('src');
+      audio.load();
+      void this.dependencies.offlineSource(scope,folder,track.id).catch(()=>null).then(source=>{
+        if(this.epoch!==epoch||this.audio!==audio){source?.dispose();return;}
+        if(!source){
+          if(!offline)streaming();
+          else this.stop('This track is not available offline.');
+          return;
+        }
+        this.localSource=source;
+        this.leaseTimer=setTimeout(()=>{
+          if(this.localSource===source)this.stop('The offline download expired. Refresh it while connected.');
+        },Math.max(0,source.expires-Date.now()));
+        start(source.url);
+      });
+    }else streaming();
+  }
 
-    this.updateMetadata();
-
-    audio.load();
-
-    this.loadDetails(track);
-
-    if(autoplay)this.resume();
-    else if(this.ownsSystemControls)this.markPaused();
+  private releaseLocalSource(){
+    this.localSource?.dispose();
+    this.localSource=null;
+    if(this.leaseTimer!==null)clearTimeout(this.leaseTimer);
+    this.leaseTimer=null;
   }
 
   open(
@@ -702,6 +739,7 @@ export class WebAudioSession{
 
     const previousOrder=this.queue.map(item=>item.id);
     this.originalQueue=tracks;
+    this.offlineIds=new Set(selection.offlineIds??[]);
     const available=new Map(tracks.map(track=>[track.id,track]));
     const retained=previousOrder.flatMap(key=>{
       const item=available.get(key);
@@ -868,6 +906,12 @@ export class WebAudioSession{
       this.state.libraryId===libraryId;
 
     try{
+      if(kind==='music'&&this.dependencies.online?.()===false&&this.dependencies.offlineQueue){
+        const tracks=await this.dependencies.offlineQueue(scope,libraryId);
+        if(!stillCurrent())return false;
+        this.syncLibrary(libraryId,tracks);
+        return stillCurrent()&&!!this.state.track;
+      }
       const identity=await this.dependencies.request('me');
 
       if(!stillCurrent())return false;
@@ -904,9 +948,14 @@ export class WebAudioSession{
         return false;
       }
 
-      this.syncLibrary(
-        libraryId,listing.files
-      );
+      if(this.localSource){
+        const current=listing.files.find((entry:WebAudioTrack)=>entry.id===this.state.track?.id);
+        if(current?.sha256&&current.sha256!==this.localSource.sha256){
+          this.stop('The downloaded track changed. Refresh its offline copy.');
+          return false;
+        }
+      }
+      this.syncLibrary(libraryId,listing.files);
 
       return stillCurrent()&&!!this.state.track;
     }catch{
@@ -1017,6 +1066,8 @@ export class WebAudioSession{
     }
 
     this.clearSystemControls();
+    this.releaseLocalSource();
+    this.offlineIds.clear();
 
     this.queue=[];
     this.originalQueue=[];

@@ -1,3 +1,4 @@
+import {clearOfflineTracks} from './offline-music.web';
 import DavSettings from './DavSettings.web';
 import {primaryTabFor} from './native-navigation';
 import DesktopEnrollment from './DesktopEnrollment.web';
@@ -843,7 +844,10 @@ export default function WebApp(){
     <button className="xc-button xc-secondary" onClick={()=>window.location.reload()}>Check again</button>
     <button className="xc-button xc-secondary" onClick={()=>{
       webAudio.stop();
-      void api('logout',{}).then(()=>window.location.assign('/signin')).catch(error=>setNotice(error.message));
+      void api('logout',{}).then(async()=>{
+        if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});
+        window.location.assign('/signin');
+      }).catch(error=>setNotice(error.message));
     }}>Sign out</button>
     {notice&&<p role="alert">{notice}</p>}</main>;
   if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice} onCancel={()=>window.location.replace(cancelAddAccount(continuation,new URLSearchParams(location.search).get('returnTo'),location.origin))}/>{startupPanels}</>;
@@ -929,6 +933,7 @@ export default function WebApp(){
   else if(page==='files'||page==='storage')content=<FilesPage
     key={page}
     summary={page==='storage'}
+    offlineOwner={account.id}
     onOrdinaryRoute={page==='files'?value=>{
       if(location.pathname==='/files')
         ordinaryFileRoute.current=value;
@@ -973,7 +978,7 @@ export default function WebApp(){
       <button className="xc-button xc-secondary" type="button" onClick={()=>setDeleteText('')}>Delete account</button></div>
     {deleteText!==null&&<form className="xc-stack" onSubmit={event=>{
       event.preventDefault();setBusy(true);setNotice('');
-      void (async()=>{await confirmIdentity();webAudio.stop();const result=await api('delete',{confirmation:deleteText});const signaled=await removeFolderPasskeys(result.removedCredentials,result.credentialCleanup);window.location.replace(!signaled&&result.credentialCleanup?'/passkey-cleanup#'+result.credentialCleanup:'/signin');})()
+      void (async()=>{await confirmIdentity();webAudio.stop();const result=await api('delete',{confirmation:deleteText});if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});const signaled=await removeFolderPasskeys(result.removedCredentials,result.credentialCleanup);window.location.replace(!signaled&&result.credentialCleanup?'/passkey-cleanup#'+result.credentialCleanup:'/signin');})()
         .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
     }}>
       <p>This revokes your sessions and removes your profile, account files, mail, and linked app data.</p>
@@ -1045,7 +1050,10 @@ export default function WebApp(){
           <button type="button" className="xc-icon-link" aria-label="Sign out" title="Sign out"
             onClick={()=>{
       webAudio.stop();
-      void api('logout',{}).then(()=>window.location.assign('/signin')).catch(error=>setNotice(error.message));
+      void api('logout',{}).then(async()=>{
+        if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});
+        window.location.assign('/signin');
+      }).catch(error=>setNotice(error.message));
     }}><LogOut size={18}/></button>
         </div>
       </div>

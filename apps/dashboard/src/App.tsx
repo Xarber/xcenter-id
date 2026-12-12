@@ -1,3 +1,6 @@
+import OfflineMusicHome from './OfflineMusicHome';
+import {getNetworkStateAsync} from 'expo-network';
+import {activeOfflineOwner,clearNativeDownloads,nativeOfflineTracks,type DeviceOfflineTrack} from './native-offline-music';
 import DavSettings from './DavSettings';
 import {isAuthenticationCallback} from './native-callback';
 import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links';
@@ -124,6 +127,7 @@ function NativeAccount() {
 
   const [token,setToken]=useState<string|null>(null);
   const [account,setAccount]=useState<Account|null>(null);
+  const [offline,setOffline]=useState<{token:string;tracks:DeviceOfflineTrack[]}>();
   const [locked,setLocked]=useState(false);
 
   const navigationScope=
@@ -509,6 +513,10 @@ function NativeAccount() {
   }
   async function forget(value:string){
     if(activeRef.current!==value)return;
+    const owner=await activeOfflineOwner(value);
+    if(owner)await clearNativeDownloads(owner,value).catch(()=>{});
+    if(activeRef.current!==value)return;
+    setOffline(undefined);
     await remember(null,storedRef.current.filter(entry=>entry.token!==value));
     closeSidebar();setSidebarOpen(false);setSwitching(false);setAccount(null);setToken(null);setLocked(false);resetNavigation();developerPanel.hide();setSampleMode(false);
   }
@@ -516,6 +524,9 @@ function NativeAccount() {
     const result=await nativeRequest('me',value);
     if(!select&&activeRef.current!==value)return;
     if(result.locked){
+      setOffline(undefined);
+      const owner=await activeOfflineOwner(value);
+      if(owner)await clearNativeDownloads(owner,value).catch(()=>{});
       invalidateShareUploadSession();
 
       if(select)await remember(value,storedRef.current);
@@ -541,7 +552,7 @@ function NativeAccount() {
     const next=existing?storedRef.current.map(item=>item===existing?entry:item):[...storedRef.current,entry];
     if(select||JSON.stringify(next)!==JSON.stringify(storedRef.current))await remember(value,next);
     if(existing&&existing.token!==value)void nativeRequest('logout',existing.token,{}).catch(()=>{});
-    setLocked(false);setToken(value);setAccount(result.account);
+    setOffline(undefined);setLocked(false);setToken(value);setAccount(result.account);
 
     if(person?.username)
       provisionShareUploadSession(value,person.username);
@@ -551,9 +562,19 @@ function NativeAccount() {
   useEffect(()=>{
     void readStoredAccounts().then(async saved=>{
       setStoredAccounts(saved.entries);activeRef.current=saved.active;
-      if(saved.active)
-        await load(saved.active);
-      else
+      if(saved.active){
+        try{await load(saved.active);}
+        catch(error){
+          if(error instanceof AccountRequestError)throw error;
+          const network=await getNetworkStateAsync().catch(()=>null);
+          if(network?.isConnected!==false&&network?.isInternetReachable!==false)throw error;
+          const owner=await activeOfflineOwner(saved.active);
+          const tracks=owner?await nativeOfflineTracks(owner,saved.active):[];
+          const eligible=tracks.filter(track=>track.leaseExpiresAt>Date.now());
+          if(!eligible.length)throw error;
+          if(activeRef.current===saved.active)setOffline({token:saved.active,tracks:eligible});
+        }
+      }else
         invalidateShareUploadSession();
     }).catch(()=>setError('Could not restore your session. Sign in to try again.'))
       .finally(()=>setLoading(false));
@@ -631,6 +652,12 @@ function NativeAccount() {
     </View>;
   }
   const signedOut=!loading&&!locked&&(!token||!account);
+  if(offline&&!account&&!locked&&!loading)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
+    <OfflineMusicHome token={offline.token} tracks={offline.tracks} colors={colors}
+      reconnect={()=>void load(offline.token).catch(()=>setError('Still offline. Reconnect and try again.'))}
+      forget={()=>void forget(offline.token).catch(()=>setError('Could not remove the offline session.'))}/>
+    {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger,padding:16}}>{error}</Text>}
+  </SafeAreaView>;
   if(intro)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
     <ScrollView contentContainerStyle={[styles.content,styles.tour]}>
       <Image source={require('../public/authnjs-192.png')} accessibilityLabel="X-Center ID" style={styles.tourLogo}/>

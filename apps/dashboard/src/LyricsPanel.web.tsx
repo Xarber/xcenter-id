@@ -1,0 +1,60 @@
+import {useEffect,useRef} from 'react';
+import {api} from './web-account';
+import {lyricFormat,lyricSegments,useLyrics} from './lyrics-player';
+
+export default function LyricsPanel({path,time,onSeek}:{
+  path:string;time:number;onSeek:(seconds:number)=>void;
+}){
+  const player=useLyrics(path,time,api);
+  const scroll=useRef<HTMLDivElement>(null);
+  const rows=useRef(new Map<number,HTMLDivElement>());
+  useEffect(()=>{
+    const node=rows.current.get(player.active);
+    const parent=scroll.current;
+    if(!node||!parent||!player.following)return;
+    parent.scrollTo({top:node.offsetTop-parent.clientHeight*.35,
+      behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  },[player.active,player.following]);
+  const button=(label:string,action:()=>void)=><button type="button" className="xc-button xc-secondary" onClick={action}>{label}</button>;
+  return <section aria-label="Lyrics" className="xc-stack" style={{width:'100%'}} aria-busy={player.loading}>
+    <div className="xc-actions">
+      <label className="xc-button xc-secondary">Import lyrics<input type="file" hidden accept=".lrc,.ttml,.dfxp,.txt"
+        disabled={player.loading} onChange={event=>{
+          const file=event.currentTarget.files?.[0];
+          event.currentTarget.value='';
+          if(!file)return;
+          if(file.size>128*1024){player.setError('Choose a lyrics file under 128 KB.');return;}
+          void file.text().then(content=>player.importLyrics({format:lyricFormat(file.name),content})).catch(()=>{
+            player.setError('Could not read the lyrics file.');
+          });
+        }}/></label>
+      {player.document?.source==='imported'&&button('Remove imported lyrics',()=>void player.removeImport())}
+      {!player.following&&button('Follow playback',()=>player.setFollowing(true))}
+    </div>
+    {!player.loading&&!player.document&&<p>No embedded or imported lyrics are available.</p>}
+    {player.error&&<p role="alert">{player.error}</p>}
+    {player.document&&<>
+      {player.document.timing!=='plain'&&<div className="xc-actions">
+        {button('Lyrics 0.1 s later',()=>player.changeOffset(-.1))}
+        <span>Timing offset {player.offset.toFixed(1)} s</span>
+        {button('Lyrics 0.1 s earlier',()=>player.changeOffset(.1))}
+      </div>}
+      <div ref={scroll} aria-label="Lyrics lines" style={{position:'relative',overflowY:'auto',maxHeight:'min(45vh, 360px)'}}
+        onWheel={()=>player.setFollowing(false)} onTouchMove={()=>player.setFollowing(false)}>
+        {player.document.lines.map((line,index)=>{
+          const active=player.active===index;
+          const segments=lyricSegments(line,player.clock);
+          const parts=segments.map((item,key)=><span key={key} style={{opacity:active && !item.highlight ? 0.55 : 1}}>{item.text}</span>);
+          const style={display:'block',textAlign:'start' as const,fontSize:'clamp(18px, 3.2vw, 29px)',
+            fontWeight:active?800:600,opacity:player.document?.timing==='plain'||active?1:.64,padding:'8px 0'};
+          return <div key={index} ref={node=>{if(node)rows.current.set(index,node);else rows.current.delete(index);}}>
+            {line.start===null?<div dir="auto" style={style}>{parts}</div>:
+              <button type="button" dir="auto" aria-current={active?'true':undefined}
+                style={{...style,border:0,color:'inherit',background:'transparent',cursor:'pointer',width:'100%'}}
+                onClick={()=>{onSeek(Math.max(0,line.start!-player.offset));player.setFollowing(true);}}>{parts}</button>}
+          </div>;
+        })}
+      </div>
+    </>}
+  </section>;
+}

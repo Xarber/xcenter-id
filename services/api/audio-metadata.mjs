@@ -39,7 +39,7 @@ function cleanTag(value){
 }
 
 export async function readAudioMetadata(
-  original,mime,includeArtwork=true
+  original,mime,includeArtwork=true,includeLyrics=false
 ){
   const format=formats.get(mime);
 
@@ -112,6 +112,10 @@ export async function readAudioMetadata(
         ?duration:undefined
     };
 
+    if(includeLyrics){
+      const lyric=tags.get('syncedlyrics')??tags.get('lyrics')??tags.get('unsyncedlyrics')??tags.get('lyric');
+      if(lyric&&Buffer.byteLength(lyric)<=128*1024)result.lyrics=lyric;
+    }
     if(!includeArtwork)return result;
 
     const artwork=streams.find(stream=>
