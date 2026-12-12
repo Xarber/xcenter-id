@@ -1,3 +1,4 @@
+import {createHostedDav} from './hosted-dav.mjs';
 import {createNativeApproval} from './native-approval.mjs';
 import {createAppApprovals} from './app-approval.mjs';
 import {createAccountApprovalRoute} from './account-approval.mjs';
@@ -92,6 +93,7 @@ const accounts = createAccounts({
     applicationData?.removeAccount(owner);
     friends?.removeAccount(owner);
     davAccounts?.removeOwner(owner);
+    hostedDav?.removeOwner(owner);
     davFriendLinks?.removeOwner(owner);
     mail?.removeAccount(owner);
     store?.removeAccount(owner);
@@ -109,6 +111,10 @@ const origin = process.env.AUTHNJS_ACCOUNT_ORIGIN;
 const accountApproval=createAccountApprovalRoute({approvals,accounts,origin});
 let nativeApproval;
 const state = process.env.AUTHNJS_DATA_DIR;
+const hostedDav=configuration&&!sandbox?createHostedDav({
+  database:join(state,'accounts.sqlite'),
+  key:Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.hosted-dav.v1',32)),
+}):null;
 const storageVolumes=parseStorageVolumes(process.env.AUTHNJS_STORAGE_VOLUMES);
 const friends = configuration ? openFriends(join(state,'accounts.sqlite'),accounts.available) : null;
 const contactLinkKey=configuration?Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.friend-contact.v1',32)):null;
@@ -346,6 +352,16 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     return;
   }
   const externalSample=sampleOrigins.has(forwardedOrigin)&&req.headers['x-forwarded-proto']==='https';
+  if(path.startsWith('/dav/')||path==='/.well-known/caldav'||path==='/.well-known/carddav'){
+    if(!hostedDav||externalSample||forwardedOrigin!==origin||req.headers['x-forwarded-proto']!=='https'){
+      return res.writeHead(404,{'Cache-Control':'no-store'}).end();
+    }
+    void hostedDav.handle(req,res,path).catch(()=>{
+      if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});
+      res.end();
+    });
+    return;
+  }
   if(mobileUpdateNamespace(path)){
     if(sandbox||externalSample||
        forwardedOrigin!==origin||

@@ -1,6 +1,6 @@
 import {summarizeReleaseRange} from './release-summary';
 import ReleaseSummary from './ReleaseSummary.web';
-import { Compass, EyeOff, Monitor, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, X } from 'lucide-react';
+import { Compass, EyeOff, Monitor, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import {currentRelease,releaseHistory,releaseId,releaseOverview,releaseStatus,releasesSince,type Release} from './release-info';
 import technicalNotes from './release-commits.json';
@@ -71,14 +71,22 @@ export function DeveloperRelease({version}:{version:string}){
   </section>;
 }
 
-export default function ReleaseNotes({rows,close,openFull}:{rows:string[][];close:()=>void;openFull:()=>void}){
+export default function ReleaseNotes({rows,previous,close,openFull}:{rows:string[][];previous:string|null;close:()=>void;openFull:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{dialog.current?.showModal();},[]);
   return <dialog ref={dialog} className="xc-intro xc-release-dialog" aria-labelledby="release-heading" onCancel={event=>{event.preventDefault();close();}}>
     <button type="button" className="xc-close" aria-label="Close release notes" onClick={close}><X size={20}/></button>
     <img className="xc-intro-logo" src="/authnjs-icon.svg" alt="X-Center ID"/>
     <h2 id="release-heading">What’s new in {currentRelease.version}</h2>
-    <Rows rows={rows}/>
+    <div className="xc-whats-new-layout">
+      <div className="xc-whats-new-highlights"><Rows rows={rows}/></div>
+      <aside className="xc-whats-new-summary" aria-label="Changelog summary">
+        <h3><Sparkles size={17} aria-hidden="true"/> Changelog summary</h3>
+        {summarizeReleaseRange(releasesSince(previous)).map(item=><p key={item.version}>
+          <strong>{item.version} · </strong>{[...item.features,...item.fixes].join(' · ')}
+        </p>)}
+      </aside>
+    </div>
     <div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={openFull}>Full changelog</button>
       <button type="button" className="xc-button xc-primary" onClick={close}>Done</button></div>
   </dialog>;

@@ -40,7 +40,7 @@ self.addEventListener('fetch', event => {
   if (event.request.mode === 'navigate' && ACCOUNT_PAGE.test(url.pathname)) {
     event.respondWith(fetch(event.request).catch(async () => {
       const cache = await caches.open(CACHE);
-      return await cache.match('/offline.html') ?? Response.error();
+      return await cache.match('/') ?? await cache.match('/offline.html') ?? Response.error();
     }));
     return;
   }

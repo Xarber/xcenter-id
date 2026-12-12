@@ -11,7 +11,7 @@ export default function DavSettings(){
   });
   const {draft}=dav;
   return <section className="xc-card xc-pad xc-stack">
-    <h2>Calendar and contact accounts</h2>
+    <h2>External calendar and contact imports</h2>
     {dav.entries.map(entry=><div key={entry.id} className="xc-stack"><div className="xc-list-row">
       <div><strong>{entry.label}</strong><p>{entry.kind==='caldav'?'CalDAV':'CardDAV'} · {entry.enabled?'Enabled':'Disabled'}</p></div>
       <div className="xc-actions">

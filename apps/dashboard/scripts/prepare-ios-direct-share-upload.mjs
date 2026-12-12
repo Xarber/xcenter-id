@@ -33,6 +33,7 @@ const swift=String.raw`
 
   private var xidPending: [XIDPendingFile] = []
   private var xidTotal = 0
+  private var xidSelectionLabel = ""
   private var xidIndex = 0
   private var xidFile: URL?
   private var xidName = ""
@@ -242,9 +243,18 @@ const swift=String.raw`
       guard let self else { return }
 
       do {
+        guard let current = xidFile else {
+          throw XIDShareUploadError.fileChanged
+        }
+        let files = [XIDPendingFile(url: current, name: xidName, size: xidSize)] + xidPending
+        let headers = try files.map { file in
+          let handle = try FileHandle(forReadingFrom: file.url)
+          defer { try? handle.close() }
+          let header = try handle.read(upToCount: 8192) ?? Data()
+          return ["name": file.name, "header": header.base64EncodedString()]
+        }
         let response = try await client.request(
-          "destinations",
-          method: "GET"
+          "destinations", method: "POST", body: ["files": headers]
         )
 
         let data = try JSONSerialization.data(
@@ -262,6 +272,7 @@ const swift=String.raw`
           throw XIDShareUploadError.invalidResponse
         }
 
+        self.xidSelectionLabel = decoded.selectionLabel ?? ""
         self.xidFolders = decoded.folders
         self.xidBusy = false
         self.xidRenderPicker()
@@ -315,7 +326,7 @@ const swift=String.raw`
     )
 
     let fileInfo = UIStackView(arrangedSubviews: [
-      xidLabel(xidTotal == 1 ? xidName : "\(xidTotal) files",style: .headline),
+      xidLabel(xidSelectionLabel.isEmpty ? xidName : xidSelectionLabel,style: .headline),
       xidLabel(
         xidBytes(xidSize + xidPending.reduce(0) { $0 + $1.size }),
         style: .subheadline,
@@ -1090,6 +1101,7 @@ private struct XIDShareFolder: Decodable {
 
 private struct XIDShareDestinations: Decodable {
   let folders: [XIDShareFolder]
+  let selectionLabel: String?
 }
 
 private enum XIDShareUploadError: LocalizedError {
@@ -1281,7 +1293,7 @@ private final class XIDShareUploadClient {
       ) != nil
 
     let valid =
-      (path == "destinations" && method == "GET") ||
+      (path == "destinations" && method == "POST") ||
       (path == "uploads" && method == "POST") ||
       (uploadPath && path != "uploads" &&
         ["GET","POST","PUT","DELETE"].contains(method))
@@ -1313,7 +1325,7 @@ private final class XIDShareUploadClient {
       )
 
       request.httpBody = try JSONSerialization.data(
-        withJSONObject: body
+        withJSONObject: body, options: [.withoutEscapingSlashes]
       )
     }
 

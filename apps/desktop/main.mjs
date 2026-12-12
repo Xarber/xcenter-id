@@ -688,9 +688,10 @@ async function startOfflineAccountWindow(hidden){
     close();
   });
   target.webContents.on('will-navigate',event=>{
-    if(event.url===offlineDownloadsURL)return;
-    event.preventDefault();
-    if(event.url===issuer+'/files')reopenConnectedDashboard(target);
+    if(event.url===issuer+'/files'&&net.isOnline()){
+      event.preventDefault();
+      reopenConnectedDashboard(target);
+    }
   });
   target.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   await target.loadURL(offlineDownloadsURL).catch(()=>undefined);

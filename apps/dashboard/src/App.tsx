@@ -1,6 +1,7 @@
+import {scheduleOfflineExpiry} from './offline-file-index';
 import OfflineMusicHome from './OfflineMusicHome';
 import {addNetworkStateListener,getNetworkStateAsync} from 'expo-network';
-import {activeOfflineOwner,clearNativeDownloads,nativeOfflineTracks,type DeviceOfflineTrack} from './native-offline-music';
+import {activeOfflineOwner,clearNativeDownloads,nativeOfflineTracks,readNativeDashboardRead,saveNativeDashboardRead,type DeviceOfflineTrack} from './native-offline-music';
 import DavSettings from './DavSettings';
 import {isAuthenticationCallback} from './native-callback';
 import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links';
@@ -52,7 +53,7 @@ import {
   dismissActiveTabRoute,
   type NativeDetail,type NativeRoute,type PrimaryTab
 } from './native-navigation';
-import { AccountRequestError, accountHost, cleanupNativePasskeys, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
+import { AccountRequestError, setNativeOfflineSession, accountHost, cleanupNativePasskeys, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
 import type {Account} from './web-account';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
@@ -61,7 +62,7 @@ const pages = [
   ['devices','Devices','phone-portrait-outline'],['device-signin','Device sign-in','qr-code-outline'],['security','Sign-in & security','key-outline'],
   ['apps','Apps','apps-outline'],['permissions','Permissions','shield-checkmark-outline'],
   ['storage','Data usage','server-outline'],['files','Files','folder-open-outline'],['friends','Friends','people-outline'],['mail','Mail','mail-outline'],
-  ['mail-clients','Mail clients','mail-open-outline'],['settings','Settings','settings-outline'],['support','Support','help-circle-outline'],['admin','Administration','shield-outline'],['developer','Developer apps','code-slash-outline'],
+  ['mail-clients','Internet Accounts','mail-open-outline'],['settings','Settings','settings-outline'],['support','Support','help-circle-outline'],['admin','Administration','shield-outline'],['developer','Developer apps','code-slash-outline'],
 ] as const satisfies ReadonlyArray<readonly [string,string,Icon]>;
 const primaryTabs = [
   ['dashboard', 'house', require('../assets/native-tabs/home-outline.png')],
@@ -520,13 +521,15 @@ function NativeAccount() {
     if(savedOwner)await clearNativeDownloads(savedOwner,value).catch(()=>{});
     if(activeRef.current!==value)return;
     setOffline(undefined);
+    setNativeOfflineSession(undefined);
     await remember(null,storedRef.current.filter(entry=>entry.token!==value));
     closeSidebar();setSidebarOpen(false);setSwitching(false);setAccount(null);setToken(null);setLocked(false);resetNavigation();developerPanel.hide();setSampleMode(false);
   }
   async function load(value:string,select=false){
-    const result=await nativeRequest('me',value);
+    const result=await nativeRequest('me',value,undefined,'GET',undefined,true);
     if(!select&&activeRef.current!==value)return;
     if(result.locked){
+      setNativeOfflineSession(undefined);
       setOffline(undefined);
       const owner=await activeOfflineOwner(value);
       const savedOwner=owner??storedRef.current.find(entry=>entry.token===value)?.id;
@@ -556,6 +559,9 @@ function NativeAccount() {
     const next=existing?storedRef.current.map(item=>item===existing?entry:item):[...storedRef.current,entry];
     if(select||JSON.stringify(next)!==JSON.stringify(storedRef.current))await remember(value,next);
     if(existing&&existing.token!==value)void nativeRequest('logout',existing.token,{}).catch(()=>{});
+    const session=result.sessionExpiresAt?{token:value,owner:id,expires:result.sessionExpiresAt}:undefined;
+    setNativeOfflineSession(session);
+    if(session)void saveNativeDashboardRead(id,value,'me',{account:result.account,sessionExpiresAt:session.expires}).catch(()=>{});
     setOffline(undefined);setLocked(false);setToken(value);setAccount(result.account);
 
     if(person?.username)
@@ -563,13 +569,30 @@ function NativeAccount() {
     else
       invalidateShareUploadSession();
   }
+  useEffect(()=>{
+    if(!offline?.expires)return;
+    return scheduleOfflineExpiry(offline.expires,()=>{
+      setNativeOfflineSession(undefined,true);
+      setAccount(null);
+      setToken(null);
+      setOffline(prior=>prior?{token:prior.token,tracks:[]}:undefined);
+    });
+  },[offline?.token,offline?.expires]);
+
   async function openOffline(value:string){
     const owner=await activeOfflineOwner(value);
     const tracks=owner?await nativeOfflineTracks(owner,value).catch(()=>[]):[];
     const entry=storedRef.current.find(item=>item.token===value);
     const expires=entry?.sessionExpiresAt;
-    if(activeRef.current!==value)return;
     const valid=!!expires&&expires>Date.now();
+    const cached=valid&&entry?await readNativeDashboardRead(entry.id,value,'me').catch(()=>null):null;
+    if(activeRef.current!==value)return;
+    setNativeOfflineSession(valid&&entry?{token:value,owner:entry.id,expires}:undefined,true);
+    if(valid&&cached?.account?.id===entry?.id){
+      setToken(value);
+      setAccount(cached.account);
+    }
+    if(!valid){setToken(null);setAccount(null);}
     setOffline({
       token:value,owner:valid?entry?.id:undefined,expires,
       tracks:expires&&expires<=Date.now()?[]:tracks.filter(track=>track.leaseExpiresAt>Date.now())
@@ -678,7 +701,7 @@ function NativeAccount() {
     </View>;
   }
   const signedOut=!loading&&!locked&&(!token||!account);
-  if(offline&&!locked&&!loading)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
+  if(offline&&!account&&!locked&&!loading)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
     <OfflineMusicHome token={offline.token} owner={offline.owner} expires={offline.expires} tracks={offline.tracks} colors={colors}
       reconnect={()=>void load(offline.token).catch(()=>setError('Still offline. Reconnect and try again.'))}
       forget={()=>void forget(offline.token).catch(()=>setError('Could not remove the offline session.'))}/>
@@ -736,6 +759,7 @@ function NativeAccount() {
           <>{!screenRoute.detail&&<>
           <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage(tab[0],tab[1])}</Text>
           <Text style={{color:colors.muted}}>{tab[0]==='dashboard'?accountMessage('overviewSummary',copy.dashboard):copy[tab[0]]}</Text></>}
+          {offline&&<Text accessibilityRole="alert" style={{color:colors.muted}}>Offline · Changes are unavailable</Text>}
           {tab[0]==='settings'?<View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
           <Modal visible={screenActive&&!!picker} transparent animationType={reducedMotion?'none':'fade'} onRequestClose={()=>setPicker(null)}>
             <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
@@ -755,7 +779,7 @@ function NativeAccount() {
           {action('Theme · '+preferences.theme,'contrast-outline',()=>setPicker('theme'))}
           {action('Language · '+(languages.find(([id])=>id===preferences.language)?.[1]??'System language'),'language-outline',()=>setPicker('language'))}
           {token&&<><ContainerPreferences token={token} colors={colors}/><DavSettings key={token} token={token} colors={colors}/></>}
-          {action('Mail app access','mail-open-outline',()=>pushTab(pages.find(page=>page[0]==='mail-clients')!))}
+          {action('Internet Accounts','mail-open-outline',()=>pushTab(pages.find(page=>page[0]==='mail-clients')!))}
           {action('Support','help-circle-outline',()=>pushTab(pages.find(page=>page[0]==='support')!))}
           {action('Developer documentation','book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}
           {action('View introduction' ,'information-circle-outline',()=>{setIntroStep(0);setIntro(true);})}
@@ -800,7 +824,7 @@ function NativeAccount() {
         </View>:screenRoute.backupClient?<AppBackups client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
           expired={()=>void load(token).catch(()=>setError('Could not check your account.'))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
           permissionClient={screenRoute.permissionClient} detail={screenRoute.detail}
-          active={screenActive}
+          active={screenActive} offline={!!offline}
           openDetail={(detail:NativeDetail)=>{
             if(tabRef.current===owner)
               pushRoute(

@@ -1,0 +1,28 @@
+const readableSections=new Set([
+  'me','devices','connected-apps','apps','data-grants','friends','friends/records',
+  'files/shared','profile/visibility','username-change','mail/clients','mail/aliases','dav-accounts'
+]);
+
+export function canCacheDashboardRead(path:string){
+  if(readableSections.has(path))return true;
+  if(!path.startsWith('inbox?')||path.length>320)return false;
+  const query=new URLSearchParams(path.slice(6));
+  const folder=query.get('folder')??'INBOX';
+  const offset=query.get('offset')??'0';
+  return /^(INBOX|Sent|Archive|Drafts|Trash|Junk)$/i.test(folder)&&
+    /^(0|50|100)$/.test(offset)&&!query.get('q');
+}
+
+export function sanitizeDashboardRead(path:string,result:unknown){
+  if(path!=='me')return result;
+  const response=result as {account?:Record<string,unknown>;sessionExpiresAt?:number;locked?:boolean};
+  if(!response?.account||response.locked||!Number.isSafeInteger(response.sessionExpiresAt))return null;
+  const account={...response.account};
+  // This account snapshot is for UI presentation. Never persist credentials
+  // or server-side management sessions with the offline profile.
+  delete account.picture;
+  return {account,sessionExpiresAt:response.sessionExpiresAt};
+}
+
+export const requiresConnection='This action needs an internet connection.';
+export const unavailableOffline='Open this page while connected to see its saved information offline.';

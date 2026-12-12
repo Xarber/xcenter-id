@@ -1,5 +1,5 @@
 import {ordinaryOfflineDirectory} from './offline-file-index';
-import {saveNativeFileIndex} from './native-offline-music';
+import {exportNativeOfflineFile,saveNativeFileIndex} from './native-offline-music';
 import {useNativeFileDownloads} from './use-native-file-downloads';
 import type {FileViewMemory} from './file-view-memory';
 import DavContactLink from './DavContactLink';
@@ -75,6 +75,7 @@ type Theme = DashboardTheme;
 export type NativeSection = 'mail-clients'|'dashboard'|'profile'|'devices'|'device-signin'|'security'|'apps'|'developer'|'permissions'|'storage'|'files'|'friends'|'mail'|'support'|'admin';
 
 export type NativeSectionsProps = {
+  offline?:boolean;
   section:NativeSection;
   token:string;
   account:Account;
@@ -125,7 +126,7 @@ function MailScreen({colors,close,children}:{colors:Theme;close:()=>void;childre
   </Modal>;
 }
 
-export default function NativeSections({ section,token,account,colors,reload,expired,passkeys,navigate,permissionClient,fileNavigation,detail,active=true,openDetail,closeDetail }:NativeSectionsProps) {
+export default function NativeSections({ section,token,account,colors,reload,expired,passkeys,navigate,permissionClient,fileNavigation,detail,active=true,offline=false,openDetail,closeDetail }:NativeSectionsProps) {
   const showDialog=useDialog();
   const compactFiles=useWindowDimensions().width<650;
   const editingProfile=!account.profile||detail?.kind==='profile-edit';
@@ -207,13 +208,13 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const next=await api('files'+(target?'?folder='+encodeURIComponent(target):''));
       if(visibleFolder.current===target){
         setFiles(next);
-        if(section==='files'&&account.id){
+        if(section==='files'&&account.id&&!offline){
           const index=ordinaryOfflineDirectory(target,next);
           if(index)void saveNativeFileIndex(account.id,token,index).catch(()=>{});
         }
       }
     }catch(error){
-      if(visibleFolder.current===target&&error instanceof AccountRequestError&&[403,404,423].includes(error.status))setFiles(null);
+      if(visibleFolder.current===target&&(offline||error instanceof AccountRequestError&&[403,404,423].includes(error.status)))setFiles(null);
       throw error;
     }
   }
@@ -431,7 +432,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   useEffect(()=>{
     if(!active||(section==='files'&&fileNavigation&&!fileNavigation.active))return;
     void load().catch(report);
-  },[section,folder,token,active,detail,fileNavigation?.active,fileNavigation?.refreshRevision]);
+  },[section,folder,token,active,offline,detail,fileNavigation?.active,fileNavigation?.refreshRevision]);
   useEffect(()=>{
     if(
       !active||
@@ -812,6 +813,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         fileNavigation.openFolder(id,name,ordinary);
       };
       const fileLine=[styles.finderRow,{borderColor:colors.line}];
+      const openLocal=(id:string)=>{const copy=downloads.track(id);if(copy)void exportNativeOfflineFile(copy,token,new AbortController().signal).catch(report);};
+
       function renderNameEditor(label:string,name:string,onChange:(value:string)=>void,save:()=>void,cancel:()=>void,protect=false,creating=false){
         return <View style={styles.finderName}>
           <TextInput autoFocus accessibilityLabel={label} value={name} onChangeText={onChange}
@@ -846,6 +849,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         return actions;
       }
       function menuProps(item:Entry,isFolder:boolean){
+        if(offline)return {};
         const actions=itemActions(item,isFolder);
         return {
           onLongPress:()=>{if(!busy&&!selection.selection)showDialog(item.name,undefined,[...actions,{text:'Cancel',style:'cancel'}]);},
@@ -971,9 +975,9 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           setFavoritesOnly(next);
           if(!files?.breadcrumbs.some(item=>item.secure||item.hidden))fileNavigation.viewMemory?.update(folder,{favoritesOnly:next});
         })}</View>}
-        {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files" request={api} canEdit={!busy}
+        {!offline&&specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files" request={api} canEdit={!busy}
           selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
-          onItemMenu={item=>menuProps(item,false).onLongPress()}
+          onItemMenu={item=>menuProps(item,false).onLongPress?.()}
           onOpenPreview={fileNavigation.openPreview?(item,queueFavoritesOnly,queueItems)=>fileNavigation.openPreview!({item,kind:folderKind,items:queueItems??files?.files??[],token,queueFavoritesOnly,
             draftFolder:folder&&files?.breadcrumbs.at(-1)?.id===folder&&!privateFileView?folder:undefined,
             musicLibraryId:(folderKind==='music'||folderKind==='recordings')&&folder&&
@@ -1022,7 +1026,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         </Modal>}
         {!anyLibrary&&<View style={fileLine}><Text accessibilityRole="header" style={[styles.finderName,{color:colors.muted}]}>Name</Text>
           <Text accessibilityRole="header" style={{color:colors.muted}}>Size</Text></View>}
-        {!anyLibrary&&<View style={fileLine}>
+        {!offline&&!anyLibrary&&<View style={fileLine}>
           <Ionicons name="folder-outline" size={21} color={colors.accent} accessible={false}/>
           {creatingFolder?renderNameEditor('New folder name',folderName,setFolderName,createFolder,()=>setCreatingFolder(false),!!files?.secureFolders,true):
             <Pressable accessibilityRole="button" disabled={busy} style={[styles.finderName,{minHeight:44,justifyContent:'center'}]}
@@ -1044,7 +1048,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
               <Text style={{color:colors.ink,fontWeight:'700'}}>{item.name}</Text>
             </Pressable>}
           {paragraph(formatBytes(item.size??0))}
-          {!selection.selection&&!compactFiles&&itemActions(item,true).filter(action=>action.text!=='Select').map((action,index)=><View key={action.text}>{icon(action.text+' '+item.name,(['pencil-outline','folder-open-outline','trash-outline'] as const)[index],action.onPress)}</View>)}
+          {!offline&&!selection.selection&&!compactFiles&&itemActions(item,true).filter(action=>action.text!=='Select').map((action,index)=><View key={action.text}>{icon(action.text+' '+item.name,(['pencil-outline','folder-open-outline','trash-outline'] as const)[index],action.onPress)}</View>)}
         </View>)}
         {transfers.rows.filter(row=>row.folder===folder).map(row=>{
           const percent=row.size?Math.floor(row.sent/row.size*100):0;
@@ -1058,7 +1062,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {!row.finishing&&icon('Cancel upload of '+row.name,'close-outline',()=>transfers.cancel(row.key))}
           </View>;
         })}
-        {photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{photoItems.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} accessibilityState={{selected:selection.selection?.has(item.id)}} disabled={selection.working} {...menuProps(item,false)} onPress={()=>selection.selection?selection.toggle(item.id):setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} name={item.name} token={token} color={colors.accent}/>} {selection.selection&&<View style={{position:'absolute',top:5,right:5,backgroundColor:colors.panel,borderRadius:12}}>{mark(item.id)}</View>}{item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4,textShadowOffset:{width:0,height:1}}}/>}</Pressable>)}</View>}
+        {!offline&&photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{photoItems.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} accessibilityState={{selected:selection.selection?.has(item.id)}} disabled={selection.working} {...menuProps(item,false)} onPress={()=>selection.selection?selection.toggle(item.id):setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} name={item.name} token={token} color={colors.accent}/>} {selection.selection&&<View style={{position:'absolute',top:5,right:5,backgroundColor:colors.panel,borderRadius:12}}>{mark(item.id)}</View>}{item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4,textShadowOffset:{width:0,height:1}}}/>}</Pressable>)}</View>}
         {photoLibrary&&favoritesOnly&&!photoItems.length&&paragraph('No favorite photos.')}
         {thumbnailAction&&<Modal visible={active} onRequestClose={()=>setThumbnailAction(null)} presentationStyle="pageSheet">
           <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:12}}>
@@ -1076,14 +1080,18 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           items={photoItems} selected={selectedPhoto} token={token} close={()=>setSelectedPhoto(null)}
           select={setSelectedPhoto} download={item=>run(()=>shareDownload('files/'+item.id,item.name,token))}
           folder={folder} favoritesOnly={favoritesOnly} secure={!!files?.breadcrumbs.some(ancestor=>ancestor.secure)} refresh={refreshFiles}/>}
-        {!specializedLibrary&&<View>{files?.files.filter(()=>!photoLibrary).map(item=><View key={item.id} style={undefined}>
+        {(offline||!specializedLibrary)&&<View>{files?.files.filter(()=>offline||!photoLibrary).map(item=><View key={item.id} style={undefined}>
           <View style={photoLibrary?{gap:8}:fileLine}>
             {photoLibrary&&fileNavigation.active?<NativePhotoPreview key={item.id} id={item.id} token={token} color={colors.accent}/>:<Ionicons name="document-outline" size={20} color={colors.accent} accessible={false}/>}
             {selection.selection?choose(item):renameEntry?.id===item.id?renderNameEditor('File name',renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,false),()=>setRenameEntry(null)):
-              <Pressable accessibilityRole="button" {...menuProps(item,false)} style={styles.finderName} onPress={()=>run(()=>shareDownload('files/'+item.id,item.name,token))}><Text style={{color:colors.ink,fontWeight:'700'}}>{item.name}</Text></Pressable>}
+              <Pressable accessibilityRole="button" {...menuProps(item,false)} style={styles.finderName} disabled={offline&&!downloads.available(item)}
+                onPress={()=>offline?openLocal(item.id):run(()=>shareDownload('files/'+item.id,item.name,token))}>
+                <Text style={{color:offline&&!downloads.available(item)?colors.muted:colors.ink,fontWeight:'700'}}>{item.name}</Text>
+                {downloads.available(item)&&<Ionicons name="download-outline" size={16} color={colors.accent} accessibilityLabel="Downloaded"/>}
+              </Pressable>}
             <View style={styles.finderActions}>
               {paragraph(formatBytes(item.size??0))}
-              {!selection.selection&&!compactFiles&&itemActions(item,false).filter(action=>action.text!=='Select').map(action=><View key={action.text}>{icon(action.text+' '+item.name,({Rename:'pencil-outline',Share:'share-social-outline',Move:'folder-open-outline',Delete:'trash-outline'} as const)[action.text as 'Rename'|'Share'|'Move'|'Delete'],action.onPress)}</View>)}
+              {!offline&&!selection.selection&&!compactFiles&&itemActions(item,false).filter(action=>action.text!=='Select').map(action=><View key={action.text}>{icon(action.text+' '+item.name,({Rename:'pencil-outline',Share:'share-social-outline',Move:'folder-open-outline',Delete:'trash-outline'} as const)[action.text as 'Rename'|'Share'|'Move'|'Delete'],action.onPress)}</View>)}
             </View>
           </View>
           {sharing===item.id&&(friends.length?friends.map(friend=><View key={friend.id}>{button('Share with @'+friend.username,

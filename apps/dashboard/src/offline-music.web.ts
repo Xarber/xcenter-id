@@ -154,13 +154,18 @@ const listingKey=(owner:string,folder:string|null)=>owner+'/'+(folder??'root');
 const listingAAD=(key:string)=>new TextEncoder().encode('xid-file-index-v1:'+key);
 
 export async function saveWebFileIndex(owner:string,listing:OfflineDirectory){
+  return saveWebDashboardRead(owner,listingKey(owner,listing.folder),listing);
+}
+
+export async function saveWebDashboardRead(owner:string,id:string,value:unknown){
   if(selectedOwner!==owner||!offlineSessionExpiry(owner))return;
+  const serialized=JSON.stringify(value);
+  if(!serialized||serialized.length>1024*1024)return;
   const key=await keyFor(owner,true);
   if(!key)return;
-  const id=listingKey(owner,listing.folder);
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:listingAAD(id)},
-    key.key,new TextEncoder().encode(JSON.stringify(listing)));
+    key.key,new TextEncoder().encode(serialized));
   const db=await open();
   if(selectedOwner!==owner||!offlineSessionExpiry(owner))return;
   const tx=db.transaction('listings','readwrite');
@@ -170,9 +175,13 @@ export async function saveWebFileIndex(owner:string,listing:OfflineDirectory){
 }
 
 export async function readWebFileIndex(owner:string,folder:string|null){
+  const listing=await readWebDashboardRead(owner,listingKey(owner,folder)) as OfflineDirectory|null;
+  return listing?.folder===folder?listing:null;
+}
+
+export async function readWebDashboardRead(owner:string,id:string){
   if(!offlineSessionExpiry(owner))return null;
   const db=await open();
-  const id=listingKey(owner,folder);
   const [record,stored]=await Promise.all([
     result(db.transaction('listings').objectStore('listings').get(id)),storedKey(owner)
   ]);
@@ -180,8 +189,7 @@ export async function readWebFileIndex(owner:string,folder:string|null){
   if(!key||record?.epoch!==key.epoch)return null;
   const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:record.iv,additionalData:listingAAD(id)},key.key,record.encrypted);
   if(!offlineSessionExpiry(owner))return null;
-  const listing=JSON.parse(new TextDecoder().decode(bytes)) as OfflineDirectory;
-  return listing.folder===folder?listing:null;
+  return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
 }
 
 export function lockOfflineVault(owner:string){openVaults.delete(owner);}

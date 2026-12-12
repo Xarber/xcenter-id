@@ -522,6 +522,34 @@ if(!v.includes('XID_STABLE_VIDEO_ARTWORK_V3')){
 
 
 writeFileSync(audio,a);
+if(!v.includes('XID_SQUARE_VIDEO_ARTWORK')){
+  v=replace(v,'      nowPlayingInfo[MPMediaItemPropertyTitle] =',
+    '      nowPlayingInfo[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.video.rawValue\n      nowPlayingInfo[MPMediaItemPropertyTitle] =');
+  v=replace(v,'              let image = UIImage(cgImage: result.image)',
+    '              let image = xidSquareArtwork(UIImage(cgImage: result.image))');
+  v=replace(v,'        artwork = MPMediaItemArtwork(\n          boundsSize: image.size\n        ) { _ in image }',
+    '        let square = xidSquareArtwork(image)\n        artwork = MPMediaItemArtwork(boundsSize: square.size) { _ in square }');
+  v+=String.raw`
+
+// XID_SQUARE_VIDEO_ARTWORK
+private func xidSquareArtwork(_ source: UIImage) -> UIImage {
+  guard source.size.width > 0, source.size.height > 0 else { return source }
+  let side: CGFloat = 512
+  let scale = min(side / source.size.width, side / source.size.height)
+  let width = source.size.width * scale
+  let height = source.size.height * scale
+  let format = UIGraphicsImageRendererFormat()
+  format.scale = 1
+  format.opaque = true
+  return UIGraphicsImageRenderer(size: CGSize(width: side,height: side),format: format).image { context in
+    context.cgContext.setFillColor(UIColor.black.cgColor)
+    context.cgContext.fill(CGRect(x: 0,y: 0,width: side,height: side))
+    source.draw(in: CGRect(x: (side-width)/2,y: (side-height)/2,width: width,height: height))
+  }
+}
+`;
+}
+
 writeFileSync(video,v);
 
 console.log('Local Now Playing artwork supported.');

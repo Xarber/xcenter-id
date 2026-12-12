@@ -750,9 +750,11 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
     let input;
     try{
+      const base64Bytes=Math.ceil(uploadChunkSize/3)*4;
+      // Foundation can escape each base64 slash as \/. Count the
+      // worst-case JSON representation while keeping decoded chunks bounded.
       const maximumBody=req.method==='PUT'
-        ?Math.ceil(uploadChunkSize/3)*4*
-          (mount?finderUploadBatchSize:1)+4096
+        ?base64Bytes*(mount?finderUploadBatchSize:shareOnly?2:1)+4096
         :4096;
 
       input=await readInput(req,maximumBody);
@@ -1192,12 +1194,42 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     };
 
     if(path===shareUploadPrefix+'/destinations'){
-
-      if(req.method!=='GET')
+      let selection;
+      if(req.method==='POST'){
+        try{
+          const input=await readInput(req,240*1024);
+          if(!Array.isArray(input?.files)||input.files.length<1||input.files.length>20)
+            throw new Error('Invalid selection');
+          const items=input.files.map(file=>{
+            const name=nameOf(file?.name);
+            const encoded=file?.header;
+            if(!name||typeof encoded!=='string'||encoded.length>10924||!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded))
+              throw new Error('Invalid file description');
+            const header=Buffer.from(encoded,'base64');
+            if(header.length>8192||header.toString('base64')!==encoded)
+              throw new Error('Invalid file header');
+            const detected=detectLibraryFile(header,name);
+            const kind=detected?.kind??null;
+            const category=kind==='photos'?(detected.mime.startsWith('video/')?'videos':'pictures'):
+              kind??'file:'+name.split('.').at(-1).toLowerCase();
+            return {kind,category,header,name};
+          });
+          const categories=new Set(items.map(item=>item.category));
+          const labels={pictures:'picture',videos:'video',music:'song',recordings:'recording',notes:'note',
+            pdfs:'PDF',code:'code file',zip:'archive',apps:'app package',vector:'vector graphic',
+            spreadsheets:'spreadsheet',presentations:'presentation',models:'3D model'};
+          const first=items[0];
+          const label=labels[first.category]??'file';
+          selection={label:categories.size>1?'Mixed':items.length+' '+label+(items.length===1?'':'s'),items,
+            mixed:categories.size>1};
+        }catch{return json(res,422,{error:'Could not classify the shared files.'});}
+        if(!await authorized())return json(res,403,{error:'Your upload authorization is no longer active.'});
+      }else if(req.method!=='GET'){
         return json(res,405,{error:'Method unavailable.'});
+      }
 
-      // Return only destination metadata, never file
-      // listings or hidden/protected folder names.
+      // Classify only previews for the picker. Each upload is independently
+      // validated from its actual bytes when it commits.
       const folders=directory.all(owner)
         .filter(row=>!folderAccess(row.id))
         .map(row=>({
@@ -1205,9 +1237,14 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           name:unpack(row,false).name,
           parent:row.parent,
           kind:folderKindOf(owner,row.id)
-        }));
+        }))
+        .filter(({kind})=>{
+          if(!selection||!kind)return true;
+          if(kind==='library')return !selection.mixed&&!!selection.items[0].kind;
+          return selection.items.every(({header,name})=>detectLibraryFile(header,name,kind)?.kind===kind);
+        });
 
-      return json(res,200,{folders});
+      return json(res,200,{folders,...(selection?{selectionLabel:selection.label}:{})});
     }
 
     const route=/^\/account\/files\/share-extension\/uploads(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/.exec(path);

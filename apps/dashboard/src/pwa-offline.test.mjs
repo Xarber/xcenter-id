@@ -38,12 +38,12 @@ test('offline worker falls back for account pages without caching authenticated 
       return response;
     }
 
-    assert.equal(await navigate('/permissions/xid-test?view=detail'), offlinePage);
+    assert.equal(await navigate('/permissions/xid-test?view=detail'), publicShell);
     assert.equal(await navigate('/docs/sdk/upload-file'), publicShell);
     assert.equal(await navigate('/offline-downloads'), publicShell);
     assert.equal(await navigate('/files'), publicShell);
     assert.equal(navigate('/offline-downloads?session=private'), undefined);
-    assert.equal(await (await navigate('/profile')).text(), 'Offline fallback');
+    assert.equal(await (await navigate('/profile')).text(), 'Public app shell');
     assert.equal(navigate('/profile','cors'), undefined);
     assert.equal(navigate('/profile','navigate','POST'), undefined);
     assert.equal(navigate('/account/me'), undefined);

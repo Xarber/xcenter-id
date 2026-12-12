@@ -1,3 +1,4 @@
+import {summarizeReleaseRange} from './release-summary';
 import {useEffect,useRef,useState} from 'react';
 import {currentRelease,type Release} from './release-info';
 
@@ -14,17 +15,20 @@ export default function ReleaseSummary({previous,releases}:{previous:string|null
   const [summary,setSummary]=useState('');
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
-  const [supported,setSupported]=useState(false);
   const active=useRef<AbortController|null>(null);
   const engine=(globalThis as typeof globalThis & {Summarizer?:LocalSummarizer}).Summarizer;
   useEffect(()=>{
-    setSupported(Boolean(engine));
     return ()=>active.current?.abort();
   },[engine]);
-  if(!supported||!engine||!releases.length)return null;
+  if(!releases.length)return null;
 
   async function summarize(){
-    if(!engine||active.current)return;
+    if(active.current)return;
+    const fallback=summarizeReleaseRange(releases).map(item=>
+      [item.version+' · '+item.title,...item.features,...item.fixes].join('\n')).join('\n\n');
+    setSummary(fallback);
+    setNotice('');
+    if(!engine)return;
     const controller=new AbortController();
     active.current=controller;
     setBusy(true);
@@ -66,7 +70,7 @@ export default function ReleaseSummary({previous,releases}:{previous:string|null
       try{localStorage.setItem(key,result);}catch{}
       setSummary(result);
     }catch{
-      if(!controller.signal.aborted)setNotice('Could not generate a local summary. Full changelogs are below.');
+      if(!controller.signal.aborted)setNotice('Showing a summary from the release notes. The browser model did not respond.');
     }finally{
       session?.destroy();
       active.current=null;
@@ -76,11 +80,11 @@ export default function ReleaseSummary({previous,releases}:{previous:string|null
 
   return <section className="xc-card xc-pad xc-stack">
     <h2>{previous?'Summarize changes since '+previous:'Summarize '+currentRelease.version}</h2>
-    <p>Includes {releases.length===1?'the release':'all '+releases.length+' releases'} between these versions. Your browser may download its on-device model on first use.</p>
+    <p>Includes {releases.length===1?'the release':'all '+releases.length+' releases'} between these versions. {engine?'Your browser may download its on-device model on first use.':''}</p>
     <div><button className="xc-button xc-secondary" disabled={busy} onClick={()=>void summarize()}>
       {busy?'Summarizing…':'Summarize on this device'}
     </button></div>
     {notice&&<p role="status">{notice}</p>}
-    {summary&&<div><p><strong>Generated summary</strong></p><p style={{whiteSpace:'pre-wrap'}}>{summary}</p></div>}
+    {summary&&<div><p><strong>Changelog summary</strong></p><p style={{whiteSpace:'pre-wrap'}}>{summary}</p></div>}
   </section>;
 }

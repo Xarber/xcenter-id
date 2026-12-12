@@ -7,7 +7,7 @@ import {getNetworkStateAsync,NetworkStateType} from 'expo-network';
 import {isAvailableAsync,shareAsync} from 'expo-sharing';
 import {fetch} from 'expo/fetch';
 import type {LyricDocument} from './lyrics-player';
-import {accountHost,nativeRequest} from './native-account';
+import {accountHost,nativeOffline,nativeRequest} from './native-account';
 
 type Module={
   offlineDirectory?:(owner:string)=>Promise<string>;
@@ -37,27 +37,41 @@ async function directory(owner:string){
   return new Directory(await module.offlineDirectory(owner));
 }
 
-async function nativeIndexKey(token:string,folder:string|null){
-  return (await credentialHash('listing:'+token+':'+(folder??'root'))).slice(0,36)+'.json';
-}
+const nativeCacheKey=(token:string,path:string)=>credentialHash('offline:'+token+':'+path)
+  .then(hash=>hash.slice(0,36)+'.json');
 
-export async function saveNativeFileIndex(owner:string,token:string,listing:OfflineDirectory){
+export async function saveNativeDashboardRead(owner:string,token:string,path:string,value:unknown){
+  const serialized=JSON.stringify(value);
+  if(!serialized||serialized.length>1024*1024)return;
   const root=await directory(owner);
-  const target=await nativeIndexKey(token,listing.folder);
+  const target=await nativeCacheKey(token,path);
   const temporary=new File(root,'pending-'+randomUUID());
   try{
     temporary.create();
-    temporary.write(JSON.stringify(listing));
+    temporary.write(serialized);
     await bridge()!.commitOfflineFile!(owner,temporary.name,target);
   }finally{if(temporary.exists)temporary.delete();}
 }
 
-export async function readNativeFileIndex(owner:string,token:string,folder:string|null){
+export async function readNativeDashboardRead(owner:string,token:string,path:string){
   const root=await directory(owner);
-  const file=new File(root,await nativeIndexKey(token,folder));
+  const file=new File(root,await nativeCacheKey(token,path));
   if(!file.exists)return null;
-  const listing=JSON.parse(await file.text()) as OfflineDirectory;
-  return listing.folder===folder?listing:null;
+  return JSON.parse(await file.text());
+}
+
+export async function saveNativeFileIndex(owner:string,token:string,listing:OfflineDirectory){
+  return saveNativeDashboardRead(owner,token,'files:'+String(listing.folder),listing);
+}
+
+export async function readNativeFileIndex(owner:string,token:string,folder:string|null){
+  let listing=await readNativeDashboardRead(owner,token,'files:'+String(folder)) as OfflineDirectory|null;
+  if(!listing){
+    const root=await directory(owner);
+    const legacy=new File(root,(await credentialHash('listing:'+token+':'+(folder??'root'))).slice(0,36)+'.json');
+    if(legacy.exists)listing=JSON.parse(await legacy.text()) as OfflineDirectory;
+  }
+  return listing?.folder===folder?listing:null;
 }
 
 export async function activeOfflineOwner(token:string){
@@ -71,7 +85,7 @@ export async function nativeOfflineTracks(owner:string,token:string):Promise<Dev
   if(await activeOfflineOwner(token)!==owner)return [];
   const root=await directory(owner);
   return (await Promise.all(root.list().flatMap(item=>{
-    if(!(item instanceof File)||!/^[a-f0-9-]{36}\.json$/.test(item.name)||item.size>64*1024)return [];
+    if(!(item instanceof File)||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json$/.test(item.name)||item.size>64*1024)return [];
     return [(async()=>{
       try{
         const track=JSON.parse(await item.text()) as DeviceOfflineTrack;
@@ -214,13 +228,13 @@ export async function getNativeOfflineSource(track:DeviceOfflineTrack,token:stri
 }
 
 export async function exportNativeOfflineFile(track:DeviceOfflineTrack,token:string,signal:AbortSignal){
-  if(track.storage!=='file'||track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)
+  if(track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)
     throw new Error('Refresh this download while connected.');
   if(!await isAvailableAsync())throw new Error('Saving a copy is unavailable.');
   const network=await getNetworkStateAsync().catch(()=>null);
-  if(network?.isConnected!==false&&network?.isInternetReachable!==false){
+  if(!nativeOffline()&&network?.isConnected!==false&&network?.isInternetReachable!==false){
     const current=verifyDescriptor(await nativeRequest('files/'+track.id+'?offlineDescriptor=2',
-      token,undefined,'GET',signal),track.owner,track.folder,track.id,'file');
+      token,undefined,'GET',signal),track.owner,track.folder,track.id,track.storage==='file'?'file':'music');
     if(current.sha256!==track.sha256)throw new Error('Refresh this download while connected.');
   }
   const file=new File(await directory(track.owner),track.file);

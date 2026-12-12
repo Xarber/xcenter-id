@@ -22,7 +22,7 @@ export default function DavSettings({token,colors}:{
     </Pressable>;
   }
   return <View style={{gap:10}}>
-    <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>Calendar and contact accounts</Text>
+    <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>External calendar and contact imports</Text>
     {dav.entries.map(entry=><View key={entry.id}>
       <Text style={{color:colors.ink,fontWeight:'700'}}>{entry.label}</Text>
       <Text style={{color:colors.muted}}>{entry.kind==='caldav'?'CalDAV':'CardDAV'} · {entry.enabled?'Enabled':'Disabled'}</Text>

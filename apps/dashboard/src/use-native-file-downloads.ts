@@ -1,7 +1,8 @@
+import {offlineDownloadState} from './offline-download-state';
 import {useEffect,useRef,useState} from 'react';
 import {cancelNativeDownload,downloadNativeTrack,nativeOfflineTracks,removeNativeTrack,type DeviceOfflineTrack} from './native-offline-music';
 
-type DownloadEntry={id:string;name:string;size:number;favorite?:boolean};
+type DownloadEntry={id:string;name:string;size:number;sha256?:string;favorite?:boolean};
 export function useNativeFileDownloads(owner:string,token:string,folder:string|null,enabled:boolean,storage:'music'|'file',report:(error:unknown)=>void){
   const [tracks,setTracks]=useState<DeviceOfflineTrack[]>([]);
   const [progress,setProgress]=useState<{name:string;received:number;size:number}>();
@@ -39,5 +40,7 @@ export function useNativeFileDownloads(owner:string,token:string,folder:string|n
       if(operation.current===generation){running.current=false;setProgress(undefined);}
     }
   }
-  return {saved,progress,toggle,cancel:()=>cancelNativeDownload(owner)};
+  const track=(id:string)=>tracks.find(item=>item.id===id&&item.folder===folder&&item.owner===owner&&item.leaseExpiresAt>Date.now());
+  const available=(entry:DownloadEntry)=>offlineDownloadState(track(entry.id),entry)==='downloaded';
+  return {saved,track,available,progress,toggle,cancel:()=>cancelNativeDownload(owner)};
 }

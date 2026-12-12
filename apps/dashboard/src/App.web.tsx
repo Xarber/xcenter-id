@@ -1,3 +1,5 @@
+import {scheduleOfflineExpiry} from './offline-file-index';
+import {offlineSessionExpiry,offlineVaultOwner} from './offline-music.web';
 import WebBuildRevision from './WebBuildRevision';
 import {clearOfflineTracks} from './offline-music.web';
 import OfflineDownloadsHome,{OfflineVaultSettings} from './OfflineDownloadsHome.web';
@@ -64,7 +66,7 @@ import MailPage from './MailPage.web';
 import { AdminPage, ConnectedApps, DevicesPage, FilesPage } from './AccountSections.web';
 import PermissionsPage from './PermissionsPage.web';
 import ProfilePage from './ProfilePage.web';
-import { api, AccountApiError, type Account } from './web-account';
+import { api, AccountApiError, webOffline, type Account } from './web-account';
 import { sample } from './sample';
 import './account-web.css';
 
@@ -75,7 +77,7 @@ const sections = [
 ] as const;
 function LayersIcon(props:{size?:number}){return <Grid2X2 {...props}/>;}
 const titles:Record<string,[string,string]> = {
-  'mail-clients':['Mail clients','Manage access for your email applications.'],
+  'mail-clients':['Internet Accounts','Manage app passwords for mail, calendars and contacts.'],
   support:['Support','Send feedback or get help with your X-Center ID.'],
   profile:['Your profile','Manage the personal details associated with your X-Center ID.'],
   devices:['Your devices','Review where you are signed in.'],
@@ -407,9 +409,17 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
 }
 
 export default function WebApp(){
-  const [disconnected,setDisconnected]=useState(()=>!navigator.onLine);
+  const initialPath=location.pathname==='/offline-downloads'&&!location.search&&!location.hash;
+  if(initialPath&&webOffline())history.replaceState(null,'','/dashboard');
+  if(initialPath&&!webOffline())return <OfflineDownloadsHome/>;
+  return <AccountWebApp/>;
+}
+
+function AccountWebApp(){
+  const [sidebar,setSidebar]=useState(false);
+  const [offline,setDashboardOffline]=useState(webOffline);
   useEffect(()=>{
-    const update=()=>setDisconnected(!navigator.onLine);
+    const update=()=>setDashboardOffline(webOffline());
     window.addEventListener('online',update);
     window.addEventListener('offline',update);
     return ()=>{
@@ -417,14 +427,7 @@ export default function WebApp(){
       window.removeEventListener('offline',update);
     };
   },[]);
-  const dashboardPath=/^\/(?:dashboard|profile|settings|devices|apps|permissions|storage|files|friends|mail|security|signin|signup)?(?:\/|$)/;
-  if((location.pathname==='/offline-downloads'&&!location.search&&!location.hash)||
-    (disconnected&&!location.search&&!location.hash&&dashboardPath.test(location.pathname)))return <OfflineDownloadsHome/>;
-  return <AccountWebApp/>;
-}
 
-function AccountWebApp(){
-  const [sidebar,setSidebar]=useState(false);
   const sidebarRef=useRef<HTMLElement>(null);
   useEffect(()=>{
     if(!sidebar)return;
@@ -516,6 +519,7 @@ function AccountWebApp(){
   const [signInAction,setSignInAction]=useState<SignInAction|null>(null);
   const [intro,setIntro]=useState(false);
   const [releaseRows,setReleaseRows]=useState<string[][]>([]);
+  const [previousRelease,setPreviousRelease]=useState<string|null>(null);
   const [showTechnical,setShowTechnical]=useState(false);
   const [renderScreenshots,setRenderScreenshots]=useState(false);
   const [sampleMode,setSampleMode]=useState(false);
@@ -594,6 +598,24 @@ function AccountWebApp(){
       webAudio.stop();
     setAccount(result.account);setLocked(!!result.locked);setEmailLock(!!result.emailLocked);
   }
+  useEffect(()=>{
+    if(!offline)return;
+    const owner=offlineVaultOwner();
+    const expires=owner?offlineSessionExpiry(owner):0;
+    if(!expires){setAccount(null);return;}
+    function clear(){setAccount(null);setNotice('Reconnect to restore your saved account session.');}
+    const expire=scheduleOfflineExpiry(expires,clear);
+    function accountChanged(){if(!owner||offlineVaultOwner()!==owner||!offlineSessionExpiry(owner))clear();}
+    window.addEventListener('storage',accountChanged);
+    return ()=>{expire();window.removeEventListener('storage',accountChanged);};
+  },[offline]);
+
+  useEffect(()=>{
+    const refresh=()=>void load().catch(()=>{});
+    window.addEventListener('online',refresh);
+    return ()=>window.removeEventListener('online',refresh);
+  },[]);
+
   async function verifyRoute(
     controller:AbortController,
     showSkeleton:boolean,
@@ -607,7 +629,7 @@ function AccountWebApp(){
         webAudio.stop();
         window.location.reload();return;
       }
-      if(restoredFolder){
+      if(restoredFolder&&!webOffline()){
         let ordinary=false;
 
         try{
@@ -763,7 +785,7 @@ function AccountWebApp(){
   },[path,emailToken,account,locked,adding]);
   useEffect(()=>{
     void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
-    void load().catch(()=>{if(!navigator.onLine){window.location.replace('/offline-downloads');return;}setNotice('The account service is temporarily unavailable.');setAccount(null);});
+    void load().catch(()=>{setNotice(webOffline()?'You’re offline. Open a saved account while connected to prepare this device.':'The account service is temporarily unavailable.');setAccount(null);});
   },[]);
   useEffect(()=>{
     if(!account?.profile||locked||
@@ -771,7 +793,7 @@ function AccountWebApp(){
     didShow.current=true;
     try{
       if(!localStorage.getItem(onboardingKey))setIntro(true);
-      else setReleaseRows(releaseAnnouncement(localStorage.getItem(seenReleaseKey)));
+      else{const seen=localStorage.getItem(seenReleaseKey);setPreviousRelease(seen);setReleaseRows(releaseAnnouncement(seen));}
     }catch{setIntro(true);}
   },[account,locked,path,continuation,emailToken,signInAction]);
 
@@ -821,7 +843,7 @@ function AccountWebApp(){
       .catch(error=>setNotice(error.message)).finally(()=>{codeSubmission.current=false;setSignInAction(null);});
   }
   const startupPanels=<>{intro&&<Intro close={dismissIntro}/>}
-    {!intro&&!signInAction&&releaseRows.length>0&&<ReleaseNotes rows={releaseRows} close={acknowledge} openFull={()=>{
+    {!intro&&!signInAction&&releaseRows.length>0&&<ReleaseNotes rows={releaseRows} previous={previousRelease} close={acknowledge} openFull={()=>{
       let seen='';
       try{seen=localStorage.getItem(seenReleaseKey)??'';}catch{}
       acknowledge();
@@ -998,7 +1020,7 @@ function AccountWebApp(){
       {Object.entries(sample).map(([section,items])=><div key={section}><h3>{section}</h3>{items.map(item=><p key={item.id}>{item.title} · {item.detail}</p>)}</div>)}</div>}
   </section>;
   else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/>{account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings key={account.id??account.profile?.username}/><section className="xc-card xc-pad">
-    <div className="xc-list-row xc-first-setting"><span>Mail app access</span><a className="xc-button xc-secondary" href="/mail-clients">Manage mail clients</a></div>
+    <div className="xc-list-row xc-first-setting"><span>Internet Accounts</span><a className="xc-button xc-secondary" href="/mail-clients">Manage Internet Accounts</a></div>
     {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>Desktop settings</strong><p>Finder access, background operation and launch at login.</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">Open desktop settings</a></div>}
     {!isDesktopDashboard&&<div className="xc-list-row">
       <div>
@@ -1128,6 +1150,7 @@ function AccountWebApp(){
         <MailPage account={account}/>
       </Activity>
 
+      {offline&&<p role="status">Offline · Changes are unavailable{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files">Reconnect</a></>}</p>}
       <Fragment key={routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:content}</Fragment>
     </main>
     <nav className="xc-bottom" aria-label="Main screens">{[

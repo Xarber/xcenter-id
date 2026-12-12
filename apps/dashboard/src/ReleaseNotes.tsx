@@ -62,7 +62,11 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
             <Ionicons name="close" size={22} color={colors.accent}/>
           </Pressable>
         </View>
-        {latest?<>{entries(rows)}{button('Full changelog',()=>open('changes'))}{button('Done',close)}</>:
+        {latest?<>{!!summary.length&&<View style={{gap:6,padding:12,borderRadius:12,borderWidth:1,borderColor:colors.line}}>
+          <View style={{flexDirection:'row',alignItems:'center',gap:6}}><Ionicons name="sparkles-outline" size={17} color={colors.accent}/>
+            <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>Changelog summary</Text></View>
+          {summary.map(item=><Text key={item.version} style={{color:colors.muted}}>{item.version} · {[...item.features,...item.fixes].join(' · ')}</Text>)}
+        </View>}{entries(rows)}{button('Full changelog',()=>open('changes'))}{button('Done',close)}</>:
           changes?<>{button('Back',back)}{summaryPanel}{unseen.map(item=><View key={releaseId(item)} style={{gap:10}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {item.title}</Text>
             {entries(item.features)}

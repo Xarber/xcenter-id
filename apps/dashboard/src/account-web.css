@@ -1297,3 +1297,15 @@ button.xc-now-playing:focus-visible {
 .xc-video-buffering svg{filter:drop-shadow(0 1px 5px #000);animation:xc-video-buffer-spin 1s linear infinite}
 @keyframes xc-video-buffer-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.xc-video-buffering svg{animation:none}}
+
+.xc-release-dialog{width:min(90vw,760px)}
+.xc-whats-new-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px;margin:18px 0}
+.xc-whats-new-summary{border-inline-start:1px solid var(--line);padding-inline-start:20px;align-self:start}
+.xc-whats-new-summary h3{display:flex;align-items:center;gap:7px;margin:0 0 8px;font-size:1rem}
+.xc-whats-new-summary p{margin-block:0 8px;font-size:.86rem}
+@media(max-width:620px){
+  .xc-whats-new-layout{display:flex;flex-direction:column;gap:14px}
+  .xc-whats-new-summary{order:-1;border:1px solid var(--line);padding:10px 12px;border-radius:12px;background:var(--soft)}
+}
+
+.xc-file-table tr[data-online-only]{color:var(--muted);opacity:.58}

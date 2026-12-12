@@ -5,8 +5,8 @@ export function openMailCredentials(path){
  const rates=new Map();
  return {
   list:owner=>db.prepare('SELECT id,label,created,last_used AS lastUsed FROM mail_credentials WHERE owner=? ORDER BY created DESC').all(owner),
-  create(owner,label){if(typeof label!=='string'||!label.trim()||label.length>64||/[\p{Cc}\p{Cf}]/u.test(label))throw new Error('Name this mail client.');
-   if(db.prepare('SELECT count(*) AS n FROM mail_credentials WHERE owner=?').get(owner).n>=10)throw new Error('Revoke an old mail client first.');
+  create(owner,label){if(typeof label!=='string'||!label.trim()||label.length>64||/[\p{Cc}\p{Cf}]/u.test(label))throw new Error('Name this app password.');
+   if(db.prepare('SELECT count(*) AS n FROM mail_credentials WHERE owner=?').get(owner).n>=10)throw new Error('Revoke an old app password first.');
    const password=randomBytes(32).toString('base64url'),salt=randomBytes(16),id=randomUUID();
    db.prepare('INSERT INTO mail_credentials VALUES(?,?,?,?,?,?,NULL)').run(id,owner,label.trim(),salt,scryptSync(password,salt,32),Date.now());return {id,password};
   },

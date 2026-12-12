@@ -155,6 +155,37 @@ test('share extension can upload but cannot access ordinary account operations',
     }]
   );
 
+  const emptyLibrary=(await (await native('/folders','POST',{name:'Empty library',kind:'library'})).json()).id;
+  const jpeg={name:'camera.jpg',header:Buffer.from([255,216,255,224,0,16,74,70,73,70,0,1]).toString('base64')};
+  const ipa={name:'preview.ipa',header:Buffer.from('PK\x03\x04').toString('base64')};
+  const pictures=await (await share('/destinations','POST',{files:[jpeg,jpeg,jpeg]})).json();
+  assert.equal(pictures.selectionLabel,'3 pictures');
+  assert.ok(pictures.folders.some(item=>item.id===emptyLibrary));
+  const mixed=await (await share('/destinations','POST',{files:[jpeg,ipa]})).json();
+  assert.equal(mixed.selectionLabel,'Mixed');
+  assert.deepEqual(mixed.folders.map(item=>item.id),[folder]);
+
+  const archive=Buffer.alloc(512*1024,255);
+  archive.write('PK\x03\x04',0,'binary');
+  for(const target of [null,emptyLibrary]){
+    const started=await share('/uploads','POST',{name:'preview.ipa',size:archive.length,folder:target});
+    assert.equal(started.status,201);
+    const {id}=await started.json();
+    const escaped=JSON.stringify({position:0,content:archive.toString('base64')}).replaceAll('/','\\/');
+    const uploaded=await fetch(root+prefix+'/uploads/'+id,{
+      method:'PUT',headers:{...shareHeaders(credential),'Content-Type':'application/json'},body:escaped
+    });
+    assert.equal(uploaded.status,200);
+    assert.equal((await share('/uploads/'+id,'POST',{})).status,201);
+    const original=await native('/'+id);
+    assert.deepEqual(Buffer.from(await original.arrayBuffer()),archive);
+  }
+  const packages=await (await share('/destinations','POST',{files:[ipa]})).json();
+  assert.equal(packages.selectionLabel,'1 app package');
+  assert.ok(packages.folders.some(item=>item.id===emptyLibrary&&item.kind==='apps'));
+  const photosAfterPackage=await (await share('/destinations','POST',{files:[jpeg]})).json();
+  assert.ok(!photosAfterPackage.folders.some(item=>item.id===emptyLibrary));
+
   const renewed=await native(
     prefix+'/credential','POST',{credential}
   );
