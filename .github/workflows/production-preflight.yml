@@ -7,6 +7,11 @@ on:
         description: Completed production workflow run ID
         required: true
         type: string
+      target:
+        description: Verify the full installer matrix or the signed dashboard export
+        type: choice
+        options: [installers, dashboard]
+        default: installers
       appliance:
         description: Check production readiness through the restricted appliance connection
         type: boolean
@@ -27,11 +32,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Fetch and verify the completed installer matrix
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch and verify the completed production candidate
         id: candidate
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_RUN: ${{ inputs.run }}
+          TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
           [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ ]]
@@ -48,11 +57,19 @@ jobs:
           revision="$(jq -er .head_sha "$RUNNER_TEMP/production-run.json")"
           attempt="$(jq -er .run_attempt "$RUNNER_TEMP/production-run.json")"
           [[ "$revision" =~ ^[0-9a-f]{40}$ && "$attempt" =~ ^[1-9][0-9]*$ ]]
+          matrix=()
+          if [[ "$TARGET" == installers ]]; then
+            gh run download "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" \
+              --name "X-Center-ID-release-candidate-$revision-$attempt" \
+              --dir "$RUNNER_TEMP/release-candidate"
+            python3 scripts/collect-release-candidate.py --verify "$RUNNER_TEMP/release-candidate" \
+              "$RUNNER_TEMP/production-run.json" "$GITHUB_REPOSITORY"
+            matrix=("$RUNNER_TEMP/release-candidate/candidate.json")
+          fi
           gh run download "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" \
-            --name "X-Center-ID-release-candidate-$revision-$attempt" \
-            --dir "$RUNNER_TEMP/release-candidate"
-          python3 scripts/collect-release-candidate.py --verify "$RUNNER_TEMP/release-candidate" \
-            "$RUNNER_TEMP/production-run.json" "$GITHUB_REPOSITORY"
+            --name "X-Center-ID-canonical-production-$revision" --dir "$RUNNER_TEMP/release-dashboard"
+          node scripts/verify-production-dashboard.mjs "$RUNNER_TEMP/release-dashboard" \
+            "$RUNNER_TEMP/production-run.json" "${matrix[@]}"
           printf 'revision=%s\nattempt=%s\n' "$revision" "$attempt" >> "$GITHUB_OUTPUT"
 
   appliance:

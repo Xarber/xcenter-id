@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Prepare a full installer release or a signed desktop dashboard
+        type: choice
+        options: [full, dashboard]
+        default: full
 
 permissions:
   contents: read
@@ -20,12 +26,15 @@ jobs:
   native:
     name: native
     needs: quality
+    if: inputs.mode != 'dashboard'
     uses: ./.github/workflows/native-preview.yml
     secrets: inherit
 
   desktop:
     needs: quality
     uses: ./.github/workflows/desktop-release.yml
+    with:
+      dashboard_only: ${{ inputs.mode == 'dashboard' }}
     secrets: inherit
 
   sign-mobile:

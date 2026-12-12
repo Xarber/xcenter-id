@@ -35,22 +35,24 @@ jobs:
           set -euo pipefail
           gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/production-release.yml/runs" \
             -f branch=main -f status=success -f head_sha="$GITHUB_SHA" -F per_page=20 > "$RUNNER_TEMP/runs.json"
-          jq -c --arg repo "$GITHUB_REPOSITORY" --arg revision "$GITHUB_SHA" '
+          jq -r --arg repo "$GITHUB_REPOSITORY" --arg revision "$GITHUB_SHA" '
             [.workflow_runs[] | select(
               .head_repository.full_name == $repo and .head_branch == "main" and .head_sha == $revision and
               .path == ".github/workflows/production-release.yml" and .status == "completed" and
               .conclusion == "success" and (.event == "push" or .event == "workflow_dispatch")
-            )] | first // empty
-          ' "$RUNNER_TEMP/runs.json" > "$RUNNER_TEMP/run.json"
-          if [[ ! -s "$RUNNER_TEMP/run.json" ]]; then
-            echo "No verified installer candidate for the current main revision." >> "$GITHUB_STEP_SUMMARY"
-            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then exit 1; fi
-            exit 0
-          fi
-          run="$(jq -er .id "$RUNNER_TEMP/run.json")"
-          attempt="$(jq -er .run_attempt "$RUNNER_TEMP/run.json")"
-          [[ "$run" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ ]]
-          printf 'run=%s\nattempt=%s\nrevision=%s\n' "$run" "$attempt" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            )][] | [.id, .run_attempt] | @tsv
+          ' "$RUNNER_TEMP/runs.json" > "$RUNNER_TEMP/runs.tsv"
+          while IFS=$'\t' read -r run attempt; do
+            [[ "$run" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ ]]
+            name="X-Center-ID-release-candidate-$GITHUB_SHA-$attempt"
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" -f name="$name" > "$RUNNER_TEMP/artifacts.json"
+            if jq -e --arg name "$name" 'any(.artifacts[]; .name == $name and .expired == false)' "$RUNNER_TEMP/artifacts.json" >/dev/null; then
+              printf 'run=%s\nattempt=%s\nrevision=%s\n' "$run" "$attempt" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done < "$RUNNER_TEMP/runs.tsv"
+          echo "No verified installer candidate for the current main revision." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then exit 1; fi
 
   candidate:
     needs: resolve

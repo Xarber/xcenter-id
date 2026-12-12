@@ -2,6 +2,11 @@ name: Desktop release builds
 
 on:
   workflow_call:
+    inputs:
+      dashboard_only:
+        description: Sign dashboard OTA without rebuilding native desktop installers
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       dashboard_only:
@@ -131,7 +136,9 @@ jobs:
           retention-days: 30
 
   export-dashboard:
-    if: github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/testing' && github.event_name == 'workflow_dispatch' && inputs.mobile_signing != true)
+    if: >-
+      (github.ref == 'refs/heads/main' && endsWith(github.workflow_ref, '/.github/workflows/production-release.yml@refs/heads/main')) ||
+      (github.ref == 'refs/heads/testing' && github.event_name == 'workflow_dispatch' && inputs.mobile_signing != true)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
