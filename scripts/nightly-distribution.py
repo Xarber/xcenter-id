@@ -13,7 +13,9 @@ APP_ID = "com.xarber.authnjs.dashboard"
 ANDROID_SIGNER = "85b2683b006bd96b629cb62b9c2110653e3c0fdee5e5b7282a1de5e352d4ff44"
 
 
-def inspect(candidate_dir, aapt, apksigner, repository):
+def inspect(candidate_dir, aapt, apksigner, repository, channel="nightly"):
+    if channel not in {"stable", "nightly"}:
+        raise ValueError("Unknown installer release channel")
     candidate = json.loads((candidate_dir / "candidate.json").read_text())
     version = candidate["version"]
     revision = candidate["revision"]
@@ -57,8 +59,8 @@ def inspect(candidate_dir, aapt, apksigner, repository):
     if not 59 < android_build <= 2_100_000_000 or int(ios_build) <= 59:
         raise ValueError("Public installers must advance beyond the deployed 1.9.13 build number (59)")
     return {
-        "channel": "nightly",
-        "tag": f"nightly-{android_build}-{ios_build}-{revision[:12]}",
+        "channel": channel,
+        "tag": f"{channel}-{android_build}-{ios_build}-{revision[:12]}",
         "repository": repository,
         "revision": revision,
         "version": version,
@@ -96,5 +98,5 @@ if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "--history":
         check_history(*(json.loads(Path(path).read_text()) for path in sys.argv[2:]))
     else:
-        directory, aapt_tool, apksigner_tool, repo = sys.argv[1:]
-        print(json.dumps(inspect(Path(directory), aapt_tool, apksigner_tool, repo), indent=2))
+        directory, aapt_tool, apksigner_tool, repo, *channel = sys.argv[1:]
+        print(json.dumps(inspect(Path(directory), aapt_tool, apksigner_tool, repo, *channel), indent=2))

@@ -8988,3 +8988,31 @@ Document CalDAV/CardDAV support, provider limitations, data flows, permissions a
 - AUTHN-315 has editable native Icon Composer artwork with separate card and identity layers. A clean Expo iOS prebuild added the package to the application target and selected `XCenterID` in both Xcode configurations. The native CI workflow now checks the compiled app icon and asset catalog for device and simulator packages. Apple rendering and Home Screen appearance checks are pending. Other platform icons keep using the existing asset.
 - AUTHN-333 candidate verification can now call an optional read-only appliance preflight through a pinned SSH host key and a restricted GitHub environment. It checks backup readiness and the live issuer. Public HTTPS discovery and anonymous account-file denial passed against live revision `b9bb02d35abd6cdf38a6065f29eae5e6d0cab632`. Host checks, isolated staging, automated cutover and rollback remain open. The deployment connection has not been configured.
 - AUTHN-316 still requires exact web assets, API compatibility, and live cutover verification for the next prepared release.
+
+### 12 December — Queue reconciliation for 1.9.14
+
+Provider and SDK promotion reviews are open as drafts. `testing` contains the published provider history and the SDK's published email-recovery work. The failed provider quality run `48911793630` reported Expo SDK version drift. The updated dependency lock passed the replacement run `48912018986`. The signed public desktop bundle at `b9bb02d` passed verification of all 37 listed files in a local copy. A modified HTML file was rejected.
+
+| Task | Source status | Remaining acceptance or implementation |
+| --- | --- | --- |
+| AUTHN-309, AUTHN-310 | Deferred archive exchange and historical review | The earlier archive import/export and contribution review remain listed separately. |
+| AUTHN-311 | AltStore stable, beta and nightly generator validates the device IPA revision, build and checksum | Permanent host, genuine device captures, device signing and installed AltStore acceptance. |
+| AUTHN-312 | Obtainium source link, APK asset selection and channel rules documented | Publish the approved APK and test update detection and installation on Android. |
+| AUTHN-313 | Main ancestry checked and [provider promotion](https://github.com/Xarber/xcenter-id/pull/1) staged | Promote and verify the exact protected build and deployment. |
+| AUTHN-314 | Schedule, manual verification, installer publication staging and monotonic native versions implemented | Configure the protected publication environment and verify the first permanent release. |
+| AUTHN-315 | Editable Icon Composer layers and reproducible native target configuration | Compile device and simulator icon resources and verify Home Screen modes on iOS. |
+| AUTHN-316 | Canonical signed web export and a dashboard-only release mode | Perform staging and cutover, including the web-only deployment path. |
+| AUTHN-317 | Ordinary files and Music downloads, native offline reopening, per-account limits, stale detection and file export implemented | Installed runtime acceptance. Web cold start and a dedicated Electron store remain open. |
+| AUTHN-318 | Embedded and imported text, LRC and TTML, timed segments, translations, romanization, backing vocals and timing controls implemented | Catalog display and cache rights, metadata consent and physical layout and playback acceptance. |
+| AUTHN-319, AUTHN-320 | Per-library favorites and verified Electron bundle paths implemented | Installed rollout acceptance. Future archive favorite round-trip depends on AUTHN-309. |
+| AUTHN-321, AUTHN-323 | Native audio inactivity and scoped iOS extension upload paths are in source | Installed audio suspension, standalone share signing, container resolution and upload acceptance. |
+| AUTHN-322 | Independent native, web and Electron tab histories and authorized ordinary folder scroll and photo filter memory | Unsaved ordinary editor restoration and repeated runtime and security acceptance. |
+| AUTHN-324, AUTHN-325 | Finder timing files are packaged, and native editor positioning changes are in source | Launch the exact desktop builds and verify the installed keyboard in portrait and landscape. |
+| AUTHN-326, AUTHN-327, AUTHN-329, AUTHN-331 | Prior user acceptance recorded | The 1.9.14 regression matrix still applies. |
+| AUTHN-328, AUTHN-330 | Finder concurrency and first-frame artwork source changes exist | Real mounted Finder latency and iOS system video artwork still need evidence. |
+| AUTHN-332, AUTHN-334 | Writable ancestry and preview shuffle/repeat source implemented | Installed native and desktop verification. |
+| AUTHN-333 | Exact installer receipt, protected signing, stable publication staging and read-only appliance checks implemented | An approved appliance connection, isolated staging, production cutover and automatic rollback integration are outstanding. |
+| AUTHN-335–339 | Five library kinds and bounded previews implemented, including Apple PNG icons, Android ABI directories, PLY, XLSX formula source and PPTX notes | Installed rendering, additional formats and richer editing or fidelity remain open. |
+| AUTHN-340 | Signed mobile manifest, asset staging and activation and rollback code implemented | Real runtime builds and installed update and rollback proof, update-only reuse with approved native evidence, and production activation. |
+| AUTHN-341 | Updated provider documentation and [SDK beta draft](https://github.com/Xarber/xcenter-id-sdk/pull/1). [SDK quality](https://github.com/Xarber/xcenter-id-sdk/actions/runs/48911887673) passed all four platforms. | Publish with the matching live issuer and verify installed integrations. |
+| AUTHN-342 | Settings, encrypted DAV credentials, scoped grants and explicit friend contact links implemented | Provider interoperability and installed contact picker acceptance. |

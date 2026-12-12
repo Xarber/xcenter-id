@@ -4,13 +4,23 @@ set -euo pipefail
 directory="$1"
 metadata="$directory/distribution.json"
 tag="$(jq -er .tag "$metadata")"
+channel="$(jq -er .channel "$metadata")"
 revision="$(jq -er .revision "$metadata")"
 run="$(jq -er .workflowRun "$metadata")"
 version="$(jq -er .version "$metadata")"
-[[ "$tag" =~ ^nightly-[1-9][0-9]*-[1-9][0-9]*-[0-9a-f]{12}$ &&
+[[ "$channel" == "$XID_DISTRIBUTION_CHANNEL" &&
+   "$tag" =~ ^(stable|nightly)-[1-9][0-9]*-[1-9][0-9]*-[0-9a-f]{12}$ && "$tag" == "$channel-"* &&
    "$revision" =~ ^[0-9a-f]{40}$ && "$revision" == "$GITHUB_SHA" &&
    "$run" =~ ^[1-9][0-9]*$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 [[ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" == public ]]
+prerelease=true
+latest=false
+title="X-Center ID Nightly $version ($tag)"
+if [[ "$channel" == stable ]]; then
+  prerelease=false
+  latest=true
+  title="X-Center ID $version"
+fi
 
 # Recheck the transport between jobs, then publish from a draft only after every asset has a server digest.
 gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > "$RUNNER_TEMP/published-run.json"
@@ -21,13 +31,26 @@ for file in "$directory"/*; do
 done
 python3 scripts/collect-release-candidate.py --verify "$matrix" \
   "$RUNNER_TEMP/published-run.json" "$GITHUB_REPOSITORY"
+if [[ "$channel" == stable ]]; then
+  issuer='https://id.xcenter.it'
+  live="$(curl --fail --silent --show-error --max-time 15 --max-filesize 128 "$issuer/revision.txt")"
+  [[ "$live" == "$revision" ]]
+  manifest="$RUNNER_TEMP/desktop-live-manifest.json"
+  curl --fail --silent --show-error --max-time 15 --max-filesize 1048576 \
+    "$issuer/desktop-bundles/current/manifest.json" > "$manifest"
+  live_digest="$(sha256sum "$manifest" | cut -d ' ' -f1)"
+  [[ "$live_digest" == "$(jq -er .dashboardDigest "$matrix/candidate.json")" ]]
+  jq -e --arg version "$version" --arg revision "$revision" '
+    .version == $version and .revision == $revision
+  ' "$manifest" >/dev/null
+fi
 load_releases() {
   gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
   current="$(jq -cer --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] | first // {}' "$RUNNER_TEMP/releases.json")"
 }
 load_releases
-if [[ "$(jq -r '.draft == false and .prerelease == true' <<< "$current")" == true ]]; then
-  echo "This exact nightly is already published." >> "$GITHUB_STEP_SUMMARY"
+if [[ "$(jq -r --argjson prerelease "$prerelease" '.draft == false and .prerelease == $prerelease' <<< "$current")" == true ]]; then
+  echo "This exact installer release is already published." >> "$GITHUB_STEP_SUMMARY"
   exit 0
 fi
 python3 scripts/nightly-distribution.py --history "$metadata" "$RUNNER_TEMP/releases.json"
@@ -50,12 +73,12 @@ if [[ "$current" == '{}' ]]; then
     printf '## Changes\n\n'
     git log --no-merges --format='- %s (%h)' "$range"
   } > "$RUNNER_TEMP/nightly-notes.md"
-  gh release create "$tag" --draft --prerelease --target "$revision" \
-    --title "X-Center ID Nightly $version ($tag)" --notes-file "$RUNNER_TEMP/nightly-notes.md"
+  gh release create "$tag" --draft --prerelease="$prerelease" --target "$revision" \
+    --title "$title" --notes-file "$RUNNER_TEMP/nightly-notes.md"
   load_releases
 fi
-id="$(jq -er --arg revision "$revision" '
-  select(.draft and .prerelease and .target_commitish == $revision) | .id
+id="$(jq -er --arg revision "$revision" --argjson prerelease "$prerelease" '
+  select(.draft and .prerelease == $prerelease and .target_commitish == $revision) | .id
 ' <<< "$current")"
 [[ "$id" =~ ^[1-9][0-9]*$ ]]
 mv "$metadata" "$matrix/"
@@ -82,6 +105,7 @@ for file in "$matrix"/*; do
 done
 count="$(find "$matrix" -maxdepth 1 -type f | wc -l)"
 jq -e --argjson n "$count" 'length == $n' "$RUNNER_TEMP/nightly-assets.json" >/dev/null
-gh release edit "$tag" --draft=false --prerelease --latest=false
-gh release view "$tag" --json isDraft,isPrerelease,url \
-  --jq 'select(.isDraft == false and .isPrerelease == true) | .url' >> "$GITHUB_STEP_SUMMARY"
+gh release edit "$tag" --draft=false --prerelease="$prerelease" --latest="$latest"
+gh release view "$tag" --json isDraft,isPrerelease,url | jq -er --argjson prerelease "$prerelease" '
+  select(.isDraft == false and .isPrerelease == $prerelease) | .url
+' >> "$GITHUB_STEP_SUMMARY"
