@@ -20,6 +20,33 @@ module.exports=async function verifyPackaged(context){
       )
       :path.join(context.appOutDir,'resources');
 
+  if(context.electronPlatformName==='darwin'){
+    const originalHelper=path.join(
+      __dirname,'macos','xid-airplay'
+    );
+
+    const packagedHelper=path.join(
+      resourceDirectory,'xid-airplay'
+    );
+
+    assert.ok(
+      fs.statSync(packagedHelper).isFile(),
+      'Native AirPlay helper missing'
+    );
+
+    assert.ok(
+      (fs.statSync(packagedHelper).mode&0o111)!==0,
+      'Native AirPlay helper not executable'
+    );
+
+    assert.ok(
+      fs.readFileSync(packagedHelper).equals(
+        fs.readFileSync(originalHelper)
+      ),
+      'Packaged AirPlay helper differs from build'
+    );
+  }
+
   const archive=path.join(
     resourceDirectory,
     'app.asar'

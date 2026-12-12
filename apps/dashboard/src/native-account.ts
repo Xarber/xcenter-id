@@ -1,3 +1,13 @@
+import {canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {offlineFilesPage} from './offline-file-index';
+
+let accountCache:{token:string;owner:string;expires:number}|undefined;
+let offlineMode=false;
+export function setNativeOfflineSession(session:typeof accountCache,offline=false){
+  accountCache=session;
+  offlineMode=offline;
+}
+export function nativeOffline(){return offlineMode;}
 import {
   nativeCallbackURL,
   parseNativeCallback,
@@ -17,7 +27,23 @@ export class AccountRequestError extends Error {
   constructor(readonly status:number,message:string) { super(message); }
 }
 
-export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal) {
+export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal,onlineOnly=false) {
+  const scoped=accountCache?.token===token?accountCache:undefined;
+  if(offlineMode&&!onlineOnly){
+    if(method!=='GET')throw new Error(requiresConnection);
+    if(scoped&&token&&scoped.expires>Date.now()){
+      const cache=await import('./native-offline-music');
+      const files=/^files(?:\?folder=([a-f0-9-]{36}))?$/.exec(path);
+      if(files){
+        const index=await cache.readNativeFileIndex(scoped.owner,token,files[1]??null).catch(()=>null);
+        if(index)return offlineFilesPage(index);
+      }else if(canCacheDashboardRead(path)){
+        const result=await cache.readNativeDashboardRead(scoped.owner,token,path).catch(()=>null);
+        if(result!==null)return result;
+      }
+    }
+    throw new Error(unavailableOffline);
+  }
   const response=await fetch(accountHost+'/account/'+path,{
     method, signal, credentials:'omit',
     headers:{
@@ -30,6 +56,11 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
   });
   const result=await response.json().catch(()=>null);
   if(!response.ok)throw new AccountRequestError(response.status,result?.error??'X-Center ID could not complete this request.');
+  if(method==='GET'&&canCacheDashboardRead(path)&&scoped&&token&&scoped===accountCache){
+    const value=sanitizeDashboardRead(path,result);
+    if(value)void import('./native-offline-music').then(cache=>
+      cache.saveNativeDashboardRead(scoped.owner,token,path,value)).catch(()=>{});
+  }
   return result;
 }
 
@@ -113,7 +144,7 @@ export async function nativeReauthenticate(
   return true;
 }
 
-export type StoredAccount = {token:string;id:string;username:string;name:string;hasPicture:boolean};
+export type StoredAccount = {token:string;id:string;username:string;name:string;hasPicture:boolean;sessionExpiresAt?:number};
 const switcherKey='authnjs.dashboard.accounts.v1';
 type StoredAccounts={active:string|null;entries:StoredAccount[]};
 

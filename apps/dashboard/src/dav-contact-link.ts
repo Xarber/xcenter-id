@@ -1,0 +1,43 @@
+import {useState} from 'react';
+
+type Contact={name:string;uid:string;label:string;ambiguous:boolean};
+type Info={collections:{id:string;label:string}[];link:{collection:string;uid:string}|null};
+type Request=(path:string,data?:object,method?:string)=>Promise<any>;
+export function useDavContactLink(friend:string,request:Request){
+  const [info,setInfo]=useState<Info>();
+  const [book,setBook]=useState('');
+  const [contacts,setContacts]=useState<Contact[]>([]);
+  const [truncated,setTruncated]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const path='friends/'+encodeURIComponent(friend)+'/contact-link';
+
+  async function run(work:()=>Promise<void>){
+    if(busy)return;
+    setBusy(true);
+    setError('');
+    try{await work();}
+    catch(error){setError(error instanceof Error?error.message:'Could not update the contact link.');}
+    finally{setBusy(false);}
+  }
+  async function load(){setInfo(await request(path));}
+  return {
+    info,book,contacts,truncated,busy,error,
+    toggle:()=>run(async()=>{
+      if(info){setInfo(undefined);setBook('');setContacts([]);}
+      else await load();
+    }),
+    chooseBook:(id:string)=>run(async()=>{
+      setBook(id);setContacts([]);setTruncated(false);
+      if(!id)return;
+      const result=await request(path+'/'+encodeURIComponent(id));
+      setContacts(result.contacts);
+      setTruncated(result.truncated);
+    }),
+    link:(entry:Contact)=>run(async()=>{
+      await request(path+'/'+encodeURIComponent(book),{name:entry.name,uid:entry.uid},'PUT');
+      await load();
+    }),
+    unlink:()=>run(async()=>{await request(path,{},'DELETE');await load();}),
+  };
+}

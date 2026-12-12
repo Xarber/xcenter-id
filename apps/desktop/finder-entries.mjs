@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 export const fileId=/^[a-f0-9-]{36}$/;
-export const containerId=id=>/^app:([A-Za-z0-9_-]{1,100})(?::([a-f0-9-]{36}))?$/.exec(id??'');
+export const containerId=id=>/^app:([A-Za-z0-9_-]{1,100})(?::([a-f0-9-]{36})|:folder:([a-f0-9-]{36}))?$/.exec(id??'');
 export const recordId=id=>/^(collection|record):([A-Za-z0-9_-]{1,100}):([A-Za-z0-9_-]{1,80})(?::([A-Za-z0-9_-]{1,120}))?$/.exec(id??'');
 export const stageId=id=>/^stage:([A-Za-z0-9_-]{1,100}):([A-Za-z0-9_-]{1,80}):([a-f0-9-]{36})$/.exec(id??'');
 export const validEntryId=id=>typeof id==='string'&&(fileId.test(id)||!!containerId(id)||!!recordId(id)||!!stageId(id));

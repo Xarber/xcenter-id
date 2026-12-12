@@ -1,6 +1,8 @@
-import { Compass, EyeOff, Monitor, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, X } from 'lucide-react';
+import {summarizeReleaseRange} from './release-summary';
+import ReleaseSummary from './ReleaseSummary.web';
+import { Compass, EyeOff, Monitor, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import {currentRelease,releaseHistory,releaseId,releaseOverview,releaseStatus,type Release} from './release-info';
+import {currentRelease,releaseHistory,releaseId,releaseOverview,releaseStatus,releasesSince,type Release} from './release-info';
 import technicalNotes from './release-commits.json';
 
 const icons={desktop:Monitor,navigation:Compass,mail:Mail,people:Users,history:BookOpen,shield:ShieldCheck,key:KeyRound,storage:HardDrive,lock:LockKeyhole,hidden:EyeOff};
@@ -13,8 +15,25 @@ function Rows({rows}:{rows:string[][]}){
   })}</ul>;
 }
 
-export function ReleaseArchive(){
-  return <div className="xc-stack"><h1>Version history</h1>{releaseHistory.map(release=><article className="xc-card xc-pad xc-release-entry" key={releaseId(release)}>
+export function ReleaseArchive({previous=null,changesOnly=false}:{previous?:string|null;changesOnly?:boolean}){
+  const unseen=releasesSince(previous);
+  const summary=summarizeReleaseRange(unseen);
+  return <div className="xc-stack">
+    <h1>{changesOnly?(previous&&unseen.length?'Changes since '+previous:'What’s new in '+currentRelease.version):'Version history'}</h1>
+    {!!summary.length&&<section className="xc-card xc-pad xc-stack" aria-label="Update summary">
+      <h2>{previous?'Summary since '+previous:'Update summary'}</h2>
+      {summary.map(item=><div key={item.version} className="xc-stack">
+        <h3>{item.version} · {item.title}</h3>
+        {!!item.features.length&&<p>{item.features.join(' · ')}</p>}
+        {!!item.fixes.length&&<ul>{item.fixes.map(fix=><li key={fix}>{fix}</li>)}</ul>}
+      </div>)}
+    </section>}
+    <ReleaseSummary key={previous??'current'} previous={previous} releases={unseen}/>
+    {!changesOnly&&previous&&unseen.length>0&&<div>
+      <a className="xc-button xc-secondary" href="/changelog?changes=1">Read all changes since {previous}</a>
+    </div>}
+    {changesOnly&&!unseen.length&&<p>You’re on the latest version. <a href="/changelog">View all versions</a></p>}
+    {changesOnly?unseen.map(release=><FullRelease key={releaseId(release)} release={release} showArchiveLink={false}/>):releaseHistory.map(release=><article className="xc-card xc-pad xc-release-entry" key={releaseId(release)}>
     <h2>{release.version} · {release.title}</h2>
     <p>{releaseStatus(release)} · <time dateTime={release.date}>{release.date}</time></p>
     <Rows rows={releaseOverview(release)}/>
@@ -22,9 +41,9 @@ export function ReleaseArchive(){
   </article>)}</div>;
 }
 
-export function FullRelease({release}:{release:Release}){
+export function FullRelease({release,showArchiveLink=true}:{release:Release;showArchiveLink?:boolean}){
   return <article className="xc-card xc-pad xc-release-entry">
-    <a href="/changelog?from=settings">Version history</a>
+    {showArchiveLink&&<a href="/changelog?from=settings">Version history</a>}
     <h1>{release.version} · {release.title}</h1>
     <p>{releaseStatus(release)} · <time dateTime={release.date}>{release.date}</time></p>
     <Rows rows={release.features}/>
@@ -52,14 +71,22 @@ export function DeveloperRelease({version}:{version:string}){
   </section>;
 }
 
-export default function ReleaseNotes({rows,close,openFull}:{rows:string[][];close:()=>void;openFull:()=>void}){
+export default function ReleaseNotes({rows,previous,close,openFull}:{rows:string[][];previous:string|null;close:()=>void;openFull:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{dialog.current?.showModal();},[]);
   return <dialog ref={dialog} className="xc-intro xc-release-dialog" aria-labelledby="release-heading" onCancel={event=>{event.preventDefault();close();}}>
     <button type="button" className="xc-close" aria-label="Close release notes" onClick={close}><X size={20}/></button>
     <img className="xc-intro-logo" src="/authnjs-icon.svg" alt="X-Center ID"/>
     <h2 id="release-heading">What’s new in {currentRelease.version}</h2>
-    <Rows rows={rows}/>
+    <div className="xc-whats-new-layout">
+      <div className="xc-whats-new-highlights"><Rows rows={rows}/></div>
+      <aside className="xc-whats-new-summary" aria-label="Changelog summary">
+        <h3><Sparkles size={17} aria-hidden="true"/> Changelog summary</h3>
+        {summarizeReleaseRange(releasesSince(previous)).map(item=><p key={item.version}>
+          <strong>{item.version} · </strong>{[...item.features,...item.fixes].join(' · ')}
+        </p>)}
+      </aside>
+    </div>
     <div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={openFull}>Full changelog</button>
       <button type="button" className="xc-button xc-primary" onClick={close}>Done</button></div>
   </dialog>;

@@ -75,7 +75,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
   const binary=openApplicationFiles({db,key,hasDiskRoom,remaining:(owner,client)=>owner===serviceOwner
     ?capacity(client)-usage(client).used
     :(accounts.storageCapacity?.(owner)??10485760)-accountBytes(owner)-otherUsage(owner)});
-  const snapshots=openAppSnapshots(db,{editable:binary.editable});
+  const snapshots=openAppSnapshots(db,{editable:binary.editable,restoredFileMetadata:binary.restoredFileMetadata});
   const remainingBackup=owner=>(accounts.storageCapacity?.(owner)??10485760)-accountBytes(owner)-otherUsage(owner);
   function restoreRecords(snapshot){
     const {id,owner,client}=snapshot;
@@ -192,17 +192,21 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
     containers:owner=>{
       const rows=new Map(containers.all(owner).map(row=>[row.client,row]));
       const fileTotals=new Map(binary.totals(owner).map(row=>[row.client,row]));
-      for(const client of fileTotals.keys()){
-        if(!rows.has(client))rows.set(client,{client,bytes:0,records:0});
+      const folderClients=new Set(binary.visibleFolders(owner).map(row=>row.client));
+      const rootClients=new Set(binary.writableRoots(owner).map(row=>row.client));
+      for(const client of [...fileTotals.keys(),...folderClients,...rootClients]){
+        if(!rows.has(client)&&(fileTotals.has(client)||sourceLinked(owner,client)&&registered(client)))rows.set(client,{client,bytes:0,records:0});
       }
       return [...rows.values()].map(row=>{
         const brand=registry.brand(row.client);
         const files=fileTotals.get(row.client);
         const canManage=!!developerContainer(owner,row.client);
-        const hasData=row.records>0||(files?.files??0)>0;
-        const browseFiles=!!(sourceLinked(owner,row.client)&&registered(row.client)&&files?.browseable);
+        const linked=sourceLinked(owner,row.client)&&registered(row.client);
+        const rootWritable=!!linked&&rootClients.has(row.client);
+        const browseFiles=!!linked&&(!!files?.browseable||folderClients.has(row.client)||rootWritable);
+        const hasData=row.records>0||(files?.files??0)>0||browseFiles;
         return {...row,bytes:row.bytes+(files?.bytes??0),name:brand?.name??'App storage',
-          showInFiles:hasData&&(containerPrefs(owner).showAll||canManage||browseFiles),canManage,canBrowse:hasData&&(canManage||browseFiles),visibleBytes:canManage?row.bytes+(files?.bytes??0):files?.visibleBytes??0,
+          showInFiles:hasData&&(containerPrefs(owner).showAll||canManage||browseFiles),canManage,canBrowse:hasData&&(canManage||browseFiles),rootWritable,visibleBytes:canManage?row.bytes+(files?.bytes??0):files?.visibleBytes??0,
           icon:brand?.iconUrl??brand?.icon??null};
       });
     },

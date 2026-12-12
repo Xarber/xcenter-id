@@ -1,3 +1,7 @@
+import {canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {offlineFilesPage} from './offline-file-index';
+
+export function webOffline(){return !navigator.onLine||/\bXCenterIDOffline\/1\b/.test(navigator.userAgent);}
 export type Identity = { username:string; givenName:string; surname:string; birthday?:string; ageRange?:string; hasPicture:boolean };
 export type Account = {id?:string;verified?:boolean;externalMailLimits?:{daily:number|null;monthly:number|null;usedToday:number;usedMonth:number}; name:string; profile:Identity|null; pendingUsername?:string; passkeys:{id:string;label:string;created:number}[];
   emails:{address:string;verified:number}[]; emailCodeEnabled?:boolean; emailIncomingEnabled?:boolean; emailCodeAddress?:string|null; emailCodeAddresses?:string[]; canSendMail?:boolean; canReceiveMail?:boolean; externalMail?:boolean; externalMailSubmission?:boolean; mailbox?:string; admin?:boolean };
@@ -9,11 +13,39 @@ export class AccountApiError extends Error {
 }
 
 export async function api(path:string, payload?:object, method = payload ? 'POST' : 'GET', signal?:AbortSignal) {
+  if(webOffline()){
+    if(method!=='GET')throw new Error(requiresConnection);
+    const cache=await import('./offline-music.web');
+    const owner=cache.offlineVaultOwner();
+    if(owner){
+      const files=/^files(?:\?folder=([a-f0-9-]{36}))?$/.exec(path);
+      if(files){
+        const index=await cache.readWebFileIndex(owner,files[1]??null).catch(()=>null);
+        if(index)return offlineFilesPage(index);
+      }else if(canCacheDashboardRead(path)){
+        const cached=await cache.readWebDashboardRead(owner,owner+'/screen/'+path).catch(()=>null);
+        if(cached!==null)return cached;
+      }
+    }
+    throw new Error(unavailableOffline);
+  }
+  const offlineBefore=canCacheDashboardRead(path)&&method==='GET'&&path!=='me'
+    ?(await import('./offline-music.web')).offlineVaultOwner():null;
   const response = await fetch('/account/'+path,{ method, signal, cache:'no-store', ...(payload ? {
     headers:{'Content-Type':'application/json','X-AuthNJS-Request':'account-consent'},body:JSON.stringify(payload),
   } : {}) });
   const result = await response.json().catch(() => null);
   if (!response.ok) throw new AccountApiError(response.status,result);
+  if(method==='GET'&&canCacheDashboardRead(path)){
+    const cache=await import('./offline-music.web');
+    if(path==='me'&&result?.account?.id&&result.sessionExpiresAt){
+      const snapshot=sanitizeDashboardRead(path,result);
+      cache.selectOfflineVaultOwner(result.account.id,result.sessionExpiresAt);
+      if(snapshot)void cache.saveWebDashboardRead(result.account.id,result.account.id+'/screen/me',snapshot).catch(()=>{});
+    }else if(offlineBefore&&cache.offlineVaultOwner()===offlineBefore){
+      void cache.saveWebDashboardRead(offlineBefore,offlineBefore+'/screen/'+path,result).catch(()=>{});
+    }
+  }
   return result;
 }
 

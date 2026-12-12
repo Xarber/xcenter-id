@@ -34,7 +34,7 @@ const hash=bytes=>
     .update(bytes)
     .digest('hex');
 
-async function fixture(t){
+async function fixture(t,{allNativeRuntimes=false}={}){
   const root=await mkdtemp(
     join(await realpath(tmpdir()),'xid-mobile-import-')
   );
@@ -128,13 +128,21 @@ async function fixture(t){
 
   const releases=[];
 
-  for(const platform of ['ios','android']){
+  const targets=[
+    ['ios-device','ios',runtimes.ios],
+    ['android-apk','android',runtimes.android],
+    ...(allNativeRuntimes?[
+      ['ios-simulator','ios','e'.repeat(40)],
+      ['android-aab','android','f'.repeat(40)],
+    ]:[]),
+  ];
+  for(const [,platform,runtime] of targets){
     releases.push(
       await publishMobileUpdate({
         root:join(source,'publication'),
         exportRoot:exported,
         platform,
-        runtime:runtimes[platform],
+        runtime,
         revision:expected.revision,
         certificate,
         privateKey,
@@ -161,14 +169,8 @@ async function fixture(t){
       ios:{runtimeVersion:runtimes.ios},
       android:{runtimeVersion:runtimes.android}
     },
-    nativeRuntimeTargets:{
-      'ios-device':{
-        runtimeVersion:runtimes.ios
-      },
-      'android-apk':{
-        runtimeVersion:runtimes.android
-      }
-    },
+    allNativeRuntimes,
+    nativeRuntimeTargets:Object.fromEntries(targets.map(([variant,,runtimeVersion])=>[variant,{runtimeVersion}])),
     releases
   };
 
@@ -652,4 +654,20 @@ test('tampered historical release blocks activation',async t=>{
     activateMobileCandidate(options),
     /Invalid historical release signature/
   );
+});
+
+
+test('stages an independently signed update for each distinct compiled build runtime',async t=>{
+  const f=await fixture(t,{allNativeRuntimes:true});
+  const result=await stageMobileCandidate(f.options);
+  assert.equal(result.releases.length,4);
+  assert.deepEqual(new Set(result.releases.map(release=>release.runtimeVersion)),
+    new Set(Object.values(f.receipt.nativeRuntimeTargets).map(target=>target.runtimeVersion)));
+});
+
+test('refuses a receipt missing a signed update for a compiled variant',async t=>{
+  const f=await fixture(t,{allNativeRuntimes:true});
+  f.receipt.releases.pop();
+  await writeFile(join(f.source,'signing-receipt.json'),JSON.stringify(f.receipt));
+  await assert.rejects(stageMobileCandidate(f.options));
 });

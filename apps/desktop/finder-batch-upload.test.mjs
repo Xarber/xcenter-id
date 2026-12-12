@@ -31,6 +31,10 @@ function fixture({advertise=true,badOffset=false}={}){
     }
 
     assert.equal(options.mount,'fixture-mount');
+    if(path==='/account/files')return response({folders:[],files:[],appContainers:[
+      {client:'xid-fixture',name:'Fixture',showInFiles:true,canBrowse:true}
+    ]});
+    if(path==='/account/app-files/xid-fixture')return response({files:[],folders:[],nextCursor:null,canUpload:false});
 
     if(
       path==='/account/files/uploads'&&
@@ -223,3 +227,65 @@ test(
     await client.close();
   }
 );
+
+test('Finder replaces only an existing Writable app file and confirms its original ID', async () => {
+  const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const upload='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const folder='app:fixture';
+  const entry={id:folder+':'+id,name:'photo.png',writable:true,revision:'a'.repeat(64)};
+  const calls=[];
+  const request=async(path,{method,body}={})=>{
+    if(path==='/account/files/finder')return Response.json({token:'mount',ok:true});
+    calls.push([path,method,body]);
+    if(path.endsWith('/uploads'))return Response.json({id:upload,chunkSize});
+    if(method==='PUT')return Response.json({received:3});
+    return Response.json({id});
+  };
+  const client=await openFinderClient(request,{});
+  await assert.rejects(client.write.put(folder,entry.name,{...entry,writable:false},3,fragments(Buffer.from('abc'))),{status:403});
+  assert.equal((await client.write.put(folder,entry.name,entry,3,fragments(Buffer.from('abc')))).id,entry.id);
+  assert.deepEqual(calls,[
+    ['/account/app-files/fixture/uploads','POST',{size:3,replace:id,revision:entry.revision}],
+    ['/account/app-files/fixture/uploads/'+upload,'PUT',{position:0,content:'YWJj'}],
+    ['/account/app-files/fixture/uploads/'+upload,'POST',{replace:id,revision:entry.revision}]
+  ]);
+  await client.close();
+});
+
+test('Finder creates a file in a granted nested app folder with its stable app entry ID',async()=>{
+  const clientId='xid-fixture';
+  const base='/account/app-files/'+clientId;
+  const folder='11111111-1111-4111-8111-111111111111';
+  const id='22222222-2222-4222-8222-222222222222';
+  let canUpload=true,committed=false;
+  const client=await openFinderClient(async(path,options={})=>{
+    if(path==='/account/files/finder')return Response.json({token:'mount'});
+    if(path==='/account/files')return Response.json({folders:[],files:[],appContainers:[
+      {client:clientId,name:'Fixture',showInFiles:true,canBrowse:true,rootWritable:true}
+    ]});
+    if(path===base)return Response.json({files:[],folders:[{id:folder,name:'Notes',writable:true,browseable:true}],canUpload:true});
+    if(path===base+'?folder='+folder)return Response.json({files:[],folders:[],canUpload});
+    if(path===base+'/uploads'){
+      assert.deepEqual(options.body,{name:'Note.txt',folder,size:3});
+      return Response.json({id,chunkSize:3});
+    }
+    assert.equal(path,base+'/uploads/'+id);
+    if(options.method==='PUT'){
+      assert.deepEqual(options.body,{position:0,content:'YWJj'});
+      return Response.json({received:3});
+    }
+    committed=true;
+    return Response.json({id});
+  },{});
+  const app='app:'+clientId;
+  const listing=await client.list(app);
+  const target=listing.folders[0];
+  assert.equal(target.id,app+':folder:'+folder);
+  assert.equal(target.canUpload,true);
+  const uploaded=await client.write.put(target.id,'Note.txt',undefined,3,fragments(Buffer.from('abc')));
+  assert.equal(uploaded.id,app+':'+id);
+  assert.equal(committed,true);
+  canUpload=false;
+  await assert.rejects(client.write.put(target.id,'Other.txt',undefined,3,fragments(Buffer.from('abc'))),{status:403});
+  await client.close();
+});

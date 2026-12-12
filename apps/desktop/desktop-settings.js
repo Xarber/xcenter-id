@@ -29,3 +29,204 @@ startup.addEventListener('change',()=>void change('openAtLogin',startup.checked)
 finder.addEventListener('change',()=>void change('finderEnabled',finder.checked));
 void refresh();
 setInterval(()=>void refresh(),3000);
+
+// Hidden read-only diagnostics. Use textContent for
+// all returned metadata; never insert dynamic HTML.
+
+const otaPanel=document.querySelector('#otaDiagnostics');
+const otaCards=document.querySelector('#otaCards');
+const otaStatus=document.querySelector('#otaStatus');
+const otaRefresh=document.querySelector('#otaRefresh');
+const otaCopy=document.querySelector('#otaCopy');
+
+let diagnosticsBusy=false;
+let diagnosticReceipt=null;
+
+function element(tag,className,text){
+  const node=document.createElement(tag);
+
+  if(className)node.className=className;
+  if(text!==undefined)node.textContent=String(text);
+
+  return node;
+}
+
+function diagnosticRow(card,label,value,mono=false){
+  const row=element('div','ota-row');
+
+  row.append(
+    element('span','',label),
+    element(
+      'span',
+      'ota-value'+(mono?' ota-mono':''),
+      value??'Unavailable'
+    )
+  );
+
+  card.append(row);
+}
+
+function bundleCard(title,description,bundle){
+  const card=element('div','ota-card');
+  const heading=element('div','ota-title');
+
+  heading.append(element('span','',title));
+
+  if(bundle?.verified){
+    heading.append(
+      element('span','ota-verified','Verified')
+    );
+  }
+
+  card.append(
+    heading,
+    element('p','ota-description',description)
+  );
+
+  if(!bundle){
+    card.append(element('p','','None available'));
+  }else if(!bundle.verified){
+    card.append(
+      element('p','','Could not verify this local bundle.')
+    );
+    diagnosticRow(card,'Digest',bundle.digest,true);
+  }else{
+    diagnosticRow(card,'Revision',bundle.revision,true);
+    diagnosticRow(card,'Version',bundle.version);
+    diagnosticRow(card,'Sequence',bundle.sequence,true);
+    diagnosticRow(card,'Source',bundle.source);
+    diagnosticRow(card,'Digest',bundle.digest,true);
+  }
+
+  otaCards.append(card);
+}
+
+async function refreshDiagnostics(){
+  if(diagnosticsBusy||otaPanel.hidden)return;
+
+  diagnosticsBusy=true;
+  otaRefresh.disabled=true;
+  otaStatus.textContent='Verifying local bundle metadata…';
+
+  try{
+    const model=await window.desktopSettings.diagnostics();
+
+    diagnosticReceipt=model;
+    otaCards.replaceChildren();
+
+    const local=model.local;
+    const cache=local?.cached;
+
+    bundleCard(
+      'Active dashboard',
+      model.active
+        ?'Currently serving the local dashboard'
+        :'No verified local dashboard is currently identified',
+      model.active
+    );
+
+    bundleCard(
+      'Downloaded bundle',
+      'Latest staged or previously attempted candidate',
+      cache?.downloaded
+    );
+
+    bundleCard(
+      'Rollback bundle',
+      'Previous locally retained working bundle',
+      cache?.rollback
+    );
+
+    bundleCard(
+      'Embedded fallback',
+      'Bundle included with the installed desktop application',
+      local?.embedded
+    );
+
+    bundleCard(
+      'Pending trial',
+      'Candidate awaiting activation confirmation',
+      cache?.trial
+    );
+
+    const state=element('div','ota-card');
+
+    state.append(
+      element('div','ota-title','Activation state')
+    );
+
+    diagnosticRow(
+      state,'Highest attempted sequence',
+      cache?.highWater?.sequence,true
+    );
+
+    diagnosticRow(
+      state,'Highest attempted digest',
+      cache?.highWater?.digest,true
+    );
+
+    diagnosticRow(
+      state,'Persistent active digest',
+      cache?.active?.digest,true
+    );
+
+    diagnosticRow(
+      state,'Startup result',
+      local?.lastReason
+    );
+
+    diagnosticRow(
+      state,'Last renderer event',
+      model.lastEvent
+        ?model.lastEvent.stage+' / '+model.lastEvent.event
+        :null
+    );
+
+    diagnosticRow(
+      state,'Desktop version',
+      model.desktopVersion
+    );
+
+    diagnosticRow(
+      state,'Desktop shell revision',
+      model.shellRevision,true
+    );
+
+    otaCards.append(state);
+
+    otaStatus.textContent=local?.cacheUnavailable
+      ?'Persistent bundle state could not be verified.'
+      :'Read-only diagnostics. No update state was changed.';
+
+  }catch{
+    diagnosticReceipt=null;
+    otaStatus.textContent='Update diagnostics unavailable.';
+  }finally{
+    diagnosticsBusy=false;
+    otaRefresh.disabled=false;
+  }
+}
+
+const otaToggle=document.querySelector('#otaToggle');
+otaToggle.addEventListener('click',()=>{
+  otaPanel.hidden=!otaPanel.hidden;
+  otaToggle.setAttribute('aria-expanded',String(!otaPanel.hidden));
+  if(!otaPanel.hidden){
+    void refreshDiagnostics();
+    otaPanel.scrollIntoView({block:'nearest'});
+  }
+});
+
+otaRefresh.addEventListener(
+  'click',
+  ()=>void refreshDiagnostics()
+);
+
+otaCopy.addEventListener('click',async()=>{
+  try{
+    await window.desktopSettings.copyDiagnostics();
+    otaStatus.textContent='Diagnostics copied.';
+  }catch{
+    otaStatus.textContent='Could not copy diagnostics.';
+  }
+});

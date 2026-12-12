@@ -1,21 +1,32 @@
-import {useEffect,useRef,useState,type CSSProperties} from 'react';
-import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
-import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,libraryLabel,type LibraryKind,type ZipEntry} from './media-library';
+import SpreadsheetGrid from './SpreadsheetGrid';
+import type {useOfflineLibrary} from './offline-library.web';
+import LyricsPanel from './LyricsPanel.web';
+import LibraryDocument from './LibraryDocument.web';
+import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
+import {useEffect,useRef,useState,type CSSProperties,type HTMLAttributes} from 'react';
+import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronLeft,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,Shuffle,Repeat,Repeat1,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
+import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,hasLibraryTextEditor,libraryLabel,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
 import {useWebAudio,useWebAudioState} from './web-audio-context.web';
 
-export type LibraryEntry={id:string;name:string;size:number;favorite?:boolean};
+import {offlineDownloadState} from './offline-download-state';
+import type {FileViewMemory} from './file-view-memory';
 
-export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId}:{
+export type LibraryEntry={id:string;name:string;size:number;sha256?:string;favorite?:boolean;writable?:boolean};
+
+export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onEntryMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineDownloads,draftMemory,draftFolder}:{
   persistentLibraryId?:string;
+  draftMemory?:FileViewMemory;draftFolder?:string;
+  offlineDownloads?:ReturnType<typeof useOfflineLibrary>;
   kind:LibraryKind;items:LibraryEntry[];mediaBase:string;apiPrefix:string;canEdit:boolean;
   selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
-  onDownload:(item:LibraryEntry)=>void;onDelete?:(item:LibraryEntry)=>void;
+  onEntryMenu?:(item:LibraryEntry)=>HTMLAttributes<HTMLButtonElement>;
+  onDownload:(item:LibraryEntry)=>void;onDelete?:(item:LibraryEntry)=>void;onReplace?:(item:LibraryEntry)=>void;
   onRename?:(item:LibraryEntry,name:string)=>Promise<unknown>;onShare?:(item:LibraryEntry)=>void;onMove?:(item:LibraryEntry)=>void;
   onCreateFile?:(name:string,bytes:Uint8Array)=>Promise<void>;onRefresh:()=>Promise<unknown>;
 }){
-  const [selected,setSelected]=useState<string>('');
+  const [selected,setSelected]=useState(()=>draftFolder?draftMemory?.lastDraft(draftFolder)??'':'');
   const active=items.find(item=>item.id===selected)??items[0];
   useEffect(()=>{if(items.length&&!items.some(i=>i.id===selected))setSelected(items[0].id);},[items,selected]);
 
@@ -42,17 +53,17 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   );
 
   const audioRef=useRef<HTMLAudioElement>(null);
-  const localMediaLease=useRef<(()=>void)|null>(null);
+  const localMediaLease=useRef<{player:HTMLAudioElement;release:()=>void}|null>(null);
 
   useEffect(()=>()=>{
-    localMediaLease.current?.();
+    localMediaLease.current?.release();
     localMediaLease.current=null;
-  },[active?.id,managed]);
+  },[managed]);
 
   function claimLocalAudio(player:HTMLAudioElement){
-    if(localMediaLease.current||!webAudio)
-      return true;
+    if(!webAudio||localMediaLease.current?.player===player)return true;
 
+    localMediaLease.current?.release();
     const release=webAudio.claimPreviewMedia(()=>{
       localMediaLease.current=null;
       player.pause();
@@ -60,11 +71,15 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
       player.load();
     });
 
-    localMediaLease.current=release;
+    localMediaLease.current=release?{player,release}:null;
 
     return !!release;
   }
 
+  const [shuffleOrder,setShuffleOrder]=useState<string[]|null>(null);
+  const [lyricsOpen,setLyricsOpen]=useState(false);
+  const [localRepeat,setLocalRepeat]=useState<PlaybackRepeat>('none');
+  const autoplayTrack=useRef<string|null>(null);
   const [localPlaying,setPlaying]=useState(false);
   const [localTime,setTime]=useState(0);
   const [localDuration,setDuration]=useState(0);
@@ -156,13 +171,13 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     return favoriteOverrides[item.id]??!!item.favorite;
   }
 
-  const visibleItems=libraryFavorites&&favoritesOnly&&!selection
-    ?items.filter(isFavorite):items;
+  const downloaded=new Map((offlineDownloads?.tracks??[]).map(track=>[track.id,track]));
+  const downloadState=(item:LibraryEntry)=>offlineDownloadState(downloaded.get(item.id),item);
+  const visibleItems=libraryFavorites&&favoritesOnly&&!selection?items.filter(isFavorite):items;
 
   useEffect(()=>{
     if(
-      !libraryFavorites||
-      !favoritesOnly||
+      !(libraryFavorites&&favoritesOnly)||
       selection||
       !visibleItems.length
     )return;
@@ -205,6 +220,8 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
 
   // Text / Note / Code editor state
   const [text,setText]=useState('');
+  const [textDigest,setTextDigest]=useState<string>();
+  const [previewVersion,setPreviewVersion]=useState(0);
   const [loadingText,setLoadingText]=useState(false);
   const [editing,setEditing]=useState(false);
   const [draft,setDraft]=useState('');
@@ -216,6 +233,53 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const [copied,setCopied]=useState(false);
   const copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const [fullscreen,setFullscreen]=useState(false);
+
+  // Narrow viewports use list -> fullscreen preview
+  // navigation in browsers and the desktop shell.
+  // Wide viewports retain their existing split layout.
+  const [narrowWeb,setNarrowWeb]=useState(()=>{
+    return typeof window!=='undefined'&&
+      window.matchMedia('(max-width: 650px)').matches;
+  });
+
+  useEffect(()=>{
+    const query=window.matchMedia('(max-width: 650px)');
+
+    const update=()=>setNarrowWeb(
+      query.matches
+    );
+
+    update();
+
+    query.addEventListener('change',update);
+
+    return ()=>query.removeEventListener('change',update);
+  },[]);
+
+  const mobileFileButton=useRef<HTMLButtonElement|null>(null);
+
+  function openFilePreview(
+    id:string,
+    button:HTMLButtonElement
+  ){
+    chooseTrack(id);
+
+    if(narrowWeb){
+      mobileFileButton.current=button;
+      setFullscreen(true);
+    }
+  }
+
+  function closeMobilePreview(){
+    setFullscreen(false);
+
+    requestAnimationFrame(()=>{
+      mobileFileButton.current?.focus({
+        preventScroll:true
+      });
+    });
+  }
+
 
   useEffect(()=>{
     if(managed&&persistentLibraryId)
@@ -260,6 +324,34 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const [renameDraft,setRenameDraft]=useState('');
   const [renamingBusy,setRenamingBusy]=useState(false);
   const [expandedZip,setExpandedZip]=useState<Set<string>>(()=>new Set());
+  const [vector,setVector]=useState<{id:string;data?:VectorPreview;error?:string}>();
+  const [zoom,setZoom]=useState(1);
+  useEffect(()=>{
+    if(kind!=='vector'||!active)return;
+    const controller=new AbortController();
+    const id=active.id;
+    setZoom(1);
+    void api(apiPrefix+'/'+active.id+'?vector=1',undefined,'GET',controller.signal).then(data=>{
+      if(!controller.signal.aborted)setVector({id,data});
+    }).catch(error=>{
+      if(!controller.signal.aborted)setVector({id,error:error instanceof Error?error.message:'Vector preview unavailable.'});
+    });
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPrefix,previewVersion]);
+
+  const [appInfo,setAppInfo]=useState<{id:string;data?:ApplicationPackageInfo}>();
+  useEffect(()=>{
+    if(kind!=='apps'||!active)return;
+    const controller=new AbortController();
+    const id=active.id;
+    void api(apiPrefix+'/'+active.id+'?appInfo=1',undefined,'GET',controller.signal).then(data=>{
+      if(!controller.signal.aborted)setAppInfo({id,data});
+    }).catch(()=>{
+      if(!controller.signal.aborted)setAppInfo({id});
+    });
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPrefix]);
+
   const [zip,setZip]=useState<{entries:ZipEntry[];total:number}|null>(null);
   const [zipError,setZipError]=useState('');
   useEffect(()=>{
@@ -293,17 +385,24 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   }
 
   useEffect(()=>{
-    if(!active||(kind!=='notes'&&kind!=='code'))return;
+    if(!active||!hasLibraryTextEditor(kind,active.name))return;
+    setTextDigest(undefined);
     setLoadingText(true);setEditing(false);setStatus('');
     const controller=new AbortController();
     void api(apiPrefix+'/'+active.id+'?text=1',undefined,'GET',controller.signal)
-      .then((res:{content?:string})=>{
-        if(!controller.signal.aborted){setText(res.content??'');setDraft(res.content??'');}
+      .then((res:{content?:string;sha256?:string})=>{
+        if(controller.signal.aborted)return;
+        const content=res.content??'';
+        setTextDigest(res.sha256??'');
+        const saved=draftFolder?draftMemory?.restoreDraft(draftFolder,active.id,content):undefined;
+        setText(content);setDraft(saved?.text??content);
+        setEditing(saved?.text!==undefined);
+        if(saved&&'conflict' in saved)setStatus('The file changed after the draft was made. Open the current version to edit it.');
       })
       .catch(e=>{if(!controller.signal.aborted)setStatus(e instanceof Error?e.message:'Could not load file.');})
       .finally(()=>{if(!controller.signal.aborted)setLoadingText(false);});
     return ()=>controller.abort();
-  },[active?.id,kind,apiPrefix]);
+  },[active?.id,kind,apiPrefix,draftFolder,draftMemory]);
 
   async function startRecording(){
     if(recording||!onCreateFile)return;
@@ -357,11 +456,13 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   }
 
   async function saveNote(){
-    if(!active||saving)return;
+    if(!active||saving||textDigest===undefined||(!canEdit&&!active.writable))return;
     setSaving(true);setStatus('');
     try{
-      await api(apiPrefix+'/'+active.id,{text:draft},'PATCH');
-      setText(draft);setEditing(false);
+      const result=await api(apiPrefix+'/'+active.id,{text:draft,...(textDigest?{baseSha256:textDigest}:{})},'PATCH');
+      if(draftFolder)draftMemory?.forgetDraft(draftFolder,active.id);
+      setText(draft);setTextDigest(result.sha256??'');setEditing(false);
+      setPreviewVersion(value=>value+1);
       await onRefresh();
     }catch(e){setStatus(e instanceof Error?e.message:'Could not save changes.');}
     finally{setSaving(false);}
@@ -379,13 +480,15 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
       libraryId:persistentLibraryId,
       kind,
       favoritesOnly:libraryFavorites&&favoritesOnly&&!selection,
+      offlineIds:items.filter(item=>downloadState(item)==='downloaded').map(item=>item.id),
       tracks:visibleItems.map(item=>({
         ...item,favorite:isFavorite(item)
       }))
     },id,autoplay);
   }
 
-  function chooseTrack(id:string){
+  function chooseTrack(id:string,autoplay=false){
+    autoplayTrack.current=autoplay?id:null;
     setSelected(id);
 
     if(ownedLibrary)
@@ -424,25 +527,41 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     }else player.pause();
   }
 
-  function stepTrack(delta:number){
+  function toggleShuffle(){
+    if(!active)return;
+    if(managed){
+      if(ownedTrack)webAudio?.toggleShuffle();
+      return;
+    }
+    setShuffleOrder(current=>current?null:shufflePlaybackQueue(visibleItems,active.id).map(item=>item.id));
+  }
+
+  function stepTrack(delta:number,automatic=false){
     if(managed&&ownedTrack){
       void webAudio?.step(delta);
       return;
     }
 
-    if(!visibleItems.length||!active)return;
-
-    const index=visibleItems.findIndex(
-      item=>item.id===active.id
-    );
-
-    const next=visibleItems[
-      (Math.max(0,index)+delta+visibleItems.length)%
-        visibleItems.length
-    ];
-
-    if(next)chooseTrack(next.id);
+    if(!active)return;
+    const queue=reconcilePlaybackOrder(visibleItems,shuffleOrder??[]);
+    const index=queue.findIndex(item=>item.id===active.id);
+    const nextIndex=playbackStep(index,queue.length,delta,kind==='music'?localRepeat:'all',automatic);
+    if(nextIndex===null)return;
+    const next=queue[nextIndex];
+    const continuePlaying=kind==='music'&&(automatic||audioRef.current?.paused===false);
+    if(next.id===active.id){
+      const player=audioRef.current;
+      if(player&&continuePlaying){
+        player.currentTime=0;
+        void player.play().catch(()=>setStatus('Unable to start audio playback.'));
+      }
+      return;
+    }
+    chooseTrack(next.id,!managed&&continuePlaying);
   }
+
+  const repeat=managed?playback.repeat:localRepeat;
+  const shuffled=managed?playback.shuffle:!!shuffleOrder;
 
   if(kind==='library'){
     return <div className="xc-library-empty-banner" role="region" aria-label="Empty library">
@@ -482,8 +601,15 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
       <button type="button" className="xc-button xc-secondary" onClick={()=>setCreatingNote(false)}>Cancel</button>
     </form>}
 
-    {!items.length?<p>No files in this {libraryLabel(kind).toLowerCase()}.</p>:<div className="xc-library-split">
-      <ul className="xc-library-list" aria-label={libraryLabel(kind)+' files'}>
+    {!items.length?<p>No files in this {libraryLabel(kind).toLowerCase()}.</p>:<div className={
+      'xc-library-split'+
+      (narrowWeb?' xc-narrow-library':'')
+    }>
+      <ul className={
+        narrowWeb
+          ?'xc-library-list xc-mobile-file-list'
+          :'xc-library-list'
+      } aria-label={libraryLabel(kind)+' files'}>
         {libraryFavorites&&favoritesOnly&&!visibleItems.length&&
           <li><small>No favorites in this library.</small></li>}
         {visibleItems.map(item=><li key={item.id}>
@@ -493,16 +619,61 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
               <strong>{item.name}</strong>
               <small>{formatBytes(item.size)}</small>
             </span>
-          </button>:<button type="button" aria-current={active?.id===item.id?'true':undefined} onClick={()=>chooseTrack(item.id)}>
-            <strong>{item.name}</strong>
-            <small>{formatBytes(item.size)}
-              {libraryFavorites&&isFavorite(item)?' · Favorite':''}
-            </small>
+          </button>:<button
+            type="button"
+            {...onEntryMenu?.(item)}
+            className={narrowWeb?'xc-narrow-file-row':undefined}
+            aria-current={
+              (!narrowWeb||fullscreen)&&active?.id===item.id
+                ?'true':undefined
+            }
+            onClick={event=>openFilePreview(item.id,event.currentTarget)}
+          >
+            {narrowWeb?<>
+
+              <span className="xc-narrow-file-symbol">
+                {kind==='music'?<Music size={20}/>:
+                 kind==='recordings'?<Mic size={20}/>:
+                 kind==='pdfs'?<BookOpen size={20}/>:
+                 kind==='code'?<Code2 size={20}/>:
+                 kind==='zip'?<Archive size={20}/>:
+                 <FileText size={20}/>}
+              </span>
+
+              <span className="xc-narrow-file-name">
+                <strong>{item.name}</strong>
+                <small>{formatBytes(item.size)}</small>
+              </span>
+
+              {libraryFavorites&&isFavorite(item)&&
+                <Star
+                  size={16}
+                  fill="currentColor"
+                  aria-label="Favorite file"
+                />
+              }
+
+              <ChevronRight size={18} aria-hidden="true"/>
+
+            </>:<>
+              <strong>{item.name}</strong>
+              <small>{formatBytes(item.size)}
+                {libraryFavorites&&isFavorite(item)?' · Favorite':''}
+              </small>
+            </>}
           </button>}
         </li>)}
       </ul>
 
-      {active&&(!libraryFavorites||!favoritesOnly||!!selection||visibleItems.length>0)&&<div className={fullscreen?'xc-library-stage xc-fullscreen':'xc-library-stage'} role={fullscreen?'dialog':undefined} aria-modal={fullscreen||undefined} aria-label={fullscreen?active.name:undefined}>
+      {active&&(!libraryFavorites||!favoritesOnly||!!selection||visibleItems.length>0)&&<div className={
+        'xc-library-stage'+
+        (fullscreen?' xc-fullscreen':'')+
+        (narrowWeb
+          ?fullscreen
+            ?' xc-phone-preview'
+            :' xc-phone-list-only'
+          :'')
+      } role={fullscreen?'dialog':undefined} aria-modal={fullscreen||undefined} aria-label={fullscreen?active.name:undefined}>
         <header className="xc-library-stage-head">
           {renamingInline?<form className="xc-inline-rename" onSubmit={event=>{
             event.preventDefault();
@@ -518,6 +689,13 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
             <button type="submit" className="xc-file-icon" aria-label="Confirm rename" title="Confirm" disabled={renamingBusy||!renameDraft.trim()}><Check size={16}/></button>
             <button type="button" className="xc-file-icon" aria-label="Cancel rename" title="Cancel" disabled={renamingBusy} onClick={()=>setRenamingInline(false)}><X size={16}/></button>
           </form>:<>
+            {narrowWeb&&fullscreen&&<button
+              type="button"
+              className="xc-file-icon"
+              aria-label="Back to files"
+              title="Back to files"
+              onClick={closeMobilePreview}
+            ><ChevronLeft size={22}/></button>}
             <strong title={active.name}>{active.name}</strong>
             <div className="xc-actions">
               {libraryFavorites&&<button
@@ -537,26 +715,32 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
               {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={wrapCode?'Use horizontal scrolling':'Wrap long lines'} title={wrapCode?'Horizontal scrolling':'Wrap lines'} aria-pressed={wrapCode} onClick={toggleWrap}><WrapText size={16}/></button>}
               {onRename&&<button type="button" className="xc-file-icon" aria-label={'Rename '+active.name} title="Rename" onClick={()=>{setRenameDraft(active.name);setRenamingInline(true);}}><Pencil size={16}/></button>}
               {onShare&&<button type="button" className="xc-file-icon" aria-label={'Share '+active.name} title="Share" onClick={()=>onShare(active)}><Share2 size={16}/></button>}
-              {canEdit&&onMove&&<button type="button" className="xc-file-icon" aria-label={'Move '+active.name} title="Move" onClick={()=>onMove(active)}><FolderInput size={16}/></button>}
+              {(canEdit||active.writable)&&onMove&&<button type="button" className="xc-file-icon" aria-label={'Move '+active.name} title="Move" onClick={()=>onMove(active)}><FolderInput size={16}/></button>}
               {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={copied?'Copied code':'Copy code'} title={copied?'Copied':'Copy'} onClick={()=>{
                 void navigator.clipboard?.writeText(text);
                 setCopied(true);
                 if(copyTimer.current)clearTimeout(copyTimer.current);
                 copyTimer.current=setTimeout(()=>setCopied(false),2000);
               }}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}
-              <button type="button" className="xc-file-icon" aria-label={fullscreen?'Exit full screen':'Full screen'} title={fullscreen?'Exit full screen':'Full screen'} aria-pressed={fullscreen} onClick={()=>{
+              {!narrowWeb&&<button type="button" className="xc-file-icon" aria-label={fullscreen?'Exit full screen':'Full screen'} title={fullscreen?'Exit full screen':'Full screen'} aria-pressed={fullscreen} onClick={()=>{
                 if(!fullscreen&&ownedLibrary&&active)
                   openAudio(active.id,false);
 
                 setFullscreen(v=>!v);
-              }}>{fullscreen?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
+              }}>{fullscreen?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>}
               <button type="button" className="xc-file-icon" aria-label={'Download '+active.name} title="Download" onClick={()=>onDownload(active)}><Download size={16}/></button>
+              {onReplace&&active.writable&&<button type="button" className="xc-file-icon" aria-label={'Replace '+active.name} onClick={()=>onReplace(active)}>Replace</button>}
               {onDelete&&<button type="button" className="xc-file-icon" aria-label={'Delete '+active.name} title="Delete" onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
             </div>
           </>}
         </header>
 
         {audio&&<div className="xc-audio-card">
+          {kind==='music'&&apiPrefix==='files'&&<button type="button" className="xc-button xc-secondary"
+            aria-pressed={lyricsOpen} onClick={()=>setLyricsOpen(value=>!value)}>{lyricsOpen?'Show artwork':'Show lyrics'}</button>}
+          {lyricsOpen&&kind==='music'&&apiPrefix==='files'?<div className="xc-audio-lyrics-stage"><LyricsPanel key={active.id} path={apiPrefix+'/'+active.id} time={time}
+            onSeek={seconds=>{if(managed){if(ownedTrack)webAudio?.seek(seconds);}
+              else if(audioRef.current)audioRef.current.currentTime=seconds;}}/></div>:
           <div className="xc-audio-presentation">
             <div className="xc-audio-artwork" aria-hidden="true">
               {kind==='music'&&trackDetails?.artwork?
@@ -581,18 +765,23 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
                     .filter(Boolean).join(' · ')}
                 </span>}
             </div>
-          </div>
+          </div>}
           {!managed&&<audio key={active.id} ref={audioRef} src={mediaBase+'/'+active.id+'?media=1'} preload="metadata" muted={muted}
             onPlay={event=>{
               if(claimLocalAudio(event.currentTarget))
                 setPlaying(true);
               else event.currentTarget.pause();
-            }} onPause={()=>setPlaying(false)} onEnded={()=>stepTrack(1)}
+            }} onPause={()=>setPlaying(false)} onEnded={()=>stepTrack(1,true)}
             onTimeUpdate={e=>setTime(e.currentTarget.currentTime)}
             onLoadedMetadata={e=>{
               e.currentTarget.volume=volume;
               const seconds=e.currentTarget.duration;
               setDuration(Number.isFinite(seconds)?seconds:0);
+              if(autoplayTrack.current===active.id){
+                autoplayTrack.current=null;
+                const player=e.currentTarget;
+                if(claimLocalAudio(player))void player.play().catch(()=>setStatus('Unable to start audio playback.'));
+              }
             }}
             onError={()=>setStatus('This audio format could not be played in this browser.')}/>}
           <div className="xc-media-controls">
@@ -614,9 +803,12 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
             <span>{durationLabel(duration)}</span>
           </div>
           <div className="xc-audio-controls">
+            {kind==='music'&&(!managed||ownedTrack)&&<button type="button" className="xc-photo-control" aria-label="Shuffle" aria-pressed={shuffled} onClick={toggleShuffle}><Shuffle size={18}/></button>}
+
             <button type="button" className="xc-photo-control" aria-label="Previous track" onClick={()=>stepTrack(-1)}><SkipBack size={18}/></button>
             <button type="button" className="xc-photo-control" aria-label={playing?'Pause':'Play'} onClick={toggleAudio}>{playing?<Pause size={20}/>:<Play size={20}/>}</button>
             <button type="button" className="xc-photo-control" aria-label="Next track" onClick={()=>stepTrack(1)}><SkipForward size={18}/></button>
+            {kind==='music'&&(!managed||ownedTrack)&&<button type="button" className="xc-photo-control" aria-label={repeat==='none'?'Repeat off':repeat==='all'?'Repeat all':'Repeat one'} aria-pressed={repeat!=='none'} onClick={()=>managed?webAudio?.cycleRepeat():setLocalRepeat(nextPlaybackRepeat)}>{repeat==='single'?<Repeat1 size={18}/>:<Repeat size={18}/>}</button>}
             {managed&&ownedTrack&&webAudio?.canPickAudioRoute()&&
               <button
                 type="button"
@@ -662,6 +854,36 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
           </div>
         </div>}
 
+        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id+'-'+previewVersion} path={apiPrefix+'/'+active.id}/>}
+
+        {kind==='vector'&&<section aria-label="Vector preview" className="xc-stack">
+          {vector?.id!==active.id?<p role="status">Loading vector preview…</p>:
+            vector.data?<><div className="xc-actions">
+              <button type="button" className="xc-button xc-secondary" disabled={zoom<=1} onClick={()=>setZoom(value=>Math.max(1,value/1.5))}>Zoom out</button>
+              <button type="button" className="xc-button xc-secondary" disabled={zoom===1} onClick={()=>setZoom(1)}>Reset zoom</button>
+              <button type="button" className="xc-button xc-secondary" disabled={zoom>=4} onClick={()=>setZoom(value=>Math.min(4,value*1.5))}>Zoom in</button>
+            </div><div style={{overflow:'auto',maxHeight:'65vh'}}>
+              <img src={'data:'+vector.data.mime+';base64,'+vector.data.data} alt={active.name} draggable={false}
+                style={{width:zoom*100+'%',height:'auto',maxWidth:'none',display:'block'}}/>
+            </div></>:<p role="alert">{vector.error}</p>}
+        </section>}
+
+        {kind==='apps'&&<section aria-label="Application details" className="xc-card xc-pad xc-stack">
+          <h3>{appInfo?.id===active.id&&appInfo.data?.title||active.name}</h3>
+          {appInfo?.id===active.id&&appInfo.data?.icon&&
+            <img src={'data:image/png;base64,'+appInfo.data.icon} alt="" width={96} height={96}/>}
+          {appInfo?.id!==active.id?<p role="status">Reading application details…</p>:
+            appInfo.data?<dl>
+              <dt>Platform</dt><dd>{appInfo.data.platform}</dd>
+              <dt>Package format</dt><dd>{appInfo.data.format}</dd>
+              {appInfo.data.architecture&&<><dt>Architecture</dt><dd>{appInfo.data.architecture}</dd></>}
+              {appInfo.data.version&&<><dt>Version</dt><dd>{appInfo.data.version}</dd></>}
+              {appInfo.data.identifier&&<><dt>Bundle identifier</dt><dd>{appInfo.data.identifier}</dd></>}
+              {appInfo.data.developer&&<><dt>Publisher</dt><dd>{appInfo.data.developer}</dd></>}
+              {appInfo.data.description&&<><dt>Description</dt><dd>{appInfo.data.description}</dd></>}
+            </dl>:<p>Application details are unavailable for this package.</p>}
+        </section>}
+
         {kind==='zip'&&<div className="xc-zip-viewer">
           {zipError?<p role="alert">{zipError}</p>:!zip?<p>Reading archive…</p>:<>
             <p className="xc-muted">{zip.total} {zip.total===1?'entry':'entries'} · archives are listed without being extracted.</p>
@@ -688,16 +910,27 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
           </>}
         </div>}
 
-        {(kind==='notes'||kind==='code')&&(loadingText?<p>Loading…</p>:editing?<div className="xc-stack">
-          <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={fullscreen?24:14} value={draft} onChange={e=>setDraft(e.currentTarget.value)}/>
+        {hasLibraryTextEditor(kind,active.name)&&(loadingText?<p>Loading…</p>:editing?<div className="xc-stack">
+          {kind==='spreadsheets'&&<SpreadsheetGrid name={active.name} draft={draft} change={value=>{
+            setDraft(value);
+            if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
+          }}/>}
+          <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={fullscreen?24:14} value={draft} onChange={e=>{
+            const value=e.currentTarget.value;
+            setDraft(value);
+            if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
+          }}/>
           <div className="xc-actions">
             <button type="button" className="xc-button xc-primary" disabled={saving} onClick={()=>void saveNote()}>Save</button>
-            <button type="button" className="xc-button xc-secondary" disabled={saving} onClick={()=>{setDraft(text);setEditing(false);}}>Cancel</button>
+            <button type="button" className="xc-button xc-secondary" disabled={saving} onClick={()=>{
+              if(draftFolder)draftMemory?.forgetDraft(draftFolder,active.id);
+              setDraft(text);setEditing(false);
+            }}>Cancel</button>
           </div>
         </div>:<div className="xc-stack">
           {kind==='code'?<pre className={'xc-code-view '+(wrapCode?'xc-code-wrap':'xc-code-scroll')}><code>{text.split('\n').map((line,idx)=><span key={idx} className="xc-code-line"><span className="xc-code-num">{idx+1}</span><span>{highlightCodeLine(line,active.name).map((tok,tIdx)=>tok.type==='plain'?tok.text:<span key={tIdx} className={'xc-tok-'+tok.type}>{tok.text}</span>)}</span></span>)}</code></pre>:
-            <pre className="xc-note-view">{text}</pre>}
-          {canEdit&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
+            kind==='notes'?<pre className="xc-note-view">{text}</pre>:null}
+          {textDigest!==undefined&&(canEdit||active.writable)&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
         </div>)}
         {!!status&&<p role="status">{status}</p>}
       </div>}

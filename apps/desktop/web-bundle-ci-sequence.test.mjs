@@ -19,6 +19,7 @@ import {
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {generateKeyPairSync} from 'node:crypto';
+import {isMainRelease} from '../../scripts/ci-release-context.mjs';
 
 test('workflow attempts have distinct release sequences',()=>{
   assert.equal(ciReleaseSequence('1','1'),1001);
@@ -45,6 +46,25 @@ test('invalid workflow sequences are refused',()=>{
       ()=>ciReleaseSequence(run,attempt)
     );
   }
+});
+
+test('main signing requires the production workflow and uses its own sequence range',()=>{
+  const context={
+    GITHUB_ACTIONS:'true',
+    GITHUB_REPOSITORY:'Xarber/xcenter-id',
+    GITHUB_REF:'refs/heads/main',
+    GITHUB_EVENT_NAME:'push',
+    GITHUB_WORKFLOW_REF:'Xarber/xcenter-id/.github/workflows/production-release.yml@refs/heads/main',
+  };
+  assert.equal(isMainRelease(context),true);
+  assert.equal(isMainRelease({...context,GITHUB_EVENT_NAME:'workflow_dispatch'}),true);
+  assert.equal(isMainRelease({...context,GITHUB_EVENT_NAME:'pull_request'}),false);
+  assert.equal(isMainRelease({...context,GITHUB_REF:'refs/heads/testing'}),false);
+  assert.equal(isMainRelease({...context,GITHUB_WORKFLOW_REF:
+    'Xarber/xcenter-id/.github/workflows/desktop-release.yml@refs/heads/main'}),false);
+  assert.ok(ciReleaseSequence('99999','999')<ciReleaseSequence('1','1',true));
+  assert.ok(ciReleaseSequence('1','2',true)<ciReleaseSequence('2','1',true));
+  assert.throws(()=>ciReleaseSequence('100000','1'));
 });
 
 test('explicit publication sequences cannot reuse existing identities',async t=>{

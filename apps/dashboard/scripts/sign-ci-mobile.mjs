@@ -20,18 +20,18 @@ import {
   publishMobileUpdate
 } from '../../../services/api/mobile-updates.mjs';
 
+import {mobileRuntimeCoverage} from '../../../services/api/mobile-runtime-coverage.mjs';
+
+import {isMainRelease} from '../../../scripts/ci-release-context.mjs';
+
 assert.equal(
   process.env.GITHUB_ACTIONS,'true'
 );
 
-assert.equal(
-  process.env.GITHUB_REF,'refs/heads/testing'
-);
-
-assert.equal(
-  process.env.GITHUB_EVENT_NAME,
-  'workflow_dispatch'
-);
+const production=isMainRelease(process.env);
+assert.equal(production,process.env.XID_PRODUCTION_RELEASE_RUN==='1');
+assert.ok(production||process.env.GITHUB_REF==='refs/heads/testing'&&
+  process.env.GITHUB_EVENT_NAME==='workflow_dispatch');
 
 const [
   incoming,
@@ -47,10 +47,16 @@ const verified=JSON.parse(
   await readFile(verifiedFile,'utf8')
 );
 
+const updateOnly=process.env.XID_MOBILE_UPDATE_ONLY==='true';
+assert.equal(verified.updateOnlyReuseAuthorized,updateOnly);
 assert.equal(
-  verified.revision,
+  updateOnly?verified.nativeSourceRevision:verified.revision,
   process.env.XID_NATIVE_SOURCE_REVISION
 );
+if(updateOnly){
+  assert.ok(!production);
+  assert.equal(verified.revision,process.env.GITHUB_SHA);
+}
 
 assert.match(
   verified.revision,/^[a-f0-9]{40}$/
@@ -72,6 +78,11 @@ assert.equal(
 assert.match(verified.sourceRun,/^[0-9]+$/);
 
 assert.match(verified.sourceAttempt,/^[0-9]+$/);
+if(production){
+  assert.equal(verified.revision,process.env.GITHUB_SHA);
+  assert.equal(verified.sourceRun,process.env.GITHUB_RUN_ID);
+  assert.equal(verified.sourceAttempt,process.env.GITHUB_RUN_ATTEMPT);
+}
 
 const certificate=await readFile(
   new URL(
@@ -133,7 +144,7 @@ try{
 
   const releases=[];
 
-  for(const platform of ['ios','android']){
+  for(const {platform,runtimeVersion} of mobileRuntimeCoverage(verified)){
     const entry=verified.platforms[platform];
 
     assert.match(
@@ -213,7 +224,7 @@ try{
       root:publication,
       exportRoot,
       platform,
-      runtime:entry.runtimeVersion,
+      runtime:runtimeVersion,
       revision:verified.revision,
       certificate,
       privateKey:privateBytes,

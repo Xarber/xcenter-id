@@ -104,7 +104,7 @@ export function openFriends(database,available=()=>true) {
   };
 }
 
-export function createFriendRoutes({accounts,friends}) {
+export function createFriendRoutes({accounts,friends,contactReference,onRemove}) {
   const send=(res,status,result)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(result));
   return async (req,res,path)=>{
     const user=accounts.current(req);
@@ -114,7 +114,10 @@ export function createFriendRoutes({accounts,friends}) {
     if (req.method==='GET'&&path==='/account/friends') {
       const entries=friends.list(user.owner).flatMap(({id,owner,created})=>{
         const username=accounts.username(owner);
-        return username?[{id,username,created,...accounts.profileBadges?.(owner),avatar:accounts.publicProfileAvatar?.(username)?'/public/profiles/'+username+'/avatar':null}]:[];
+        const contactLinkKey=req.headers['x-authnjs-native']==='account-manager'
+          ?contactReference?.(user.owner,owner,id):undefined;
+        return username?[{id,username,created,...accounts.profileBadges?.(owner),
+          ...(contactLinkKey?{contactLinkKey}:{}),avatar:accounts.publicProfileAvatar?.(username)?'/public/profiles/'+username+'/avatar':null}]:[];
       });
       return send(res,200,{friends:entries,requests:friends.pending(user.owner).flatMap(({id,sender})=>{const username=accounts.username(sender);return username?[{id,username,...accounts.profileBadges?.(sender)}]:[];})});
     }
@@ -124,7 +127,7 @@ export function createFriendRoutes({accounts,friends}) {
     if (req.method==='POST'&&path==='/account/friends/invite') return send(res,201,friends.invite(user.owner));
     const removeId=/^\/account\/friends\/([0-9a-f-]{36})$/.exec(path)?.[1];
     if (req.method==='DELETE'&&removeId) {
-      friends.remove(user.owner,removeId);
+      if(friends.remove(user.owner,removeId))onRemove?.(removeId);
       return send(res,200,{ok:true});
     }
     if (req.method!=='POST'||!['/account/friends/accept','/account/friends/request','/account/friends/respond'].includes(path)) return send(res,405,{error:'Method unavailable.'});

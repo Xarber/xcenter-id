@@ -1,6 +1,6 @@
 {
   "name": "xcenter-id-desktop",
-  "version": "1.9.13",
+  "version": "1.11.0",
   "private": true,
   "description": "X-Center ID account manager for desktop",
   "homepage": "https://id.xcenter.it/",
@@ -11,7 +11,7 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "prepare:mac": "clang -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount && clang -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon",
+    "prepare:mac": "clang -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount && clang -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon && clang -fobjc-arc -framework AppKit -framework AVKit -framework AVFoundation -framework CoreMedia macos/airplay.m -o macos/xid-airplay",
     "test": "node --test",
     "package": "electron-builder --publish never",
     "prepare:dashboard": "node prepare-packaged-dashboard.mjs",
@@ -54,6 +54,7 @@
       "web-bundle-store.mjs",
       "web-bundle-transport.mjs",
       "web-bundle-packaged.mjs",
+      "web-bundle-offline.mjs",
       "web-bundle-runtime.mjs",
       "web-bundle-serving.mjs",
       "web-bundle-electron.mjs",
@@ -66,7 +67,10 @@
       "web-bundle-trust.mjs",
       "web-bundle-window.mjs",
       "web-bundle-health.mjs",
-      "web-bundle-trial.mjs"
+      "web-bundle-trial.mjs",
+      "desktop-airplay.mjs",
+      "desktop-airplay-preload.cjs",
+      "desktop-build-revision.json"
     ],
     "artifactName": "X-Center-ID-${version}-${os}-${arch}.${ext}",
     "mac": {
@@ -90,6 +94,10 @@
         {
           "from": "dashboard-bundle",
           "to": "dashboard-bundle"
+        },
+        {
+          "from": "macos/xid-airplay",
+          "to": "xid-airplay"
         }
       ],
       "category": "public.app-category.utilities",

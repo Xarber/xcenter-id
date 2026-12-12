@@ -1,4 +1,4 @@
-import {app, BrowserWindow, dialog, Menu, session, shell, Tray, nativeImage, ipcMain, Notification} from 'electron';
+import {app, clipboard, BrowserWindow, dialog, Menu, session, shell, Tray, nativeImage, ipcMain, Notification, net} from 'electron';
 import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links.mjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {readFile,access} from 'node:fs/promises';
@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {readDesktopPreferences,saveDesktopPreferences} from './desktop-preferences.mjs';
 import {sessionName} from './finder-accounts.mjs';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {destinations, desktopNavigation, externalNavigation, issuer} from './navigation.mjs';
 import {removeFinderShortcuts} from './finder-service.mjs';
@@ -14,14 +14,35 @@ import {createFinderIntegration} from './finder.mjs';
 import {createProviderHost,nativeProviderControl} from './file-provider-host.mjs';
 import {desktopBundleTrust} from './web-bundle-trust.mjs';
 import {prepareDesktopDashboard} from './web-bundle-startup.mjs';
+import {offlineDownloadsURL,openOfflineDashboard} from './web-bundle-offline.mjs';
 import {installChromiumDashboard} from './web-bundle-chromium.mjs';
 import {startDashboardWithTrial} from './web-bundle-trial.mjs';
 import {shouldBlockDashboardWorker} from './web-bundle-session.mjs';
+import {createDesktopAirPlay} from './desktop-airplay.mjs';
 
 const offlinePage = fileURLToPath(new URL('./offline.html', import.meta.url));
 const mac = process.platform === 'darwin';
 let window;
 let recoveringDashboard=false;
+let dashboardRuntime=null;
+let runningDashboard=null;
+let startingDashboard=null;
+let offlineDashboardWindow=null;
+let lastDashboardEvent=null;
+
+function describeDashboard(candidate){
+  if(!candidate)return null;
+
+  return {
+    revision:candidate.manifest.revision,
+    version:candidate.manifest.version,
+    sequence:candidate.manifest.sequence,
+    digest:candidate.digest,
+    source:candidate.source,
+    verified:true
+  };
+}
+
 let accountWindowStarting=true;
 let showAfterStartup=false;
 let queuedMenuPath=null;
@@ -37,6 +58,128 @@ const settingsURL=pathToFileURL(settingsPage).href;
 const brandPath=process.resourcesPath&&!process.defaultApp?join(process.resourcesPath,'authnjs-512.png'):
   fileURLToPath(new URL('../dashboard/public/authnjs-512.png',import.meta.url));
 
+// Native AirPlay is limited to the main account
+// window and the existing authenticated media grant API.
+
+async function airPlayRequest(fileId,method,payload){
+  const response=await accountSession.fetch(
+    issuer+'/account/files/'+fileId+'?airplay=1',
+    {
+      method,
+      credentials:'include',
+      redirect:'error',
+      cache:'no-store',
+      signal:AbortSignal.timeout(8000),
+
+      headers:{
+        'Origin':issuer,
+        'Content-Type':'application/json',
+        'X-AuthNJS-Request':'account-consent'
+      },
+
+      body:JSON.stringify(payload)
+    }
+  );
+
+  if(response.status!==(method==='POST'?201:200))
+    throw new Error('Video receiver authorization unavailable.');
+
+  const body=await response.text();
+
+  if(body.length>4096)
+    throw new Error('Invalid video receiver response.');
+
+  return JSON.parse(body);
+}
+
+const nativeAirPlay=mac?createDesktopAirPlay({
+  issue:fileId=>airPlayRequest(
+    fileId,'POST',{}
+  ),
+
+  revoke:(fileId,grant)=>airPlayRequest(
+    fileId,'DELETE',{grant}
+  ),
+
+  launch:()=>{
+    const binary=app.isPackaged
+      ?join(process.resourcesPath,'xid-airplay')
+      :fileURLToPath(
+        new URL('./macos/xid-airplay',import.meta.url)
+      );
+
+    return spawn(binary,[],{
+      shell:false,
+      stdio:['pipe','pipe','ignore']
+    });
+  }
+}):null;
+
+function validAirPlaySender(event){
+  if(
+    !nativeAirPlay||
+    quitting||
+    !window||
+    window.isDestroyed()
+  )return false;
+
+  const contents=window.webContents;
+
+  return (
+    event.sender===contents&&
+    event.senderFrame===contents.mainFrame&&
+    desktopNavigation(event.senderFrame?.url)&&
+    desktopNavigation(contents.getURL())
+  );
+}
+
+function configureAirPlay(){
+  if(!nativeAirPlay)return;
+
+  ipcMain.handle('xid-airplay:start',(event,input)=>{
+    if(
+      !validAirPlaySender(event)||
+      !window.isVisible()||
+      !window.isFocused()
+    )return false;
+
+    return nativeAirPlay.start(
+      event.sender,input
+    );
+  });
+
+  ipcMain.handle('xid-airplay:status',(event,lease)=>{
+    if(!validAirPlaySender(event))
+      return false;
+
+    return nativeAirPlay.status(
+      event.sender,lease
+    );
+  });
+
+  ipcMain.handle('xid-airplay:stop',(event,lease)=>{
+    if(!validAirPlaySender(event))
+      return false;
+
+    return nativeAirPlay.stop(
+      event.sender,lease
+    );
+  });
+
+  accountSession.cookies.on(
+    'changed',(_event,cookie)=>{
+      if(
+        cookie.name===sessionName&&
+        cookie.domain===new URL(issuer).hostname
+      ){
+        // Account switching and session revocation
+        // must not leave the former native player open.
+        nativeAirPlay.stopAll();
+      }
+    }
+  );
+}
+
 function showWindow(){
   if(quitting)return;
 
@@ -44,7 +187,17 @@ function showWindow(){
     showAfterStartup=true;
     return;
   }
-  if(!window||window.isDestroyed())createWindow(accountSession);
+  if(!window||window.isDestroyed()){
+    if(app.isPackaged&&!net.isOnline()){
+      accountWindowStarting=true;
+      void startAccountWindow().finally(()=>{
+        accountWindowStarting=false;
+        showAfterStartup=false;
+      });
+      return;
+    }
+    createWindow(accountSession);
+  }
   if(mac)app.dock?.show();
   if(window.isMinimized())window.restore();
   window.show();window.focus();
@@ -61,7 +214,7 @@ function openIncomingPage(url){
 
   showWindow();
 
-  if(window&&!window.isDestroyed())
+  if(window&&!window.isDestroyed()&&window!==offlineDashboardWindow)
     void window.loadURL(url.href).catch(()=>undefined);
 }
 
@@ -192,7 +345,67 @@ function settingsModel(){
   const login=app.getLoginItemSettings();
   return {...preferences,openAtLogin:login.openAtLogin,loginStatus:login.status,finderStatus,desktopVersion:app.getVersion()};
 }
+async function desktopSourceRevision(){
+  try{
+    const stamp=JSON.parse(
+      await readFile(
+        new URL('./desktop-build-revision.json',import.meta.url),
+        'utf8'
+      )
+    );
+
+    return typeof stamp.revision==='string'&&
+      /^[a-f0-9]{40}$/.test(stamp.revision)
+        ?stamp.revision:null;
+  }catch{
+    return null;
+  }
+}
+
+async function dashboardDiagnostics(){
+  const local=dashboardRuntime
+    ?await dashboardRuntime.diagnostics()
+    :null;
+
+  const active=
+    window&&!window.isDestroyed()
+      ?runningDashboard:null;
+
+  return {
+    desktopVersion:app.getVersion(),
+    shellRevision:await desktopSourceRevision(),
+    active,
+    mode:active?'local':'hosted-or-unavailable',
+    lastEvent:lastDashboardEvent,
+    local
+  };
+}
+
 function configureSettings(){
+  ipcMain.handle(
+    'xid-desktop-settings:copy-diagnostics',
+    async event=>{
+      validateSettingsSender(event);
+
+      clipboard.writeText(
+        JSON.stringify(
+          await dashboardDiagnostics(),
+          null,
+          2
+        )
+      );
+
+      return true;
+    }
+  );
+
+  ipcMain.handle(
+    'xid-desktop-settings:diagnostics',
+    async event=>{
+      validateSettingsSender(event);
+      return dashboardDiagnostics();
+    }
+  );
   ipcMain.handle('xid-desktop-settings:get',event=>{validateSettingsSender(event);return settingsModel();});
   ipcMain.handle('xid-desktop-settings:set',async(event,input)=>{
     validateSettingsSender(event);
@@ -245,6 +458,10 @@ function showPage(path='/'){
   }
   if(!window||!window.isVisible())showWindow();
   const target=window;
+  if(!target||target===offlineDashboardWindow){
+    if(target)reopenConnectedDashboard(target);
+    return;
+  }
   const contents=target.webContents;
 
   const fallback=()=>{
@@ -328,16 +545,46 @@ function createWindow(accountSession,{
   onLocalFailure=null,
   onExpectedClose=null
 }={}) {
+  runningDashboard=null;
   window = new BrowserWindow({
     title: 'X-Center ID', width: 1200, height: 860, minWidth: 420, minHeight: 520, show: false,
     autoHideMenuBar: !mac, backgroundColor: '#101c36',
     webPreferences: {
       session: accountSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       scrollBounce: mac,
+
+      ...(mac?{
+        preload:fileURLToPath(
+          new URL(
+            './desktop-airplay-preload.cjs',
+            import.meta.url
+          )
+        )
+      }:{})
     },
   });
   const target=window;
   const contents = target.webContents;
+
+  if(nativeAirPlay){
+    const stop=()=>nativeAirPlay.stopOwner(contents);
+
+    contents.on(
+      'did-start-navigation',
+      (_event,_url,_inPlace,isMainFrame)=>{
+        if(isMainFrame!==false)stop();
+      }
+    );
+
+    contents.on('did-navigate-in-page',stop);
+    contents.on('render-process-gone',stop);
+    contents.once('destroyed',stop);
+
+    target.on('unresponsive',stop);
+    target.on('close',stop);
+    target.once('closed',stop);
+  }
+
   if(mac){
     void contents.setVisualZoomLevelLimits(1,3).catch(()=>{});
     target.on('swipe',(_event,direction)=>{
@@ -406,8 +653,62 @@ function createWindow(accountSession,{
 
 // Local dashboard activation is startup-only.
 // Never hot-swap an existing document.
+function reopenConnectedDashboard(target){
+  if(target!==offlineDashboardWindow||!net.isOnline()||quitting||accountWindowStarting)return;
+  accountWindowStarting=true;
+  recoveringDashboard=true;
+  target.destroy();
+  recoveringDashboard=false;
+  void startAccountWindow().finally(()=>{
+    accountWindowStarting=false;
+    showAfterStartup=false;
+  });
+}
+
+async function startOfflineAccountWindow(hidden){
+  if(!app.isPackaged||net.isOnline())return false;
+  const close=await openOfflineDashboard({
+    packagedRoot:join(process.resourcesPath,'dashboard-bundle'),
+    expectedVersion:app.getVersion(),
+    trust:desktopBundleTrust,
+    accountSession,
+    isOnline:()=>net.isOnline(),
+  });
+  if(!close)return false;
+  if(quitting){close();return true;}
+
+  const target=createWindow(accountSession,{hidden,deferLoad:true,onLocalFailure:()=>{
+    void target.loadFile(offlinePage).catch(()=>undefined);
+  }});
+  offlineDashboardWindow=target;
+  const contents=target.webContents;
+  contents.setUserAgent(contents.getUserAgent()+' XCenterIDOffline/1');
+  target.once('closed',()=>{
+    offlineDashboardWindow=null;
+    close();
+  });
+  target.webContents.on('will-navigate',event=>{
+    if(event.url===issuer+'/files'&&net.isOnline()){
+      event.preventDefault();
+      reopenConnectedDashboard(target);
+    }
+  });
+  target.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  await target.loadURL(offlineDownloadsURL).catch(()=>undefined);
+  if(!target.isDestroyed()&&!hidden)target.show();
+  return true;
+}
+
 async function startAccountWindow({hidden=false}={}){
+  runningDashboard=null;
+  startingDashboard=null;
+  dashboardRuntime=null;
+  if(await startOfflineAccountWindow(hidden))return;
+
   const prepared=await prepareDesktopDashboard({
+    onRuntime:runtime=>{
+      dashboardRuntime=runtime;
+    },
     packaged:app.isPackaged,
     trust:desktopBundleTrust,
     root:join(app.getPath('userData'),'desktop-web-bundles'),
@@ -477,10 +778,46 @@ async function startAccountWindow({hidden=false}={}){
     hidden,
     url:issuer,
 
-    createWindow:options=>
-      createWindow(accountSession,options),
+    createWindow:options=>{
+      runningDashboard=null;
+      startingDashboard=null;
+      return createWindow(accountSession,options);
+    },
 
-    install:installChromiumDashboard,
+    install:async options=>{
+      const adapter=await installChromiumDashboard(options);
+
+      startingDashboard=describeDashboard(options.candidate);
+
+      return adapter;
+    },
+
+    onDiagnostic:diagnostic=>{
+      lastDashboardEvent={
+        stage:diagnostic.stage,
+        event:diagnostic.event
+      };
+
+      if(diagnostic.event==='recover'||
+         diagnostic.event==='failed'){
+        runningDashboard=null;
+        startingDashboard=null;
+      }
+
+      if(diagnostic.stage==='active'&&
+         diagnostic.event==='complete'){
+        runningDashboard=startingDashboard;
+      }
+
+      console.info(
+        'Desktop dashboard diagnostic',
+        JSON.stringify({
+          stage:diagnostic.stage,
+          event:diagnostic.event,
+          evidence:diagnostic.evidence
+        })
+      );
+    },
 
     isQuitting:()=>quitting,
 
@@ -518,6 +855,9 @@ else {
     if(!mac&&!process.defaultApp)
       app.setAsDefaultProtocolClient('xcenter-id');
     accountSession = session.fromPartition('persist:xcenter-id');
+
+    configureAirPlay();
+
     accountSession.setPermissionCheckHandler(() => false);
     accountSession.setPermissionRequestHandler((_contents, _permission, finish) => finish(false));
     if(mac){
@@ -650,6 +990,7 @@ else {
   app.on('before-quit', event => {
     if(quitting)return;
     quitting=true;
+    nativeAirPlay?.stopAll();
     if(!finder)return;
     event.preventDefault();
     void Promise.allSettled([finder.disconnect(),cloudFinder?.disconnect()]).finally(() => app.quit());

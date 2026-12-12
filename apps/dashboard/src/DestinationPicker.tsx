@@ -43,11 +43,25 @@ export default function DestinationPicker({
   actionLabel='Move here',
   onConfirm,
   onCancel,
-  colors
-}:DestinationPickerProps&{colors:PickerColors}){
-  const [location,setLocation]=useState<string|null>(
+  colors,
+  selectedLocation,
+  onLocationChange,
+  hideActions=false
+}:DestinationPickerProps&{
+  colors:PickerColors;
+  selectedLocation?:string|null;
+  onLocationChange?:(id:string|null)=>void;
+  hideActions?:boolean;
+}){
+  const [localLocation,setLocalLocation]=useState<string|null>(
     current??null
   );
+
+  const location=onLocationChange
+    ?selectedLocation??null
+    :localLocation;
+
+  const setLocation=onLocationChange??setLocalLocation;
 
   const eligible=eligibleDestinations(
     folders,items,incoming
@@ -160,7 +174,7 @@ export default function DestinationPicker({
       }}>{active?.name??'Your files'}</Text>
     </Text>
 
-    <View style={{flexDirection:'row',gap:10}}>
+    {!hideActions&&<View style={{flexDirection:'row',gap:10}}>
       {onCancel&&<Pressable
         accessibilityRole="button"
         disabled={busy}
@@ -188,6 +202,6 @@ export default function DestinationPicker({
           {actionLabel}
         </Text>
       </Pressable>
-    </View>
+    </View>}
   </View>;
 }

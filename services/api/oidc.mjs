@@ -4,6 +4,7 @@ import { errors, interactionPolicy, Provider } from 'oidc-provider';
 import { openOidcStore } from './oidc-store.mjs';
 import {appApprovalPath,approvalDetails,approvalJson,createAppApprovals,returnToNativeReview} from './app-approval.mjs';
 import { libraryPermissions } from './libraries.mjs';
+import {davPermissions} from './dav-accounts.mjs';
 
 const deviceGrant = 'urn:ietf:params:oauth:grant-type:device_code';
 const deviceCodePattern = /^[A-Z0-9]{6}$/;
@@ -13,6 +14,7 @@ const filePermissions = {
   files_write: ['Read and write account files','List, download, add and delete your own files and folders.'],
   shared_files_read: ['Read files shared with you','List and download files other people currently share with you.'],
   ...libraryPermissions,
+  ...davPermissions,
 };
 const fileScopes=Object.keys(filePermissions);
 const overviewScope='account_overview';
@@ -22,7 +24,7 @@ const trustedPermissions={
   [manageScope]:['Manage account settings','Read linked app permissions, turn off optional grants, and change which parts of your profile are public.'],
 };
 const trustedScopes=Object.keys(trustedPermissions);
-const sensitiveScopes=[manageScope,'files_write'];
+const sensitiveScopes=[manageScope,'files_write','calendars_write','contacts_write'];
 const accountPermissions = ['profile','app_data','email','age_range','friends','offline_access',...fileScopes,...trustedScopes];
 
 function approveScopes(grant, scopes) {
@@ -1003,6 +1005,16 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       const issued=new Set(access.scope?.split(' '));
       if(!scopes.some(scope=>fileScopes.includes(scope)&&current.has(scope)&&issued.has(scope)))return null;
       return {owner:access.accountId,client:access.clientId,scopes:new Set([...issued].filter(scope=>current.has(scope)))};
+    },
+    async davAccess(token){
+      const access=await provider.AccessToken.find(token);
+      if(!access?.accountId||!registry?.has(access.clientId)||
+        accounts.linkedGrant(access.accountId,access.clientId)!==access.grantId)return null;
+      const grant=await activeGrant(access);
+      const current=new Set(grant?.getOIDCScope().split(' '));
+      const issued=new Set(access.scope?.split(' '));
+      const scopes=new Set(Object.keys(davPermissions).filter(scope=>current.has(scope)&&issued.has(scope)));
+      return scopes.size?{owner:access.accountId,client:access.clientId,grant:access.grantId,scopes}:null;
     },
     async profileAvatar(token) {
       const access=await provider.AccessToken.find(token);

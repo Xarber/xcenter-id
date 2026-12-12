@@ -7,7 +7,10 @@ import hashlib
 import pathlib
 import tempfile
 import subprocess
-import xml.etree.ElementTree as ET
+from verify_android_ota import (
+    compiled_android_metadata,
+    metadata_value
+)
 
 Path = pathlib.Path
 
@@ -35,12 +38,7 @@ repository = os.environ["GITHUB_REPOSITORY"]
 assert re.fullmatch(r"[a-f0-9]{40}", revision)
 
 assert run["head_sha"] == revision
-assert run["head_branch"] == "testing"
 assert run["head_repository"]["full_name"] == repository
-assert run["event"] == "workflow_dispatch"
-assert run["status"] == "completed"
-assert run["conclusion"] == "success"
-assert run["path"] == ".github/workflows/native-preview.yml"
 
 expected_jobs = {
     "ios (device)",
@@ -49,16 +47,32 @@ expected_jobs = {
     "android (aab)"
 }
 
-assert len(jobs["jobs"]) == 4
+if os.environ.get("XID_PRODUCTION_RELEASE_RUN") == "1":
+    assert run["head_branch"] == "main"
+    assert run["path"] == ".github/workflows/production-release.yml"
+    assert run["event"] in {"push", "workflow_dispatch"}
+    assert str(run["id"]) == os.environ["GITHUB_RUN_ID"]
+    assert str(run["run_attempt"]) == os.environ["GITHUB_RUN_ATTEMPT"]
+    assert revision == signing_revision
+    expected_jobs = {f"native / {name}" for name in expected_jobs}
+    native_jobs = [
+        job for job in jobs["jobs"] if job["name"] in expected_jobs
+    ]
+else:
+    assert run["head_branch"] == "testing"
+    assert run["event"] == "workflow_dispatch"
+    assert run["status"] == "completed"
+    assert run["conclusion"] == "success"
+    assert run["path"] == ".github/workflows/native-preview.yml"
+    native_jobs = jobs["jobs"]
 
-assert {
-    job["name"] for job in jobs["jobs"]
-} == expected_jobs
+assert len(native_jobs) == len(expected_jobs)
+assert {job["name"] for job in native_jobs} == expected_jobs
 
 assert all(
     job["conclusion"] == "success"
     and job["status"] == "completed"
-    for job in jobs["jobs"]
+    for job in native_jobs
 )
 
 dashboard = Path(__file__).resolve().parent.parent
@@ -215,29 +229,25 @@ aab, _ = verify_build(
     f"AuthNJS-v{version}-android.aab"
 )
 
-# Simulator and device builds may have different
-# compiled Expo runtime fingerprints. The same applies
-# to APK and AAB builds.
-#
-# Never infer compatibility from the platform alone.
-# Current signed candidates use the exact device and APK
-# builds that also supplied their matching exports.
+# The platform export is shared only after verifying that both targets
+# built from the same managed source fingerprint. Each compiled runtime
+# still receives its own signed manifest when the fingerprints differ.
+assert simulator["managedRuntimeVersion"] == ios["managedRuntimeVersion"]
+assert aab["managedRuntimeVersion"] == android["managedRuntimeVersion"]
 
-native_runtime_targets = {}
-
-for target, receipt, signing_runtime in [
-    ("ios-device", ios, ios["runtimeVersion"]),
-    ("ios-simulator", simulator, ios["runtimeVersion"]),
-    ("android-apk", android, android["runtimeVersion"]),
-    ("android-aab", aab, android["runtimeVersion"])
-]:
-    native_runtime_targets[target] = {
+native_runtime_targets = {
+    target: {
         "runtimeVersion": receipt["runtimeVersion"],
         "managedRuntimeVersion": receipt["managedRuntimeVersion"],
         "artifactSha256": receipt["artifactSha256"],
-        "matchesCandidateRuntime":
-            receipt["runtimeVersion"] == signing_runtime
     }
+    for target, receipt in [
+        ("ios-device", ios),
+        ("ios-simulator", simulator),
+        ("android-apk", android),
+        ("android-aab", aab),
+    ]
+}
 
 print(json.dumps(native_runtime_targets, indent=2))
 
@@ -292,76 +302,17 @@ print("Android APK release signature verified.")
 
 print("=== VERIFY COMPILED ANDROID OTA CONFIGURATION ===")
 
-analyzers = list(
-    sdk.glob("cmdline-tools/*/bin/apkanalyzer")
-)
-
-assert analyzers
-
-latest = sdk / "cmdline-tools/latest/bin/apkanalyzer"
-
-analyzer = latest if latest.is_file() else sorted(analyzers)[-1]
-
-xml = subprocess.check_output(
-    [str(analyzer), "manifest", "print", str(apk)],
-    text=True
-)
-
-manifest = ET.fromstring(xml)
-
-namespace = "{http://schemas.android.com/apk/res/android}"
-
-assert manifest.attrib["package"] == \
+metadata = compiled_android_metadata(
+    apk,
     config["android"]["package"]
-
-application = manifest.find("application")
-
-assert application is not None
-
-metadata = {}
-
-for item in application.findall("meta-data"):
-
-    name = item.get(namespace + "name")
-
-    if not name or not name.startswith("expo.modules.updates."):
-        continue
-
-    assert name not in metadata
-
-    metadata[name] = item.get(namespace + "value")
+)
 
 
 def android_value(name, default=None):
 
-    value = metadata.get(
-        "expo.modules.updates." + name,
-        default
+    return metadata_value(
+        metadata, name, apk, sdk, default
     )
-
-    if value and value.startswith("@string/"):
-
-        resource = value.removeprefix("@string/")
-
-        assert re.fullmatch(
-            r"[A-Za-z0-9_]+",
-            resource
-        )
-
-        value = subprocess.check_output(
-            [
-                str(analyzer),
-                "resources",
-                "value",
-                "--config", "default",
-                "--name", resource,
-                "--type", "string",
-                str(apk)
-            ],
-            text=True
-        ).strip()
-
-    return value
 
 
 assert android_value("ENABLED") == "true"
@@ -389,13 +340,31 @@ assert android_value(
     "false"
 ) == "false"
 
+def unique_json_object(pairs):
+
+    result = {}
+
+    for key, value in pairs:
+
+        if key in result:
+            raise ValueError(
+                "Duplicate signing metadata key: " + key
+            )
+
+        result[key] = value
+
+    return result
+
+
 signing_metadata = json.loads(
-    android_value("CODE_SIGNING_METADATA")
+    android_value("CODE_SIGNING_METADATA"),
+    object_pairs_hook=unique_json_object
 )
 
-assert signing_metadata["keyid"] == "main"
-
-assert signing_metadata["alg"] == "rsa-v1_5-sha256"
+assert signing_metadata == {
+    "keyid": "main",
+    "alg": "rsa-v1_5-sha256"
+}
 
 
 def certificate_der(text):
@@ -532,6 +501,7 @@ result = {
     "certificateSha256": certificate_hash,
     "platforms": verified,
     "nativeRuntimeTargets": native_runtime_targets,
+    "allNativeRuntimes": True,
     "nativeInputsVerified": True,
     "updateOnlyReuseAuthorized": False,
     "productionDeploymentAuthorized": False

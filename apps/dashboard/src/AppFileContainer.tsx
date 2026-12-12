@@ -1,4 +1,5 @@
 import type {LibraryPreviewArgs} from './LibraryViewer';
+import {useFileTransfers} from './file-transfers';
 import {useAppFileEdits} from './app-file-edits';
 import LibraryViewer from './LibraryViewer';
 import {isLibraryKind,libraryLabel} from './media-library';
@@ -9,7 +10,7 @@ import { Pressable, Text, TextInput, View, useWindowDimensions } from 'react-nat
 import AppIcon from './AppIcon';
 import { useAppFileContainer, useAppRecordEditor, useContainerFiles, type AppFileContainer as Container, type ContainerFolder } from './account-file-containers';
 import { nativeRequest } from './native-account';
-import { shareDownload } from './native-files';
+import { pickDocumentsAsync, shareDownload } from './native-files';
 import type { DashboardTheme } from './native-surfaces';
 import { formatBytes } from './storage-summary';
 
@@ -25,6 +26,32 @@ export default function AppFileContainer({ app, token, colors, back, service, in
   const { collection, setCollection, folder, loading, error, more, path, refresh } = useAppFileContainer(root, !!(service||app.canManage), request, initialCollection);
   const {page:files,folderId,setFolderId,failure,moreFiles,reload}=useContainerFiles(filePath,!collection,request);
   const edits=useAppFileEdits(filePath,request,reload);
+  const transfers=useFileTransfers();
+  async function replace(id:string){
+    const current=files?.files.find(file=>file.id===id);
+    if(!current?.writable||service)return;
+    try{
+      const picked=await pickDocumentsAsync(false);
+      if(!picked.length)return;
+      transfers.add(picked,folderId,request,reload,edits.report,
+        source=>({path:filePath+'/uploads',body:{replace:current.id,size:source.size}}));
+    }catch(error){edits.report(error);}
+  }
+
+  async function upload(){
+    if(service||!files?.canUpload)return;
+    try{
+      const picked=await pickDocumentsAsync(true);
+      transfers.add(picked,folderId,request,reload,edits.report,
+        source=>({path:filePath+'/uploads',body:{name:source.name,size:source.size,folder:folderId}}));
+    }catch(error){edits.report(error);}
+  }
+
+  function markFileForMove(id:string){
+    const file=files?.files.find(item=>item.id===id);
+    if(!service&&files?.canUpload&&file?.writable)edits.setMoving({...file,parent:folderId,directory:false});
+  }
+
   const editor=useAppRecordEditor(app.client,request,refresh);
   const {draft,setDraft,busy}=editor;
   const [downloadError, setDownloadError] = useState('');
@@ -46,6 +73,28 @@ export default function AppFileContainer({ app, token, colors, back, service, in
       <Ionicons accessible={false} name={icon} size={19} color={colors.accent}/>
       <Text style={{color:colors.ink,flexShrink:1}}>{label}</Text>
     </Pressable>;
+  function fileActions(file:NonNullable<typeof files>['files'][number]){
+    return !service&&file.browseable&&file.editable?([
+        ...(file.writable?[['Replace','cloud-upload-outline',()=>void replace(file.id)] as const]:[]),
+        ...(files?.canUpload&&file.writable?[['Move','arrow-forward-outline',()=>edits.setMoving({...file,parent:folderId,directory:false})] as const]:[]),
+        ['Rename','pencil-outline',()=>edits.setRename({file,name:file.name})],
+        ['Delete','trash-outline',()=>showDialog('Permanently delete '+file.name+'?',undefined,[
+          {text:'Cancel',style:'cancel'},{text:'Delete file',style:'destructive',onPress:()=>void edits.change(file,'DELETE',{})},
+        ])],
+      ] as const):[];
+  }
+  function showLibraryFileMenu(id:string){
+    const file=files?.files.find(item=>item.id===id);
+    if(!file||edits.busy)return;
+    const actions=fileActions(file).map(([text,,onPress])=>({
+      text,onPress,style:text==='Delete'?'destructive' as const:undefined
+    }));
+    showDialog(file.name,undefined,[
+      {text:'Download original',onPress:()=>void shareDownload(filePath+'/'+file.id,file.name,token)
+        .catch(()=>setDownloadError('Could not download this file.'))},
+      ...actions,{text:'Cancel',style:'cancel'}
+    ]);
+  }
   const fileRow={flexDirection:'row' as const,alignItems:'center' as const,borderTopWidth:1,borderColor:colors.line,minHeight:45,gap:8};
   return <View style={{gap:12}}>
     {back&&<Pressable accessibilityRole="button" onPress={back} style={{minHeight:44,justifyContent:'center'}}>
@@ -59,11 +108,36 @@ export default function AppFileContainer({ app, token, colors, back, service, in
       <AppIcon icon={app.icon} color={colors.accent}/>
       <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18,color:colors.ink,flex:1}}>{collection || activeCrumb?.name || app.name}</Text>
     </View>
+    {!service&&!collection&&files?.canUpload&&action('Upload here',()=>void upload(),'cloud-upload-outline')}
+    {!service&&!collection&&files?.canCreate&&<View style={{flexDirection:'row',flexWrap:'wrap'}}>
+      {action('New folder',()=>edits.setFolderDraft({name:'',parent:folderId}),'folder-outline')}
+      {action('New library',()=>edits.setFolderDraft({name:'',parent:folderId,library:true}),'library-outline')}
+    </View>}
+    {!collection&&edits.moving&&<View>
+      <Text style={{color:colors.ink}}>{'Moving '+edits.moving.name}</Text>
+      {(edits.moving.directory?files?.canCreate:files?.canUpload)&&edits.moving.parent!==folderId&&edits.moving.id!==folderId&&
+        action('Move here',()=>void edits.moveHere(folderId),'arrow-forward-outline')}
+      {action('Cancel move',()=>edits.setMoving(undefined),'close-outline')}
+    </View>}
+    {edits.folderDraft&&<View style={{gap:8}}>
+      <TextInput accessibilityLabel="Folder name" maxLength={160} value={edits.folderDraft.name} onChangeText={name=>{
+        if(edits.folderDraft)edits.setFolderDraft({...edits.folderDraft,name});
+      }} style={{color:colors.ink,minHeight:44,borderColor:colors.line,borderWidth:1,paddingHorizontal:8}}/>
+      {action('Save folder',edits.saveFolder,'checkmark-outline')}
+      {action('Cancel',()=>edits.setFolderDraft(undefined),'close-outline')}
+    </View>}
+    {transfers.rows.map(row=><View key={row.key} style={{flexDirection:'row',alignItems:'center',gap:12}}>
+      <Text accessibilityLiveRegion="polite" style={{color:colors.ink,flex:1}}>{row.finishing?'Saving':('Uploading '+Math.floor(row.sent/Math.max(1,row.size)*100)+'%')} · {row.name}</Text>
+      {!row.finishing&&action('Cancel',()=>transfers.cancel(row.key),'close-outline')}
+    </View>)}
     <Text style={{color:colors.muted}}>{service?'Service storage':'App folder'} · {formatBytes(service?app.bytes:app.visibleBytes??app.bytes)}</Text>
     {!collection&&specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token}
       mediaPathPrefix={'/account/'+filePath} apiPathPrefix={filePath} request={request} canEdit={false}
-      onOpenPreview={openPreview?(item)=>openPreview({item,kind:folderKind,items:files?.files??[],token,request,mediaPathPrefix:'/account/'+filePath,apiPathPrefix:filePath,canEdit:false,onRename:!service?(target,name)=>{const match=files?.files.find(f=>f.id===target.id);if(!match?.browseable||!match?.editable)return Promise.reject(new Error('This file cannot be renamed.'));return edits.change(match,'PUT',{name});}:undefined,onDelete:!service?target=>{const match=files?.files.find(f=>f.id===target.id);if(!match?.browseable||!match?.editable)return;showDialog('Permanently delete '+target.name+'?',undefined,[{text:'Cancel',style:'cancel'},{text:'Delete file',style:'destructive',onPress:()=>void edits.change(match,'DELETE',{})}]);}:undefined,onDownload:target=>{setDownloadError('');void shareDownload(filePath+'/'+target.id,target.name,token).catch(()=>setDownloadError('Could not download this file.'));},onRefresh:async()=>{reload();}}):undefined}
+      onItemMenu={item=>showLibraryFileMenu(item.id)}
+      onOpenPreview={openPreview?(item)=>openPreview({item,kind:folderKind,items:files?.files??[],token,request,mediaPathPrefix:'/account/'+filePath,apiPathPrefix:filePath,canEdit:false,onMove:!service&&files?.canUpload?target=>markFileForMove(target.id):undefined,onReplace:!service?target=>void replace(target.id):undefined,onRename:!service?(target,name)=>{const match=files?.files.find(f=>f.id===target.id);if(!match?.browseable||!match?.editable)return Promise.reject(new Error('This file cannot be renamed.'));return edits.change(match,'PUT',{name});}:undefined,onDelete:!service?target=>{const match=files?.files.find(f=>f.id===target.id);if(!match?.browseable||!match?.editable)return;showDialog('Permanently delete '+target.name+'?',undefined,[{text:'Cancel',style:'cancel'},{text:'Delete file',style:'destructive',onPress:()=>void edits.change(match,'DELETE',{})}]);}:undefined,onDownload:target=>{setDownloadError('');void shareDownload(filePath+'/'+target.id,target.name,token).catch(()=>setDownloadError('Could not download this file.'));},onRefresh:async()=>{reload();}}):undefined}
       onDownload={item=>{setDownloadError('');void shareDownload(filePath+'/'+item.id,item.name,token).catch(()=>setDownloadError('Could not download this file.'));}}
+      onMove={!service&&files?.canUpload?item=>markFileForMove(item.id):undefined}
+      onReplace={!service?item=>void replace(item.id):undefined}
       onRename={!service?(item,name)=>{const match=files?.files.find(f=>f.id===item.id);if(!match?.browseable||!match?.editable)return Promise.reject(new Error('This file cannot be renamed.'));return edits.change(match,'PUT',{name});}:undefined}
       onDelete={!service?item=>{const match=files?.files.find(f=>f.id===item.id);if(!match?.browseable||!match?.editable)return;showDialog('Permanently delete '+item.name+'?',undefined,[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>void edits.change(match,'DELETE',{})}],);}:undefined}
       onRefresh={async()=>{reload();}} colors={colors}/>}
@@ -95,7 +169,13 @@ export default function AppFileContainer({ app, token, colors, back, service, in
     <View style={fileRow}><Text accessibilityRole="header" style={{flex:1,color:colors.muted}}>Name</Text>
       <Text accessibilityRole="header" style={{color:colors.muted}}>Size</Text></View>
     {!collection&&files?.folders?.map(item=><View style={fileRow} key={item.id}><View style={{flex:1}}>
-      {action(item.name+(item.kind?' ('+libraryLabel(item.kind)+')':''),()=>setFolderId(item.id),folderIconName(item))}</View>
+      {action(item.name+(item.kind?' ('+libraryLabel(item.kind)+')':''),()=>setFolderId(item.id),folderIconName(item),!service&&item.editable?[
+        ...(files.canUpload&&item.writable?[{text:'Move',onPress:()=>edits.setMoving({...item,parent:folderId,directory:true})}]:[]),
+        {text:'Rename',onPress:()=>edits.setFolderDraft({item,name:item.name,parent:folderId})},
+        {text:'Delete',style:'destructive',onPress:()=>showDialog('Delete '+item.name+'?',undefined,[
+          {text:'Cancel',style:'cancel'},{text:'Delete folder',style:'destructive',onPress:()=>void edits.changeFolder(item,'DELETE',{})},
+        ])},
+      ]:undefined)}</View>
       <Text style={{color:colors.muted}}>{formatBytes(item.size??0)}</Text>
     </View>)}
     {!folderId&&folder?.collections.map(item=><View style={fileRow} key={item.collection}><View style={{flex:1}}>
@@ -114,12 +194,7 @@ export default function AppFileContainer({ app, token, colors, back, service, in
     </View>)}
     {!!folder?.nextCursor&&action('Load more',()=>void more(),'ellipsis-horizontal')}
     {!collection&&files?.files.map(file=>{
-      const actions=!service&&file.browseable&&file.editable?([
-        ['Rename','pencil-outline',()=>edits.setRename({file,name:file.name})],
-        ['Delete','trash-outline',()=>showDialog('Permanently delete '+file.name+'?',undefined,[
-          {text:'Cancel',style:'cancel'},{text:'Delete file',style:'destructive',onPress:()=>void edits.change(file,'DELETE',{})},
-        ])],
-      ] as const):[];
+      const actions=fileActions(file);
       const menu=actions.map(([text,,onPress])=>({text,onPress,style:text==='Delete'?'destructive' as const:undefined}));
       return <View style={fileRow} key={file.id}>
         <View style={{flex:1}}>{action(file.name,()=>{

@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {SaxesParser} from 'saxes';
+import {openMailCredentials} from './mail-credentials.mjs';
+
+const formats={
+  calendar:{root:'VCALENDAR',media:'text/calendar',namespace:'urn:ietf:params:xml:ns:caldav',
+    home:'calendar-home-set',resource:'calendar',data:'calendar-data',suffix:'ics',name:'Calendar'},
+  contacts:{root:'VCARD',media:'text/vcard',namespace:'urn:ietf:params:xml:ns:carddav',
+    home:'addressbook-home-set',resource:'addressbook',data:'address-data',suffix:'vcf',name:'Contacts'},
+};
+const objectLimit=512*1024;
+const escape=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[char]));
+const etag=body=>'"'+createHash('sha256').update(body).digest('hex')+'"';
+
+async function readBounded(req,max){
+  const parts=[];
+  let size=0;
+  for await(const part of req.iterator({destroyOnReturn:false})){
+    size+=part.length;
+    if(size>max){req.resume();throw Error('Request too large');}
+    parts.push(part);
+  }
+  return new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts,size));
+}
+
+function requestXML(source){
+  if(!source.trim())return {root:null,tags:[],hrefs:[]};
+  const parser=new SaxesParser({xmlns:true});
+  const tags=[];
+  const hrefs=[];
+  let root,depth=0,href;
+  parser.on('doctype',()=>{throw Error('DTD is unsupported');});
+  parser.on('opentag',tag=>{
+    if(++depth>16||tags.length>=512)throw Error('XML request exceeds limits');
+    root??=tag;
+    tags.push(tag);
+    if(tag.uri==='DAV:'&&tag.local==='href')href='';
+  });
+  parser.on('text',text=>{if(href!==undefined)href+=text;});
+  parser.on('closetag',tag=>{
+    if(tag.uri==='DAV:'&&tag.local==='href'){hrefs.push(href.trim());href=undefined;}
+    depth--;
+  });
+  parser.write(source).close();
+  return {root,tags,hrefs};
+}
+
+function basic(value){
+  const encoded=/^Basic ([A-Za-z0-9+/]{1,684}={0,2})$/i.exec(value??'')?.[1];
+  if(!encoded)return [];
+  const text=Buffer.from(encoded,'base64').toString('utf8');
+  const colon=text.indexOf(':');
+  return colon>0?[text.slice(0,colon),text.slice(colon+1)]:[];
+}
+
+export function createHostedDav({database,key}){
+  const db=new DatabaseSync(database);
+  const credentials=openMailCredentials(database);
+  db.exec(`PRAGMA busy_timeout=3000;
+    CREATE TABLE IF NOT EXISTS hosted_dav_objects(
+      owner TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
+      encrypted BLOB NOT NULL, tag TEXT NOT NULL, size INTEGER NOT NULL,
+      modified INTEGER NOT NULL, PRIMARY KEY(owner,kind,name)
+    ) STRICT;`);
+  const item=db.prepare('SELECT * FROM hosted_dav_objects WHERE owner=? AND kind=? AND name=?');
+  const list=db.prepare('SELECT name,tag,size,modified FROM hosted_dav_objects WHERE owner=? AND kind=? ORDER BY name');
+  const quota=db.prepare('SELECT count(*) AS count,coalesce(sum(size),0) AS bytes FROM hosted_dav_objects WHERE owner=?');
+  const put=db.prepare(`INSERT INTO hosted_dav_objects VALUES(?,?,?,?,?,?,?)
+    ON CONFLICT(owner,kind,name) DO UPDATE SET encrypted=excluded.encrypted,tag=excluded.tag,size=excluded.size,modified=excluded.modified`);
+  const remove=db.prepare('DELETE FROM hosted_dav_objects WHERE owner=? AND kind=? AND name=?');
+  const purge=db.prepare('DELETE FROM hosted_dav_objects WHERE owner=?');
+  const aad=(owner,kind,name)=>Buffer.from(JSON.stringify([owner,kind,name]));
+  function encrypt(owner,kind,name,body){
+    const iv=randomBytes(12);
+    const cipher=createCipheriv('aes-256-gcm',key,iv);
+    cipher.setAAD(aad(owner,kind,name));
+    const data=Buffer.concat([cipher.update(body,'utf8'),cipher.final()]);
+    return Buffer.concat([iv,cipher.getAuthTag(),data]);
+  }
+  function decrypt(row){
+    const bytes=Buffer.from(row.encrypted);
+    const cipher=createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));
+    cipher.setAAD(aad(row.owner,row.kind,row.name));
+    cipher.setAuthTag(bytes.subarray(12,28));
+    return Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]).toString('utf8');
+  }
+
+  async function handle(req,res,path){
+    const send=(status,headers={},body)=>res.writeHead(status,{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}).end(body);
+    if(path==='/.well-known/caldav'||path==='/.well-known/carddav'){
+      return send(308,{Location:path.endsWith('/caldav')?'/dav/calendar/':'/dav/contacts/'});
+    }
+    const route=/^\/dav\/(calendar|contacts)(?:\/(.*))?$/.exec(path);
+    if(!route)return send(404);
+    const [,kind,tail='']=route;
+    const format=formats[kind];
+    const base='/dav/'+kind+'/';
+    const collection=base+'default/';
+    const methods='OPTIONS, PROPFIND, REPORT, GET, HEAD, PUT, DELETE';
+    if(req.method==='OPTIONS')return send(204,{Allow:methods,DAV:'1, '+(kind==='calendar'?'calendar-access':'addressbook')});
+    const [username,password]=basic(req.headers.authorization);
+    const identity=username&&credentials.authenticate(username,password,req.headers['x-forwarded-for']??req.socket.remoteAddress);
+    if(!identity)return send(401,{'WWW-Authenticate':'Basic realm="X-Center ID Internet Accounts", charset="UTF-8"'});
+    const {owner,id}=identity;
+    const isHome=tail==='';
+    const isCollection=tail==='default/';
+    let name;
+    if(!isHome&&!isCollection){
+      if(tail==='default')return send(308,{Location:collection});
+      try{name=decodeURIComponent(tail.startsWith('default/')?tail.slice(8):'');}catch{return send(400);}
+      if(typeof name!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,180}$/.test(name)||
+         !name.toLowerCase().endsWith('.'+format.suffix))return send(404);
+    }
+    const href=name?collection+encodeURIComponent(name):isHome?base:collection;
+    const existing=()=>name?item.get(owner,kind,name):null;
+    const media={'Content-Type':format.media+'; charset=utf-8'};
+
+    if(req.method==='GET'||req.method==='HEAD'){
+      const row=existing();
+      if(!row)return send(404);
+      if(req.headers['if-none-match']===row.tag)return send(304,{ETag:row.tag});
+      return send(200,{...media,ETag:row.tag,'Content-Length':row.size},req.method==='HEAD'?undefined:decrypt(row));
+    }
+    if(req.method==='PUT'||req.method==='DELETE'){
+      if(!name)return send(405,{Allow:methods});
+      // Reject browser form and script requests that carry a cached Basic credential.
+      if(req.headers.origin||req.headers['sec-fetch-site'])return send(403);
+      let body;
+      if(req.method==='PUT'){
+        if(!req.headers['content-type']?.toLowerCase().startsWith(format.media))return send(415);
+        try{body=await readBounded(req,objectLimit);}catch{return send(413);}
+        const lines=body.replace(/\r\n/g,'\n').trim().split('\n');
+        if(lines[0]?.toUpperCase()!=='BEGIN:'+format.root||lines.at(-1)?.toUpperCase()!=='END:'+format.root||
+          !lines.some(line=>/^UID(?:;[^:]*)?:\S/i.test(line))||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(body))return send(422);
+      }
+      if(!credentials.valid(owner,id))return send(403);
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        const row=existing();
+        const match=req.headers['if-match'];
+        const none=req.headers['if-none-match'];
+        if(match&&(!row||match!=='*'&&match!==row.tag)||none&&row&&(none==='*'||none===row.tag)){
+          db.exec('ROLLBACK');return send(412);
+        }
+        if(req.method==='DELETE'){
+          if(row)remove.run(owner,kind,name);
+          db.exec('COMMIT');
+          return send(row?204:404);
+        }
+        const size=Buffer.byteLength(body);
+        const usage=quota.get(owner);
+        if((!row&&usage.count>=2000)||usage.bytes-(row?.size??0)+size>64*1024*1024){
+          db.exec('ROLLBACK');return send(507);
+        }
+        const tag=etag(body);
+        put.run(owner,kind,name,encrypt(owner,kind,name,body),tag,size,Date.now());
+        db.exec('COMMIT');
+        return send(row?204:201,{ETag:tag});
+      }catch(error){db.exec('ROLLBACK');throw error;}
+    }
+    if(req.method!=='PROPFIND'&&req.method!=='REPORT')return send(405,{Allow:methods});
+    let xml;
+    try{xml=requestXML(await readBounded(req,64*1024));}catch{return send(400);}
+    if(!credentials.valid(owner,id))return send(403);
+    const depth=req.headers.depth??'0';
+    if(req.method==='PROPFIND'&&depth!=='0'&&depth!=='1')return send(403);
+    if(name&&!existing())return send(404);
+
+    const properties=(type,row)=>{
+      if(type==='item'){
+        const data=req.method==='REPORT'&&xml.tags.some(tag=>tag.uri===format.namespace&&tag.local===format.data);
+        return '<d:resourcetype/><d:getetag>'+escape(row.tag)+'</d:getetag><d:getcontenttype>'+format.media+
+          '</d:getcontenttype><d:getcontentlength>'+row.size+'</d:getcontentlength><d:getlastmodified>'+
+          new Date(row.modified).toUTCString()+'</d:getlastmodified>'+
+          (data?'<x:'+format.data+'>'+escape(decrypt(item.get(owner,kind,row.name)))+'</x:'+format.data+'>':'');
+      }
+      return '<d:displayname>'+format.name+'</d:displayname><d:resourcetype><d:collection/>'+
+        (type==='collection'?'<x:'+format.resource+'/>':'<d:principal/>')+'</d:resourcetype>'+
+        '<d:current-user-principal><d:href>'+base+'</d:href></d:current-user-principal>'+
+        '<x:'+format.home+'><d:href>'+base+'</d:href></x:'+format.home+'>'+
+        (kind==='calendar'?'<x:supported-calendar-component-set><x:comp name="VEVENT"/></x:supported-calendar-component-set>':
+          '<x:supported-address-data><x:address-data-type content-type="text/vcard" version="3.0"/>'+
+          '<x:address-data-type content-type="text/vcard" version="4.0"/></x:supported-address-data>');
+    };
+    const response=(target,type,row)=>'<d:response><d:href>'+escape(target)+'</d:href><d:propstat><d:prop>'+
+      properties(type,row)+'</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
+    const inventory=()=>list.all(owner,kind);
+    let output='';
+    if(req.method==='PROPFIND'){
+      output=response(href,name?'item':isHome?'home':'collection',existing());
+      if(depth==='1'&&isHome)output+=response(collection,'collection');
+      if(depth==='1'&&isCollection)for(const row of inventory())output+=response(collection+encodeURIComponent(row.name),'item',row);
+    }else{
+      if(!isCollection||xml.root?.uri!==format.namespace||
+        ![format.resource+'-multiget',format.resource+'-query'].includes(xml.root.local))return send(403);
+      let rows=inventory();
+      if(xml.root.local.endsWith('-multiget')){
+        const wanted=new Set(xml.hrefs);
+        rows=rows.filter(row=>wanted.has(collection+encodeURIComponent(row.name)));
+      }else if(xml.tags.some(tag=>['time-range','prop-filter','param-filter','text-match','expand','limit-recurrence-set'].includes(tag.local))){
+        return send(403,{'Content-Type':'application/xml; charset=utf-8'},'<d:error xmlns:d="DAV:" xmlns:x="'+format.namespace+'"><x:supported-filter/></d:error>');
+      }
+      if(rows.reduce((size,row)=>size+row.size,0)>8*1024*1024)return send(507);
+      for(const row of rows)output+=response(collection+encodeURIComponent(row.name),'item',row);
+    }
+    return send(207,{'Content-Type':'application/xml; charset=utf-8'},
+      '<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:" xmlns:x="'+format.namespace+'">'+output+'</d:multistatus>');
+  }
+  return {handle,removeOwner:owner=>purge.run(owner),close(){credentials.close();db.close();}};
+}

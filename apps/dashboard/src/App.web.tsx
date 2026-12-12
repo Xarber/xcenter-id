@@ -1,4 +1,12 @@
+import {scheduleOfflineExpiry} from './offline-file-index';
+import {offlineSessionExpiry,offlineVaultOwner} from './offline-music.web';
+import WebBuildRevision from './WebBuildRevision';
+import {clearOfflineTracks} from './offline-music.web';
+import OfflineDownloadsHome,{OfflineVaultSettings} from './OfflineDownloadsHome.web';
+import {selectOfflineVaultOwner} from './offline-music.web';
+import DavSettings from './DavSettings.web';
 import {primaryTabFor} from './native-navigation';
+import {FileViewMemory} from './file-view-memory';
 import DesktopEnrollment from './DesktopEnrollment.web';
 import {desktopAddPasskey} from './desktop-approval.web';
 import ContainerPreferences from './ContainerPreferences.web';
@@ -29,7 +37,7 @@ import SignInQr, {isDesktopDashboard,type SignInApp} from './SignInQr.web';
 import AccountSwitcher, {type BrowserAccount} from './AccountSwitcher.web';
 import {confirmIdentity} from './Reauthenticate.web';
 import ReleaseNotes, {DeveloperRelease, FullRelease, ReleaseArchive} from './ReleaseNotes.web';
-import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,releaseId,seenReleaseKey} from './release-info';
+import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,releaseId,releaseBaselineKey,releaseBaselineSnapshot,savedReleaseBaseline,seenReleaseKey} from './release-info';
 import TrustBadges from './TrustBadges.web';
 import {introduction} from './introduction';
 import screenshots from '../public/assets/onboarding/manifest.json';
@@ -58,7 +66,7 @@ import MailPage from './MailPage.web';
 import { AdminPage, ConnectedApps, DevicesPage, FilesPage } from './AccountSections.web';
 import PermissionsPage from './PermissionsPage.web';
 import ProfilePage from './ProfilePage.web';
-import { api, AccountApiError, type Account } from './web-account';
+import { api, AccountApiError, webOffline, type Account } from './web-account';
 import { sample } from './sample';
 import './account-web.css';
 
@@ -69,7 +77,7 @@ const sections = [
 ] as const;
 function LayersIcon(props:{size?:number}){return <Grid2X2 {...props}/>;}
 const titles:Record<string,[string,string]> = {
-  'mail-clients':['Mail clients','Manage access for your email applications.'],
+  'mail-clients':['Internet Accounts','Manage app passwords for mail, calendars and contacts.'],
   support:['Support','Send feedback or get help with your X-Center ID.'],
   profile:['Your profile','Manage the personal details associated with your X-Center ID.'],
   devices:['Your devices','Review where you are signed in.'],
@@ -401,7 +409,25 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
 }
 
 export default function WebApp(){
+  const initialPath=location.pathname==='/offline-downloads'&&!location.search&&!location.hash;
+  if(initialPath&&webOffline())history.replaceState(null,'','/dashboard');
+  if(initialPath&&!webOffline())return <OfflineDownloadsHome/>;
+  return <AccountWebApp/>;
+}
+
+function AccountWebApp(){
   const [sidebar,setSidebar]=useState(false);
+  const [offline,setDashboardOffline]=useState(webOffline);
+  useEffect(()=>{
+    const update=()=>setDashboardOffline(webOffline());
+    window.addEventListener('online',update);
+    window.addEventListener('offline',update);
+    return ()=>{
+      window.removeEventListener('online',update);
+      window.removeEventListener('offline',update);
+    };
+  },[]);
+
   const sidebarRef=useRef<HTMLElement>(null);
   useEffect(()=>{
     if(!sidebar)return;
@@ -427,6 +453,7 @@ export default function WebApp(){
   const [routeSnapshot,setRouteSnapshot]=useState(()=>routeKey(new URL(window.location.href)));
   const currentRoute=useRef(new URL(window.location.href));
   const [tabMemory]=useState(()=>new WebTabMemory());
+  const [fileViewMemory]=useState(()=>new FileViewMemory());
   const ordinaryFileRoute=useRef<string|null>(null);
   const routeCheck=useRef<AbortController|null>(null);
   const [routePending,setRoutePending]=useState(false);
@@ -453,8 +480,9 @@ export default function WebApp(){
       webAudio.setScope(null);
       tabMemory.setScope(null);
       ordinaryFileRoute.current=null;
+      fileViewMemory.clear();
     };
-  },[webAudio,tabMemory,playbackOwner]);
+  },[webAudio,tabMemory,playbackOwner,fileViewMemory]);
 
   useEffect(()=>{
     const leave=()=>webAudio.stop();
@@ -491,6 +519,7 @@ export default function WebApp(){
   const [signInAction,setSignInAction]=useState<SignInAction|null>(null);
   const [intro,setIntro]=useState(false);
   const [releaseRows,setReleaseRows]=useState<string[][]>([]);
+  const [previousRelease,setPreviousRelease]=useState<string|null>(null);
   const [showTechnical,setShowTechnical]=useState(false);
   const [renderScreenshots,setRenderScreenshots]=useState(false);
   const [sampleMode,setSampleMode]=useState(false);
@@ -521,7 +550,11 @@ export default function WebApp(){
   const path=window.location.pathname.replace(/^\//,'');
   function acknowledge(){
     setReleaseRows([]);
-    try{localStorage.setItem(seenReleaseKey,currentRelease.version);}catch{}
+    try{
+      const seen=localStorage.getItem(seenReleaseKey);
+      if(seen!==currentRelease.version)localStorage.setItem(releaseBaselineKey,releaseBaselineSnapshot(seen));
+      localStorage.setItem(seenReleaseKey,currentRelease.version);
+    }catch{}
   }
   function dismissIntro(){
     setIntro(false);
@@ -555,6 +588,7 @@ export default function WebApp(){
   function accountIdentity(value:Account|null|undefined){return value?.id??value?.profile?.username??null;}
   async function load(){
     const result=await api('me');
+    selectOfflineVaultOwner(!result.locked&&result.account?.profile?result.account.id:undefined,result.sessionExpiresAt);
     if(!adding&&account?.profile&&accountIdentity(result.account)!==accountIdentity(account)){
       webAudio.stop();
       window.location.reload();
@@ -564,6 +598,24 @@ export default function WebApp(){
       webAudio.stop();
     setAccount(result.account);setLocked(!!result.locked);setEmailLock(!!result.emailLocked);
   }
+  useEffect(()=>{
+    if(!offline)return;
+    const owner=offlineVaultOwner();
+    const expires=owner?offlineSessionExpiry(owner):0;
+    if(!expires){setAccount(null);return;}
+    function clear(){setAccount(null);setNotice('Reconnect to restore your saved account session.');}
+    const expire=scheduleOfflineExpiry(expires,clear);
+    function accountChanged(){if(!owner||offlineVaultOwner()!==owner||!offlineSessionExpiry(owner))clear();}
+    window.addEventListener('storage',accountChanged);
+    return ()=>{expire();window.removeEventListener('storage',accountChanged);};
+  },[offline]);
+
+  useEffect(()=>{
+    const refresh=()=>void load().catch(()=>{});
+    window.addEventListener('online',refresh);
+    return ()=>window.removeEventListener('online',refresh);
+  },[]);
+
   async function verifyRoute(
     controller:AbortController,
     showSkeleton:boolean,
@@ -573,10 +625,11 @@ export default function WebApp(){
       const result=await api('me',undefined,'GET',controller.signal);
       if(controller.signal.aborted)return;
       if(result.locked||!result.account?.profile||accountIdentity(result.account)!==accountIdentity(account)){
+        selectOfflineVaultOwner(!result.locked&&result.account?.profile?result.account.id:undefined,result.sessionExpiresAt);
         webAudio.stop();
         window.location.reload();return;
       }
-      if(restoredFolder){
+      if(restoredFolder&&!webOffline()){
         let ordinary=false;
 
         try{
@@ -732,7 +785,7 @@ export default function WebApp(){
   },[path,emailToken,account,locked,adding]);
   useEffect(()=>{
     void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
-    void load().catch(()=>{setNotice('The account service is temporarily unavailable.');setAccount(null);});
+    void load().catch(()=>{setNotice(webOffline()?'You’re offline. Open a saved account while connected to prepare this device.':'The account service is temporarily unavailable.');setAccount(null);});
   },[]);
   useEffect(()=>{
     if(!account?.profile||locked||
@@ -740,7 +793,7 @@ export default function WebApp(){
     didShow.current=true;
     try{
       if(!localStorage.getItem(onboardingKey))setIntro(true);
-      else setReleaseRows(releaseAnnouncement(localStorage.getItem(seenReleaseKey)));
+      else{const seen=localStorage.getItem(seenReleaseKey);setPreviousRelease(seen);setReleaseRows(releaseAnnouncement(seen));}
     }catch{setIntro(true);}
   },[account,locked,path,continuation,emailToken,signInAction]);
 
@@ -790,16 +843,27 @@ export default function WebApp(){
       .catch(error=>setNotice(error.message)).finally(()=>{codeSubmission.current=false;setSignInAction(null);});
   }
   const startupPanels=<>{intro&&<Intro close={dismissIntro}/>}
-    {!intro&&!signInAction&&releaseRows.length>0&&<ReleaseNotes rows={releaseRows} close={acknowledge} openFull={()=>{
-      acknowledge();window.location.assign('/changelog/'+currentRelease.version+'?from=dashboard');
+    {!intro&&!signInAction&&releaseRows.length>0&&<ReleaseNotes rows={releaseRows} previous={previousRelease} close={acknowledge} openFull={()=>{
+      let seen='';
+      try{seen=localStorage.getItem(seenReleaseKey)??'';}catch{}
+      acknowledge();
+      window.location.assign('/changelog?from=dashboard&changes=1&since='+encodeURIComponent(seen));
     }}/>}</>;
   if(path==='changelog'||path.startsWith('changelog/')){
     const release=releaseByVersion(path.slice('changelog/'.length));
-    const from=new URLSearchParams(window.location.search).get('from');
+    const query=new URLSearchParams(window.location.search);
+    const from=query.get('from');
+    const changesOnly=query.get('changes')==='1';
+    let previous:string|null=null;
+    try{previous=savedReleaseBaseline(localStorage.getItem(seenReleaseKey),localStorage.getItem(releaseBaselineKey));}catch{}
+    if(changesOnly&&query.has('since')){
+      const since=query.get('since');
+      previous=since&&releaseByVersion(since)?since:null;
+    }
     const back=from==='dashboard'?'/dashboard':from==='settings'?'/settings':release?'/changelog?from=settings':account?'/settings':'/';
     return <main className="xc-setup xc-changelog"><Logo href="/"/>
       <div className="xc-changelog-back"><a className="xc-button xc-secondary" href={back}><ArrowLeft size={16}/> Back</a></div>
-      {path==='changelog'?<ReleaseArchive/>:release?<FullRelease release={release}/>:<><h1>Version unavailable</h1><a href="/changelog">Version history</a></>}
+      {path==='changelog'?<ReleaseArchive previous={previous} changesOnly={changesOnly}/>:release?<FullRelease release={release}/>:<><h1>Version unavailable</h1><a href="/changelog">Version history</a></>}
       {!!account&&dev&&release&&<section className="xc-card xc-pad">
         <button className="xc-button xc-secondary" type="button" aria-expanded={showTechnical} onClick={()=>setShowTechnical(!showTechnical)}>Developer notes</button>
         {showTechnical&&<DeveloperRelease version={releaseId(release)}/>}
@@ -842,7 +906,11 @@ export default function WebApp(){
     <button className="xc-button xc-secondary" onClick={()=>window.location.reload()}>Check again</button>
     <button className="xc-button xc-secondary" onClick={()=>{
       webAudio.stop();
-      void api('logout',{}).then(()=>window.location.assign('/signin')).catch(error=>setNotice(error.message));
+      void api('logout',{}).then(async()=>{
+        selectOfflineVaultOwner();
+        if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});
+        window.location.assign('/signin');
+      }).catch(error=>setNotice(error.message));
     }}>Sign out</button>
     {notice&&<p role="alert">{notice}</p>}</main>;
   if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice} onCancel={()=>window.location.replace(cancelAddAccount(continuation,new URLSearchParams(location.search).get('returnTo'),location.origin))}/>{startupPanels}</>;
@@ -928,6 +996,8 @@ export default function WebApp(){
   else if(page==='files'||page==='storage')content=<FilesPage
     key={page}
     summary={page==='storage'}
+    offlineOwner={account.id}
+    viewMemory={page==='files'?fileViewMemory:undefined}
     onOrdinaryRoute={page==='files'?value=>{
       if(location.pathname==='/files')
         ordinaryFileRoute.current=value;
@@ -949,8 +1019,8 @@ export default function WebApp(){
     {sampleMode&&<div className="xc-sample"><span className="xc-pill">Sample data</span><h2>Sample dashboard</h2>
       {Object.entries(sample).map(([section,items])=><div key={section}><h3>{section}</h3>{items.map(item=><p key={item.id}>{item.title} · {item.detail}</p>)}</div>)}</div>}
   </section>;
-  else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><section className="xc-card xc-pad">
-    <div className="xc-list-row xc-first-setting"><span>Mail app access</span><a className="xc-button xc-secondary" href="/mail-clients">Manage mail clients</a></div>
+  else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/>{account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings key={account.id??account.profile?.username}/><section className="xc-card xc-pad">
+    <div className="xc-list-row xc-first-setting"><span>Internet Accounts</span><a className="xc-button xc-secondary" href="/mail-clients">Manage Internet Accounts</a></div>
     {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>Desktop settings</strong><p>Finder access, background operation and launch at login.</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">Open desktop settings</a></div>}
     {!isDesktopDashboard&&<div className="xc-list-row">
       <div>
@@ -962,7 +1032,7 @@ export default function WebApp(){
     <ContainerPreferences/><div className="xc-list-row"><span>Feedback and support</span><a className="xc-button xc-secondary" href="/support">Contact support</a></div>
     <div className="xc-list-row"><div className="xc-row-head"><CircleHelp size={22}/><div><strong>Introduction</strong><p>See how your X-Center ID works.</p></div></div><button className="xc-button xc-secondary" onClick={()=>setIntro(true)}>View introduction</button></div>
     <div className="xc-list-row"><strong>Version history</strong><a className="xc-button xc-secondary" href="/changelog?from=settings">View changelog</a></div>
-    <div className="xc-list-row"><div><strong>App version</strong><p>X-Center ID for web</p></div>
+    <div className="xc-list-row"><div><strong>App version</strong><p>X-Center ID for web</p><WebBuildRevision/></div>
       <button type="button" className="xc-button xc-secondary" onClick={developerPanel.tap}>{currentRelease.version}</button></div>
     {developerPanel.revealed&&<>
       <label className="xc-list-row"><span>Developer Mode</span><input type="checkbox" role="switch" checked={dev} onChange={event=>toggleDeveloper(event.target.checked)}/></label>
@@ -972,7 +1042,7 @@ export default function WebApp(){
       <button className="xc-button xc-secondary" type="button" onClick={()=>setDeleteText('')}>Delete account</button></div>
     {deleteText!==null&&<form className="xc-stack" onSubmit={event=>{
       event.preventDefault();setBusy(true);setNotice('');
-      void (async()=>{await confirmIdentity();webAudio.stop();const result=await api('delete',{confirmation:deleteText});const signaled=await removeFolderPasskeys(result.removedCredentials,result.credentialCleanup);window.location.replace(!signaled&&result.credentialCleanup?'/passkey-cleanup#'+result.credentialCleanup:'/signin');})()
+      void (async()=>{await confirmIdentity();webAudio.stop();const result=await api('delete',{confirmation:deleteText});if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});const signaled=await removeFolderPasskeys(result.removedCredentials,result.credentialCleanup);window.location.replace(!signaled&&result.credentialCleanup?'/passkey-cleanup#'+result.credentialCleanup:'/signin');})()
         .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
     }}>
       <p>This revokes your sessions and removes your profile, account files, mail, and linked app data.</p>
@@ -1044,7 +1114,11 @@ export default function WebApp(){
           <button type="button" className="xc-icon-link" aria-label="Sign out" title="Sign out"
             onClick={()=>{
       webAudio.stop();
-      void api('logout',{}).then(()=>window.location.assign('/signin')).catch(error=>setNotice(error.message));
+      void api('logout',{}).then(async()=>{
+        selectOfflineVaultOwner();
+        if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});
+        window.location.assign('/signin');
+      }).catch(error=>setNotice(error.message));
     }}><LogOut size={18}/></button>
         </div>
       </div>
@@ -1076,6 +1150,7 @@ export default function WebApp(){
         <MailPage account={account}/>
       </Activity>
 
+      {offline&&<p role="status">Offline · Changes are unavailable{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files">Reconnect</a></>}</p>}
       <Fragment key={routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:content}</Fragment>
     </main>
     <nav className="xc-bottom" aria-label="Main screens">{[

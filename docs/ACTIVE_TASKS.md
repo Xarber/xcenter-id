@@ -4435,6 +4435,10 @@ modify working photo geometry.
 
 #### AUTHN-326 — Live fullscreen title synchronization
 
+Status: Verified by user.
+
+User confirmed this item is already implemented and verified.
+
 Update the fullscreen title immediately after a
 successful rename, including when displaying an audio
 track from the persistent playback controller.
@@ -4444,6 +4448,10 @@ and editor lifecycle intact. Do not remount the viewer
 as a workaround.
 
 #### AUTHN-327 — Persistent web audio and Safari artwork
+
+Status: Verified by user.
+
+User confirmed this item is already implemented and verified.
 
 Implement account-scoped persistent Music and Recordings
 playback on web and Electron, independent of preview
@@ -4657,6 +4665,10 @@ independent library favorites.
 
 #### AUTHN-329 — Audio-only AirPlay routing
 
+Status: Verified by user.
+
+User confirmed this item is already implemented and verified.
+
 Music and recordings must route as audio rather than
 external video playback.
 
@@ -4691,6 +4703,13 @@ Actual receiver routing and device wake behavior
 require installed-device tests.
 
 #### AUTHN-330 — Fullscreen photo video session
+
+Status: In Progress — user reports system controls do not
+show the video's first-frame thumbnail.
+
+All other acceptance behavior is confirmed by the user as
+implemented and verified. Keep the remaining work narrowly
+focused on first-frame artwork in system video controls.
 
 A selected ordinary photo-library video owns the
 video media session only while its fullscreen preview
@@ -4742,6 +4761,10 @@ Acceptance:
 - Protected media retains authorization boundaries.
 
 #### AUTHN-331 — Favorites-scoped playback queues
+
+Status: Verified by user.
+
+User confirmed this item is already implemented and verified.
 
 Opening an audio preview from the All files view uses
 the full authorized library queue.
@@ -8421,3 +8444,675 @@ No mobile update pointer activated.
 No native rebuild required by these infrastructure changes.
 
 Agentic queue remains unchanged.
+
+
+### 10 December — Native and desktop OTA build acceptance
+
+- Native validation run 48521951879 passed all four jobs.
+- Compiled device, simulator, APK and AAB runtimes verified.
+- Native AirPlay, keyboard, media metadata and bookmark
+  sharing changes compiled successfully.
+- Independent desktop OTA run 48526392820 succeeded.
+- Full desktop installer rebuild intentionally skipped.
+- Canonical desktop sequence 3001 independently verified.
+- Complete API regression suite: 118 passed, one skipped.
+- Exact deployment source staged.
+- Existing Nginx configuration captured without modification.
+- New mobile signing workflow callable through registered
+  desktop release workflow.
+- Protected signing environment remains in force.
+- No main branch merge performed.
+- Artifact retrieval verifies actual successful signing job.
+- Installed-device OTA and receiver behavior remain unverified.
+
+Production remains unchanged.
+Agentic queue remains unchanged.
+
+
+### 10 December — Installed acceptance recovery
+
+User-confirmed on the updated native build:
+- Video AirPlay receiver playback succeeds.
+- Native video system filename succeeds.
+- Native audio AirPlay artwork succeeds.
+- Audio artwork switching appears correct.
+- Protected video external playback restriction passes.
+- Web and desktop playback and PiP pass.
+- Web and desktop dashboard UI accepted.
+
+Open failures:
+- Native video system thumbnail remains absent.
+- iOS sharing remains broken for both Photos and Files.
+- LiveContainer-hosted Files sharing not retested.
+- Native fullscreen editor keyboard consumes almost
+  the entire viewport through excessive blank padding.
+- User rejects the action-bar dismissal gesture.
+- Desktop AirPlay selector does not appear.
+- Web AirPlay does not work.
+- Desktop sequence 3001 reached high-water state but
+  has no active, previous or trial bundle.
+
+Requested corrections:
+- Remove the action-bar gesture.
+- Apply fullscreen keyboard overlap exactly once.
+- Rename Make regular folder to Remove authentication.
+- Preserve the distinct Convert to regular folder action.
+- Narrow phone web: list -> direct fullscreen preview.
+- Wide web and Electron desktop layouts unchanged.
+- Preserve music controller and existing preview actions.
+- Diagnose desktop trial failure without clearing
+  high-water state or reducing health requirements.
+- Investigate Safari-compatible receiver authorization.
+- Investigate actual macOS AirPlay integration.
+- Diagnose native video artwork delivery.
+- Diagnose installed share-extension entitlements,
+  provider handoff and fallback behavior.
+
+Native signing infrastructure remains separate.
+Agentic assignments remain unchanged.
+
+
+### Standalone sharing acceptance clarification
+
+User-confirmed:
+- Files sharing has only ever worked through LiveContainer.
+- Standalone Files sharing has never worked.
+- Standalone Photos sharing has never worked.
+- LiveContainer Photos sharing remains unconfirmed.
+
+Do not classify standalone Files sharing as a regression
+of a previously accepted standalone implementation.
+
+Separate investigations:
+- Final signed main application and extension App Groups.
+- Share-extension copy and persistent payload handoff.
+- Native application foreground recovery without a URL.
+- Unsupported automatic containing-application launch.
+- LiveContainer direct document forwarding compatibility.
+
+Acceptance requires actual standalone device testing.
+Swift syntax and unsigned IPA validation are insufficient.
+
+
+### Sharing device results — confirmed
+
+- LiveContainer Files forwarding: works.
+- LiveContainer Photos/image forwarding: silently fails.
+  The guest application opens normally without showing
+  the incoming file destination picker.
+- Standalone Files and Photos: both show an App Group
+  shared-storage access error.
+- Standalone failure occurs before attachment processing.
+- Do not classify either standalone route as working.
+- Keep standalone entitlement verification separate
+  from LiveContainer document forwarding.
+- Do not broaden shared-container access to unrelated
+  App Groups to work around missing authorization.
+
+Added anonymous native delivery diagnostics.
+Actual final signed application remains necessary
+for a conclusive entitlement compatibility audit.
+
+
+### Standalone signing and LiveContainer diagnosis
+
+Standalone installation uses SideStore:
+Keep app extensions (use main profile).
+
+Standalone Files and Photos both reach the share
+extension but fail its App Group access check.
+
+Original iOS build uses CODE_SIGNING_ALLOWED=NO
+and packages the native product directly.
+
+LiveContainer fork e17c68568dd0941512c1b75e8e2f62c01bfb5e7d:
+- ShareExtension/ShareModels.swift only loads URL
+  representations.
+- Images without a URL representation produce an
+  empty payload.
+- The launcher accepts an empty payload and opens
+  the guest without an incoming attachment.
+- Correct media-provider handling in LiveContainer
+  separately from X-Center ID.
+- Preserve working Files forwarding.
+- Do not silently launch an app with an unsupported
+  or failed attachment.
+
+Original IPA entitlement audit: missing-embedded-app-group
+Final installed signing remains unverified.
+
+### iOS distribution entitlement packaging
+
+The original 1.9.13 build 58 IPA was independently
+verified and inspected.
+
+Both application targets declare:
+group.com.xarber.authnjs.dashboard
+
+Neither original executable contained embedded App
+Group entitlements because the native build disabled
+code signing before packaging.
+
+The corrected distribution preparation embeds the
+actual generated entitlement requests using ad-hoc
+signatures and verifies the main application and share
+extension independently.
+
+Future CI builds read the generated Xcode target
+entitlement files rather than inventing signing values.
+
+Final developer signing and provisioning are still
+required. SideStore main-profile compatibility and
+installed App Group access remain unverified.
+
+The old compiled IPA packaging proof is not an
+official signed OTA release or a replacement for the
+original verified native artifact.
+
+### Standalone sharing entitlement proof — device acceptance
+
+User tested the entitlement-corrected IPA of the original
+1.9.13 build 58 using SideStore's unchanged setting:
+Keep App Extensions (Use Main Profile).
+
+Confirmed on the actual iPhone:
+- Standalone Photos sharing succeeds.
+- Standalone Files sharing succeeds.
+- Both payloads can be uploaded after manually opening
+  X-Center ID.
+- Photos sharing does not automatically launch the app.
+- Files sharing reports a misleading shared-storage
+  handoff error despite delivering a usable file.
+- The incoming destination picker reportedly only
+  appears on the home screen.
+
+The original App Group packaging defect is resolved
+for the tested SideStore configuration.
+
+Remaining sharing work:
+- Durable atomic payload metadata handoff.
+- Accurate success and failure reporting.
+- Best-effort application launch with manual-open fallback.
+- Global iOS incoming-share presentation.
+- Actual installed-device acceptance of these corrections.
+- Separate LiveContainer Photos provider correction.
+
+The newer recovery implementation is not yet compiled.
+
+### Native macOS AirPlay implementation
+
+- Native AVKit helper uses AVPlayerView and AVRoutePickerView.
+- Electron main process requests an ephemeral receiver grant.
+- No account credentials or arbitrary URLs are passed to
+  the helper.
+- Receiver capability is transferred through stdin.
+- Main-window and main-frame sender checks are mandatory.
+- Preview dismissal, account changes and application exit
+  terminate native playback.
+- Grant revocation is attempted on helper termination.
+- Only server-authorized unprotected videos are eligible.
+- Native helper compilation passed for arm64 and x86_64.
+- Explicit CoreMedia linkage is included in local and CI builds.
+- Eight controller regression tests passed.
+- Native malformed-input rejection passed.
+- Dashboard TypeScript validation passed.
+- Desktop release workflow includes the helper.
+- Permanent iOS entitlement packaging correction retained.
+
+The first version uses a separate native playback window.
+
+Continuous bidirectional playback-position synchronization
+with the Electron video element is not implemented.
+
+Real authenticated Electron grant issuance and AirPlay
+receiver playback remain subject to release acceptance.
+
+### Permanent mobile OTA signing — successful protected build
+
+- Permanent RSA signing key and all trusted certificates match.
+- No key regeneration or environment-secret replacement needed.
+- Reusable signing job was receiving an empty signing secret.
+- Registered desktop workflow now executes the protected
+  mobile signing job directly.
+- Infrastructure revision:
+  550ac1e5d05ee4afbd82c9e2f3cd8516ef3dc704
+- Native build revision:
+  91ea195de5c6b3faaba7b10b05e59c205a07440e
+- Original native run: 48521951879, attempt 1.
+- Successful protected signing run: 48641352358, attempt 1.
+- Signed artifact: 16451454464.
+- Artifact SHA256:
+  e95112f5438cfaf3a4cb68daa2fe0fa3f5680c51e4006b6dbe9c3c7c3d9616f8
+- Independent authenticated artifact import and staging verified.
+- Native source compatibility allowlist remains unchanged.
+- Recovery worktree advanced to the signing infrastructure
+  revision without losing accumulated release changes.
+- Permanent iOS App Group entitlement packaging retained.
+
+The signed candidate uses the original native runtime.
+Production activation and installed-device OTA acceptance
+remain outstanding.
+
+Newer native sharing, keyboard, video artwork and desktop
+AirPlay corrections require the combined release build.
+
+### Finder upload transport recovery
+
+The existing two-phase WebDAV receive/commit architecture
+is preserved.
+
+- Finder upload initialization, chunk and commit requests
+  retry explicit HTTP 429 throttling responses.
+- Retry-After values are respected within a bounded budget.
+- Each request is limited to four total attempts.
+- Identical chunk submissions can recover from transient
+  transport errors and HTTP 502/503/504 responses.
+- The serialized chunk payload remains unchanged.
+- The existing server verifies previously received bytes
+  before acknowledging a replay.
+- Transfer-specific retry routes require canonical UUIDs.
+- Account authorization is checked before every attempt.
+- Caller cancellation interrupts backoff.
+- Ambiguous initialization and commit failures are not
+  automatically replayed.
+- Other mutation endpoints do not gain retry privileges.
+- Exact offset and final committed-file ID confirmation
+  requirements remain unchanged.
+
+All eighteen focused transport regression tests passed.
+The original desktop regression suite also passed.
+
+A lost final commit acknowledgement can still leave
+an uncertain result, especially for replacements.
+Such a result must not be reported as a successful upload.
+
+Real large-batch Finder acceptance remains required.
+
+### Combined recovery release validation
+
+The recovery corrections are consolidated for a full
+1.9.13 native and desktop release.
+
+Included:
+- Desktop signed dashboard interception lifecycle fix.
+- Permanent iOS App Group entitlement packaging.
+- Independent verification of the final packaged IPA.
+- Atomic incoming-share metadata handoff.
+- Global iOS incoming-share presentation.
+- Manual-open fallback for restricted extension launches.
+- Mobile keyboard inset correction.
+- Removal of the problematic editor dismissal gesture.
+- Native video artwork preparation.
+- Narrow mobile-web library navigation and fullscreen previews.
+- Remove authentication wording.
+- Browser video AirPlay receiver authorization.
+- Native macOS AVKit AirPlay player.
+- Finder bounded upload transport recovery.
+- Direct protected mobile OTA signing infrastructure.
+- Standard CI inclusion of web receiver regression tests.
+
+Local dashboard, API, mobile publication and desktop
+regression commands completed successfully.
+
+The marketing version remains 1.9.13.
+Native runtime fingerprints, source revisions and signed
+release sequences distinguish the new builds.
+
+Production web must be updated using the canonical
+dashboard from the corresponding desktop workflow.
+
+Native compilation, packaged artifact verification,
+installed-device tests, actual receiver playback and
+large-batch Finder acceptance remain separate gates.
+
+No production activation is implied by this commit.
+The LiveContainer Photos correction remains separate.
+
+### 11 December — Recovery evidence and music playback work
+- The combined recovery revision `d2ea679` passed the [native matrix](https://github.com/Xarber/xcenter-id/actions/runs/48649415752) (iOS device and Simulator, Android APK and AAB) and [desktop matrix](https://github.com/Xarber/xcenter-id/actions/runs/48649422389) (canonical dashboard, both macOS architectures, Windows, Linux). [Protected mobile signing](https://github.com/Xarber/xcenter-id/actions/runs/48658710273) succeeded in a separate signing-only run. These outcomes do not establish installed acceptance.
+- The production website revision endpoint returned `b9bb02d35abd6cdf38a6065f29eae5e6d0cab632`. Recovery rollout, installed-device OTA, actual AirPlay playback, standalone share acceptance and large Finder uploads still require evidence. The separate LiveContainer Photos correction remains open.
+- **AUTHN-334 — In Progress.** Managed web and desktop account playback supports shuffle and all three repeat modes. Managed native account playback supports repeat. Shared queue tests cover shuffling, restoring order inputs, and repeat boundaries. Next implement native shuffle with position restoration and extend controls to protected and app-container local playback. Check foreground and lock-screen playback on physical targets.
+- **AUTHN-332, AUTHN-333, AUTHN-335–339 — Queued.** App-granted Writable, production deployment automation, and the five new library kinds remain separate implementation items. **AUTHN-340** remains in progress pending installed acceptance and production activation.
+### Native device acceptance follow-up
+
+Actual device feedback after the combined release build:
+
+- Sharing from Photos and Files both succeeds after manually
+  opening the containing application.
+- Automatic foreground app launch is still not working.
+- Upload here and Cancel must be fixed at the bottom,
+  with a dominant Upload button and compact X.
+- Note editor still has excessive keyboard/safe-area space.
+- Swipe-down dismissal is still present.
+- System video artwork is still absent.
+- Native library layout requires further correction.
+
+Follow-up source changes:
+- Controlled destination selection and fixed bottom actions.
+- Removed manual measured keyboard-overlap padding.
+- Single outer keyboard height adjustment.
+- Disabled native dismissal gestures in note/code previews.
+- Replaced old native photo grid with thumbnail file rows
+  and right chevrons.
+- Retained existing fullscreen photo/video viewer.
+- Independent, item-scoped video artwork generation task.
+- Bounded generation retry and stale-artwork cleanup.
+- Small server thumbnail and artwork cache length verification.
+
+The automatic launch problem remains open.
+Do not declare it fixed merely because file transfer works.
+
+Native source syntax and dashboard type checks are not
+a substitute for actual installed-device acceptance.
+
+The verified d2ea679 release artifacts remain unchanged.
+Production web/API deployment remains outstanding.
+
+### Clarified responsive library and direct sharing requirements
+
+- Native library layout was already correct.
+- Restore the existing native Photos grid exactly.
+- Preserve the existing fullscreen photo/video viewer.
+- Narrow browser AND desktop shell viewports must use
+  file list -> fullscreen preview navigation.
+- Wide desktop viewports retain their original split layout.
+- Keep the approved fixed bottom Upload here button
+  and compact X action.
+- Replace the system upload completion alert with the
+  existing custom application dialog.
+- Confirm exact received offsets and committed file identity
+  before showing upload success.
+
+Direct iOS Share Extension uploads:
+- Do not depend on unsupported automatic app foregrounding.
+- Present the same destination-selection flow in the extension.
+- Use an independently scoped upload-only credential.
+- The backend stores credential hashes and checks the live
+  originating native account session.
+- Maximum credential lifetime is seven days, renewable
+  only through the authenticated native application.
+- Never grant access to existing file contents, protected
+  folder ancestry, replacement or account mutations.
+- Reuse canonical encrypted chunk uploads and quota checks.
+- Require explicit server commit acknowledgement.
+
+The restricted backend upload path is prepared and has
+a focused HTTP regression covering actual uploaded bytes.
+
+Still required:
+- Native credential provisioning and revocation lifecycle.
+- Protected App Group credential storage.
+- Swift Share Extension destination picker and uploader.
+- Additional protected-folder and expiry regressions.
+- Real installed-device extension upload acceptance.
+- Custom extension-local completion presentation.
+- Distinct native build identification for acceptance.
+
+The seven-day credential lifetime is an implementation
+default, subject to acceptance and security review.
+
+Keep the previously verified OTA artifacts intact.
+Production web/API and desktop/mobile OTA deployment
+remain outstanding.
+
+### Direct share upload and OTA diagnostics
+
+Mobile:
+- Developer Options expose the active source revision,
+  update ID, runtime version, channel and launch source.
+- CI stamps the exact revision into the native and
+  matching OTA JavaScript exports.
+- Native build number advances from 58 to 59.
+- Marketing version remains 1.9.13.
+- Independent embedded binary revision identification
+  still requires a native build stamp.
+- Only a restricted upload credential is stored in
+  the dedicated App Group, with complete file protection.
+- Account switches and sign-out clear the shared credential.
+- Direct Share Extension destination selection uses the
+  existing encrypted and quota-checked upload protocol.
+- The extension does not require foreground app launching.
+- Upload here and compact X remain at the bottom.
+- Upload progress replaces the entire picker.
+- The screen displays an upload symbol, filename,
+  acknowledged byte count and progress percentage.
+- Exact server commit confirmation is required.
+- Completion replaces the entire progress screen with
+  a checkmark and Upload complete heading.
+- Success dismisses the extension after approximately
+  1.5 seconds, without a native alert.
+
+Desktop:
+- Three clicks on the settings version reveal diagnostics.
+- The embedded, active, downloaded, rollback and trial
+  bundle identities are displayed separately.
+- Shell revision is embedded during CI packaging.
+- The existing OTA store performs read-only inspection.
+- No reset, activation or downgrade controls are exposed.
+- Diagnostic IPC remains restricted to desktop settings.
+- Native clipboard integration copies the diagnostic record.
+
+Remaining:
+- Compile generated Swift in the actual native build.
+- Confirm protected-folder and expiry negative cases.
+- Verify credential lifecycle during account switches.
+- Test partial uploads and uncertain commit recovery.
+- Verify desktop diagnostic state with real OTA activation.
+- Verify correct installed build and active mobile revision.
+- Deploy matching production API and canonical dashboard.
+- Publish and activate verified mobile and desktop updates.
+- Perform real installed-device acceptance.
+
+No production activation or additional builds were
+performed during this implementation batch.
+
+### 11 December — Stable synchronization, native shuffle and recovered acceptance work
+
+- Live web and the public desktop OTA manifest both identify 1.9.13 at `b9bb02d35abd6cdf38a6065f29eae5e6d0cab632`. The desktop manifest reports sequence 3001. The [canonical dashboard run](https://github.com/Xarber/xcenter-id/actions/runs/48526392820) succeeded. Merged the deployed commit with the outstanding legacy-retirement commit on `main` at `2149854`. Its source tree exactly matches the deployed revision. Merged `main` back into `testing` at `973223f`. Both pushes succeeded. The newer recovery build remains separately tracked and was not promoted as deployed.
+- **AUTHN-334 — Implemented for managed playback.** Native shuffle keeps the authorized queue and restores the current position when replacing the Expo playlist. Turning it off restores the original order. TypeScript and 14 playback tests passed. Physical playback and lock-screen acceptance, and protected/app-container local controls remain open.
+- Integrated the detached release worktree’s 30 tracked changes and four new source files in `adfc697`. The worktree remains intact. Its iOS extension includes destination selection, bottom actions, acknowledged progress, completion, and scoped uploads. Generated Swift passes parsing. The local Xcode link points to an unavailable volume, so UIKit typechecking and a physical share test remain pending. The grant expiry regression now checks the renewed expiry. All 69 focused share and OTA checks passed.
+- The standalone Antigravity commit is patch-equivalent to an integrated commit. The older library worktree has six local release metadata edits. Keep those edits intact because their version predates the current release. Leave unrelated untracked workspace files untouched.
+- **AUTHN-333 — In Progress.** User confirmed that `main` pushes should build, sign, publish and deploy, and `testing` pushes should not start a release. Added a main-only build and signing orchestrator. Added and verified `main` branch rules in both signing environments while retaining their `testing` rules. Next connect protected appliance deployment, stable publication, signed OTA activation, rollback and distribution synchronization. GitHub reports zero self-hosted runners and no repository deployment secret. No release workflow was started for these changes.
+- **AUTHN-340 — In Progress.** The current desktop manifest is live; mobile activation and installed acceptance remain pending. Regression evidence covers signatures, runtime compatibility, asset integrity, staging, rollback and downgrade refusal. Installed-device verification is still required.
+- The user excluded the separate LiveContainer Photos correction from this assignment. Keep the remaining queue, including AUTHN-332 and AUTHN-335–339, open.
+
+### AUTHN-341 — Synchronize public documentation and SDKs
+
+**Queued.** Reconcile the public developer guides, API reference, all SDK language surfaces and the integration skill against the current X-Center ID contract and the changes in this assignment. Update feature coverage, permissions, requests, responses, errors, examples and platform limits as applicable. Preserve backwards compatibility and distinguish shipped behavior from pending work. Validate with the repository's existing tooling. Check and preserve local SDK changes before synchronization and publish only through its established channel.
+
+### 11 December — Release candidate and SDK checkpoint
+- **AUTHN-333 — In Progress.** Main CI now checks one complete installer matrix against the same source revision, workflow run and attempt as the signed mobile and canonical desktop receipts. It generates installer checksums and a candidate receipt. Authenticated post-CI staging accepts the unified production workflow as well as manual testing runs. Synthetic candidate verification and tampered installer rejection passed with Python's standard library. Protected production invocation, stable publication, distribution synchronization and OTA activation remain open.
+- **AUTHN-341 — In Progress.** SDK `testing` commit `fa9ec66` adds app-container folder and library methods for JavaScript/TypeScript, Swift, Kotlin and Dart/Flutter. Eleven JavaScript data tests passed and the Swift source parsed. Installed native SDK validation, other feature deltas and SDK release remain open. Hosted reference has language-specific pages for folder creation, update and deletion. All six focused reference checks passed.
+- App-container folder PATCH now validates name, conversion, visibility, scope and destination before making writes. Four application-data regressions passed, including preserving visibility after a rejected conversion.
+- The appliance backup unit last reported success. Application, state and infrastructure mounts have about 24 GiB free, while the Docker root has about 735 MiB free. Stopped three unused older web/API containers after checking Nginx routing. Kept live `b9bb02d`, rollback `ab79ec7` and separate mail services. No SDK, Xcode or test-tool installation. Local Android device inventory was empty and the existing Xcode target volume is unavailable.
+- **AUTHN-332 — In Progress.** Existing app-container file replacement now requires explicit app-granted Writable, above Editable and Browseable. Existing files retain their previous permissions. Account grants are rechecked on chunk/commit, the commit keeps the current metadata and item ID, and a library replacement must match the library kind. The focused API test passed invalid grant, revoked commit, cancellation and successful stable-ID replacement. Folder/root grants, safe move and creation, SDK Writable interfaces, dashboard/Finder/File Provider and installed acceptance remain pending.
+- Broader existing tests before the Writable patch passed 48 dashboard, 415 desktop and 119 API tests with one API skip. Focused API coverage was rerun after the Writable patch.
+- **AUTHN-332 — In Progress.** Added Replace in the web, desktop and native dashboard for explicitly Writable app-container files. Added note/code editing for Writable entries and Finder replacement with exact source digest and committed ID validation. An invisible folder's files cannot be opened through a Browseable-only account file URL. The focused API and Finder transport checks passed. Native and macOS Finder runtime verification, folder/root permissions, creation, moves and File Provider remain open.
+- **AUTHN-341 — In Progress.** SDK `testing` commit `cd48406` exposes the explicit per-file Writable grant in JavaScript/TypeScript, Swift, Kotlin and Dart. Existing SDK data tests and Swift parsing passed. This provider change is not live yet.
+- **AUTHN-340 — Verified staging only.** Independently fetched artifact `16461307609` from protected run `48658710273`, verified its GitHub archive hash, bounded unpacking and 38 signed assets for `d2ea679`. Both exact runtime fingerprints returned HTTP 204 on the public signed-manifest endpoint, so neither candidate was observed live. Keep the candidate available as recovery evidence. The newer direct-sharing and Writable provider sources still require compatible builds before activation.
+- Latest focused verification: 48 dashboard tests and TypeScript passed, and 10 focused API/Finder tests passed. Local UADS validation could not import `jsonschema`. The current task prohibits installing additional tools, so validate through the existing quality workflow when applicable. Unsigned commits pushed to `testing` in both repositories. No production deployment or new installer build in this checkpoint.
+- Next runnable implementation: finish AUTHN-332 folder and root permissions, enforce writable ancestry and source/destination rules through create, upload and move, and wire the flags through SDKs and all clients. Then finish protected release deployment and distribution before promotion. Preserve earlier device, release and library tasks.
+- **UADS §0 usage checkpoint (11 December).** Five-hour allowance 9% remaining, reset 18:13:27 CET. Weekly allowance 86% remaining, reset 18 December 13:13:27 CET. Five-hour allowance is below the 10% threshold. Work paused with the exact next implementation step above. Do not start release builds before remaining release preparation is complete.
+
+### AUTHN-342 — CalDAV/CardDAV accounts, app permissions, and friend contacts
+
+**Queued.** Add CalDAV and CardDAV account configuration in X-Center ID Settings, using platform-secure credential storage and validated TLS connections. Support adding, editing, testing, disabling, and removing server accounts. Keep credentials out of logs, SDK client bundles, exports and diagnostic reports.
+
+Add granular app permission types for calendar access and contacts access, with clear read/write scope, collection selection where supported, consent and revocation behavior, and corresponding API, SDK, developer-portal and authorization-screen support. Preserve existing app permission compatibility and require server-side authorization on every operation.
+
+Allow a user to explicitly link an X-Center ID friend to a local or synchronized contact. Use stable X-Center account identifiers as the association key; do not silently match or merge contacts by display name, email or phone. Show ambiguous/duplicate contacts for user selection, request platform contact permission only when needed, and keep the friend-to-contact mapping private and account-scoped. Support unlinking and permission revocation without deleting either the X-Center friend or the user's contact. Do not expose the contact database to apps unless the user separately grants the contacts permission.
+
+Document CalDAV/CardDAV support, provider limitations, data flows, permissions and SDK usage. Add migration-safe API and UI behavior, conflict handling and tests for consent, revocation, duplicate contacts, changed contact details, account switching and credential protection. Verify interoperability against supported CalDAV/CardDAV servers before claiming compatibility.
+
+### 11 December — AUTHN-332 folder and root grants
+
+- **Implemented, pending installed acceptance.** The app can opt a linked account into root creation and grant cumulative Browseable, Editable and Writable on folders and libraries. Existing root and folder grants default to their prior access. The account API checks destination ancestry for uploads and creation, and checks both locations, the item and descendants for moves. Transfer chunks and commit recheck live grants. Account clients cannot edit grants or overwrite another entry by renaming or moving.
+- Wired browser and native dashboard controls, Electron's Finder/WebDAV adapter, and File Provider capabilities to the shared API. Finder keeps the existing developer record workflow separate. Backup restore retains current file access for existing files, strips Writable when restoring a deleted file, and rejects restoring nested Writable files to the root. Archive import/export remains deferred.
+- The companion SDK source commit `d0f4be4` adds root access and folder grant interfaces for JavaScript/TypeScript, Swift, Kotlin and Dart/Flutter. Updated the provider contract, hosted reference and vendored integration skill. SDK compilation and device tests for the native languages remain pending.
+- Local source verification passed dashboard TypeScript, 48 dashboard tests, 418 desktop tests, 119 API tests and the UADS structural validator. The API HEVC runtime test skipped. SDK verification passed 17 non-browser tests and two Chromium smoke tests. The unrelated browser peer media test stalled locally and was stopped.
+- Next acceptance requires an isolated issuer with matching provider and SDK revisions, installed iOS and Android clients, a mounted macOS WebDAV volume and a provisioned File Provider domain. Verify a Writable Music upload, denied read-only moves, revocation mid-transfer and observed permissions across those clients. No installer build, production deployment or SDK publication was started.
+
+### 11 December — AUTHN-334 preview playback
+
+- **Implemented, pending installed acceptance.** Local Music previews now use the same shuffle and repeat rules as managed playback. The queue retains original order when shuffle is disabled and derives its entries from the currently authorized listing and favorites filter. Toggling shuffle keeps the selected track and playback position. Automatic and manual navigation share the queue rules, and the web preview rebinds its media lease when the audio element changes.
+- Three queue regressions, the dashboard suite and TypeScript passed. Verify protected and linked app Music previews on installed iOS and Android and in Electron. Physical playback and lock-screen acceptance remain open.
+
+### 11 December — AUTHN-335–339 library preview checkpoint
+
+- Added the Apps, 3D model, Vector, Spreadsheet and Presentation library kinds to the provider, clients and desktop mount, and documented the matching SDK scope and type changes. Browser and native viewers preserve original downloads and apply format-specific preview limits.
+- Source coverage includes application headers and bounded Apple XML metadata, OBJ/STL geometry with orbit and pan, sanitized SVG/SVGZ, CSV/TSV and XLSX worksheets, and basic PPTX layouts in slide order. Unsupported formats and package icons, richer workbook and slide features, and installed acceptance remain open. See the app-container format documentation for current boundaries.
+- Verified 126 API tests, 49 dashboard tests, 418 desktop tests, 11 SDK data tests and dashboard TypeScript. The provider HEVC test skipped. Installed device acceptance and release gates are outstanding.
+
+### 11 December — AUTHN-342 DAV accounts and contact links
+
+- **Implemented, pending interoperability and installed acceptance.** Settings supports public HTTPS CalDAV calendars and CardDAV address books, encrypted issuer credential storage, connection tests, disable and removal. App consent distinguishes calendar and contact read/write; the holder additionally grants access to specific collections. The delegated API rechecks both layers and requires conditional writes.
+- Native local links use the system contact picker and device secure storage. Synchronized links store the selected CardDAV UID against the stable account and friendship with encrypted mapping storage. Duplicate names remain separate and duplicate UIDs are refused. Unlinking never modifies a contact.
+- API and SDK fixtures passed. Provider source verification passed 130 API tests with one unrelated HEVC skip, dashboard tests and TypeScript. JS SDK data tests passed; the Swift, Kotlin and Dart sources still need their platform checks. Live DAV provider interoperability, installed contact picker acceptance and publication remain outstanding.
+
+### 12 December — AUTHN-317–318 offline Music and lyrics
+
+- Added bounded offline downloads to ordinary account Music on web and native, with account and file digest checks, progress, removal, Wi-Fi controls and expiring leases. Native stores verified media in app-private storage. An already open web session can play encrypted downloads offline. Protected, delegated and incoming-share files are excluded.
+- Attached or embedded lyrics support plain text, LRC and TTML, with timed line and word highlighting, tap-to-seek and timing adjustment. Native downloads can retain the current lyrics and artwork. See [Offline Music and synchronized lyrics](OFFLINE_MUSIC.md) for what is available today.
+- Verified 133 API tests, 49 dashboard tests, 13 web audio tests and dashboard TypeScript. The API HEVC runtime test skipped. Installed iOS and Android playback, web cold start, generic offline documents and catalog integration remain open. No external lyrics provider has been authorized.
+- SDK quality run [48847529432](https://github.com/Xarber/xcenter-id-sdk/actions/runs/48847529432) passed web, Android and Flutter. GitHub canceled Swift because no hosted runner was available. A Swift-only retry is in progress.
+
+### 12 December — AUTHN-311–314 release preparation
+
+- AUTHN-313 ancestry verification used the complete repository history. `testing` contains every commit from `main` at `2149854`. No main-only patches need replaying. Main promotion starts the protected installer workflow and remains subject to the build start gate.
+- AUTHN-314 now has scheduled and manual verification and publication code for GitHub nightlies. It reuses the exact completed main installer matrix, checks compiled app identities, Android signing and monotonic native build numbers, and verifies all uploaded prerelease assets before exposing them. It has no production deployment path. Synthetic distribution and release-candidate tests passed. The first complete real run and publication are pending.
+- AUTHN-312 now documents the Obtainium GitHub source link, exact universal APK filter and separate prerelease channel selection. Real discovery and update verification depend on the permanent APK and an installed Android device. AUTHN-311 remains pending a compatible device IPA, verified entitlements, permanent asset URL and AltStore Classic installation.
+- AUTHN-341 SDK quality [run 48847529432](https://github.com/Xarber/xcenter-id-sdk/actions/runs/48847529432) completed successfully after rerunning only Swift. Web, Android, Swift and Flutter passed at SDK revision `1a811d2`. SDK release and installed application acceptance remain pending.
+
+### 12 December — AUTHN-315, AUTHN-316 and AUTHN-333 release gates
+
+- AUTHN-315 has editable native Icon Composer artwork with separate card and identity layers. A clean Expo iOS prebuild added the package to the application target and selected `XCenterID` in both Xcode configurations. The native CI workflow now checks the compiled app icon and asset catalog for device and simulator packages. Apple rendering and Home Screen appearance checks are pending. Other platform icons keep using the existing asset.
+- AUTHN-333 candidate verification can now call an optional read-only appliance preflight through a pinned SSH host key and a restricted GitHub environment. It checks backup readiness and the live issuer. Public HTTPS discovery and anonymous account-file denial passed against live revision `b9bb02d35abd6cdf38a6065f29eae5e6d0cab632`. Host checks, isolated staging, automated cutover and rollback remain open. The deployment connection has not been configured.
+- AUTHN-316 still requires exact web assets, API compatibility, and live cutover verification for the next prepared release.
+
+### 12 December — Queue reconciliation for 1.9.14
+
+Provider and SDK promotion reviews are open as drafts. `testing` contains the published provider history and the SDK's published email-recovery work. The failed provider quality run `48911793630` reported Expo SDK version drift. The updated dependency lock passed the replacement run `48912018986`. The signed public desktop bundle at `b9bb02d` passed verification of all 37 listed files in a local copy. A modified HTML file was rejected.
+
+| Task | Source status | Remaining acceptance or implementation |
+| --- | --- | --- |
+| AUTHN-309 | Ordinary-account library export and import with original bytes, type and favorites. Integration tests cover digest validation, isolation and upload retry. | Installed workflow acceptance. |
+| AUTHN-310 | Reviewed the attributable Git range and retested the current library behavior. | Git commits contain a single recorded author. Complete NVIDIA-specific attribution requires the original worktree, patch or commit references. |
+| AUTHN-311 | Validated the generator with the real iOS device IPA and independently checked embedded app and extension entitlements | Permanent host, genuine device captures, device signing and installed AltStore acceptance. |
+| AUTHN-312 | Obtainium source link, APK asset selection and channel rules documented | Publish the approved APK and test update detection and installation on Android. |
+| AUTHN-313 | Main ancestry checked and [provider promotion](https://github.com/Xarber/xcenter-id/pull/1) staged | Promote and verify the exact protected build and deployment. |
+| AUTHN-314 | Schedule, manual verification, installer publication staging and monotonic native versions implemented | Configure the protected publication environment and verify the first permanent release. |
+| AUTHN-315 | Editable Icon Composer layers compiled for iOS device and Simulator. The device IPA contains the selected icon and asset catalog. | Verify Home Screen modes on installed iOS. |
+| AUTHN-316 | Canonical signed web export and a dashboard-only release mode | Perform staging and cutover, including the web-only deployment path. |
+| AUTHN-317 | Ordinary files and Music downloads, native offline reopening, per-account limits, stale detection and file export implemented | Chromium verified offline reopening after closing the original tab. Electron uses its separate account session partition. Installed native and Electron cold-start acceptance remain pending. |
+| AUTHN-318 | Embedded and imported text, LRC and TTML, timed segments, translations, romanization, backing vocals and timing controls implemented | Optional catalog adapter requires configured display rights and per-search metadata consent. Catalog results are ephemeral. Confirm a licensed provider and installed layout and playback. |
+| AUTHN-319, AUTHN-320 | Per-library favorites and verified Electron bundle paths implemented | Installed rollout acceptance. Archive favorite round-trip is covered by the AUTHN-309 integration test. |
+| AUTHN-321, AUTHN-323 | Native audio inactivity and scoped iOS extension upload paths are in source | Installed audio suspension, standalone share signing, container resolution and upload acceptance. |
+| AUTHN-322 | Independent native, web and Electron tab histories and authorized ordinary folder scroll and photo filter memory | Unsaved ordinary drafts restore after fresh authorization and content verification. Installed navigation acceptance remains pending. |
+| AUTHN-324, AUTHN-325 | The exact Linux package contains Finder timing and passed an isolated launch. Both Mac packages and Windows passed packaging. | Verify installed macOS and Windows launches and the native keyboard in portrait and landscape. |
+| AUTHN-326, AUTHN-327, AUTHN-329, AUTHN-331 | Prior user acceptance recorded | The 1.9.14 regression matrix still applies. |
+| AUTHN-328, AUTHN-330 | Finder concurrency and first-frame artwork source changes exist | Real mounted Finder latency and iOS system video artwork still need evidence. |
+| AUTHN-332, AUTHN-334 | Writable ancestry and preview shuffle/repeat source implemented | Installed native and desktop verification. |
+| AUTHN-333 | Exact installer receipt, protected signing, stable publication staging and read-only appliance checks implemented | Protected operator-staged cutover and automated routing rollback pass synthetic tests. The host-specific staging and appliance checks remain with the operator. |
+| AUTHN-335–339 | Five library kinds and bounded previews implemented, including Apple PNG icons, Android ABI directories, PLY, XLSX formula source and PPTX notes | Also supports embedded GLB geometry, ODS and ODP text previews, slide thumbnails and SVG/CSV/TSV source editing. See the format limits below. Installed rendering remains pending. |
+| AUTHN-340 | Native 1.9.14 runtime builds and protected signing passed. The real candidate served verified signed manifests and launch assets on loopback. | Update-only code now requires pinned installed runtimes and dashboard-source-only changes. Run with installed runtime approvals and verify device update and rollback before activation. |
+| AUTHN-341 | Updated provider documentation and [SDK beta draft](https://github.com/Xarber/xcenter-id-sdk/pull/1). [SDK quality](https://github.com/Xarber/xcenter-id-sdk/actions/runs/48911887673) passed all four platforms. | Publish with the matching live issuer and verify installed integrations. |
+| AUTHN-342 | Settings, encrypted DAV credentials, scoped grants and explicit friend contact links implemented | Provider interoperability and installed contact picker acceptance. |
+
+#### 1.9.14 browser and release verification
+
+- Provider quality [run 48914188995](https://github.com/Xarber/xcenter-id/actions/runs/48914188995) passed dashboard, API and desktop at `ce7ec3f`. Local API verification passed 136 tests, with the HEVC runtime test skipped. The synchronized web export and 65 dashboard tests passed.
+- Chromium used a synthetic account to verify download digest rejection, retry, file export without network, removal, protected-folder exclusion, ordinary Files scroll restoration, DAV account management, distinct collection grant controls and explicit duplicate-name contact selection and unlinking.
+- A simulated GitHub release verified complete draft asset uploads for nightly and stable and refused an altered asset digest before publication. Appliance planning detected API changes between live `b9bb02d` and the 1.9.14 candidate.
+
+#### Verified 1.9.14 preview artifacts
+
+- [Native run 48914272772](https://github.com/Xarber/xcenter-id/actions/runs/48914272772) passed iOS device, Simulator, Android APK and AAB at `ce7ec3f`. Independently rehashed all four GitHub archives and their installer checksums. The iOS device IPA contains the compiled `XCenterID` icon and matching app and Share Extension group entitlements. The compiled Android APK carries the expected package ID and native build 60. The AltStore generator used the verified IPA with a synthetic feed URL.
+- [Protected mobile signing run 48956899717](https://github.com/Xarber/xcenter-id/actions/runs/48956899717) created an artifact for the exact native revision. Verified GitHub artifact `16609386732`, extracted it within limits, and staged 38 unique signed assets with the pinned public certificate. Both signed manifests, both launch hashes, runtime isolation and idempotent activation passed on loopback. Production returned HTTP 204 for both exact runtime fingerprints. Expo's managed fingerprint differs from the compiled fingerprint on both platforms, so compatibility from an export alone remains unproven.
+- The first [desktop packaging run 48956942330](https://github.com/Xarber/xcenter-id/actions/runs/48956942330) passed canonical signing and failed all four package jobs because the sparse checkout omitted the shared CI release helper used by a test. Added the scripts directory to both desktop workflows and reproduced the test using those same checkout paths.
+- [Desktop retry 48957221021](https://github.com/Xarber/xcenter-id/actions/runs/48957221021) passed macOS Apple Silicon, macOS Intel, Windows x64 and Linux x64 at `27f51e9`. Independently rehashed all four archives, every installer and the 37-file signed canonical dashboard. All four installer receipts reference the same dashboard signature and sequence 10001. The Linux DEB includes Finder timing and source metadata and opened the X-Center ID HTTPS window in an isolated profile.
+- These are testing artifacts. Production still serves 1.9.13. Main promotion and a unified production candidate depend on the protected appliance path. Physical iOS, Android and macOS acceptance, third-party DAV interoperability, stable and nightly publication and live OTA activation remain outstanding.
+
+
+### 12 December — 1.9.15 source handoff
+
+The cloud implementation is on `testing`. The user reserved production deployment for local Codex on their Mac. The cloud branch was left on `testing` for that handoff.
+
+- AUTHN-309 round-trips ordinary account libraries up to 256 files and 32 MiB. Account authorization is checked on import and export. Import rejects unsafe paths, links, duplicate entries and invalid hashes, enforces quota and replays upload completion without duplicating files.
+- AUTHN-310 reviewed the source range from `64feb64` through the 1.9.15 implementation. `0bd5405` and `1684986` are the earliest feature and test commits matching the documented Antigravity follow-up. `63f64b6` and `4be23ab` carry the next library, Finder and sharing changes. Git records them under the same author and carries no NVIDIA-specific attribution. The current review exercised type enforcement, ZIP limits, account and Finder mutations, favorites, preview routing and editor writes. The source editor now rejects stale baselines. The contribution-only audit remains open pending attributable history.
+- AUTHN-317 Chromium verified a fresh offline browser tab, wrong-passphrase rejection, byte-exact download and relocking. Existing encrypted downloads require re-download when moving to passphrase-backed reopening. The isolated desktop account partition keeps Electron downloads separate from the user's browser profile.
+- AUTHN-333 uses the existing versioned server and Nginx. Synthetic tests cover successful cutover, public-check failure with rollback and a refused unapproved run. An operator must stage and approve the appliance candidate.
+- AUTHN-335–339 previews are bounded. GLB renders local static triangle geometry. Materials, animation, external-resource GLTF, FBX and USD variants remain outside the preview. Advanced installer metadata, DMG inspection, unpackaged APP directories, EPS, AI, XLS, PPT and Keynote remain outside the supported previews. ODS shows cached values and formula text. ODP shows slide text and notes. PPTX supports basic text, images and slide thumbnails. Full slide and workbook editing, styling, charts and visual fidelity remain open format work.
+- AUTHN-340 update-only signing can use each installed compiled runtime despite differences from the managed fingerprint. It needs operator-pinned source and runtime identifiers, verified successful native artifacts, and an exact candidate commit with only dashboard source and reviewed workflow changes. No update-only release was signed or activated for 1.9.15. Its new build number requires fresh native binaries.
+
+The packaged Linux smoke test identified an additional Electron cold-start dependency on backend compatibility. The desktop startup now verifies the packaged bundle and opens the restricted downloads route when Electron confirms the system is offline. The offline window cannot call the issuer API. The mobile build source stays pinned to `8a454ff` because the follow-up changes desktop code and documentation only.
+
+### 12 December — Local 1.9.15 handoff and appliance preflight
+
+- Fast-forwarded provider `testing` to `8f41506` and SDK `testing` to `d8f4a22`. Reviewed the cloud handoff above. The provider's `main` remains `2149854`.
+- GitHub reports success for [quality 48964513769](https://github.com/Xarber/xcenter-id/actions/runs/48964513769) and the [desktop matrix 48964508083](https://github.com/Xarber/xcenter-id/actions/runs/48964508083) at `8f41506`, plus the [native matrix 48963070811](https://github.com/Xarber/xcenter-id/actions/runs/48963070811) at `8a454ff`. The desktop retry closed the earlier Windows CI fixture failure. The native run lists all four installer archives and both native exports. The latest desktop run did not sign mobile exports.
+- Ran 420 local desktop tests and the release candidate verifier test successfully. Local API and dashboard checks stopped on missing checkout dependencies (`saxes`, `expo-contacts`, `expo-network`); the matching GitHub source-quality run passed. Kept the installed SDKs and tools unchanged. The production cutover fixture passed all three cases on Linux over Tailscale after local macOS could not run it without `flock`.
+- The real appliance passed read-only mount, backup, live issuer and anonymous file checks through Tailscale. It serves `b9bb02d` and retains rollback `ab79ec7`. The latest verified backup was `2026-12-12T03:21:04Z`. The data mount has 24 GiB free; the Docker root has about 733 MiB free. Candidate planning requires web and API staging together.
+- AUTHN-333: Cutover now waits for an explicitly requested appliance preflight to pass, in addition to candidate verification and the protected approval. Still required: verify and stage the exact release artifacts, check Linux runtime dependencies and candidate health on isolated data, promote under the build gate, and verify production, distribution and OTA activation. GitHub API calls became intermittent during artifact inspection. No production routing or update activation was changed.
+- Independently downloaded canonical desktop artifact `16613265754`, matched its GitHub archive SHA-256, and verified the signed 1.9.15 dashboard, exact public revision, API compatibility and sequence `13001`. The Mac retains that export, the GitHub receipt and a matching API source archive under `~/.local/share/xcenter-id/release-staging/verified-1915.3miGer`. Next stage the API with isolated database copies, including the new locked runtime dependency, and exercise the candidate before main promotion. This download is from the testing preview. The protected main release must produce its own exact candidate.
+
+### 12 December — Isolated 1.9.15 appliance acceptance
+
+- AUTHN-316/333: Staged the verified `8f41506` signed dashboard and matching API on the appliance data mount under `isolated-1915.KLRupR`. Installed the exact locked runtime dependencies inside the existing Linux image. Started the candidate with networking disabled against separate copies of the verified 12 December SQLite backup. The candidate served its exact revision, issuer discovery with S256, anonymous file and admin denial, and the sign-in, Settings and offline download page routes. Removed the temporary test container. Production routing and live database mounts were outside this test.
+- Ran 30 targeted API tests successfully in the same Linux image with temporary fixture storage on the appliance data mount. Coverage includes app record and file permissions, ordinary files, archive round trips, DAV and vector libraries. The initial full-suite attempt in the slim runtime was incomplete. OpenSSL and a repository test-only package were absent, and a 256 MiB temporary mount tripped the app storage free-space guard. All three storage failures passed after moving fixtures to the data mount. GitHub source-quality evidence remains the full-suite reference.
+- Main promotion, live cutover, distribution and OTA activation remain open. The staged candidate used the testing preview; its production pipeline receipts and installed-platform acceptance are still pending.
+
+### 12 December — 1.10.0 library and distribution preview
+
+- AUTHN-336–339 were extended with GLB base color and bounded first-clip node animation, SVG XML and local clipping, SpreadsheetML 2003 previews, a CSV/TSV cell grid, basic PPTX shape colors, and editable text slide decks. Existing conditional saves still enforce authorization and reject stale edits. Full texture/PBR and skeletal playback, independent vector formats, binary XLS/PPT, and rich package editing remain open.
+- Added an opt-in browser-local summary in Version history, direct mobile and desktop Update diagnostics in Settings, and a web build revision. The DMG background has a minimal drag guide and white tiles behind both Finder icons.
+- The API suite passed 142 tests with the unrelated HEVC test skipped. All 420 desktop tests, 46 dashboard source tests, TypeScript, and 14 OpenSSL-backed OTA staging tests passed locally. The verification Docker target adds OpenSSL separately from the production image. Its appliance execution, supported-browser model acceptance, mounted DMG Finder layout, and installed native UI remain unverified.
+- Preview release 1.10.0 uses mobile build 62. Push this batch to testing and dispatch native and desktop preview workflows. Keep production and stable publication as separate release gates.
+- Pushed `aa52cec` to `testing` and the authorized preview ref `native-preview/1.10.0-build62`. GitHub verified [native run 48976223239](https://github.com/Xarber/xcenter-id/actions/runs/48976223239) and [desktop run 48976223258](https://github.com/Xarber/xcenter-id/actions/runs/48976223258) in progress at the same revision. Artifact and installed acceptance remain pending.
+- Superseded the original 1.10.0 previews after correcting the changelog range in `02fece6`. GitHub confirmed the original native run was canceled. The original desktop run had already failed on both macOS jobs because the preview workflow omitted the packaged AirPlay helper. Added the same compilation step used by the desktop release workflow. The replacement [native run 48976886789](https://github.com/Xarber/xcenter-id/actions/runs/48976886789) and [desktop run 48976886787](https://github.com/Xarber/xcenter-id/actions/runs/48976886787) were verified in progress at `0215334`. No compatible installed preview baseline was available for a device OTA trial.
+
+### 12 December — OTA capability in every distributable build
+
+The native preview matrix already verifies the compiled OTA identity for iOS device and Simulator, Android APK and AAB. Replaced the desktop preview workflow that disabled OTA with a manual `testing` dispatch through the existing protected signer. Desktop packaging now requires enabled OTA trust and a pinned verification key, including for preview installers. Production trust remains restricted to the existing protected signing path. This corrects the earlier disposable-preview policy. Existing installers that shipped with updates disabled need a one-time reinstall. Both mobile runtime compatibility and desktop release ordering still govern whether a particular signed update can install.
+- Mobile signing now publishes a manifest for every distinct compiled platform/runtime pair, including Simulator and AAB when they differ from the IPA and APK. The signer reuses a platform export only when the independently checked managed source fingerprints match. The staging verifier rejects a missing variant. Use manual native preview dispatch on `testing` for protected signing provenance.
+
+### 12 December — Installed 1.10.0 feedback and appliance sync
+
+- User verified the installed mobile binary and embedded update at `315cf29`, build 62, with OTA enabled and runtime `575907f8c897d02ade15ac7f16cf0c671fb7ad25`. Desktop verified the packaged revision `315cf29`, sequence 14001, and chose it over the cached 1.9.13 bundle. Signed-update delivery and rollback remain separate.
+- AUTHN-330 remains open. The user confirmed the first video frame is still absent in system media controls. Reproduce on the installed iOS target and trace the native artwork registration on actual ownership changes.
+- AUTHN-342 changes direction. X-Center must host CalDAV and CardDAV collections. External clients should use the existing Internet Account setup from Settings and one revocable app credential for DAV and mail when feasible. Evaluate native iOS Notes support and the applicable account configuration, including entitlement and interoperability limits. Preserve existing imported connection data while migrating any UI or data model.
+- AUTHN-323: the installed Share Extension reports that a signed-in app must be opened even after sign-out and sign-in. Production reported `b9bb02d`, which predates the deployed client. The signed canonical dashboard and matching provider source for `315cf29` were collected. Stage and verify them on the appliance, then retest provisioning and transfer on the user's device before attributing the issue to App Group signing.
+- Keep web, appliance API and signed client payloads aligned. The 1.10.0 desktop and native runs completed successfully at `315cf29`. Follow-up UI edits remove the lyrics panel's empty-state collapse, bracket the transport controls with Shuffle and Repeat, and extend the DMG white tiles downward. Installed verification remains open.
+- Remaining implementation: provide changelog summarization on web, native and desktop. Remove the offline passphrase flow and tie offline access to the actual session refresh expiry, including account change/revocation cleanup and migration of prior downloads. Evaluate ActivityKit upload progress using Velunivo's existing integration and keep its entitlement behavior explicit. User directed appliance deployment before stopping at 10% remaining.
+- Usage checkpoint at 8% five-hour remaining, resetting at 18:13:45 CET. Attempted the authorized appliance deployment before stopping. The official 1.10.0 dashboard signature, checksum and API compatibility were verified locally. Deployment inputs remain at `~/.local/share/xcenter-id/release-staging/315cf29.e2TqaT`. Both address paths experienced SSH disconnects. Streaming and resumable upload attempts failed before a remote checksum could be verified. The last public revision check remained `b9bb02d`. Resume by transferring `appliance-input.tar.gz` to the versioned appliance staging directory, verifying its hash, reusing the matching locked dependencies, starting against copied database snapshots, and proceeding through checked backup and cutover when the candidate passes. Treat partial remote input as incomplete.
+- Deployment retry after the user reported restored connectivity: the appliance answered Tailscale pings. SSH on `100.94.102.3:22` and its Tailscale IPv6 address timed out. The LAN address reached TCP 22 but did not complete the SSH banner exchange. Public HTTPS returned revision `b9bb02d35abd6cdf38a6065f29eae5e6d0cab632`. No cutover was performed. The next action is to check SSH service responsiveness on the appliance, verify the staged archive checksum, and resume isolated staging and cutover. The five-hour limit reported 0% remaining before this deployment retry, with the reset still at 18:13:45 CET.
+- Appliance sync completed after the retry. SSH stabilized with an explicit Curve25519 key exchange and connection reuse. The transferred archive SHA-256 matched, locked dependencies matched the isolated 1.9.15 stage, and the 1.10.0 candidate passed revision, issuer discovery with S256 and anonymous account file denial against copied SQLite snapshots. Earlier cutover attempts stopped before candidate startup because the script could not execute from the data mount or `/run`. The operator used root-owned copies under `/usr/local/libexec` and the existing cutover procedure then succeeded. Verified a fresh SQLite backup at 14:57:42 UTC before routing, a successful Nginx reload, public revision `315cf29146ebf0fed52cf5ff5990780dd1cabd4a` and unauthenticated Share Extension destination denial with its route-specific response. `b9bb02d` is the sole running rollback. `ab79ec7` was stopped after checking the enabled Nginx configuration. AUTHN-323 awaits signed-in device provisioning and upload. OTA publication and the remaining implementation items above are pending. Paused after deployment per the usage threshold.
+
+### AUTHN-343 — Multi-file sharing, video play and offline Files follow-up
+
+- AUTHN-323 single-item direct upload was confirmed working on the user's installed 315cf29 build. Batch sharing and library destination icons are implemented in source. Photos and Files selections accept up to 20 files. Repeat device verification after installing a build containing the changed activation rules and Swift extension. Use multi-photo, mixed photo/video and multi-document examples, plus retry after a partial upload.
+- Native library lists route long press and accessibility actions to the existing file menus, including library rows inside app containers. Native video queues Play during source preparation, acts on the actual player state and restarts completed clips. Installed video play, pause and artwork in system media controls remain separate acceptance checks.
+- Files now uses per-item Keep downloaded and Remove local download actions. Ordinary folder lists are recorded on online visits, regardless of downloaded content, and displayed offline. Protected names and content remain excluded. An unvisited folder has no cached listing. The authenticated API supplies session expiry for the offline UI and download lease. Previous browser passphrases are accepted only for migration of existing data. Verify cold launch and online/offline transitions on each installed platform, session expiry, account switch, and legacy vault migration.
+- Version history and Changes since offer a local authored-notes summary across the full unseen range on native, desktop and web. The optional browser model remains available when supported. Platform runtime acceptance is pending.
+- Usage correction: the user reported roughly 80% of the five-hour window available and asked development to continue. The previous tool reading no longer governs this run.
+- Version 1.10.1 build 63 is prepared on testing at `015038beefd9e42fc72c32379742203c40ca0e9a`. TypeScript, 70 dashboard tests, 20 focused API tests, changelog generation and Swift syntax parsing of the regenerated Share Extension passed. The two missing declared dashboard packages were restored at their lockfile revisions and verified against their integrity digests.
+- The [native preview](https://github.com/Xarber/xcenter-id/actions/runs/48996832294) started at the exact candidate SHA. The desktop preview wrapper [failed at startup](https://github.com/Xarber/xcenter-id/actions/runs/48996842443) before creating jobs. Its token permission ceiling now allows the reusable workflow’s declared `actions: read`. Direct dispatch of the existing [desktop build workflow](https://github.com/Xarber/xcenter-id/actions/runs/48997449076) was submitted for the same candidate. Wrapper verification, native and desktop artifact acceptance and production deployment remain pending.
+
+### AUTHN-344 — Progressive video playback and production pairing
+
+- The user requires a matching production deployment whenever desktop or native builds are created, including previews. Stage the signed dashboard and API from the same revision, validate the appliance candidate, and record the public revision.
+- Video Play should immediately show Pause and a buffering indicator while preparing or waiting for more data. Let the player start from the bytes available as soon as it can decode them. Pause cancels queued playback. The controls apply to native, web, and desktop.
+- Both 1.10.1 and 1.10.2 were deployed with the signed dashboard export and same-revision API. 1.10.1 desktop and native previews finished successfully and the appliance served `015038b` before advancing to 1.10.2. The 1.10.2 [desktop build](https://github.com/Xarber/xcenter-id/actions/runs/49000085294) and [native build](https://github.com/Xarber/xcenter-id/actions/runs/49000085533) target live revision `2624f24e69af854b977655b11ae453e1ef54025a`, with 1.10.1 retained as the issuer rollback. Production checks passed for the exact revision, issuer discovery, anonymous file denial and changelog loading. The backup guard now accepts the exact root-owned stage layout. The sample app route still references its existing process.
+- TypeScript and 70 dashboard tests passed for the progressive player changes. Native Play can start once a source is assigned, even when the player is still loading. Browser Play queues if source assignment is pending, then the media element starts once it can decode a playable range. Both show a cancellable buffering state. Installed playback under a throttled connection and the system thumbnail remain to be verified.
+
+### AUTHN-345 — Share extension uploads, hosted Internet Accounts, offline dashboard and update summary
+
+- Corrected the iOS direct upload encoding and allowed old extension builds to send conservative JSON escaping. Destination lookup inspects bounded file signatures, labels the selection and filters incompatible libraries. Byte-for-byte IPA upload to Files and an empty library plus photo/mixed destination filtering passed in the API fixture. Installed iOS multi-photo, mixed and 20 MB IPA acceptance remains open.
+- Added hosted CalDAV/CardDAV with the revocable mail app password, Settings setup, encrypted objects and a discovery/read/write/revocation test with two isolated accounts. Calendar or Contacts in a real Apple Internet Account, time-filtered queries, incremental sync, Notes and hosted collection access through the delegated app API remain open. Existing external-provider imports and their app grants remain available.
+- Added local first-frame artwork normalization for iOS Now Playing. Swift template syntax passed. Verify the artwork and Play on a physical iPhone, including slow video starts and background controls.
+- Reopened the normal dashboard using account-scoped cached reads and file lists. Native, web and desktop cold start, expiry and reconnection still need installed verification. Protected folders are excluded. Electron signed offline dashboard navigation and blocked API regressions passed.
+- Added a responsive What’s New summary with skipped-release coverage, and a release-notes fallback for the web and desktop Summarize action. Verify both layouts and the action in a real browser and installed apps.
+- The 70 dashboard source tests, TypeScript, two focused API integration tests and 20 Electron request-handler tests passed locally. Prepare 1.11.0 / build 65, stage the exact signed candidate and API on the appliance and pair native and desktop previews with verified production. SSH to 100.94.102.3 closed remotely during the initial preflight. Retry before dispatch.
+- Pushed unsigned implementation `ad4d51c` and 1.11.0 / build 65 candidate `8985936f009db9229cf8d4c96aca6d48d081635d` to `testing`. The [source-quality run](https://github.com/Xarber/xcenter-id/actions/runs/49012659770) passed. Local suites passed 143 API tests with one skip and all 420 desktop tests. The reachable appliance passed the latest backup receipt check. Same-revision [desktop preview](https://github.com/Xarber/xcenter-id/actions/runs/49012853014) and [native preview](https://github.com/Xarber/xcenter-id/actions/runs/49012852875) were submitted. Signed dashboard creation passed. Production acceptance is tracked separately below.
+- Compared provider worktrees. `main` is already an ancestor of `testing` with no outstanding main-only changes. Antigravity's nominally separate commit `f629455` has equivalent changes in `testing` according to `git cherry`. The Opencode worktree retains uncommitted historical version edits. The detached release-acceptance worktree retains its modified candidate copy. Both are preserved and excluded from the current revision.
+- Production cutover succeeded for `8985936` after switching the archive transfer to the appliance's verified Tailscale IPv6 SSH path. The independently verified signed dashboard contained 37 assets. The isolated candidate passed issuer, Files, and hosted DAV checks against a copied SQLite backup. The cutover verified a fresh backup and the same exact public revision. Public issuer discovery advertised S256, anonymous Files returned 401, the changelog returned 200, and both DAV discovery URLs redirected to endpoints that returned 401 without credentials. Retained `2624f24` as the sole issuer rollback and stopped `015038b`. The older sample-app process still serves an active proxy route on port 18944.
+- The desktop preview passed macOS Apple Silicon, macOS Intel, Windows and Linux. Both Android jobs failed to resolve the unchanged Gradle Foojay plugin marker during build setup. The plugin endpoint subsequently returned HTTP 200 from the local network. GitHub rejected the failed-job rerun while both iOS jobs were active. Once the native run finishes, retry just the failed jobs at `8985936` and distinguish packaging from device acceptance. No native OTA was activated by this preview.

@@ -56,3 +56,20 @@ Finder operation correctness and sideloaded sharing compatibility
 remain outstanding.
 
 See docs/ACTIVE_TASKS.md for deferred work and deployment evidence.
+
+
+## iOS share extension batch imports
+
+The extension accepts up to 20 files, including photo and video selections,
+subject to the existing 512 MB per-file preparation limit and account quota.
+Files can supply security-scoped URLs and Photos can supply temporary media
+representations. The extension prepares local copies before showing the
+destination picker. Library destinations display icons matching their types.
+
+Uploads proceed in selection order with the current file number and confirmed
+bytes shown. A retry resumes the exact incomplete upload. Files already
+committed remain in the destination if a later file fails. Cancelling discards
+only pending local copies and the incomplete transfer. The host app and
+extension still require the same authorized App Group and an active scoped
+upload credential. The expanded share-sheet activation rules and Swift code
+ship in a native build.

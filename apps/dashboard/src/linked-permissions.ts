@@ -7,6 +7,10 @@ export const permissionLabels = {
   account_manage: 'Manage account settings',
   account_overview: 'Account overview',
   offline_access: 'Stay signed in',
+  calendars_read:'Read selected calendars',
+  calendars_write:'Write selected calendars',
+  contacts_read:'Read selected address books',
+  contacts_write:'Write selected address books',
   files_read: 'Read account files',
   files_write: 'Read and write account files',
   shared_files_read: 'Read files shared with you',
@@ -24,7 +28,7 @@ export const administrativePermission = (item: LinkedPermission) =>
   item.scope === 'account_manage' || item.scope === 'account_overview';
 
 export const riskyPermission = (scope: LinkedPermission['scope']) =>
-  scope === 'account_manage' || scope === 'files_write';
+  scope === 'account_manage' || scope === 'files_write' || scope === 'calendars_write' || scope === 'contacts_write';
 
 export const linkedPermissionPath = (client: string) =>
   'connected-apps/' + encodeURIComponent(client) + '/permissions';
@@ -42,5 +46,7 @@ export function permissionDescription(permission: LinkedPermission) {
   if (permission.scope === 'account_overview') return 'See storage usage and the number of connected apps.';
   if (permission.scope === 'account_manage') return 'Read linked app permissions, turn off optional grants, and change which parts of your profile are public.';
   if (permission.scope === 'files_write') return 'List, download, add and delete your account files and folders.';
+  if (permission.scope === 'calendars_read'||permission.scope === 'contacts_read') return 'Read from collections you select in Calendar and contact accounts.';
+  if (permission.scope === 'calendars_write'||permission.scope === 'contacts_write') return 'Create, update and remove items in collections you select in Calendar and contact accounts.';
   if (permission.scope === 'offline_access') return 'Let the app renew your session.';
 }

@@ -1,0 +1,109 @@
+name: X-Center ID production release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Prepare a full installer release or a signed desktop dashboard
+        type: choice
+        options: [full, dashboard]
+        default: full
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xcenter-id-production-release
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/uads-quality.yml
+
+  native:
+    name: native
+    needs: quality
+    if: inputs.mode != 'dashboard'
+    uses: ./.github/workflows/native-preview.yml
+    secrets: inherit
+
+  desktop:
+    needs: quality
+    uses: ./.github/workflows/desktop-release.yml
+    with:
+      dashboard_only: ${{ inputs.mode == 'dashboard' }}
+    secrets: inherit
+
+  sign-mobile:
+    needs: native
+    runs-on: ubuntu-24.04
+    environment: mobile-update-signing
+    permissions:
+      contents: read
+      actions: read
+    env:
+      XID_NATIVE_SOURCE_REVISION: ${{ github.sha }}
+      XID_PRODUCTION_RELEASE_RUN: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: authnjs-*-${{ github.sha }}
+          path: ${{ runner.temp }}/native-inputs
+      - name: Verify native artifacts and workflow provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/native-run.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            | jq '{jobs: [.[].jobs[]]}' > "$RUNNER_TEMP/native-jobs.json"
+          python3 apps/dashboard/scripts/verify-mobile-signing-inputs.py \
+            "$RUNNER_TEMP/native-inputs" "$RUNNER_TEMP/native-run.json" \
+            "$RUNNER_TEMP/native-jobs.json" "$RUNNER_TEMP/verified-mobile-inputs.json"
+      - name: Sign the verified native exports
+        env:
+          XID_MOBILE_SIGNING_KEY: ${{ secrets.AUTHNJS_MOBILE_UPDATE_SIGNING_KEY }}
+        run: |
+          node apps/dashboard/scripts/sign-ci-mobile.mjs \
+            "$RUNNER_TEMP/native-inputs" "$RUNNER_TEMP/verified-mobile-inputs.json" \
+            "$RUNNER_TEMP/signed-mobile-candidates"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X-Center-ID-signed-mobile-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signed-mobile-candidates
+          if-no-files-found: error
+          retention-days: 30
+
+  candidate:
+    needs: [native, desktop, sign-mobile]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{authnjs-ios-*,authnjs-android-*,X-Center-ID-*}'
+          path: ${{ runner.temp }}/release-inputs
+      - name: Verify the complete release candidate
+        run: |
+          set -euo pipefail
+          version="$(jq -er .expo.version apps/dashboard/app.json)"
+          python3 scripts/collect-release-candidate.py \
+            "$RUNNER_TEMP/release-inputs" "$RUNNER_TEMP/release-candidate" \
+            "$GITHUB_SHA" "$version" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X-Center-ID-release-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-candidate/
+          if-no-files-found: error
+          retention-days: 30

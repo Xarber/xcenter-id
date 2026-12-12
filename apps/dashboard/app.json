@@ -2,7 +2,7 @@
   "expo": {
     "name": "X-Center ID",
     "slug": "authnjs-dashboard",
-    "version": "1.9.13",
+    "version": "1.11.0",
     "scheme": [
       "authnjs-dashboard",
       "xcenter-id"
@@ -10,7 +10,8 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "58",
+      "icon": "./assets/XCenterID.icon",
+      "buildNumber": "65",
       "bundleIdentifier": "com.xarber.authnjs.dashboard",
       "infoPlist": {
         "CFBundleDocumentTypes": [
@@ -29,12 +30,16 @@
             ]
           }
         ],
-        "LSSupportsOpeningDocumentsInPlace": false
+        "LSSupportsOpeningDocumentsInPlace": false,
+        "XIDBinaryRevision": "$(XID_BINARY_REVISION)"
       }
     },
     "android": {
-      "versionCode": 58,
-      "package": "com.xarber.authnjs.dashboard"
+      "versionCode": 65,
+      "package": "com.xarber.authnjs.dashboard",
+      "blockedPermissions": [
+        "android.permission.WRITE_CONTACTS"
+      ]
     },
     "web": {
       "bundler": "metro"
@@ -43,15 +48,21 @@
       "expo-web-browser",
       "expo-secure-store",
       [
+        "expo-contacts",
+        {
+          "contactsPermission": "Choose a contact to link to an X-Center ID friend."
+        }
+      ],
+      [
         "expo-sharing",
         {
           "ios": {
             "enabled": true,
             "activationRule": {
-              "supportsFileWithMaxCount": 1,
-              "supportsImageWithMaxCount": 1,
-              "supportsMovieWithMaxCount": 1,
-              "supportsAttachmentsWithMaxCount": 1
+              "supportsFileWithMaxCount": 20,
+              "supportsImageWithMaxCount": 20,
+              "supportsMovieWithMaxCount": 20,
+              "supportsAttachmentsWithMaxCount": 20
             }
           },
           "android": {

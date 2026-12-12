@@ -1,0 +1,211 @@
+import {useState} from 'react';
+import {Pressable,Text,View} from 'react-native';
+import {Ionicons} from '@expo/vector-icons';
+import Constants from 'expo-constants';
+import {requireNativeModule} from 'expo';
+import * as Updates from 'expo-updates';
+import * as Clipboard from 'expo-clipboard';
+import type {DashboardTheme} from './native-surfaces';
+
+type BinaryIdentity={
+  revision:string;
+  version:string;
+  build:string;
+};
+
+function readBinaryIdentity():BinaryIdentity|null{
+  try{
+    const bridge=requireNativeModule<{
+      getBuildIdentity:()=>BinaryIdentity;
+    }>('XIDFileDrop');
+
+    if(typeof bridge.getBuildIdentity!=='function')
+      return null;
+
+    const value=bridge.getBuildIdentity();
+
+    return value&&
+      typeof value.revision==='string'&&
+      typeof value.version==='string'&&
+      typeof value.build==='string'
+        ?value:null;
+  }catch{
+    return null;
+  }
+}
+
+export default function NativeUpdateDiagnostics({
+  colors
+}:{colors:DashboardTheme}){
+  const [copied,setCopied]=useState(false);
+
+  const [binary]=useState(readBinaryIdentity);
+
+  const stamp=process.env.EXPO_PUBLIC_XID_REVISION;
+
+  const revision=
+    typeof stamp==='string'&&/^[a-f0-9]{40}$/.test(stamp)
+      ?stamp:'Not stamped';
+
+  const constants=Constants as unknown as {
+    nativeAppVersion?:string;
+    nativeBuildVersion?:string;
+    platform?:{
+      ios?:{buildNumber?:string};
+      android?:{versionCode?:number};
+    };
+  };
+
+  const update=Updates as unknown as {
+    runtimeVersion?:string|null;
+    updateId?:string|null;
+    channel?:string|null;
+    createdAt?:Date|null;
+    isEnabled?:boolean;
+    isEmbeddedLaunch?:boolean;
+    isEmergencyLaunch?:boolean;
+  };
+
+  const build=
+    (binary?.build||constants.nativeBuildVersion)??
+    constants.platform?.ios?.buildNumber??
+    constants.platform?.android?.versionCode??
+    'Unavailable';
+
+  const launchSource=update.isEmergencyLaunch
+    ?'Emergency fallback'
+    :update.isEmbeddedLaunch
+      ?'Embedded bundle'
+      :update.updateId
+        ?'Downloaded OTA'
+        :'Development / unknown';
+
+  const rows:[string,string][]=[
+    ['App version',binary?.version||constants.nativeAppVersion||'Unavailable'],
+    ['Native build',String(build)],
+    ['Active revision',revision],
+    [
+      'Binary revision',
+      binary?.revision&&/^[a-f0-9]{40}$/.test(binary.revision)
+        ?binary.revision
+        :update.isEmbeddedLaunch
+          ?revision
+          :'Unavailable on this binary'
+    ],
+    ['Runtime version',update.runtimeVersion??'Unavailable'],
+    ['Launch source',launchSource],
+    ['OTA enabled',update.isEnabled?'Yes':'No'],
+    ['Update ID',update.updateId??'None'],
+    ['Channel',update.channel??'Not configured'],
+    [
+      'Update created',
+      update.createdAt instanceof Date
+        ?update.createdAt.toISOString()
+        :'Unavailable'
+    ]
+  ];
+
+  return <View style={{gap:12}}>
+    <Text style={{
+      color:colors.muted,
+      fontSize:12,
+      fontWeight:'700',
+      letterSpacing:0.8
+    }}>
+      APPLICATION &amp; UPDATES
+    </Text>
+
+    <View style={{
+      backgroundColor:colors.background,
+      borderRadius:16,
+      borderWidth:1,
+      borderColor:colors.line,
+      overflow:'hidden'
+    }}>
+      <View style={{
+        padding:16,
+        flexDirection:'row',
+        gap:12,
+        alignItems:'center'
+      }}>
+        <View style={{
+          width:44,height:44,borderRadius:12,
+          backgroundColor:colors.soft,
+          alignItems:'center',
+          justifyContent:'center'
+        }}>
+          <Ionicons
+            name="cloud-download-outline"
+            size={24}
+            color={colors.accent}
+          />
+        </View>
+
+        <View style={{flex:1,minWidth:0,gap:3}}>
+          <Text style={{
+            color:colors.ink,
+            fontWeight:'700',
+            fontSize:17
+          }}>Update diagnostics</Text>
+
+          <Text style={{color:colors.muted}}>
+            {launchSource}
+          </Text>
+        </View>
+      </View>
+
+      {rows.map(([label,value])=>
+        <View key={label} style={{
+          paddingHorizontal:16,
+          paddingVertical:12,
+          borderTopWidth:1,
+          borderTopColor:colors.line,
+          gap:5
+        }}>
+          <Text style={{
+            color:colors.muted,
+            fontSize:12
+          }}>{label}</Text>
+
+          <Text selectable style={{
+            color:colors.ink,
+            fontWeight:'600',
+            fontFamily:/revision|runtime|ID/i.test(label)
+              ?'monospace':undefined,
+            fontSize:13
+          }}>{value}</Text>
+        </View>
+      )}
+
+      <Pressable
+        accessibilityRole="button"
+        onPress={async()=>{
+          await Clipboard.setStringAsync(
+            rows.map(([key,value])=>key+': '+value)
+              .join('\n')
+          );
+          setCopied(true);
+        }}
+        style={{
+          minHeight:48,
+          flexDirection:'row',
+          gap:8,
+          alignItems:'center',
+          justifyContent:'center',
+          borderTopWidth:1,
+          borderTopColor:colors.line
+        }}
+      >
+        <Ionicons
+          name={copied?'checkmark-outline':'copy-outline'}
+          size={18}
+          color={colors.accent}
+        />
+        <Text style={{
+          color:colors.accent,
+          fontWeight:'600'
+        }}>{copied?'Copied':'Copy diagnostics'}</Text>
+      </Pressable>
+    </View>
+  </View>;
+}

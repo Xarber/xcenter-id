@@ -1,5 +1,6 @@
 name: UADS source quality
 on:
+  workflow_call:
   pull_request:
     branches: [testing, beta, main]
   workflow_dispatch:
@@ -83,4 +84,18 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: node --check main.mjs
       - run: npm test
+      - name: Verify release packaging and distribution rules
+        working-directory: .
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python3 scripts/collect-release-candidate.test.py
+          python3 scripts/nightly-distribution.test.py
+          python3 scripts/generate-altsource.test.py
+          python3 deploy/xcenter/production-cutover.test.py
+          python3 apps/dashboard/scripts/verify-mobile-signing-revision.test.py
+          bash -n scripts/publish-nightly.sh
+          bash -n scripts/plan-production-deployment.sh
+          bash -n deploy/xcenter/production-readiness.sh
+          node --check scripts/verify-production-dashboard.mjs
       - run: npm audit --audit-level=high

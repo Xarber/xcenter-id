@@ -1,5 +1,9 @@
-import {useEffect,useMemo,useRef,useState} from 'react';
-import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,PanResponder,useColorScheme,Platform,Image,useWindowDimensions} from 'react-native';
+import SpreadsheetGrid from './SpreadsheetGrid';
+import LyricsPanel from './LyricsPanel';
+import LibraryDocument from './LibraryDocument';
+import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
+import {useEffect,useRef,useState} from 'react';
+import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,useColorScheme,Platform,Image,useWindowDimensions} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer} from 'expo-video';
 import {useEvent} from 'expo';
@@ -7,47 +11,61 @@ import * as Clipboard from 'expo-clipboard';
 import {accountHost} from './native-account';
 import NativePdfPreview from './NativePdfPreview';
 import type {PersistentMusicController} from './native-music';
-import {buildZipTree,durationLabel,highlightCodeLine,libraryLabel,type CodeTokenType,type LibraryKind,type ZipEntry} from './media-library';
+import {buildZipTree,durationLabel,highlightCodeLine,hasLibraryTextEditor,libraryLabel,type CodeTokenType,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
+import type {FileViewMemory} from './file-view-memory';
 
 export type NativeLibraryEntry={
   id:string;
   name:string;
   size:number;
   favorite?:boolean;
+  writable?:boolean;
 };
 export type LibraryPreviewArgs={
   item:NativeLibraryEntry;kind:LibraryKind;items:NativeLibraryEntry[];
+  draftFolder?:string;
   musicLibraryId?:string;
   resumeExistingMusic?:boolean;
   queueFavoritesOnly?:boolean;
   token:string;mediaPathPrefix:string;apiPathPrefix:string;
-  request:(path:string,data?:object,method?:string)=>Promise<any>;canEdit:boolean;
-  onDownload:(item:NativeLibraryEntry)=>void;onDelete?:(item:NativeLibraryEntry)=>void;
+  request:(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<any>;canEdit:boolean;
+  onDownload:(item:NativeLibraryEntry)=>void;onDelete?:(item:NativeLibraryEntry)=>void;onReplace?:(item:NativeLibraryEntry)=>void;
   onRename?:(item:NativeLibraryEntry,name:string)=>Promise<unknown>;onShare?:(item:NativeLibraryEntry)=>void;onMove?:(item:NativeLibraryEntry)=>void;
   onRefresh:()=>Promise<unknown>;
 };
 
-export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onDownload,onDelete,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false}:{
+export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory}:{
   kind:LibraryKind;items:NativeLibraryEntry[];token:string;mediaPathPrefix:string;apiPathPrefix:string;
-  request:(path:string,data?:object,method?:string)=>Promise<any>;canEdit:boolean;
+  request:(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<any>;canEdit:boolean;
   mode?:'list'|'preview';initialFileId?:string;
+  draftMemory?:FileViewMemory;draftFolder?:string;
   music?:PersistentMusicController;
   musicLibraryId?:string;
   resumeExistingMusic?:boolean;
   queueFavoritesOnly?:boolean;
   onBack?:()=>void;
   selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
+  onItemMenu?:(item:NativeLibraryEntry)=>void;
   onOpenPreview?:(
     item:NativeLibraryEntry,
     queueFavoritesOnly?:boolean,
     queueItems?:NativeLibraryEntry[]
   )=>void;
-  onDownload:(item:NativeLibraryEntry)=>void;onDelete?:(item:NativeLibraryEntry)=>void;
+  onDownload:(item:NativeLibraryEntry)=>void;onDelete?:(item:NativeLibraryEntry)=>void;onReplace?:(item:NativeLibraryEntry)=>void;
   onRename?:(item:NativeLibraryEntry,name:string)=>Promise<unknown>;onShare?:(item:NativeLibraryEntry)=>void;onMove?:(item:NativeLibraryEntry)=>void;
   onCreateNote?:(name:string,content:string)=>Promise<void>;onRefresh:()=>Promise<unknown>;colors:Pick<DashboardTheme,'ink'|'muted'|'accent'|'soft'|'danger'|'panel'|'line'>;
 }){
+  function menuProps(item:NativeLibraryEntry){
+    if(!onItemMenu||selection)return {};
+    return {
+      onLongPress:()=>onItemMenu(item),
+      onPointerDown:({nativeEvent}:{nativeEvent:{button:number}})=>{if(nativeEvent.button===2)onItemMenu(item);},
+      accessibilityActions:[{name:'fileOptions',label:'File options'}],
+      onAccessibilityAction:()=>onItemMenu(item)
+    };
+  }
   const [selected,setSelected]=useState(initialFileId??'');
   const managed=!!(
     mode==='preview'&&
@@ -131,18 +149,6 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const dark=useColorScheme()==='dark';
   const [keyboardVisible,setKeyboardVisible]=useState(false);
 
-  const keyboardDismissPan=useMemo(
-    ()=>PanResponder.create({
-      onMoveShouldSetPanResponderCapture:(_event,gesture)=>
-        gesture.dy>12&&
-        Math.abs(gesture.dy)>Math.abs(gesture.dx)*1.5,
-      onPanResponderRelease:(_event,gesture)=>{
-        if(gesture.dy>30)Keyboard.dismiss();
-      }
-    }),
-    []
-  );
-
   useEffect(()=>{
     const show=Keyboard.addListener(
       'keyboardDidShow',()=>setKeyboardVisible(true)
@@ -157,6 +163,10 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
 
   const tokenColor=(t:CodeTokenType)=>t==='keyword'?(dark?'#c4b5fd':'#7c3aed'):t==='string'?(dark?'#86efac':'#15803d'):t==='comment'?colors.muted:t==='number'?(dark?'#fcd34d':'#b45309'):t==='type'?(dark?'#7dd3fc':'#0369a1'):colors.ink;
 
+  const [shuffleOrder,setShuffleOrder]=useState<string[]|null>(null);
+  const [lyricsOpen,setLyricsOpen]=useState(false);
+  const [localRepeat,setLocalRepeat]=useState<PlaybackRepeat>('none');
+  const autoplayTrack=useRef<string|null>(null);
   const audio=(kind==='music'||kind==='recordings')&&(mode==='preview'||!onOpenPreview);
   const player=useVideoPlayer(audio&&active&&!managed?{uri:accountHost+mediaPathPrefix+'/'+active.id+'?media=1',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},useCaching:false}:null,p=>{
     p.timeUpdateEventInterval=.25;
@@ -375,6 +385,8 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   }
 
   const [text,setText]=useState('');
+  const [textDigest,setTextDigest]=useState<string>();
+  const [previewVersion,setPreviewVersion]=useState(0);
   const [draft,setDraft]=useState('');
   const [editing,setEditing]=useState(false);
 
@@ -393,6 +405,34 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const [renameDraft,setRenameDraft]=useState('');
   const [renamingBusy,setRenamingBusy]=useState(false);
   const [expandedZip,setExpandedZip]=useState<Set<string>>(()=>new Set());
+  const [vector,setVector]=useState<{id:string;data?:VectorPreview;error?:string}>();
+  const [zoom,setZoom]=useState(1);
+  useEffect(()=>{
+    if(kind!=='vector'||!active)return;
+    const controller=new AbortController();
+    const id=active.id;
+    setZoom(1);
+    void requestRef.current(apiPathPrefix+'/'+active.id+'?vector=1&raster=1',undefined,'GET',controller.signal).then(data=>{
+      if(!controller.signal.aborted)setVector({id,data});
+    }).catch(error=>{
+      if(!controller.signal.aborted)setVector({id,error:error instanceof Error?error.message:'Vector preview unavailable.'});
+    });
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPathPrefix,previewVersion]);
+
+  const [appInfo,setAppInfo]=useState<{id:string;data?:ApplicationPackageInfo}>();
+  useEffect(()=>{
+    if(kind!=='apps'||!active)return;
+    const controller=new AbortController();
+    const id=active.id;
+    void requestRef.current(apiPathPrefix+'/'+active.id+'?appInfo=1',undefined,'GET',controller.signal).then(data=>{
+      if(!controller.signal.aborted)setAppInfo({id,data});
+    }).catch(()=>{
+      if(!controller.signal.aborted)setAppInfo({id});
+    });
+    return ()=>controller.abort();
+  },[active?.id,kind,apiPathPrefix]);
+
   const [zip,setZip]=useState<{entries:ZipEntry[];total:number}|null>(null);
   const [zipError,setZipError]=useState('');
 
@@ -416,18 +456,35 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   },[active?.id,kind,apiPathPrefix]);
 
   useEffect(()=>{
-    if(!active||(kind!=='notes'&&kind!=='code'))return;
+    if(!active||!hasLibraryTextEditor(kind,active.name))return;
+    setTextDigest(undefined);
     let canceled=false;
     setEditing(false);setStatus('');setText('');setDraft('');
     void request(apiPathPrefix+'/'+active.id+'?text=1').then(res=>{
-      if(!canceled){setText(res.content??'');setDraft(res.content??'');}
+      if(canceled)return;
+      const content=res.content??'';
+      setTextDigest(res.sha256??'');
+      const saved=draftFolder?draftMemory?.restoreDraft(draftFolder,active.id,content):undefined;
+      setText(content);setDraft(saved&&'text' in saved?saved.text:content);
+      setEditing(!!saved&&'text' in saved);
+      if(saved&&'conflict' in saved)setStatus('The file changed after the draft was made. Open the current version to edit it.');
     }).catch(e=>{
       if(!canceled)setStatus(e instanceof Error?e.message:'Could not load file.');
     });
     return ()=>{canceled=true;};
-  },[active?.id,kind,apiPathPrefix]);
+  },[active?.id,kind,apiPathPrefix,draftFolder,draftMemory]);
 
-  function stepTrack(delta:number){
+  function toggleShuffle(){
+    if(managed){
+      void musicRef.current?.toggleShuffle().catch(error=>{
+        setStatus(error instanceof Error?error.message:'Could not shuffle tracks.');
+      });
+    }else if(active){
+      setShuffleOrder(current=>current?null:shufflePlaybackQueue(visibleItems,active.id).map(item=>item.id));
+    }
+  }
+
+  function stepTrack(delta:number,automatic=false){
     if(managed){
       if(!managedState)return;
       if(delta<0)musicRef.current?.previous();
@@ -435,14 +492,40 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       return;
     }
 
-    if(!items.length||!active)return;
-    const idx=items.findIndex(i=>i.id===active.id);
-    const next=items[(idx+delta+items.length)%items.length];
-    if(next)setSelected(next.id);
+    if(!active)return;
+    const queue=reconcilePlaybackOrder(visibleItems,shuffleOrder??[]);
+    const nextIndex=playbackStep(queue.findIndex(item=>item.id===active.id),queue.length,delta,
+      kind==='music'?localRepeat:'all',automatic);
+    if(nextIndex===null)return;
+    const next=queue[nextIndex];
+    const continuePlaying=kind==='music'&&(automatic||player.playing);
+    if(next.id===active.id){
+      if(continuePlaying){player.currentTime=0;player.play();}
+      return;
+    }
+    if(continuePlaying)autoplayTrack.current=next.id;
+    setSelected(next.id);
   }
 
+  useEffect(()=>{
+    if(managed||!audio||!active||autoplayTrack.current!==active.id)return;
+    autoplayTrack.current=null;
+    player.play();
+  },[active?.id,audio,managed,player]);
+
+  const onLocalEnd=useRef<()=>void>(()=>{});
+  onLocalEnd.current=()=>stepTrack(1,true);
+  useEffect(()=>{
+    if(managed||!audio||kind!=='music')return;
+    const subscription=player.addListener('playToEnd',()=>onLocalEnd.current());
+    return ()=>subscription.remove();
+  },[audio,kind,managed,player]);
+
+  const shuffled=managed?!!managedState?.shuffle:!!shuffleOrder;
+  const repeat=managed?managedState?.status.loop??'none':localRepeat;
+
   async function saveNote(){
-    if(!active||savingRef.current||!editing)return;
+    if(!active||savingRef.current||!editing||textDigest===undefined||(!canEdit&&!active.writable))return;
 
     const id=active.id;
     const content=draft;
@@ -452,16 +535,19 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     setStatus('');
 
     try{
-      await requestRef.current(
+      const result=await requestRef.current(
         apiPathPrefix+'/'+id,
-        {text:content},
+        {text:content,...(textDigest?{baseSha256:textDigest}:{})},
         'PATCH'
       );
 
       console.info('Library editor action: save committed');
+      if(draftFolder)draftMemory?.forgetDraft(draftFolder,id);
 
       Keyboard.dismiss();
       setText(content);
+      setTextDigest(result.sha256??'');
+      setPreviewVersion(value=>value+1);
       setDraft(content);
       setEditing(false);
 
@@ -502,11 +588,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   }
 
   function editorActions(){
-    return <View
-      {...(keyboardVisible
-        ?keyboardDismissPan.panHandlers
-        :{})}
-      style={{
+    return <View style={{
       flexDirection:'row',
       alignItems:'center',
       gap:8,
@@ -539,6 +621,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           console.info('Library editor action: cancel pressed');
           Keyboard.dismiss();
           if(savingRef.current)return;
+          if(draftFolder&&active)draftMemory?.forgetDraft(draftFolder,active.id);
           setDraft(text);
           setStatus('');
           setEditing(false);
@@ -581,7 +664,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   }
 
   function editButton(){
-    return canEdit&&<Pressable
+    return textDigest!==undefined&&(canEdit||active?.writable)&&<Pressable
       accessibilityRole="button"
       hitSlop={6}
       onPress={()=>{
@@ -666,7 +749,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           No favorites in this library.
         </Text>}
 
-      {visibleItems.map((item,idx)=><Pressable key={item.id} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking}
+      {visibleItems.map((item,idx)=><Pressable key={item.id} {...menuProps(item)} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking}
         onPress={()=>{
           if(selection){
             onToggleSelect?.(item.id);
@@ -700,7 +783,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       </Pressable>)}
     </View>:<>
       {mode==='list'&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>
-        {items.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking} onPress={()=>selection?onToggleSelect?.(item.id):setSelected(item.id)} style={{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:12,paddingVertical:8,borderRadius:10,borderWidth:1,borderColor:selection?(selection.has(item.id)?colors.accent:colors.line):active?.id===item.id?colors.accent:colors.line,backgroundColor:selection?(selection.has(item.id)?colors.soft:colors.panel):active?.id===item.id?colors.soft:colors.panel}}>
+        {items.map(item=><Pressable key={item.id} {...menuProps(item)} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking} onPress={()=>selection?onToggleSelect?.(item.id):setSelected(item.id)} style={{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:12,paddingVertical:8,borderRadius:10,borderWidth:1,borderColor:selection?(selection.has(item.id)?colors.accent:colors.line):active?.id===item.id?colors.accent:colors.line,backgroundColor:selection?(selection.has(item.id)?colors.soft:colors.panel):active?.id===item.id?colors.soft:colors.panel}}>
           {selection&&<View style={{width:18,height:18,borderRadius:5,borderWidth:1.5,borderColor:selection.has(item.id)?colors.accent:colors.muted,backgroundColor:selection.has(item.id)?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{selection.has(item.id)&&<Ionicons name="checkmark" size={12} color="#fff"/>}</View>}
           <Text numberOfLines={1} style={{color:colors.ink,fontWeight:active?.id===item.id?'700':'400',maxWidth:180}}>{item.name}</Text>
         </Pressable>)}
@@ -750,9 +833,10 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             {kind==='code'&&<Pressable accessibilityRole="button" accessibilityLabel={wrapCode?'Use horizontal scrolling':'Wrap long lines'} accessibilityState={{selected:wrapCode}} onPress={()=>setWrapCode(v=>!v)} style={{padding:8}}><Ionicons name="text-outline" size={18} color={colors.accent}/></Pressable>}
             {onRename&&<Pressable accessibilityRole="button" accessibilityLabel="Rename" onPress={()=>{setRenameDraft(active.name);setRenamingInline(true);}} style={{padding:8}}><Ionicons name="pencil-outline" size={18} color={colors.accent}/></Pressable>}
             {onShare&&<Pressable accessibilityRole="button" accessibilityLabel="Share" onPress={()=>onShare(active)} style={{padding:8}}><Ionicons name="share-social-outline" size={18} color={colors.accent}/></Pressable>}
-            {canEdit&&onMove&&<Pressable accessibilityRole="button" accessibilityLabel="Move" onPress={()=>onMove(active)} style={{padding:8}}><Ionicons name="folder-open-outline" size={18} color={colors.accent}/></Pressable>}
+            {(canEdit||active.writable)&&onMove&&<Pressable accessibilityRole="button" accessibilityLabel="Move" onPress={()=>onMove(active)} style={{padding:8}}><Ionicons name="folder-open-outline" size={18} color={colors.accent}/></Pressable>}
             {kind==='code'&&<Pressable accessibilityRole="button" accessibilityLabel={copied?'Copied code':'Copy code'} onPress={()=>{void Clipboard.setStringAsync(text);setCopied(true);if(copyTimer.current)clearTimeout(copyTimer.current);copyTimer.current=setTimeout(()=>setCopied(false),2000);}} style={{padding:8}}><Ionicons name={copied?'checkmark':'copy-outline'} size={18} color={colors.accent}/></Pressable>}
             <Pressable accessibilityRole="button" accessibilityLabel="Download" onPress={()=>onDownload(active)} style={{padding:8}}><Ionicons name="share-outline" size={18} color={colors.accent}/></Pressable>
+            {onReplace&&active.writable&&<Pressable accessibilityRole="button" accessibilityLabel="Replace file" onPress={()=>onReplace(active)} style={{padding:8}}><Ionicons name="cloud-upload-outline" size={18} color={colors.accent}/></Pressable>}
             {onDelete&&<Pressable accessibilityRole="button" accessibilityLabel="Delete" onPress={()=>onDelete(active)} style={{padding:8}}><Ionicons name="trash-outline" size={18} color="#dc2626"/></Pressable>}
           </>}
         </View>
@@ -769,6 +853,14 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           gap:10,
           padding:8
         }}>
+          {kind==='music'&&apiPathPrefix==='files'&&<Pressable accessibilityRole="button" accessibilityState={{selected:lyricsOpen}}
+            onPress={()=>setLyricsOpen(value=>!value)}><Text style={{color:colors.accent,padding:8}}>
+              {lyricsOpen?'Show artwork':'Show lyrics'}
+            </Text></Pressable>}
+          {lyricsOpen&&kind==='music'&&apiPathPrefix==='files'?<View style={{flex:mode==='preview'?1:undefined,minHeight:mode==='preview'?0:180}}>
+            <LyricsPanel key={active.id} path={apiPathPrefix+'/'+active.id}
+              time={currentTime} request={request} colors={colors} onSeek={seekPlayback}/>
+          </View>:
           <View style={{
             flex:mode==='preview'?1:undefined,
             minHeight:0,
@@ -833,7 +925,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
                 {[details.artist,details.album]
                   .filter(Boolean).join(' · ')}
               </Text>}
-          </View>
+          </View>}
 
           <View style={{
             flexDirection:'row',
@@ -923,6 +1015,16 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
               justifyContent:'center',
               gap:18
             }}>
+              {kind==='music'&&(!managed||managedState)&&<Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Shuffle"
+                accessibilityState={{selected:shuffled}}
+                hitSlop={8}
+                onPress={toggleShuffle}>
+                <Ionicons name="shuffle" size={23} color={
+                  shuffled?colors.accent:colors.ink
+                }/>
+              </Pressable>}
               <Pressable accessibilityRole="button"
                 accessibilityLabel="Previous"
                 hitSlop={8}
@@ -951,6 +1053,23 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
                 <Ionicons name="play-skip-forward"
                   size={23} color={colors.ink}/>
               </Pressable>
+              {kind==='music'&&(!managed||managedState)&&<Pressable
+                accessibilityRole="button"
+                accessibilityLabel={repeat==='single'
+                  ?'Repeat one':repeat==='all'
+                    ?'Repeat all':'Repeat off'}
+                accessibilityState={{selected:repeat!=='none'}}
+                hitSlop={8}
+                onPress={()=>managed?musicRef.current?.cycleRepeat():setLocalRepeat(nextPlaybackRepeat)}>
+                <Ionicons name="repeat" size={23} color={
+                  repeat==='none'?colors.ink:colors.accent
+                }/>
+                {repeat==='single'&&<Text style={{
+                  position:'absolute',alignSelf:'center',top:5,
+                  color:colors.accent,fontSize:10,fontWeight:'700'
+                }}>1</Text>}
+              </Pressable>}
+
             </View>
 
             <View style={{
@@ -1021,6 +1140,38 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           onDownload={()=>onDownload(active)}
         />}
 
+        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id+'-'+previewVersion} path={apiPathPrefix+'/'+active.id} request={request} colors={colors}/>}
+
+        {kind==='vector'&&<View style={{gap:10}}>
+          {vector?.id!==active.id?<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>Loading vector preview…</Text>:
+            vector.data?<><View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>
+              {([['Zoom out',Math.max(1,zoom/1.5)],['Reset zoom',1],['Zoom in',Math.min(4,zoom*1.5)]] as const).map(([label,value])=>
+                <Pressable key={label} accessibilityRole="button" disabled={value===zoom} onPress={()=>setZoom(value)}>
+                  <Text style={{padding:8,color:value===zoom?colors.muted:colors.accent}}>{label}</Text>
+                </Pressable>)}
+            </View><ScrollView style={{maxHeight:420}}><ScrollView horizontal>
+              <Image accessibilityLabel={active.name} source={{uri:'data:image/png;base64,'+vector.data.data}}
+                style={{width:Math.min(screenWidth-48,512)*zoom,height:Math.min(screenWidth-48,512)*zoom*vector.data.height/vector.data.width,maxHeight:4096}}
+                resizeMode="contain"/>
+            </ScrollView></ScrollView></>:<Text accessibilityRole="alert" style={{color:colors.danger}}>{vector.error}</Text>}
+        </View>}
+
+        {kind==='apps'&&<View style={{gap:10,padding:16,backgroundColor:colors.panel}}>
+          <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18,color:colors.ink}}>{appInfo?.id===active.id&&appInfo.data?.title||active.name}</Text>
+          {appInfo?.id===active.id&&appInfo.data?.icon&&
+            <Image source={{uri:'data:image/png;base64,'+appInfo.data.icon}} style={{width:96,height:96}} resizeMode="contain"/>}
+          {appInfo?.id!==active.id?<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>Reading application details…</Text>:
+            appInfo.data?<View style={{gap:8}}>
+              <Text style={{color:colors.ink}}>{appInfo.data.platform}</Text>
+              <Text style={{color:colors.ink}}>{appInfo.data.format}</Text>
+              {appInfo.data.architecture&&<Text style={{color:colors.ink}}>{appInfo.data.architecture}</Text>}
+              {appInfo.data.version&&<Text style={{color:colors.ink}}>{appInfo.data.version}</Text>}
+              {appInfo.data.identifier&&<Text style={{color:colors.ink}}>{appInfo.data.identifier}</Text>}
+              {appInfo.data.developer&&<Text style={{color:colors.ink}}>{appInfo.data.developer}</Text>}
+              {appInfo.data.description&&<Text style={{color:colors.ink}}>{appInfo.data.description}</Text>}
+            </View>:<Text style={{color:colors.muted}}>Application details are unavailable for this package.</Text>}
+        </View>}
+
         {kind==='zip'&&<View style={{
           gap:8,
           padding:12,
@@ -1058,18 +1209,25 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           </>}
         </View>}
 
-        {(kind==='notes'||kind==='code')&&(editing?<View style={{
+        {hasLibraryTextEditor(kind,active.name)&&(editing?<View style={{
           gap:8,
           flex:mode==='preview'?1:undefined,
           minHeight:0
         }}>
           {editorActions()}
 
+          {kind==='spreadsheets'&&<SpreadsheetGrid name={active.name} draft={draft} ink={colors.ink} line={colors.line} change={value=>{
+            setDraft(value);
+            if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
+          }}/>}
           <TextInput
             multiline
             accessibilityLabel="File contents"
             value={draft}
-            onChangeText={setDraft}
+            onChangeText={value=>{
+              setDraft(value);
+              if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
+            }}
             key={'editor-'+active.id+'-'+editorCycle}
             scrollEnabled
             underlineColorAndroid="transparent"
@@ -1082,8 +1240,8 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
               borderWidth:1,
               borderColor:colors.line,
               borderRadius:8,
-              padding:10,
-              paddingBottom:keyboardVisible?24:12,
+              paddingHorizontal:10,
+              paddingVertical:8,
               fontFamily:kind==='code'?'monospace':undefined
             }}
           />
@@ -1099,7 +1257,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           minWidth:0
         }}>
           {editButton()}
-          <ScrollView
+          {(kind==='notes'||kind==='code')&&<ScrollView
             style={{
               ...(mode==='preview'
                 ?{flex:1,minHeight:0}
@@ -1124,7 +1282,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
                 {readOnlyText(active.name)}
               </ScrollView>:
               readOnlyText(active.name)}
-          </ScrollView>
+          </ScrollView>}
         </View>)}
 
       </View>}

@@ -171,3 +171,62 @@ Remaining limitations:
   deferred by user request.
 - Appliance root storage remains critically low.
 - Automatic backup timer scheduling requires attention.
+
+## Main-branch release orchestration
+
+The production release workflow on `testing` is prepared for automatic execution after promotion to `main`. On `main` it runs source quality first, runs the mobile and desktop matrices, signs the canonical desktop dashboard, and signs the mobile OTA candidate after verifying the exact native artifacts and workflow attempt. Development pushes to `testing` do not start the full release. Existing manual preview and signing dispatches remain available.
+
+Production activation and installer publication are still pending. The protected `dashboard-signing` and `mobile-update-signing` environments allow `main` and retain the existing `testing` rules. Before promotion, configure a protected production deployment environment and a scoped route to the appliance. Connect that route to staged API and canonical web cutover, signed desktop and mobile bundle activation, recovery, GitHub Release publication, and distribution metadata. A signed candidate artifact is not a production deployment.
+
+### Alternative installation after publication
+
+Generate the AltStore Classic source with `scripts/generate-altsource.py` from the exact published physical-device IPA and its verified release receipt. Keep stable and prerelease feeds separate. The receipt must contain the permanent GitHub asset URL, package hash and compiled entitlement list. A simulator package cannot be added to the feed. The unsigned device IPA must use a supported signing flow. Verify App Group and Share Extension entitlement compatibility with that flow. [AltStore source specification](https://faq.altstore.io/developers/make-a-source).
+
+For Obtainium, use the [X-Center ID GitHub repository](https://github.com/Xarber/xcenter-id) as the app source and select the `android-universal.apk` asset. Keep prereleases disabled for stable tracking. Nightly tracking requires explicit prerelease selection and a release-title filter that matches the actual nightly naming policy. The Android package and release signing identity must match the installed copy. [Obtainium source and deep-link reference](https://github.com/ImranR98/Obtainium/blob/main/docs/DEVELOPER_GUIDE.md).
+
+These paths depend on permanent public release assets. The release candidate and preview workflows produce expiring Actions artifacts. They do not by themselves establish installable public feeds.
+
+## Nightly installer distribution
+
+The nightly workflow runs daily at 03:30 UTC and supports manual dispatch. It looks for a successful production installer run for the exact current `main` revision and reuses that run's matrix. A scheduled run skips a revision whose installer matrix is unavailable. A manual verification fails with that reason. Nightly runs never start a new installer build or change hosted services.
+
+The installer verifier checks all nine artifacts against the original candidate, reads the compiled iOS and Android identities and build numbers, and independently verifies the Android release certificate. Official installer tags use `nightly-<Android build>-<iOS build>-<revision prefix>` or the equivalent `stable-` prefix. Both native build numbers must advance across channels. The first public distribution must advance beyond build 59, the last deployed release baseline. A public installer from an older tag scheme requires an independently verified baseline before further publication.
+
+Enable publication through the `XID_NIGHTLY_PUBLICATION=enabled` repository variable once the `nightly-distribution` environment is configured for trusted `main` runs and the device distribution flow has passed acceptance. Manual runs default to verification only. The publisher uploads to a draft, compares every size and checksum with GitHub's uploaded asset records, and publishes a prerelease only after the full matrix matches. A retry can resume a matching draft. Published installers, receipts and checksums are retained. The workflow never deletes a prior release.
+
+For Obtainium, add the GitHub repository as the source using the following URL in Android. Match APK assets with `(?i)^AuthNJS-v[0-9]+\.[0-9]+\.[0-9]+-android-universal\.apk$`. For nightly tracking, enable prereleases and filter release titles with `^X-Center ID Nightly ` and sort by release date. For stable tracking, keep prereleases disabled. A preview installed with another signing key needs a migration before Obtainium can update it. These settings become usable after the first matching release is published. [Obtainium add-app link](obtainium://add?url=https%3A%2F%2Fgithub.com%2FXarber%2Fxcenter-id) · [Obtainium link format](https://github.com/ImranR98/Obtainium/blob/main/docs/DEVELOPER_GUIDE.md#deep-links-obtainium-scheme)
+
+For AltStore Classic, generate the source only after the device IPA has a permanent verified URL, compiled entitlements have been inspected, and the supported sideload flow has been tested. Use separate stable and nightly feeds. A simulator archive and an expiring Actions artifact are ineligible. A published AltStore feed and its Add to AltStore action still depend on that acceptance. [AltStore source specification](https://faq.altstore.io/developers/make-a-source)
+
+Manual production dispatch also supports `dashboard` mode. It signs the canonical web export without native or desktop installer compilation, using the same protected `main` workflow and production sequence allocation. The `dashboard` preflight rechecks the signature and all bundled files against the pinned public key. The `installers` preflight additionally binds the bundle to the installer matrix. Neither preflight changes the live issuer.
+
+The AltStore generator checks the compiled device IPA's source revision against the release receipt. After a verified source is hosted, run `scripts/generate-altsource.py` with `--add-link` and the permanent source URL to print its Add to AltStore Classic link.
+
+Stable publication is available through the same verified installer workflow with `channel=stable`. It requires the protected `stable-distribution` environment, `XID_STABLE_PUBLICATION=enabled`, and a specific main revision whose signed dashboard digest is already live. Main promotion and appliance activation are separate release steps.
+
+## 1.9.15 source handoff
+
+The development branch contains synchronized web, desktop, iOS and Android version 1.9.15 with native build 61. Promote the exact tested source and use the canonical signed web export, compatible API and installed artifacts. The archive and editing routes require the new API. For operator staging and routing rollback, follow the [production runbook](operations/XCENTER_ID_PRODUCTION.md#operator-staged-cutover).
+
+The optional **Signed mobile OTA candidates** update-only dispatch is for later dashboard changes with unchanged native inputs. In the protected signing environment, set `XID_APPROVED_INSTALLED_NATIVE_REVISION`, `XID_APPROVED_INSTALLED_IOS_RUNTIME` and `XID_APPROVED_INSTALLED_ANDROID_RUNTIME` from the exact binaries verified on device. Supply the original successful native preview run and its source commit. The workflow rechecks all four compiled artifacts and compares the candidate tree before exporting new bundles. The approved installed values must match the verified device IPA and Android APK receipts. With an update-only artifact, append the signed candidate commit to `deploy/xcenter/fetch-mobile-candidate.sh` after the normal five arguments. Verify the signed assets and installed runtime health before any activation.
+
+### 1.10.0 preview diagnostics
+
+Mobile and desktop expose **Update diagnostics** directly in Settings. Web Settings show the revision served by the current deployment. On compatible browsers, Version history can generate an optional local summary of recent public changelogs. The browser manages its on-device model download. Summaries are cached locally by the source notes' hash.
+
+The macOS DMG retains the two Finder drop targets and uses white tiles and a minimal drag guide. The editable overlay lives in `apps/desktop/macos/dmg-install-guide.svg`. The usual background generator produces both PNG scales.
+
+For appliance fixture verification, the `verification` target in `deploy/xcenter/photo-runtime.Dockerfile` adds the OpenSSL CLI. Use the complete source checkout so the test-only `packages/protected-storage` import resolves, and put temporary storage on a dedicated test volume. The default `production` target retains the slim runtime.
+
+What's New keeps the previous acknowledged release as the baseline for the current upgrade. Full changelog opens the complete range from that baseline to the current build, with every applicable release's features and fixes. Version history retains all earlier releases. Browser summaries use that same range and split long inputs into batches. The complete notes remain readable without a browser model.
+
+Every official desktop installer now embeds enabled OTA trust. Use the protected preview workflow on `testing`; branch-triggered disposable desktop packaging has been retired. Native signing covers the compiled runtime of every device, Simulator, APK and AAB artifact. It signs once per distinct platform and runtime pair. Same-platform variants may reuse a JS export only after their managed source fingerprints match. A build can receive an update when a matching signed candidate is published.
+
+
+### Summaries across skipped updates
+
+Version history and the full changes view use the same release range since the
+last version the user acknowledged. Web, Electron and native mobile can
+summarize the authored release notes locally without a model or network
+connection. Supported browsers also offer the optional on-device AI summary.
+The full notes remain available for every included release.

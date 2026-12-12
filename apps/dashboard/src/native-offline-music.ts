@@ -1,0 +1,278 @@
+import type {OfflineDirectory} from './offline-file-index';
+import {requireOptionalNativeModule} from 'expo-modules-core';
+import {Directory,File,Paths} from 'expo-file-system';
+import {CryptoDigestAlgorithm,digest,digestStringAsync,randomUUID} from 'expo-crypto';
+import * as SecureStore from 'expo-secure-store';
+import {getNetworkStateAsync,NetworkStateType} from 'expo-network';
+import {isAvailableAsync,shareAsync} from 'expo-sharing';
+import {fetch} from 'expo/fetch';
+import type {LyricDocument} from './lyrics-player';
+import {accountHost,nativeOffline,nativeRequest} from './native-account';
+
+type Module={
+  offlineDirectory?:(owner:string)=>Promise<string>;
+  commitOfflineFile?:(owner:string,temporary:string,target:string)=>Promise<void>;
+};
+const bridge=()=>requireOptionalNativeModule<Module>('XIDFileDrop');
+const bindingPrefix='xid.offline-music.';
+const maximumFile=32*1024*1024;
+const maximumAccount=256*1024*1024;
+const maximumTracks=128;
+const uuid=/^[a-f0-9-]{36}$/;
+const hash=/^[a-f0-9]{64}$/;
+const formats:Record<string,string>={
+  'audio/mpeg':'mp3','audio/mp4':'m4a','audio/aac':'aac','audio/ogg':'ogg','audio/flac':'flac','audio/aiff':'aiff',
+};
+const active=new Map<string,AbortController>();
+export type DeviceOfflineTrack={id:string;owner:string;folder:string|null;name:string;size:number;sha256:string;
+  leaseExpiresAt:number;file:string;storage?:'file';favorite?:boolean;title?:string;artist?:string;album?:string;
+  lyrics?:LyricDocument;artwork?:string};
+const credentialHash=(token:string)=>digestStringAsync(CryptoDigestAlgorithm.SHA256,token);
+
+async function directory(owner:string){
+  const module=bridge();
+  if(!uuid.test(owner)||!module?.offlineDirectory||!module.commitOfflineFile){
+    throw new Error('Offline music requires a compatible installed dashboard.');
+  }
+  return new Directory(await module.offlineDirectory(owner));
+}
+
+const nativeCacheKey=(token:string,path:string)=>credentialHash('offline:'+token+':'+path)
+  .then(hash=>hash.slice(0,36)+'.json');
+
+export async function saveNativeDashboardRead(owner:string,token:string,path:string,value:unknown){
+  const serialized=JSON.stringify(value);
+  if(!serialized||serialized.length>1024*1024)return;
+  const root=await directory(owner);
+  const target=await nativeCacheKey(token,path);
+  const temporary=new File(root,'pending-'+randomUUID());
+  try{
+    temporary.create();
+    temporary.write(serialized);
+    await bridge()!.commitOfflineFile!(owner,temporary.name,target);
+  }finally{if(temporary.exists)temporary.delete();}
+}
+
+export async function readNativeDashboardRead(owner:string,token:string,path:string){
+  const root=await directory(owner);
+  const file=new File(root,await nativeCacheKey(token,path));
+  if(!file.exists)return null;
+  return JSON.parse(await file.text());
+}
+
+export async function saveNativeFileIndex(owner:string,token:string,listing:OfflineDirectory){
+  return saveNativeDashboardRead(owner,token,'files:'+String(listing.folder),listing);
+}
+
+export async function readNativeFileIndex(owner:string,token:string,folder:string|null){
+  let listing=await readNativeDashboardRead(owner,token,'files:'+String(folder)) as OfflineDirectory|null;
+  if(!listing){
+    const root=await directory(owner);
+    const legacy=new File(root,(await credentialHash('listing:'+token+':'+(folder??'root'))).slice(0,36)+'.json');
+    if(legacy.exists)listing=JSON.parse(await legacy.text()) as OfflineDirectory;
+  }
+  return listing?.folder===folder?listing:null;
+}
+
+export async function activeOfflineOwner(token:string){
+  try{
+    const owner=await SecureStore.getItemAsync(bindingPrefix+await credentialHash(token));
+    return owner&&uuid.test(owner)?owner:null;
+  }catch{return null;}
+}
+
+export async function nativeOfflineTracks(owner:string,token:string):Promise<DeviceOfflineTrack[]>{
+  if(await activeOfflineOwner(token)!==owner)return [];
+  const root=await directory(owner);
+  return (await Promise.all(root.list().flatMap(item=>{
+    if(!(item instanceof File)||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json$/.test(item.name)||item.size>64*1024)return [];
+    return [(async()=>{
+      try{
+        const track=JSON.parse(await item.text()) as DeviceOfflineTrack;
+        const extensions=track.storage==='file'?['bin']:Object.values(formats);
+        if(track.owner!==owner||!uuid.test(track.id)||track.folder!==null&&!uuid.test(track.folder)||!hash.test(track.sha256)||
+          item.name!==track.id+'.json'||!extensions.some(ext=>track.file===track.id+'-'+track.sha256+'.'+ext)||
+          !Number.isSafeInteger(track.size)||track.size<1||track.size>maximumFile||
+          !Number.isFinite(track.leaseExpiresAt)||typeof track.name!=='string')return null;
+        const payload=new File(root,track.file);
+        return payload.exists&&payload.size===track.size?track:null;
+      }catch{return null;}
+    })()];
+  }))).flatMap(track=>track?[track]:[]);
+}
+
+function verifyDescriptor(value:any,owner:string,folder:string|null,id:string,storage:'music'|'file'){
+  if(value?.owner!==owner||value.id!==id||value.folder!==folder||(value.kind==='music')!==(storage==='music')||
+    !uuid.test(id)||folder!==null&&!uuid.test(folder)||typeof value.name!=='string'||value.name.length>200||
+    !hash.test(value.sha256??'')||!Number.isSafeInteger(value.size)||value.size<1||value.size>maximumFile||
+    !Number.isSafeInteger(value.leaseExpiresAt)||value.leaseExpiresAt<=Date.now()||value.leaseExpiresAt>Date.now()+31*24*60*60*1000){
+    throw new Error('This file is unavailable for offline storage or exceeds 32 MB.');
+  }
+  return value;
+}
+
+export async function downloadNativeTrack(owner:string,token:string,folder:string|null,id:string,wifiOnly:boolean,
+  onProgress:(received:number,size:number)=>void,favorite=false,storage:'music'|'file'='music'){
+  if(active.has(owner))throw new Error('An offline download is already running.');
+  const operation=new AbortController();
+  const {signal}=operation;
+  active.set(owner,operation);
+  let media:File|undefined,descriptor:File|undefined,art:File|undefined;
+  try{
+    if(wifiOnly&&(await getNetworkStateAsync()).type!==NetworkStateType.WIFI)throw new Error('Connect to Wi-Fi to continue.');
+    const root=await directory(owner);
+    const query='files/'+id+'?offlineDescriptor=2';
+    const expected=verifyDescriptor(await nativeRequest(query,token,undefined,'GET',signal),owner,folder,id,storage);
+    const key=bindingPrefix+await credentialHash(token);
+    signal.throwIfAborted();
+    await SecureStore.setItemAsync(key,owner,{keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY});
+    const tracks=await nativeOfflineTracks(owner,token);
+    const previous=tracks.find(item=>item.id===id);
+    if(!previous&&tracks.length>=maximumTracks)throw new Error('Remove downloads to stay within the 128-file offline limit.');
+    const retained=new Set(tracks.flatMap(track=>[track.file,track.artwork]));
+    for(const entry of root.list()){
+      if(entry instanceof File&&!retained.has(entry.name)&&
+        /^(?:pending-[a-f0-9-]{36}|[a-f0-9-]{36}-[a-f0-9]{64}\.(?:mp3|m4a|aac|ogg|flac|aiff|jpg|bin))$/.test(entry.name)){
+        entry.delete();
+      }
+    }
+    const total=tracks.reduce((sum,item)=>sum+(item.id===id?0:item.size),0);
+    if(total+expected.size>maximumAccount)throw new Error('Remove downloads to stay within the 256 MB offline limit.');
+
+    const response=await fetch(accountHost+'/account/files/'+id+(storage==='music'?'?media=1':''),{
+      method:'GET',credentials:'omit',signal,redirect:'error',
+      headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},
+    });
+    const suffix=storage==='file'?'bin':formats[response.headers.get('Content-Type')?.split(';')[0]??''];
+    if(!response.ok||!response.body||!suffix||response.url&&!response.url.startsWith(accountHost+'/account/files/')){
+      throw new Error('Could not download this file.');
+    }
+    media=new File(root,'pending-'+randomUUID());
+    media.create();
+    const writer=media.open();
+    const reader=response.body.getReader();
+    let received=0;
+    try{
+      while(true){
+        const chunk=await reader.read();
+        if(chunk.done)break;
+        received+=chunk.value.byteLength;
+        if(received>expected.size)throw new Error('The file changed during download.');
+        await writer.writeBytes(chunk.value);
+        onProgress(received,expected.size);
+      }
+    }finally{
+      writer.close();
+      await reader.cancel().catch(()=>{});
+    }
+    if(received!==expected.size)throw new Error('The file download is incomplete.');
+    const checksum=Array.from(new Uint8Array(await digest(CryptoDigestAlgorithm.SHA256,await media.bytes())),
+      value=>value.toString(16).padStart(2,'0')).join('');
+    if(checksum!==expected.sha256)throw new Error('The downloaded bytes did not match the file.');
+    const file=id+'-'+checksum+'.'+suffix;
+    const track:DeviceOfflineTrack={id,owner,folder,name:expected.name,size:received,sha256:checksum,
+      leaseExpiresAt:expected.leaseExpiresAt,file,favorite,...(storage==='file'?{storage}:{})};
+    const audio=storage==='music'?await nativeRequest('files/'+id+'?audioMetadata=1',token,undefined,'GET',signal).catch(()=>null):null;
+    const label=(value:unknown)=>typeof value==='string'?value.slice(0,200):undefined;
+    track.title=label(audio?.title);
+    track.artist=label(audio?.artist);
+    track.album=label(audio?.album);
+    if(typeof audio?.artwork==='string'&&audio.artwork.length<=352000&&/^[A-Za-z0-9+/]+={0,2}$/.test(audio.artwork)){
+      const content=Uint8Array.from(atob(audio.artwork),char=>char.charCodeAt(0));
+      if(content[0]===0xff&&content[1]===0xd8&&content.at(-2)===0xff&&content.at(-1)===0xd9){
+        art=new File(root,'pending-'+randomUUID());
+        art.create();
+        art.write(content);
+        track.artwork=id+'-'+checksum+'.jpg';
+      }
+    }
+    const textual=storage==='music'?await nativeRequest('files/'+id+'?lyrics=1',token,undefined,'GET',signal).catch(()=>null):null;
+    if(textual?.lyrics&&JSON.stringify(textual.lyrics).length<=24*1024)track.lyrics=textual.lyrics;
+    const latest=verifyDescriptor(await nativeRequest(query,token,undefined,'GET',signal),owner,folder,id,storage);
+    if(latest.sha256!==checksum)throw new Error('The file changed during download.');
+    track.name=latest.name;
+    track.leaseExpiresAt=latest.leaseExpiresAt;
+    descriptor=new File(root,'pending-'+randomUUID());
+    descriptor.create();
+    descriptor.write(JSON.stringify(track));
+    const commit=bridge()?.commitOfflineFile;
+    if(!commit)throw new Error('Offline music requires a compatible installed dashboard.');
+    signal.throwIfAborted();
+    if(await activeOfflineOwner(token)!==owner)throw new Error('Offline storage was cleared.');
+    signal.throwIfAborted();
+    await commit(owner,media.name,file);
+    if(art&&track.artwork)await commit(owner,art.name,track.artwork);
+    signal.throwIfAborted();
+    await commit(owner,descriptor.name,id+'.json');
+    if(previous&&previous.file!==file){
+      const old=new File(root,previous.file);
+      if(old.exists)old.delete();
+      const oldArt=new File(root,previous.id+'-'+previous.sha256+'.jpg');
+      if(oldArt.exists)oldArt.delete();
+    }
+    return track;
+  }finally{
+    try{if(media?.exists)media.delete();}catch{}
+    try{if(descriptor?.exists)descriptor.delete();}catch{}
+    try{if(art?.exists)art.delete();}catch{}
+    if(active.get(owner)===operation)active.delete(owner);
+  }
+}
+
+export function cancelNativeDownload(owner:string){active.get(owner)?.abort();}
+
+export async function getNativeOfflineSource(track:DeviceOfflineTrack,token:string){
+  if(track.storage||track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;
+  const file=new File(await directory(track.owner),track.file);
+  return file.exists&&file.size===track.size?file.uri:null;
+}
+
+export async function exportNativeOfflineFile(track:DeviceOfflineTrack,token:string,signal:AbortSignal){
+  if(track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)
+    throw new Error('Refresh this download while connected.');
+  if(!await isAvailableAsync())throw new Error('Saving a copy is unavailable.');
+  const network=await getNetworkStateAsync().catch(()=>null);
+  if(!nativeOffline()&&network?.isConnected!==false&&network?.isInternetReachable!==false){
+    const current=verifyDescriptor(await nativeRequest('files/'+track.id+'?offlineDescriptor=2',
+      token,undefined,'GET',signal),track.owner,track.folder,track.id,track.storage==='file'?'file':'music');
+    if(current.sha256!==track.sha256)throw new Error('Refresh this download while connected.');
+  }
+  const file=new File(await directory(track.owner),track.file);
+  if(!file.exists||file.size!==track.size||await activeOfflineOwner(token)!==track.owner||track.leaseExpiresAt<=Date.now())
+    throw new Error('Refresh this download while connected.');
+  signal.throwIfAborted();
+  const output=new Directory(Paths.cache,'xid-offline-export-'+randomUUID());
+  output.create();
+  try{
+    const name=track.name.replace(/[\\/:\u0000-\u001f]/g,'_');
+    const copy=new File(output,!name||name==='.'||name==='..'?'download':name);
+    file.copy(copy);
+    signal.throwIfAborted();
+    await shareAsync(copy.uri);
+  }finally{if(output.exists)output.delete();}
+}
+
+export async function getNativeOfflineArtwork(track:DeviceOfflineTrack,token:string){
+  const filename=track.id+'-'+track.sha256+'.jpg';
+  if(track.artwork!==filename||track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;
+  const file=new File(await directory(track.owner),filename);
+  return file.exists&&file.size>0&&file.size<=264000?file.uri:null;
+}
+
+export async function removeNativeTrack(owner:string,token:string,id:string){
+  const track=(await nativeOfflineTracks(owner,token)).find(item=>item.id===id);
+  if(!track)return;
+  const root=await directory(owner);
+  const manifest=new File(root,id+'.json'),file=new File(root,track.file);
+  if(manifest.exists)manifest.delete();
+  if(file.exists)file.delete();
+  const art=new File(root,track.id+'-'+track.sha256+'.jpg');
+  if(art.exists)art.delete();
+}
+
+export async function clearNativeDownloads(owner:string,token:string){
+  cancelNativeDownload(owner);
+  if(await activeOfflineOwner(token)===owner)await SecureStore.deleteItemAsync(bindingPrefix+await credentialHash(token));
+  const root=await directory(owner);
+  if(root.exists)root.delete();
+}

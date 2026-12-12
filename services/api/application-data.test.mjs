@@ -345,7 +345,30 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   assert.notEqual(replaced.sha256,original.sha256);
   assert.equal(data.accountUsage('player'),3);
 
-  console.log('Dashboard upload and overwrite denied; editable deletion and authorized application upload verified.');
+  // The app can opt this file into content replacement without widening any other file.
+  const setVisibility=payload=>call(files+'/'+id,{token:user,method:'PUT',payload});
+  assert.equal((await setVisibility({browseable:true,editable:false,writable:true})).status,422);
+  assert.equal((await setVisibility({browseable:true,editable:true,writable:true})).status,200);
+  const reservation=await edit('/uploads','POST',{replace:id,size:3});
+  assert.equal(reservation.status,201);
+  const uploadPath='/uploads/'+(await reservation.json()).id;
+  assert.equal((await edit(uploadPath,'PUT',{position:0,content:'YWJj'})).status,200);
+  assert.equal((await setVisibility({browseable:true,editable:true,writable:false})).status,200);
+  assert.equal((await edit(uploadPath,'POST',{})).status,403);
+  assert.equal(await (await call(files+'/'+id,{token:user})).text(),'xyz');
+  assert.equal((await edit(uploadPath,'DELETE')).status,200);
+
+  assert.equal((await setVisibility({browseable:true,editable:true,writable:true})).status,200);
+  assert.equal((await edit('/uploads','POST',{replace:id,size:3,revision:digest('stale')})).status,409);
+  const second=await edit('/uploads','POST',{replace:id,size:3,revision:digest('xyz')});
+  assert.equal(second.status,201);
+  const secondPath='/uploads/'+(await second.json()).id;
+  assert.equal((await edit(secondPath,'PUT',{position:0,content:'eHl6'})).status,200);
+  const committedReplacement=await edit(secondPath,'POST',{});
+  assert.equal(committedReplacement.status,201);
+  assert.equal((await committedReplacement.json()).id,id);
+  assert.equal(await (await call(files+'/'+id,{token:user})).text(),'xyz');
+
   assert.equal((await backup('',{method:'POST'})).status,403);
   assert.equal((await manage({action:'backup-policy',enabled:true,restore:true,version:1})).status,200);
   assert.equal((await call(appBackups,{token:user,method:'POST'})).status,403);
@@ -391,6 +414,7 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   const restored=await backup('/'+secondSnapshot.id+'/restore',{method:'POST'});
   assert.equal(restored.status,200,await restored.clone().text());
   assert.equal(await (await call(files+'/'+id,{token:user})).text(),'xyz');
+  assert.equal((await (await call(files+'/'+id+'?metadata=1',{token:user})).json()).writable,false);
   const restoredNote=await (await call(notes,{token:user})).json();
   assert.deepEqual(restoredNote.data,{name:'first'});
   assert.ok(restoredNote.revision>previous.revision+1);
@@ -496,11 +520,13 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     const registry=openRegistry(join(dir,'apps.sqlite'));
     const submitted=registry.submit('developer','Gallery App','https://gallery.example.test/cb');
     registry.approve(submitted.id,'gallery-app');
-    const basicToken='b'.repeat(24),photoToken='p'.repeat(24),pdfToken='q'.repeat(24);
+    const basicToken='b'.repeat(24),photoToken='p'.repeat(24),pdfToken='q'.repeat(24),notesToken='n'.repeat(24),musicToken='m'.repeat(24);
     const tokens={
       [basicToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data']},
       [photoToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_photo_libraries']},
       [pdfToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_pdf_libraries']},
+      [notesToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_note_libraries']},
+      [musicToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_music_libraries']},
     };
     const data=openApplicationData({
       path:join(dir,'data.sqlite'),key:randomBytes(32),registry,
@@ -536,6 +562,14 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     const browse=await portal('?folder='+folderId);
     assert.equal(browse.status,200);
     assert.equal(browse.json().breadcrumbs.at(-1).kind,'photos');
+    const failed=await app('/folders/'+folderId,'PATCH',photoToken,{
+      browseable:false,kind:'pdfs'
+    });
+    assert.equal(failed.status,422);
+    const unchanged=await portal('?folder='+folderId);
+    assert.equal(unchanged.status,200);
+    assert.equal(unchanged.json().breadcrumbs.at(-1).kind,'photos');
+
 
     // Account holders cannot create app-container
     // folders, libraries or upload new contents.
@@ -604,7 +638,88 @@ test('app data containers support folders, auto-detected libraries, conversion, 
 
     assert.equal((await portal('?folder='+docFolder)).json().breadcrumbs.at(-1).kind,'library');
 
-    console.log('Dashboard folder creation and uploads denied; scoped application library creation and eligible user deletion verified.');
+    // The app controls root access and folder grants. Legacy folders have no write grant.
+    assert.equal((await portal('/access')).json().rootWritable,false);
+    assert.equal((await portal('/access','PUT',{rootWritable:true})).status,405);
+    assert.equal((await app('/access','PUT',basicToken,{rootWritable:true})).status,200);
+    assert.equal((await portal('')).json().canCreate,true);
+    assert.equal((await portal('?folder='+docFolder)).json().canUpload,false);
+    assert.equal((await app('/folders/'+docFolder,'PATCH',pdfToken,{writable:true})).status,422);
+    const granted={browseable:true,editable:true,writable:true};
+    assert.equal((await app('/folders/'+docFolder,'PATCH',pdfToken,granted)).status,200);
+    assert.equal((await portal('/folders/'+docFolder,'PATCH',{writable:false})).status,403);
+    const reserve=(name,folder)=>portal('/uploads','POST',{name,size:pdf.length,folder});
+    const writePdf=path=>portal(path,'PUT',{position:0,content:pdf.toString('base64')});
+    const pending=await reserve('revoked.pdf',docFolder);
+    assert.equal(pending.status,201);
+    const pendingPath='/uploads/'+pending.json().id;
+    assert.equal((await app(pendingPath,'PUT',pdfToken,{position:0,content:pdf.toString('base64')})).status,404);
+    assert.equal((await writePdf(pendingPath)).status,200);
+    assert.equal((await app('/folders/'+docFolder,'PATCH',pdfToken,{writable:false})).status,200);
+    assert.equal((await writePdf(pendingPath)).status,403);
+    assert.equal((await portal(pendingPath,'POST',{})).status,403);
+    assert.equal((await portal(pendingPath,'DELETE')).status,200);
+    assert.equal((await app('/folders/'+docFolder,'PATCH',pdfToken,{writable:true})).status,200);
+    const upload=await reserve('granted.pdf',docFolder);
+    assert.equal(upload.status,201);
+    const uploadPath='/uploads/'+upload.json().id;
+    assert.equal((await writePdf(uploadPath)).status,200);
+    assert.equal((await portal(uploadPath,'POST',{})).json().folderKind,'pdfs');
+    assert.equal((await portal(uploadPath,'POST',{})).status,200);
+    assert.equal((await portal('?folder='+docFolder)).json().files[0].writable,true);
+    assert.equal((await reserve('GRANTED.pdf',docFolder)).status,409);
+
+    const root=await portal('/folders','POST',{name:'User folder'});
+    assert.equal(root.status,201);
+    const rootId=root.json().id;
+    const restricted=await app('/folders','POST',basicToken,{name:'Restricted',folder:rootId});
+    assert.equal(restricted.status,201);
+    const restrictedId=restricted.json().id;
+    assert.equal((await reserve('blocked.pdf',restrictedId)).status,403);
+    const itemPath='/'+upload.json().id;
+    assert.equal((await portal(itemPath,'PATCH',{folder:restrictedId})).status,403);
+    assert.equal((await portal(itemPath,'PATCH',{folder:rootId,writable:true})).status,403);
+    assert.equal((await portal(itemPath,'PATCH',{folder:rootId})).status,200);
+    assert.equal((await portal('/folders/'+rootId+'?recursive=1','DELETE')).status,403);
+    const other=await portal('/folders','POST',{name:'Destination'});
+    assert.equal(other.status,201);
+    assert.equal((await portal('/folders/'+rootId,'PATCH',{folder:other.json().id})).status,403);
+    assert.equal((await app('/access','PUT',basicToken,{rootWritable:false})).status,200);
+    assert.equal((await portal(itemPath,'PATCH',{folder:null})).status,403);
+    assert.equal((await portal('/folders','POST',{name:'Root revoked'})).status,403);
+    assert.equal((await app('/folders','POST',basicToken,{name:'App still owns root'})).status,201);
+    const music=await app('/folders','POST',musicToken,{name:'Music',kind:'music',...granted});
+    assert.equal(music.status,201);
+    const musicId=music.json().id;
+    const uploadToMusic=async(name,bytes)=>{
+      const draft=await portal('/uploads','POST',{name,size:bytes.length,folder:musicId});
+      assert.equal(draft.status,201);
+      const path='/uploads/'+draft.json().id;
+      assert.equal((await portal(path,'PUT',{position:0,content:bytes.toString('base64')})).status,200);
+      return {id:draft.json().id,path,commit:await portal(path,'POST',{})};
+    };
+    const incompatible=await uploadToMusic('bad.mp3',pdf);
+    assert.equal(incompatible.commit.status,422);
+    assert.equal((await portal(incompatible.path,'DELETE')).status,200);
+    const audio=await uploadToMusic('good.mp3',Buffer.from('ID3 synthetic header'));
+    assert.equal(audio.commit.status,201);
+    assert.equal((await portal('?folder='+musicId)).json().files[0].id,audio.id);
+    assert.equal((await app('/folders/'+musicId,'PATCH',musicToken,{editable:false})).status,200);
+    assert.equal((await portal('?folder='+musicId)).json().canUpload,false);
+
+
+    const notes=await app('/folders','POST',notesToken,{name:'Notes',kind:'notes'});
+    assert.equal(notes.status,201);
+    const note=await app('/uploads','POST',notesToken,{
+      name:'note.txt',size:3,folder:notes.json().id,browseable:true,editable:true,writable:true
+    });
+    assert.equal(note.status,201);
+    const noteId=note.json().id;
+    assert.equal((await app('/uploads/'+noteId,'PUT',notesToken,{position:0,content:'YWJj'})).status,200);
+    assert.equal((await app('/uploads/'+noteId,'POST',notesToken,{})).status,201);
+    assert.equal((await portal('/'+noteId,'PATCH',{text:'Edited by the account holder'})).status,200);
+    assert.equal((await app('/'+noteId,'PUT',notesToken,{browseable:true,editable:true,writable:false})).status,200);
+    assert.equal((await portal('/'+noteId,'PATCH',{text:'Denied edit'})).status,403);
 
     // Library folders honour Browseable for account holders: hidden folders and
     // their files stay unreachable until the app or dashboard exposes them.
@@ -617,6 +732,7 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     assert.equal((await app('/uploads/'+hiddenFileId,'PUT',photoToken,{position:0,content:jpg.toString('base64')})).status,200);
     assert.equal((await app('/uploads/'+hiddenFileId,'POST',photoToken,{})).status,201);
     assert.equal((await portal('?folder='+hiddenId)).status,404);
+    assert.equal((await portal('/'+hiddenFileId)).status,404);
     assert.ok(!(await portal('')).json().folders.some(folder=>folder.id===hiddenId));
     assert.equal((await app('/folders/'+hiddenId,'PATCH',basicToken,{browseable:true})).status,403);
     assert.equal((await app('/folders/'+hiddenId,'PATCH',photoToken,{browseable:'yes'})).status,422);

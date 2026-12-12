@@ -13,16 +13,21 @@ export type AppFileContainer = {
 };
 type Collection = { collection: string; records: number; bytes: number };
 type RecordEntry = { id: string; bytes: number };
-export type ContainerFile = {id:string;size:number;name:string;browseable?:boolean;editable?:boolean;favorite?:boolean};
-export type ContainerFolder = {id:string;name:string;kind?:LibraryKind;convertError?:string;size?:number;created?:number;browseable?:boolean};
-type FilePage = {files:ContainerFile[];folders?:ContainerFolder[];breadcrumbs?:ContainerFolder[];nextCursor:string|null};
+export type ContainerFile = {id:string;size:number;name:string;browseable?:boolean;editable?:boolean;writable?:boolean;favorite?:boolean};
+export type ContainerFolder = {id:string;name:string;kind?:LibraryKind;convertError?:string;size?:number;created?:number;browseable?:boolean;editable?:boolean;writable?:boolean};
+type FilePage = {files:ContainerFile[];folders?:ContainerFolder[];breadcrumbs?:ContainerFolder[];canUpload?:boolean;canCreate?:boolean;nextCursor:string|null};
 
 export function useContainerFiles(path:string,enabled:boolean,request:(path:string)=>Promise<FilePage>){
   const [page,setPage]=useState<FilePage>();
-  const [folderId,setFolderId]=useState<string|null>(null);
+  const [folderId,selectFolder]=useState<string|null>(null);
+  function setFolderId(id:string|null){
+    if(id===folderId)return;
+    setPage(undefined);
+    selectFolder(id);
+  }
   const [revision,setRevision]=useState(0);
   const [failure,setFailure]=useState('');
-  useEffect(()=>{setFolderId(null);},[path]);
+  useEffect(()=>{selectFolder(null);},[path]);
   useEffect(()=>{
     if(!enabled)return;
     let active=true;
@@ -35,12 +40,16 @@ export function useContainerFiles(path:string,enabled:boolean,request:(path:stri
   async function moreFiles(){
     if(!page?.nextCursor)return;
     const cursor=page.nextCursor;
-    setPage({...page,nextCursor:null});
+    const loadingPage={...page,nextCursor:null};
+    setPage(loadingPage);
     try{
       const sep=folderId?'?folder='+encodeURIComponent(folderId)+'&':'?';
       const result=await request(path+sep+'cursor='+encodeURIComponent(cursor));
-      setPage({files:[...page.files,...result.files],folders:page.folders,breadcrumbs:page.breadcrumbs,nextCursor:result.nextCursor});
-    }catch{setPage(page);setFailure('Could not load more files.');}
+      setPage(current=>current===loadingPage?{...result,files:[...page.files,...result.files]}:current);
+    }catch{
+      setPage(current=>current===loadingPage?page:current);
+      setFailure('Could not load more files.');
+    }
   }
   return {page,folderId,setFolderId,failure,moreFiles,reload:()=>setRevision(value=>value+1)};
 }

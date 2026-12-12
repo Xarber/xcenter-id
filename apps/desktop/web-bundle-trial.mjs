@@ -18,6 +18,7 @@ export async function startDashboardWithTrial({
   isQuitting,
   canReplace,
   onRecoveryState,
+  onDiagnostic=()=>{},
 
   // Test dependencies belong exclusively to the
   // main process, never to renderer IPC.
@@ -32,7 +33,8 @@ export async function startDashboardWithTrial({
     install,
     isQuitting,
     canReplace,
-    onRecoveryState
+    onRecoveryState,
+    onDiagnostic
   };
 
   if(prepared.trial!==true)
@@ -108,8 +110,31 @@ export async function startDashboardWithTrial({
             health
           });
 
-        if(!health||!assertHealthy())
+        if(!health||!assertHealthy()){
+          const snapshot=adapter.snapshot();
+
+          // Only structural health information.
+          // No URLs, document content, or account data.
+
+          onDiagnostic({
+            stage:'validate-dashboard',
+            event:'health-refused',
+            evidence:{
+              lifecycle:snapshot.lifecycle.state,
+              lifecyclePending:snapshot.lifecycle.pending,
+              ownership:snapshot.ownership.mode,
+              hasLoader:!!snapshot.ownership.loaderId,
+              ownershipClosed:snapshot.ownership.closed,
+              correlationPending:snapshot.correlation.pending,
+              correlationClosed:snapshot.correlation.closed,
+              verifiedScripts:snapshot.health.verifiedScripts,
+              blockedResources:snapshot.health.blockedResources,
+              healthySample:!!health
+            }
+          });
+
           throw new Error('Dashboard trial unhealthy');
+        }
 
         const result=await runtime.confirmTrial(
           digest,

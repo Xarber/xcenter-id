@@ -106,6 +106,10 @@ with zipfile.ZipFile(artifact) as archive:
             archive.read(app + "/Info.plist")
         )
 
+        assert info.get("XIDBinaryRevision") == expected["revision"], (
+            "Installed iOS binary revision mismatch"
+        )
+
         assert info["CFBundleIdentifier"] == \
             config["ios"]["bundleIdentifier"]
 
@@ -171,6 +175,20 @@ with zipfile.ZipFile(artifact) as archive:
 
         else:
             raise ValueError("Unsupported Android artifact")
+
+        revision_path = (
+            "assets/xid-binary-revision.txt"
+            if artifact.suffix == ".apk"
+            else "base/assets/xid-binary-revision.txt"
+        )
+
+        assert names.count(revision_path) == 1
+
+        assert archive.read(
+            revision_path
+        ).decode().strip() == expected["revision"], (
+            "Installed Android binary revision mismatch"
+        )
 
         assert names.count(fingerprint_path) == 1
 

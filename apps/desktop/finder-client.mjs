@@ -13,8 +13,13 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
   const pendingCollections=new Set();
   const pendingRecords=new Map();
   const staging=new Map();
-  const appPath=id=>'/account/app-files/'+containerId(id)[1]+(containerId(id)[2]?'/'+containerId(id)[2]:'');
-  const forbidden=()=>problem(403,'App containers can only change existing editable files.');
+  const appBase=client=>'/account/app-files/'+client;
+  const appPath=id=>{
+    const [,client,file,folder]=containerId(id);
+    return appBase(client)+(folder?'/folders/'+folder:file?'/'+file:'');
+  };
+  const appFolderId=(client,id)=>'app:'+client+':folder:'+id;
+  const forbidden=()=>problem(403,'This app container does not allow the operation.');
   let pingTask,pingUntil=0;
   async function confirmMount(){
     if(closed)throw problem(401,'Finder disconnected.');
@@ -37,15 +42,16 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
     }
     const apps=listing.appContainers??(await request('/account/files',{signal}).then(r=>r.json())).appContainers;
     const entries=(apps??[]).filter(app=>app.showInFiles&&/^[A-Za-z0-9_-]{1,100}$/.test(app.client))
-      .map(app=>({id:'app:'+app.client,name:String(app.name??'App storage').replace(/[\/\\:\x00-\x1f]/g,'_').replace(/^\.+/,'_')||'App storage',appContainer:true,icon:app.icon,size:app.visibleBytes??0,readable:app.canBrowse,manageable:app.canManage===true}));
+      .map(app=>({id:'app:'+app.client,name:String(app.name??'App storage').replace(/[\/\\:\x00-\x1f]/g,'_').replace(/^\.+/,'_')||'App storage',appContainer:true,icon:app.icon,size:app.visibleBytes??0,readable:app.canBrowse,manageable:app.canManage===true,canUpload:app.rootWritable===true,canCreate:app.rootWritable===true}));
     containerCache=entries;containerUntil=Date.now()+800;return entries;
   }
   async function appListing(id,signal,retry=true){
-    const app=(await containers(signal)).find(app=>app.id===id);
+    const [,client,,folderId]=containerId(id);
+    const app=(await containers(signal)).find(app=>app.id==='app:'+client);
     if(!app)throw problem(404,'App folder unavailable.');
     const files=[],folders=[];
-    if(app.manageable){
-      const client=containerId(id)[1];
+    let canUpload=false,canCreate=false;
+    if(app.manageable&&!folderId){
       let collections;
       try{({collections}=await appJson(recordsBase(client),{signal}));}
       catch(error){
@@ -68,13 +74,24 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
     if(app.readable){
       let cursor=null;
       do{
-        const page=await appJson(appPath(id)+(cursor?'?cursor='+encodeURIComponent(cursor):''),{signal});
-        files.push(...page.files.filter(file=>file.browseable||app.manageable).map(file=>({...file,editable:file.browseable&&file.editable,id:id+':'+file.id,revision:file.sha256})));
+        const query=new URLSearchParams();
+        if(folderId)query.set('folder',folderId);
+        if(cursor)query.set('cursor',cursor);
+        const page=await appJson(appBase(client)+(query.size?'?'+query:''),{signal});
+        if(!cursor){
+          canUpload=page.canUpload===true;
+          canCreate=page.canCreate===true;
+          folders.push(...(page.folders??[]).map(item=>({...item,id:appFolderId(client,item.id),
+            editable:item.browseable&&item.editable,canUpload:canUpload&&item.writable,
+            canCreate:canUpload&&item.writable&&!item.kind})));
+        }
+        files.push(...page.files.filter(file=>file.browseable||app.manageable).map(file=>({...file,
+          editable:file.browseable&&file.editable,id:app.id+':'+file.id,revision:file.sha256})));
         if(page.nextCursor&&page.nextCursor===cursor)throw problem(503,'Invalid file cursor.');
         cursor=page.nextCursor;
       }while(cursor);
     }
-    return {folders,files,app};
+    return {folders,files,app,canUpload,canCreate};
   }
   async function requireManage(client,signal,fresh=true){
     if(fresh)containerUntil=0;
@@ -256,6 +273,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
         return new Response(bytes);
       }
       if(containerId(id)){
+        if(!containerId(id)[2])throw problem(404,'App file unavailable.');
         const current=await appJson(appPath(id)+'?metadata=1',{signal});
         if(!current.browseable)await requireManage(containerId(id)[1],signal);
         return call(appPath(id),{signal});
@@ -264,9 +282,16 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
     },
     write:{
       cancelOpen,
-      async mkdir(folder,name,signal){
+      async mkdir(folder,name,signal,{binary=false}={}){
         if(containerId(folder)){
-          const client=containerId(folder)[1];
+          const [,client,,parent]=containerId(folder);
+          const listing=await appListing(folder,signal);
+          const explicitFolder=/\.(folder|library)$/i.test(name);
+          if(listing.canCreate&&(binary||parent||!listing.app.manageable||explicitFolder||!collectionName.test(name))){
+            const result=await appJson(appBase(client)+'/folders',{method:'POST',body:{name,folder:parent??null},signal});
+            return {...result,id:appFolderId(client,result.id)};
+          }
+          if(parent||binary||explicitFolder)throw forbidden();
           await requireManage(client,signal);
           if(!collectionName.test(name))throw problem(422,'Use letters, digits, hyphens or underscores for collection names.');
           if(pendingCollections.size>=100)throw problem(507,'Save records in the existing new collections first.');
@@ -290,13 +315,19 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
         if(recordId(folder))
           return putRecord(folder,name,entry,size,stream,signal);
 
-        if(containerId(folder))throw forbidden();
+        const appFolder=containerId(folder);
+        const appEntry=appFolder&&entry?containerId(entry.id):null;
+        if(appFolder&&(entry
+          ?!appEntry?.[2]||appEntry[1]!==appFolder[1]||!entry.writable||entry.name!==name
+          :!(await appListing(folder,signal)).canUpload))throw forbidden();
+
+        const replace=appEntry?.[2]??entry?.id;
+        const submit=appFolder?(path,options)=>appJson(appBase(appFolder[1])+path,options):json;
 
         if(!Number.isSafeInteger(size)||size<0)
           throw problem(400,'Invalid file size.');
 
         let transfer;
-        const replace=entry?.id;
         const started=performance.now();
 
         let initializeMs=0;
@@ -310,12 +341,12 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
         try{
           const initializeStarted=performance.now();
 
-          transfer=await json('/uploads',{
+          transfer=await submit('/uploads',{
             method:'POST',
-            body:{
+            body:appEntry?{size,replace,revision:entry.revision}:{
               name,
               size,
-              folder:folder??null,
+              folder:appFolder?(appFolder[3]??null):(folder??null),
               ...(entry?{
                 replace,
                 revision:entry.revision
@@ -371,7 +402,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
 
             requestCount++;
 
-            const result=await json(
+            const result=await submit(
               '/uploads/'+transfer.id,
               {
                 method:'PUT',
@@ -457,7 +488,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
 
           const commitStarted=performance.now();
 
-          const committed=await json(
+          const committed=await submit(
             '/uploads/'+transfer.id,
             {
               method:'POST',
@@ -482,10 +513,10 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
 
           sent=true;
 
-          return committed;
+          return appFolder?{...committed,id:'app:'+appFolder[1]+':'+committed.id}:committed;
         }catch(error){
           if(transfer?.id){
-            await json(
+            await submit(
               '/uploads/'+transfer.id,
               {
                 method:'DELETE',
@@ -528,7 +559,7 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
           await appJson(recordPath(entry.id),{method:'DELETE',body:{revision:Number(entry.revision)},signal});return;
         }
         if(containerId(entry.id)){
-          if(entry.directory||!entry.editable)throw forbidden();
+          if(!entry.editable||!(containerId(entry.id)[2]||containerId(entry.id)[3]))throw forbidden();
           await appJson(appPath(entry.id),{method:'DELETE',signal});return;
         }
         await mutate(entry,'delete',null,undefined,null,signal,entry.directory);
@@ -545,8 +576,14 @@ export async function openFinderClient(request,{showApproval,notifyReveal,onAppr
         }
         if(recordId(entry.id)||recordId(folder)||recordId(target?.id)||stageId(target?.id))throw forbidden();
         if(containerId(entry.id)||containerId(folder)||containerId(target?.id)){
-          if(entry.directory||!entry.editable||target||!containerId(entry.id)||containerId(entry.id)[1]!==containerId(folder)?.[1])throw forbidden();
-          await appJson(appPath(entry.id),{method:'PUT',body:{name},signal});return;
+          const source=containerId(entry.id),destination=containerId(folder);
+          if(!source||!(source[2]||source[3])||!entry.editable||target||source[1]!==destination?.[1]||destination[2])throw forbidden();
+          const listing=await appListing(folder,signal);
+          const alreadyThere=(entry.directory?listing.folders:listing.files).some(item=>item.id===entry.id);
+          if(!alreadyThere&&!entry.writable)throw forbidden();
+          await appJson(appPath(entry.id),{
+            method:source[3]||!alreadyThere?'PATCH':'PUT',body:{name,...(!alreadyThere?{folder:destination[3]??null}:{})},signal
+          });return;
         }
         if(entry.directory&&!entry.secure&&!target&&createdFolders.has(entry.id)&&await reveal(folder,name,signal)){
           // The server atomically rejects nonempty or revision-changed folders.
