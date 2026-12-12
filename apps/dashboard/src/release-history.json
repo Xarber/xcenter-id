@@ -1,8 +1,36 @@
 [
   {
+    "version": "1.11.0",
+    "date": "2026-12-12",
+    "revision": "ad4d51ca2083a8f83d477f23b01396aeeb74e567",
+    "title": "Internet Accounts and offline dashboard",
+    "status": "Development",
+    "features": [
+      [
+        "mail",
+        "Internet Accounts",
+        "Set up mail, calendars and contacts using one revocable app password."
+      ],
+      [
+        "storage",
+        "Open your dashboard offline",
+        "Browse saved account sections and see which files are available on this device."
+      ],
+      [
+        "history",
+        "Read a summary of your updates",
+        "See what changed across skipped releases, directly in What’s New."
+      ]
+    ],
+    "fixes": [
+      "Improve iOS sharing for batches of photos, mixed files and app packages.",
+      "Prepare square first-frame artwork for videos in iOS media controls."
+    ]
+  },
+  {
     "version": "1.10.2",
     "date": "2026-12-12",
-    "revision": "bbe114f30f33238ad360ef235c1eacf58a531571",
+    "revision": "2624f24e69af854b977655b11ae453e1ef54025a",
     "title": "Progressive video playback",
     "status": "Development",
     "features": [],

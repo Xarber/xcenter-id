@@ -1,6 +1,21 @@
 {
+  "1.11.0": {
+    "revision": "ad4d51ca2083a8f83d477f23b01396aeeb74e567",
+    "commits": [
+      {
+        "id": "b07af34bf56442e725f7bf1bfbe11aa64f45b8c0",
+        "title": "docs(release): record paired 1.10.2 production deployment",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "ad4d51ca2083a8f83d477f23b01396aeeb74e567",
+        "title": "feat(dashboard): add hosted Internet Accounts and offline dashboard access",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/DAV.md, docs/OFFLINE_MUSIC.md, services/api."
+      }
+    ]
+  },
   "1.10.2": {
-    "revision": "bbe114f30f33238ad360ef235c1eacf58a531571",
+    "revision": "2624f24e69af854b977655b11ae453e1ef54025a",
     "commits": [
       {
         "id": "37414fce39c422566459250ed5bc3300757171ac",
@@ -11,6 +26,16 @@
         "id": "bbe114f30f33238ad360ef235c1eacf58a531571",
         "title": "fix(media): show buffering and start progressive playback",
         "detail": "Changed areas: AGENTS.md, apps/dashboard, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "90b2c0d09ad9acd9b31f47584d8721da8b2bcdb7",
+        "title": "chore(release): prepare version 1.10.2 and build 64",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "2624f24e69af854b977655b11ae453e1ef54025a",
+        "title": "fix(backup): recognize verified versioned appliance staging",
+        "detail": "Changed areas: deploy/xcenter."
       }
     ]
   },
