@@ -61,6 +61,7 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
   const [poster,setPoster]=useState('');
   const [firstFrame,setFirstFrame]=useState(false);
   const [sourceReady,setSourceReady]=useState(false);
+  const [wantsPlay,setWantsPlay]=useState(false);
   const [sourceError,setSourceError]=useState(false);
   const [receiverReady,setReceiverReady]=useState(false);
 
@@ -77,6 +78,7 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
     setPoster('');
     setFirstFrame(false);
     setSourceReady(false);
+    setWantsPlay(false);
     setSourceError(false);
     setReceiverReady(false);
 
@@ -245,7 +247,29 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
   },[id,token,player,allowBackgroundVideo]);
 
   const duration=player.duration||0;
-  useEffect(()=>{if(paused)player.pause();},[paused,player]);
+  useEffect(()=>{
+    if(paused){
+      player.pause();
+      setWantsPlay(false);
+      return;
+    }
+    if(!wantsPlay||!sourceReady||status.status==='loading')return;
+    if(status.status!=='error')player.play();
+    setWantsPlay(false);
+  },[paused,player,sourceReady,status.status,wantsPlay]);
+  function togglePlayback(){
+    if(paused)return;
+    if(player.playing||wantsPlay){
+      setWantsPlay(false);
+      player.pause();
+    }else if(sourceReady&&status.status==='readyToPlay'){
+      const end=player.duration;
+      if(end>0&&player.currentTime>=end-.05)player.currentTime=0;
+      player.play();
+    }else{
+      setWantsPlay(true);
+    }
+  }
   useEffect(()=>{onTime(currentTime);onDuration(duration);},[currentTime,duration]);
   return <View style={{flex:1,minHeight:0}}>
     <Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?"Show preview controls":"Hide preview controls"} onPress={onToggleChrome}><View pointerEvents="none" style={{flex:1}}><VideoView
@@ -260,7 +284,7 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
       </View>}
     </View></Pressable>
     {!immersive&&<View style={{flexDirection:'row',alignItems:'center',gap:10,padding:10}}>
-      <Pressable accessibilityRole="button" accessibilityLabel={isPlaying?'Pause':'Play'} disabled={!sourceReady} onPress={()=>isPlaying?player.pause():player.play()}><Ionicons name={isPlaying?'pause':'play'} size={26} color="white"/></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={isPlaying||wantsPlay?'Pause':'Play'} disabled={paused||sourceError||status.status==='error'} onPress={togglePlayback} hitSlop={8}><Ionicons name={isPlaying||wantsPlay?'pause':'play'} size={26} color="white"/></Pressable>
       <Text style={{color:'white'}}>{durationLabel(currentTime)}</Text>
       <Pressable accessibilityRole="adjustable" accessibilityLabel="Seek" accessibilityActions={[{name:'increment'},{name:'decrement'}]} onAccessibilityAction={event=>{player.currentTime=Math.max(0,Math.min(duration,currentTime+(event.nativeEvent.actionName==='increment'?5:-5)));}} onLayout={e=>setWidth(e.nativeEvent.layout.width)} onPress={e=>{player.currentTime=Math.max(0,Math.min(duration,e.nativeEvent.locationX/width*duration));}} style={{flex:1,justifyContent:'center',height:40}}><View style={{height:4,borderRadius:2,backgroundColor:'#4d5a72'}}><View pointerEvents="none" style={{height:4,width:`${duration?Math.min(100,currentTime/duration*100):0}%`,backgroundColor:'white'}}/></View></Pressable>
       <Text style={{color:'white'}}>{durationLabel(duration)}</Text>
