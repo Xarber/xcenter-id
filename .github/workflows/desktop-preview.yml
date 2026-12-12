@@ -154,6 +154,7 @@ jobs:
           if [[ "$BUILD_ARGS" == *--x64* ]]; then arch=x86_64; fi
           clang -arch "$arch" -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount
           clang -arch "$arch" -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon
+          clang -arch "$arch" -fobjc-arc -framework AppKit -framework AVKit -framework AVFoundation -framework CoreMedia macos/airplay.m -o macos/xid-airplay
           bash macos/file-provider/compile.sh "$RUNNER_TEMP/xid-file-provider-$arch" "$arch"
       - uses: actions/download-artifact@v4
         with:
