@@ -1,4 +1,6 @@
-import NativeOfflineDownloads from './NativeOfflineDownloads';
+import {ordinaryOfflineDirectory} from './offline-file-index';
+import {saveNativeFileIndex} from './native-offline-music';
+import {useNativeFileDownloads} from './use-native-file-downloads';
 import type {FileViewMemory} from './file-view-memory';
 import DavContactLink from './DavContactLink';
 import FriendContactLink from './FriendContactLink';
@@ -186,6 +188,12 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [sharing,setSharing]=useState('');
   const [files,setFiles]=useState<Files|null>(null);
   const folder=fileNavigation?.folder??null;
+  const downloadsAllowed=section==='files'&&!!account.id&&!!files&&
+    (folder===null||files.breadcrumbs.at(-1)?.id===folder)&&
+    !files.breadcrumbs.some(item=>item.secure||item.hidden);
+  const downloads=useNativeFileDownloads(account.id??'',token,folder,downloadsAllowed,
+    files?.breadcrumbs.at(-1)?.kind==='music'?'music':'file',report);
+
   const selection=useFileSelection(token+':'+section+':'+(folder??''));
   const [thumbnailAction,setThumbnailAction]=useState<{item:Entry;action:'rename'|'share'}|null>(null);
   const [thumbnailName,setThumbnailName]=useState('');
@@ -197,7 +205,13 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     const target=visibleFolder.current;
     try{
       const next=await api('files'+(target?'?folder='+encodeURIComponent(target):''));
-      if(visibleFolder.current===target)setFiles(next);
+      if(visibleFolder.current===target){
+        setFiles(next);
+        if(section==='files'&&account.id){
+          const index=ordinaryOfflineDirectory(target,next);
+          if(index)void saveNativeFileIndex(account.id,token,index).catch(()=>{});
+        }
+      }
     }catch(error){
       if(visibleFolder.current===target&&error instanceof AccountRequestError&&[403,404,423].includes(error.status))setFiles(null);
       throw error;
@@ -824,6 +838,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         const actions=[
           {text:'Select',onPress:()=>{setCreatingFolder(false);setRenameEntry(null);setSharing('');selection.select([{...item,folder:isFolder}]);}},
           {text:'Rename',onPress:()=>{const rename=()=>{if(photoLibrary&&!isFolder){setThumbnailName(item.name);setThumbnailAction({item,action:'rename'});return;}setCreatingFolder(false);setRenameEntry(item);};if(item.secure)openSecureFiles(item.id,false,item.hidden);else rename();}},
+          ...(!isFolder&&downloadsAllowed?[{text:downloads.saved.has(item.id)?'Remove local download':'Keep downloaded',onPress:()=>void downloads.toggle(item)}]:[]),
           ...(!isFolder&&!files?.breadcrumbs.some(ancestor=>ancestor.secure)?[{text:'Share',onPress:()=>{if(photoLibrary)setThumbnailAction({item,action:'share'});else setSharing(value=>value===item.id?'':item.id);}}]:[]),
           {text:'Move',onPress:()=>item.secure?openSecureFiles(item.id,false,item.hidden):chooseMove(item,isFolder)},
           {text:'Delete',style:'destructive' as const,onPress:()=>{const remove=()=>confirm(isFolder?'Remove folder and contents?':'Remove file?',isFolder?'This permanently removes the folder and everything inside it.':'This permanently removes the file.',()=>run(()=>mutate('files/'+(isFolder?'folders/':'')+item.id+(isFolder?'?recursive=1':''),{},'DELETE'),isFolder?'Folder removed.':'File removed.'));if(item.secure)openSecureFiles(item.id,false,item.hidden);else remove();}},
@@ -958,6 +973,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         })}</View>}
         {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files" request={api} canEdit={!busy}
           selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
+          onItemMenu={item=>menuProps(item,false).onLongPress()}
           onOpenPreview={fileNavigation.openPreview?(item,queueFavoritesOnly,queueItems)=>fileNavigation.openPreview!({item,kind:folderKind,items:queueItems??files?.files??[],token,queueFavoritesOnly,
             draftFolder:folder&&files?.breadcrumbs.at(-1)?.id===folder&&!privateFileView?folder:undefined,
             musicLibraryId:(folderKind==='music'||folderKind==='recordings')&&folder&&
@@ -972,9 +988,10 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           onDelete={item=>confirm('Remove file?','This permanently removes the file.',()=>run(()=>mutate('files/'+item.id,{},'DELETE'),'File removed.'))}
           onCreateNote={async(name,noteContent)=>{const b64=btoa(unescape(encodeURIComponent(noteContent)));await api('files',{name,folder,content:b64},'POST');await refreshFiles();}}
           onRefresh={refreshFiles} colors={colors}/>}
-        {account.id&&files&&!files.breadcrumbs.some(item=>item.secure||item.hidden)&&
-          <NativeOfflineDownloads key={account.id+'/'+(folder??'root')} owner={account.id} token={token} folder={folder}
-            storage={folderKind==='music'?'music':'file'} items={files.files} colors={colors}/>}
+        {downloads.progress&&<View style={styles.actions}>
+          <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{downloads.progress.name} · {Math.floor(downloads.progress.received/Math.max(1,downloads.progress.size)*100)}%</Text>
+          {button('Cancel download',downloads.cancel)}
+        </View>}
         <View style={styles.actions}>{selection.selection?<>{button(selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All',()=>selection.select(picked.length===selectable.length?[]:selectable),selection.working)}{button('Cancel',selection.cancel,selection.working)}<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{picked.length} selected</Text></>:button('Select',()=>{setCreatingFolder(false);setRenameEntry(null);setSharing('');selection.select([]);},!selectable.length||busy)}</View>
         {selection.selection&&<View style={styles.actions}>
           {button('Move',()=>{setMoveTarget(folder);void api('files/destinations').then(result=>{setFileDestinations(result.folders);setBulkAction('move');}).catch(report);},!canMutate||selection.working)}
@@ -1544,7 +1561,7 @@ function NativePhotoViewer({items,selected,token,close,select,download,folder,se
         if(nextWidth>0&&Math.abs(nextWidth-viewerWidth)>1)setViewerWidth(nextWidth);
         if(nextHeight>0&&Math.abs(nextHeight-viewerHeight)>1)setViewerHeight(nextHeight);
       }}>
-      <FlatList key={'pager-'+Math.round(pageWidth)} ref={list} horizontal pagingEnabled snapToInterval={pageWidth} snapToAlignment="start" decelerationRate="fast" data={items} extraData={`${immersive}:${index}:${Math.round(pageHeight)}`} keyExtractor={file=>file.id} initialScrollIndex={index}
+      <FlatList key={'pager-'+Math.round(pageWidth)} ref={list} horizontal pagingEnabled snapToInterval={pageWidth} snapToAlignment="start" decelerationRate="fast" data={items} extraData={`${immersive}:${index}:${Math.round(pageHeight)}:${action??''}`} keyExtractor={file=>file.id} initialScrollIndex={index}
         getItemLayout={(_data,i)=>({length:pageWidth,offset:pageWidth*i,index:i})} showsHorizontalScrollIndicator={false}
         initialNumToRender={2} maxToRenderPerBatch={3} windowSize={3} style={{flex:1}} scrollEnabled={!action}
         onMomentumScrollEnd={event=>{const next=items[Math.round(event.nativeEvent.contentOffset.x/pageWidth)];if(next)select(next.id);}}

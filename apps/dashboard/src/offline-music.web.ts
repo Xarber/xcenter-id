@@ -1,3 +1,4 @@
+import type {OfflineDirectory} from './offline-file-index';
 import {api} from './web-account';
 
 export type OfflineTrack={
@@ -13,6 +14,7 @@ type Vault={epoch:string;salt:Uint8Array<ArrayBuffer>;iv:Uint8Array<ArrayBuffer>
 type StoredKey=StoreKey|Vault;
 const openVaults=new Map<string,StoreKey>();
 const activeVaultKey='xid.offline.active-vault';
+const offlineExpiryKey='xid.offline.session-expiry';
 let selection=0;
 let selectedOwner:string|undefined;
 type Cipher={id:string;encrypted:ArrayBuffer;iv:Uint8Array<ArrayBuffer>};
@@ -29,12 +31,15 @@ const finished=(tx:IDBTransaction)=>new Promise<void>((resolve,reject)=>{
 let dbTask:Promise<IDBDatabase>|undefined;
 function open(){
   if(!dbTask){
-    const req=indexedDB.open(databaseName,1);
+    const req=indexedDB.open(databaseName,2);
     req.onupgradeneeded=()=>{
       const db=req.result;
-      db.createObjectStore('keys');
-      db.createObjectStore('tracks').createIndex('owner','owner');
-      db.createObjectStore('files');
+      if(!db.objectStoreNames.contains('keys')){
+        db.createObjectStore('keys');
+        db.createObjectStore('tracks').createIndex('owner','owner');
+        db.createObjectStore('files');
+      }
+      if(!db.objectStoreNames.contains('listings'))db.createObjectStore('listings').createIndex('owner','owner');
     };
     dbTask=result(req).catch(error=>{dbTask=undefined;throw error;});
   }
@@ -61,7 +66,7 @@ function usableKey(owner:string,stored:StoredKey|undefined){
 async function keyFor(owner:string,create=false){
   const stored=await storedKey(owner);
   const key=usableKey(owner,stored);
-  if(stored&&!key)throw new Error('Unlock offline downloads in Settings.');
+  if(stored&&!key)throw new Error('Unlock your previous downloads once in Settings to migrate them.');
   if(key||!create)return key;
   const db=await open();
   const fresh={key:await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']),
@@ -85,34 +90,11 @@ async function deriveVaultKey(passphrase:string,salt:Uint8Array<ArrayBuffer>){
 
 const vaultAAD=(owner:string,epoch:string)=>new TextEncoder().encode(JSON.stringify(['xid.offline.vault.v1',owner,epoch]));
 
-export async function initializeOfflineVault(owner:string,passphrase:string){
-  if(!validId(owner)||passphrase.length<12||passphrase.length>256)throw new Error('Use an offline passphrase with 12 to 256 characters.');
-  if(selectedOwner!==owner)throw new Error('Sign in before enabling offline reopening.');
-  const generation=selection;
-  const salt=crypto.getRandomValues(new Uint8Array(16));
-  const iv=crypto.getRandomValues(new Uint8Array(12));
-  const epoch=crypto.randomUUID();
-  const key=await deriveVaultKey(passphrase,salt);
-  const check=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:vaultAAD(owner,epoch)},key,new Uint8Array([1]));
-  const db=await open();
-  const tx=db.transaction(['keys','tracks'],'readwrite');
-  const done=finished(tx);
-  const tracks=tx.objectStore('tracks').index('owner').count(owner);
-  tracks.onsuccess=()=>{
-    if(tracks.result){tx.abort();return;}
-    tx.objectStore('keys').put({epoch,salt,iv,check},owner);
-  };
-  try{await done;}catch{throw new Error('Remove existing downloads before setting a new offline passphrase.');}
-  if(generation!==selection)throw new Error('The active account changed.');
-  openVaults.set(owner,{epoch,key});
-  localStorage.setItem(activeVaultKey,owner);
-}
-
-export async function unlockOfflineVault(owner:string,passphrase:string){
+async function unlockOfflineVault(owner:string,passphrase:string){
   if(!validId(owner)||passphrase.length<12||passphrase.length>256)throw new Error('Could not unlock offline downloads.');
   const generation=selection;
   const stored=await storedKey(owner);
-  if(!stored||'key' in stored)throw new Error('Offline reopening needs a passphrase set in Settings.');
+  if(!stored||'key' in stored)throw new Error('No previous offline passphrase is needed.');
   const key=await deriveVaultKey(passphrase,stored.salt);
   try{await crypto.subtle.decrypt({name:'AES-GCM',iv:stored.iv,additionalData:vaultAAD(owner,stored.epoch)},key,stored.check);}
   catch{throw new Error('The offline passphrase is incorrect.');}
@@ -125,17 +107,81 @@ export function offlineVaultOwner(){
   catch{return null;}
 }
 
-export function selectOfflineVaultOwner(owner?:string){
+export function offlineSessionExpiry(owner:string){
+  try{
+    if(offlineVaultOwner()!==owner)return 0;
+    const value=Number(localStorage.getItem(offlineExpiryKey));
+    return Number.isSafeInteger(value)&&value>Date.now()?value:0;
+  }catch{return 0;}
+}
+
+export function selectOfflineVaultOwner(owner?:string,expires?:number){
   if(selectedOwner!==owner){selection++;selectedOwner=owner;}
-  const generation=selection;
   const previous=offlineVaultOwner();
-  if(previous&&previous!==owner){
-    openVaults.delete(previous);
-    try{localStorage.removeItem(activeVaultKey);}catch{}
-  }
-  if(owner)void storedKey(owner).then(key=>{
-    if(generation===selection&&key&&!('key' in key))localStorage.setItem(activeVaultKey,owner);
-  }).catch(()=>{});
+  if(previous&&previous!==owner)openVaults.delete(previous);
+  try{
+    if(owner&&validId(owner)){
+      localStorage.setItem(activeVaultKey,owner);
+      if(expires&&Number.isSafeInteger(expires))localStorage.setItem(offlineExpiryKey,String(expires));
+      else if(previous!==owner)localStorage.removeItem(offlineExpiryKey);
+    }else{
+      localStorage.removeItem(activeVaultKey);
+      localStorage.removeItem(offlineExpiryKey);
+    }
+  }catch{}
+}
+
+export async function migrateOfflineVault(owner:string,passphrase:string){
+  if(selectedOwner!==owner||!offlineSessionExpiry(owner))throw new Error('Reconnect to migrate your downloads.');
+  await unlockOfflineVault(owner,passphrase);
+  const key=openVaults.get(owner);
+  if(!key||selectedOwner!==owner)throw new Error('The active account changed.');
+  const db=await open();
+  if(selectedOwner!==owner)throw new Error('The active account changed.');
+  const tx=db.transaction('keys','readwrite');
+  const done=finished(tx);
+  const store=tx.objectStore('keys');
+  const read=store.get(owner);
+  read.onsuccess=()=>{
+    if(read.result?.epoch===key.epoch&&selectedOwner===owner)store.put(key,owner);
+    else tx.abort();
+  };
+  await done;
+  lockOfflineVault(owner);
+}
+
+const listingKey=(owner:string,folder:string|null)=>owner+'/'+(folder??'root');
+const listingAAD=(key:string)=>new TextEncoder().encode('xid-file-index-v1:'+key);
+
+export async function saveWebFileIndex(owner:string,listing:OfflineDirectory){
+  if(selectedOwner!==owner||!offlineSessionExpiry(owner))return;
+  const key=await keyFor(owner,true);
+  if(!key)return;
+  const id=listingKey(owner,listing.folder);
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:listingAAD(id)},
+    key.key,new TextEncoder().encode(JSON.stringify(listing)));
+  const db=await open();
+  if(selectedOwner!==owner||!offlineSessionExpiry(owner))return;
+  const tx=db.transaction('listings','readwrite');
+  const done=finished(tx);
+  tx.objectStore('listings').put({owner,encrypted,iv,epoch:key.epoch},id);
+  await done;
+}
+
+export async function readWebFileIndex(owner:string,folder:string|null){
+  if(!offlineSessionExpiry(owner))return null;
+  const db=await open();
+  const id=listingKey(owner,folder);
+  const [record,stored]=await Promise.all([
+    result(db.transaction('listings').objectStore('listings').get(id)),storedKey(owner)
+  ]);
+  const key=usableKey(owner,stored);
+  if(!key||record?.epoch!==key.epoch)return null;
+  const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:record.iv,additionalData:listingAAD(id)},key.key,record.encrypted);
+  if(!offlineSessionExpiry(owner))return null;
+  const listing=JSON.parse(new TextDecoder().decode(bytes)) as OfflineDirectory;
+  return listing.folder===folder?listing:null;
 }
 
 export function lockOfflineVault(owner:string){openVaults.delete(owner);}
@@ -165,9 +211,11 @@ export async function clearOfflineTracks(owner:string){
     try{localStorage.removeItem(activeVaultKey);}catch{}
   }
   const db=await open();
-  const tx=db.transaction(['tracks','files','keys'],'readwrite');
+  const tx=db.transaction(['tracks','files','keys','listings'],'readwrite');
   const done=finished(tx);
   tx.objectStore('keys').delete(owner);
+  const listings=tx.objectStore('listings').index('owner').openCursor(owner);
+  listings.onsuccess=()=>{const entry=listings.result;if(entry){entry.delete();entry.continue();}};
   const records=tx.objectStore('tracks');
   const blobs=tx.objectStore('files');
   const cursor=records.index('owner').openCursor(owner);
@@ -185,7 +233,7 @@ function safeDescriptor(value:any,owner:string,folder:string|null,id:string,stor
   if(value?.owner!==owner||value.id!==id||value.folder!==folder||(value.kind==='music')!==(storage==='music')||
     !validId(id)||folder!==null&&!validId(folder)||typeof value.name!=='string'||value.name.length>200||
     !/^[a-f0-9]{64}$/.test(value.sha256??'')||!Number.isSafeInteger(value.size)||value.size<1||value.size>maximumFile||
-    !Number.isSafeInteger(value.leaseExpiresAt)||value.leaseExpiresAt<=Date.now()||value.leaseExpiresAt>Date.now()+86460_000){
+    !Number.isSafeInteger(value.leaseExpiresAt)||value.leaseExpiresAt<=Date.now()||value.leaseExpiresAt>Date.now()+31*24*60*60*1000){
     throw new Error('This file is unavailable for offline storage or exceeds 32 MB.');
   }
   return value;
@@ -193,7 +241,7 @@ function safeDescriptor(value:any,owner:string,folder:string|null,id:string,stor
 
 export async function downloadOfflineTrack(owner:string,folder:string|null,id:string,signal:AbortSignal,
   progress:(received:number,size:number)=>void,storage:'music'|'file'='music'){
-  const descriptor=safeDescriptor(await api('files/'+id+'?offlineDescriptor=1',undefined,'GET',signal),owner,folder,id,storage);
+  const descriptor=safeDescriptor(await api('files/'+id+'?offlineDescriptor=2',undefined,'GET',signal),owner,folder,id,storage);
   const key=await keyFor(owner,true);
   if(!key)throw new Error('Could not open private offline storage.');
   const response=await fetch('/account/files/'+id+(storage==='music'?'?media=1':''),{cache:'no-store',signal,redirect:'error'});
@@ -216,7 +264,7 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
     byte=>byte.toString(16).padStart(2,'0')).join('');
   if(digest!==descriptor.sha256)throw new Error('The downloaded bytes did not match the file.');
-  const fresh=safeDescriptor(await api('files/'+id+'?offlineDescriptor=1',undefined,'GET',signal),owner,folder,id,storage);
+  const fresh=safeDescriptor(await api('files/'+id+'?offlineDescriptor=2',undefined,'GET',signal),owner,folder,id,storage);
   if(fresh.sha256!==digest)throw new Error('The file changed during the download.');
   const track:OfflineTrack={id,owner,folder,name:fresh.name,sha256:digest,size:received,leaseExpiresAt:fresh.leaseExpiresAt,mime,
     ...(storage==='file'?{storage}:{})};
@@ -258,14 +306,17 @@ async function offlineSource(owner:string,folder:string|null,id:string,storage:'
   const key=usableKey(owner,stored);
   if(!key||!track||track.owner!==owner||track.folder!==folder||(track.storage??'music')!==storage||
     track.leaseExpiresAt<=Date.now()||!file)return null;
-  if(navigator.onLine){
-    const fresh=safeDescriptor(await api('files/'+id+'?offlineDescriptor=1'),owner,folder,id,storage);
+  const connected=navigator.onLine&&!/\bXCenterIDOffline\/1\b/.test(navigator.userAgent);
+  const expiry=connected?track.leaseExpiresAt:offlineSessionExpiry(owner);
+  if(!expiry)return null;
+  if(connected){
+    const fresh=safeDescriptor(await api('files/'+id+'?offlineDescriptor=2'),owner,folder,id,storage);
     if(fresh.sha256!==track.sha256)return null;
   }
   const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:file.iv,additionalData:aad(track)},key.key,file.encrypted);
-  if(bytes.byteLength!==track.size||track.leaseExpiresAt<=Date.now()||(await keyFor(owner))?.epoch!==key.epoch)return null;
+  if(bytes.byteLength!==track.size||Math.min(expiry,track.leaseExpiresAt)<=Date.now()||(await keyFor(owner))?.epoch!==key.epoch)return null;
   const url=URL.createObjectURL(new Blob([bytes],{type:track.mime}));
-  return {url,expires:track.leaseExpiresAt,sha256:track.sha256,dispose:()=>URL.revokeObjectURL(url)};
+  return {url,expires:Math.min(expiry,track.leaseExpiresAt),sha256:track.sha256,dispose:()=>URL.revokeObjectURL(url)};
 }
 
 export const offlineMusicSource=(owner:string,folder:string,id:string)=>offlineSource(owner,folder,id,'music');

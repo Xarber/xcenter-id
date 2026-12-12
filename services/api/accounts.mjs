@@ -510,7 +510,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       }
       const saved = profile(active.owner);
       const { picture, ...details } = saved ?? {};
-      return { account: {
+      return { sessionExpiresAt: active.expires, account: {
         id:active.owner,
         name: account.get(active.owner).name,
         profile: saved ? { ...details, hasPicture:!!picture } : null,

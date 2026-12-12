@@ -2,21 +2,39 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {AppState,Image,Pressable,ScrollView,Text,View} from 'react-native';
 import {createAudioPlaylist,setAudioModeAsync,type AudioPlaylist,type AudioPlaylistStatus} from 'expo-audio';
 import type {DashboardTheme} from './native-surfaces';
+import {scheduleOfflineExpiry,type OfflineDirectory} from './offline-file-index';
+import {offlineDownloadState} from './offline-download-state';
 import {durationLabel} from './media-library';
 import {formatBytes} from './storage-summary';
 import LyricsPanel from './LyricsPanel';
-import {exportNativeOfflineFile,getNativeOfflineArtwork,getNativeOfflineSource,removeNativeTrack,type DeviceOfflineTrack} from './native-offline-music';
+import {readNativeFileIndex,exportNativeOfflineFile,getNativeOfflineArtwork,getNativeOfflineSource,removeNativeTrack,type DeviceOfflineTrack} from './native-offline-music';
 
-export default function OfflineMusicHome({token,tracks,colors,reconnect,forget}:{
-  token:string;tracks:DeviceOfflineTrack[];colors:DashboardTheme;reconnect:()=>void;forget:()=>void;
+export default function OfflineMusicHome({token,owner,expires,tracks,colors,reconnect,forget}:{
+  token:string;owner?:string;expires?:number;tracks:DeviceOfflineTrack[];colors:DashboardTheme;reconnect:()=>void;forget:()=>void;
 }){
   const [available,setAvailable]=useState(tracks);
+  const [path,setPath]=useState<(string|null)[]>([null]);
+  const [listing,setListing]=useState<OfflineDirectory|null>(null);
+  const folder=path.at(-1)??null;
+  useEffect(()=>{
+    let current=true;
+    setListing(null);
+    if(owner&&expires&&expires>Date.now()){
+      void readNativeFileIndex(owner,token,folder).then(index=>{
+        if(current&&expires>Date.now())setListing(index);
+      }).catch(()=>{});
+    }
+    const cancelExpiry=expires?scheduleOfflineExpiry(expires,()=>{
+      if(current){stop();setStatus(undefined);setListing(null);setAvailable([]);}
+    }):undefined;
+    return ()=>{current=false;cancelExpiry?.();};
+  },[owner,token,folder,expires]);
   const [status,setStatus]=useState<AudioPlaylistStatus>();
   const [currentTrack,setCurrentTrack]=useState<DeviceOfflineTrack>();
   const [artwork,setArtwork]=useState<string|null>(null);
   const [showLyrics,setShowLyrics]=useState(false);
   const [error,setError]=useState('');
-  const session=useRef<{playlist:AudioPlaylist;listener:{remove:()=>void};expires:number;timer:ReturnType<typeof setTimeout>}|undefined>(undefined);
+  const session=useRef<{playlist:AudioPlaylist;listener:{remove:()=>void};expires:number;cancelExpiry:()=>void}|undefined>(undefined);
   const generation=useRef(0);
   const exportRequest=useRef<AbortController|null>(null);
 
@@ -25,7 +43,7 @@ export default function OfflineMusicHome({token,tracks,colors,reconnect,forget}:
     const current=session.current;
     session.current=undefined;
     if(current){
-      clearTimeout(current.timer);
+      current.cancelExpiry();
       current.listener.remove();
       try{current.playlist.pause();}catch{}
       try{current.playlist.clearLockScreenControls();}catch{}
@@ -69,22 +87,22 @@ export default function OfflineMusicHome({token,tracks,colors,reconnect,forget}:
       if(index<0)throw new Error('Refresh this download while connected.');
       await setAudioModeAsync({playsInSilentMode:true,shouldPlayInBackground:true,interruptionMode:'doNotMix'});
       if(started!==generation.current)return;
-      const expires=Math.min(...files.map(item=>item.track.leaseExpiresAt));
-      if(expires<=Date.now())throw new Error('The offline download expired.');
+      const playbackExpiry=Math.min(expires??Infinity,...files.map(item=>item.track.leaseExpiresAt));
+      if(playbackExpiry<=Date.now())throw new Error('The offline download expired.');
       const playlist=createAudioPlaylist({
         sources:files.map(item=>({uri:item.uri,name:item.track.name})),updateInterval:250,
       });
       const listener=playlist.addListener('playlistStatusUpdate',next=>{
         if(session.current?.playlist!==playlist)return;
-        if(expires<=Date.now()){stop();setStatus(undefined);return;}
+        if(playbackExpiry<=Date.now()){stop();setStatus(undefined);return;}
         setCurrentTrack(files[next.currentIndex]?.track??selected);
         setStatus(next);
       });
-      const timer=setTimeout(()=>{
+      const cancelExpiry=scheduleOfflineExpiry(playbackExpiry,()=>{
         if(session.current?.playlist!==playlist)return;
         stop();setStatus(undefined);setError('The download expired. Reconnect to refresh it.');
-      },expires-Date.now());
-      session.current={playlist,listener,expires,timer};
+      });
+      session.current={playlist,listener,expires:playbackExpiry,cancelExpiry};
       playlist.skipTo(index);
       playlist.setActiveForLockScreen(true,{title:selected.title??selected.name,artist:selected.artist,albumTitle:selected.album},
         {showNextTrack:true,showPreviousTrack:true});
@@ -114,7 +132,7 @@ export default function OfflineMusicHome({token,tracks,colors,reconnect,forget}:
     });
   }
   return <ScrollView contentContainerStyle={{padding:18,gap:12}}>
-    <Text accessibilityRole="header" style={{fontSize:24,fontWeight:'700',color:colors.ink}}>Downloads</Text>
+    <Text accessibilityRole="header" style={{fontSize:24,fontWeight:'700',color:colors.ink}}>{listing?.name??'Your files'}</Text>
     <Text style={{color:colors.muted}}>Offline · {formatBytes(available.reduce((sum,track)=>sum+track.size,0))}</Text>
     <View style={{flexDirection:'row',flexWrap:'wrap'}}>
       {button('Reconnect',()=>{stop();setStatus(undefined);reconnect();})}
@@ -138,16 +156,24 @@ export default function OfflineMusicHome({token,tracks,colors,reconnect,forget}:
         {button('Forward 15 seconds',()=>void session.current?.playlist.seekTo(Math.min(status.duration,status.currentTime+15)).catch(()=>{}))}
       </View>
     </View>}
-    {available.map(track=><View key={track.id} style={{flexDirection:'row',alignItems:'center',borderBottomWidth:1,borderColor:colors.line}}>
-      <Text style={{color:colors.ink,flex:1}}>{track.name}</Text>
-      {track.storage==='file'?button('Save a copy',()=>exportFile(track)):button('Play',()=>void play(track))}
-      {button('Remove download',()=>{
-        stop();setStatus(undefined);
-        void removeNativeTrack(track.owner,token,track.id).then(()=>{
-          setAvailable(rows=>rows.filter(item=>item.id!==track.id));
-        }).catch(()=>setError('Could not remove the download.'));
-      })}
+    {path.length>1&&button('Back',()=>setPath(prior=>prior.slice(0,-1)))}
+    {listing?.folders.map(item=><View key={item.id}>
+      {button(item.name,()=>setPath(prior=>[...prior,item.id]))}
     </View>)}
-    {!available.length&&<Text style={{color:colors.muted}}>Reconnect to refresh your downloads.</Text>}
+    {(listing?.files??(folder===null?available:[])).map(item=>{
+      const track=available.find(download=>download.id===item.id);
+      const downloaded=!!track&&offlineDownloadState(track,item)==='downloaded';
+      return <View key={item.id} style={{flexDirection:'row',alignItems:'center',borderBottomWidth:1,borderColor:colors.line}}>
+        <Text style={{color:colors.ink,flex:1}}>{item.name}{downloaded?' · Downloaded':' · Online only'}</Text>
+        {downloaded&&(track.storage==='file'?button('Save a copy',()=>exportFile(track)):button('Play',()=>void play(track)))}
+        {track&&button('Remove local download',()=>{
+          stop();setStatus(undefined);
+          void removeNativeTrack(track.owner,token,track.id).then(()=>{
+            setAvailable(rows=>rows.filter(item=>item.id!==track.id));
+          }).catch(()=>setError('Could not remove the download.'));
+        })}
+      </View>;
+    })}
+    {!listing&&!available.length&&<Text style={{color:colors.muted}}>Open this folder while connected to see its file list offline.</Text>}
   </ScrollView>;
 }

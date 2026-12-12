@@ -1,114 +1,93 @@
 import {useEffect,useRef,useState} from 'react';
-import {initializeOfflineVault,listOfflineTracks,lockOfflineVault,offlineFileSource,
-  offlineMusicSource,offlineVaultOwner,offlineVaultStatus,unlockOfflineVault,type OfflineTrack} from './offline-music.web';
+import {listOfflineTracks,migrateOfflineVault,offlineFileSource,offlineMusicSource,offlineSessionExpiry,
+  offlineVaultOwner,offlineVaultStatus,readWebFileIndex,removeOfflineTrack,type OfflineTrack} from './offline-music.web';
+import {offlineDownloadState} from './offline-download-state';
+import type {OfflineDirectory} from './offline-file-index';
 
 export function OfflineVaultSettings({owner}:{owner:string}){
-  const [status,setStatus]=useState<Awaited<ReturnType<typeof offlineVaultStatus>>>();
+  const [legacy,setLegacy]=useState(false);
   const [passphrase,setPassphrase]=useState('');
-  const [confirmation,setConfirmation]=useState('');
   const [message,setMessage]=useState('');
   const [busy,setBusy]=useState(false);
-  useEffect(()=>{void offlineVaultStatus(owner).then(setStatus).catch(()=>setMessage('Offline storage is unavailable in this browser.'));},[owner]);
-  async function submit(){
-    setBusy(true);setMessage('');
-    try{
-      if(status?.enabled)await unlockOfflineVault(owner,passphrase);
-      else{
-        if(passphrase!==confirmation)throw new Error('The offline passphrases must match.');
-        await initializeOfflineVault(owner,passphrase);
-      }
-      setPassphrase('');setConfirmation('');
-      setStatus(await offlineVaultStatus(owner));
-    }catch(error){setMessage(error instanceof Error?error.message:'Could not prepare offline access.');}
-    finally{setBusy(false);}
-  }
+  useEffect(()=>{
+    let current=true;
+    void offlineVaultStatus(owner).then(value=>{if(current)setLegacy(value.enabled);}).catch(()=>{});
+    return ()=>{current=false;};
+  },[owner]);
+  if(!legacy)return null;
   return <section className="xc-card xc-pad xc-stack">
-    <h2>Offline reopening</h2>
-    <p>Set an offline passphrase to reopen downloaded files after closing the browser. Download access expires after 24 hours.</p>
-    {status?.unlocked?<><p>Offline downloads unlocked in this tab.</p>
-      <button type="button" className="xc-button xc-secondary" onClick={()=>{lockOfflineVault(owner);void offlineVaultStatus(owner).then(setStatus);}}>Lock downloads</button>
-    </>:status&&!status.enabled&&status.downloads>0?
-      <p>Remove your existing downloads before setting an offline passphrase, then download the files again.</p>:
-      status&&<form className="xc-stack" onSubmit={event=>{event.preventDefault();void submit();}}>
-        <label>Offline passphrase<input type="password" minLength={12} maxLength={256} required autoComplete={status.enabled?'current-password':'new-password'}
-          value={passphrase} onChange={event=>setPassphrase(event.currentTarget.value)}/></label>
-        {!status.enabled&&<label>Confirm offline passphrase<input type="password" minLength={12} maxLength={256} required autoComplete="new-password"
-          value={confirmation} onChange={event=>setConfirmation(event.currentTarget.value)}/></label>}
-        <button className="xc-button xc-primary" disabled={busy}>{status.enabled?'Unlock downloads':'Set offline passphrase'}</button>
-      </form>}
-    {status?.enabled&&<a href="/offline-downloads">Open offline downloads</a>}
+    <h2>Migrate offline downloads</h2>
+    <p>Enter your previous offline passphrase once to keep your existing downloads. Future downloads open with your current session.</p>
+    <form className="xc-stack" onSubmit={event=>{
+      event.preventDefault();
+      setBusy(true);
+      setMessage('');
+      void migrateOfflineVault(owner,passphrase).then(()=>{
+        setLegacy(false);setPassphrase('');
+      }).catch(error=>setMessage(error.message)).finally(()=>setBusy(false));
+    }}>
+      <label>Previous offline passphrase<input type="password" required autoComplete="current-password"
+        value={passphrase} onChange={event=>setPassphrase(event.currentTarget.value)}/></label>
+      <button className="xc-button xc-primary" disabled={busy}>Migrate downloads</button>
+    </form>
     {message&&<p role="alert">{message}</p>}
   </section>;
 }
 
 export default function OfflineDownloadsHome(){
   const [owner]=useState(offlineVaultOwner);
-  const [offline,setOffline]=useState(()=>!navigator.onLine||/\bXCenterIDOffline\/1\b/.test(navigator.userAgent));
-  const [downloads,setDownloads]=useState<OfflineTrack[]>();
-  const [passphrase,setPassphrase]=useState('');
+  const [path,setPath]=useState<(string|null)[]>([null]);
+  const folder=path.at(-1)??null;
+  const [listing,setListing]=useState<OfflineDirectory|null>(null);
+  const [downloads,setDownloads]=useState<OfflineTrack[]>([]);
   const [message,setMessage]=useState('');
-  const [busy,setBusy]=useState(false);
   const [track,setTrack]=useState<{name:string;url:string}>();
-  const authenticated=useRef(false);
-  const operation=useRef(0);
   const release=useRef<()=>void>(()=>{});
+  const operation=useRef(0);
 
-  function close(){
-    authenticated.current=false;
-    operation.current++;
-    if(owner)lockOfflineVault(owner);
-    release.current();
-    setTrack(undefined);
-    setDownloads(undefined);
-    setBusy(false);
-  }
   useEffect(()=>{
-    function network(){
-      setOffline(!navigator.onLine);
-      if(navigator.onLine)close();
+    let current=true;
+    const generation=++operation.current;
+    setListing(null);
+    const expiry=owner?offlineSessionExpiry(owner):0;
+    function close(){
+      operation.current++;
+      release.current();
+      setTrack(undefined);
+      setListing(null);
+      setDownloads([]);
     }
-    function account(){if(offlineVaultOwner()!==owner)close();}
-    window.addEventListener('online',network);
-    window.addEventListener('offline',network);
+    function account(){if(!owner||!offlineSessionExpiry(owner))close();}
     window.addEventListener('storage',account);
     window.addEventListener('pagehide',close);
+    const timer=expiry?setTimeout(close,expiry-Date.now()):undefined;
+    if(owner&&expiry){
+      void Promise.all([readWebFileIndex(owner,folder),listOfflineTracks(owner)]).then(([index,rows])=>{
+        if(current&&generation===operation.current&&offlineSessionExpiry(owner)){
+          setListing(index);
+          setDownloads(rows.filter(file=>file.leaseExpiresAt>Date.now()));
+        }
+      }).catch(()=>{if(current)setMessage('Could not read the file list stored on this device.');});
+    }
     return ()=>{
-      window.removeEventListener('online',network);
-      window.removeEventListener('offline',network);
+      current=false;
+      operation.current++;
+      release.current();
+      if(timer)clearTimeout(timer);
       window.removeEventListener('storage',account);
       window.removeEventListener('pagehide',close);
-      close();
     };
-  },[owner]);
-
-  async function unlock(){
-    if(!owner||!offline||busy)return;
-    const generation=++operation.current;
-    setBusy(true);setMessage('');
-    try{
-      await unlockOfflineVault(owner,passphrase);
-      if(generation!==operation.current||offlineVaultOwner()!==owner){
-        lockOfflineVault(owner);return;
-      }
-      const rows=await listOfflineTracks(owner);
-      if(generation!==operation.current)return;
-      authenticated.current=true;
-      setPassphrase('');
-      setDownloads(rows.filter(file=>file.leaseExpiresAt>Date.now()));
-    }catch(error){
-      if(generation===operation.current)setMessage(error instanceof Error?error.message:'Could not unlock downloads.');
-    }finally{if(generation===operation.current)setBusy(false);}
-  }
+  },[owner,folder]);
 
   async function open(track:OfflineTrack){
-    if(!owner||!authenticated.current)return;
+    if(!owner||!offlineSessionExpiry(owner))return;
     const generation=++operation.current;
     setMessage('');
     try{
       const source=await (track.storage==='file'?offlineFileSource(owner,track.folder,track.id):
         track.folder?offlineMusicSource(owner,track.folder,track.id):null);
-      if(!source)throw new Error('This download expired. Reconnect to refresh it.');
-      if(generation!==operation.current||!authenticated.current){source.dispose();return;}
+      if(!source)throw new Error('Refresh this download while connected.');
+      if(generation!==operation.current||!offlineSessionExpiry(owner)){source.dispose();return;}
       if(track.storage==='file'){
         const anchor=document.createElement('a');
         anchor.download=track.name;anchor.href=source.url;anchor.click();
@@ -123,23 +102,24 @@ export default function OfflineDownloadsHome(){
   }
 
   return <main className="xc-setup xc-stack">
-    <h1>Offline downloads</h1>
-    {!offline?<p>Use your signed-in Files page while connected.</p>:!owner?
-      <p>Set an offline passphrase in Settings while connected to use this screen.</p>:
-      downloads?<>
-        <button type="button" className="xc-button xc-secondary" onClick={close}>Lock downloads</button>
-        {!downloads.length&&<p>There are no unexpired downloads.</p>}
-        {track&&<><p>{track.name}</p><audio src={track.url} controls autoPlay/></>}
-        {downloads.map(item=><div key={item.id} className="xc-list-row">
-          <span>{item.name}</span>
-          <button type="button" className="xc-button xc-secondary" onClick={()=>void open(item)}>{item.storage==='file'?'Save a copy':'Play'}</button>
-        </div>)}
-      </>:<form className="xc-stack" onSubmit={event=>{event.preventDefault();void unlock();}}>
-        <label>Offline passphrase<input type="password" required minLength={12} maxLength={256} autoComplete="current-password"
-          value={passphrase} onChange={event=>setPassphrase(event.currentTarget.value)}/></label>
-        <button className="xc-button xc-primary" disabled={busy}>Unlock downloads</button>
-      </form>}
+    <h1>{listing?.name??'Your files'}</h1>
+    <p>Offline. Only files kept on this device can be opened.</p>
+    {path.length>1&&<button className="xc-button xc-secondary" onClick={()=>{setTrack(undefined);setPath(prior=>prior.slice(0,-1));}}>Back</button>}
+    {listing?.folders.map(item=><button key={item.id} className="xc-button xc-secondary" onClick={()=>{setTrack(undefined);setPath(prior=>[...prior,item.id]);}}>{item.name}</button>)}
+    {(listing?.files??downloads.filter(item=>item.folder===folder)).map(item=>{
+      const download=downloads.find(value=>value.id===item.id);
+      const downloaded=!!download&&offlineDownloadState(download,item)==='downloaded';
+      return <div key={item.id} className="xc-list-row">
+        <span>{item.name} · {downloaded?'Downloaded':'Online only'}</span>
+        {downloaded&&<button className="xc-button xc-secondary" onClick={()=>void open(download)}>{download.storage==='file'?'Save a copy':'Play'}</button>}
+        {owner&&download&&<button className="xc-button xc-secondary" onClick={()=>void removeOfflineTrack(owner,item.id).then(()=>{
+          release.current();setTrack(undefined);setDownloads(rows=>rows.filter(value=>value.id!==item.id));
+        }).catch(()=>setMessage('Could not remove the download.'))}>Remove local download</button>}
+      </div>;
+    })}
+    {track&&<audio aria-label={track.name} src={track.url} controls autoPlay/>}
+    {!listing&&!downloads.length&&<p>Open this folder while connected to see its file list offline.</p>}
     {message&&<p role="alert">{message}</p>}
-    <a href="/files">Go to Files</a>
+    <a href="/files">Reconnect to X-Center ID</a>
   </main>;
 }

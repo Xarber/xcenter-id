@@ -1,7 +1,9 @@
+import {ordinaryOfflineDirectory} from './offline-file-index';
+import {saveWebFileIndex} from './offline-music.web';
 import MediaPlayer from './MediaPlayer.web';
 import MediaEditor from './MediaEditor.web';
 import LibraryViewer from './LibraryViewer.web';
-import OfflineFiles from './OfflineFiles.web';
+import {useOfflineLibrary} from './offline-library.web';
 import {isVideo,isGif,durationLabel,isLibraryKind,libraryAccept,libraryLabel,type LibraryKind,type MediaEdit} from './media-library';
 import {useFileSelection,selectionPath} from './file-selection';
 import type {FileViewMemory} from './file-view-memory';
@@ -309,6 +311,10 @@ export function FilesPage({
   const photoLibrary=folderKind==='photos';
   const specializedLibrary=isLibraryKind(folderKind)&&folderKind!=='photos';
   const anyLibrary=isLibraryKind(folderKind);
+  const downloadsAllowed=!summary&&!!offlineOwner&&!!state&&
+    !state.breadcrumbs.some(item=>item.secure||item.hidden);
+  const downloads=useOfflineLibrary(downloadsAllowed?offlineOwner:undefined,folder,folderKind==='music'?'music':'file');
+  const savedDownloads=new Set(downloads.tracks.map(item=>item.id));
   const insideSecure=state?.breadcrumbs.some(item=>item.secure);
   const currentFolder=useRef(folder);
   currentFolder.current=folder;
@@ -365,6 +371,10 @@ export function FilesPage({
         routeReporter.current?.(
           ordinary?folderPath(target):null
         );
+        if(ordinary&&offlineOwner){
+          const index=ordinaryOfflineDirectory(target,next);
+          if(index)void saveWebFileIndex(offlineOwner,index).catch(()=>{});
+        }
       }
 
       setLoaded({folder:target,state:next});
@@ -575,6 +585,10 @@ export function FilesPage({
       {text:'Select',onPress:()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([entry]);}},
       {text:'Rename',onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'name');return;}if(photoLibrary&&!entry.folder){setThumbnailAction({...entry,action:'rename'});return;}setCreating(false);setRenaming(entry);}},
       {text:'Move',onPress:()=>chooseMove(entry)},
+      ...(!entry.folder&&downloadsAllowed?[{
+        text:savedDownloads.has(entry.id)?'Remove local download':'Keep downloaded',
+        onPress:()=>void (savedDownloads.has(entry.id)?downloads.remove(entry.id):downloads.download([entry.id]))
+      }]:[]),
       ...(!entry.folder?[{text:'Download original',onPress:()=>{window.location.assign('/account/files/'+entry.id);}}]:[]),
       ...(!entry.folder&&!insideSecure?[{text:'Share',onPress:()=>{if(photoLibrary)setThumbnailAction({...entry,action:'share'});else{setSelectedPhoto(entry.id);setSharing(entry.id);}setFriends([]);void api('friends').then(result=>setFriends(result.friends)).catch(error=>setStatus(notice(error)));}}]:[]),
       {text:'Delete',style:'destructive',onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'delete');return;}void confirmAction('Permanently remove '+entry.name+'?').then(ok=>{if(ok)change(async()=>{const result=await api('files/'+(entry.folder?'folders/':'')+entry.id+(entry.folder?'?recursive=1':''),{},'DELETE');if(entry.folder)await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup);},'Item removed.');});}},
@@ -650,14 +664,16 @@ export function FilesPage({
         setFavoritesOnly(next);
         if(authorizedView&&!privateView)viewMemory?.update(folder,{favoritesOnly:next});
       }}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
-      {!summary&&offlineOwner&&state&&folderKind!=='music'&&!state.breadcrumbs.some(item=>item.secure||item.hidden)&&
-        <OfflineFiles key={offlineOwner+'/'+(folder??'root')} owner={offlineOwner} folder={folder} items={state.files}/>}
+      {downloads.progress&&<div className="xc-actions" role="status">
+        <progress value={downloads.progress.received} max={Math.max(1,downloads.progress.size)} aria-label="Download progress"/>
+        <button type="button" className="xc-button xc-secondary" onClick={downloads.cancel}>Cancel download</button>
+      </div>}
+      {downloads.error&&<p role="alert">{downloads.error}</p>}
       {specializedLibrary&&folderKind&&<LibraryViewer
         key={folder??'root'}
         draftMemory={viewMemory}
         draftFolder={folder&&authorizedView&&!privateView?folder:undefined}
-        offlineOwner={folder&&state&&!state.breadcrumbs.some(item=>item.secure||item.hidden)?offlineOwner:undefined}
-        offlineFolder={folder??undefined}
+        offlineDownloads={folderKind==='music'&&downloadsAllowed?downloads:undefined}
         persistentLibraryId={
           folder&&state&&
           !state.breadcrumbs.some(item=>item.secure||item.hidden)
@@ -665,6 +681,7 @@ export function FilesPage({
         }
         kind={folderKind} items={state?.files??[]} mediaBase="/account/files" apiPrefix="files" canEdit={!busy}
         selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
+        onEntryMenu={item=>entryMenuProps({...item,folder:false})}
         onDownload={item=>window.location.assign('/account/files/'+item.id)}
         onRename={async(item,name)=>{
           setBusy(true);

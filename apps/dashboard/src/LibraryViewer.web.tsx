@@ -1,9 +1,9 @@
 import SpreadsheetGrid from './SpreadsheetGrid';
-import {useOfflineLibrary} from './offline-library.web';
+import type {useOfflineLibrary} from './offline-library.web';
 import LyricsPanel from './LyricsPanel.web';
 import LibraryDocument from './LibraryDocument.web';
 import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
-import {useEffect,useRef,useState,type CSSProperties} from 'react';
+import {useEffect,useRef,useState,type CSSProperties,type HTMLAttributes} from 'react';
 import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronLeft,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,Shuffle,Repeat,Repeat1,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
 import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,hasLibraryTextEditor,libraryLabel,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {api} from './web-account';
@@ -15,12 +15,13 @@ import type {FileViewMemory} from './file-view-memory';
 
 export type LibraryEntry={id:string;name:string;size:number;sha256?:string;favorite?:boolean;writable?:boolean};
 
-export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineOwner,offlineFolder,draftMemory,draftFolder}:{
+export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onEntryMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineDownloads,draftMemory,draftFolder}:{
   persistentLibraryId?:string;
   draftMemory?:FileViewMemory;draftFolder?:string;
-  offlineOwner?:string;offlineFolder?:string;
+  offlineDownloads?:ReturnType<typeof useOfflineLibrary>;
   kind:LibraryKind;items:LibraryEntry[];mediaBase:string;apiPrefix:string;canEdit:boolean;
   selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
+  onEntryMenu?:(item:LibraryEntry)=>HTMLAttributes<HTMLButtonElement>;
   onDownload:(item:LibraryEntry)=>void;onDelete?:(item:LibraryEntry)=>void;onReplace?:(item:LibraryEntry)=>void;
   onRename?:(item:LibraryEntry,name:string)=>Promise<unknown>;onShare?:(item:LibraryEntry)=>void;onMove?:(item:LibraryEntry)=>void;
   onCreateFile?:(name:string,bytes:Uint8Array)=>Promise<void>;onRefresh:()=>Promise<unknown>;
@@ -170,23 +171,20 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     return favoriteOverrides[item.id]??!!item.favorite;
   }
 
-  const offline=useOfflineLibrary(kind==='music'?offlineOwner:undefined,kind==='music'?offlineFolder:undefined);
-  const offlineAvailable=kind==='music'&&!!offlineOwner&&!!offlineFolder;
-  const downloaded=new Map(offline.tracks.map(track=>[track.id,track]));
+  const downloaded=new Map((offlineDownloads?.tracks??[]).map(track=>[track.id,track]));
   const downloadState=(item:LibraryEntry)=>offlineDownloadState(downloaded.get(item.id),item);
-  const visibleItems=(libraryFavorites&&favoritesOnly&&!selection?items.filter(isFavorite):items)
-    .filter(item=>!offline.downloadedOnly||!!selection||downloadState(item)==='downloaded');
+  const visibleItems=libraryFavorites&&favoritesOnly&&!selection?items.filter(isFavorite):items;
 
   useEffect(()=>{
     if(
-      (!(libraryFavorites&&favoritesOnly)&&!offline.downloadedOnly)||
+      !(libraryFavorites&&favoritesOnly)||
       selection||
       !visibleItems.length
     )return;
 
     if(!visibleItems.some(item=>item.id===selected))
       setSelected(visibleItems[0].id);
-  },[libraryFavorites,favoritesOnly,offline.downloadedOnly,selection,visibleItems,selected]);
+  },[libraryFavorites,favoritesOnly,selection,visibleItems,selected]);
 
 
   async function toggleFavorite(item:LibraryEntry){
@@ -579,33 +577,6 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const fill=duration>0?Math.min(100,Math.max(0,(time/duration)*100)):0;
 
   return <section className="xc-library-viewer" aria-label={libraryLabel(kind)}>
-    {offlineAvailable&&<section aria-label="Offline Music" className="xc-stack">
-      <div className="xc-actions">
-        <button type="button" className="xc-button xc-secondary" disabled={!!offline.progress||!items.length}
-          onClick={()=>void offline.download(items.filter(item=>downloadState(item)!=='downloaded').map(item=>item.id))}>Keep library downloaded</button>
-        <button type="button" className="xc-button xc-secondary" aria-pressed={offline.downloadedOnly}
-          onClick={()=>offline.setDownloadedOnly(value=>!value)}>Downloaded only</button>
-        <label><input type="checkbox" checked={offline.wifiOnly} onChange={event=>offline.changeWifiOnly(event.currentTarget.checked)}/> Wi-Fi only</label>
-      </div>
-      {!!offline.tracks.length&&<p>{offline.tracks.length} downloads · {formatBytes(offline.tracks.reduce((sum,track)=>sum+track.size,0))}</p>}
-      {offline.progress&&<div className="xc-actions" role="status">
-        <progress value={offline.progress.received} max={Math.max(1,offline.progress.size)} aria-label="Download progress"/>
-        <button type="button" className="xc-button xc-secondary" onClick={offline.cancel}>Cancel download</button>
-      </div>}
-      {offline.error&&<p role="alert">{offline.error}</p>}
-      {active&&<div className="xc-actions">
-        <button type="button" className="xc-button xc-secondary" disabled={!!offline.progress}
-          onClick={()=>void offline.download([active.id])}>
-          {offline.failed===active.id?'Retry download':downloaded.has(active.id)?'Refresh download':'Keep this track downloaded'}
-        </button>
-        {downloaded.has(active.id)&&<>
-          <span>{downloadState(active)==='downloaded'?'Downloaded':downloadState(active)==='stale'?'Download needs refresh':'Download expired'}</span>
-          <button type="button" className="xc-button xc-secondary" disabled={!!offline.progress}
-            onClick={()=>void offline.remove(active.id)}>Remove download</button>
-        </>}
-      </div>}
-    </section>}
-
     <div className="xc-library-bar">
       <span>{kind==='music'?<Music size={17}/>:kind==='recordings'?<Mic size={17}/>:kind==='pdfs'?<BookOpen size={17}/>:kind==='code'?<Code2 size={17}/>:kind==='zip'?<Archive size={17}/>:<FileText size={17}/>} {libraryLabel(kind)} · {items.length} {items.length===1?'item':'items'}</span>
       <div className="xc-actions">
@@ -650,6 +621,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
             </span>
           </button>:<button
             type="button"
+            {...onEntryMenu?.(item)}
             className={narrowWeb?'xc-narrow-file-row':undefined}
             aria-current={
               (!narrowWeb||fullscreen)&&active?.id===item.id

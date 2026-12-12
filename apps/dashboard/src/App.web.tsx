@@ -407,7 +407,19 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
 }
 
 export default function WebApp(){
-  if(location.pathname==='/offline-downloads'&&!location.search&&!location.hash)return <OfflineDownloadsHome/>;
+  const [disconnected,setDisconnected]=useState(()=>!navigator.onLine);
+  useEffect(()=>{
+    const update=()=>setDisconnected(!navigator.onLine);
+    window.addEventListener('online',update);
+    window.addEventListener('offline',update);
+    return ()=>{
+      window.removeEventListener('online',update);
+      window.removeEventListener('offline',update);
+    };
+  },[]);
+  const dashboardPath=/^\/(?:dashboard|profile|settings|devices|apps|permissions|storage|files|friends|mail|security|signin|signup)?(?:\/|$)/;
+  if((location.pathname==='/offline-downloads'&&!location.search&&!location.hash)||
+    (disconnected&&!location.search&&!location.hash&&dashboardPath.test(location.pathname)))return <OfflineDownloadsHome/>;
   return <AccountWebApp/>;
 }
 
@@ -572,7 +584,7 @@ function AccountWebApp(){
   function accountIdentity(value:Account|null|undefined){return value?.id??value?.profile?.username??null;}
   async function load(){
     const result=await api('me');
-    selectOfflineVaultOwner(!result.locked&&result.account?.profile?result.account.id:undefined);
+    selectOfflineVaultOwner(!result.locked&&result.account?.profile?result.account.id:undefined,result.sessionExpiresAt);
     if(!adding&&account?.profile&&accountIdentity(result.account)!==accountIdentity(account)){
       webAudio.stop();
       window.location.reload();
@@ -591,7 +603,7 @@ function AccountWebApp(){
       const result=await api('me',undefined,'GET',controller.signal);
       if(controller.signal.aborted)return;
       if(result.locked||!result.account?.profile||accountIdentity(result.account)!==accountIdentity(account)){
-        selectOfflineVaultOwner(!result.locked&&result.account?.profile?result.account.id:undefined);
+        selectOfflineVaultOwner(!result.locked&&result.account?.profile?result.account.id:undefined,result.sessionExpiresAt);
         webAudio.stop();
         window.location.reload();return;
       }
@@ -751,7 +763,7 @@ function AccountWebApp(){
   },[path,emailToken,account,locked,adding]);
   useEffect(()=>{
     void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
-    void load().catch(()=>{if(!navigator.onLine&&/XCenterIDDesktop\//.test(navigator.userAgent)){window.location.replace('/offline-downloads');return;}setNotice('The account service is temporarily unavailable.');setAccount(null);});
+    void load().catch(()=>{if(!navigator.onLine){window.location.replace('/offline-downloads');return;}setNotice('The account service is temporarily unavailable.');setAccount(null);});
   },[]);
   useEffect(()=>{
     if(!account?.profile||locked||

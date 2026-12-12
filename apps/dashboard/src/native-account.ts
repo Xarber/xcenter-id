@@ -113,7 +113,7 @@ export async function nativeReauthenticate(
   return true;
 }
 
-export type StoredAccount = {token:string;id:string;username:string;name:string;hasPicture:boolean};
+export type StoredAccount = {token:string;id:string;username:string;name:string;hasPicture:boolean;sessionExpiresAt?:number};
 const switcherKey='authnjs.dashboard.accounts.v1';
 type StoredAccounts={active:string|null;entries:StoredAccount[]};
 

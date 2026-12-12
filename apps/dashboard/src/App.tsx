@@ -1,5 +1,5 @@
 import OfflineMusicHome from './OfflineMusicHome';
-import {getNetworkStateAsync} from 'expo-network';
+import {addNetworkStateListener,getNetworkStateAsync} from 'expo-network';
 import {activeOfflineOwner,clearNativeDownloads,nativeOfflineTracks,type DeviceOfflineTrack} from './native-offline-music';
 import DavSettings from './DavSettings';
 import {isAuthenticationCallback} from './native-callback';
@@ -128,11 +128,11 @@ function NativeAccount() {
 
   const [token,setToken]=useState<string|null>(null);
   const [account,setAccount]=useState<Account|null>(null);
-  const [offline,setOffline]=useState<{token:string;tracks:DeviceOfflineTrack[]}>();
+  const [offline,setOffline]=useState<{token:string;owner?:string;expires?:number;tracks:DeviceOfflineTrack[]}>();
   const [locked,setLocked]=useState(false);
 
   const navigationScope=
-    token&&account&&!locked?token:null;
+    token&&account&&!locked&&!offline?token:null;
 
   const initialNavigation=()=>
     createNativeTabState<DashboardPage>(tab=>tab);
@@ -516,7 +516,8 @@ function NativeAccount() {
   async function forget(value:string){
     if(activeRef.current!==value)return;
     const owner=await activeOfflineOwner(value);
-    if(owner)await clearNativeDownloads(owner,value).catch(()=>{});
+    const savedOwner=owner??storedRef.current.find(entry=>entry.token===value)?.id;
+    if(savedOwner)await clearNativeDownloads(savedOwner,value).catch(()=>{});
     if(activeRef.current!==value)return;
     setOffline(undefined);
     await remember(null,storedRef.current.filter(entry=>entry.token!==value));
@@ -528,7 +529,8 @@ function NativeAccount() {
     if(result.locked){
       setOffline(undefined);
       const owner=await activeOfflineOwner(value);
-      if(owner)await clearNativeDownloads(owner,value).catch(()=>{});
+      const savedOwner=owner??storedRef.current.find(entry=>entry.token===value)?.id;
+      if(savedOwner)await clearNativeDownloads(savedOwner,value).catch(()=>{});
       invalidateShareUploadSession();
 
       if(select)await remember(value,storedRef.current);
@@ -545,7 +547,7 @@ function NativeAccount() {
     const person=result.account.profile;
     const id=result.account.id??person?.username??value;
     const entry={id,token:value,name:person?[person.givenName,person.surname].join(' '):result.account.name,
-      username:person?.username??'',hasPicture:!!person?.hasPicture};
+      username:person?.username??'',hasPicture:!!person?.hasPicture,sessionExpiresAt:result.sessionExpiresAt};
     const existing=storedRef.current.find(item=>item.id===id||item.token===value);
     if(!existing&&storedRef.current.length>=3){
       if(select)void nativeRequest('logout',value,{}).catch(()=>{});
@@ -561,26 +563,48 @@ function NativeAccount() {
     else
       invalidateShareUploadSession();
   }
+  async function openOffline(value:string){
+    const owner=await activeOfflineOwner(value);
+    const tracks=owner?await nativeOfflineTracks(owner,value).catch(()=>[]):[];
+    const entry=storedRef.current.find(item=>item.token===value);
+    const expires=entry?.sessionExpiresAt;
+    if(activeRef.current!==value)return;
+    const valid=!!expires&&expires>Date.now();
+    setOffline({
+      token:value,owner:valid?entry?.id:undefined,expires,
+      tracks:expires&&expires<=Date.now()?[]:tracks.filter(track=>track.leaseExpiresAt>Date.now())
+    });
+  }
   useEffect(()=>{
     void readStoredAccounts().then(async saved=>{
       setStoredAccounts(saved.entries);activeRef.current=saved.active;
-      if(saved.active){
-        try{await load(saved.active);}
-        catch(error){
-          if(error instanceof AccountRequestError)throw error;
-          const network=await getNetworkStateAsync().catch(()=>null);
-          if(network?.isConnected!==false&&network?.isInternetReachable!==false)throw error;
-          const owner=await activeOfflineOwner(saved.active);
-          const tracks=owner?await nativeOfflineTracks(owner,saved.active):[];
-          const eligible=tracks.filter(track=>track.leaseExpiresAt>Date.now());
-          if(!eligible.length)throw error;
-          if(activeRef.current===saved.active)setOffline({token:saved.active,tracks:eligible});
-        }
-      }else
-        invalidateShareUploadSession();
+      if(!saved.active){invalidateShareUploadSession();return;}
+      const network=await getNetworkStateAsync().catch(()=>null);
+      if(network?.isConnected===false||network?.isInternetReachable===false){
+        await openOffline(saved.active);
+        return;
+      }
+      try{await load(saved.active);}
+      catch(error){
+        if(error instanceof AccountRequestError)throw error;
+        await openOffline(saved.active);
+      }
     }).catch(()=>setError('Could not restore your session. Sign in to try again.'))
       .finally(()=>setLoading(false));
   },[]);
+  useEffect(()=>{
+    if(loading||locked)return;
+    const listener=addNetworkStateListener(network=>{
+      const value=activeRef.current;
+      if(!value)return;
+      if(network.isConnected===false||network.isInternetReachable===false){
+        if(!offline)void openOffline(value);
+      }else if(offline&&network.isConnected){
+        void load(value).catch(()=>{});
+      }
+    });
+    return ()=>listener.remove();
+  },[loading,locked,offline?.token]);
   useEffect(()=>{
     if(!token)return;
     const listener=AppState.addEventListener('change',state=>{
@@ -654,8 +678,8 @@ function NativeAccount() {
     </View>;
   }
   const signedOut=!loading&&!locked&&(!token||!account);
-  if(offline&&!account&&!locked&&!loading)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
-    <OfflineMusicHome token={offline.token} tracks={offline.tracks} colors={colors}
+  if(offline&&!locked&&!loading)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
+    <OfflineMusicHome token={offline.token} owner={offline.owner} expires={offline.expires} tracks={offline.tracks} colors={colors}
       reconnect={()=>void load(offline.token).catch(()=>setError('Still offline. Reconnect and try again.'))}
       forget={()=>void forget(offline.token).catch(()=>setError('Could not remove the offline session.'))}/>
     {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger,padding:16}}>{error}</Text>}

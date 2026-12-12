@@ -1,3 +1,4 @@
+import type {OfflineDirectory} from './offline-file-index';
 import {requireOptionalNativeModule} from 'expo-modules-core';
 import {Directory,File,Paths} from 'expo-file-system';
 import {CryptoDigestAlgorithm,digest,digestStringAsync,randomUUID} from 'expo-crypto';
@@ -36,6 +37,29 @@ async function directory(owner:string){
   return new Directory(await module.offlineDirectory(owner));
 }
 
+async function nativeIndexKey(token:string,folder:string|null){
+  return (await credentialHash('listing:'+token+':'+(folder??'root'))).slice(0,36)+'.json';
+}
+
+export async function saveNativeFileIndex(owner:string,token:string,listing:OfflineDirectory){
+  const root=await directory(owner);
+  const target=await nativeIndexKey(token,listing.folder);
+  const temporary=new File(root,'pending-'+randomUUID());
+  try{
+    temporary.create();
+    temporary.write(JSON.stringify(listing));
+    await bridge()!.commitOfflineFile!(owner,temporary.name,target);
+  }finally{if(temporary.exists)temporary.delete();}
+}
+
+export async function readNativeFileIndex(owner:string,token:string,folder:string|null){
+  const root=await directory(owner);
+  const file=new File(root,await nativeIndexKey(token,folder));
+  if(!file.exists)return null;
+  const listing=JSON.parse(await file.text()) as OfflineDirectory;
+  return listing.folder===folder?listing:null;
+}
+
 export async function activeOfflineOwner(token:string){
   try{
     const owner=await SecureStore.getItemAsync(bindingPrefix+await credentialHash(token));
@@ -67,7 +91,7 @@ function verifyDescriptor(value:any,owner:string,folder:string|null,id:string,st
   if(value?.owner!==owner||value.id!==id||value.folder!==folder||(value.kind==='music')!==(storage==='music')||
     !uuid.test(id)||folder!==null&&!uuid.test(folder)||typeof value.name!=='string'||value.name.length>200||
     !hash.test(value.sha256??'')||!Number.isSafeInteger(value.size)||value.size<1||value.size>maximumFile||
-    !Number.isSafeInteger(value.leaseExpiresAt)||value.leaseExpiresAt<=Date.now()||value.leaseExpiresAt>Date.now()+86460_000){
+    !Number.isSafeInteger(value.leaseExpiresAt)||value.leaseExpiresAt<=Date.now()||value.leaseExpiresAt>Date.now()+31*24*60*60*1000){
     throw new Error('This file is unavailable for offline storage or exceeds 32 MB.');
   }
   return value;
@@ -83,7 +107,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
   try{
     if(wifiOnly&&(await getNetworkStateAsync()).type!==NetworkStateType.WIFI)throw new Error('Connect to Wi-Fi to continue.');
     const root=await directory(owner);
-    const query='files/'+id+'?offlineDescriptor=1';
+    const query='files/'+id+'?offlineDescriptor=2';
     const expected=verifyDescriptor(await nativeRequest(query,token,undefined,'GET',signal),owner,folder,id,storage);
     const key=bindingPrefix+await credentialHash(token);
     signal.throwIfAborted();
@@ -195,7 +219,7 @@ export async function exportNativeOfflineFile(track:DeviceOfflineTrack,token:str
   if(!await isAvailableAsync())throw new Error('Saving a copy is unavailable.');
   const network=await getNetworkStateAsync().catch(()=>null);
   if(network?.isConnected!==false&&network?.isInternetReachable!==false){
-    const current=verifyDescriptor(await nativeRequest('files/'+track.id+'?offlineDescriptor=1',
+    const current=verifyDescriptor(await nativeRequest('files/'+track.id+'?offlineDescriptor=2',
       token,undefined,'GET',signal),track.owner,track.folder,track.id,'file');
     if(current.sha256!==track.sha256)throw new Error('Refresh this download while connected.');
   }

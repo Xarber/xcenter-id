@@ -1568,7 +1568,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const row=individual&&select.get(owner,id);
       if(!row||guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
       const parentKind=folderKindOf(owner,folderForFile.get(id)?.folder);
-      if(!delegated&&!mount&&!finderView&&query.get('offlineDescriptor')==='1'){
+      const offlineDescriptor=query.get('offlineDescriptor');
+      if(!delegated&&!mount&&!finderView&&['1','2'].includes(offlineDescriptor)){
         if(protectedFile(owner,id))return json(res,404,{error:'This file is unavailable for managed offline storage.'});
         const entry=await describe(owner,id);
         if(!await stillAuthorized()||!entry||guardFile(id)||protectedFile(owner,id)){
@@ -1576,7 +1577,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         }
         const folder=folderForFile.get(id)?.folder??null;
         return json(res,200,{id:entry.id,owner,name:entry.name,size:entry.size,sha256:entry.sha256,
-          folder,kind:folderKindOf(owner,folder),leaseExpiresAt:Date.now()+24*60*60*1000});
+          folder,kind:folderKindOf(owner,folder),leaseExpiresAt:offlineDescriptor==='2'?identity.expires:
+            Math.min(identity.expires,Date.now()+24*60*60*1000)});
       }
       if(!delegated&&!mount&&!finderView&&query.get('lyrics')==='1'&&parentKind==='music'){
         const entry=await describe(owner,id);
