@@ -37,7 +37,7 @@ export function libraryAccept(kind?:string|null){
     case 'vector':return '.svg,.svgz';
     case 'spreadsheets':return '.csv,.tsv,.xlsx';
     case 'presentations':return '.pptx';
-    case 'models':return '.stl,.obj';
+    case 'models':return '.stl,.obj,.ply';
     default:return undefined;
   }
 }

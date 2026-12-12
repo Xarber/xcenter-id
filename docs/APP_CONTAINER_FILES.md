@@ -81,6 +81,6 @@ SVG and SVGZ downloads preserve the original source. Web and desktop render a sa
 
 ### Models, spreadsheets and presentations
 
-- `models` with `manage_model_libraries` provides orbit, pan, zoom and dimension inspection for OBJ and text or binary STL. The shaded preview samples complex meshes and omits materials and animations. It never follows OBJ material links. The original model remains available for download.
+- `models` with `manage_model_libraries` provides orbit, pan, zoom and dimension inspection for OBJ, text or binary STL, and ASCII PLY meshes. The shaded preview samples complex meshes and omits materials and animations. It never follows OBJ material links. The original model remains available for download.
 - `spreadsheets` with `manage_spreadsheet_libraries` previews CSV, TSV and visible XLSX worksheets in a grid. The preview shows up to 200 rows and 40 columns. It displays cached values or formula source and never recalculates a formula or follows an external connection. Formatting, charts, other workbook formats and spreadsheet editing are outside the current support.
 - `presentations` with `manage_presentation_libraries` opens PPTX files in document slide order. The preview shows slide text and a simplified layout for positioned text and embedded PNG or JPEG images. The original file retains themes, notes, fonts and other unsupported content. The preview ignores links, macros and external images.

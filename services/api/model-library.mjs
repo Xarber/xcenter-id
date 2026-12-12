@@ -5,6 +5,7 @@ const renderLimit=900;
 
 export function isModelHeader(bytes,name){
   if(/\.obj$/i.test(name))return /^(?:v|f)\s+/m.test(bytes.subarray(0,65536).toString('utf8'));
+  if(/\.ply$/i.test(name))return /^ply\r?\nformat ascii 1\.0\r?\n/.test(bytes.subarray(0,30).toString('ascii'));
   if(!/\.stl$/i.test(name))return false;
   if(bytes.subarray(0,5).toString('ascii')==='solid'&&/\bfacet\s+normal/.test(bytes.subarray(0,65536).toString('ascii')))return true;
   if(bytes.length<134)return false;
@@ -74,10 +75,58 @@ function parseStl(bytes){
   return faces;
 }
 
+function parsePly(text){
+  const end=/^end_header\r?\n/m.exec(text.slice(0,65536));
+  if(!end||!/^ply\r?\nformat ascii 1\.0\r?\n/.test(text))throw new Error('Unsupported PLY header.');
+  const elements=[];
+  for(const entry of text.slice(0,end.index).trim().split(/\r?\n/).slice(2)){
+    const [type,...parts]=entry.trim().split(/\s+/);
+    if(type==='comment'||type==='obj_info')continue;
+    if(type==='element'&&parts.length===2&&elements.length<2&&/^[1-9][0-9]{0,5}$/.test(parts[1])){
+      elements.push({kind:parts[0],count:Number(parts[1]),properties:[]});
+    }else if(type==='property'&&elements.length&&elements.at(-1).properties.length<32){
+      elements.at(-1).properties.push(parts);
+    }else throw new Error('Unsupported PLY header.');
+  }
+  const [vertex,face]=elements;
+  const scalar=/^(?:u?int(?:8|16|32)?|u?(?:char|short)|float(?:32|64)?|double)$/;
+  const integer=/^(?:u?int(?:8|16|32)?|u?(?:char|short))$/;
+  if(vertex?.kind!=='vertex'||face?.kind!=='face'||vertex.count>geometryLimit*3||face.count>geometryLimit||
+    vertex.properties.some(property=>property.length!==2||!scalar.test(property[0]))||
+    face.properties.length!==1)throw new Error('Unsupported PLY geometry layout.');
+  const [list,countType,indexType,indicesName]=face.properties[0];
+  if(face.properties[0].length!==4||list!=='list'||!integer.test(countType)||!integer.test(indexType)||
+     !['vertex_index','vertex_indices'].includes(indicesName))throw new Error('Unsupported PLY face list.');
+  const names=vertex.properties.map(property=>property[1]);
+  const axes=['x','y','z'].map(axis=>names.indexOf(axis));
+  if(axes.some(axis=>axis<0)||new Set(names).size!==names.length)throw new Error('Missing PLY coordinates.');
+
+  const rows=text.slice(end.index+end[0].length).trim().split(/\r?\n/);
+  if(rows.length!==vertex.count+face.count)throw new Error('Incomplete PLY geometry.');
+  const points=rows.slice(0,vertex.count).map(row=>{
+    const fields=row.trim().split(/\s+/);
+    if(fields.length!==names.length)throw new Error('Invalid PLY vertex.');
+    return point(axes.map(axis=>fields[axis]));
+  });
+  const triangles=[];
+  for(let offset=vertex.count;offset<rows.length;offset++){
+    const [length,...values]=rows[offset].trim().split(/\s+/);
+    if(!/^\d+$/.test(length)||Number(length)!==values.length||values.length<3||values.length>32||
+      triangles.length+values.length-2>geometryLimit)throw new Error('Unsupported PLY polygon.');
+    const polygon=values.map(value=>{
+      if(!/^\d+$/.test(value)||Number(value)>=points.length)throw new Error('Invalid PLY vertex index.');
+      return points[Number(value)];
+    });
+    for(let index=2;index<polygon.length;index++)triangles.push([polygon[0],polygon[index-1],polygon[index]]);
+  }
+  return triangles;
+}
+
 export function previewModel(bytes,name){
   if(bytes.length>modelPreviewLimit)throw new Error('Model exceeds the 4 MB preview limit.');
-  const format=/\.obj$/i.test(name)?'OBJ':'STL';
-  const faces=format==='OBJ'?parseObj(new TextDecoder('utf-8',{fatal:true}).decode(bytes)):parseStl(bytes);
+  const format=/\.obj$/i.test(name)?'OBJ':/\.ply$/i.test(name)?'PLY':'STL';
+  const decode=()=>new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+  const faces=format==='OBJ'?parseObj(decode()):format==='PLY'?parsePly(decode()):parseStl(bytes);
   if(!faces.length)throw new Error('This model has no faces to preview.');
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
   for(const face of faces){

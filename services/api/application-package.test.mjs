@@ -115,3 +115,18 @@ test('3D previews bound model data and use local vertex indices only',()=>{
   });
   assert.throws(()=>previewModel(Buffer.from('v 0 0 0\nf 1 2 3'),'part.obj'),/vertex index/);
 });
+
+test('ASCII PLY previews honor declared coordinates and bound face indices',()=>{
+  const header='ply\nformat ascii 1.0\ncomment layer\nelement vertex 4\nproperty float z\n'+
+    'property float x\nproperty float y\nproperty uchar red\nelement face 1\n'+
+    'property list uchar int vertex_indices\nend_header\n';
+  const vertices='0 0 0 255\n0 2 0 255\n0 2 1 190\n0 0 1 190\n';
+  const file=Buffer.from(header+vertices+'4 0 1 2 3\n');
+  assert.equal(detectLibraryFile(file,'shape.ply').kind,'models');
+  const preview=previewModel(file,'shape.ply');
+  assert.equal(preview.format,'PLY');
+  assert.deepEqual(preview.dimensions,[2,1,0]);
+  assert.equal(preview.faces,2);
+  assert.throws(()=>previewModel(Buffer.from(header+vertices+'4 0 1 2 7\n'),'shape.ply'),/vertex index/);
+  assert.equal(detectLibraryFile(Buffer.from(header.replace('ascii','binary_little_endian')),'shape.ply'),null);
+});
