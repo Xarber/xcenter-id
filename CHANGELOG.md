@@ -3,6 +3,23 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.10.1 · 2026-12-12
+
+Development
+
+### Offline Files and multi-file sharing
+
+- **Files offline**. See cached folder listings and keep or remove a local copy from each file’s menu.
+- **Share several files from iOS**. Choose a single destination for photos, videos or documents and see distinct icons for library types.
+- **Summaries across updates**. See what changed on mobile, desktop and web, including releases you skipped.
+
+### Fixes & Improvements
+
+- Restore the action menu on native library rows.
+- Honor Play while a video prepares and restart completed clips.
+- Keep music controls at the bottom with Shuffle on the left and Repeat on the right.
+- Give app and Applications labels more room in the macOS installer.
+
 ## 1.10.0 · 2026-12-12
 
 Development

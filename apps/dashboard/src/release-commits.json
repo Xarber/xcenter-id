@@ -1,11 +1,121 @@
 {
-  "1.10.0": {
-    "revision": "8e1543fe8ea415aa4d753b699a085f8f430208f3",
+  "1.10.1": {
+    "revision": "3a48de43f342c50b97cb09c2e36445c1b059dca3",
     "commits": [
+      {
+        "id": "5ccdc41e538303c21e28ba02f4555385ff320c5e",
+        "title": "fix(media): stabilize lyrics controls and pad installer tiles",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "b3f65f3ae70b32724235b87c65d82bb057264d91",
+        "title": "docs(queue): checkpoint blocked appliance transfer",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "135bd3514d45f2aa3990e69a2c7c98eba6a1041b",
+        "title": "docs(queue): record appliance SSH retry",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "18815076ddc4e44ea5228c823b65b79af22d8ea0",
+        "title": "docs(queue): record verified 1.10.0 appliance cutover",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "e45efd9297172852b47a8c326722c6c27230555a",
+        "title": "fix(sharing): upload multiple iOS attachments with library icons",
+        "detail": "Changed areas: apps/dashboard, docs/features."
+      },
+      {
+        "id": "2367b56fd8b662bd22033c2e9b77dcb3eaea1f12",
+        "title": "fix(media): honor play requests during video preparation",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "bfa00a19e9b7843745eb017116094fd768eb9b35",
+        "title": "feat(changelog): summarize skipped releases across platforms",
+        "detail": "Changed areas: apps/dashboard, docs/RELEASES.md."
+      },
+      {
+        "id": "3a48de43f342c50b97cb09c2e36445c1b059dca3",
+        "title": "feat(files): open cached folder listings and manage local copies",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/OFFLINE_MUSIC.md, services/api."
+      }
+    ]
+  },
+  "1.10.0": {
+    "revision": "315cf29146ebf0fed52cf5ff5990780dd1cabd4a",
+    "commits": [
+      {
+        "id": "8a454ff16ded533889118d47ccb6fe4d04eb825f",
+        "title": "Prepare synchronized X-Center ID 1.9.15 and mobile build 61",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/OFFLINE_MUSIC.md and 1 more."
+      },
+      {
+        "id": "6dcb408fb95911827e77c6b46357f74bd6633050",
+        "title": "Open verified Electron downloads on offline startup",
+        "detail": "Changed areas: apps/desktop, docs/ACTIVE_TASKS.md, docs/OFFLINE_MUSIC.md."
+      },
+      {
+        "id": "cedef07b40a1d78f21c2384846d153b74763e5fa",
+        "title": "Handle Electron offline navigation without network access",
+        "detail": "Changed areas: apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "8f415062cc4b83873741252b52d41d3ac8b786ff",
+        "title": "Keep desktop health fixture reliable under Windows CI load",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "d87c32e7ea1f6675ad5cb6b771c31ed98e466d42",
+        "title": "fix(release): wait for requested appliance preflight",
+        "detail": "Changed areas: .github/workflows, docs/ACTIVE_TASKS.md, docs/operations."
+      },
+      {
+        "id": "f6843c14eb65a42d4b8ae435284886d6a8cf0a38",
+        "title": "docs(release): record verified 1.9.15 staging input",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "e972c727f591ce288640ee94a72d1c123b0832f1",
+        "title": "docs(release): record isolated appliance acceptance",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
       {
         "id": "8e1543fe8ea415aa4d753b699a085f8f430208f3",
         "title": "feat(libraries): expand document previews and release diagnostics",
-        "detail": "Library model, document and grid changes. Release settings, DMG assets and verification image."
+        "detail": "Changed areas: apps/dashboard, apps/desktop, deploy/xcenter, services/api."
+      },
+      {
+        "id": "aa52cecf5332d6abd8cbd9035ce8ad7e6b40b292",
+        "title": "chore(release): prepare X-Center ID 1.10.0 previews",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/RELEASES.md."
+      },
+      {
+        "id": "6bac50641a07a4f7c78043d1341e34d82fe6e72b",
+        "title": "docs(release): record native and desktop preview runs",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "02fece6df370208d7686841e9aaa293ef2e2ff6e",
+        "title": "fix(changelog): include every release since the last opened version",
+        "detail": "Changed areas: apps/dashboard, docs/RELEASES.md."
+      },
+      {
+        "id": "0215334edacdc6e66661eeebe14b470f1397c105",
+        "title": "fix(ci): compile AirPlay helper in desktop previews",
+        "detail": "Changed areas: .github/workflows."
+      },
+      {
+        "id": "747639c81135bfcc18002c8bcaf401388fa28fb5",
+        "title": "docs(release): record replacement preview runs",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "315cf29146ebf0fed52cf5ff5990780dd1cabd4a",
+        "title": "fix(release): enable OTA coverage for distributable previews",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/RELEASES.md and 2 more."
       }
     ]
   },

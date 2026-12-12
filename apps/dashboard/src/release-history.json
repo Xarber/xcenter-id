@@ -1,8 +1,38 @@
 [
   {
+    "version": "1.10.1",
+    "date": "2026-12-12",
+    "revision": "3a48de43f342c50b97cb09c2e36445c1b059dca3",
+    "title": "Offline Files and multi-file sharing",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Files offline",
+        "See cached folder listings and keep or remove a local copy from each file’s menu."
+      ],
+      [
+        "people",
+        "Share several files from iOS",
+        "Choose a single destination for photos, videos or documents and see distinct icons for library types."
+      ],
+      [
+        "history",
+        "Summaries across updates",
+        "See what changed on mobile, desktop and web, including releases you skipped."
+      ]
+    ],
+    "fixes": [
+      "Restore the action menu on native library rows.",
+      "Honor Play while a video prepares and restart completed clips.",
+      "Keep music controls at the bottom with Shuffle on the left and Repeat on the right.",
+      "Give app and Applications labels more room in the macOS installer."
+    ]
+  },
+  {
     "version": "1.10.0",
     "date": "2026-12-12",
-    "revision": "8e1543fe8ea415aa4d753b699a085f8f430208f3",
+    "revision": "315cf29146ebf0fed52cf5ff5990780dd1cabd4a",
     "title": "More library previews and update diagnostics",
     "status": "Development",
     "features": [
