@@ -41,7 +41,7 @@ export default function LibraryDocument({path}: {path:string}){
           <span aria-hidden="true" style={{position:'relative',display:'block',overflow:'hidden',aspectRatio:item.aspect,
             width:'100%',background:'#fff',color:'#223044',fontSize:7,textAlign:'left'}}>
             {item.rectangles.length?item.rectangles.map((rect,index)=><span key={index} style={{position:'absolute',
-              overflow:'hidden',left:rect.x*100+'%',top:rect.y*100+'%',width:rect.w*100+'%',height:rect.h*100+'%'}}>
+              overflow:'hidden',backgroundColor:rect.fill,color:rect.ink,left:rect.x*100+'%',top:rect.y*100+'%',width:rect.w*100+'%',height:rect.h*100+'%'}}>
               {rect.preview?<img src={'data:image/png;base64,'+rect.preview} alt="" style={{width:'100%',height:'100%',objectFit:'contain'}}/>:rect.text}
             </span>):item.paragraphs[0]}
           </span>

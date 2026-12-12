@@ -50,7 +50,7 @@ export default function LibraryDocument({path,request,colors}:{
             {item.rectangles.length?item.rectangles.map((rect,index)=><View key={index} style={{position:'absolute',overflow:'hidden',
               left:`${rect.x*100}%`,top:`${rect.y*100}%`,width:`${rect.w*100}%`,height:`${rect.h*100}%`}}>
               {rect.preview?<Image source={{uri:'data:image/png;base64,'+rect.preview}} style={{width:'100%',height:'100%'}} resizeMode="contain"/>:
-                <Text style={{fontSize:7,color:'#223044'}}>{rect.text}</Text>}
+                <Text style={{fontSize:7,color:rect.ink??'#223044'}}>{rect.text}</Text>}
             </View>):<Text style={{fontSize:7,color:'#223044'}}>{item.paragraphs[0]}</Text>}
           </View>
           <Text style={{textAlign:'center',color:item.slide===result.slide?colors.accent:colors.ink}}>{item.slide+1}</Text>
@@ -59,11 +59,11 @@ export default function LibraryDocument({path,request,colors}:{
       {!!result.rectangles.length&&<View accessibilityLabel="Slide layout preview" style={{
         aspectRatio:result.aspect,overflow:'hidden',backgroundColor:'#fff',borderWidth:1,borderColor:colors.line
       }}>{result.rectangles.map((rect,index)=><View key={index} style={{
-        position:'absolute',overflow:'hidden',left:`${rect.x*100}%`,top:`${rect.y*100}%`,
+        position:'absolute',overflow:'hidden',backgroundColor:rect.fill,left:`${rect.x*100}%`,top:`${rect.y*100}%`,
         width:`${rect.w*100}%`,height:`${rect.h*100}%`
       }}>
         {rect.preview?<Image source={{uri:'data:image/png;base64,'+rect.preview}} style={{width:'100%',height:'100%'}} resizeMode="contain"/>:
-          <Text style={{color:'#223044'}}>{rect.text}</Text>}
+          <Text style={{color:rect.ink??'#223044'}}>{rect.text}</Text>}
       </View>)}</View>}
       <View accessibilityLabel="Slide text" style={{gap:10,padding:16,minHeight:180,backgroundColor:colors.panel}}>
         {result.paragraphs.length?result.paragraphs.map((text,index)=><Text key={index} style={{color:colors.ink}}>{text}</Text>):

@@ -1,3 +1,4 @@
+import SpreadsheetGrid from './SpreadsheetGrid';
 import {useOfflineLibrary} from './offline-library.web';
 import LyricsPanel from './LyricsPanel.web';
 import LibraryDocument from './LibraryDocument.web';
@@ -938,6 +939,10 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
         </div>}
 
         {hasLibraryTextEditor(kind,active.name)&&(loadingText?<p>Loading…</p>:editing?<div className="xc-stack">
+          {kind==='spreadsheets'&&<SpreadsheetGrid name={active.name} draft={draft} change={value=>{
+            setDraft(value);
+            if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
+          }}/>}
           <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={fullscreen?24:14} value={draft} onChange={e=>{
             const value=e.currentTarget.value;
             setDraft(value);

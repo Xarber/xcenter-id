@@ -1,3 +1,4 @@
+import ReleaseSummary from './ReleaseSummary.web';
 import { Compass, EyeOff, Monitor, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import {currentRelease,releaseHistory,releaseId,releaseOverview,releaseStatus,type Release} from './release-info';
@@ -14,7 +15,7 @@ function Rows({rows}:{rows:string[][]}){
 }
 
 export function ReleaseArchive(){
-  return <div className="xc-stack"><h1>Version history</h1>{releaseHistory.map(release=><article className="xc-card xc-pad xc-release-entry" key={releaseId(release)}>
+  return <div className="xc-stack"><h1>Version history</h1><ReleaseSummary/>{releaseHistory.map(release=><article className="xc-card xc-pad xc-release-entry" key={releaseId(release)}>
     <h2>{release.version} · {release.title}</h2>
     <p>{releaseStatus(release)} · <time dateTime={release.date}>{release.date}</time></p>
     <Rows rows={releaseOverview(release)}/>

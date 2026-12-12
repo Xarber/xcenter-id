@@ -39,8 +39,6 @@ const otaStatus=document.querySelector('#otaStatus');
 const otaRefresh=document.querySelector('#otaRefresh');
 const otaCopy=document.querySelector('#otaCopy');
 
-let versionClicks=0;
-let lastVersionClick=0;
 let diagnosticsBusy=false;
 let diagnosticReceipt=null;
 
@@ -209,32 +207,13 @@ async function refreshDiagnostics(){
   }
 }
 
-version.addEventListener('click',()=>{
-  const now=Date.now();
-
-  if(now-lastVersionClick>2500)versionClicks=0;
-
-  lastVersionClick=now;
-
-  if(++versionClicks<3)return;
-
-  versionClicks=0;
-
+const otaToggle=document.querySelector('#otaToggle');
+otaToggle.addEventListener('click',()=>{
   otaPanel.hidden=!otaPanel.hidden;
-
-
-  version.setAttribute(
-    'aria-expanded',
-    String(!otaPanel.hidden)
-  );
-
+  otaToggle.setAttribute('aria-expanded',String(!otaPanel.hidden));
   if(!otaPanel.hidden){
     void refreshDiagnostics();
-
-    otaPanel.scrollIntoView({
-      behavior:'smooth',
-      block:'start'
-    });
+    otaPanel.scrollIntoView({block:'nearest'});
   }
 });
 

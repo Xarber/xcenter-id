@@ -35,8 +35,8 @@ export function libraryAccept(kind?:string|null){
     case 'zip':return 'application/zip,application/x-zip-compressed,.zip';
     case 'apps':return '.exe,.msi,.appimage,.deb,.rpm,.apk,.aab,.ipa,.app,.pkg';
     case 'vector':return '.svg,.svgz';
-    case 'spreadsheets':return '.csv,.tsv,.xlsx';
-    case 'presentations':return '.pptx';
+    case 'spreadsheets':return '.csv,.tsv,.xlsx,.ods,.xls,.xml';
+    case 'presentations':return '.pptx,.odp,.slides.md';
     case 'models':return '.stl,.obj,.ply';
     default:return undefined;
   }
@@ -218,6 +218,6 @@ export function highlightCodeLine(line:string,filename:string):CodeToken[]{
 }
 
 export function hasLibraryTextEditor(kind:LibraryKind,name:string){
-  return kind==='notes'||kind==='code'||kind==='vector'&&/\.svg$/i.test(name)||
-    kind==='spreadsheets'&&/\.(?:csv|tsv)$/i.test(name);
+  return kind==='notes'||kind==='code'||kind==='vector'&&/\.svg(?:\.xml)?$/i.test(name)||
+    kind==='spreadsheets'&&/\.(?:csv|tsv)$/i.test(name)||kind==='presentations'&&/\.slides\.md$/i.test(name);
 }

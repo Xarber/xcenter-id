@@ -166,6 +166,9 @@ export function detectLibraryFile(bytes,name='',expectedKind){
   if(bytes.length>=4&&ascii(0,4)==='OggS')return {kind:'music',mime:'audio/ogg'};
   // 5. Verified UTF-8 Notes & Code
   if(validUtf8Text(bytes)){
+    if(/\.slides\.md$/i.test(name))return {kind:'presentations',mime:'text/markdown'};
+    if(/\.(?:xls|xml)$/i.test(name)&&/urn:schemas-microsoft-com:office:spreadsheet/.test(bytes.subarray(0,4096).toString('utf8')))
+      return {kind:'spreadsheets',mime:'application/xml'};
     if(expectedKind!=='notes'&&/\.(?:csv|tsv)$/i.test(name))return {kind:'spreadsheets',mime:'text/plain'};
     if(bytes.length>=5&&ascii(0,5)==='{\\rtf')return {kind:'notes',mime:'application/rtf'};
     if(codeExtension.test(name))return {kind:'code',mime:'text/plain'};

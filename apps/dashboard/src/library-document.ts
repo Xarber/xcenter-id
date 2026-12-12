@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import type {ModelDocument} from './LibraryModel';
 
 type Workbook={sheets:string[];sheet:number;rows:string[][];truncated:boolean;formulas?:Record<string,string>};
-type Rect={x:number;y:number;w:number;h:number;text?:string;preview?:string};
+type Rect={x:number;y:number;w:number;h:number;text?:string;preview?:string;fill?:string;ink?:string};
 type Presentation={slide:number;count:number;paragraphs:string[];aspect:number;rectangles:Rect[];speakerNotes?:string[]};
 type Result=Workbook|Presentation|ModelDocument;
 

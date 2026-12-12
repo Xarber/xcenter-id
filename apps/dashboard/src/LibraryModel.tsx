@@ -1,16 +1,17 @@
-import {useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {Image} from 'expo-image';
-import {PanResponder,Pressable,Text,View} from 'react-native';
+import {AppState,PanResponder,Pressable,Text,View} from 'react-native';
 
-export type ModelDocument={format:string;dimensions:number[];faces:number;triangles:number[][][]};
+export type ModelDocument={format:string;dimensions:number[];faces:number;triangles:number[][][];colors?:(number[]|null)[];animation?:{duration:number;frames:number[][][][]}};
 
 const initial={yaw:.75,pitch:-.42,zoom:1,x:0,y:0};
 type Camera=typeof initial;
 
-function modelImage(model:ModelDocument,camera:Camera){
+function modelImage(model:ModelDocument,camera:Camera,frame:number){
   const cy=Math.cos(camera.yaw),sy=Math.sin(camera.yaw);
   const cp=Math.cos(camera.pitch),sp=Math.sin(camera.pitch);
-  const faces=model.triangles.map(triangle=>{
+  const triangles=model.animation?.frames[frame]??model.triangles;
+  const faces=triangles.map((triangle,index)=>{
     const vectors=triangle.map(([x,y,z])=>{
       const rx=x*cy-z*sy,rz=x*sy+z*cy;
       return [rx,y*cp-rz*sp,y*sp+rz*cp];
@@ -23,10 +24,12 @@ function modelImage(model:ModelDocument,camera:Camera){
     const points=vectors.map(([x,y])=>
       (200+camera.x+x*122*camera.zoom).toFixed(1)+','+(150+camera.y-y*122*camera.zoom).toFixed(1)
     ).join(' ');
-    return {points,depth:(a[2]+b[2]+c[2])/3,shade};
+    const material=model.colors?.[index];
+    const rgb=material?material.slice(0,3).map(value=>Math.round(value*(.48+.52*light)*255)):[shade,shade+23,shade+39];
+    return {points,depth:(a[2]+b[2]+c[2])/3,rgb,opacity:material?.[3]??1};
   }).sort((a,b)=>a.depth-b.depth);
-  const paths=faces.map(face=>'<polygon points="'+face.points+'" fill="rgb('+face.shade+','+(face.shade+23)+','+
-    (face.shade+39)+')" stroke="#162b39" stroke-width=".5"/>').join('');
+  const paths=faces.map(({points,rgb,opacity})=>
+    '<polygon points="'+points+'" fill="rgb('+rgb.join(',')+')" opacity="'+opacity+'" stroke="#162b39" stroke-width=".5"/>').join('');
   return 'data:image/svg+xml;base64,'+btoa('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">'+paths+'</svg>');
 }
 
@@ -35,6 +38,23 @@ export default function LibraryModel({model,ink='#26384b',accent='#176c97'}:{
 }){
   const [camera,setCamera]=useState<Camera>(initial);
   const [panning,setPanning]=useState(false);
+  const [playing,setPlaying]=useState(false);
+  const [frame,setFrame]=useState(-1);
+  const animation=model.animation;
+  useEffect(()=>{
+    setPlaying(false);setFrame(-1);
+  },[animation]);
+  useEffect(()=>{
+    if(!playing||!animation)return;
+    const started=Date.now();
+    const timer=setInterval(()=>{
+      const index=Math.min(animation.frames.length-1,Math.floor((Date.now()-started)/1000/animation.duration*(animation.frames.length-1)));
+      setFrame(index);
+      if(index===animation.frames.length-1)setPlaying(false);
+    },100);
+    const subscription=AppState.addEventListener('change',state=>{if(state!=='active')setPlaying(false);});
+    return ()=>{clearInterval(timer);subscription.remove();};
+  },[animation,playing]);
   const current=useRef(camera);
   current.current=camera;
   const pan=useRef(panning);
@@ -50,7 +70,7 @@ export default function LibraryModel({model,ink='#26384b',accent='#176c97'}:{
       },
     });
   },[]);
-  const image=useMemo(()=>modelImage(model,camera),[model,camera]);
+  const image=useMemo(()=>modelImage(model,camera,frame),[model,camera,frame]);
   function action(label:string,press:()=>void,selected?:boolean){
     return <Pressable key={label} accessibilityRole="button" accessibilityState={{selected}} onPress={press}>
       <Text style={{color:accent,padding:8,fontWeight:selected?'700':'400'}}>{label}</Text>
@@ -61,6 +81,7 @@ export default function LibraryModel({model,ink='#26384b',accent='#176c97'}:{
       <Image source={{uri:image}} contentFit="contain" accessibilityLabel="3D model preview" style={{width:'100%',height:'100%'}}/>
     </View>
     <View style={{flexDirection:'row',flexWrap:'wrap'}}>
+      {animation&&action(playing?'Stop animation':'Play animation',()=>{setFrame(playing?-1:0);setPlaying(!playing);})}
       {action('Orbit',()=>setPanning(false),!panning)}
       {action('Pan',()=>setPanning(true),panning)}
       {action('Rotate left',()=>setCamera(value=>({...value,yaw:value.yaw-.28})))}

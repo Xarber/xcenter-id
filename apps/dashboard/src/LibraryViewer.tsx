@@ -1,3 +1,4 @@
+import SpreadsheetGrid from './SpreadsheetGrid';
 import LyricsPanel from './LyricsPanel';
 import LibraryDocument from './LibraryDocument';
 import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
@@ -1203,6 +1204,10 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
         }}>
           {editorActions()}
 
+          {kind==='spreadsheets'&&<SpreadsheetGrid name={active.name} draft={draft} ink={colors.ink} line={colors.line} change={value=>{
+            setDraft(value);
+            if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
+          }}/>}
           <TextInput
             multiline
             accessibilityLabel="File contents"

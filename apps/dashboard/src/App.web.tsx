@@ -1,3 +1,4 @@
+import WebBuildRevision from './WebBuildRevision';
 import {clearOfflineTracks} from './offline-music.web';
 import OfflineDownloadsHome,{OfflineVaultSettings} from './OfflineDownloadsHome.web';
 import {selectOfflineVaultOwner} from './offline-music.web';
@@ -982,7 +983,7 @@ function AccountWebApp(){
     <ContainerPreferences/><div className="xc-list-row"><span>Feedback and support</span><a className="xc-button xc-secondary" href="/support">Contact support</a></div>
     <div className="xc-list-row"><div className="xc-row-head"><CircleHelp size={22}/><div><strong>Introduction</strong><p>See how your X-Center ID works.</p></div></div><button className="xc-button xc-secondary" onClick={()=>setIntro(true)}>View introduction</button></div>
     <div className="xc-list-row"><strong>Version history</strong><a className="xc-button xc-secondary" href="/changelog?from=settings">View changelog</a></div>
-    <div className="xc-list-row"><div><strong>App version</strong><p>X-Center ID for web</p></div>
+    <div className="xc-list-row"><div><strong>App version</strong><p>X-Center ID for web</p><WebBuildRevision/></div>
       <button type="button" className="xc-button xc-secondary" onClick={developerPanel.tap}>{currentRelease.version}</button></div>
     {developerPanel.revealed&&<>
       <label className="xc-list-row"><span>Developer Mode</span><input type="checkbox" role="switch" checked={dev} onChange={event=>toggleDeveloper(event.target.checked)}/></label>

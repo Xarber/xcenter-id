@@ -165,7 +165,40 @@ function previewOds(bytes,selected){
     ...(Object.keys(formulas).length?{formulas}:{})};
 }
 
+function previewSpreadsheetXml(bytes,selected){
+  const book=parseXml(bytes);
+  if(book?.name!=='Workbook'||!Object.values(book.attributes).includes('urn:schemas-microsoft-com:office:spreadsheet'))
+    throw new Error('Only XML Spreadsheet 2003 workbooks can be previewed in this legacy format.');
+  const sheets=children(book,'Worksheet').slice(0,100);
+  const sheet=indexWithin(selected,sheets.length);
+  const table=children(sheets[sheet],'Table')[0];
+  const rows=[],formulas={};
+  let truncated=false;
+  const index=(attributes,fallback)=>{
+    const value=Number(attributes['ss:Index']??attributes.Index??fallback+1)-1;
+    return Number.isSafeInteger(value)&&value>=fallback?value:fallback;
+  };
+  for(const node of children(table,'Row')){
+    const rowIndex=index(node.attributes,rows.length);
+    if(rowIndex>=rowLimit){truncated=true;break;}
+    while(rows.length<rowIndex)rows.push([]);
+    const row=[];
+    for(const cell of children(node,'Cell')){
+      const column=index(cell.attributes,row.length);
+      if(column>=columnLimit){truncated=true;break;}
+      while(row.length<column)row.push('');
+      row.push(string(children(cell,'Data')[0]).slice(0,2000));
+      const formula=cell.attributes['ss:Formula']??cell.attributes.Formula;
+      if(formula)formulas[`${rowIndex},${column}`]=formula.slice(0,2000);
+    }
+    rows.push(row);
+  }
+  return {sheets:sheets.map(item=>(item.attributes['ss:Name']??item.attributes.Name??'Worksheet').slice(0,100)),sheet,
+    rows,truncated,...(Object.keys(formulas).length?{formulas}:{})};
+}
+
 export function workbookPreview(bytes,name,selected){
+  if(/\.(?:xls|xml)$/i.test(name))return previewSpreadsheetXml(bytes,selected);
   if(/\.ods$/i.test(name))return previewOds(bytes,selected);
   if(/\.(csv|tsv)$/i.test(name)){
     if(bytes.length>xmlLimit)throw new Error('Text spreadsheet previews are limited to 1 MB.');
@@ -240,7 +273,24 @@ function previewOdp(bytes,selected){
     ...(speakerNotes.length?{speakerNotes}:{})};
 }
 
+function slideColor(fill){
+  const hex=children(children(fill,'solidFill')[0],'srgbClr')[0]?.attributes.val;
+  return /^[a-f0-9]{6}$/i.test(hex??'')?'#'+hex:undefined;
+}
+
+export function previewTextPresentation(bytes,selected){
+  if(bytes.length>xmlLimit)throw new Error('Text presentations are limited to 1 MB.');
+  const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+  const slides=text.split(/^[ 	]*---[ 	]*\r?$/m);
+  if(slides.length>200)throw new Error('Text presentations support up to 200 slides.');
+  const slide=indexWithin(selected,slides.length);
+  const paragraphs=slides[slide].trim().split(/\r?\n/).filter(Boolean).slice(0,100)
+    .map(line=>line.replace(/^#{1,6} /,'').slice(0,2000));
+  return {slide,count:slides.length,paragraphs,aspect:16/9,rectangles:[]};
+}
+
 export async function presentationPreview(bytes,selected,name=''){
+  if(/\.slides\.md$/i.test(name))return previewTextPresentation(bytes,selected);
   if(/\.odp$/i.test(name))return previewOdp(bytes,selected);
   const {member,relationships}=openOffice(bytes,'ppt');
   const presentation=parseXml(member('ppt/presentation.xml'));
@@ -263,7 +313,9 @@ export async function presentationPreview(bytes,selected,name=''){
     if(!bounds)continue;
     if(shape.name==='sp'){
       const text=slideParagraphs(shape,25).join('\n');
-      if(text)rectangles.push({...bounds,text});
+      const fill=slideColor(children(shape,'spPr')[0]);
+      const ink=slideColor(descendants(shape,'rPr')[0]);
+      if(text||fill)rectangles.push({...bounds,text,...(fill?{fill}:{}),...(ink?{ink}:{})});
     }else if(shape.name==='pic'&&images<4){
       const blip=descendants(shape,'blip')[0];
       const resource=linked.get(blip?.attributes['r:embed']);

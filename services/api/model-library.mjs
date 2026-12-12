@@ -129,10 +129,11 @@ export function previewModel(bytes,name){
   if(bytes.length>modelPreviewLimit)throw new Error('Model exceeds the 4 MB preview limit.');
   const format=/\.glb$/i.test(name)?'GLB':/\.obj$/i.test(name)?'OBJ':/\.ply$/i.test(name)?'PLY':'STL';
   const decode=()=>new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-  const faces=format==='GLB'?parseGlb(bytes):format==='OBJ'?parseObj(decode()):format==='PLY'?parsePly(decode()):parseStl(bytes);
+  const glb=format==='GLB'?parseGlb(bytes,{preview:true}):null;
+  const faces=glb?.faces??(format==='OBJ'?parseObj(decode()):format==='PLY'?parsePly(decode()):parseStl(bytes));
   if(!faces.length)throw new Error('This model has no faces to preview.');
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
-  for(const face of faces){
+  for(const face of faces.concat(...(glb?.frames??[]))){
     for(const vertex of face)for(let axis=0;axis<3;axis++){
       min[axis]=Math.min(min[axis],vertex[axis]);
       max[axis]=Math.max(max[axis],vertex[axis]);
@@ -143,7 +144,12 @@ export function previewModel(bytes,name){
   if(!scale)throw new Error('This model has no visible geometry.');
   const center=min.map((value,axis)=>value+dimensions[axis]/2);
   const length=Math.min(faces.length,renderLimit);
-  const triangles=Array.from({length},(_,index)=>faces[Math.floor(index*faces.length/length)]
+  const indices=Array.from({length},(_,index)=>Math.floor(index*faces.length/length));
+  const normalize=mesh=>indices.map(index=>mesh[index]
     .map(vertex=>vertex.map((component,axis)=>Number(((component-center[axis])*2/scale).toFixed(5)))));
-  return {format,dimensions,faces:faces.length,triangles};
+  const triangles=normalize(faces);
+  const colors=glb&&indices.map(index=>glb.colors[index]);
+  return {format,dimensions,faces:faces.length,triangles,
+    ...(colors?.some(Boolean)?{colors}:{}),
+    ...(glb?.frames.length?{animation:{duration:glb.duration,frames:glb.frames.map(normalize)}}:{})};
 }

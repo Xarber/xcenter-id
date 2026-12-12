@@ -96,6 +96,7 @@ function NativeAccount() {
   const systemTheme=useColorScheme();
   const [preferences,setPreferences]=useState(()=>parsePreferences(null));
   const drawer=useRef<DrawerLayoutMethods|null>(null);
+  const [otaDiagnostics,setOtaDiagnostics]=useState(false);
   const [sidebarOpen,setSidebarOpen]=useState(false);
   const [fileDepth,setFileDepth]=useState(1);
   const [filePreviewVisible,setFilePreviewVisible]=useState(false);
@@ -734,6 +735,15 @@ function NativeAccount() {
           {action('Developer documentation','book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}
           {action('View introduction' ,'information-circle-outline',()=>{setIntroStep(0);setIntro(true);})}
           {action('Version history','book-outline',()=>openRelease('history'))}
+          {action('Update diagnostics','information-circle-outline',()=>setOtaDiagnostics(true))}
+          <Modal visible={screenActive&&otaDiagnostics} presentationStyle="pageSheet" onRequestClose={()=>setOtaDiagnostics(false)}>
+            <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
+              <ScrollView contentContainerStyle={[styles.content,{gap:16}]}>
+                {action('Back to Settings','arrow-back-outline',()=>setOtaDiagnostics(false))}
+                <NativeUpdateDiagnostics colors={colors}/>
+              </ScrollView>
+            </SafeAreaView>
+          </Modal>
           {action('Version '+currentRelease.version,'information-circle-outline',developerPanel.tap)}
           {developerPanel.revealed&&<View onTouchStart={developerPanel.refresh}>
             <View style={{flexDirection:'row',alignItems:'center',gap:12}}><Text style={{color:colors.ink,flex:1}}>Developer Mode</Text>
@@ -745,7 +755,7 @@ function NativeAccount() {
               <ScrollView contentContainerStyle={[styles.content,{gap:16}]}>
                 {action('Back to Settings','arrow-back-outline',developerPanel.hide)}
                 <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>Developer Options</Text>
-                <NativeUpdateDiagnostics colors={colors}/>{token&&<ContainerPreferences developer token={token} colors={colors}/> }
+                {token&&<ContainerPreferences developer token={token} colors={colors}/> }
                 {action(sampleMode?'Exit sample dashboard':'Open sample dashboard','eye-outline',()=>setSampleMode(!sampleMode))}
                 {sampleMode&&<View style={styles.card}><Text style={{color:colors.ink,fontWeight:'700'}}>Sample data</Text>
                   {Object.values(sample).flat().map(item=><Text key={item.id} style={{color:colors.muted}}>{item.title}</Text>)}</View>}

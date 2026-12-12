@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
 import sharp from 'sharp';
 import {workbookPreview,presentationPreview} from './office-library.mjs';
+import {acceptsLibraryText} from './library-text.mjs';
 import {previewModel} from './model-library.mjs';
 import {appPackageDetails,detectLibraryFile,readZipDirectory,readZipMember} from './libraries.mjs';
 
@@ -175,11 +176,12 @@ test('OpenDocument previews bound repeated cells and keep notes outside slide co
 });
 
 test('GLB preview uses only embedded geometry and applies static scene transforms',()=>{
-  function glb(document){
+  function glb(document, animated=false){
     const json=JSON.stringify(document);
     const padded=Buffer.from(json.padEnd(Math.ceil(json.length/4)*4,' '));
-    const binary=Buffer.alloc(36);
+    const binary=Buffer.alloc(animated?68:36);
     [0,0,0,1,0,0,0,2,0].forEach((value,i)=>binary.writeFloatLE(value,i*4));
+    if(animated)[0,1,0,0,0,4,0,0].forEach((value,i)=>binary.writeFloatLE(value,36+i*4));
     const header=Buffer.alloc(20);
     header.write('glTF');header.writeUInt32LE(2,4);header.writeUInt32LE(28+padded.length+binary.length,8);
     header.writeUInt32LE(padded.length,12);header.write('JSON',16);
@@ -194,6 +196,32 @@ test('GLB preview uses only embedded geometry and applies static scene transform
   };
   assert.equal(detectLibraryFile(glb(doc),'example.glb').kind,'models');
   assert.deepEqual(previewModel(glb(doc),'example.glb').dimensions,[3,4,0]);
+  const animated=structuredClone(doc);
+  animated.buffers[0].byteLength=68;
+  animated.bufferViews.push({buffer:0,byteOffset:36,byteLength:8},{buffer:0,byteOffset:44,byteLength:24});
+  animated.accessors.push({bufferView:1,componentType:5126,count:2,type:'SCALAR'},{bufferView:2,componentType:5126,count:2,type:'VEC3'});
+  animated.meshes[0].primitives[0].material=0;
+  animated.materials=[{pbrMetallicRoughness:{baseColorFactor:[1,0,0,.5]}}];
+  animated.animations=[{samplers:[{input:1,output:2}],channels:[{sampler:0,target:{node:0,path:'translation'}}]}];
+  const model=previewModel(glb(animated,true),'example.glb');
+  assert.deepEqual(model.colors,[[1,0,0,.5]]);
+  assert.equal(model.animation.duration,1);
+  assert.equal(model.animation.frames.length,12);
+  assert.ok(model.animation.frames.at(-1)[0][0][0]>model.animation.frames[0][0][0][0]);
   doc.buffers[0].uri='https://invalid.example/geometry.bin';
   assert.throws(()=>previewModel(glb(doc),'example.glb'),/unsupported or invalid/);
+});
+
+test('SpreadsheetML preserves sparse cells and text decks validate before saving',async()=>{
+  const workbook=Buffer.from('<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'+
+    '<Worksheet ss:Name="Plan"><Table><Row ss:Index="2"><Cell ss:Index="3" ss:Formula="=1+2"><Data>3</Data></Cell></Row></Table></Worksheet></Workbook>');
+  assert.equal(detectLibraryFile(workbook,'plan.xls').kind,'spreadsheets');
+  assert.deepEqual(workbookPreview(workbook,'plan.xls',0),{
+    sheets:['Plan'],sheet:0,rows:[[],['','','3']],truncated:false,formulas:{'1,2':'=1+2'},
+  });
+  const slides=Buffer.from('# First\n---\n# Second\nDetails');
+  assert.equal(detectLibraryFile(slides,'demo.slides.md').kind,'presentations');
+  assert.deepEqual((await presentationPreview(slides,1,'demo.slides.md')).paragraphs,['Second','Details']);
+  assert.equal(acceptsLibraryText('presentations','demo.slides.md',slides),true);
+  assert.equal(acceptsLibraryText('presentations','demo.slides.md',Buffer.from('---\n'.repeat(200))),false);
 });

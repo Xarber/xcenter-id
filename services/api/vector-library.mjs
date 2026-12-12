@@ -5,15 +5,15 @@ import sharp from 'sharp';
 
 export const vectorLimit=1024*1024;
 const ns='http://www.w3.org/2000/svg';
-const tags=new Set('svg g defs title desc rect circle ellipse line polyline polygon path text tspan linearGradient radialGradient stop'.split(' '));
-const geometry=new Set('x y x1 y1 x2 y2 cx cy r rx ry width height d points viewBox transform gradientTransform offset fx fy'.split(' '));
-const presentation=new Set('id fill fill-opacity fill-rule stroke stroke-width stroke-linecap stroke-linejoin stroke-opacity stroke-dasharray opacity text-anchor font-family font-size font-weight stop-color stop-opacity gradientUnits preserveAspectRatio'.split(' '));
+const tags=new Set('svg g defs title desc rect circle ellipse line polyline polygon path text tspan linearGradient radialGradient stop clipPath'.split(' '));
+const geometry=new Set('x y x1 y1 x2 y2 cx cy r rx ry width height d points viewBox transform gradientTransform offset fx fy clipPathUnits'.split(' '));
+const presentation=new Set('id fill fill-opacity fill-rule stroke stroke-width stroke-linecap stroke-linejoin stroke-opacity stroke-dasharray opacity text-anchor font-family font-size font-weight stop-color stop-opacity gradientUnits preserveAspectRatio clip-path'.split(' '));
 const localUrl=/^url\(#[A-Za-z_][\w.-]*\)$/;
 const escape=value=>value.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[char]));
 
 export function isVectorHeader(bytes,name){
   if(/\.svgz$/i.test(name))return bytes[0]===0x1f&&bytes[1]===0x8b;
-  return /\.svg$/i.test(name)&&/<svg(?:\s|>)/.test(bytes.subarray(0,8192).toString('utf8'));
+  return /\.svg(?:\.xml)?$/i.test(name)&&/<svg(?:\s|>)/.test(bytes.subarray(0,8192).toString('utf8'));
 }
 
 export function sanitizeVector(input){
