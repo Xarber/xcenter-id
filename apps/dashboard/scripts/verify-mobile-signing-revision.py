@@ -26,6 +26,9 @@ subprocess.run(
 
 allowed = {
     ".github/workflows/mobile-update-signing.yml",
+    ".github/workflows/nightly-distribution.yml",
+    ".github/workflows/production-preflight.yml",
+    ".github/workflows/uads-quality.yml",
     "apps/dashboard/scripts/sign-ci-mobile.mjs",
     "apps/dashboard/scripts/verify-mobile-signing-inputs.py",
     "apps/dashboard/scripts/verify_android_ota.py",
@@ -38,7 +41,9 @@ allowed = {
     "deploy/xcenter/fetch-mobile-candidate.sh",
     "deploy/xcenter/unpack-mobile-candidate.py",
     "deploy/xcenter/stage-mobile-update.test.mjs",
-    "docs/ACTIVE_TASKS.md"
+    "docs/ACTIVE_TASKS.md",
+    "docs/operations/XCENTER_ID_PRODUCTION.md",
+    "scripts/plan-production-deployment.sh",
 }
 
 raw = subprocess.check_output(
