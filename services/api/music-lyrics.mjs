@@ -53,7 +53,11 @@ function parseTtml(value){
   const parser=new SaxesParser({xmlns:false});
   const lines=[];
   const stack=[];
-  let line,token;
+  const supplementalRoles=new Map([
+    ['x-bg','background'],['background','background'],['x-translation','translation'],
+    ['translation','translation'],['x-roman','romanization'],['romanization','romanization'],
+  ]);
+  let line,token,aside;
   parser.on('doctype',()=>{throw new Error('Unsupported TTML document type.');});
   parser.on('opentag',tag=>{
     if(stack.length>=32)throw new Error('TTML is nested too deeply.');
@@ -65,22 +69,42 @@ function parseTtml(value){
       if(end!==null&&end>line.start)line.end=end;
       const speaker=tag.attributes['ttm:agent'];
       if(speaker)line.speaker=clean(speaker).slice(0,100);
-    }else if(line&&name==='span'&&!token){
+    }else if(line&&name==='span'&&!aside){
+      const kind=supplementalRoles.get(tag.attributes['ttm:role']??tag.attributes.role);
       const start=timestamp(tag.attributes.begin),end=timestamp(tag.attributes.end);
-      if(start!==null){
+      if(kind){
+        const language=tag.attributes['xml:lang'];
+        aside={kind,text:'',depth:stack.length};
+        if(language&&/^[a-z0-9-]{1,35}$/i.test(language))aside.language=language;
+        if(start!==null)aside.start=start;
+        if(end!==null&&start!==null&&end>start)aside.end=end;
+      }else if(!token&&start!==null){
         token={start,text:'',depth:stack.length};
         if(end!==null&&end>start)token.end=end;
       }
+    }else if(line&&name==='br'){
+      append('\n');
     }
   });
   const append=text=>{
     if(!line)return;
-    line.text+=text;
-    if(token)token.text+=text;
+    if(aside)aside.text+=text;
+    else{
+      line.text+=text;
+      if(token)token.text+=text;
+    }
   };
   parser.on('text',append);
   parser.on('cdata',append);
   parser.on('closetag',()=>{
+    if(aside&&stack.length===aside.depth){
+      const {depth:_depth,...part}=aside;
+      if(part.text.trim()&&(line.supplemental?.length??0)<8){
+        line.supplemental??=[];
+        line.supplemental.push({...part,text:clean(part.text).trim()});
+      }
+      aside=undefined;
+    }
     if(token&&stack.length===token.depth){
       const {depth:_depth,...part}=token;
       if(part.text.trim()){

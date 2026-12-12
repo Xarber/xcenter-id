@@ -40,3 +40,16 @@ test('Imported lyrics only match the account and audio content digest',t=>{
   db.exec('DELETE FROM user_files');
   assert.equal(storage.read('account','track','digest'),null);
 });
+
+test('TTML keeps translations, romanization and timed backing vocals separate from the sung line',()=>{
+  const {lines}=parseLyrics(`<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+    <body><p begin="2s" end="4s" ttm:agent="singer"><span begin="2s">مرحبا</span><span ttm:role="x-bg"
+      begin="3s" end="3.7s">(ah)</span><span ttm:role="x-translation" xml:lang="en">Hello</span><span
+      ttm:role="x-roman">Marhaban</span></p></body></tt>`,'ttml');
+  assert.deepEqual(lines[0],{text:'مرحبا',start:2,end:4,speaker:'singer',
+    tokens:[{text:'مرحبا',start:2}],supplemental:[
+      {kind:'background',text:'(ah)',start:3,end:3.7},
+      {kind:'translation',language:'en',text:'Hello'},
+      {kind:'romanization',text:'Marhaban'},
+    ]});
+});

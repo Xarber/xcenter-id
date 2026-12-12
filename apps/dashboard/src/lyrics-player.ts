@@ -2,7 +2,11 @@ import {useEffect,useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 type TimedWord={start:number;end?:number;text:string};
-export type LyricLine={text:string;start:number|null;end?:number;speaker?:string;tokens?:TimedWord[]};
+type SupplementalLyric={
+  kind:'background'|'translation'|'romanization';text:string;start?:number;end?:number;language?:string;
+};
+export type LyricLine={text:string;start:number|null;end?:number;speaker?:string;tokens?:TimedWord[];
+  supplemental?:SupplementalLyric[]};
 export type LyricDocument={lines:LyricLine[];timing:'plain'|'line'|'word';source:'embedded'|'imported'};
 type Request=(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<{lyrics?:LyricDocument|null}>;
 
@@ -29,6 +33,10 @@ export function lyricSegments(line:LyricLine,time:number){
   }
   if(cursor<line.text.length)groups.push({text:line.text.slice(cursor),highlight:!groups.length});
   return groups;
+}
+
+export function supplementalActive(item:SupplementalLyric,lineActive:boolean,time:number){
+  return lineActive&&(item.start===undefined||time>=item.start)&&(item.end===undefined||time<item.end);
 }
 
 export function lyricFormat(name:string){

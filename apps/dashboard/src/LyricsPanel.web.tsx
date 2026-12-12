@@ -1,6 +1,6 @@
 import {useEffect,useRef} from 'react';
 import {api} from './web-account';
-import {lyricFormat,lyricSegments,useLyrics} from './lyrics-player';
+import {lyricFormat,lyricSegments,supplementalActive,useLyrics} from './lyrics-player';
 
 export default function LyricsPanel({path,time,onSeek}:{
   path:string;time:number;onSeek:(seconds:number)=>void;
@@ -52,6 +52,9 @@ export default function LyricsPanel({path,time,onSeek}:{
               <button type="button" dir="auto" aria-current={active?'true':undefined}
                 style={{...style,border:0,color:'inherit',background:'transparent',cursor:'pointer',width:'100%'}}
                 onClick={()=>{onSeek(Math.max(0,line.start!-player.offset));player.setFollowing(true);}}>{parts}</button>}
+            {line.supplemental?.map((item,key)=><div key={key} lang={item.language} dir="auto"
+              style={{opacity:supplementalActive(item,active,player.clock)?1:.64,
+                fontStyle:item.kind==='background'?'italic':undefined,paddingBottom:4}}>{item.text}</div>)}
           </div>;
         })}
       </div>

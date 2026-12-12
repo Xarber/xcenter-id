@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,type ComponentRef} from 'react';
 import {AccessibilityInfo,Pressable,ScrollView,Text,View} from 'react-native';
 import type {DashboardTheme} from './native-surfaces';
 import {pickDocumentAsync} from './native-files';
-import {lyricFormat,lyricSegments,useLyrics} from './lyrics-player';
+import {lyricFormat,lyricSegments,supplementalActive,useLyrics} from './lyrics-player';
 
 export default function LyricsPanel({path,time,onSeek,request,colors,offline=false}:{
   path:string;time:number;onSeek:(seconds:number)=>void;request:Parameters<typeof useLyrics>[2];
@@ -56,6 +56,9 @@ export default function LyricsPanel({path,time,onSeek,request,colors,offline=fal
           return <View key={index} onLayout={event=>locations.current.set(index,event.nativeEvent.layout.y)}>
             {line.start===null?text:<Pressable accessibilityRole="button" accessibilityState={{selected:active}}
               onPress={()=>{onSeek(Math.max(0,line.start!-player.offset));player.setFollowing(true);}}>{text}</Pressable>}
+            {line.supplemental?.map((item,key)=><Text key={key} accessibilityLanguage={item.language}
+              style={{color:supplementalActive(item,active,player.clock)?colors.ink:colors.muted,
+                writingDirection:'auto',fontStyle:item.kind==='background'?'italic':'normal',paddingBottom:4}}>{item.text}</Text>)}
           </View>;
         })}
       </ScrollView>
