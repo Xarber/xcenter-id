@@ -9,7 +9,7 @@ Development
 
 ### Offline Music, new library previews and calendar and contact access
 
-- **Offline Music and synchronized lyrics**. Keep tracks available in ordinary account Music libraries and follow imported or embedded lyrics during playback.
+- **Offline Music and synchronized lyrics**. Keep ordinary account files and Music available offline. Follow imported or embedded lyrics during playback.
 - **Five new library kinds**. Preview supported apps, 3D models, vector images, spreadsheets and presentations while keeping the original files available.
 - **Calendar and contact connections**. Connect CalDAV and CardDAV accounts, select which collections an app can use and privately link a friend to a contact you choose.
 

@@ -1,6 +1,6 @@
 {
   "1.9.14": {
-    "revision": "150fa459ea98bf3d41074adee0124f95c544de4e",
+    "revision": "03aa6972b51558ed26ed57bfd10dc9205c3ab9ab",
     "commits": [
       {
         "id": "8df94c4c5afa88536733103944ce19d8e7260043",
@@ -221,6 +221,56 @@
         "id": "150fa459ea98bf3d41074adee0124f95c544de4e",
         "title": "feat(music): preserve supplemental TTML lyrics and vocal timing",
         "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md, services/api."
+      },
+      {
+        "id": "e7fcf72080e20970a73ce5eadf60ba9abed3a9c3",
+        "title": "chore(release): synchronize X-Center ID 1.9.14 and mobile build 60",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "e3571bd0cda2b73af1d536e3035e8c5905301758",
+        "title": "fix(build): match current Expo SDK 58 compatibility versions",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "25b422a651a165cef0a8afe20ccca40bf6f80f7f",
+        "title": "fix(music): identify stale managed downloads by content digest",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "4cc1b340cf53b36a43b3861b20bc37a1286a63dd",
+        "title": "fix(release): trust the main signing workflow and preserve sequence ordering",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, scripts/ci-release-context.mjs."
+      },
+      {
+        "id": "28e2cdc5a0c91645e2697e105660b6da53b41983",
+        "title": "feat(libraries): preview bounded ASCII PLY meshes",
+        "detail": "Changed areas: apps/dashboard, docs/APP_CONTAINER_FILES.md, services/api."
+      },
+      {
+        "id": "4142475a2ffd61846e820b62675026009a9a77b1",
+        "title": "ci(release): verify signed web bundles and support dashboard-only candidates",
+        "detail": "Changed areas: .github/workflows, scripts/verify-production-dashboard.mjs."
+      },
+      {
+        "id": "9200def395363c976d5852d7606e3f7858db3a09",
+        "title": "feat(files): keep ordinary account files available offline",
+        "detail": "Changed areas: apps/dashboard, docs/INDEX.md, docs/OFFLINE_MUSIC.md, services/api."
+      },
+      {
+        "id": "09c82be9cf8c4592f84b106f3d3dc304fc30c2bb",
+        "title": "fix(navigation): restore authorized folder scroll and photo filters",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "d02eaf93bae26298765d63d51f4eb2077169e2f8",
+        "title": "feat(libraries): preview application icons, formulas and speaker notes",
+        "detail": "Changed areas: apps/dashboard, docs/APP_CONTAINER_FILES.md, docs/OFFLINE_MUSIC.md, services/api."
+      },
+      {
+        "id": "03aa6972b51558ed26ed57bfd10dc9205c3ab9ab",
+        "title": "ci(release): prepare verified stable distribution and reconcile the queue",
+        "detail": "Changed areas: .github/workflows, docs/ACTIVE_TASKS.md, docs/RELEASES.md, scripts/generate-altsource.py, scripts/generate-altsource.test.py, scripts/nightly-distribution.py and 1 more."
       }
     ]
   },

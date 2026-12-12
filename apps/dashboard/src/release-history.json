@@ -2,14 +2,14 @@
   {
     "version": "1.9.14",
     "date": "2026-12-12",
-    "revision": "150fa459ea98bf3d41074adee0124f95c544de4e",
+    "revision": "03aa6972b51558ed26ed57bfd10dc9205c3ab9ab",
     "title": "Offline Music, new library previews and calendar and contact access",
     "status": "Development",
     "features": [
       [
         "storage",
         "Offline Music and synchronized lyrics",
-        "Keep tracks available in ordinary account Music libraries and follow imported or embedded lyrics during playback."
+        "Keep ordinary account files and Music available offline. Follow imported or embedded lyrics during playback."
       ],
       [
         "storage",
