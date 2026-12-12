@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 import {sha256} from './web-bundle.mjs';
 import {issuer} from './navigation.mjs';
+import {createOfflineDashboardHandler} from './web-bundle-offline.mjs';
 
 import {
   createDashboardResponder
@@ -488,4 +489,22 @@ test('requests carrying explicit authorization are not locally substituted',asyn
 
   assert.equal(response,null);
   assert.deepEqual(reads,[]);
+});
+
+test('offline Electron serves signed downloads and assets while blocking account routes',async()=>{
+  const {candidate,reads}=fixture();
+  const handle=createOfflineDashboardHandler(candidate);
+  const response=await handle(page('/offline-downloads'));
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('content-security-policy'),/connect-src 'none'/);
+  assert.equal(await response.text(),'<html>Verified</html>');
+  assert.equal((await handle(request('/_expo/static/js/web/main.js'))).status,200);
+
+  for(const entry of [
+    page('/files'),page('/offline-downloads?session=private'),request('/account/me'),
+    request('/service-worker.js'),request('/_expo/static/js/web/missing.js'),
+    request('/_expo/static/js/web/main.js',{headers:new Headers({authorization:'Bearer test'})}),
+    request('/_expo/static/js/web/main.js',{url:'https://other.example.test/_expo/static/js/web/main.js'}),
+  ])assert.equal((await handle(entry)).status,503);
+  assert.deepEqual(reads,['index.html','_expo/static/js/web/main.js']);
 });

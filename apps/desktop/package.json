@@ -54,6 +54,7 @@
       "web-bundle-store.mjs",
       "web-bundle-transport.mjs",
       "web-bundle-packaged.mjs",
+      "web-bundle-offline.mjs",
       "web-bundle-runtime.mjs",
       "web-bundle-serving.mjs",
       "web-bundle-electron.mjs",

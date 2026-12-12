@@ -1,4 +1,4 @@
-import {app, clipboard, BrowserWindow, dialog, Menu, session, shell, Tray, nativeImage, ipcMain, Notification} from 'electron';
+import {app, clipboard, BrowserWindow, dialog, Menu, session, shell, Tray, nativeImage, ipcMain, Notification, net} from 'electron';
 import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links.mjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {readFile,access} from 'node:fs/promises';
@@ -14,6 +14,7 @@ import {createFinderIntegration} from './finder.mjs';
 import {createProviderHost,nativeProviderControl} from './file-provider-host.mjs';
 import {desktopBundleTrust} from './web-bundle-trust.mjs';
 import {prepareDesktopDashboard} from './web-bundle-startup.mjs';
+import {offlineDownloadsURL,openOfflineDashboard} from './web-bundle-offline.mjs';
 import {installChromiumDashboard} from './web-bundle-chromium.mjs';
 import {startDashboardWithTrial} from './web-bundle-trial.mjs';
 import {shouldBlockDashboardWorker} from './web-bundle-session.mjs';
@@ -26,6 +27,7 @@ let recoveringDashboard=false;
 let dashboardRuntime=null;
 let runningDashboard=null;
 let startingDashboard=null;
+let offlineDashboardWindow=null;
 let lastDashboardEvent=null;
 
 function describeDashboard(candidate){
@@ -185,7 +187,17 @@ function showWindow(){
     showAfterStartup=true;
     return;
   }
-  if(!window||window.isDestroyed())createWindow(accountSession);
+  if(!window||window.isDestroyed()){
+    if(app.isPackaged&&!net.isOnline()){
+      accountWindowStarting=true;
+      void startAccountWindow().finally(()=>{
+        accountWindowStarting=false;
+        showAfterStartup=false;
+      });
+      return;
+    }
+    createWindow(accountSession);
+  }
   if(mac)app.dock?.show();
   if(window.isMinimized())window.restore();
   window.show();window.focus();
@@ -202,7 +214,7 @@ function openIncomingPage(url){
 
   showWindow();
 
-  if(window&&!window.isDestroyed())
+  if(window&&!window.isDestroyed()&&window!==offlineDashboardWindow)
     void window.loadURL(url.href).catch(()=>undefined);
 }
 
@@ -446,6 +458,10 @@ function showPage(path='/'){
   }
   if(!window||!window.isVisible())showWindow();
   const target=window;
+  if(!target||target===offlineDashboardWindow){
+    if(target)reopenConnectedDashboard(target);
+    return;
+  }
   const contents=target.webContents;
 
   const fallback=()=>{
@@ -637,10 +653,54 @@ function createWindow(accountSession,{
 
 // Local dashboard activation is startup-only.
 // Never hot-swap an existing document.
+function reopenConnectedDashboard(target){
+  if(target!==offlineDashboardWindow||!net.isOnline()||quitting||accountWindowStarting)return;
+  accountWindowStarting=true;
+  recoveringDashboard=true;
+  target.destroy();
+  recoveringDashboard=false;
+  void startAccountWindow().finally(()=>{
+    accountWindowStarting=false;
+    showAfterStartup=false;
+  });
+}
+
+async function startOfflineAccountWindow(hidden){
+  if(!app.isPackaged||net.isOnline())return false;
+  const close=await openOfflineDashboard({
+    packagedRoot:join(process.resourcesPath,'dashboard-bundle'),
+    expectedVersion:app.getVersion(),
+    trust:desktopBundleTrust,
+    accountSession,
+    isOnline:()=>net.isOnline(),
+  });
+  if(!close)return false;
+  if(quitting){close();return true;}
+
+  const target=createWindow(accountSession,{hidden,deferLoad:true,onLocalFailure:()=>{
+    void target.loadFile(offlinePage).catch(()=>undefined);
+  }});
+  offlineDashboardWindow=target;
+  target.once('closed',()=>{
+    offlineDashboardWindow=null;
+    close();
+  });
+  target.webContents.on('will-navigate',event=>{
+    if(event.url===offlineDownloadsURL)return;
+    event.preventDefault();
+    if(event.url===issuer+'/files')reopenConnectedDashboard(target);
+  });
+  target.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  await target.loadURL(offlineDownloadsURL).catch(()=>undefined);
+  if(!target.isDestroyed()&&!hidden)target.show();
+  return true;
+}
+
 async function startAccountWindow({hidden=false}={}){
   runningDashboard=null;
   startingDashboard=null;
   dashboardRuntime=null;
+  if(await startOfflineAccountWindow(hidden))return;
 
   const prepared=await prepareDesktopDashboard({
     onRuntime:runtime=>{

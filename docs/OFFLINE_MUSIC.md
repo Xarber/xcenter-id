@@ -18,3 +18,5 @@ Chroma's current licensing is restrictive. The exact archived GPL code would req
 ## Configure a licensed catalog
 
 Set `XID_LYRICS_CATALOG_DISPLAY_APPROVED=1` after confirming the display rights. Configure `XID_LYRICS_CATALOG_NAME` and a trusted HTTPS `XID_LYRICS_CATALOG_URL`. Keep any `XID_LYRICS_CATALOG_TOKEN` in the operator's secret store. The endpoint accepts a JSON POST with `title` and `artist`, and returns them alongside `format` and `content`, or returns HTTP 404. Supported formats are `lrc`, `ttml`, and `text`. Replies must match the requested track tags. The service limits request time and response size.
+
+When Electron starts while the system is offline, it verifies the packaged dashboard signature and opens only the offline downloads page in the existing account partition. The offline window serves signed local resources and blocks API requests. After reconnecting, **Go to Files** restarts the normal desktop dashboard verification.
