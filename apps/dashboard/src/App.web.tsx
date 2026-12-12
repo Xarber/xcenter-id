@@ -1,4 +1,6 @@
 import {clearOfflineTracks} from './offline-music.web';
+import OfflineDownloadsHome,{OfflineVaultSettings} from './OfflineDownloadsHome.web';
+import {selectOfflineVaultOwner} from './offline-music.web';
 import DavSettings from './DavSettings.web';
 import {primaryTabFor} from './native-navigation';
 import {FileViewMemory} from './file-view-memory';
@@ -404,6 +406,11 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
 }
 
 export default function WebApp(){
+  if(location.pathname==='/offline-downloads'&&!location.search&&!location.hash)return <OfflineDownloadsHome/>;
+  return <AccountWebApp/>;
+}
+
+function AccountWebApp(){
   const [sidebar,setSidebar]=useState(false);
   const sidebarRef=useRef<HTMLElement>(null);
   useEffect(()=>{
@@ -560,6 +567,7 @@ export default function WebApp(){
   function accountIdentity(value:Account|null|undefined){return value?.id??value?.profile?.username??null;}
   async function load(){
     const result=await api('me');
+    selectOfflineVaultOwner(!result.locked&&result.account?.profile?result.account.id:undefined);
     if(!adding&&account?.profile&&accountIdentity(result.account)!==accountIdentity(account)){
       webAudio.stop();
       window.location.reload();
@@ -578,6 +586,7 @@ export default function WebApp(){
       const result=await api('me',undefined,'GET',controller.signal);
       if(controller.signal.aborted)return;
       if(result.locked||!result.account?.profile||accountIdentity(result.account)!==accountIdentity(account)){
+        selectOfflineVaultOwner(!result.locked&&result.account?.profile?result.account.id:undefined);
         webAudio.stop();
         window.location.reload();return;
       }
@@ -737,7 +746,7 @@ export default function WebApp(){
   },[path,emailToken,account,locked,adding]);
   useEffect(()=>{
     void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
-    void load().catch(()=>{setNotice('The account service is temporarily unavailable.');setAccount(null);});
+    void load().catch(()=>{if(!navigator.onLine&&/XCenterIDDesktop\//.test(navigator.userAgent)){window.location.replace('/offline-downloads');return;}setNotice('The account service is temporarily unavailable.');setAccount(null);});
   },[]);
   useEffect(()=>{
     if(!account?.profile||locked||
@@ -848,6 +857,7 @@ export default function WebApp(){
     <button className="xc-button xc-secondary" onClick={()=>{
       webAudio.stop();
       void api('logout',{}).then(async()=>{
+        selectOfflineVaultOwner();
         if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});
         window.location.assign('/signin');
       }).catch(error=>setNotice(error.message));
@@ -959,7 +969,7 @@ export default function WebApp(){
     {sampleMode&&<div className="xc-sample"><span className="xc-pill">Sample data</span><h2>Sample dashboard</h2>
       {Object.entries(sample).map(([section,items])=><div key={section}><h3>{section}</h3>{items.map(item=><p key={item.id}>{item.title} · {item.detail}</p>)}</div>)}</div>}
   </section>;
-  else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><DavSettings key={account.id??account.profile?.username}/><section className="xc-card xc-pad">
+  else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/>{account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings key={account.id??account.profile?.username}/><section className="xc-card xc-pad">
     <div className="xc-list-row xc-first-setting"><span>Mail app access</span><a className="xc-button xc-secondary" href="/mail-clients">Manage mail clients</a></div>
     {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>Desktop settings</strong><p>Finder access, background operation and launch at login.</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">Open desktop settings</a></div>}
     {!isDesktopDashboard&&<div className="xc-list-row">
@@ -1055,6 +1065,7 @@ export default function WebApp(){
             onClick={()=>{
       webAudio.stop();
       void api('logout',{}).then(async()=>{
+        selectOfflineVaultOwner();
         if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});
         window.location.assign('/signin');
       }).catch(error=>setNotice(error.message));

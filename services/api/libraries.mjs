@@ -228,7 +228,7 @@ export function readZipDirectory(bytes,{includeLocations=false}={}){
     entries.push({name,size:directory?0:size,compressedSize:directory?0:compressedSize,
       method:method===0?'stored':method===8?'deflate':'method '+method,
       encrypted:!!(flags&1),directory,modified:zipDate(date,time),
-      ...(includeLocations?{offset:bytes.readUInt32LE(offset+42),checksum:bytes.readUInt32LE(offset+16),directoryOffset}:{}),
+      ...(includeLocations?{offset:bytes.readUInt32LE(offset+42),checksum:bytes.readUInt32LE(offset+16),externalAttributes:bytes.readUInt32LE(offset+38),directoryOffset}:{}),
     });
     offset=next;
   }

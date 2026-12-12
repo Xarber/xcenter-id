@@ -10,11 +10,13 @@ import {formatBytes} from './storage-summary';
 import {useWebAudio,useWebAudioState} from './web-audio-context.web';
 
 import {offlineDownloadState} from './offline-download-state';
+import type {FileViewMemory} from './file-view-memory';
 
 export type LibraryEntry={id:string;name:string;size:number;sha256?:string;favorite?:boolean;writable?:boolean};
 
-export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineOwner,offlineFolder}:{
+export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineOwner,offlineFolder,draftMemory,draftFolder}:{
   persistentLibraryId?:string;
+  draftMemory?:FileViewMemory;draftFolder?:string;
   offlineOwner?:string;offlineFolder?:string;
   kind:LibraryKind;items:LibraryEntry[];mediaBase:string;apiPrefix:string;canEdit:boolean;
   selection?:ReadonlySet<string>|null;selectionWorking?:boolean;onToggleSelect?:(id:string)=>void;
@@ -22,7 +24,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   onRename?:(item:LibraryEntry,name:string)=>Promise<unknown>;onShare?:(item:LibraryEntry)=>void;onMove?:(item:LibraryEntry)=>void;
   onCreateFile?:(name:string,bytes:Uint8Array)=>Promise<void>;onRefresh:()=>Promise<unknown>;
 }){
-  const [selected,setSelected]=useState<string>('');
+  const [selected,setSelected]=useState(()=>draftFolder?draftMemory?.lastDraft(draftFolder)??'':'');
   const active=items.find(item=>item.id===selected)??items[0];
   useEffect(()=>{if(items.length&&!items.some(i=>i.id===selected))setSelected(items[0].id);},[items,selected]);
 
@@ -387,12 +389,17 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     const controller=new AbortController();
     void api(apiPrefix+'/'+active.id+'?text=1',undefined,'GET',controller.signal)
       .then((res:{content?:string})=>{
-        if(!controller.signal.aborted){setText(res.content??'');setDraft(res.content??'');}
+        if(controller.signal.aborted)return;
+        const content=res.content??'';
+        const saved=draftFolder?draftMemory?.restoreDraft(draftFolder,active.id,content):undefined;
+        setText(content);setDraft(saved?.text??content);
+        setEditing(saved?.text!==undefined);
+        if(saved&&'conflict' in saved)setStatus('The file changed after the draft was made. Open the current version to edit it.');
       })
       .catch(e=>{if(!controller.signal.aborted)setStatus(e instanceof Error?e.message:'Could not load file.');})
       .finally(()=>{if(!controller.signal.aborted)setLoadingText(false);});
     return ()=>controller.abort();
-  },[active?.id,kind,apiPrefix]);
+  },[active?.id,kind,apiPrefix,draftFolder,draftMemory]);
 
   async function startRecording(){
     if(recording||!onCreateFile)return;
@@ -450,6 +457,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
     setSaving(true);setStatus('');
     try{
       await api(apiPrefix+'/'+active.id,{text:draft},'PATCH');
+      if(draftFolder)draftMemory?.forgetDraft(draftFolder,active.id);
       setText(draft);setEditing(false);
       await onRefresh();
     }catch(e){setStatus(e instanceof Error?e.message:'Could not save changes.');}
@@ -925,10 +933,17 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
         </div>}
 
         {(kind==='notes'||kind==='code')&&(loadingText?<p>Loading…</p>:editing?<div className="xc-stack">
-          <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={fullscreen?24:14} value={draft} onChange={e=>setDraft(e.currentTarget.value)}/>
+          <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={fullscreen?24:14} value={draft} onChange={e=>{
+            const value=e.currentTarget.value;
+            setDraft(value);
+            if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
+          }}/>
           <div className="xc-actions">
             <button type="button" className="xc-button xc-primary" disabled={saving} onClick={()=>void saveNote()}>Save</button>
-            <button type="button" className="xc-button xc-secondary" disabled={saving} onClick={()=>{setDraft(text);setEditing(false);}}>Cancel</button>
+            <button type="button" className="xc-button xc-secondary" disabled={saving} onClick={()=>{
+              if(draftFolder)draftMemory?.forgetDraft(draftFolder,active.id);
+              setDraft(text);setEditing(false);
+            }}>Cancel</button>
           </div>
         </div>:<div className="xc-stack">
           {kind==='code'?<pre className={'xc-code-view '+(wrapCode?'xc-code-wrap':'xc-code-scroll')}><code>{text.split('\n').map((line,idx)=><span key={idx} className="xc-code-line"><span className="xc-code-num">{idx+1}</span><span>{highlightCodeLine(line,active.name).map((tok,tIdx)=>tok.type==='plain'?tok.text:<span key={tIdx} className={'xc-tok-'+tok.type}>{tok.text}</span>)}</span></span>)}</code></pre>:

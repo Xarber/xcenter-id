@@ -21,3 +21,15 @@ test('folder presentation memory retains a bounded recent history',()=>{
   assert.equal(memory.get('0'),undefined);
   assert.equal(memory.get('32').scroll,32);
 });
+
+test('draft recovery requires the fresh baseline and drops private folder state',()=>{
+  const memory=new FileViewMemory();
+  memory.writeDraft('ordinary','file','before','edited');
+  assert.equal(memory.lastDraft('ordinary'),'file');
+  assert.deepEqual(memory.restoreDraft('ordinary','file','before'),{text:'edited'});
+  assert.deepEqual(memory.restoreDraft('ordinary','file','changed'),{conflict:true});
+  assert.equal(memory.restoreDraft('ordinary','file','before'),undefined);
+  memory.writeDraft('ordinary','file','before','edited again');
+  memory.discard('ordinary');
+  assert.equal(memory.lastDraft('ordinary'),undefined);
+});

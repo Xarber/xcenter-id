@@ -13,6 +13,7 @@ import type {PersistentMusicController} from './native-music';
 import {buildZipTree,durationLabel,highlightCodeLine,libraryLabel,type CodeTokenType,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
+import type {FileViewMemory} from './file-view-memory';
 
 export type NativeLibraryEntry={
   id:string;
@@ -23,6 +24,7 @@ export type NativeLibraryEntry={
 };
 export type LibraryPreviewArgs={
   item:NativeLibraryEntry;kind:LibraryKind;items:NativeLibraryEntry[];
+  draftFolder?:string;
   musicLibraryId?:string;
   resumeExistingMusic?:boolean;
   queueFavoritesOnly?:boolean;
@@ -33,10 +35,11 @@ export type LibraryPreviewArgs={
   onRefresh:()=>Promise<unknown>;
 };
 
-export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false}:{
+export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory}:{
   kind:LibraryKind;items:NativeLibraryEntry[];token:string;mediaPathPrefix:string;apiPathPrefix:string;
   request:(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<any>;canEdit:boolean;
   mode?:'list'|'preview';initialFileId?:string;
+  draftMemory?:FileViewMemory;draftFolder?:string;
   music?:PersistentMusicController;
   musicLibraryId?:string;
   resumeExistingMusic?:boolean;
@@ -444,12 +447,17 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     let canceled=false;
     setEditing(false);setStatus('');setText('');setDraft('');
     void request(apiPathPrefix+'/'+active.id+'?text=1').then(res=>{
-      if(!canceled){setText(res.content??'');setDraft(res.content??'');}
+      if(canceled)return;
+      const content=res.content??'';
+      const saved=draftFolder?draftMemory?.restoreDraft(draftFolder,active.id,content):undefined;
+      setText(content);setDraft(saved&&'text' in saved?saved.text:content);
+      setEditing(!!saved&&'text' in saved);
+      if(saved&&'conflict' in saved)setStatus('The file changed after the draft was made. Open the current version to edit it.');
     }).catch(e=>{
       if(!canceled)setStatus(e instanceof Error?e.message:'Could not load file.');
     });
     return ()=>{canceled=true;};
-  },[active?.id,kind,apiPathPrefix]);
+  },[active?.id,kind,apiPathPrefix,draftFolder,draftMemory]);
 
   function toggleShuffle(){
     if(managed){
@@ -519,6 +527,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       );
 
       console.info('Library editor action: save committed');
+      if(draftFolder)draftMemory?.forgetDraft(draftFolder,id);
 
       Keyboard.dismiss();
       setText(content);
@@ -595,6 +604,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           console.info('Library editor action: cancel pressed');
           Keyboard.dismiss();
           if(savingRef.current)return;
+          if(draftFolder&&active)draftMemory?.forgetDraft(draftFolder,active.id);
           setDraft(text);
           setStatus('');
           setEditing(false);
@@ -1191,7 +1201,10 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
             multiline
             accessibilityLabel="File contents"
             value={draft}
-            onChangeText={setDraft}
+            onChangeText={value=>{
+              setDraft(value);
+              if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
+            }}
             key={'editor-'+active.id+'-'+editorCycle}
             scrollEnabled
             underlineColorAndroid="transparent"

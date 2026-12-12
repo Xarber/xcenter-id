@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {test} from 'node:test';
+import {createAccountFiles} from './account-files.mjs';
+import {exportLibraryArchive,importLibraryArchive} from './library-archive.mjs';
+
+test('library archive round trips original bytes and favorites under fresh account IDs',async t=>{
+  const origin='https://id.example.test';
+  const accounts={current:req=>({owner:req.headers.authorization}),storageCapacity:()=>1024*1024};
+  const handle=createAccountFiles({database:':memory:',key:randomBytes(32),origin,accounts});
+  const server=createServer((req,res)=>void handle(req,res,new URL(req.url,origin).pathname)).listen(0,'127.0.0.1');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await once(server,'listening');
+  const endpoint='http://127.0.0.1:'+server.address().port+'/account/files';
+  const request=(owner,path='',method='GET',body)=>fetch(endpoint+path,{method,headers:{
+    origin,authorization:owner,'x-authnjs-request':'account-consent','content-type':'application/json',
+  },body:body===undefined?undefined:JSON.stringify(body)});
+  const bytes=Buffer.from('Original café text\n');
+  const outgoing=exportLibraryArchive('Journal','notes',[{name:'first.txt',data:bytes,favorite:true}]);
+
+  const upload=await request('first','/uploads','POST',{name:'archive.library',size:outgoing.length});
+  assert.equal(upload.status,201);
+  const {id}=await upload.json();
+  assert.equal((await request('first','/uploads/'+id,'PUT',{position:0,content:outgoing.toString('base64')})).status,200);
+  const committed=await request('first','/uploads/'+id,'POST',{});
+  assert.equal(committed.status,201);
+  const imported=await committed.json();
+  assert.equal(imported.imported,1);
+  assert.notEqual(imported.id,id);
+  assert.equal((await (await request('first','/uploads/'+id,'POST',{})).json()).id,imported.id);
+  assert.equal((await request('second','/uploads/'+id,'POST',{})).status,404);
+  assert.equal((await request('second','/folders/'+imported.id+'?libraryArchive=1')).status,404);
+
+  const listing=await (await request('first','?folder='+imported.id)).json();
+  assert.equal(listing.files.length,1);
+  assert.equal(listing.files[0].favorite,true);
+  assert.deepEqual(Buffer.from(await (await request('first','/'+listing.files[0].id)).arrayBuffer()),bytes);
+  const download=await request('first','/folders/'+imported.id+'?libraryArchive=1');
+  assert.match(download.headers.get('content-disposition'),/Journal\.library/);
+  const restored=importLibraryArchive(Buffer.from(await download.arrayBuffer()));
+  assert.deepEqual(restored.files,[{name:'first.txt',data:bytes,favorite:true}]);
+
+  const invalid=Buffer.from(outgoing);
+  invalid[invalid.indexOf(bytes)]^=1;
+  assert.equal((await request('second','','POST',{name:'archive.library',content:invalid.toString('base64')})).status,422);
+  assert.deepEqual((await (await request('second')).json()).folders,[]);
+});

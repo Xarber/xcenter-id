@@ -942,6 +942,10 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         </View>
         <View style={styles.fileToolbarGroup}>
         {folder&&icon('Folder settings','settings-outline',folderSettings)}
+        {folder&&anyLibrary&&files&&!files.breadcrumbs.some(item=>item.secure||item.hidden)&&
+          icon('Download library archive','archive-outline',()=>void shareDownload(
+            'files/folders/'+folder+'?libraryArchive=1',(files.breadcrumbs.at(-1)?.name??'Library')+'.library',token
+          ).catch(report))}
         {icon(photoLibrary?'Add photos':anyLibrary?'Add to '+libraryLabel(folderKind).toLowerCase():'Upload files',photoLibrary?'images-outline':'cloud-upload-outline',()=>{setStatus('');void (photoLibrary?pickPhotosAsync():pickDocumentsAsync()).then(selected=>{
           transfers.add(selected,folder,api,()=>void refreshFiles().catch(report),report);
         }).catch(report);})}
@@ -955,6 +959,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files" request={api} canEdit={!busy}
           selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
           onOpenPreview={fileNavigation.openPreview?(item,queueFavoritesOnly,queueItems)=>fileNavigation.openPreview!({item,kind:folderKind,items:queueItems??files?.files??[],token,queueFavoritesOnly,
+            draftFolder:folder&&files?.breadcrumbs.at(-1)?.id===folder&&!privateFileView?folder:undefined,
             musicLibraryId:(folderKind==='music'||folderKind==='recordings')&&folder&&
               files?.breadcrumbs.at(-1)?.id===folder&&
               !files.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)

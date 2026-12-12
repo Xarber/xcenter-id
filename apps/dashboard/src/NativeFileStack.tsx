@@ -434,6 +434,8 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
         active={current.key===screen.key}
       >
         {screen.preview?<LibraryViewer mode="preview"
+          draftFolder={screen.app?undefined:screen.preview.draftFolder}
+          draftMemory={fileViews}
           music={props.music}
           musicLibraryId={screen.preview.musicLibraryId}
           resumeExistingMusic={screen.preview.resumeExistingMusic}

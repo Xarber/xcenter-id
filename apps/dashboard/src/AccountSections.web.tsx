@@ -638,6 +638,8 @@ export function FilesPage({
 
         {secureHere&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
           onClick={()=>manageFolder(secureHere)}><Settings2 size={18}/></button>}
+        {folder&&anyLibrary&&!protectedLocation.current&&<a className="xc-file-icon" download
+          href={'/account/files/folders/'+folder+'?libraryArchive=1'} title="Download library archive" aria-label="Download library archive"><Archive size={19}/></a>}
         <label className="xc-file-icon" title={photoLibrary?"Add photos":anyLibrary?"Add to "+libraryLabel(folderKind).toLowerCase():"Upload files"}><FileUp size={19} aria-hidden="true"/>
           <input className="xc-sr" type="file" multiple accept={libraryAccept(folderKind)} aria-label={photoLibrary?"Add photos":anyLibrary?"Add files":"Upload files"} disabled={busy||!state} onChange={upload}/>
         </label>
@@ -652,6 +654,8 @@ export function FilesPage({
         <OfflineFiles key={offlineOwner+'/'+(folder??'root')} owner={offlineOwner} folder={folder} items={state.files}/>}
       {specializedLibrary&&folderKind&&<LibraryViewer
         key={folder??'root'}
+        draftMemory={viewMemory}
+        draftFolder={folder&&authorizedView&&!privateView?folder:undefined}
         offlineOwner={folder&&state&&!state.breadcrumbs.some(item=>item.secure||item.hidden)?offlineOwner:undefined}
         offlineFolder={folder??undefined}
         persistentLibraryId={
