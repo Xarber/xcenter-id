@@ -127,6 +127,7 @@ jobs:
           sparse-checkout: |
             apps/desktop
             apps/dashboard/public
+            scripts
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
