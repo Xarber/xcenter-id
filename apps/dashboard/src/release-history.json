@@ -1,5 +1,34 @@
 [
   {
+    "version": "1.9.15",
+    "date": "2026-12-12",
+    "revision": "68f7373b1b01cdfd4702e1ccb5d7da551cf412c1",
+    "title": "Library archives, expanded previews and offline reopening",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Library archives",
+        "Export an ordinary library and import it through Files with original items and favorites intact."
+      ],
+      [
+        "storage",
+        "Expanded document tools",
+        "Preview embedded GLB models and OpenDocument files, browse slide thumbnails, and edit SVG, CSV and TSV source."
+      ],
+      [
+        "storage",
+        "Offline reopening",
+        "Set a passphrase in Settings to reopen downloaded files and Music after closing the browser."
+      ]
+    ],
+    "fixes": [
+      "Restore unsaved ordinary-file drafts after checking their current contents and reject stale edits.",
+      "Allow consent-based lyric lookup when a licensed catalog is configured.",
+      "Add an approved cutover command that verifies the staged release and automatically restores prior routing on failure."
+    ]
+  },
+  {
     "version": "1.9.14",
     "date": "2026-12-12",
     "revision": "03aa6972b51558ed26ed57bfd10dc9205c3ab9ab",

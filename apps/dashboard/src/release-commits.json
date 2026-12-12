@@ -1,4 +1,69 @@
 {
+  "1.9.15": {
+    "revision": "68f7373b1b01cdfd4702e1ccb5d7da551cf412c1",
+    "commits": [
+      {
+        "id": "1a395bf5bcaadf23d90b8f302e1fc9e05e2fac16",
+        "title": "docs(release): align 1.9.14 notes with the verified source range",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "ce7ec3faa71de1c84bf1877b70b90acf2e396aee",
+        "title": "fix(navigation): type the native scroll instance",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "8a968b2c8e1045b695c78feedb90ff3dcba52f4e",
+        "title": "ci(release): distinguish web-only staging and record runtime verification",
+        "detail": "Changed areas: .github/workflows, docs/ACTIVE_TASKS.md, docs/operations, scripts/plan-production-deployment.sh."
+      },
+      {
+        "id": "ab3d5ec538fa448a7a033e2639092b5863727790",
+        "title": "fix(release): skip a nightly when the exact installers are already available",
+        "detail": "Changed areas: .github/workflows."
+      },
+      {
+        "id": "26fcfee359b3ff4c9144e064d1ff915ddfe6c598",
+        "title": "fix(release): recognize audited non-app changes during OTA signing",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "27f51e97469464e14a47e37df1c1f9d0d12323fb",
+        "title": "fix(ci): include shared release tests in desktop package checkouts",
+        "detail": "Changed areas: .github/workflows."
+      },
+      {
+        "id": "48f7648aa0ed6f8a931b7fc357f4e151e898b821",
+        "title": "docs(qa): record verified native and desktop release previews",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "e1599ec18e87dc3dc920e493c656b3bb1d40df37",
+        "title": "Add library archive exchange and recoverable offline file access",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, services/api."
+      },
+      {
+        "id": "e4a655f228a3f34980b5cd0964e576a5452935ee",
+        "title": "Add verified appliance cutover with automatic routing rollback",
+        "detail": "Changed areas: .github/workflows, deploy/xcenter, docs/operations."
+      },
+      {
+        "id": "81f9d432490ab6b1d1cc94cc77604d83fef163fb",
+        "title": "Extend document previews and add validated editing and lyrics lookup",
+        "detail": "Changed areas: apps/dashboard, services/api."
+      },
+      {
+        "id": "995c8c7fed089b69b9a697d8e2176b65a4196b87",
+        "title": "Bind dashboard-only mobile updates to approved installed runtimes",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, deploy/xcenter."
+      },
+      {
+        "id": "68f7373b1b01cdfd4702e1ccb5d7da551cf412c1",
+        "title": "Cover authorized editor saves and stale-baseline rejection",
+        "detail": "Changed areas: services/api."
+      }
+    ]
+  },
   "1.9.14": {
     "revision": "03aa6972b51558ed26ed57bfd10dc9205c3ab9ab",
     "commits": [

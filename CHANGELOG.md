@@ -3,6 +3,22 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.9.15 · 2026-12-12
+
+Development
+
+### Library archives, expanded previews and offline reopening
+
+- **Library archives**. Export an ordinary library and import it through Files with original items and favorites intact.
+- **Expanded document tools**. Preview embedded GLB models and OpenDocument files, browse slide thumbnails, and edit SVG, CSV and TSV source.
+- **Offline reopening**. Set a passphrase in Settings to reopen downloaded files and Music after closing the browser.
+
+### Fixes & Improvements
+
+- Restore unsaved ordinary-file drafts after checking their current contents and reject stale edits.
+- Allow consent-based lyric lookup when a licensed catalog is configured.
+- Add an approved cutover command that verifies the staged release and automatically restores prior routing on failure.
+
 ## 1.9.14 · 2026-12-12
 
 Development

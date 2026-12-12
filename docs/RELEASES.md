@@ -203,3 +203,9 @@ Manual production dispatch also supports `dashboard` mode. It signs the canonica
 The AltStore generator checks the compiled device IPA's source revision against the release receipt. After a verified source is hosted, run `scripts/generate-altsource.py` with `--add-link` and the permanent source URL to print its Add to AltStore Classic link.
 
 Stable publication is available through the same verified installer workflow with `channel=stable`. It requires the protected `stable-distribution` environment, `XID_STABLE_PUBLICATION=enabled`, and a specific main revision whose signed dashboard digest is already live. Main promotion and appliance activation are separate release steps.
+
+## 1.9.15 source handoff
+
+The development branch contains synchronized web, desktop, iOS and Android version 1.9.15 with native build 61. Promote the exact tested source and use the canonical signed web export, compatible API and installed artifacts. The archive and editing routes require the new API. For operator staging and routing rollback, follow the [production runbook](operations/XCENTER_ID_PRODUCTION.md#operator-staged-cutover).
+
+The optional **Signed mobile OTA candidates** update-only dispatch is for later dashboard changes with unchanged native inputs. In the protected signing environment, set `XID_APPROVED_INSTALLED_NATIVE_REVISION`, `XID_APPROVED_INSTALLED_IOS_RUNTIME` and `XID_APPROVED_INSTALLED_ANDROID_RUNTIME` from the exact binaries verified on device. Supply the original successful native preview run and its source commit. The workflow rechecks all four compiled artifacts and compares the candidate tree before exporting new bundles. The approved installed values must match the verified device IPA and Android APK receipts. With an update-only artifact, append the signed candidate commit to `deploy/xcenter/fetch-mobile-candidate.sh` after the normal five arguments. Verify the signed assets and installed runtime health before any activation.
