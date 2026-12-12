@@ -1,4 +1,14 @@
 {
+  "1.10.0": {
+    "revision": "8e1543fe8ea415aa4d753b699a085f8f430208f3",
+    "commits": [
+      {
+        "id": "8e1543fe8ea415aa4d753b699a085f8f430208f3",
+        "title": "feat(libraries): expand document previews and release diagnostics",
+        "detail": "Library model, document and grid changes. Release settings, DMG assets and verification image."
+      }
+    ]
+  },
   "1.9.15": {
     "revision": "68f7373b1b01cdfd4702e1ccb5d7da551cf412c1",
     "commits": [

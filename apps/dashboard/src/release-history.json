@@ -1,5 +1,34 @@
 [
   {
+    "version": "1.10.0",
+    "date": "2026-12-12",
+    "revision": "8e1543fe8ea415aa4d753b699a085f8f430208f3",
+    "title": "More library previews and update diagnostics",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Animated model previews",
+        "Play bounded GLB node animation and see material colors on supported models."
+      ],
+      [
+        "storage",
+        "Spreadsheet and presentation tools",
+        "Edit CSV and TSV cells, preview SpreadsheetML workbooks, and edit text slide decks."
+      ],
+      [
+        "desktop",
+        "Update diagnostics",
+        "Open mobile and desktop update diagnostics directly from Settings and check the web build revision."
+      ]
+    ],
+    "fixes": [
+      "Add an optional on-device changelog summary on supported browsers.",
+      "Show a drag guide with white icon tiles in the macOS installer.",
+      "Separate the OpenSSL fixture tools from the production runtime image."
+    ]
+  },
+  {
     "version": "1.9.15",
     "date": "2026-12-12",
     "revision": "68f7373b1b01cdfd4702e1ccb5d7da551cf412c1",

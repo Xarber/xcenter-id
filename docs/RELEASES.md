@@ -209,3 +209,11 @@ Stable publication is available through the same verified installer workflow wit
 The development branch contains synchronized web, desktop, iOS and Android version 1.9.15 with native build 61. Promote the exact tested source and use the canonical signed web export, compatible API and installed artifacts. The archive and editing routes require the new API. For operator staging and routing rollback, follow the [production runbook](operations/XCENTER_ID_PRODUCTION.md#operator-staged-cutover).
 
 The optional **Signed mobile OTA candidates** update-only dispatch is for later dashboard changes with unchanged native inputs. In the protected signing environment, set `XID_APPROVED_INSTALLED_NATIVE_REVISION`, `XID_APPROVED_INSTALLED_IOS_RUNTIME` and `XID_APPROVED_INSTALLED_ANDROID_RUNTIME` from the exact binaries verified on device. Supply the original successful native preview run and its source commit. The workflow rechecks all four compiled artifacts and compares the candidate tree before exporting new bundles. The approved installed values must match the verified device IPA and Android APK receipts. With an update-only artifact, append the signed candidate commit to `deploy/xcenter/fetch-mobile-candidate.sh` after the normal five arguments. Verify the signed assets and installed runtime health before any activation.
+
+### 1.10.0 preview diagnostics
+
+Mobile and desktop expose **Update diagnostics** directly in Settings. Web Settings show the revision served by the current deployment. On compatible browsers, Version history can generate an optional local summary of recent public changelogs. The browser manages its on-device model download. Summaries are cached locally by the source notes' hash.
+
+The macOS DMG retains the two Finder drop targets and uses white tiles and a minimal drag guide. The editable overlay lives in `apps/desktop/macos/dmg-install-guide.svg`. The usual background generator produces both PNG scales.
+
+For appliance fixture verification, the `verification` target in `deploy/xcenter/photo-runtime.Dockerfile` adds the OpenSSL CLI. Use the complete source checkout so the test-only `packages/protected-storage` import resolves, and put temporary storage on a dedicated test volume. The default `production` target retains the slim runtime.

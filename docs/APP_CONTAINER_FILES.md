@@ -90,3 +90,9 @@ SVG and SVGZ downloads preserve the original source. Web and desktop render a sa
 Export a library from Files or request `GET /account/files/folders/<library-id>?libraryArchive=1` as its signed-in owner. Upload the resulting `.library` ZIP through the normal account Files uploader to restore the library as a new folder. The manifest binds the version, library kind, display name, stored members, original names, sizes, SHA-256 digests and favorites. The archive is limited to 32 MiB and 256 items. Secure and hidden folders, Finder mounts and delegated or app-container storage remain outside archive access.
 
 SVG, CSV and TSV support bounded source edits while retaining the existing library association. The text-read endpoint returns a SHA-256 digest that clients can pass as `baseSha256` when saving. The API returns HTTP 409 when the original changed.
+
+## 1.10.0 preview and editing additions
+
+Embedded GLB previews use material base colors and alpha. Small models can play sampled local node translation, rotation, and scale from the first supported animation. The preview does not load external resources. Textures, physically based shading, skinning, morph targets and cubic spline animation are outside the preview.
+
+SVG XML files use the same sanitizer and rasterization as SVG. Local clip paths are supported. SpreadsheetML 2003 XML workbooks can be previewed as `.xls` or `.xml`, including sparse cells and unevaluated formulas. Binary XLS and PPT are outside the preview. CSV and TSV offer a small cell editor alongside the full text editor. Text presentations use the `.slides.md` extension with a `---` line between slides. The existing conditional text save handles those decks. PPTX previews render simple solid shape and text colors. Full binary workbook and slide editing is still open.

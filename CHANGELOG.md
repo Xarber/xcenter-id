@@ -3,6 +3,22 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.10.0 · 2026-12-12
+
+Development
+
+### More library previews and update diagnostics
+
+- **Animated model previews**. Play bounded GLB node animation and see material colors on supported models.
+- **Spreadsheet and presentation tools**. Edit CSV and TSV cells, preview SpreadsheetML workbooks, and edit text slide decks.
+- **Update diagnostics**. Open mobile and desktop update diagnostics directly from Settings and check the web build revision.
+
+### Fixes & Improvements
+
+- Add an optional on-device changelog summary on supported browsers.
+- Show a drag guide with white icon tiles in the macOS installer.
+- Separate the OpenSSL fixture tools from the production runtime image.
+
 ## 1.9.15 · 2026-12-12
 
 Development
