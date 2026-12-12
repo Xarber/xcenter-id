@@ -120,8 +120,11 @@ jobs:
             >> "$GITHUB_STEP_SUMMARY"
 
   cutover:
-    needs: verify
-    if: inputs.deploy && github.ref == 'refs/heads/main'
+    needs: [verify, appliance]
+    if: >-
+      !cancelled() && inputs.deploy && github.ref == 'refs/heads/main' &&
+      needs.verify.result == 'success' &&
+      (needs.appliance.result == 'success' || (!inputs.appliance && needs.appliance.result == 'skipped'))
     runs-on: ubuntu-24.04
     environment: production-cutover
     concurrency:
