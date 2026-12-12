@@ -1,4 +1,5 @@
 import NativeOfflineDownloads from './NativeOfflineDownloads';
+import type {FileViewMemory} from './file-view-memory';
 import DavContactLink from './DavContactLink';
 import FriendContactLink from './FriendContactLink';
 import {
@@ -86,6 +87,7 @@ export type NativeSectionsProps = {
   closeDetail?:()=>void;
   fileNavigation?:{
     folder:string|null;
+    viewMemory?:FileViewMemory;
     openFolder:(
       id:string|null,
       name?:string,
@@ -212,7 +214,15 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [creatingSecureFolder,setCreatingSecureFolder]=useState(false);
   const [creatingPhotos,setCreatingPhotos]=useState(false);
   const [selectedPhoto,setSelectedPhoto]=useState<string|null>(null);
-  const [favoritesOnly,setFavoritesOnly]=useState(false);
+  const [favoritesOnly,setFavoritesOnly]=useState(()=>fileNavigation?.viewMemory?.get(folder)?.favoritesOnly??false);
+  const privateFileView=files?.breadcrumbs.some(item=>item.secure||item.hidden);
+  const fileViewMemory=fileNavigation?.viewMemory;
+  useEffect(()=>{
+    if(privateFileView){
+      fileViewMemory?.discard(folder);
+      setFavoritesOnly(false);
+    }
+  },[folder,fileViewMemory,privateFileView]);
   const folderSubmission=useRef(false);
   const [renameEntry,setRenameEntry]=useState<{id:string;name:string}|null>(null);
   const [movingFile,setMovingFile]=useState<{id:string;name:string;folder:boolean}|null>(null);
@@ -937,7 +947,11 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         }).catch(report);})}
         </View>
         </View>
-        {photoLibrary&&<View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>{paragraph('Photo library · '+photoItems.length+' photos')}{button(favoritesOnly?'All photos':'Favorites only',()=>setFavoritesOnly(value=>!value))}</View>}
+        {photoLibrary&&<View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>{paragraph('Photo library · '+photoItems.length+' photos')}{button(favoritesOnly?'All photos':'Favorites only',()=>{
+          const next=!favoritesOnly;
+          setFavoritesOnly(next);
+          if(!files?.breadcrumbs.some(item=>item.secure||item.hidden))fileNavigation.viewMemory?.update(folder,{favoritesOnly:next});
+        })}</View>}
         {specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files" request={api} canEdit={!busy}
           selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
           onOpenPreview={fileNavigation.openPreview?(item,queueFavoritesOnly,queueItems)=>fileNavigation.openPreview!({item,kind:folderKind,items:queueItems??files?.files??[],token,queueFavoritesOnly,

@@ -4,6 +4,7 @@ import LibraryViewer from './LibraryViewer.web';
 import OfflineFiles from './OfflineFiles.web';
 import {isVideo,isGif,durationLabel,isLibraryKind,libraryAccept,libraryLabel,type LibraryKind,type MediaEdit} from './media-library';
 import {useFileSelection,selectionPath} from './file-selection';
+import type {FileViewMemory} from './file-view-memory';
 import {
   useWebPhotoRendition,
   type WebPhotoCache,
@@ -122,11 +123,12 @@ function PhotoPreview({
 }
 
 export function FilesPage({
-  summary=false,onOrdinaryRoute,offlineOwner
+  summary=false,onOrdinaryRoute,offlineOwner,viewMemory
 }:{
   summary?:boolean;
   offlineOwner?:string;
   onOrdinaryRoute?:(route:string|null)=>void;
+  viewMemory?:FileViewMemory;
 }){
   const confirmAction=useConfirmDialog();
   const showContext=useDialog();
@@ -205,6 +207,31 @@ export function FilesPage({
   const container=summary?null:query.get('app');
   const folder=summary||container?null:query.get('folder');
   const state=loaded?.folder===folder?loaded.state:null;
+  const authorizedView=!!state&&!summary&&!container&&(!folder||state.breadcrumbs.at(-1)?.id===folder);
+  const privateView=state?.breadcrumbs.some(item=>item.secure||item.hidden);
+  useEffect(()=>{
+    if(!viewMemory||!authorizedView)return;
+    if(privateView){viewMemory.discard(folder);return;}
+    const currentURL=new URL(location.href);
+    const main=document.querySelector<HTMLElement>('.xc-main');
+    const remembered=viewMemory.get(folder);
+    setFavoritesOnly(remembered?.favoritesOnly??false);
+    const complete=requestAnimationFrame(()=>{
+      if(currentURL.href!==location.href||!remembered)return;
+      main?.scrollTo({top:remembered.scroll,behavior:'instant'});
+      window.scrollTo({top:remembered.windowScroll??0,behavior:'instant'});
+    });
+    const record=()=>{
+      if(currentURL.href===location.href)viewMemory.update(folder,{scroll:main?.scrollTop??0,windowScroll:window.scrollY});
+    };
+    main?.addEventListener('scroll',record,{passive:true});
+    window.addEventListener('scroll',record,{passive:true});
+    return ()=>{
+      cancelAnimationFrame(complete);
+      main?.removeEventListener('scroll',record);
+      window.removeEventListener('scroll',record);
+    };
+  },[folder,viewMemory,authorizedView,privateView]);
   const photoItems=(state?.files??[]).filter(file=>!favoritesOnly||file.favorite);
   const selection=useFileSelection((container??'')+':'+(folder??''));
   const [thumbnailAction,setThumbnailAction]=useState<{id:string;name:string;action:'rename'|'share'}|null>(null);
@@ -616,7 +643,11 @@ export function FilesPage({
         </label>
         </div>
       </div>
-      {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(value=>!value)}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
+      {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>{
+        const next=!favoritesOnly;
+        setFavoritesOnly(next);
+        if(authorizedView&&!privateView)viewMemory?.update(folder,{favoritesOnly:next});
+      }}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
       {!summary&&offlineOwner&&state&&folderKind!=='music'&&!state.breadcrumbs.some(item=>item.secure||item.hidden)&&
         <OfflineFiles key={offlineOwner+'/'+(folder??'root')} owner={offlineOwner} folder={folder} items={state.files}/>}
       {specializedLibrary&&folderKind&&<LibraryViewer

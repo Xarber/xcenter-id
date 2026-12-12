@@ -14,6 +14,7 @@ import AppFileContainer from './AppFileContainer';
 import LibraryViewer, {type LibraryPreviewArgs,type NativeLibraryEntry} from './LibraryViewer';
 import type {AppFileContainer as Container} from './account-file-containers';
 import {useFileTransfers} from './file-transfers';
+import {FileViewMemory} from './file-view-memory';
 import {
   pushFileScreen,
   retainOrdinaryFileRoutes
@@ -46,6 +47,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
   onMusicReturnHandled?:(nonce:number)=>void;
 }){
   const [screens,setScreens]=useState([root]);
+  const [fileViews]=useState(()=>new FileViewMemory());
 
   const tabActive=props.active!==false;
 
@@ -427,6 +429,9 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
         boundedText={screen.preview?.kind==='notes'||screen.preview?.kind==='code'}
         preview={!!screen.preview}
         backgroundColor={props.colors.panel}
+        fileView={!screen.preview&&!screen.app&&(!screen.folder||screen.ordinary)?fileViews:undefined}
+        folder={screen.folder}
+        active={current.key===screen.key}
       >
         {screen.preview?<LibraryViewer mode="preview"
           music={props.music}
@@ -460,6 +465,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
           openPreview={preview=>setScreens(items=>pushFileScreen(items,{key:'preview:'+preview.item.id,title:preview.item.name,folder:screen.folder,app:screen.app,preview:{...preview,token:props.token}}))}/> :
           <NativeSections {...props} section="files" fileNavigation={{
             folder:screen.folder,transfers,
+            viewMemory:!screen.folder||screen.ordinary?fileViews:undefined,
             active:tabActive&&current.key===screen.key,
             refreshRevision,
             onVideoSessionStart:()=>controllerRef.current?.stop(),
@@ -756,13 +762,22 @@ function FileScreenSurface({
   boundedText,
   preview,
   backgroundColor,
+  fileView,
+  folder,
+  active,
   children
 }:{
   boundedText:boolean;
   preview:boolean;
   backgroundColor:string;
+  fileView?:FileViewMemory;
+  folder:string|null;
+  active:boolean;
   children:ReactNode;
 }){
+  const scroll=useRef<ScrollView>(null);
+  const pendingScroll=useRef(fileView?.get(folder)?.scroll??0);
+  const viewport=useRef(0);
   if(preview){
     return <SafeAreaProvider
       style={{
@@ -783,10 +798,22 @@ function FileScreenSurface({
 
   // Ordinary folder browsing retains its original scrolling.
   return <ScrollView
+    ref={scroll}
     style={{flex:1,minHeight:0}}
     contentInsetAdjustmentBehavior="automatic"
     keyboardShouldPersistTaps="handled"
     keyboardDismissMode={Platform.OS==='ios'?'interactive':'on-drag'}
+    scrollEventThrottle={32}
+    onLayout={event=>{viewport.current=event.nativeEvent.layout.height;}}
+    onContentSizeChange={(_width,height)=>{
+      if(!pendingScroll.current||height-viewport.current<pendingScroll.current)return;
+      scroll.current?.scrollTo({y:pendingScroll.current,animated:false});
+      pendingScroll.current=0;
+    }}
+    onScroll={event=>{
+      if(active&&!pendingScroll.current)fileView?.update(folder,{scroll:Math.max(0,event.nativeEvent.contentOffset.y)});
+    }}
+    onScrollBeginDrag={()=>{pendingScroll.current=0;}}
     contentContainerStyle={{
       padding:18,
       gap:12

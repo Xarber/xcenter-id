@@ -1,6 +1,7 @@
 import {clearOfflineTracks} from './offline-music.web';
 import DavSettings from './DavSettings.web';
 import {primaryTabFor} from './native-navigation';
+import {FileViewMemory} from './file-view-memory';
 import DesktopEnrollment from './DesktopEnrollment.web';
 import {desktopAddPasskey} from './desktop-approval.web';
 import ContainerPreferences from './ContainerPreferences.web';
@@ -429,6 +430,7 @@ export default function WebApp(){
   const [routeSnapshot,setRouteSnapshot]=useState(()=>routeKey(new URL(window.location.href)));
   const currentRoute=useRef(new URL(window.location.href));
   const [tabMemory]=useState(()=>new WebTabMemory());
+  const [fileViewMemory]=useState(()=>new FileViewMemory());
   const ordinaryFileRoute=useRef<string|null>(null);
   const routeCheck=useRef<AbortController|null>(null);
   const [routePending,setRoutePending]=useState(false);
@@ -455,8 +457,9 @@ export default function WebApp(){
       webAudio.setScope(null);
       tabMemory.setScope(null);
       ordinaryFileRoute.current=null;
+      fileViewMemory.clear();
     };
-  },[webAudio,tabMemory,playbackOwner]);
+  },[webAudio,tabMemory,playbackOwner,fileViewMemory]);
 
   useEffect(()=>{
     const leave=()=>webAudio.stop();
@@ -934,6 +937,7 @@ export default function WebApp(){
     key={page}
     summary={page==='storage'}
     offlineOwner={account.id}
+    viewMemory={page==='files'?fileViewMemory:undefined}
     onOrdinaryRoute={page==='files'?value=>{
       if(location.pathname==='/files')
         ordinaryFileRoute.current=value;
