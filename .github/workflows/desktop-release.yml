@@ -247,6 +247,9 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci
       - run: npm test
+      - name: Require OTA trust in distributable installers
+        run: |
+          node --input-type=module -e "import {desktopBundleTrust as trust} from './web-bundle-trust.mjs'; if (trust.enabled !== true || trust.updatesEnabled !== true || !trust.publicKey) throw new Error('Distributable desktop builds require a pinned OTA signing key');"
       - name: Compile native macOS mount helper
         if: runner.os == 'macOS'
         env:

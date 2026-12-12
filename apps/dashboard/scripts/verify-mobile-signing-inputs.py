@@ -229,29 +229,25 @@ aab, _ = verify_build(
     f"AuthNJS-v{version}-android.aab"
 )
 
-# Simulator and device builds may have different
-# compiled Expo runtime fingerprints. The same applies
-# to APK and AAB builds.
-#
-# Never infer compatibility from the platform alone.
-# Current signed candidates use the exact device and APK
-# builds that also supplied their matching exports.
+# The platform export is shared only after verifying that both targets
+# built from the same managed source fingerprint. Each compiled runtime
+# still receives its own signed manifest when the fingerprints differ.
+assert simulator["managedRuntimeVersion"] == ios["managedRuntimeVersion"]
+assert aab["managedRuntimeVersion"] == android["managedRuntimeVersion"]
 
-native_runtime_targets = {}
-
-for target, receipt, signing_runtime in [
-    ("ios-device", ios, ios["runtimeVersion"]),
-    ("ios-simulator", simulator, ios["runtimeVersion"]),
-    ("android-apk", android, android["runtimeVersion"]),
-    ("android-aab", aab, android["runtimeVersion"])
-]:
-    native_runtime_targets[target] = {
+native_runtime_targets = {
+    target: {
         "runtimeVersion": receipt["runtimeVersion"],
         "managedRuntimeVersion": receipt["managedRuntimeVersion"],
         "artifactSha256": receipt["artifactSha256"],
-        "matchesCandidateRuntime":
-            receipt["runtimeVersion"] == signing_runtime
     }
+    for target, receipt in [
+        ("ios-device", ios),
+        ("ios-simulator", simulator),
+        ("android-apk", android),
+        ("android-aab", aab),
+    ]
+}
 
 print(json.dumps(native_runtime_targets, indent=2))
 
@@ -505,6 +501,7 @@ result = {
     "certificateSha256": certificate_hash,
     "platforms": verified,
     "nativeRuntimeTargets": native_runtime_targets,
+    "allNativeRuntimes": True,
     "nativeInputsVerified": True,
     "updateOnlyReuseAuthorized": False,
     "productionDeploymentAuthorized": False

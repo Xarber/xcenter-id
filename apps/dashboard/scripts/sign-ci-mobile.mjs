@@ -20,6 +20,8 @@ import {
   publishMobileUpdate
 } from '../../../services/api/mobile-updates.mjs';
 
+import {mobileRuntimeCoverage} from '../../../services/api/mobile-runtime-coverage.mjs';
+
 import {isMainRelease} from '../../../scripts/ci-release-context.mjs';
 
 assert.equal(
@@ -142,7 +144,7 @@ try{
 
   const releases=[];
 
-  for(const platform of ['ios','android']){
+  for(const {platform,runtimeVersion} of mobileRuntimeCoverage(verified)){
     const entry=verified.platforms[platform];
 
     assert.match(
@@ -222,7 +224,7 @@ try{
       root:publication,
       exportRoot,
       platform,
-      runtime:entry.runtimeVersion,
+      runtime:runtimeVersion,
       revision:verified.revision,
       certificate,
       privateKey:privateBytes,

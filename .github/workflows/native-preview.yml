@@ -2,8 +2,6 @@ name: Native preview builds
 on:
   workflow_call:
   workflow_dispatch:
-  push:
-    branches: ['native-preview/**']
 permissions:
   contents: read
 env:

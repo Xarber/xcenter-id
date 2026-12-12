@@ -59,8 +59,25 @@ def collect(source, target, revision, version, run, attempt):
         "sourceRun": run, "sourceAttempt": attempt,
         "signingRevision": revision, "signingRun": run, "signingAttempt": attempt,
     })
-    if set(mobile["platforms"]) != {"ios", "android"} or len(mobile["releases"]) != 2:
+    if set(mobile["platforms"]) != {"ios", "android"}:
         raise ValueError("The OTA candidate must contain both mobile platforms")
+    if mobile.get("allNativeRuntimes") is True:
+        targets = mobile["nativeRuntimeTargets"]
+        required_runtimes = {
+            (platform, targets[target]["runtimeVersion"])
+            for platform, target in [
+                ("ios", "ios-device"), ("ios", "ios-simulator"),
+                ("android", "android-apk"), ("android", "android-aab"),
+            ]
+        }
+        published_runtimes = [
+            (release["platform"], release["runtimeVersion"])
+            for release in mobile["releases"]
+        ]
+        if len(published_runtimes) != len(required_runtimes) or set(published_runtimes) != required_runtimes:
+            raise ValueError("The OTA candidate must cover every compiled mobile runtime")
+    elif len(mobile["releases"]) != 2:
+        raise ValueError("The legacy OTA candidate must contain both mobile platforms")
 
     assets = {}
     inputs = {}
