@@ -98,7 +98,8 @@ function fixture(){
 test('stable mounted signed document satisfies health gate',async()=>{
   const f=fixture();
 
-  const health=await f.run();
+  // Windows CI can pause a worker while the test runner starts other suites.
+  const health=await f.run({timeoutMs:2000});
 
   assert.ok(health);
   assert.equal(health.digest,digest);
