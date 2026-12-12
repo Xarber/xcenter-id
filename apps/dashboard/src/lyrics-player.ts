@@ -7,8 +7,8 @@ type SupplementalLyric={
 };
 export type LyricLine={text:string;start:number|null;end?:number;speaker?:string;tokens?:TimedWord[];
   supplemental?:SupplementalLyric[]};
-export type LyricDocument={lines:LyricLine[];timing:'plain'|'line'|'word';source:'embedded'|'imported'};
-type Request=(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<{lyrics?:LyricDocument|null}>;
+export type LyricDocument={lines:LyricLine[];timing:'plain'|'line'|'word';source:'embedded'|'imported'|'catalog';provider?:string};
+type Request=(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<{lyrics?:LyricDocument|null;catalog?:string}>;
 
 export function timedLine(lines:readonly LyricLine[],time:number){
   let low=0,high=lines.length-1,active=-1;
@@ -45,6 +45,7 @@ export function lyricFormat(name:string){
 
 export function useLyrics(path:string,time:number,request:Request){
   const [document,setDocument]=useState<LyricDocument|null>();
+  const [catalog,setCatalog]=useState<string>();
   const [error,setError]=useState('');
   const [loading,setLoading]=useState(true);
   const [offset,setOffset]=useState(0);
@@ -61,7 +62,7 @@ export function useLyrics(path:string,time:number,request:Request){
   useEffect(()=>{
     const controller=new AbortController();
     void request(path+'?lyrics=1',undefined,'GET',controller.signal).then(result=>{
-      if(!controller.signal.aborted)setDocument(result.lyrics??null);
+      if(!controller.signal.aborted){setDocument(result.lyrics??null);setCatalog(result.catalog);}
     }).catch(error=>{
       if(!controller.signal.aborted)setError(error instanceof Error?error.message:'Could not load lyrics.');
     }).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
@@ -84,6 +85,16 @@ export function useLyrics(path:string,time:number,request:Request){
     }catch(error){setError(error instanceof Error?error.message:'Could not remove the imported lyrics.');}
     finally{setLoading(false);}
   }
+  async function searchCatalog(){
+    setLoading(true);
+    setError('');
+    try{
+      const result=await request(path+'?lyricsCatalog=1',{shareMetadata:true},'POST');
+      if(result.lyrics)setDocument(result.lyrics);
+      else setError('No matching catalog lyrics are available.');
+    }catch(error){setError(error instanceof Error?error.message:'Could not search the lyrics catalog.');}
+    finally{setLoading(false);}
+  }
   function changeOffset(delta:number){
     const next=Math.max(-10,Math.min(10,Math.round((offset+delta)*10)/10));
     setOffset(next);
@@ -91,5 +102,5 @@ export function useLyrics(path:string,time:number,request:Request){
   }
   const clock=time+offset;
   return {document,error,setError,loading,following,setFollowing,offset,changeOffset,clock,
-    active:document?timedLine(document.lines,clock):-1,importLyrics,removeImport};
+    active:document?timedLine(document.lines,clock):-1,importLyrics,removeImport,catalog,searchCatalog};
 }

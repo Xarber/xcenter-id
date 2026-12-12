@@ -4,7 +4,7 @@ import LibraryDocument from './LibraryDocument.web';
 import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronLeft,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,Shuffle,Repeat,Repeat1,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
-import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,libraryLabel,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
+import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,hasLibraryTextEditor,libraryLabel,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
 import {useWebAudio,useWebAudioState} from './web-audio-context.web';
@@ -221,6 +221,8 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
 
   // Text / Note / Code editor state
   const [text,setText]=useState('');
+  const [textDigest,setTextDigest]=useState<string>();
+  const [previewVersion,setPreviewVersion]=useState(0);
   const [loadingText,setLoadingText]=useState(false);
   const [editing,setEditing]=useState(false);
   const [draft,setDraft]=useState('');
@@ -336,7 +338,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
       if(!controller.signal.aborted)setVector({id,error:error instanceof Error?error.message:'Vector preview unavailable.'});
     });
     return ()=>controller.abort();
-  },[active?.id,kind,apiPrefix]);
+  },[active?.id,kind,apiPrefix,previewVersion]);
 
   const [appInfo,setAppInfo]=useState<{id:string;data?:ApplicationPackageInfo}>();
   useEffect(()=>{
@@ -384,13 +386,15 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   }
 
   useEffect(()=>{
-    if(!active||(kind!=='notes'&&kind!=='code'))return;
+    if(!active||!hasLibraryTextEditor(kind,active.name))return;
+    setTextDigest(undefined);
     setLoadingText(true);setEditing(false);setStatus('');
     const controller=new AbortController();
     void api(apiPrefix+'/'+active.id+'?text=1',undefined,'GET',controller.signal)
-      .then((res:{content?:string})=>{
+      .then((res:{content?:string;sha256?:string})=>{
         if(controller.signal.aborted)return;
         const content=res.content??'';
+        setTextDigest(res.sha256??'');
         const saved=draftFolder?draftMemory?.restoreDraft(draftFolder,active.id,content):undefined;
         setText(content);setDraft(saved?.text??content);
         setEditing(saved?.text!==undefined);
@@ -453,12 +457,13 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   }
 
   async function saveNote(){
-    if(!active||saving||(!canEdit&&!active.writable))return;
+    if(!active||saving||textDigest===undefined||(!canEdit&&!active.writable))return;
     setSaving(true);setStatus('');
     try{
-      await api(apiPrefix+'/'+active.id,{text:draft},'PATCH');
+      const result=await api(apiPrefix+'/'+active.id,{text:draft,...(textDigest?{baseSha256:textDigest}:{})},'PATCH');
       if(draftFolder)draftMemory?.forgetDraft(draftFolder,active.id);
-      setText(draft);setEditing(false);
+      setText(draft);setTextDigest(result.sha256??'');setEditing(false);
+      setPreviewVersion(value=>value+1);
       await onRefresh();
     }catch(e){setStatus(e instanceof Error?e.message:'Could not save changes.');}
     finally{setSaving(false);}
@@ -876,7 +881,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
           </div>
         </div>}
 
-        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id} path={apiPrefix+'/'+active.id}/>}
+        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id+'-'+previewVersion} path={apiPrefix+'/'+active.id}/>}
 
         {kind==='vector'&&<section aria-label="Vector preview" className="xc-stack">
           {vector?.id!==active.id?<p role="status">Loading vector preview…</p>:
@@ -932,7 +937,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
           </>}
         </div>}
 
-        {(kind==='notes'||kind==='code')&&(loadingText?<p>Loading…</p>:editing?<div className="xc-stack">
+        {hasLibraryTextEditor(kind,active.name)&&(loadingText?<p>Loading…</p>:editing?<div className="xc-stack">
           <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={fullscreen?24:14} value={draft} onChange={e=>{
             const value=e.currentTarget.value;
             setDraft(value);
@@ -947,8 +952,8 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
           </div>
         </div>:<div className="xc-stack">
           {kind==='code'?<pre className={'xc-code-view '+(wrapCode?'xc-code-wrap':'xc-code-scroll')}><code>{text.split('\n').map((line,idx)=><span key={idx} className="xc-code-line"><span className="xc-code-num">{idx+1}</span><span>{highlightCodeLine(line,active.name).map((tok,tIdx)=>tok.type==='plain'?tok.text:<span key={tIdx} className={'xc-tok-'+tok.type}>{tok.text}</span>)}</span></span>)}</code></pre>:
-            <pre className="xc-note-view">{text}</pre>}
-          {(canEdit||active.writable)&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
+            kind==='notes'?<pre className="xc-note-view">{text}</pre>:null}
+          {textDigest!==undefined&&(canEdit||active.writable)&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
         </div>)}
         {!!status&&<p role="status">{status}</p>}
       </div>}

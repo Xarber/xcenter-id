@@ -12,18 +12,19 @@ const children=(node,name)=>node?.children.filter(child=>child.name===name)??[];
 
 function parseXml(bytes){
   if(!bytes||bytes.length>xmlLimit)throw new Error('Document metadata is missing or exceeds the preview limit.');
-  const document={children:[],text:''};
+  const document={children:[],text:'',content:[]};
   const stack=[document];
   let count=0;
   const parser=new SaxesParser({xmlns:false});
   parser.on('doctype',()=>{throw new Error('Document types are unsupported.');});
   parser.on('opentag',tag=>{
     if(++count>50000||stack.length>48)throw new Error('Document XML exceeds the preview limit.');
-    const node={name:tag.name.split(':').at(-1),attributes:tag.attributes,text:'',children:[]};
+    const node={name:tag.name.split(':').at(-1),attributes:tag.attributes,text:'',children:[],content:[]};
     stack.at(-1).children.push(node);
+    stack.at(-1).content.push(node);
     stack.push(node);
   });
-  const add=content=>{stack.at(-1).text+=content;};
+  const add=content=>{stack.at(-1).text+=content;stack.at(-1).content.push(content);};
   parser.on('text',add);
   parser.on('cdata',add);
   parser.on('closetag',()=>stack.pop());
@@ -110,7 +111,62 @@ function columnIndex(reference){
   return index-1;
 }
 
+function openDocument(bytes,kind){
+  const archive=openOffice(bytes,'');
+  const media=archive.member('mimetype',128)?.toString('ascii');
+  if(media!==`application/vnd.oasis.opendocument.${kind}`)throw new Error('Invalid OpenDocument package type.');
+  return {...archive,document:parseXml(archive.member('content.xml'))};
+}
+
+function odfText(node){
+  return node.content.map(part=>typeof part==='string'?part:odfText(part)).join('');
+}
+
+function repeatCount(value){
+  if(value===undefined)return 1;
+  if(!/^[1-9][0-9]{0,9}$/.test(value))throw new Error('Invalid OpenDocument repetition.');
+  return Number(value);
+}
+
+function previewOds(bytes,selected){
+  const {document}=openDocument(bytes,'spreadsheet');
+  const allSheets=children(descendants(document,'spreadsheet')[0],'table');
+  const sheets=allSheets.slice(0,100);
+  const sheet=indexWithin(selected,sheets.length);
+  const rows=[],formulas={};
+  let truncated=allSheets.length>sheets.length;
+  for(const node of descendants(sheets[sheet],'table-row')){
+    const repeat=repeatCount(node.attributes['table:number-rows-repeated']);
+    if(rows.length===rowLimit){truncated=true;break;}
+    const cells=[],rowFormulas=[];
+    for(const cell of node.children){
+      if(!['table-cell','covered-table-cell'].includes(cell.name))continue;
+      if(cells.length===columnLimit){truncated=true;break;}
+      const attributes=cell.attributes;
+      const count=repeatCount(attributes['table:number-columns-repeated']);
+      const display=descendants(cell,'p').map(odfText).join('\n')||attributes['office:string-value']||
+        attributes['office:value']||attributes['office:date-value']||attributes['office:boolean-value']||'';
+      const formula=attributes['table:formula']?.replace(/^[A-Za-z]+:/,'');
+      const available=columnLimit-cells.length;
+      for(let i=0;i<Math.min(count,available);i++){
+        if(formula)rowFormulas[cells.length]=formula.slice(0,2000);
+        cells.push(display.slice(0,2000));
+      }
+      if(count>available||display.length>2000)truncated=true;
+    }
+    const available=rowLimit-rows.length;
+    for(let i=0;i<Math.min(repeat,available);i++){
+      rowFormulas.forEach((value,index)=>{formulas[`${rows.length},${index}`]=value;});
+      rows.push(cells);
+    }
+    if(repeat>available)truncated=true;
+  }
+  return {sheets:sheets.map(item=>(item.attributes['table:name']??'Worksheet').slice(0,100)),sheet,rows,truncated,
+    ...(Object.keys(formulas).length?{formulas}:{})};
+}
+
 export function workbookPreview(bytes,name,selected){
+  if(/\.ods$/i.test(name))return previewOds(bytes,selected);
   if(/\.(csv|tsv)$/i.test(name)){
     if(bytes.length>xmlLimit)throw new Error('Text spreadsheet previews are limited to 1 MB.');
     indexWithin(selected,1);
@@ -171,7 +227,21 @@ function slideParagraphs(node,limit=100){
     .map(item=>descendants(item,'t').map(string).join('').slice(0,2000)).filter(Boolean);
 }
 
-export async function presentationPreview(bytes,selected){
+function previewOdp(bytes,selected){
+  const {document}=openDocument(bytes,'presentation');
+  const pages=children(descendants(document,'presentation')[0],'page').slice(0,200);
+  const slide=indexWithin(selected,pages.length);
+  const page=pages[slide];
+  const notes=children(page,'notes')[0];
+  const paragraphs=page.children.filter(node=>node!==notes)
+    .flatMap(node=>descendants(node,'p')).slice(0,100).map(node=>odfText(node).slice(0,2000)).filter(Boolean);
+  const speakerNotes=descendants(notes,'p').slice(0,50).map(node=>odfText(node).slice(0,2000)).filter(Boolean);
+  return {slide,count:pages.length,paragraphs,aspect:16/9,rectangles:[],
+    ...(speakerNotes.length?{speakerNotes}:{})};
+}
+
+export async function presentationPreview(bytes,selected,name=''){
+  if(/\.odp$/i.test(name))return previewOdp(bytes,selected);
   const {member,relationships}=openOffice(bytes,'ppt');
   const presentation=parseXml(member('ppt/presentation.xml'));
   const ordered=descendants(presentation,'sldId').slice(0,200);

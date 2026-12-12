@@ -10,7 +10,7 @@ import * as Clipboard from 'expo-clipboard';
 import {accountHost} from './native-account';
 import NativePdfPreview from './NativePdfPreview';
 import type {PersistentMusicController} from './native-music';
-import {buildZipTree,durationLabel,highlightCodeLine,libraryLabel,type CodeTokenType,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
+import {buildZipTree,durationLabel,highlightCodeLine,hasLibraryTextEditor,libraryLabel,type CodeTokenType,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
 import type {FileViewMemory} from './file-view-memory';
@@ -374,6 +374,8 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   }
 
   const [text,setText]=useState('');
+  const [textDigest,setTextDigest]=useState<string>();
+  const [previewVersion,setPreviewVersion]=useState(0);
   const [draft,setDraft]=useState('');
   const [editing,setEditing]=useState(false);
 
@@ -405,7 +407,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
       if(!controller.signal.aborted)setVector({id,error:error instanceof Error?error.message:'Vector preview unavailable.'});
     });
     return ()=>controller.abort();
-  },[active?.id,kind,apiPathPrefix]);
+  },[active?.id,kind,apiPathPrefix,previewVersion]);
 
   const [appInfo,setAppInfo]=useState<{id:string;data?:ApplicationPackageInfo}>();
   useEffect(()=>{
@@ -443,12 +445,14 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   },[active?.id,kind,apiPathPrefix]);
 
   useEffect(()=>{
-    if(!active||(kind!=='notes'&&kind!=='code'))return;
+    if(!active||!hasLibraryTextEditor(kind,active.name))return;
+    setTextDigest(undefined);
     let canceled=false;
     setEditing(false);setStatus('');setText('');setDraft('');
     void request(apiPathPrefix+'/'+active.id+'?text=1').then(res=>{
       if(canceled)return;
       const content=res.content??'';
+      setTextDigest(res.sha256??'');
       const saved=draftFolder?draftMemory?.restoreDraft(draftFolder,active.id,content):undefined;
       setText(content);setDraft(saved&&'text' in saved?saved.text:content);
       setEditing(!!saved&&'text' in saved);
@@ -510,7 +514,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   const repeat=managed?managedState?.status.loop??'none':localRepeat;
 
   async function saveNote(){
-    if(!active||savingRef.current||!editing||(!canEdit&&!active.writable))return;
+    if(!active||savingRef.current||!editing||textDigest===undefined||(!canEdit&&!active.writable))return;
 
     const id=active.id;
     const content=draft;
@@ -520,9 +524,9 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     setStatus('');
 
     try{
-      await requestRef.current(
+      const result=await requestRef.current(
         apiPathPrefix+'/'+id,
-        {text:content},
+        {text:content,...(textDigest?{baseSha256:textDigest}:{})},
         'PATCH'
       );
 
@@ -531,6 +535,8 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
 
       Keyboard.dismiss();
       setText(content);
+      setTextDigest(result.sha256??'');
+      setPreviewVersion(value=>value+1);
       setDraft(content);
       setEditing(false);
 
@@ -647,7 +653,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
   }
 
   function editButton(){
-    return (canEdit||active?.writable)&&<Pressable
+    return textDigest!==undefined&&(canEdit||active?.writable)&&<Pressable
       accessibilityRole="button"
       hitSlop={6}
       onPress={()=>{
@@ -1121,7 +1127,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           onDownload={()=>onDownload(active)}
         />}
 
-        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id} path={apiPathPrefix+'/'+active.id} request={request} colors={colors}/>}
+        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id+'-'+previewVersion} path={apiPathPrefix+'/'+active.id} request={request} colors={colors}/>}
 
         {kind==='vector'&&<View style={{gap:10}}>
           {vector?.id!==active.id?<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>Loading vector preview…</Text>:
@@ -1190,7 +1196,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           </>}
         </View>}
 
-        {(kind==='notes'||kind==='code')&&(editing?<View style={{
+        {hasLibraryTextEditor(kind,active.name)&&(editing?<View style={{
           gap:8,
           flex:mode==='preview'?1:undefined,
           minHeight:0
@@ -1234,7 +1240,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
           minWidth:0
         }}>
           {editButton()}
-          <ScrollView
+          {(kind==='notes'||kind==='code')&&<ScrollView
             style={{
               ...(mode==='preview'
                 ?{flex:1,minHeight:0}
@@ -1259,7 +1265,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
                 {readOnlyText(active.name)}
               </ScrollView>:
               readOnlyText(active.name)}
-          </ScrollView>
+          </ScrollView>}
         </View>)}
 
       </View>}

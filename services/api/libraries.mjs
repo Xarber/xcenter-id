@@ -117,6 +117,8 @@ export function detectLibraryFile(bytes,name='',expectedKind){
   if(expectedKind!=='zip'&&applicationPackage(bytes,name))return {kind:'apps',mime:'application/octet-stream'};
   const zipSignature=ascii(0,4);
   if(zipSignature==='PK\x03\x04'||zipSignature==='PK\x05\x06'||zipSignature==='PK\x07\x08'){
+    if(expectedKind!=='zip'&&/\.ods$/i.test(name))return {kind:'spreadsheets',mime:'application/vnd.oasis.opendocument.spreadsheet'};
+    if(expectedKind!=='zip'&&/\.odp$/i.test(name))return {kind:'presentations',mime:'application/vnd.oasis.opendocument.presentation'};
     if(expectedKind!=='zip'&&/\.xlsx$/i.test(name))return {kind:'spreadsheets',mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
     if(expectedKind!=='zip'&&/\.pptx$/i.test(name))return {kind:'presentations',mime:'application/vnd.openxmlformats-officedocument.presentationml.presentation'};
     return {kind:'zip',mime:'application/zip'};

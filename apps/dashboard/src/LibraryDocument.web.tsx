@@ -4,7 +4,7 @@ import {useLibraryDocument} from './library-document';
 import {useState} from 'react';
 
 export default function LibraryDocument({path}: {path:string}){
-  const {page,setPage,result,error,loading}=useLibraryDocument(path,api);
+  const {page,setPage,result,error,loading,thumbnails}=useLibraryDocument(path,api);
   const [formulas,setFormulas]=useState(false);
   return <section className="xc-stack" aria-busy={loading}>
     {error&&<p role="alert">{error}</p>}
@@ -33,6 +33,21 @@ export default function LibraryDocument({path}: {path:string}){
         <span role="status">Slide {result.slide+1} of {result.count}</span>
         <button type="button" className="xc-button xc-secondary" disabled={loading||page+1>=result.count} onClick={()=>setPage(value=>value+1)}>Next slide</button>
       </div>
+      {thumbnails.length>1&&<div className="xc-actions" aria-label="Slide thumbnails">
+        {thumbnails.map(item=><button type="button" className="xc-button xc-secondary" key={item.slide}
+          aria-label={'Slide '+(item.slide+1)} aria-current={item.slide===result.slide?'true':undefined}
+          disabled={loading} onClick={()=>setPage(item.slide)}
+          style={{display:'grid',width:116,maxWidth:'100%',gap:4}}>
+          <span aria-hidden="true" style={{position:'relative',display:'block',overflow:'hidden',aspectRatio:item.aspect,
+            width:'100%',background:'#fff',color:'#223044',fontSize:7,textAlign:'left'}}>
+            {item.rectangles.length?item.rectangles.map((rect,index)=><span key={index} style={{position:'absolute',
+              overflow:'hidden',left:rect.x*100+'%',top:rect.y*100+'%',width:rect.w*100+'%',height:rect.h*100+'%'}}>
+              {rect.preview?<img src={'data:image/png;base64,'+rect.preview} alt="" style={{width:'100%',height:'100%',objectFit:'contain'}}/>:rect.text}
+            </span>):item.paragraphs[0]}
+          </span>
+          <span>{item.slide+1}</span>
+        </button>)}
+      </div>}
       {!!result.rectangles.length&&<div aria-label="Slide layout preview" style={{position:'relative',overflow:'hidden',
         aspectRatio:result.aspect,backgroundColor:'#fff',color:'#223044',border:'1px solid #d5dce1'}}>
         {result.rectangles.map((rect,index)=><div key={index} style={{position:'absolute',overflow:'hidden',

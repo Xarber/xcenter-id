@@ -29,11 +29,14 @@ export default function LyricsPanel({path,time,onSeek}:{
           });
         }}/></label>
       {player.document?.source==='imported'&&button('Remove imported lyrics',()=>void player.removeImport())}
+      {player.catalog&&<button type="button" className="xc-button xc-secondary" disabled={player.loading}
+        onClick={()=>{if(window.confirm('Share this track title and artist with '+player.catalog+' to search for lyrics?'))void player.searchCatalog();}}>Search lyrics catalog</button>}
       {!player.following&&button('Follow playback',()=>player.setFollowing(true))}
     </div>
     {!player.loading&&!player.document&&<p>No embedded or imported lyrics are available.</p>}
     {player.error&&<p role="alert">{player.error}</p>}
     {player.document&&<>
+      {player.document.provider&&<p>Lyrics from {player.document.provider}</p>}
       {player.document.timing!=='plain'&&<div className="xc-actions">
         {button('Lyrics 0.1 s later',()=>player.changeOffset(-.1))}
         <span>Timing offset {player.offset.toFixed(1)} s</span>

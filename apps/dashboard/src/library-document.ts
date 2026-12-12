@@ -11,6 +11,7 @@ export function useLibraryDocument(path:string,request:(path:string,data?:object
   const [result,setResult]=useState<Result>();
   const [error,setError]=useState('');
   const [loading,setLoading]=useState(true);
+  const [thumbnails,setThumbnails]=useState<Presentation[]>([]);
   useEffect(()=>{
     const controller=new AbortController();
     setLoading(true);
@@ -24,5 +25,23 @@ export function useLibraryDocument(path:string,request:(path:string,data?:object
     });
     return ()=>controller.abort();
   },[page,path,request]);
-  return {page,setPage,result,error,loading};
+  const slide=result&&'paragraphs' in result?result:undefined;
+  useEffect(()=>{
+    if(!slide)return;
+    const controller=new AbortController();
+    const around=[slide.slide-1,slide.slide+1].filter(index=>index>=0&&index<slide.count);
+    setThumbnails([slide]);
+    async function loadNeighbors(){
+      for(const index of around){
+        try{
+          const data=await request(path+'?document=1&page='+index,undefined,'GET',controller.signal);
+          if(controller.signal.aborted)return;
+          if('paragraphs' in data)setThumbnails(rows=>[...rows,data].sort((a,b)=>a.slide-b.slide));
+        }catch{if(controller.signal.aborted)return;}
+      }
+    }
+    void loadNeighbors();
+    return ()=>controller.abort();
+  },[slide,path,request]);
+  return {page,setPage,result,error,loading,thumbnails};
 }

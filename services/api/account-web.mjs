@@ -39,6 +39,7 @@ import {
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createAccountFiles } from './account-files.mjs';
+import { configureLyricsCatalog } from './lyrics-catalog.mjs';
 import { createOutboundMail } from './outbound-mail.mjs';
 import { createVerificationMailer } from './email-verification.mjs';
 import { createAccounts } from './accounts.mjs';
@@ -148,6 +149,7 @@ const otherStorage=(owner,includeHosted=true)=>{
   return {...data,apps:data.apps+(store?.usage(owner)??0)+(includeHosted?applicationData?.accountUsage(owner)??0:0),mail:mail?.usage(owner)??0,...(protectedVault?{protected:protectedVault.usage(owner)}:{})};
 };
 const accountFiles = configuration ? createAccountFiles({
+  lyricsCatalog:configureLyricsCatalog(),
   usage:otherStorage,friends,appContainers:owner=>applicationData?.containers(owner)??[],
   secureFoldersEnabled:()=>existsSync(join(state,'.secure-folders-enabled')),
   fileAccess:(token,scopes)=>provider?.fileAccess(token,scopes),

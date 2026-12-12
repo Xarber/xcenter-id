@@ -216,3 +216,8 @@ export function highlightCodeLine(line:string,filename:string):CodeToken[]{
   }
   return tokens.length?tokens:[{text:line,type:'plain'}];
 }
+
+export function hasLibraryTextEditor(kind:LibraryKind,name:string){
+  return kind==='notes'||kind==='code'||kind==='vector'&&/\.svg$/i.test(name)||
+    kind==='spreadsheets'&&/\.(?:csv|tsv)$/i.test(name);
+}

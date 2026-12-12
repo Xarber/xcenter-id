@@ -1,3 +1,4 @@
+import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
 import {lyricsLimit,openLyrics,parseLyrics} from './music-lyrics.mjs';
 import {exportLibraryArchive,importLibraryArchive,libraryArchiveEntries,libraryArchiveLimit} from './library-archive.mjs';
 import {modelPreviewLimit,previewModel} from './model-library.mjs';
@@ -27,7 +28,7 @@ import {createFinderAccess} from './finder-access.mjs';
 const fileLimit = 2 * 1024 * 1024;
 const storageLimit = 10 * 1024 * 1024;
 const fileId = /^[0-9a-f]{8}-[0-9a-f-]{27}$/;
-export function createAccountFiles({ database, key, accounts, origin, friends, usage = () => ({}), appContainers = () => [], fileAccess, secureFoldersEnabled=()=>true }) {
+export function createAccountFiles({ database, key, accounts, origin, friends, usage = () => ({}), appContainers = () => [], fileAccess, lyricsCatalog, secureFoldersEnabled=()=>true }) {
   if (!key || key.length !== 32) return null;
   const db = new DatabaseSync(database);
   db.exec(`PRAGMA busy_timeout = 3000; PRAGMA foreign_keys = ON;
@@ -442,7 +443,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
 
   let audioMetadataCount=0;
 
-  async function audioPreviewMetadata(res,row,authorized,guard,lyricsOnly=false){
+  async function audioPreviewMetadata(res,row,authorized,guard,lyricsOnly=false,catalogMode=false){
     const detected=detectLibraryFile(
       firstBytes(row),
       unpack(row,false).name
@@ -451,6 +452,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(!detected||!['music','recordings'].includes(detected.kind))
       return json(res,415,{error:'Audio metadata unavailable.'});
 
+    const catalog=lyricsOnly&&lyricsCatalog&&!protectedFile(row.owner,row.id)?lyricsCatalog.provider:undefined;
+    if(catalogMode&&!catalog)return json(res,404,{error:'Lyrics catalog unavailable.'});
     if(row.size>audioMetadataLimit)
       return json(res,200,lyricsOnly?{lyrics:null}:{});
 
@@ -484,12 +487,21 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
          revision(current)!==revision(row))
         return json(res,404,{error:'File unavailable.'});
 
+      if(catalogMode){
+        try{
+          const document=await lyricsCatalog.lookup(metadata);
+          const latest=select.get(row.owner,row.id);
+          if(!await authorized()||guard()||protectedFile(row.owner,row.id)||!latest||revision(latest)!==revision(row))
+            return json(res,404,{error:'File unavailable.'});
+          return json(res,200,{lyrics:document,catalog});
+        }catch{return json(res,503,{error:'Lyrics catalog temporarily unavailable.'});}
+      }
       if(lyricsOnly){
         let document=null;
         if(metadata.lyrics){
           try{document={...parseLyrics(metadata.lyrics,'auto'),source:'embedded'};}catch{}
         }
-        return json(res,200,{lyrics:document});
+        return json(res,200,{lyrics:document,...(catalog?{catalog}:{})});
       }
       return json(res,200,metadata);
     }finally{
@@ -498,13 +510,14 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   }
 
   async function textPreview(res,row,authorized,guard,kind){
-    const detected=detectLibraryFile(firstBytes(row),unpack(row,false).name,kind);
-    if(!detected||!['notes','code'].includes(detected.kind))return json(res,415,{error:'Text preview unavailable.'});
+    const name=unpack(row,false).name;
+    const detected=detectLibraryFile(firstBytes(row),name,kind);
+    if(!detected||!supportsLibraryText(detected.kind,name))return json(res,415,{error:'Text preview unavailable.'});
     if(row.size>2*1024*1024)return json(res,422,{error:'Text file exceeds 2 MB preview limit.'});
     const transfer=transfers.byId.get(row.owner,row.id);
     const content=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
     if(!await authorized()||guard())return json(res,404,{error:'File unavailable.'});
-    return json(res,200,{content:content.toString('utf8'),mime:detected.mime,kind:detected.kind});
+    return json(res,200,{content:content.toString('utf8'),mime:detected.mime,kind:detected.kind,sha256:libraryTextDigest(content)});
   }
 
   async function zipPreview(res,row,authorized,guard){
@@ -1573,7 +1586,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         return audioPreviewMetadata(res,row,stillAuthorized,()=>guardFile(id),true);
       }
       if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&parentKind==='photos')return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
-      if(!delegated&&!mount&&!finderView&&query.get('text')==='1'&&['notes','code'].includes(parentKind??''))return textPreview(res,row,stillAuthorized,()=>guardFile(id),parentKind);
+      if(!delegated&&!mount&&!finderView&&query.get('text')==='1'&&supportsLibraryText(parentKind,unpack(row,false).name))return textPreview(res,row,stillAuthorized,()=>guardFile(id),parentKind);
       if(!delegated&&!mount&&!finderView&&query.get('document')==='1'&&['spreadsheets','presentations','models'].includes(parentKind)){
         if(row.size>(parentKind==='models'?modelPreviewLimit:officePreviewLimit))return json(res,422,{error:'This file exceeds the preview limit.'});
         try{
@@ -1582,7 +1595,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           const page=Number(query.get('page')??0);
           const filename=unpack(row,false).name;
           const data=parentKind==='models'?previewModel(content,filename):
-            parentKind==='spreadsheets'?workbookPreview(content,filename,page):await presentationPreview(content,page);
+            parentKind==='spreadsheets'?workbookPreview(content,filename,page):await presentationPreview(content,page,filename);
           if(!await stillAuthorized()||guardFile(id))return json(res,404,{error:'File unavailable.'});
           const current=select.get(owner,id);
           if(!current||revision(current)!==revision(row))return json(res,404,{error:'File unavailable.'});
@@ -1630,6 +1643,17 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
     if(!delegated&&(!(accounts.allowsMutation?.(req) ?? req.headers.origin===origin)||req.headers['x-authnjs-request']!=='account-consent')){
       return json(res,403,{error:'Only the account manager can change your files.'});
+    }
+    if(!delegated&&!mount&&!finderView&&individual&&!folderItem&&query.get('lyricsCatalog')==='1'&&req.method==='POST'){
+      const row=select.get(owner,id);
+      if(!row||guardFile(id)||protectedFile(owner,id)||folderKindOf(owner,folderForFile.get(id)?.folder)!=='music')
+        return json(res,404,{error:'Track unavailable.'});
+      let consent;
+      try{consent=await readInput(req,256);}
+      catch{return json(res,422,{error:'Confirm metadata sharing before searching.'});}
+      if(consent?.shareMetadata!==true||Object.keys(consent).length!==1)
+        return json(res,422,{error:'Confirm metadata sharing before searching.'});
+      return audioPreviewMetadata(res,row,stillAuthorized,()=>guardFile(id)||protectedFile(owner,id),true,true);
     }
     if(!delegated&&!mount&&!finderView&&individual&&!folderItem&&query.get('lyrics')==='1'&&['PUT','DELETE'].includes(req.method)){
       const row=select.get(owner,id);
@@ -1790,22 +1814,32 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       });
     }
     if(rename&&!folderItem&&Object.hasOwn(input??{},'text')){
-      if(mount||typeof input.text!=='string'||Object.keys(input).some(k=>k!=='text'&&k!=='name'))return json(res,422,{error:'Invalid text update.'});
+      if(mount||typeof input.text!=='string'||Object.keys(input).some(k=>!['text','name','baseSha256'].includes(k))||
+        input.baseSha256!==undefined&&!/^[a-f0-9]{64}$/.test(input.baseSha256))return json(res,422,{error:'Invalid text update.'});
       const content=Buffer.from(input.text,'utf8');
       if(content.length>fileLimit)return json(res,413,{error:'Note exceeds 2 MB limit.'});
       return transaction(()=>{
         const row=select.get(owner,id),parent=folderForFile.get(id)?.folder;
         const pKind=folderKindOf(owner,parent);
-        if(!row||guardFile(id,false,true)||!['notes','code'].includes(pKind??''))return json(res,404,{error:'Note unavailable.'});
+        if(!row||guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
+        const currentName=unpack(row,false).name;
+        if(!supportsLibraryText(pKind,currentName))return json(res,404,{error:'Text editing is unavailable.'});
         if(delegated&&!delegatedScopes.has('files_write')&&!scopeForLibraryOperation(delegatedScopes,pKind))return json(res,403,{error:'Library management permission is required.'});
-        const nextName=input.name!==undefined?nameOf(input.name):unpack(row,false).name;
+        const nextName=input.name!==undefined?nameOf(input.name):currentName;
         if(!nextName)return json(res,422,{error:'Choose a valid file name.'});
-        if(detectLibraryFile(content,nextName,pKind)?.kind!==pKind)return json(res,422,{error:'Content does not match this library type.'});
+        if(detectLibraryFile(content,nextName,pKind)?.kind!==pKind||!acceptsLibraryText(pKind,nextName,content))
+          return json(res,422,{error:'Content does not match this library type or contains unsupported features.'});
+        if(input.baseSha256!==undefined){
+          if(row.size>editableLibraryTextLimit)return json(res,409,{error:'The file changed. Reopen it before editing.'});
+          const transfer=transfers.byId.get(owner,id);
+          const current=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+          if(libraryTextDigest(current)!==input.baseSha256)return json(res,409,{error:'The file changed. Reopen it before editing.'});
+        }
         if(content.length-row.size>remaining(owner))return json(res,409,{error:'Account storage is full.'});
         if(transfers.byId.get(owner,id)?.committed)transfers.remove.run(owner,id);
         digests.remove(id);
         db.prepare('UPDATE user_files SET size=?,envelope=? WHERE owner=? AND id=?').run(content.length,pack(owner,id,nextName,content),owner,id);
-        return json(res,200,{ok:true});
+        return json(res,200,{ok:true,sha256:libraryTextDigest(content)});
       });
     }
     function convertFolderType(id,requestedKind){

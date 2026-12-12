@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type ComponentRef} from 'react';
-import {AccessibilityInfo,Pressable,ScrollView,Text,View} from 'react-native';
+import {AccessibilityInfo,Alert,Pressable,ScrollView,Text,View} from 'react-native';
 import type {DashboardTheme} from './native-surfaces';
 import {pickDocumentAsync} from './native-files';
 import {lyricFormat,lyricSegments,supplementalActive,useLyrics} from './lyrics-player';
@@ -34,11 +34,16 @@ export default function LyricsPanel({path,time,onSeek,request,colors,offline=fal
         if(file)return player.importLyrics({format:lyricFormat(file.name),base64:file.content});
       }).catch(error=>player.setError(error instanceof Error?error.message:'Could not read the lyrics file.')))}
       {!offline&&player.document?.source==='imported'&&action('Remove imported lyrics',()=>void player.removeImport())}
+      {!offline&&player.catalog&&action('Search lyrics catalog',()=>Alert.alert('Share track metadata?',
+        'Share this track title and artist with '+player.catalog+' to search for lyrics.',[
+          {text:'Cancel',style:'cancel'},{text:'Search',onPress:()=>void player.searchCatalog()}
+        ]))}
       {!player.following&&action('Follow playback',()=>player.setFollowing(true))}
     </View>
     {!player.loading&&!player.document&&<Text style={{color:colors.muted}}>No embedded or imported lyrics are available.</Text>}
     {!!player.error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{player.error}</Text>}
     {player.document&&<>
+      {player.document.provider&&<Text style={{color:colors.muted}}>Lyrics from {player.document.provider}</Text>}
       {player.document.timing!=='plain'&&<View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap'}}>
         {action('Lyrics later',()=>player.changeOffset(-.1))}
         <Text style={{color:colors.ink}}>{player.offset.toFixed(1)} s</Text>

@@ -147,3 +147,53 @@ test('ASCII PLY previews honor declared coordinates and bound face indices',()=>
   assert.throws(()=>previewModel(Buffer.from(header+vertices+'4 0 1 2 7\n'),'shape.ply'),/vertex index/);
   assert.equal(detectLibraryFile(Buffer.from(header.replace('ascii','binary_little_endian')),'shape.ply'),null);
 });
+
+test('OpenDocument previews bound repeated cells and keep notes outside slide content',async()=>{
+  const mime='application/vnd.oasis.opendocument.';
+  const worksheet=zipPackage({
+    mimetype:mime+'spreadsheet',
+    'content.xml':'<document-content><body><spreadsheet><table table:name="Plan"><table-row>'+
+      '<table-cell table:number-columns-repeated="1000000" table:formula="of:=1+2"><p>Cached <span>three</span> units</p></table-cell>'+
+      '</table-row></table></spreadsheet></body></document-content>',
+  });
+  assert.equal(detectLibraryFile(worksheet,'plan.ods').kind,'spreadsheets');
+  const sheet=workbookPreview(worksheet,'plan.ods',0);
+  assert.equal(sheet.rows[0].length,40);
+  assert.equal(sheet.rows[0][0],'Cached three units');
+  assert.equal(sheet.formulas['0,39'],'=1+2');
+  assert.equal(sheet.truncated,true);
+
+  const slides=zipPackage({
+    mimetype:mime+'presentation',
+    'content.xml':'<document-content><body><presentation><page><frame><p>First <span>slide</span></p></frame>'+
+      '<notes><frame><p>Speaker only</p></frame></notes></page></presentation></body></document-content>',
+  });
+  assert.equal(detectLibraryFile(slides,'plan.odp').kind,'presentations');
+  const slide=await presentationPreview(slides,0,'plan.odp');
+  assert.deepEqual(slide.paragraphs,['First slide']);
+  assert.deepEqual(slide.speakerNotes,['Speaker only']);
+});
+
+test('GLB preview uses only embedded geometry and applies static scene transforms',()=>{
+  function glb(document){
+    const json=JSON.stringify(document);
+    const padded=Buffer.from(json.padEnd(Math.ceil(json.length/4)*4,' '));
+    const binary=Buffer.alloc(36);
+    [0,0,0,1,0,0,0,2,0].forEach((value,i)=>binary.writeFloatLE(value,i*4));
+    const header=Buffer.alloc(20);
+    header.write('glTF');header.writeUInt32LE(2,4);header.writeUInt32LE(28+padded.length+binary.length,8);
+    header.writeUInt32LE(padded.length,12);header.write('JSON',16);
+    const chunk=Buffer.alloc(8);chunk.writeUInt32LE(binary.length);chunk.write('BIN\0',4);
+    return Buffer.concat([header,padded,chunk,binary]);
+  }
+  const doc={
+    asset:{version:'2.0'},buffers:[{byteLength:36}],bufferViews:[{buffer:0,byteLength:36}],
+    accessors:[{bufferView:0,componentType:5126,count:3,type:'VEC3'}],
+    scenes:[{nodes:[0]}],nodes:[{mesh:0,translation:[2,3,4],scale:[3,2,1]}],
+    meshes:[{primitives:[{attributes:{POSITION:0}}]}],
+  };
+  assert.equal(detectLibraryFile(glb(doc),'example.glb').kind,'models');
+  assert.deepEqual(previewModel(glb(doc),'example.glb').dimensions,[3,4,0]);
+  doc.buffers[0].uri='https://invalid.example/geometry.bin';
+  assert.throws(()=>previewModel(glb(doc),'example.glb'),/unsupported or invalid/);
+});

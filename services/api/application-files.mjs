@@ -1,3 +1,4 @@
+import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
 import {modelPreviewLimit,previewModel} from './model-library.mjs';
 import {officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
 import {vectorLimit,vectorPreview} from './vector-library.mjs';
@@ -380,14 +381,14 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           }catch{return respond(422,{error:'Photo preview unavailable.'});}
           finally{previewCount--;}
         }
-        if(dashboard&&url.searchParams.get('text')==='1'&&['notes','code'].includes(parentKind??'')){
+        if(dashboard&&url.searchParams.get('text')==='1'&&supportsLibraryText(parentKind,committed(row).metadata.name)){
           const {transfer,metadata}=committed(row);
           const detected=detectLibraryFile(transfers.read(transfer).next().value,metadata.name,parentKind);
-          if(!detected||!['notes','code'].includes(detected.kind))return respond(415,{error:'Text preview unavailable.'});
+          if(!detected||!supportsLibraryText(detected.kind,metadata.name))return respond(415,{error:'Text preview unavailable.'});
           if(row.size>2*1024*1024)return respond(422,{error:'Text file exceeds 2 MB preview limit.'});
           const content=Buffer.concat([...transfers.read(transfer)]);
           if(!await live())return respond(403,{error:'File authorization changed.'});
-          return respond(200,{content:content.toString('utf8'),mime:detected.mime,kind:detected.kind});
+          return respond(200,{content:content.toString('utf8'),mime:detected.mime,kind:detected.kind,sha256:libraryTextDigest(content)});
         }
         if(dashboard&&url.searchParams.get('document')==='1'&&['spreadsheets','presentations','models'].includes(parentKind)){
           if(row.size>(parentKind==='models'?modelPreviewLimit:officePreviewLimit))return respond(422,{error:'This file exceeds the preview limit.'});
@@ -396,7 +397,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             const content=Buffer.concat([...transfers.read(transfer)]);
             const page=Number(url.searchParams.get('page')??0);
             const data=parentKind==='models'?previewModel(content,metadata.name):
-              parentKind==='spreadsheets'?workbookPreview(content,metadata.name,page):await presentationPreview(content,page);
+              parentKind==='spreadsheets'?workbookPreview(content,metadata.name,page):await presentationPreview(content,page,metadata.name);
             if(!await live())return respond(404,hidden);
             const onlyVisible=browseableOnly||canReadPrivate?.()===false;
             const current=file.get(owner,client,fileId,Number(onlyVisible));
@@ -754,19 +755,25 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             const row=file.get(owner,client,fileId,Number(dashboard));
             const parent=row&&folderForFile.get(fileId)?.folder;
             const pKind=folderKindOf(owner,client,parent);
-            if(!row||!['notes','code'].includes(pKind??''))return [404,hidden];
-            const {metadata}=committed(row);
+            if(!row)return [404,hidden];
+            const {metadata,transfer}=committed(row);
+            if(!supportsLibraryText(pKind,metadata.name))return [404,hidden];
             if(dashboard){
               const target=writeTarget(owner,client,fileId);
               if(Array.isArray(target))return target;
             }
             if(!checkScope(pKind))return [403,{error:'Library management permission is required.'}];
-            if(typeof input.text!=='string'||(dashboard&&Object.keys(input).some(key=>key!=='text'))){
+            if(typeof input.text!=='string'||(dashboard&&Object.keys(input).some(key=>!['text','baseSha256'].includes(key)))||
+              input.baseSha256!==undefined&&!/^[a-f0-9]{64}$/.test(input.baseSha256)){
               return [422,{error:'Provide the edited text.'}];
             }
             const content=Buffer.from(input.text,'utf8');
             const nextName=input.name!==undefined?fileName(input.name):metadata.name;
-            if(!nextName||detectLibraryFile(content,nextName,pKind)?.kind!==pKind)return [422,{error:'Content does not match this library type.'}];
+            if(!nextName||detectLibraryFile(content,nextName,pKind)?.kind!==pKind||!acceptsLibraryText(pKind,nextName,content))
+              return [422,{error:'Content does not match this library type or contains unsupported features.'}];
+            if(input.baseSha256!==undefined&&(
+              row.size>editableLibraryTextLimit||libraryTextDigest(Buffer.concat([...transfers.read(transfer)]))!==input.baseSha256
+            ))return [409,{error:'The file changed. Reopen it before editing.'}];
             if(content.length-row.size>remaining(owner,client))return [409,{error:'Storage quota exceeded.'}];
             if(!hasDiskRoom())return [503,{error:'File storage temporarily unavailable.'}];
             const newId=randomUUID();
@@ -777,11 +784,11 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
               const step=appendTransferChunk(transfers,transfers.byId.get(owner,newId),{position:offset,content:chunk.toString('base64')},hasDiskRoom);
               if(step[0]!==200){transfers.cancel.run(owner,newId);return step;}
             }
-            const oldTransfer=committed(row).transfer;
+            const oldTransfer=transfer;
             swap.run(newId,content.length,fileId);
             transfers.complete.run(newId);
             if(oldTransfer.id!==newId&&!retained(oldTransfer.id)){clearChunks.run(oldTransfer.id);digests.remove(oldTransfer.id);}
-            return [200,{ok:true}];
+            return [200,{ok:true,sha256:libraryTextDigest(content)}];
           }
           if(Object.hasOwn(input??{},'folder')){
             if(dashboard&&hasAccessInput(input))return [403,{error:'Only the application can set access.'}];
