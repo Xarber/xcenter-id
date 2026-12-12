@@ -1,8 +1,9 @@
 import {requireOptionalNativeModule} from 'expo-modules-core';
-import {Directory,File} from 'expo-file-system';
+import {Directory,File,Paths} from 'expo-file-system';
 import {CryptoDigestAlgorithm,digest,digestStringAsync,randomUUID} from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import {getNetworkStateAsync,NetworkStateType} from 'expo-network';
+import {isAvailableAsync,shareAsync} from 'expo-sharing';
 import {fetch} from 'expo/fetch';
 import type {LyricDocument} from './lyrics-player';
 import {accountHost,nativeRequest} from './native-account';
@@ -22,8 +23,9 @@ const formats:Record<string,string>={
   'audio/mpeg':'mp3','audio/mp4':'m4a','audio/aac':'aac','audio/ogg':'ogg','audio/flac':'flac','audio/aiff':'aiff',
 };
 const active=new Map<string,AbortController>();
-export type DeviceOfflineTrack={id:string;owner:string;folder:string;name:string;size:number;sha256:string;
-  leaseExpiresAt:number;file:string;favorite?:boolean;title?:string;artist?:string;album?:string;lyrics?:LyricDocument;artwork?:string};
+export type DeviceOfflineTrack={id:string;owner:string;folder:string|null;name:string;size:number;sha256:string;
+  leaseExpiresAt:number;file:string;storage?:'file';favorite?:boolean;title?:string;artist?:string;album?:string;
+  lyrics?:LyricDocument;artwork?:string};
 const credentialHash=(token:string)=>digestStringAsync(CryptoDigestAlgorithm.SHA256,token);
 
 async function directory(owner:string){
@@ -49,8 +51,9 @@ export async function nativeOfflineTracks(owner:string,token:string):Promise<Dev
     return [(async()=>{
       try{
         const track=JSON.parse(await item.text()) as DeviceOfflineTrack;
-        if(track.owner!==owner||!uuid.test(track.id)||!uuid.test(track.folder)||!hash.test(track.sha256)||
-          item.name!==track.id+'.json'||!Object.values(formats).some(ext=>track.file===track.id+'-'+track.sha256+'.'+ext)||
+        const extensions=track.storage==='file'?['bin']:Object.values(formats);
+        if(track.owner!==owner||!uuid.test(track.id)||track.folder!==null&&!uuid.test(track.folder)||!hash.test(track.sha256)||
+          item.name!==track.id+'.json'||!extensions.some(ext=>track.file===track.id+'-'+track.sha256+'.'+ext)||
           !Number.isSafeInteger(track.size)||track.size<1||track.size>maximumFile||
           !Number.isFinite(track.leaseExpiresAt)||typeof track.name!=='string')return null;
         const payload=new File(root,track.file);
@@ -60,18 +63,18 @@ export async function nativeOfflineTracks(owner:string,token:string):Promise<Dev
   }))).flatMap(track=>track?[track]:[]);
 }
 
-function verifyDescriptor(value:any,owner:string,folder:string,id:string){
-  if(value?.owner!==owner||value.id!==id||value.folder!==folder||value.kind!=='music'||
-    !uuid.test(id)||!uuid.test(folder)||typeof value.name!=='string'||value.name.length>200||
+function verifyDescriptor(value:any,owner:string,folder:string|null,id:string,storage:'music'|'file'){
+  if(value?.owner!==owner||value.id!==id||value.folder!==folder||(value.kind==='music')!==(storage==='music')||
+    !uuid.test(id)||folder!==null&&!uuid.test(folder)||typeof value.name!=='string'||value.name.length>200||
     !hash.test(value.sha256??'')||!Number.isSafeInteger(value.size)||value.size<1||value.size>maximumFile||
     !Number.isSafeInteger(value.leaseExpiresAt)||value.leaseExpiresAt<=Date.now()||value.leaseExpiresAt>Date.now()+86460_000){
-    throw new Error('This track is unavailable for offline storage or exceeds 32 MB.');
+    throw new Error('This file is unavailable for offline storage or exceeds 32 MB.');
   }
   return value;
 }
 
-export async function downloadNativeTrack(owner:string,token:string,folder:string,id:string,wifiOnly:boolean,
-  onProgress:(received:number,size:number)=>void,favorite=false){
+export async function downloadNativeTrack(owner:string,token:string,folder:string|null,id:string,wifiOnly:boolean,
+  onProgress:(received:number,size:number)=>void,favorite=false,storage:'music'|'file'='music'){
   if(active.has(owner))throw new Error('An offline download is already running.');
   const operation=new AbortController();
   const {signal}=operation;
@@ -81,30 +84,30 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     if(wifiOnly&&(await getNetworkStateAsync()).type!==NetworkStateType.WIFI)throw new Error('Connect to Wi-Fi to continue.');
     const root=await directory(owner);
     const query='files/'+id+'?offlineDescriptor=1';
-    const expected=verifyDescriptor(await nativeRequest(query,token,undefined,'GET',signal),owner,folder,id);
+    const expected=verifyDescriptor(await nativeRequest(query,token,undefined,'GET',signal),owner,folder,id,storage);
     const key=bindingPrefix+await credentialHash(token);
     signal.throwIfAborted();
     await SecureStore.setItemAsync(key,owner,{keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY});
     const tracks=await nativeOfflineTracks(owner,token);
     const previous=tracks.find(item=>item.id===id);
-    if(!previous&&tracks.length>=maximumTracks)throw new Error('Remove downloads to stay within the 128-track offline limit.');
+    if(!previous&&tracks.length>=maximumTracks)throw new Error('Remove downloads to stay within the 128-file offline limit.');
     const retained=new Set(tracks.flatMap(track=>[track.file,track.artwork]));
     for(const entry of root.list()){
       if(entry instanceof File&&!retained.has(entry.name)&&
-        /^(?:pending-[a-f0-9-]{36}|[a-f0-9-]{36}-[a-f0-9]{64}\.(?:mp3|m4a|aac|ogg|flac|aiff|jpg))$/.test(entry.name)){
+        /^(?:pending-[a-f0-9-]{36}|[a-f0-9-]{36}-[a-f0-9]{64}\.(?:mp3|m4a|aac|ogg|flac|aiff|jpg|bin))$/.test(entry.name)){
         entry.delete();
       }
     }
     const total=tracks.reduce((sum,item)=>sum+(item.id===id?0:item.size),0);
     if(total+expected.size>maximumAccount)throw new Error('Remove downloads to stay within the 256 MB offline limit.');
 
-    const response=await fetch(accountHost+'/account/files/'+id+'?media=1',{
-      method:'GET',credentials:'omit',signal,
+    const response=await fetch(accountHost+'/account/files/'+id+(storage==='music'?'?media=1':''),{
+      method:'GET',credentials:'omit',signal,redirect:'error',
       headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},
     });
-    const suffix=formats[response.headers.get('Content-Type')?.split(';')[0]??''];
+    const suffix=storage==='file'?'bin':formats[response.headers.get('Content-Type')?.split(';')[0]??''];
     if(!response.ok||!response.body||!suffix||response.url&&!response.url.startsWith(accountHost+'/account/files/')){
-      throw new Error('Could not download this audio file.');
+      throw new Error('Could not download this file.');
     }
     media=new File(root,'pending-'+randomUUID());
     media.create();
@@ -116,7 +119,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
         const chunk=await reader.read();
         if(chunk.done)break;
         received+=chunk.value.byteLength;
-        if(received>expected.size)throw new Error('The track changed during download.');
+        if(received>expected.size)throw new Error('The file changed during download.');
         await writer.writeBytes(chunk.value);
         onProgress(received,expected.size);
       }
@@ -124,14 +127,14 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
       writer.close();
       await reader.cancel().catch(()=>{});
     }
-    if(received!==expected.size)throw new Error('The track download is incomplete.');
+    if(received!==expected.size)throw new Error('The file download is incomplete.');
     const checksum=Array.from(new Uint8Array(await digest(CryptoDigestAlgorithm.SHA256,await media.bytes())),
       value=>value.toString(16).padStart(2,'0')).join('');
-    if(checksum!==expected.sha256)throw new Error('The downloaded bytes did not match the track.');
+    if(checksum!==expected.sha256)throw new Error('The downloaded bytes did not match the file.');
     const file=id+'-'+checksum+'.'+suffix;
     const track:DeviceOfflineTrack={id,owner,folder,name:expected.name,size:received,sha256:checksum,
-      leaseExpiresAt:expected.leaseExpiresAt,file,favorite};
-    const audio=await nativeRequest('files/'+id+'?audioMetadata=1',token,undefined,'GET',signal).catch(()=>null);
+      leaseExpiresAt:expected.leaseExpiresAt,file,favorite,...(storage==='file'?{storage}:{})};
+    const audio=storage==='music'?await nativeRequest('files/'+id+'?audioMetadata=1',token,undefined,'GET',signal).catch(()=>null):null;
     const label=(value:unknown)=>typeof value==='string'?value.slice(0,200):undefined;
     track.title=label(audio?.title);
     track.artist=label(audio?.artist);
@@ -145,10 +148,10 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
         track.artwork=id+'-'+checksum+'.jpg';
       }
     }
-    const textual=await nativeRequest('files/'+id+'?lyrics=1',token,undefined,'GET',signal).catch(()=>null);
+    const textual=storage==='music'?await nativeRequest('files/'+id+'?lyrics=1',token,undefined,'GET',signal).catch(()=>null):null;
     if(textual?.lyrics&&JSON.stringify(textual.lyrics).length<=24*1024)track.lyrics=textual.lyrics;
-    const latest=verifyDescriptor(await nativeRequest(query,token,undefined,'GET',signal),owner,folder,id);
-    if(latest.sha256!==checksum)throw new Error('The track changed during download.');
+    const latest=verifyDescriptor(await nativeRequest(query,token,undefined,'GET',signal),owner,folder,id,storage);
+    if(latest.sha256!==checksum)throw new Error('The file changed during download.');
     track.name=latest.name;
     track.leaseExpiresAt=latest.leaseExpiresAt;
     descriptor=new File(root,'pending-'+randomUUID());
@@ -181,9 +184,34 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
 export function cancelNativeDownload(owner:string){active.get(owner)?.abort();}
 
 export async function getNativeOfflineSource(track:DeviceOfflineTrack,token:string){
-  if(track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;
+  if(track.storage||track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;
   const file=new File(await directory(track.owner),track.file);
   return file.exists&&file.size===track.size?file.uri:null;
+}
+
+export async function exportNativeOfflineFile(track:DeviceOfflineTrack,token:string,signal:AbortSignal){
+  if(track.storage!=='file'||track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)
+    throw new Error('Refresh this download while connected.');
+  if(!await isAvailableAsync())throw new Error('Saving a copy is unavailable.');
+  const network=await getNetworkStateAsync().catch(()=>null);
+  if(network?.isConnected!==false&&network?.isInternetReachable!==false){
+    const current=verifyDescriptor(await nativeRequest('files/'+track.id+'?offlineDescriptor=1',
+      token,undefined,'GET',signal),track.owner,track.folder,track.id,'file');
+    if(current.sha256!==track.sha256)throw new Error('Refresh this download while connected.');
+  }
+  const file=new File(await directory(track.owner),track.file);
+  if(!file.exists||file.size!==track.size||await activeOfflineOwner(token)!==track.owner||track.leaseExpiresAt<=Date.now())
+    throw new Error('Refresh this download while connected.');
+  signal.throwIfAborted();
+  const output=new Directory(Paths.cache,'xid-offline-export-'+randomUUID());
+  output.create();
+  try{
+    const name=track.name.replace(/[\\/:\u0000-\u001f]/g,'_');
+    const copy=new File(output,!name||name==='.'||name==='..'?'download':name);
+    file.copy(copy);
+    signal.throwIfAborted();
+    await shareAsync(copy.uri);
+  }finally{if(output.exists)output.delete();}
 }
 
 export async function getNativeOfflineArtwork(track:DeviceOfflineTrack,token:string){

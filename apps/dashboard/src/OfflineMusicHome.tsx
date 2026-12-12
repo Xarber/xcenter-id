@@ -5,7 +5,7 @@ import type {DashboardTheme} from './native-surfaces';
 import {durationLabel} from './media-library';
 import {formatBytes} from './storage-summary';
 import LyricsPanel from './LyricsPanel';
-import {getNativeOfflineArtwork,getNativeOfflineSource,removeNativeTrack,type DeviceOfflineTrack} from './native-offline-music';
+import {exportNativeOfflineFile,getNativeOfflineArtwork,getNativeOfflineSource,removeNativeTrack,type DeviceOfflineTrack} from './native-offline-music';
 
 export default function OfflineMusicHome({token,tracks,colors,reconnect,forget}:{
   token:string;tracks:DeviceOfflineTrack[];colors:DashboardTheme;reconnect:()=>void;forget:()=>void;
@@ -18,6 +18,7 @@ export default function OfflineMusicHome({token,tracks,colors,reconnect,forget}:
   const [error,setError]=useState('');
   const session=useRef<{playlist:AudioPlaylist;listener:{remove:()=>void};expires:number;timer:ReturnType<typeof setTimeout>}|undefined>(undefined);
   const generation=useRef(0);
+  const exportRequest=useRef<AbortController|null>(null);
 
   function stop(){
     generation.current++;
@@ -40,7 +41,7 @@ export default function OfflineMusicHome({token,tracks,colors,reconnect,forget}:
       }
       setAvailable(rows=>rows.filter(track=>track.leaseExpiresAt>Date.now()));
     });
-    return ()=>{listener.remove();stop();};
+    return ()=>{listener.remove();stop();exportRequest.current?.abort();};
   },[token]);
 
   const lyricsRequest=useCallback(async()=>({lyrics:currentTrack?.lyrics??null}),[currentTrack]);
@@ -103,8 +104,17 @@ export default function OfflineMusicHome({token,tracks,colors,reconnect,forget}:
       <Text style={{padding:8,color:colors.accent,fontWeight:'600'}}>{label}</Text>
     </Pressable>;
   }
+  function exportFile(track:DeviceOfflineTrack){
+    exportRequest.current?.abort();
+    const operation=new AbortController();
+    exportRequest.current=operation;
+    setError('');
+    void exportNativeOfflineFile(track,token,operation.signal).catch(error=>{
+      if(!operation.signal.aborted)setError(error instanceof Error?error.message:'Could not save an offline copy.');
+    });
+  }
   return <ScrollView contentContainerStyle={{padding:18,gap:12}}>
-    <Text accessibilityRole="header" style={{fontSize:24,fontWeight:'700',color:colors.ink}}>Downloaded music</Text>
+    <Text accessibilityRole="header" style={{fontSize:24,fontWeight:'700',color:colors.ink}}>Downloads</Text>
     <Text style={{color:colors.muted}}>Offline · {formatBytes(available.reduce((sum,track)=>sum+track.size,0))}</Text>
     <View style={{flexDirection:'row',flexWrap:'wrap'}}>
       {button('Reconnect',()=>{stop();setStatus(undefined);reconnect();})}
@@ -130,7 +140,7 @@ export default function OfflineMusicHome({token,tracks,colors,reconnect,forget}:
     </View>}
     {available.map(track=><View key={track.id} style={{flexDirection:'row',alignItems:'center',borderBottomWidth:1,borderColor:colors.line}}>
       <Text style={{color:colors.ink,flex:1}}>{track.name}</Text>
-      {button('Play',()=>void play(track))}
+      {track.storage==='file'?button('Save a copy',()=>exportFile(track)):button('Play',()=>void play(track))}
       {button('Remove download',()=>{
         stop();setStatus(undefined);
         void removeNativeTrack(track.owner,token,track.id).then(()=>{

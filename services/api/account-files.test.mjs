@@ -30,6 +30,13 @@ test('account file uploads and downloads are owner-scoped and use attachment hea
     const metadata=await call('first','GET','/'+id+'?metadata=1');
     assert.equal((await metadata.json()).sha256,sha256);
     assert.equal((await call('second','GET','/'+id+'?metadata=1')).status,404);
+    const now=Date.now();
+    const offline=await (await call('first','GET','/'+id+'?offlineDescriptor=1')).json();
+    assert.deepEqual({id:offline.id,owner:offline.owner,folder:offline.folder,sha256:offline.sha256},{
+      id,owner:'first',folder:null,sha256,
+    });
+    assert.ok(offline.leaseExpiresAt>now&&offline.leaseExpiresAt<=Date.now()+86400_000);
+    assert.equal((await call('second','GET','/'+id+'?offlineDescriptor=1')).status,404);
     const item=await call('first','GET','/'+id);
     assert.match(item.headers.get('content-disposition'),/^attachment/);
     assert.equal(await item.text(),raw);
@@ -386,6 +393,7 @@ test('secure file trees deny delegated tokens, keep browser unlocks separate, an
   assert.equal((await call('friend','/'+regular+'?view=finder')).status,404);
   assert.equal((await call('browser','/'+regular,'DELETE')).status,200);
   assert.equal(await (await call('browser','/'+file)).text(),contents.toString());
+  assert.equal((await call('browser','/'+file+'?offlineDescriptor=1')).status,404);
   assert.equal((await call('browser','/'+file,'PATCH',{name:'edited.txt'})).status,200);
   assert.equal((await call('other','/'+file+'?metadata=1')).status,404);
   assert.equal((await call('native','/'+file)).status,404);

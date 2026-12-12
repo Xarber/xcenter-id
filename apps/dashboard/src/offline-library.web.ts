@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {downloadOfflineTrack,listOfflineTracks,removeOfflineTrack,type OfflineTrack} from './offline-music.web';
 
-export function useOfflineLibrary(owner?:string,folder?:string){
+export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'music'|'file'='music'){
   const [tracks,setTracks]=useState<OfflineTrack[]>([]);
   const [progress,setProgress]=useState<{id:string;received:number;size:number}>();
   const [downloadedOnly,setDownloadedOnly]=useState(false);
@@ -10,17 +10,17 @@ export function useOfflineLibrary(owner?:string,folder?:string){
   const current=useRef<AbortController|null>(null);
   useEffect(()=>{
     setDownloadedOnly(false);
-    if(!owner||!folder)return;
+    if(!owner||folder===undefined)return;
     const controller=new AbortController();
     try{setWifiOnly(localStorage.getItem('xid.offline.wifi.'+owner)==='yes');}catch{}
     void listOfflineTracks(owner).then(rows=>{
       if(!controller.signal.aborted)setTracks(rows.filter(row=>row.folder===folder));
     }).catch(()=>{});
     return ()=>{controller.abort();current.current?.abort();};
-  },[owner,folder]);
+  },[owner,folder,storage]);
 
   async function download(ids:readonly string[]){
-    if(!owner||!folder||current.current||!ids.length)return;
+    if(!owner||folder===undefined||current.current||!ids.length)return;
     const network=(navigator as Navigator&{connection?:{type?:string}}).connection;
     if(wifiOnly&&network?.type!=='wifi'){
       setError('Wi-Fi could not be confirmed. Check your connection or turn off Wi-Fi only.');
@@ -29,11 +29,12 @@ export function useOfflineLibrary(owner?:string,folder?:string){
     const controller=new AbortController();
     current.current=controller;
     setError('');
+    void navigator.storage?.persist?.().catch(()=>{});
     try{
       for(const id of ids){
         controller.signal.throwIfAborted();
         setProgress({id,received:0,size:0});
-        const track=await downloadOfflineTrack(owner,folder,id,controller.signal,(received,size)=>setProgress({id,received,size}));
+        const track=await downloadOfflineTrack(owner,folder,id,controller.signal,(received,size)=>setProgress({id,received,size}),storage);
         setTracks(rows=>[...rows.filter(row=>row.id!==track.id),track]);
       }
     }catch(error){
@@ -57,7 +58,7 @@ export function useOfflineLibrary(owner?:string,folder?:string){
     setWifiOnly(value);
     if(owner)try{localStorage.setItem('xid.offline.wifi.'+owner,value?'yes':'no');}catch{}
   }
-  const scopedTracks=tracks.filter(track=>track.owner===owner&&track.folder===folder);
+  const scopedTracks=tracks.filter(track=>track.owner===owner&&track.folder===folder&&(track.storage??'music')===storage);
   return {tracks:scopedTracks,progress,downloadedOnly,setDownloadedOnly,wifiOnly,changeWifiOnly,error,download,remove,
     cancel:()=>current.current?.abort()};
 }

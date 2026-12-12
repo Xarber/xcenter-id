@@ -74,7 +74,7 @@ class XIDFileDropModule : Module() {
     AsyncFunction("commitOfflineFile") { owner: String, temporary: String, destination: String ->
       val directory = offlineDirectory(owner)
       require(temporary.matches(Regex("pending-[a-f0-9-]{36}")))
-      require(destination.matches(Regex("""[a-f0-9-]{36}(-[a-f0-9]{64}\.(mp3|m4a|aac|ogg|flac|aiff|jpg)|\.json)""")))
+      require(destination.matches(Regex("""[a-f0-9-]{36}(-[a-f0-9]{64}\.(mp3|m4a|aac|ogg|flac|aiff|jpg|bin)|\.json)""")))
       val source = File(directory, temporary)
       val target = File(directory, destination)
       require(source.isFile && source.canonicalFile == source.absoluteFile && target.canonicalFile == target.absoluteFile)

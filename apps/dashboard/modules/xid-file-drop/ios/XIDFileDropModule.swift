@@ -25,7 +25,7 @@ public class XIDFileDropModule: Module {
     AsyncFunction("commitOfflineFile") { (owner: String, temporary: String, destination: String) in
       let directory = try offlineDirectory(owner)
       guard temporary.range(of: #"^pending-[a-f0-9-]{36}$"#, options: .regularExpression) != nil,
-            destination.range(of: #"^[a-f0-9-]{36}(-[a-f0-9]{64}\.(mp3|m4a|aac|ogg|flac|aiff|jpg)|\.json)$"#, options: .regularExpression) != nil else {
+            destination.range(of: #"^[a-f0-9-]{36}(-[a-f0-9]{64}\.(mp3|m4a|aac|ogg|flac|aiff|jpg|bin)|\.json)$"#, options: .regularExpression) != nil else {
         throw CocoaError(.fileWriteInvalidFileName)
       }
       let source = directory.appendingPathComponent(temporary)

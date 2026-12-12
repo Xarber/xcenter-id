@@ -4,7 +4,7 @@ X-Center ID is a passkey-first identity and consent service with an Expo account
 
 - [Incremental app snapshots](APP_SNAPSHOTS.md) covers developer opt-in, snapshot scope and restore behavior.
 - [Photo libraries](PHOTO_LIBRARIES.md) covers photo-only folders, originals and protected previews.
-- [Offline Music and synchronized lyrics](OFFLINE_MUSIC.md) covers downloads, playback leases and attached lyrics.
+- [Offline files, Music and synchronized lyrics](OFFLINE_MUSIC.md) covers downloads, playback leases and attached lyrics.
 - [Secure folders](SECURE_FOLDERS.md) covers folder locks, hidden folders, credential handling and safe deployment.
 - [Binary files in app storage](APP_CONTAINER_FILES.md) describes uploads, visibility, quotas and recursive folder sizes.
 - [Legacy code review](LEGACY_REVIEW.md) inventories the runtime, user flows, data model, integrations and findings.

@@ -1,6 +1,7 @@
 import MediaPlayer from './MediaPlayer.web';
 import MediaEditor from './MediaEditor.web';
 import LibraryViewer from './LibraryViewer.web';
+import OfflineFiles from './OfflineFiles.web';
 import {isVideo,isGif,durationLabel,isLibraryKind,libraryAccept,libraryLabel,type LibraryKind,type MediaEdit} from './media-library';
 import {useFileSelection,selectionPath} from './file-selection';
 import {
@@ -40,7 +41,7 @@ const date = (value:number)=>new Date(value).toLocaleDateString(undefined,{dateS
 const size = (value:number)=>value>1024*1024 ? (value/(1024*1024)).toFixed(1)+' MB' : Math.ceil(value/1024)+' KB';
 
 type Session = { id:string;label:string;created:number;current:boolean };
-type StoredFile = { id:string;name:string;size:number;created:number;favorite?:boolean };
+type StoredFile = { id:string;name:string;size:number;created:number;sha256?:string;favorite?:boolean };
 type FolderItem = {kind?:LibraryKind;convertError?:string;id:string;name:string;size?:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
 type Files = { appContainers?:Container[]; secureFolders?:boolean; files:StoredFile[]; folders:FolderItem[]; breadcrumbs:FolderItem[]; categories:Record<string,number>; used:number; total:number; limit:number };
 
@@ -616,6 +617,8 @@ export function FilesPage({
         </div>
       </div>
       {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(value=>!value)}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
+      {!summary&&offlineOwner&&state&&folderKind!=='music'&&!state.breadcrumbs.some(item=>item.secure||item.hidden)&&
+        <OfflineFiles key={offlineOwner+'/'+(folder??'root')} owner={offlineOwner} folder={folder} items={state.files}/>}
       {specializedLibrary&&folderKind&&<LibraryViewer
         key={folder??'root'}
         offlineOwner={folder&&state&&!state.breadcrumbs.some(item=>item.secure||item.hidden)?offlineOwner:undefined}

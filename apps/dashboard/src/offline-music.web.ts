@@ -1,7 +1,8 @@
 import {api} from './web-account';
 
 export type OfflineTrack={
-  id:string;owner:string;folder:string;name:string;size:number;sha256:string;leaseExpiresAt:number;mime:string;
+  id:string;owner:string;folder:string|null;name:string;size:number;sha256:string;leaseExpiresAt:number;mime:string;
+  storage?:'file';
 };
 const maximumFile=32*1024*1024;
 const maximumAccount=256*1024*1024;
@@ -35,7 +36,8 @@ function open(){
 }
 const index=(owner:string,id:string)=>owner+'/'+id;
 const aad=(entry:OfflineTrack)=>new TextEncoder().encode(JSON.stringify([
-  entry.owner,entry.folder,entry.id,entry.sha256,entry.size,entry.leaseExpiresAt,entry.mime
+  entry.owner,entry.folder,entry.id,entry.sha256,entry.size,entry.leaseExpiresAt,entry.mime,
+  ...(entry.storage==='file'?['file']:[])
 ]));
 const validId=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
 
@@ -88,23 +90,24 @@ export async function clearOfflineTracks(owner:string){
   await done;
 }
 
-function safeDescriptor(value:any,owner:string,folder:string,id:string){
-  if(value?.owner!==owner||value.id!==id||value.folder!==folder||value.kind!=='music'||
-    !validId(id)||!validId(folder)||typeof value.name!=='string'||value.name.length>200||
+function safeDescriptor(value:any,owner:string,folder:string|null,id:string,storage:'music'|'file'){
+  if(value?.owner!==owner||value.id!==id||value.folder!==folder||(value.kind==='music')!==(storage==='music')||
+    !validId(id)||folder!==null&&!validId(folder)||typeof value.name!=='string'||value.name.length>200||
     !/^[a-f0-9]{64}$/.test(value.sha256??'')||!Number.isSafeInteger(value.size)||value.size<1||value.size>maximumFile||
     !Number.isSafeInteger(value.leaseExpiresAt)||value.leaseExpiresAt<=Date.now()||value.leaseExpiresAt>Date.now()+86460_000){
-    throw new Error('This track is unavailable for offline storage or exceeds 32 MB.');
+    throw new Error('This file is unavailable for offline storage or exceeds 32 MB.');
   }
   return value;
 }
 
-export async function downloadOfflineTrack(owner:string,folder:string,id:string,signal:AbortSignal,progress:(received:number,size:number)=>void){
-  const descriptor=safeDescriptor(await api('files/'+id+'?offlineDescriptor=1',undefined,'GET',signal),owner,folder,id);
+export async function downloadOfflineTrack(owner:string,folder:string|null,id:string,signal:AbortSignal,
+  progress:(received:number,size:number)=>void,storage:'music'|'file'='music'){
+  const descriptor=safeDescriptor(await api('files/'+id+'?offlineDescriptor=1',undefined,'GET',signal),owner,folder,id,storage);
   const key=await keyFor(owner,true);
   if(!key)throw new Error('Could not open private offline storage.');
-  const response=await fetch('/account/files/'+id+'?media=1',{cache:'no-store',signal,redirect:'error'});
-  const mime=response.headers.get('Content-Type')?.split(';')[0];
-  if(!response.ok||!response.body||!mime?.startsWith('audio/'))throw new Error('Could not download this audio file.');
+  const response=await fetch('/account/files/'+id+(storage==='music'?'?media=1':''),{cache:'no-store',signal,redirect:'error'});
+  const mime=storage==='file'?'application/octet-stream':response.headers.get('Content-Type')?.split(';')[0];
+  if(!response.ok||!response.body||!mime||storage==='music'&&!mime.startsWith('audio/'))throw new Error('Could not download this file.');
   const bytes=new Uint8Array(descriptor.size);
   const reader=response.body.getReader();
   let received=0;
@@ -112,19 +115,20 @@ export async function downloadOfflineTrack(owner:string,folder:string,id:string,
     while(true){
       const chunk=await reader.read();
       if(chunk.done)break;
-      if(received+chunk.value.length>bytes.length)throw new Error('The track changed during the download.');
+      if(received+chunk.value.length>bytes.length)throw new Error('The file changed during the download.');
       bytes.set(chunk.value,received);
       received+=chunk.value.length;
       progress(received,bytes.length);
     }
   }finally{await reader.cancel().catch(()=>{});}
-  if(received!==bytes.length)throw new Error('The track download is incomplete.');
+  if(received!==bytes.length)throw new Error('The file download is incomplete.');
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
     byte=>byte.toString(16).padStart(2,'0')).join('');
-  if(digest!==descriptor.sha256)throw new Error('The downloaded bytes did not match the track.');
-  const fresh=safeDescriptor(await api('files/'+id+'?offlineDescriptor=1',undefined,'GET',signal),owner,folder,id);
-  if(fresh.sha256!==digest)throw new Error('The track changed during the download.');
-  const track:OfflineTrack={id,owner,folder,name:fresh.name,sha256:digest,size:received,leaseExpiresAt:fresh.leaseExpiresAt,mime};
+  if(digest!==descriptor.sha256)throw new Error('The downloaded bytes did not match the file.');
+  const fresh=safeDescriptor(await api('files/'+id+'?offlineDescriptor=1',undefined,'GET',signal),owner,folder,id,storage);
+  if(fresh.sha256!==digest)throw new Error('The file changed during the download.');
+  const track:OfflineTrack={id,owner,folder,name:fresh.name,sha256:digest,size:received,leaseExpiresAt:fresh.leaseExpiresAt,mime,
+    ...(storage==='file'?{storage}:{})};
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(track)},key.key,bytes);
   signal.throwIfAborted();
@@ -141,7 +145,7 @@ export async function downloadOfflineTrack(owner:string,folder:string,id:string,
     list.onsuccess=()=>{
       const tracks=(list.result as OfflineTrack[]).filter(item=>item.id!==id);
       const usage=tracks.reduce((sum,item)=>sum+item.size,0);
-      if(tracks.length>=maximumTracks){rejection='Remove downloads to stay within the 128-track offline limit.';tx.abort();return;}
+      if(tracks.length>=maximumTracks){rejection='Remove downloads to stay within the 128-file offline limit.';tx.abort();return;}
       if(usage+received>maximumAccount){rejection='Remove downloads to stay within the 256 MB offline limit.';tx.abort();return;}
       if(signal.aborted){tx.abort();return;}
       records.put(track,index(owner,id));
@@ -152,7 +156,7 @@ export async function downloadOfflineTrack(owner:string,folder:string,id:string,
   return track;
 }
 
-export async function offlineMusicSource(owner:string,folder:string,id:string){
+async function offlineSource(owner:string,folder:string|null,id:string,storage:'music'|'file'){
   const db=await open();
   const tx=db.transaction(['tracks','files','keys']);
   const [track,file,key]=await Promise.all([
@@ -160,17 +164,21 @@ export async function offlineMusicSource(owner:string,folder:string,id:string){
     result(tx.objectStore('files').get(index(owner,id))) as Promise<Cipher|undefined>,
     result(tx.objectStore('keys').get(owner)) as Promise<StoredKey|undefined>,
   ]);
-  if(!key||!track||track.owner!==owner||track.folder!==folder||track.leaseExpiresAt<=Date.now()||!file)return null;
+  if(!key||!track||track.owner!==owner||track.folder!==folder||(track.storage??'music')!==storage||
+    track.leaseExpiresAt<=Date.now()||!file)return null;
   if(navigator.onLine){
-    const fresh=safeDescriptor(await api('files/'+id+'?offlineDescriptor=1'),owner,folder,id);
+    const fresh=safeDescriptor(await api('files/'+id+'?offlineDescriptor=1'),owner,folder,id,storage);
     if(fresh.sha256!==track.sha256)return null;
   }
   const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:file.iv,additionalData:aad(track)},key.key,file.encrypted);
-  if(bytes.byteLength!==track.size||track.leaseExpiresAt<=Date.now())return null;
+  if(bytes.byteLength!==track.size||track.leaseExpiresAt<=Date.now()||(await keyFor(owner))?.epoch!==key.epoch)return null;
   const url=URL.createObjectURL(new Blob([bytes],{type:track.mime}));
   return {url,expires:track.leaseExpiresAt,sha256:track.sha256,dispose:()=>URL.revokeObjectURL(url)};
 }
 
+export const offlineMusicSource=(owner:string,folder:string,id:string)=>offlineSource(owner,folder,id,'music');
+export const offlineFileSource=(owner:string,folder:string|null,id:string)=>offlineSource(owner,folder,id,'file');
+
 export async function offlineMusicQueue(owner:string,folder:string){
-  return (await listOfflineTracks(owner)).filter(item=>item.folder===folder&&item.leaseExpiresAt>Date.now());
+  return (await listOfflineTracks(owner)).filter(item=>item.folder===folder&&!item.storage&&item.leaseExpiresAt>Date.now());
 }
