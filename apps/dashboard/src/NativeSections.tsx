@@ -477,6 +477,18 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         }else if(section==='apps'){
           const data=await read('connected-apps');
           if(pending&&data)setApps(data.apps);
+        }else if(section==='permissions'){
+          const [active,registered,linked]=await Promise.all([read('data-grants'),read('apps'),read('connected-apps')]);
+          if(!pending||!active||!registered||!linked)return;
+          setApps(linked.apps);setAppsReady(true);
+          setGrants(active.grants.filter((entry:Grant & {dataset:string})=>entry.dataset==='saved-place.v1'));
+          setPublished(registered.apps);
+        }else if(section==='profile'&&account.profile){
+          const data=await read('username-change');
+          if(pending&&data)setUsernameRequest(data.request);
+        }else if(section==='mail'&&account.canReceiveMail){
+          const data=await read('mail/aliases');
+          if(pending&&data){setAliases(data.aliases);setPremiumAliases(data.premium);}
         }else if(section==='friends'){
           const [people,shares,index]=await Promise.all([read('friends'),read('files/shared'),read('friends/records')]);
           if(!pending||!people||!shares||!index)return;

@@ -5,7 +5,7 @@ import {useConfirmDialog} from './dialog-model';
 import {accountMessage} from './account-locale';
 import type {MailMessage,PrivateAddress} from './mail-message';
 import {formatBytes} from './storage-summary';
-import {api,fileAsBase64,type Account} from './web-account';
+import {api,previewDashboardReads,fileAsBase64,type Account} from './web-account';
 import {MailboxList,folderLabel,type MailFolder,type MailSummary,type MailboxResult,type MailChange} from './MailboxList.web';
 
 const notice=(error:unknown)=>error instanceof Error?error.message:'Could not complete this action.';
@@ -85,16 +85,21 @@ export default function MailPage({ account }:{account:Account}) {
     const controller=new AbortController();
     setLoading(true);setFailure('');
     const params=new URLSearchParams({...query,folder,offset:String(offset)});
+    const cancel=previewDashboardReads(['inbox?'+params],([saved])=>setData(saved));
     void api('inbox?'+params,undefined,'GET',controller.signal).then(result=>{
       if(controller.signal.aborted)return;
       if(offset&&offset>=result.total){setOffset(Math.max(0,Math.floor((result.total-1)/50)*50));return;}
       setData(result);
     }).catch(error=>{if(!controller.signal.aborted)setFailure(notice(error));})
-      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
-    return ()=>controller.abort();
+      .finally(()=>{cancel();if(!controller.signal.aborted)setLoading(false);});
+    return ()=>{cancel();controller.abort();};
   },[folder,query,offset,revision,account.canReceiveMail,account.canSendMail]);
   useEffect(()=>{
-    if(account.canReceiveMail)void api('mail/aliases').then(result=>{setAliases(result.aliases);setPremiumAliases(result.premium);}).catch(()=>{});
+    if(!account.canReceiveMail)return;
+    const apply=(result:any)=>{setAliases(result.aliases);setPremiumAliases(result.premium);};
+    const cancel=previewDashboardReads(['mail/aliases'],([data])=>apply(data));
+    void api('mail/aliases').then(apply).catch(()=>{}).finally(cancel);
+    return cancel;
   },[account.canReceiveMail]);
   useEffect(()=>{
     const element=dialog.current;

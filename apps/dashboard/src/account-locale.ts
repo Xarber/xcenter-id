@@ -10,6 +10,7 @@ const en = {
     saveCopy:'Save a copy',localUnavailable:'Preview unavailable.',
     closeViewer:'Close',
     accountRefreshFailed:'Could not refresh the account.',
+    tryAgain:'Try again',openingFiles:'Opening files',
     resetAccess:'Reconnect to reset secure folder access.',
 
   home:'Home',dashboard:'Overview',profile:'Profile',devices:'Devices',security:'Sign-in & security',apps:'Apps',
@@ -32,7 +33,7 @@ const en = {
 };
 
 type Message = keyof typeof en;
-const catalogs:Record<string,Partial<Record<Message,string>>> = {
+const catalogs:Record<string,Record<Message,string>> = {
   it:{
     queueWait:'In attesa della connessione',
     outboxFailed:'Caricamenti in sospeso. Controlla lo spazio e i permessi della cartella.',
@@ -45,6 +46,7 @@ const catalogs:Record<string,Partial<Record<Message,string>>> = {
     saveCopy:'Salva una copia',localUnavailable:'Anteprima non disponibile.',
     closeViewer:'Chiudi',
     accountRefreshFailed:'Impossibile aggiornare l’account.',
+    tryAgain:'Riprova',openingFiles:'Apertura dei file',
     resetAccess:'Riconnettiti per ripristinare l’accesso alle cartelle protette.',
     home:'Home',dashboard:'Panoramica',profile:'Profilo',devices:'Dispositivi',security:'Accesso e sicurezza',apps:'App',
     permissions:'Autorizzazioni',storage:'Utilizzo dei dati',files:'File',friends:'Amici',calendar:'Calendario',contacts:'Contatti',refreshing:'Aggiornamento…',search:'Cerca',noMatches:'Nessun risultato',directoryEmpty:'Configura la sincronizzazione in Impostazioni → Account Internet.',sharedAppData:'Dati delle app condivisi',mail:'Posta',settings:'Impostazioni',
@@ -75,6 +77,7 @@ const catalogs:Record<string,Partial<Record<Message,string>>> = {
     saveCopy:'Guardar una copia',localUnavailable:'Vista previa no disponible.',
     closeViewer:'Cerrar',
     accountRefreshFailed:'No se pudo actualizar la cuenta.',
+    tryAgain:'Reintentar',openingFiles:'Abriendo archivos',
     resetAccess:'Vuelve a conectarte para restablecer el acceso a las carpetas seguras.',
     home:'Inicio',dashboard:'Resumen',profile:'Perfil',devices:'Dispositivos',security:'Acceso y seguridad',apps:'Aplicaciones',
     permissions:'Permisos',storage:'Uso de datos',files:'Archivos',friends:'Amigos',calendar:'Calendario',contacts:'Contactos',refreshing:'Actualizando…',search:'Buscar',noMatches:'Sin resultados',directoryEmpty:'Configura la sincronización en Ajustes → Cuentas de Internet.',sharedAppData:'Datos de aplicaciones compartidos',mail:'Correo',settings:'Ajustes',
@@ -105,6 +108,7 @@ const catalogs:Record<string,Partial<Record<Message,string>>> = {
     saveCopy:'Enregistrer une copie',localUnavailable:'Aperçu indisponible.',
     closeViewer:'Fermer',
     accountRefreshFailed:'Actualisation du compte impossible.',
+    tryAgain:'Réessayer',openingFiles:'Ouverture des fichiers',
     resetAccess:'Reconnectez-vous pour réinitialiser l’accès aux dossiers sécurisés.',
     home:'Accueil',dashboard:'Vue d’ensemble',profile:'Profil',devices:'Appareils',security:'Connexion et sécurité',apps:'Applications',
     permissions:'Autorisations',storage:'Utilisation des données',files:'Fichiers',friends:'Amis',calendar:'Calendrier',contacts:'Contacts',refreshing:'Actualisation…',search:'Rechercher',noMatches:'Aucun résultat',directoryEmpty:'Configurez la synchronisation dans Réglages → Comptes Internet.',sharedAppData:'Données d’applications partagées',mail:'Messagerie',settings:'Réglages',
@@ -135,6 +139,7 @@ const catalogs:Record<string,Partial<Record<Message,string>>> = {
     saveCopy:'Kopie speichern',localUnavailable:'Vorschau nicht verfügbar.',
     closeViewer:'Schließen',
     accountRefreshFailed:'Konto konnte nicht aktualisiert werden.',
+    tryAgain:'Erneut versuchen',openingFiles:'Dateien werden geöffnet',
     resetAccess:'Verbindung wiederherstellen, um den Zugriff auf sichere Ordner zurückzusetzen.',
     home:'Start',dashboard:'Übersicht',profile:'Profil',devices:'Geräte',security:'Anmeldung und Sicherheit',apps:'Apps',
     permissions:'Berechtigungen',storage:'Datennutzung',files:'Dateien',friends:'Freunde',calendar:'Kalender',contacts:'Kontakte',refreshing:'Aktualisieren…',search:'Suchen',noMatches:'Keine Ergebnisse',directoryEmpty:'Synchronisierung unter Einstellungen → Internetaccounts einrichten.',sharedAppData:'Geteilte App-Daten',mail:'E-Mail',settings:'Einstellungen',
@@ -165,6 +170,7 @@ const catalogs:Record<string,Partial<Record<Message,string>>> = {
     saveCopy:'Salvar uma cópia',localUnavailable:'Prévia indisponível.',
     closeViewer:'Fechar',
     accountRefreshFailed:'Não foi possível atualizar a conta.',
+    tryAgain:'Tentar novamente',openingFiles:'Abrindo arquivos',
     resetAccess:'Reconecte para redefinir o acesso às pastas seguras.',
     home:'Início',dashboard:'Visão geral',profile:'Perfil',devices:'Dispositivos',security:'Acesso e segurança',apps:'Apps',
     permissions:'Permissões',storage:'Uso de dados',files:'Arquivos',friends:'Amigos',calendar:'Calendário',contacts:'Contatos',refreshing:'Atualizando…',search:'Pesquisar',noMatches:'Sem resultados',directoryEmpty:'Configure a sincronização em Ajustes → Contas de Internet.',sharedAppData:'Dados de aplicativos compartilhados',mail:'E-mail',settings:'Configurações',

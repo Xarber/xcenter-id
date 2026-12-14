@@ -4,7 +4,7 @@ import { IconAction } from './AdminUsers.web';
 import { Check, RefreshCw, X } from 'lucide-react';
 import {confirmIdentity} from './Reauthenticate.web';
 import { useEffect, useState } from 'react';
-import { api } from './web-account';
+import { api,previewDashboardReads } from './web-account';
 import type { UsernameRequest } from './support-model';
 
 export function UsernameChange() {
@@ -19,7 +19,11 @@ export function UsernameChange() {
       await api('username-change',{action,id:request?.id,username:name});await load();})()
       .catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
   }
-  useEffect(()=>{void load().catch(error=>setStatus(error.message));},[]);
+  useEffect(()=>{
+    const cancel=previewDashboardReads(['username-change'],([data])=>setRequest(data.request));
+    void load().catch(error=>setStatus(error.message)).finally(cancel);
+    return cancel;
+  },[]);
   return <section className="xc-card xc-pad xc-stack">
     <h2>Username change</h2>
     <p>Confirm the request here, then wait for an administrator to approve it. Approval changes your X-Center mailbox address.</p>

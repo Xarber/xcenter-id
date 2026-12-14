@@ -20,7 +20,8 @@ import {
   pushFileScreen,
   retainOrdinaryFileRoutes
 } from './native-navigation';
-import {nativeRequest} from './native-account';
+import {AccountRequestError,nativeRequest} from './native-account';
+import {resetFileScope} from './reset-file-scope';
 import {shareDownload} from './native-files';
 import {
   readMusicLibrary,
@@ -41,6 +42,7 @@ const root:Route = {key:'files',title:'Your files',folder:null};
 
 export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'|'fileNavigation'>&{
   refreshSignal?:number;
+  onConnectionLost:()=>Promise<void>;
   onDepthChange?:(depth:number)=>void;
   onPreviewChange?:(visible:boolean)=>void;
   music?:PersistentMusicController;
@@ -144,9 +146,9 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
 
     const reset=async()=>{
       if(props.offline)return;
-      await nativeRequest(
-        'files/secure/reset',token,{}
-      );
+      await resetFileScope(signal=>nativeRequest(
+        'files/secure/reset',token,{},'POST',signal
+      ));
     };
 
     const task=scopeWork.current.catch(()=>{}).then(
@@ -218,7 +220,11 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
       ()=>{},()=>{}
     );
 
-    void task.catch(()=>{
+    void task.catch(error=>{
+      if(!live||!tabActive)return;
+      if(error instanceof AccountRequestError&&error.status===401)props.expired();
+      if(error instanceof TypeError||error?.name==='AbortError')
+        void props.onConnectionLost().catch(()=>{});
       if(live&&tabActive)
         setScopeError(
           accountMessage('resetAccess','Reconnect to reset secure folder access.')
@@ -408,7 +414,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
   if(!tabActive)return <View style={{flex:1}}/>;
 
   if(!scopeReady)return <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:12}}>
-    {scopeError?<><Text style={{color:props.colors.ink}}>{scopeError}</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)}><Text style={{color:props.colors.accent}}>Try again</Text></Pressable></>:<ActivityIndicator accessibilityLabel="Opening files"/>}
+    {scopeError?<><Text style={{color:props.colors.ink}}>{scopeError}</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)}><Text style={{color:props.colors.accent}}>{accountMessage('tryAgain','Try again')}</Text></Pressable></>:<ActivityIndicator accessibilityLabel={accountMessage('openingFiles','Opening files')}/>}
   </View>;
   return <ScreenStack style={{flex:1}}>{screens.map((screen,index)=>
     <ScreenStackItem key={screen.key} screenId={screen.key} stackPresentation="push"

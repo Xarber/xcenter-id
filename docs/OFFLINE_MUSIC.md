@@ -36,3 +36,5 @@ Threats include stale authorization, session switching, accidental local storage
 Kept files support local previews for compatible images, audio, video, PDF and up to 1 MiB of plain text or code. Other formats can be exported. Device codecs determine playback. A refreshed listing invalidates stale descendants and removes local copies that disappear from the visible tree. Cached app container summaries confer no access rights.
 
 A missing upload reservation can restart automatically before the first commit attempt. After that point, the queue waits for confirmation to avoid a second copy.
+
+Native Files requires a positive server reset before restoring live folder access. An eight-second timeout or a network failure can switch the dashboard to its offline session with ordinary saved listings only. Authorization errors do not activate that fallback. Permissions, username requests and mail aliases can display saved information while refreshing. Web also attempts to restore eligible mailbox list pages.

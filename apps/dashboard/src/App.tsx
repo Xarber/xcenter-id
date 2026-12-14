@@ -955,6 +955,7 @@ function NativeAccount() {
       key={token+':'+(offline?'offline':'live')}
       offline={!!offline}
       active={selectedTab==='files'}
+      onConnectionLost={()=>openOffline(token)}
       refreshSignal={sharedUploadRevision}
       account={account} token={token} colors={colors} reload={()=>load(token)} onDepthChange={setFileDepth}
       onPreviewChange={setFilePreviewVisible}
