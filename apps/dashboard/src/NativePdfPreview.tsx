@@ -38,9 +38,10 @@ if(Platform.OS==='ios'||Platform.OS==='android'){
 const maxBytes=128*1024*1024;
 
 export default function NativePdfPreview({
-  path,token,colors,onDownload
+  path,token,colors,onDownload,localUri
 }:{
   path:string;
+  localUri?:string;
   token:string;
   colors:Pick<DashboardTheme,'ink'|'muted'|'accent'|'soft'|'danger'|'panel'|'line'>;
   onDownload:()=>void;
@@ -75,6 +76,16 @@ export default function NativePdfPreview({
 
     void (async()=>{
       try{
+        if(localUri){
+          if(!localUri.startsWith('file://'))throw new Error('Invalid local PDF.');
+          const saved=new File(localUri);
+          if(!saved.exists||!saved.size||saved.size>maxBytes)throw new Error('PDF unavailable.');
+          directory.create();
+          const copy=new File(directory,'document.pdf');
+          saved.copy(copy);
+          setUri(copy.uri);
+          return;
+        }
         const response=await fetch(accountHost+'/account/'+path+'?media=1',{
           credentials:'omit',
           redirect:'error',
@@ -147,7 +158,7 @@ export default function NativePdfPreview({
       controller.abort();
       dispose();
     };
-  },[path,token]);
+  },[path,token,localUri]);
 
   useEffect(()=>{
     if(!pdf||!uri||NativeReader)return;

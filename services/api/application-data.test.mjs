@@ -717,6 +717,10 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     const noteId=note.json().id;
     assert.equal((await app('/uploads/'+noteId,'PUT',notesToken,{position:0,content:'YWJj'})).status,200);
     assert.equal((await app('/uploads/'+noteId,'POST',notesToken,{})).status,201);
+    const preview=await portal('/'+noteId+'?thumbnail=1');
+    assert.equal(preview.status,200);
+    assert.ok(preview.json().preview.startsWith('/9j/'));
+    assert.equal((await app('/'+noteId+'?thumbnail=1','GET',notesToken)).status,404);
     assert.equal((await portal('/'+noteId,'PATCH',{text:'Edited by the account holder'})).status,200);
     assert.equal((await app('/'+noteId,'PUT',notesToken,{browseable:true,editable:true,writable:false})).status,200);
     assert.equal((await portal('/'+noteId,'PATCH',{text:'Denied edit'})).status,403);

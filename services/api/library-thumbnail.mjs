@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {execFile} from 'node:child_process';
 import sharp from 'sharp';
 import {readZipDirectory} from './libraries.mjs';
 import {previewModel} from './model-library.mjs';
@@ -6,11 +7,31 @@ import {vectorPreview} from './vector-library.mjs';
 import {presentationPreview,workbookPreview} from './office-library.mjs';
 import {readAudioMetadata} from './audio-metadata.mjs';
 
+// Pipe the original and the first page directly. No user paths or document
+// names reach the command line, and no document is written to the filesystem.
+function firstPage(bytes){
+  if(bytes.length>16*1024*1024)return null;
+  const linux=process.platform==='linux';
+  const args=['-f','1','-l','1','-singlefile','-scale-to','128','-png','-'];
+  return new Promise((resolve,reject)=>{
+    const child=execFile(linux?'/bin/sh':'pdftoppm',
+      linux?['-c','ulimit -v 524288 && ulimit -t 6 && exec /usr/bin/pdftoppm "$@"','pdf',...args]:args,
+      {encoding:'buffer',timeout:8000,killSignal:'SIGKILL',maxBuffer:256*1024,env:{PATH:linux?'/usr/bin:/bin':process.env.PATH,HOME:'/nonexistent'}},
+      (error,stdout)=>error?reject(error):resolve(stdout));
+    child.stdin.on('error',reject);
+    child.stdin.end(bytes);
+  });
+}
+
 function escape(value){
   return String(value).slice(0,30).replace(/[\x00-\x1f]/g,' ').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 }
 export async function thumbnail(bytes,name,kind,mime){
   const raster=input=>sharp(input,{limitInputPixels:4000000}).resize(128,128,{fit:'contain',background:'#eef3ff'}).flatten({background:'white'}).jpeg().toBuffer();
+  if(kind==='pdfs'){
+    const page=await firstPage(bytes);
+    return page?raster(page):null;
+  }
   if(kind==='vector')return raster(Buffer.from((await vectorPreview(bytes,true)).data,'base64'));
   if(kind==='music'||kind==='recordings'){
     const audio=await readAudioMetadata(bytes,mime,true,false);

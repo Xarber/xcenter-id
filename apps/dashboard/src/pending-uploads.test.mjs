@@ -39,3 +39,30 @@ test('failed persistence is reported and the source is released',async()=>{
   ]),/Could not save/);
   assert.equal(released,true);
 });
+
+test('expired partial uploads restart once and an uncertain commit never duplicates data',async()=>{
+  const storage=fixture();
+  await enqueue('account',storage,null,[{name:'a.txt',size:1,read:async()=>'YQ=='}]);
+  let starts=0,phase='partial';
+  const request=async(path,data,method)=>{
+    if(path==='files/uploads')return {id:String(++starts),chunkSize:524288};
+    if(method==='GET'){
+      if(phase==='confirmed')return {committed:true};
+      if(path.endsWith('/1')&&phase==='expired'||phase==='unknown')
+        throw Object.assign(new Error('missing'),{status:404});
+      return {size:1,received:0,chunkSize:524288};
+    }
+    if(phase==='partial'||method==='POST')throw new Error('disconnected');
+  };
+  const drain=()=>flush('account',storage,request);
+  assert.equal((await drain()).failed,1);
+  phase='expired';
+  assert.equal((await drain()).failed,1);
+  assert.equal(starts,2);
+  phase='unknown';
+  assert.equal((await drain()).failed,1);
+  assert.equal(starts,2);
+  phase='confirmed';
+  assert.equal((await drain()).completed,1);
+  assert.equal(storage.data.size,1);
+});

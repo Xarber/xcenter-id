@@ -10,6 +10,7 @@ export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'mus
   const [failed,setFailed]=useState<string>();
   const current=useRef<AbortController|null>(null);
   useEffect(()=>{
+    setTracks([]);
     setDownloadedOnly(false);
     setFailed(undefined);
     if(!owner||folder===undefined)return;

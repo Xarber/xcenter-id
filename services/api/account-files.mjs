@@ -738,7 +738,14 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   }
 
   async function upload(req,res,owner,id,client,authorized,folderAccess,fileAccess,mount,delegatedScopes=null,shareOnly=false){
+    const canImport=!delegatedScopes&&!shareOnly;
+    const receipt=mount?client+'/'+id:id;
     if(id&&['GET','DELETE'].includes(req.method)){
+      if(canImport&&req.method==='GET'){
+        const previous=libraryImport.get(receipt,owner);
+        if(previous&&!folderAccess(previous.folder))
+          return json(res,200,{id,committed:true,folder:previous.folder});
+      }
       const row=transfers.byId.get(owner,id);
       if(!row||row.client!==client||transfers.isExpired(row)||
         (row.committed?fileAccess(id):folderAccess(row.folder)))return json(res,404,{error:'Upload unavailable.'});
@@ -781,9 +788,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         return json(res,413,{error:'Shared file exceeds the 512 MB limit.'});
     }
 
-    const canImport=!delegatedScopes&&!shareOnly;
     const firstParty=!mount&&canImport;
-    const receipt=mount?client+'/'+id:id;
     if(input?.queuedOwner!==undefined){
       if(!firstParty||input.queuedOwner!==owner)return json(res,403,{error:'Upload account changed.'});
       const destination=id?transfers.byId.get(owner,id)?.folder:input.folder;
@@ -1625,7 +1630,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(query.get('thumbnail')==='1'){
         const kind=folderKindOf(owner,folderForFile.get(id)?.folder);
         if(delegated||mount||finderView||!isLibraryKind(kind)||kind==='library'||row.size>16*1024*1024||
-          !['music','recordings','code','notes','models','zip','vector','presentations','spreadsheets'].includes(kind))
+          !['pdfs','music','recordings','code','notes','models','zip','vector','presentations','spreadsheets'].includes(kind))
           return json(res,404,{error:'No thumbnail.'});
         if(previewCount>=2)return json(res,429,{error:'Preview busy.'});
         previewCount++;
@@ -1637,7 +1642,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           const data=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
           const image=await thumbnail(data,name,kind,detected.mime);
           const current=select.get(owner,id);
-          if(!image||!current||revision(current)!==revision(row)||!await stillAuthorized()||guardFile(id))
+          if(!image||!current||revision(current)!==revision(row)||!await stillAuthorized()||guardFile(id)||
+            folderKindOf(owner,folderForFile.get(id)?.folder)!==kind)
             return json(res,404,{error:'No thumbnail.'});
           return json(res,200,{preview:image.toString('base64')});
         }catch{return json(res,422,{error:'Thumbnail unavailable.'});}

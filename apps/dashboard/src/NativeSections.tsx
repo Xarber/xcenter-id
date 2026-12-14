@@ -1,3 +1,6 @@
+import {useCallback} from 'react';
+import {localPreview} from './local-preview';
+import LocalFilePreview from './LocalFilePreview';
 import {enqueue} from './pending-uploads';
 import {offlineFilesPage,ordinaryOfflineDirectory} from './offline-file-index';
 import {exportNativeOfflineFile,saveNativeFileIndex,readNativeFileIndex} from './native-offline-music';
@@ -188,6 +191,9 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [invite,setInvite]=useState('');
   const [friendCode,setFriendCode]=useState('');
   const [sharing,setSharing]=useState('');
+  const [localItem,setLocalItem]=useState<{track:import('./native-offline-music').DeviceOfflineTrack;mime:string}>();
+  const closeLocal=useCallback(()=>setLocalItem(undefined),[]);
+  useEffect(closeLocal,[closeLocal,token,offline,section,active,fileNavigation?.folder,fileNavigation?.active]);
   const [files,setFiles]=useState<Files|null>(null);
   const folder=fileNavigation?.folder??null;
   const downloadsAllowed=section==='files'&&!!account.id&&!!files&&
@@ -230,10 +236,16 @@ export default function NativeSections({ section,token,account,colors,reload,exp
               cache.forgetProtectedNativeFolder(owner,token,row.id)).catch(()=>{});
           }
           const index=ordinaryOfflineDirectory(target,next);
+          if(!index&&target)void import('./native-offline-music').then(cache=>
+            cache.forgetProtectedNativeFolder(owner,token,target)).catch(()=>{});
           if(index)void saveNativeFileIndex(account.id,token,index).catch(()=>{});
         }
       }
     }catch(error){
+      if(epoch!==listingEpoch.current)return;
+      const owner=account.id;
+      if(target&&owner&&!offline&&error instanceof AccountRequestError&&[403,404,423].includes(error.status))
+        void import('./native-offline-music').then(cache=>cache.forgetProtectedNativeFolder(owner,token,target)).catch(()=>{});
       if(visibleFolder.current===target&&(offline||error instanceof AccountRequestError&&[403,404,423].includes(error.status)))setFiles(null);
       throw error;
     }finally{pending=false;if(epoch===listingEpoch.current)setReadingFiles(false);}
@@ -867,7 +879,13 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         void import('./native-offline-music').then(({nativeUploadStore})=>enqueue(owner,nativeUploadStore(owner,token),folder,sources))
           .then(count=>setStatus(accountMessage('queueWait','Waiting for connection')+' · '+count)).catch(report);
       }
-      const openLocal=(id:string)=>{const copy=downloads.track(id);if(copy)void exportNativeOfflineFile(copy,token,new AbortController().signal).catch(report);};
+      const openLocal=(item:Entry)=>{
+        const track=downloads.track(item.id);
+        if(!track||!downloads.available(item))return;
+        const mime=localPreview(item.libraryKind??folderKind,item.name,item.size);
+        if(mime)setLocalItem({track,mime});
+        else void exportNativeOfflineFile(track,token,new AbortController().signal).catch(report);
+      };
 
       function renderNameEditor(label:string,name:string,onChange:(value:string)=>void,save:()=>void,cancel:()=>void,protect=false,creating=false){
         return <View style={styles.finderName}>
@@ -926,6 +944,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         });
       }
       content=<>
+        {offline&&active&&localItem&&localItem.track.owner===account.id&&localItem.track.folder===folder&&
+          <LocalFilePreview item={localItem} token={token} colors={colors} close={closeLocal}/>}
         <Modal visible={active&&(!!pinRequest)} transparent animationType="fade" onRequestClose={()=>{if(!pinBusy){setPinRequest(null);setFolderPin('');}}}>
           <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
             <View style={{gap:14,padding:20,borderRadius:18,backgroundColor:colors.panel}}>
@@ -1141,7 +1161,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {selection.selection?choose(item):renameEntry?.id===item.id?renderNameEditor('File name',renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,false),()=>setRenameEntry(null)):
               <Pressable accessibilityRole="button" {...menuProps(item,false)} style={styles.finderName} disabled={offline&&!downloads.available(item)}
                 onPress={()=>{
-                  if(offline)return openLocal(item.id);
+                  if(offline)return openLocal(item);
                   if(item.libraryKind==='photos')return setSelectedPhoto(item.id);
                   if(item.libraryKind&&fileNavigation.openPreview)return fileNavigation.openPreview({
                     standalone:true,item,items:[item],kind:item.libraryKind,token,mediaPathPrefix:'/account/files',

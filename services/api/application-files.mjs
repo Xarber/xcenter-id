@@ -1,3 +1,4 @@
+import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
 import {modelPreviewLimit,previewModel} from './model-library.mjs';
 import {officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
@@ -365,6 +366,26 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         const row=file.get(owner,client,fileId,Number(browseableOnly));
         if(!row||(browseableOnly&&!visibleFolderPath(row)))return respond(404,hidden);
         const parentKind=folderKindOf(owner,client,folderForFile.get(fileId)?.folder);
+        if(url.searchParams.get('thumbnail')==='1'){
+          if(!dashboard||!isLibraryKind(parentKind)||['library','photos','apps'].includes(parentKind)||row.size>16*1024*1024)
+            return respond(404,hidden);
+          if(previewCount>=2)return respond(429,{error:'Preview busy.'});
+          previewCount++;
+          try{
+            const {transfer,metadata}=committed(row);
+            const detected=detectLibraryFile(firstBytes(row),metadata.name,parentKind);
+            if(detected?.kind!==parentKind)return respond(404,hidden);
+            const data=Buffer.concat([...transfers.read(transfer)]);
+            const image=await thumbnail(data,metadata.name,parentKind,detected.mime);
+            if(!image||!await live())return respond(404,hidden);
+            const onlyVisible=browseableOnly||canReadPrivate?.()===false;
+            const current=file.get(owner,client,fileId,Number(onlyVisible));
+            if(!current||(current.content_id??current.id)!==transfer.id||(onlyVisible&&!visibleFolderPath(current))||
+              folderKindOf(owner,client,folderForFile.get(fileId)?.folder)!==parentKind)return respond(404,hidden);
+            return respond(200,{preview:image.toString('base64')});
+          }catch{return respond(422,{error:'Thumbnail unavailable.'});}
+          finally{previewCount--;}
+        }
         if(dashboard&&['1','full'].includes(url.searchParams.get('preview')??'')&&parentKind==='photos'){
           const full=url.searchParams.get('preview')==='full';
           const type=mediaType(firstBytes(row),committed(row).metadata.name);

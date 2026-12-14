@@ -1,3 +1,6 @@
+import {useCallback} from 'react';
+import {localPreview} from './local-preview';
+import LocalFilePreview from './LocalFilePreview.web';
 import {previewDashboardReads} from './web-account';
 import {enqueue} from './pending-uploads';
 import {offlineFilesPage,ordinaryOfflineDirectory} from './offline-file-index';
@@ -329,7 +332,12 @@ export function FilesPage({
   const savedDownloads=new Set(downloads.tracks.map(item=>item.id));
   const localCopy=(file:{id:string;size:number;sha256?:string})=>
     offlineDownloadState(downloads.tracks.find(track=>track.id===file.id),file)==='downloaded';
-  async function openDownloaded(file:{id:string;name:string}){
+  const [localItem,setLocalItem]=useState<StoredFile&{mime:string}>();
+  const closeLocal=useCallback(()=>setLocalItem(undefined),[]);
+  useEffect(closeLocal,[closeLocal,offlineOwner,folder,offline]);
+  async function openDownloaded(file:StoredFile){
+    const mime=localPreview(file.libraryKind??folderKind,file.name,file.size);
+    if(mime){setLocalItem({...file,mime});return;}
     if(!offlineOwner)return;
     try{
       const source=folderKind==='music'&&folder?
@@ -410,6 +418,8 @@ export function FilesPage({
         routeReporter.current?.(
           ordinary?folderPath(target):null
         );
+        if(!ordinary&&target&&offlineOwner&&!offline&&next.breadcrumbs?.some((item:any)=>item.secure||item.hidden))
+          void import('./offline-music.web').then(cache=>cache.forgetProtectedWebFolder(offlineOwner,target)).catch(()=>{});
         if(ordinary&&offlineOwner&&!offline){
           for(const row of next.folders){
             if(row.secure||row.hidden)void import('./offline-music.web').then(cache=>
@@ -431,6 +441,9 @@ export function FilesPage({
       if(!mounted.current||currentFolder.current!==target)
         return;
 
+      if(epoch!==listingEpoch.current)return;
+      if(target&&offlineOwner&&!offline&&error instanceof AccountApiError&&[403,404,423].includes(error.status))
+        void import('./offline-music.web').then(cache=>cache.forgetProtectedWebFolder(offlineOwner,target)).catch(()=>{});
       routeReporter.current?.(null);
       setLoaded(null);
       if(error instanceof AccountApiError&&error.status===423&&error.body?.folder&&error.body.method){
@@ -449,7 +462,7 @@ export function FilesPage({
 
     if(pendingSetting.current?.folder!==target)pendingSetting.current=null;
     setCreating(false);setDraftName('');setSharing('');setRenaming(null);setStatus('');setProtection(null);
-    if(from&&from!==target&&protectedLocation.current!==false){
+    if(!webOffline()&&from&&from!==target&&protectedLocation.current!==false){
       try{await api('files/secure/leave',{from,target});}
       catch(error){
         if(transition===navigation.current){
@@ -726,6 +739,8 @@ export function FilesPage({
         <button type="button" className="xc-button xc-secondary" onClick={downloads.cancel}>Cancel download</button>
       </div>}
       {downloads.error&&<p role="alert">{downloads.error}</p>}
+      {offline&&localItem&&offlineOwner&&<LocalFilePreview item={localItem} owner={offlineOwner} folder={folder}
+        music={folderKind==='music'} close={closeLocal}/>}
       {standalone?.libraryKind&&!offline&&<dialog className="xc-single-preview" aria-label={standalone.name}
         ref={node=>{if(node&&!node.open)node.showModal();}} onCancel={()=>setStandalone(null)}>
         <button className="xc-button xc-secondary" onClick={()=>setStandalone(null)}>{accountMessage('closeViewer','Close')}</button>

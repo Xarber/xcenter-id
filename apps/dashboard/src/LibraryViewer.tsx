@@ -770,7 +770,7 @@ export default function LibraryViewer({standalone=false,kind,items,token,mediaPa
         }}
         style={{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingVertical:12,minHeight:48,borderTopWidth:idx?1:0,borderTopColor:colors.line}}>
         {selection?<View style={{width:20,height:20,borderRadius:6,borderWidth:1.5,borderColor:selection.has(item.id)?colors.accent:colors.muted,backgroundColor:selection.has(item.id)?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{selection.has(item.id)&&<Ionicons name="checkmark" size={13} color="#fff"/>}</View>
-          :<LibraryThumbnail path={!standalone&&apiPathPrefix==='files'?'files/'+item.id:''} request={request}><Ionicons name={kind==='music'?'musical-notes-outline':kind==='recordings'?'mic-outline':kind==='pdfs'?'book-outline':kind==='code'?'code-slash-outline':kind==='zip'?'archive-outline':'document-text-outline'} size={20} color={colors.accent}/></LibraryThumbnail>}
+          :<LibraryThumbnail path={!standalone?apiPathPrefix+'/'+item.id:''} request={request}><Ionicons name={kind==='music'?'musical-notes-outline':kind==='recordings'?'mic-outline':kind==='pdfs'?'book-outline':kind==='code'?'code-slash-outline':kind==='zip'?'archive-outline':'document-text-outline'} size={20} color={colors.accent}/></LibraryThumbnail>}
         <View style={{flex:1,minWidth:0}}>
           <Text numberOfLines={1} style={{color:colors.ink,fontWeight:'600'}}>{item.name}</Text>
           <Text style={{color:colors.muted,fontSize:12}}>{formatBytes(item.size)}</Text>

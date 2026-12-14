@@ -61,6 +61,10 @@ export async function readNativeDashboardRead(owner:string,token:string,path:str
 }
 
 export async function saveNativeFileIndex(owner:string,token:string,listing:OfflineDirectory){
+  const {reconcileDirectory}=await import('./offline-file-index');
+  const previous=await readNativeFileIndex(owner,token,listing.folder);
+  if(previous)await reconcileDirectory(previous,listing,
+    id=>forgetProtectedNativeFolder(owner,token,id),id=>removeNativeTrack(owner,token,id),await nativeOfflineTracks(owner,token));
   return saveNativeDashboardRead(owner,token,'files:'+String(listing.folder),listing);
 }
 
@@ -301,4 +305,12 @@ export async function forgetProtectedNativeFolder(owner:string,token:string,fold
       if(file.exists)file.delete();
     }
   },await nativeOfflineTracks(owner,token),id=>removeNativeTrack(owner,token,id));
+}
+
+export async function localPreviewFile(track:DeviceOfflineTrack,token:string){
+  const current=(await nativeOfflineTracks(track.owner,token)).find(item=>item.id===track.id);
+  if(!nativeOffline()||!current||current.folder!==track.folder||current.sha256!==track.sha256||
+    current.leaseExpiresAt<=Date.now()||current.leaseExpiresAt!==track.leaseExpiresAt)
+    throw new Error('Refresh this download while connected.');
+  return new File(await directory(current.owner),current.file);
 }

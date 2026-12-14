@@ -1,15 +1,25 @@
-export type OfflineDirectoryEntry={id:string;name:string;size:number;sha256?:string;created?:number;kind?:string;favorite?:boolean};
-export type OfflineDirectory={folder:string|null;name:string;breadcrumbs?:OfflineDirectoryEntry[];folders:OfflineDirectoryEntry[];files:OfflineDirectoryEntry[]};
+export type OfflineDirectoryEntry={id:string;name:string;size:number;libraryKind?:string;sha256?:string;created?:number;kind?:string;favorite?:boolean};
+type StorageSnapshot={
+  appContainers?:{client:string;name:string;bytes:number;icon?:string|null;showInFiles?:boolean}[];
+  limit?:number;used?:number;total?:number;categories?:Record<string,number>;
+};
+export type OfflineDirectory=StorageSnapshot&{folder:string|null;name:string;breadcrumbs?:OfflineDirectoryEntry[];folders:OfflineDirectoryEntry[];files:OfflineDirectoryEntry[]};
 type ListedEntry=OfflineDirectoryEntry&{secure?:boolean;hidden?:boolean};
 
-export function ordinaryOfflineDirectory(folder:string|null,listing:{
+export function ordinaryOfflineDirectory(folder:string|null,listing:StorageSnapshot&{
   breadcrumbs:ListedEntry[];folders:ListedEntry[];files:ListedEntry[];
 }):OfflineDirectory|null{
   if(listing.breadcrumbs.some(item=>item.secure||item.hidden)||
     (listing.breadcrumbs.at(-1)?.id??null)!==folder)return null;
   const ordinary=(items:ListedEntry[])=>items.filter(item=>!item.secure&&!item.hidden)
-    .map(({id,name,size,sha256,created,kind,favorite})=>({id,name,size,sha256,created,kind,favorite}));
-  return {folder,name:listing.breadcrumbs.at(-1)?.name??'Your files',
+    .map(({id,name,size,sha256,created,kind,libraryKind,favorite})=>({id,name,size,sha256,created,kind,libraryKind,favorite}));
+  const storage=folder===null?{
+    limit:listing.limit,used:listing.used,total:listing.total,categories:listing.categories,
+    appContainers:listing.appContainers?.map(({client,name,bytes,showInFiles,icon})=>({
+      client,name,bytes,showInFiles,icon:icon?.startsWith('data:image/')&&icon.length<=32768?icon:null
+    }))
+  }:{};
+  return {...storage,folder,name:listing.breadcrumbs.at(-1)?.name??'Your files',
     breadcrumbs:ordinary(listing.breadcrumbs),folders:ordinary(listing.folders),files:ordinary(listing.files)};
 }
 
@@ -28,7 +38,8 @@ export function scheduleOfflineExpiry(expires:number,callback:()=>void){
 
 export function offlineFilesPage(listing:OfflineDirectory){
   return {folders:listing.folders,files:listing.files,breadcrumbs:listing.breadcrumbs??[],
-    appContainers:[],categories:{},limit:0,used:0,total:listing.files.length,secureFolders:false};
+    appContainers:listing.appContainers??[],categories:listing.categories??{},limit:listing.limit??0,
+    used:listing.used??0,total:listing.total??listing.files.length,secureFolders:false};
 }
 
 // A previously ordinary folder can acquire a lock on this or another device.
@@ -43,4 +54,17 @@ export async function forgetProtectedTree(root:string,read:(folder:string)=>Prom
     await remove(id);
   }
   for(const track of tracks)if(track.folder&&folders.has(track.folder))await removeTrack(track.id);
+}
+
+
+// Hidden folders disappear entirely from refreshed listings. Reconcile against
+// the previous parent before replacing it, while we can still find descendants.
+export async function reconcileDirectory(previous:OfflineDirectory|null,next:OfflineDirectory,
+  forgetFolder:(id:string)=>Promise<void>,forgetFile:(id:string)=>Promise<void>,
+  downloads:readonly {id:string;folder:string|null}[]){
+  if(!previous||previous.folder!==next.folder)return;
+  const folders=new Set(next.folders.map(item=>item.id));
+  const files=new Set(next.files.map(item=>item.id));
+  for(const item of previous.folders)if(!folders.has(item.id))await forgetFolder(item.id);
+  for(const item of downloads)if(item.folder===next.folder&&!files.has(item.id))await forgetFile(item.id);
 }

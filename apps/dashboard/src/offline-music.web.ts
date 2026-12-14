@@ -154,6 +154,10 @@ const listingKey=(owner:string,folder:string|null)=>owner+'/'+(folder??'root');
 const listingAAD=(key:string)=>new TextEncoder().encode('xid-file-index-v1:'+key);
 
 export async function saveWebFileIndex(owner:string,listing:OfflineDirectory){
+  const {reconcileDirectory}=await import('./offline-file-index');
+  const previous=await readWebFileIndex(owner,listing.folder);
+  if(previous)await reconcileDirectory(previous,listing,
+    id=>forgetProtectedWebFolder(owner,id),id=>removeOfflineTrack(owner,id),await listOfflineTracks(owner));
   return saveWebDashboardRead(owner,listingKey(owner,listing.folder),listing);
 }
 
@@ -323,8 +327,9 @@ async function offlineSource(owner:string,folder:string|null,id:string,storage:'
   }
   const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:file.iv,additionalData:aad(track)},key.key,file.encrypted);
   if(bytes.byteLength!==track.size||Math.min(expiry,track.leaseExpiresAt)<=Date.now()||(await keyFor(owner))?.epoch!==key.epoch)return null;
-  const url=URL.createObjectURL(new Blob([bytes],{type:track.mime}));
-  return {url,expires:Math.min(expiry,track.leaseExpiresAt),sha256:track.sha256,dispose:()=>URL.revokeObjectURL(url)};
+  const blob=new Blob([bytes],{type:track.mime});
+  const url=URL.createObjectURL(blob);
+  return {url,blob,expires:Math.min(expiry,track.leaseExpiresAt),sha256:track.sha256,dispose:()=>URL.revokeObjectURL(url)};
 }
 
 export const offlineMusicSource=(owner:string,folder:string,id:string)=>offlineSource(owner,folder,id,'music');

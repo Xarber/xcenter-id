@@ -6,7 +6,7 @@ export type Store={
   remove:(key:string)=>Promise<void>;
   id:()=>string;
 };
-type Queued={key:string;name:string;folder:string|null;size:number;upload?:string};
+type Queued={key:string;name:string;folder:string|null;size:number;upload?:string;committing?:boolean};
 type Request=(path:string,data?:object,method?:string)=>Promise<any>;
 const step=512*1024;
 const index='pending-uploads-v1';
@@ -55,14 +55,24 @@ export function flush(owner:string,store:Store,request:Request){
       try{
         const base='files/uploads';
         const queuedOwner=owner;
+        let status;
+        if(item.upload){
+          try{status=await request(base+'/'+item.upload,undefined,'GET');}
+          catch(error){
+            // A missing reservation after a lost commit reply is ambiguous.
+            // Never create a second copy in that case.
+            if(item.committing||(error as {status?:number})?.status!==404)throw error;
+            delete item.upload;
+          }
+        }
         if(!item.upload){
           const result=await request(base,{name:item.name,size:item.size,folder:item.folder,queuedOwner},'POST');
           if(!result.id||result.chunkSize!==step)throw new Error('Incompatible upload.');
           item.upload=result.id;
           await write(store,index,queue);
+          status=await request(base+'/'+item.upload,undefined,'GET');
         }
         const path=base+'/'+item.upload;
-        const status=await request(path,undefined,'GET');
         if(!status.committed){
           if(status.size!==item.size||status.chunkSize!==step||!Number.isSafeInteger(status.received)||
             status.received<0||status.received>item.size)throw new Error('Invalid upload position.');
@@ -71,6 +81,8 @@ export function flush(owner:string,store:Store,request:Request){
             if(!content)throw new Error('Missing local upload.');
             await request(path,{position,content,queuedOwner},'PUT');
           }
+          item.committing=true;
+          await write(store,index,queue);
           await request(path,{queuedOwner},'POST');
         }
         const rest=queue.filter(row=>row!==item);

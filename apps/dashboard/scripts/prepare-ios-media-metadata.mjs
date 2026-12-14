@@ -550,6 +550,32 @@ private func xidSquareArtwork(_ source: UIImage) -> UIImage {
 `;
 }
 
+if(!v.includes('XID_VIDEO_ARTWORK_REFRESH_V4')){
+  // A remote asset may take seconds to answer an iTunes metadata request.
+  // A supplied local poster and title are already enough to publish controls.
+  v=replace(v,'      let assetMetadata = try? await loadMetadata(for: currentItem)',
+    `      // XID_VIDEO_ARTWORK_REFRESH_V4
+      let assetMetadata: [AVMetadataItem]?
+      if userMetadata?.artwork?.isFileURL == true && userMetadata?.title != nil {
+        assetMetadata = nil
+      } else {
+        assetMetadata = try? await loadMetadata(for: currentItem)
+      }`);
+  v=replace(v,'    nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentItem.currentTime().seconds.rounded()',
+    `    // A timing update can race the initial metadata publish. Only reuse
+    // a poster belonging to the currently attached item.
+    if xidArtworkOwnerItem === currentItem,
+       !(nowPlayingInfo[MPMediaItemPropertyArtwork] is MPMediaItemArtwork) {
+      let url = (currentItem as? VideoPlayerItem)?.videoSource.metadata?.artwork
+      if let url, url.isFileURL, xidLocalArtworkURL == url, let image = xidLocalArtwork {
+        nowPlayingInfo[MPMediaItemPropertyArtwork] = image
+      } else if xidGeneratedArtworkItem === currentItem, let image = xidGeneratedArtwork {
+        nowPlayingInfo[MPMediaItemPropertyArtwork] = image
+      }
+    }
+    nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentItem.currentTime().seconds.rounded()`);
+}
+
 writeFileSync(video,v);
 
 console.log('Local Now Playing artwork supported.');

@@ -6,3 +6,9 @@ Development branch testing, based on 017b78f. SDK testing commit 23dc1d1. No rel
 - SDK tests passed all 21 cases including headless Chrome using temporary links to existing OpenID and browser dependencies. The links were removed. The first run failed dependency resolution. No test tools were installed.
 - Dashboard TypeScript passed after the update diagnostics changes. Rerun tests including the new protected tree cleanup case on resumption. UADS validation could not import Python jsonschema with either available interpreter tried. Use the existing CI validation environment.
 - UADS §§22, 31, 32, 51. Installed offline startup, protected folder reset and transitions, reconnect and upload replay, AV artwork, Finder and installed OTA activation and rollback remain unverified. No full translation audit, end-to-end offline viewer acceptance or release gate pass yet.
+
+## December 14 follow-up on testing
+
+Dashboard typecheck and 76 dashboard tests passed, including stale tree cleanup, preview classification and expired or ambiguous transfer recovery. API tests passed 146 cases with one HEVC skip because the local decoder was unavailable. Tests include first-page PDF rendering, app library thumbnail access and archive receipts. The 420 desktop tests passed for the Finder changes. The iOS media patch applied twice to temporary copies and passed Swift parsing. This does not establish lock-screen behavior.
+
+Rebuild the photo runtime with Poppler before deployment. Check installed playback, offline PDF cleanup, offline startup, secure folder reset, physical Finder import and signed OTA activation and rollback before marking verified.

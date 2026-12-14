@@ -29,6 +29,8 @@ test('library archive round trips original bytes and favorites under fresh accou
   const imported=await committed.json();
   assert.equal(imported.imported,1);
   assert.notEqual(imported.id,id);
+  assert.deepEqual(await (await request('first','/uploads/'+id)).json(),{id,committed:true,folder:imported.id});
+  assert.equal((await request('second','/uploads/'+id)).status,404);
   assert.equal((await (await request('first','/uploads/'+id,'POST',{})).json()).id,imported.id);
   assert.equal((await request('second','/uploads/'+id,'POST',{})).status,404);
   assert.equal((await request('second','/folders/'+imported.id+'?libraryArchive=1')).status,404);

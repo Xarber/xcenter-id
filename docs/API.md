@@ -104,3 +104,7 @@ For queued first-party uploads the dashboard supplies `queuedOwner` on reservati
 ### Library archive imports
 
 Owner uploads of a [library archive](APP_CONTAINER_FILES.md#ordinary-account-library-archives) to ordinary Files use the validated upload filename without its final `.library` suffix. The server validates all members before inserting the library in one transaction. Finder uses the resumable upload endpoint and receives its transfer ID as the new folder ID. Web clients should use the folder ID returned by completion. Retrying completion with the same mount returns the same folder. A name conflict returns 409, an invalid archive or name returns 422 and oversized transfers return 413. Finder's preliminary empty write stays local until the real upload.
+
+The dashboard can request `?thumbnail=1` for supported app-container library items under the same visibility rules as their originals. The API rechecks the live session, file version and library access after rendering. PDF thumbnails use the first page via a bounded Poppler process in the photo runtime. Keep a fallback when the renderer is unavailable.
+
+An owner can query the resumable upload status after a lost archive import response. A matching completion receipt reports `committed: true`. Avoid restarting an upload after an ambiguous commit failure.

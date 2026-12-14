@@ -633,7 +633,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
           >
             {narrowWeb?<>
 
-              <LibraryThumbnail path={!standalone&&apiPrefix==='files'?'files/'+item.id:''} request={api}><span className="xc-narrow-file-symbol">
+              <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={api}><span className="xc-narrow-file-symbol">
                 {kind==='music'?<Music size={20}/>:
                  kind==='recordings'?<Mic size={20}/>:
                  kind==='pdfs'?<BookOpen size={20}/>:
@@ -658,7 +658,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
               <ChevronRight size={18} aria-hidden="true"/>
 
             </>:<>
-              <LibraryThumbnail path={!standalone&&apiPrefix==='files'?'files/'+item.id:''} request={api}/>
+              <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={api}/>
               <strong>{item.name}</strong>
               <small>{formatBytes(item.size)}
                 {libraryFavorites&&isFavorite(item)?' · Favorite':''}
