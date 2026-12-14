@@ -710,17 +710,20 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const stored=transfers.byId.get(row.owner,row.id);
     return stored?.committed?Buffer.concat([...transfers.read(stored)]):unpack(row,true).data;
   }
-  function importIntoFolder(owner,folder,bytes,credit=0){
+  function importIntoFolder(owner,folder,bytes,filename,credit=0,folderId=randomUUID()){
+    const name=nameOf(filename.slice(0,-'.library'.length));
+    if(!name)return [422,{error:'Choose a valid library filename.'}];
     if(folderKindOf(owner,folder)||!ordinaryFolder(owner,folder))return [422,{error:'Import into an ordinary folder.'}];
     let archive;
     try{archive=importLibraryArchive(bytes);}
     catch{return [422,{error:'Invalid .library archive or archive limit exceeded.'}];}
-    if(children.all(owner,folder).some(row=>unpack(row,false).name.toLowerCase()===archive.name.toLowerCase())||
+    const siblings=[...children.all(owner,folder),...forFolder.all(owner,folder).map(({id})=>select.get(owner,id))];
+    if(siblings.some(row=>unpack(row,false).name.toLowerCase()===name.toLowerCase())||
       folderCount.get(owner).total>=100||destination(owner,folder).length>=8)
       return [409,{error:'A library with this name exists or the folder limit was reached.'}];
     if(archive.size>availableCapacity(owner)+credit||!hasDiskRoom())return [409,{error:'There is insufficient space for this library.'}];
-    const id=randomUUID();
-    folderInsert.run(id,owner,folder,Date.now(),pack(owner,id,archive.name,libraryMarker(archive.kind),0));
+    const id=folderId;
+    folderInsert.run(id,owner,folder,Date.now(),pack(owner,id,name,libraryMarker(archive.kind),0));
     for(const entry of archive.files){
       const file=randomUUID();
       insert.run(file,owner,Date.now(),entry.data.length,pack(owner,file,entry.name,entry.data));
@@ -778,7 +781,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         return json(res,413,{error:'Shared file exceeds the 512 MB limit.'});
     }
 
-    const firstParty=!mount&&!delegatedScopes&&!shareOnly;
+    const canImport=!delegatedScopes&&!shareOnly;
+    const firstParty=!mount&&canImport;
+    const receipt=mount?client+'/'+id:id;
     if(input?.queuedOwner!==undefined){
       if(!firstParty||input.queuedOwner!==owner)return json(res,403,{error:'Upload account changed.'});
       const destination=id?transfers.byId.get(owner,id)?.folder:input.folder;
@@ -794,7 +799,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(!name||!Number.isSafeInteger(size)||size<0)return [422,{error:'Choose a valid file.'}];
         if(folderAccess(folder))return [404,{error:'Folder unavailable.'}];
         const folderKind=folder?folderKindOf(owner,folder):null;
-        if(firstParty&&isArchive(name)&&!folderKind&&size>libraryArchiveLimit)
+        if(canImport&&isArchive(name)&&!folderKind&&size>libraryArchiveLimit)
           return [413,{error:'The library archive exceeds 32 MiB.'}];
         if(delegatedScopes){
           if(folderKind==='library'&&!allLibraryManageScopes.some(s=>delegatedScopes.has(s))&&!delegatedScopes.has('files_write'))return [403,{error:'Library management permission is required.'}];
@@ -821,8 +826,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           ...(mount?{maxBatchChunks:finderUploadBatchSize}:{})
         }];
       }
-      if(firstParty&&id&&req.method==='POST'){
-        const previous=libraryImport.get(id,owner);
+      if(canImport&&id&&req.method==='POST'){
+        const previous=libraryImport.get(receipt,owner);
         if(previous&&!folderAccess(previous.folder))return [200,{id:previous.folder}];
       }
       const row=id&&transfers.byId.get(owner,id);
@@ -833,11 +838,14 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(row.received!==row.size)return [409,{error:'Upload is incomplete.'}];
         const uploadName=unpack({...row,envelope:row.metadata},false).name;
         const folderKind=row.folder?folderKindOf(owner,row.folder):null;
-        if(firstParty&&!folderKind&&isArchive(uploadName)){
+        if(canImport&&!folderKind&&isArchive(uploadName)){
+          if(mount&&(row.binding_id||input.replace||matching(owner,row.folder,uploadName,id,mount)))
+            return [409,{error:'Import the archive under a new name.'}];
           if(row.size>libraryArchiveLimit)return [413,{error:'The library archive exceeds 32 MiB.'}];
-          const imported=importIntoFolder(owner,row.folder,Buffer.concat([...transfers.read(row)]),row.size);
+          const imported=importIntoFolder(owner,row.folder,Buffer.concat([...transfers.read(row)]),
+            uploadName,row.size,mount?id:undefined);
           if(imported[0]===201){
-            recordLibraryImport.run(id,owner,imported[1].id);
+            recordLibraryImport.run(receipt,owner,imported[1].id);
             transfers.cancel.run(owner,id);
           }
           return imported;
@@ -2081,7 +2089,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(guardFolder(folder,false,true))return json(res,404,{error:'Folder unavailable.'});
     const targetKind=folder?folderKindOf(owner,folder):null;
     if(!foldersRoute&&!delegated&&!mount&&!targetKind&&isArchive(name)){
-      const [status,result]=transaction(()=>importIntoFolder(owner,folder,bytes));
+      const [status,result]=transaction(()=>importIntoFolder(owner,folder,bytes,name));
       return json(res,status,result);
     }
     let adoptedKind=null;

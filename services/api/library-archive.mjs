@@ -48,7 +48,7 @@ function storeZip(members){
 export function exportLibraryArchive(name,kind,files){
   if(!fileName(name)||!isLibraryKind(kind)||files.length>libraryArchiveEntries)
     throw new Error('Unsupported library archive.');
-  const manifest={format:'xcenter-library-v1',name,kind,files:files.map(({name,data,favorite},index)=>({
+  const manifest={format:'xcenter-library-v1',kind,files:files.map(({name,data,favorite},index)=>({
     path:memberName(index),name,size:data.length,sha256:hash(data),favorite:!!favorite,
   }))};
   const archive=storeZip([['manifest.json',Buffer.from(JSON.stringify(manifest))],...files.map(({data},index)=>[memberName(index),data])]);
@@ -69,7 +69,7 @@ export function importLibraryArchive(bytes){
   const metadata=readZipMember(bytes,entries,'manifest.json',manifestLimit);
   if(!metadata)throw new Error('The archive requires a library manifest.');
   const manifest=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(metadata));
-  if(manifest?.format!=='xcenter-library-v1'||!isLibraryKind(manifest.kind)||!fileName(manifest.name)||
+  if(manifest?.format!=='xcenter-library-v1'||!isLibraryKind(manifest.kind)||
     !Array.isArray(manifest.files)||manifest.files.length!==entries.length-1||manifest.kind==='library'&&manifest.files.length)
     throw new Error('Invalid library manifest.');
   const files=manifest.files.map((file,index)=>{
@@ -81,5 +81,5 @@ export function importLibraryArchive(bytes){
       throw new Error('A library file failed validation.');
     return {name,data,favorite:file.favorite};
   });
-  return {name:fileName(manifest.name),kind:manifest.kind,files,size:files.reduce((sum,file)=>sum+file.data.length,0)};
+  return {kind:manifest.kind,files,size:files.reduce((sum,file)=>sum+file.data.length,0)};
 }

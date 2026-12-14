@@ -100,3 +100,7 @@ Authenticated GET requests to `/account/calendar` and `/account/contacts` return
 A first-party Files listing includes detected `libraryKind` on ordinary file rows. A supported standalone file can use the existing read-only preview requests without joining a library. A library item can request `?thumbnail=1` for a bounded base64 JPEG in `preview`. Unsupported formats, unavailable covers, busy renderers and files above the 16 MiB thumbnail limit need a fallback. Photos keep their existing rendition route. The dashboard does not expose preview endpoints to delegated apps.
 
 For queued first-party uploads the dashboard supplies `queuedOwner` on reservation, chunk write and commit. The server verifies the active account and destination on those writes. Keep using the normal delegated SDK upload methods in integrated apps.
+
+### Library archive imports
+
+Owner uploads of a [library archive](APP_CONTAINER_FILES.md#ordinary-account-library-archives) to ordinary Files use the validated upload filename without its final `.library` suffix. The server validates all members before inserting the library in one transaction. Finder uses the resumable upload endpoint and receives its transfer ID as the new folder ID. Web clients should use the folder ID returned by completion. Retrying completion with the same mount returns the same folder. A name conflict returns 409, an invalid archive or name returns 422 and oversized transfers return 413. Finder's preliminary empty write stays local until the real upload.

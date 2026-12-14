@@ -38,7 +38,8 @@ test('library archive round trips original bytes and favorites under fresh accou
   assert.equal(listing.files[0].favorite,true);
   assert.deepEqual(Buffer.from(await (await request('first','/'+listing.files[0].id)).arrayBuffer()),bytes);
   const download=await request('first','/folders/'+imported.id+'?libraryArchive=1');
-  assert.match(download.headers.get('content-disposition'),/Journal\.library/);
+  assert.match(download.headers.get('content-disposition'),/archive\.library/);
+  assert.equal(outgoing.includes(Buffer.from('Journal')),false);
   const restored=importLibraryArchive(Buffer.from(await download.arrayBuffer()));
   assert.deepEqual(restored.files,[{name:'first.txt',data:bytes,favorite:true}]);
 
@@ -55,4 +56,39 @@ test('library archive round trips original bytes and favorites under fresh accou
   invalid[invalid.indexOf(bytes)]^=1;
   assert.equal((await request('second','','POST',{name:'archive.library',content:invalid.toString('base64')})).status,422);
   assert.deepEqual((await (await request('second')).json()).folders,[]);
+});
+
+test('Finder imports by final filename and scopes retries to the active mount',async t=>{
+  const origin='https://id.example.test';
+  const accounts={current:()=>({owner:'owner',hash:'session'}),allowsMutation:req=>req.headers.origin===origin,storageCapacity:()=>1024*1024};
+  const handle=createAccountFiles({database:':memory:',key:randomBytes(32),origin,accounts});
+  const server=createServer((req,res)=>void handle(req,res,new URL(req.url,origin).pathname)).listen(0,'127.0.0.1');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await once(server,'listening');
+  const endpoint='http://127.0.0.1:'+server.address().port+'/account/files';
+  const call=(path,body,token)=>fetch(endpoint+path,{method:body?'POST':'GET',headers:{
+    origin,cookie:'fixture=owner','x-authnjs-request':'account-consent','content-type':'application/json',
+    ...(token?{'x-xid-finder-mount':token}:{})
+  },body:body&&JSON.stringify(body)});
+  const start=async()=>(await (await call('/finder',{action:'start'})).json()).token;
+  const token=await start();
+  assert.ok(token);
+  const bytes=exportLibraryArchive('Original','notes',[{name:'item.txt',data:Buffer.from('Hello'),favorite:true}]);
+  const name='Note Librarx.library';
+  const {id}=await (await call('/uploads',{name,size:bytes.length},token)).json();
+  const path='/uploads/'+id;
+  const upload=new Request(endpoint+path,{method:'PUT',headers:{origin,cookie:'fixture=owner',
+    'x-authnjs-request':'account-consent','content-type':'application/json','x-xid-finder-mount':token},
+    body:JSON.stringify({position:0,content:bytes.toString('base64')})});
+  assert.equal((await fetch(upload)).status,200);
+  const result=await call(path,{},token);
+  assert.equal(result.status,201);
+  assert.equal((await result.json()).id,id);
+  assert.equal((await call(path,{},token)).status,200);
+  assert.equal((await call(path,{},await start())).status,404);
+  const listing=await (await call('',null,token)).json();
+  assert.deepEqual(listing.files,[]);
+  assert.deepEqual(listing.folders.map(f=>f.name),['Note Librarx']);
+  assert.equal((await call('',{name,content:bytes.toString('base64')})).status,409);
+  assert.equal((await call('',{name:'.library',content:bytes.toString('base64')})).status,422);
 });

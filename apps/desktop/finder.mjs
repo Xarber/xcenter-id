@@ -500,7 +500,7 @@ export function finderHandler({password, list, download, write, protectedFolders
         const actual=await actualChildren(entry,!iconRemoved(entry.id,'Icon\r')&&!iconRemoved(entry.id,'._Icon\r'));
         const probes=[];
 
-        if(isLibraryFolder(entry)){
+        if(zeroProbes.size&&isAccountFolder(entry)){
           const existingNames=new Set(
             actual.map(child=>child.name.normalize('NFC').toLowerCase())
           );
@@ -964,7 +964,7 @@ export function finderHandler({password, list, download, write, protectedFolders
           const buffered=bufferedPut;
 
           try{
-            if(isLibraryFolder(parent)&&
+            if((isLibraryFolder(parent)||(isAccountFolder(parent)&&/\.library$/i.test(name)))&&
                size===0&&(!entry||entry.probe)){
               request.resume();
 

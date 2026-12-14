@@ -87,7 +87,7 @@ SVG and SVGZ downloads preserve the original source. Web and desktop render a sa
 
 ## Ordinary account library archives
 
-Export a library from Files or request `GET /account/files/folders/<library-id>?libraryArchive=1` as its signed-in owner. Upload the resulting `.library` ZIP through the normal account Files uploader to restore the library as a new folder. The manifest binds the version, library kind, display name, stored members, original names, sizes, SHA-256 digests and favorites. The archive is limited to 32 MiB and 256 items. Secure and hidden folders, Finder mounts and delegated or app-container storage remain outside archive access.
+Export a library from Files or request `GET /account/files/folders/<library-id>?libraryArchive=1` as its signed-in owner. Restore the archive by uploading it in Files or copying it into an ordinary account folder on the Finder WebDAV volume. The final filename sets the library name. For example, `Travel.2026.library` creates `Travel.2026`. The importer ignores older embedded library names and new exports omit them. The manifest preserves the version, library kind, stored members, original item names, sizes, SHA-256 digests and favorites. Choose a unique destination name. An import never overwrites an existing file or folder. The archive is limited to 32 MiB and 256 items. Secure and hidden folders, delegated clients and app containers are excluded from library import. Finder export still requires Files on the dashboard.
 
 SVG, CSV and TSV support bounded source edits while retaining the existing library association. The text-read endpoint returns a SHA-256 digest that clients can pass as `baseSha256` when saving. The API returns HTTP 409 when the original changed.
 
