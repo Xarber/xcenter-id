@@ -57,10 +57,10 @@ const page = (item: string) => '{"records":[' + item + '],"nextCursor":null}';
 const ok = '{"ok":true}';
 const mockId = '9dbbdc61-08a6-4c49-9df8-51cf596871cd';
 const digest = '185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969';
-const fileSample = {id:mockId,name:'hello.txt',created:1795600000000,size:5,sha256:digest};
+const fileSample = {id:mockId,favorite:false,name:'hello.txt',created:1795600000000,size:5,sha256:digest};
 const sharedSample = {...fileSample,from:'morgan'};
 const appFileSample = {...fileSample,browseable:true,editable:false};
-const digestBehavior = 'The sha256 field is a 64-character lowercase hexadecimal digest of the file bytes. It survives renames and moves. Use the file ID and digest together in your own index. Identical bytes can have multiple file IDs.';
+const digestBehavior = 'Account and app file descriptors include a read-only favorite flag for current library membership. Incoming shares omit personal preferences. The sha256 field is a 64-character lowercase hexadecimal digest of the file bytes. It survives renames and moves. Use the file ID and digest together in your own index. Identical bytes can have multiple file IDs.';
 const fileId = ['id', 'string', 'File or folder ID from an earlier list or create response.'] as const;
 const folder = ['folder?', 'string | null', 'Parent folder ID. Omit or use null for the account root.'] as const;
 const change = [

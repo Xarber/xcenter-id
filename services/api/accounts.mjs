@@ -513,7 +513,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       return { sessionExpiresAt: active.expires, account: {
         id:active.owner,
         name: account.get(active.owner).name,
-        profile: saved ? { ...details, hasPicture:!!picture } : null,
+        profile: saved ? { ...details, hasPicture:!!picture, ...(picture&&req.headers['x-xid-avatar']==='inline'?{avatar:'data:image/jpeg;base64,'+picture}:{}) } : null,
         pendingUsername: saved ? undefined : reservedUsername.get(active.owner,now())?.username,
         passkeys: keys.all(active.owner).map(({ id, label, created }) => ({ id, label, created })),
         emails: [...emails.all(active.owner),...inbound.addresses(active.owner)],

@@ -42,3 +42,7 @@ Writes return `{ok:true,etag}`. A conflict returns 409 and requires fetching the
 Use **Link contact** on an installed device to choose one contact in the system picker. To link a synchronized contact, use **Synced contact** and choose a CardDAV address book. Duplicate names appear separately. Duplicate UIDs are marked ambiguous and cannot be selected until the provider resolves them. Synchronized links follow the contact UID within that collection, so a change to the contact name does not change the link. Either link can be removed without deleting the friend or the contact. Applications cannot query these mappings.
 
 Provider interoperability remains pending. The source checks exercise a simulated DAV collection, account and app isolation, conditional writes and revocation. Discovery, arbitrary WebDAV collections, push synchronization and provider OAuth authentication are outside this implementation.
+
+## Hosted directories and app grants
+
+The dashboard displays hosted Calendar and Contacts in the sidebar. Its signed-in account routes are private. Calendar shows the first event per resource without expanding recurring dates. Contacts shows the primary name, phone and email. Use the shared Internet Account credential only in a system mail, CalDAV or CardDAV client. An integrated app must use the user SDK and explicitly granted collections. Never ask for that credential or scrape dashboard routes.

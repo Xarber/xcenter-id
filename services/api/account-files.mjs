@@ -1,3 +1,4 @@
+import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
 import {lyricsLimit,openLyrics,parseLyrics} from './music-lyrics.mjs';
 import {exportLibraryArchive,importLibraryArchive,libraryArchiveEntries,libraryArchiveLimit} from './library-archive.mjs';
@@ -778,6 +779,12 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
 
     const firstParty=!mount&&!delegatedScopes&&!shareOnly;
+    if(input?.queuedOwner!==undefined){
+      if(!firstParty||input.queuedOwner!==owner)return json(res,403,{error:'Upload account changed.'});
+      const destination=id?transfers.byId.get(owner,id)?.folder:input.folder;
+      const chain=ancestry(owner,destination);
+      if(!chain||chain.some(folder=>secure.lock(owner,folder)))return json(res,403,{error:'Offline upload destination unavailable.'});
+    }
     const [status,result]=transaction(()=>{
       if(!id&&req.method==='POST'){
         transfers.purge();
@@ -1571,7 +1578,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           if(!entry)continue;
           const row=select.get(owner,id);
           const libraryKind=!mount&&!finderView&&!delegated?detectLibraryFile(firstBytes(row),entry.name)?.kind??null:undefined;
-          files.push(mount?{...entry,revision:revision(row)}:!delegated?{...entry,...(!finderView&&supportsLibraryFavorites(folderKind)?{favorite:!!getLibraryFavorite.get(owner,folder,id,folderKind)}:{}),...(libraryKind!==undefined?{libraryKind}:{})}:entry);
+          const favorite=supportsLibraryFavorites(folderKind)&&!!getLibraryFavorite.get(owner,folder,id,folderKind);
+          files.push(mount?{...entry,revision:revision(row)}:{
+            ...entry,...(!finderView?{favorite}:{}),...(libraryKind!==undefined?{libraryKind}:{})
+          });
         }
         if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
         const deniedAfter=guardFolder(location,true,true);
@@ -1604,7 +1614,30 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         .filter(row=>!guardFolder(row.id)).map(row=>({...folderEntry(row),parent:row.parent}))});
       const row=individual&&select.get(owner,id);
       if(!row||guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
-      const parentKind=folderKindOf(owner,folderForFile.get(id)?.folder);
+      if(query.get('thumbnail')==='1'){
+        const kind=folderKindOf(owner,folderForFile.get(id)?.folder);
+        if(delegated||mount||finderView||!isLibraryKind(kind)||kind==='library'||row.size>16*1024*1024||
+          !['music','recordings','code','notes','models','zip','vector','presentations','spreadsheets'].includes(kind))
+          return json(res,404,{error:'No thumbnail.'});
+        if(previewCount>=2)return json(res,429,{error:'Preview busy.'});
+        previewCount++;
+        try{
+          const name=unpack(row,false).name;
+          const detected=detectLibraryFile(firstBytes(row),name,kind);
+          if(detected?.kind!==kind)return json(res,404,{error:'No thumbnail.'});
+          const transfer=transfers.byId.get(owner,id);
+          const data=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+          const image=await thumbnail(data,name,kind,detected.mime);
+          const current=select.get(owner,id);
+          if(!image||!current||revision(current)!==revision(row)||!await stillAuthorized()||guardFile(id))
+            return json(res,404,{error:'No thumbnail.'});
+          return json(res,200,{preview:image.toString('base64')});
+        }catch{return json(res,422,{error:'Thumbnail unavailable.'});}
+        finally{previewCount--;}
+      }
+      const previewRequested=['preview','text','document','vector','appInfo','zip','audioMetadata','media'].some(key=>query.has(key));
+      const parentKind=folderKindOf(owner,folderForFile.get(id)?.folder)??
+        (!delegated&&!mount&&!finderView&&previewRequested?detectLibraryFile(firstBytes(row),unpack(row,false).name)?.kind:null);
       const offlineDescriptor=query.get('offlineDescriptor');
       if(!delegated&&!mount&&!finderView&&['1','2'].includes(offlineDescriptor)){
         if(protectedFile(owner,id))return json(res,404,{error:'This file is unavailable for managed offline storage.'});
@@ -1678,7 +1711,11 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(!metadata)return download(res,row);
       const entry=await describe(owner,id);
       if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
-      return entry&&!guardFile(id)?json(res,200,entry):json(res,404,{error:'File unavailable.'});
+      if(!entry||guardFile(id))return json(res,404,{error:'File unavailable.'});
+      const folder=folderForFile.get(id)?.folder;
+      const kind=folderKindOf(owner,folder);
+      const favorite=supportsLibraryFavorites(kind)&&!!getLibraryFavorite.get(owner,folder,id,kind);
+      return json(res,200,{...entry,favorite});
     }
     if(!delegated&&(!(accounts.allowsMutation?.(req) ?? req.headers.origin===origin)||req.headers['x-authnjs-request']!=='account-consent')){
       return json(res,403,{error:'Only the account manager can change your files.'});

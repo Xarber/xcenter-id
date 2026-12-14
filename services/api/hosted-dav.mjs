@@ -208,5 +208,22 @@ export function createHostedDav({database,key}){
     return send(207,{'Content-Type':'application/xml; charset=utf-8'},
       '<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:" xmlns:x="'+format.namespace+'">'+output+'</d:multistatus>');
   }
-  return {handle,removeOwner:owner=>purge.run(owner),close(){credentials.close();db.close();}};
+  function dashboard(owner,kind){
+    const cards=[];
+    const field=(body,name)=>{
+      const match=body.match(new RegExp('^'+name+'(?:;[^:\\r\\n]*)?:(.*)$','mi'));
+      return match?.[1].replace(/\\n/gi,' ').replace(/\\([,;\\])/g,'$1').trim().slice(0,256)??'';
+    };
+    for(const row of list.all(owner,kind)){
+      const body=decrypt(item.get(owner,kind,row.name)).replace(/\r?\n[ \t]/g,'');
+      if(kind==='contacts'){
+        cards.push({id:row.name,title:field(body,'FN')||field(body,'N'),email:field(body,'EMAIL'),phone:field(body,'TEL')});
+      }else{
+        const event=body.match(/^BEGIN:VEVENT\r?\n([\s\S]*?)^END:VEVENT/im)?.[1];
+        if(event)cards.push({id:row.name,title:field(event,'SUMMARY'),start:field(event,'DTSTART'),location:field(event,'LOCATION')});
+      }
+    }
+    return cards.sort((a,b)=>(a.start??a.title).localeCompare(b.start??b.title));
+  }
+  return {handle,dashboard,removeOwner:owner=>purge.run(owner),close(){credentials.close();db.close();}};
 }

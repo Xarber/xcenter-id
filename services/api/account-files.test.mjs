@@ -26,6 +26,10 @@ test('account file uploads and downloads are owner-scoped and use attachment hea
     const created=await call('first','POST','',{name:'example.txt',content:Buffer.from(raw).toString('base64')});
     assert.equal(created.status,201);
     const {id}=await created.json();
+    assert.equal((await call('first','POST','/uploads',{name:'offline.txt',size:1,queuedOwner:'second'})).status,403);
+    const preview=await call('first','GET','/'+id+'?text=1');
+    assert.equal(preview.status,200);
+    assert.equal((await preview.json()).content,raw);
     assert.equal((await call('second','GET','/'+id)).status,404);
     assert.equal((await call('second','DELETE','/'+id,{})).status,404);
     const metadata=await call('first','GET','/'+id+'?metadata=1');
@@ -383,6 +387,7 @@ test('secure file trees deny delegated tokens, keep browser unlocks separate, an
   assert.equal((await call('browser','/secure/unlock','POST',{folder:vault,pin})).status,200);
 
   const nested=await put('browser','/folders',{name:'Receipts',folder:vault});
+  assert.equal((await call('browser','/uploads','POST',{name:'offline.txt',size:10,folder:nested,queuedOwner:'first'})).status,403);
   const file=await put('browser','',{name:'receipt.txt',content:contents.toString('base64'),folder:nested});
   const finder=await (await call('browser','?view=finder&folder='+outer)).json();
   assert.deepEqual(finder,{finder:true,files:[],folders:[]});
@@ -841,6 +846,10 @@ test('unified libraries auto-detect kind by bytes, reset when emptied, block mix
         (await call('/'+song,'PATCH',{favorite:'yes'})).status,
         422
       );
+
+      const delegatedList=await (await app('?folder='+musicFolder)).json();
+      assert.equal(delegatedList.files.find(file=>file.id===song).favorite,true);
+      assert.equal((await (await app('/'+song+'?metadata=1')).json()).favorite,true);
 
       for(const token of ['write-only','music-mgr','photo-mgr']){
         const denied=await app(

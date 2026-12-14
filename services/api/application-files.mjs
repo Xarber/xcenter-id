@@ -101,6 +101,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
   const reserve=db.prepare(`SELECT total(max(0,max(1,t.size)-coalesce(max(1,f.size),0))) AS bytes
     FROM file_transfers t LEFT JOIN app_files f ON f.id=t.folder AND f.owner=t.owner AND f.client=t.client
     WHERE t.owner=? AND t.committed=0 AND t.updated>=? AND (? IS NULL OR t.client=?)`);
+  const favoriteFile=db.prepare('SELECT 1 FROM app_file_favorites WHERE file=?');
   const fingerprint=transfer=>createHash('sha256').update(transfer.metadata).digest('hex');
   const metadataContext=(owner,client,id,size)=>Buffer.from(JSON.stringify(['xcenter.appfile.v1',owner,client,id,size]));
   function seal(owner,client,id,size,metadata){
@@ -142,7 +143,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
     const current=sameContent();
     if(!current||!sha256||(browseableOnly&&!current.browseable))return null;
     const {metadata}=committed(current);
-    return {contentId:transfer.id,id:current.id,size:current.size,created:current.created,browseable:!!current.browseable,
+    return {contentId:transfer.id,id:current.id,favorite:!!favoriteFile.get(current.id)&&folderKindOf(current.owner,current.client,folderForFile.get(current.id)?.folder)==='photos',size:current.size,created:current.created,browseable:!!current.browseable,
       editable:metadata.editable===true,writable:metadata.writable===true,name:metadata.name,sha256};
   }
   function visibleFolderPath(row){
@@ -328,7 +329,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             if(entry){
               const detected=dashboard&&location?detectLibraryFile(firstBytes(row),entry.name)?.kind??null:undefined;
               if(dashboard&&location&&!folderKind)detectedForFolder.push({id:entry.id,detectedKind:detected??null});
-              files.push({...entry,...(folderKind==='photos'?{favorite:!!db.prepare('SELECT 1 FROM app_file_favorites WHERE file=?').get(entry.id)}:{})});
+              files.push(entry);
             }
           }
           if(!await live())return respond(403,{error:'File authorization changed.'});

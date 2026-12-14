@@ -37,7 +37,7 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   assert.equal(discovery.status,308);
   assert.equal(discovery.headers.get('location'),'/dav/calendar/');
   assert.match(await (await call('/dav/calendar/','PROPFIND')).text(),/calendar-home-set/);
-  const event='BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:one\r\nDTSTAMP:20260101T000000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+  const event='BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:one\r\nSUMMARY:Lunch\r\nDTSTART:20260101T123000Z\r\nDTSTAMP:20260101T000000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
   const eventPath='/dav/calendar/default/one.ics';
   const created=await call(eventPath,'PUT',a,'alice',event,{'Content-Type':'text/calendar','If-None-Match':'*'});
   assert.equal(created.status,201);
@@ -48,6 +48,9 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
     '<c:calendar-multiget xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:d="DAV:"><d:prop><c:calendar-data/></d:prop><d:href>'+eventPath+'</d:href></c:calendar-multiget>')).text(),/UID:one/);
   const card='BEGIN:VCARD\r\nVERSION:3.0\r\nUID:card\r\nFN:Alice\r\nEND:VCARD\r\n';
   assert.equal((await call('/dav/contacts/default/card.vcf','PUT',a,'alice',card,{'Content-Type':'text/vcard'})).status,201);
+  assert.equal(dav.dashboard('a','calendar')[0].title,'Lunch');
+  assert.equal(dav.dashboard('a','contacts')[0].title,'Alice');
+  assert.deepEqual(dav.dashboard('b','contacts'),[]);
   assert.equal((await call('/dav/contacts/default/card.vcf','DELETE',a,'alice',undefined,{Origin:'https://example.test'})).status,403);
   assert.ok(credentials.revoke('a',a.id));
   assert.equal((await call(eventPath,'GET')).status,401);

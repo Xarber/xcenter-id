@@ -77,3 +77,26 @@ For an in-app photo viewer, first-party `GET /account/files/:id?preview=full` re
 See [Photo libraries](PHOTO_LIBRARIES.md) for `PATCH /account/files/folders/:id` with the exclusive `kind` field (photos/regular), atomic type validation and authenticated JPEG rendition behavior. These management operations are not delegated SDK permissions.
 
 Desktop management uses `POST /account/reauth/desktop` and `POST /account/reauth/desktop/status` for an account-bound, short-lived one-use confirmation. A folder-scoped proof may be issued for a desktop folder ticket; it cannot be redeemed as ordinary account reauthentication or transferred to a different folder/session. Existing native confirmation remains separate. Desktop folder requests/status/cancellation use the existing first-party `/account/files/finder` route; cross-account or stale tickets are rejected. Browser confirmation requires same-origin mutation intent, and no app or Finder credentials can redeem a scoped browser proof.
+
+## Library favorites in development
+
+Read `favorite` on each authorized account or app file in a listing and on its individual metadata response. It describes current library membership. Ordinary files return false. A favorite change leaves the file ID and SHA-256 unchanged, so refresh metadata independently of content. Older servers and incoming share descriptors may omit the field. Treat omission as unknown. Do not copy the sender’s preference into a recipient’s account or request write permission to read it.
+
+```js
+const { files } = await user.files.list({ folder: folderId });
+const favorites = files.filter(item => item.favorite === true);
+const current = await user.files.get(fileId);
+const marked = current.favorite === true;
+```
+
+Swift, Kotlin and Dart clients read the same JSON property from list entries and `getFile` or `getAppFile` results. A delegated read does not grant favorite mutation, access to secure folders or access to another app's data.
+
+## Dashboard reads
+
+Authenticated GET requests to `/account/calendar` and `/account/contacts` return `{items: […]}` with resource ID and title plus start and location or email and phone. GET `/account/me` accepts `X-XID-Avatar: inline` for the dashboard's account-scoped offline profile. These routes do not replace delegated app APIs.
+
+## Dashboard preview and queued upload changes in testing
+
+A first-party Files listing includes detected `libraryKind` on ordinary file rows. A supported standalone file can use the existing read-only preview requests without joining a library. A library item can request `?thumbnail=1` for a bounded base64 JPEG in `preview`. Unsupported formats, unavailable covers, busy renderers and files above the 16 MiB thumbnail limit need a fallback. Photos keep their existing rendition route. The dashboard does not expose preview endpoints to delegated apps.
+
+For queued first-party uploads the dashboard supplies `queuedOwner` on reservation, chunk write and commit. The server verifies the active account and destination on those writes. Keep using the normal delegated SDK upload methods in integrated apps.
