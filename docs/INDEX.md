@@ -41,3 +41,5 @@ The last tree containing the retired AuthNJS server, website and developer examp
 
 
 - [Library interaction fixes and cross-platform links](features/library-interactions-and-deep-links.md) — 1.9.8 library follow-up, URL protocol and callback compatibility.
+
+- [Offline access and pending uploads](OFFLINE_MUSIC.md) describes the saved dashboard, file cache and reconnect behavior. [AUTHN-346 evidence](reports/AUTHN-346.md) distinguishes development changes from installed acceptance.
