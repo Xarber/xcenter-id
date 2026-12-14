@@ -1,3 +1,5 @@
+import {flush} from './pending-uploads';
+import DirectoryPage from './DirectoryPage';
 import {scheduleOfflineExpiry} from './offline-file-index';
 import OfflineMusicHome from './OfflineMusicHome';
 import {addNetworkStateListener,getNetworkStateAsync} from 'expo-network';
@@ -61,7 +63,7 @@ const pages = [
   ['dashboard','Home','home-outline'],['profile','Profile','id-card-outline'],
   ['devices','Devices','phone-portrait-outline'],['device-signin','Device sign-in','qr-code-outline'],['security','Sign-in & security','key-outline'],
   ['apps','Apps','apps-outline'],['permissions','Permissions','shield-checkmark-outline'],
-  ['storage','Data usage','server-outline'],['files','Files','folder-open-outline'],['friends','Friends','people-outline'],['mail','Mail','mail-outline'],
+  ['storage','Data usage','server-outline'],['files','Files','folder-open-outline'],['friends','Friends','people-outline'],['contacts','Contacts','book-outline'],['calendar','Calendar','calendar-outline'],['mail','Mail','mail-outline'],
   ['mail-clients','Internet Accounts','mail-open-outline'],['settings','Settings','settings-outline'],['support','Support','help-circle-outline'],['admin','Administration','shield-outline'],['developer','Developer apps','code-slash-outline'],
 ] as const satisfies ReadonlyArray<readonly [string,string,Icon]>;
 const primaryTabs = [
@@ -73,7 +75,7 @@ const primaryTabs = [
 ] as const;
 const sidebarPages = [
   'dashboard', 'devices', 'apps', 'files', 'mail',
-  'profile', 'security', 'permissions', 'storage', 'friends', 'settings', 'admin',
+  'profile', 'security', 'permissions', 'storage', 'friends', 'calendar', 'contacts', 'settings', 'admin',
 ] as const;
 const navigationLabel=(id:string,label:string)=>accountMessage(id==='dashboard'?'home':id,label);
 const pageById = Object.fromEntries(pages.map(page => [page[0], page])) as Record<(typeof pages)[number][0], (typeof pages)[number]>;
@@ -129,6 +131,7 @@ function NativeAccount() {
 
   const [token,setToken]=useState<string|null>(null);
   const [account,setAccount]=useState<Account|null>(null);
+  const [refreshing,setRefreshing]=useState(false);
   const [offline,setOffline]=useState<{token:string;owner?:string;expires?:number;tracks:DeviceOfflineTrack[]}>();
   const [locked,setLocked]=useState(false);
 
@@ -579,6 +582,24 @@ function NativeAccount() {
     });
   },[offline?.token,offline?.expires]);
 
+  useEffect(()=>{
+    const owner=account?.id;
+    if(!owner||offline||locked||!token)return;
+    let live=true;
+    async function replay(){
+      if(!live||!owner||!token||activeRef.current!==token)return;
+      const {nativeUploadStore}=await import('./native-offline-music');
+      const result=await flush(owner,nativeUploadStore(owner,token),(...args)=>{
+        if(!live||activeRef.current!==token)throw new Error('Account changed.');
+        return nativeRequest(args[0],token,args[1],args[2]);
+      });
+      if(live&&result.completed)setSharedUploadRevision(value=>value+1);
+      if(live&&result.failed)setError(accountMessage('outboxFailed','Some uploads are pending. Check storage and destination access.'));
+    }
+    const run=()=>void replay().catch(()=>{});
+    run();const timer=setInterval(run,60000);
+    return ()=>{live=false;clearInterval(timer);};
+  },[token,account?.id,offline,locked]);
   async function openOffline(value:string){
     const owner=await activeOfflineOwner(value);
     const tracks=owner?await nativeOfflineTracks(owner,value).catch(()=>[]):[];
@@ -602,6 +623,15 @@ function NativeAccount() {
     void readStoredAccounts().then(async saved=>{
       setStoredAccounts(saved.entries);activeRef.current=saved.active;
       if(!saved.active){invalidateShareUploadSession();return;}
+      const entry=saved.entries.find(item=>item.token===saved.active);
+      if(entry?.sessionExpiresAt&&entry.sessionExpiresAt>Date.now()){
+        const cached=await readNativeDashboardRead(entry.id,saved.active,'me').catch(()=>null);
+        if(cached?.account?.id===entry.id&&activeRef.current===saved.active){
+          await openOffline(saved.active);
+          setRefreshing(true);
+          setLoading(false);
+        }
+      }
       const network=await getNetworkStateAsync().catch(()=>null);
       if(network?.isConnected===false||network?.isInternetReachable===false){
         await openOffline(saved.active);
@@ -613,7 +643,7 @@ function NativeAccount() {
         await openOffline(saved.active);
       }
     }).catch(()=>setError('Could not restore your session. Sign in to try again.'))
-      .finally(()=>setLoading(false));
+      .finally(()=>{setRefreshing(false);setLoading(false);});
   },[]);
   useEffect(()=>{
     if(loading||locked)return;
@@ -759,7 +789,7 @@ function NativeAccount() {
           <>{!screenRoute.detail&&<>
           <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage(tab[0],tab[1])}</Text>
           <Text style={{color:colors.muted}}>{tab[0]==='dashboard'?accountMessage('overviewSummary',copy.dashboard):copy[tab[0]]}</Text></>}
-          {offline&&<Text accessibilityRole="alert" style={{color:colors.muted}}>Offline · Changes are unavailable</Text>}
+          {refreshing?<Text accessibilityRole="progressbar" style={{color:colors.muted}}>{accountMessage('refreshing','Refreshing…')}</Text>:offline&&<Text accessibilityRole="alert" style={{color:colors.muted}}>{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}</Text>}
           {tab[0]==='settings'?<View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
           <Modal visible={screenActive&&!!picker} transparent animationType={reducedMotion?'none':'fade'} onRequestClose={()=>setPicker(null)}>
             <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
@@ -821,7 +851,7 @@ function NativeAccount() {
               {text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>void deleteAccount()},
             ]))}
           </View>}
-        </View>:screenRoute.backupClient?<AppBackups client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
+        </View>:tab[0]==='calendar'||tab[0]==='contacts'?<DirectoryPage key={account.id+tab[0]} kind={tab[0]} colors={colors} offline={!!offline} cached={path=>readNativeDashboardRead(account.id!,token,path)} request={path=>nativeRequest(path,token)}/>:screenRoute.backupClient?<AppBackups client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
           expired={()=>void load(token).catch(()=>setError('Could not check your account.'))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
           permissionClient={screenRoute.permissionClient} detail={screenRoute.detail}
           active={screenActive} offline={!!offline}
@@ -922,7 +952,8 @@ function NativeAccount() {
       }}}
     >{id==='files'&&account&&token
       ?<NativeFileStack
-      key={token}
+      key={token+':'+(offline?'offline':'live')}
+      offline={!!offline}
       active={selectedTab==='files'}
       refreshSignal={sharedUploadRevision}
       account={account} token={token} colors={colors} reload={()=>load(token)} onDepthChange={setFileDepth}
@@ -976,7 +1007,7 @@ function NativeAccount() {
         <View style={{flexDirection:'row',alignItems:'center',gap:8,borderTopWidth:1,borderColor:colors.line}}>
           <Pressable accessibilityRole="button" accessibilityState={{expanded:switching}} onPress={()=>setSwitching(!switching)}
             style={{minHeight:48,flex:1,flexDirection:'row',alignItems:'center',gap:8}}>
-            {account.profile?.hasPicture?<Image source={{uri:accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}}
+            {account.profile?.hasPicture?<Image source={{uri:account.profile?.avatar??accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}}
               style={{width:30,height:30,borderRadius:15}}/>:<Ionicons name="person-circle-outline" size={30} color={colors.accent}/>}
             <Text numberOfLines={1} style={{color:colors.ink,flex:1}}>@{account.profile?.username??'Account'}</Text>
           </Pressable>

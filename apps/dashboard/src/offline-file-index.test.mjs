@@ -22,3 +22,12 @@ test('directory snapshots reject a protected ancestor and mismatched navigation'
   assert.equal(ordinaryOfflineDirectory('folder',{...contents,breadcrumbs:[{...folder,hidden:true}]}),null);
   assert.equal(ordinaryOfflineDirectory('folder',{...contents,breadcrumbs:[folder]}).name,'Folder');
 });
+
+test('protecting a cached tree drops nested indices and local downloads only in that tree',async()=>{
+  const {forgetProtectedTree}=await import('./offline-file-index.ts');
+  const removed=[];
+  await forgetProtectedTree('first',async id=>({folders:id==='first'?[{id:'inner'}]:[]}),
+    async id=>removed.push(id),[{id:'song',folder:'inner'},{id:'other',folder:'outside'}],
+    async id=>removed.push(id));
+  assert.deepEqual(removed,['first','inner','song']);
+});

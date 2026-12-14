@@ -16,6 +16,7 @@ import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
 import type {FileViewMemory} from './file-view-memory';
 
+import LibraryThumbnail from './LibraryThumbnail';
 export type NativeLibraryEntry={
   id:string;
   name:string;
@@ -24,6 +25,7 @@ export type NativeLibraryEntry={
   writable?:boolean;
 };
 export type LibraryPreviewArgs={
+  standalone?:boolean;
   item:NativeLibraryEntry;kind:LibraryKind;items:NativeLibraryEntry[];
   draftFolder?:string;
   musicLibraryId?:string;
@@ -36,7 +38,8 @@ export type LibraryPreviewArgs={
   onRefresh:()=>Promise<unknown>;
 };
 
-export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory}:{
+export default function LibraryViewer({standalone=false,kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory}:{
+  standalone?:boolean;
   kind:LibraryKind;items:NativeLibraryEntry[];token:string;mediaPathPrefix:string;apiPathPrefix:string;
   request:(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<any>;canEdit:boolean;
   mode?:'list'|'preview';initialFileId?:string;
@@ -316,7 +319,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
     );
   }
 
-  const libraryFavorites=
+  const libraryFavorites=!standalone&&
     kind!=='library'&&kind!=='photos'&&apiPathPrefix==='files';
 
   const [favoritesOnly,setFavoritesOnly]=useState(false);
@@ -767,7 +770,7 @@ export default function LibraryViewer({kind,items,token,mediaPathPrefix,apiPathP
         }}
         style={{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingVertical:12,minHeight:48,borderTopWidth:idx?1:0,borderTopColor:colors.line}}>
         {selection?<View style={{width:20,height:20,borderRadius:6,borderWidth:1.5,borderColor:selection.has(item.id)?colors.accent:colors.muted,backgroundColor:selection.has(item.id)?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{selection.has(item.id)&&<Ionicons name="checkmark" size={13} color="#fff"/>}</View>
-          :<Ionicons name={kind==='music'?'musical-notes-outline':kind==='recordings'?'mic-outline':kind==='pdfs'?'book-outline':kind==='code'?'code-slash-outline':kind==='zip'?'archive-outline':'document-text-outline'} size={20} color={colors.accent}/>}
+          :<LibraryThumbnail path={!standalone&&apiPathPrefix==='files'?'files/'+item.id:''} request={request}><Ionicons name={kind==='music'?'musical-notes-outline':kind==='recordings'?'mic-outline':kind==='pdfs'?'book-outline':kind==='code'?'code-slash-outline':kind==='zip'?'archive-outline':'document-text-outline'} size={20} color={colors.accent}/></LibraryThumbnail>}
         <View style={{flex:1,minWidth:0}}>
           <Text numberOfLines={1} style={{color:colors.ink,fontWeight:'600'}}>{item.name}</Text>
           <Text style={{color:colors.muted,fontSize:12}}>{formatBytes(item.size)}</Text>

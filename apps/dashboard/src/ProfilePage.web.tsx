@@ -20,7 +20,7 @@ export default function ProfilePage({ account, update, complete, section }: {
   const [email,setEmail] = useState('');
   const profile = account.profile;
   const image = picture === null ? null : picture ? 'data:image/jpeg;base64,'+picture :
-    profile?.hasPicture ? '/account/avatar?v='+revision : null;
+    profile?.hasPicture ? profile.avatar??'/account/avatar?v='+revision : null;
   async function perform(task:()=>Promise<void>) {
     setBusy(true); setNotice('');
     try { await task(); }

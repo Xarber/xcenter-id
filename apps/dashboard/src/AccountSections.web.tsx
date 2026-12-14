@@ -1,5 +1,7 @@
-import {ordinaryOfflineDirectory} from './offline-file-index';
-import {offlineFileSource,offlineMusicSource,saveWebFileIndex} from './offline-music.web';
+import {previewDashboardReads} from './web-account';
+import {enqueue} from './pending-uploads';
+import {offlineFilesPage,ordinaryOfflineDirectory} from './offline-file-index';
+import {offlineFileSource,offlineMusicSource,saveWebFileIndex,readWebFileIndex} from './offline-music.web';
 import {offlineDownloadState} from './offline-download-state';
 import MediaPlayer from './MediaPlayer.web';
 import MediaEditor from './MediaEditor.web';
@@ -45,7 +47,7 @@ const date = (value:number)=>new Date(value).toLocaleDateString(undefined,{dateS
 const size = (value:number)=>value>1024*1024 ? (value/(1024*1024)).toFixed(1)+' MB' : Math.ceil(value/1024)+' KB';
 
 type Session = { id:string;label:string;created:number;current:boolean };
-type StoredFile = { id:string;name:string;size:number;created:number;sha256?:string;favorite?:boolean };
+type StoredFile = {libraryKind?:LibraryKind; id:string;name:string;size:number;created:number;sha256?:string;favorite?:boolean };
 type FolderItem = {kind?:LibraryKind;convertError?:string;id:string;name:string;size?:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
 type Files = { appContainers?:Container[]; secureFolders?:boolean; files:StoredFile[]; folders:FolderItem[]; breadcrumbs:FolderItem[]; categories:Record<string,number>; used:number; total:number; limit:number };
 
@@ -57,7 +59,11 @@ export function DevicesPage() {
   const [confirm,setConfirm]=useState('');
   const page=useListPage(devices.length);
   async function load(){setDevices((await api('devices')).devices);setDevicesReady(true);}
-  useEffect(()=>{void load().catch(error=>setStatus(notice(error)));},[]);
+  useEffect(()=>{
+    const cancel=previewDashboardReads(['devices'],([data])=>{setDevices(data.devices);setDevicesReady(true);});
+    void load().catch(error=>setStatus(notice(error))).finally(cancel);
+    return cancel;
+  },[]);
   return <section className="xc-card xc-pad">
     <div className="xc-row-head"><span className="xc-symbol xc-sky"><Monitor size={21}/></span><div><h2>Signed-in devices</h2><p>Review and end active browser sessions.</p></div></div>
     <p><a className="xc-button xc-secondary" href="/device">Enter a device code</a></p>
@@ -155,6 +161,8 @@ export function FilesPage({
   const [photoTarget,setPhotoTarget]=useState('');
   const [photoBusy,setPhotoBusy]=useState(false);
   const [mediaTime,setMediaTime]=useState(0),[mediaDuration,setMediaDuration]=useState(0);
+  const [standalone,setStandalone]=useState<StoredFile|null>(null);
+
   const [viewPhoto,setViewPhoto]=useState<string|null>(null);
 
   const photoViewerOpen=!!viewPhoto;
@@ -235,7 +243,8 @@ export function FilesPage({
       window.removeEventListener('scroll',record);
     };
   },[folder,viewMemory,authorizedView,privateView]);
-  const photoItems=(state?.files??[]).filter(file=>!favoritesOnly||file.favorite);
+  const photoItems=(state?.files??[]).filter(file=>state?.breadcrumbs.at(-1)?.kind==='photos'
+    ?!favoritesOnly||file.favorite:file.id===viewPhoto);
   const selection=useFileSelection((container??'')+':'+(folder??''));
   const [thumbnailAction,setThumbnailAction]=useState<{id:string;name:string;action:'rename'|'share'}|null>(null);
   const thumbnailDialog=useRef<HTMLDialogElement>(null);
@@ -311,6 +320,7 @@ export function FilesPage({
   const folderKind=secureHere?.kind;
   const photoLibrary=folderKind==='photos';
   const offline=webOffline();
+  useEffect(()=>{setStandalone(null);},[folder,offline]);
   const specializedLibrary=!offline&&isLibraryKind(folderKind)&&folderKind!=='photos';
   const anyLibrary=isLibraryKind(folderKind);
   const downloadsAllowed=!summary&&!!offlineOwner&&!!state&&
@@ -361,10 +371,24 @@ export function FilesPage({
   const dragged=useRef<typeof moving>(null);
   const moveDialog=useRef<HTMLDialogElement>(null);
   const folderPath=(id:string|null)=>id?'/files?folder='+encodeURIComponent(id):'/files';
+  const listingEpoch=useRef(0);
+  const [readingFiles,setReadingFiles]=useState(false);
   async function load(){
     const target=currentFolder.current;
+    const epoch=++listingEpoch.current;
+    let pending=true;
+    setReadingFiles(!offline);
+    if(!offline&&offlineOwner&&!summary&&!container&&!state){
+      void readWebFileIndex(offlineOwner,target).then(saved=>{
+        if(saved&&pending&&epoch===listingEpoch.current&&currentFolder.current===target){
+          const cached=offlineFilesPage(saved) as Files;
+          setLoaded({folder:target,state:cached});
+        }
+      }).catch(()=>{});
+    }
     try{
       const next=await api('files'+(target?'?folder='+encodeURIComponent(target):''));
+      if(epoch!==listingEpoch.current)return;
       if(!mounted.current||currentFolder.current!==target)
         return;
 
@@ -387,6 +411,10 @@ export function FilesPage({
           ordinary?folderPath(target):null
         );
         if(ordinary&&offlineOwner&&!offline){
+          for(const row of next.folders){
+            if(row.secure||row.hidden)void import('./offline-music.web').then(cache=>
+              cache.forgetProtectedWebFolder(offlineOwner,row.id)).catch(()=>{});
+          }
           const index=ordinaryOfflineDirectory(target,next);
           if(index)void saveWebFileIndex(offlineOwner,index).catch(()=>{});
         }
@@ -410,7 +438,7 @@ export function FilesPage({
         return;
       }
       throw error;
-    }
+    }finally{pending=false;if(epoch===listingEpoch.current)setReadingFiles(false);}
   }
   async function goTo(target:string|null,push=true){
     const from=currentFolder.current;
@@ -490,7 +518,12 @@ export function FilesPage({
       window.removeEventListener('pageshow',restore);
     };
   },[]);
-  useEffect(()=>{void load().catch(error=>setStatus(notice(error)));},[folder,offline]);
+  useEffect(()=>{
+    const refresh=()=>void load().catch(error=>setStatus(notice(error)));
+    refresh();
+    window.addEventListener('xid-upload-complete',refresh);
+    return ()=>{listingEpoch.current++;window.removeEventListener('xid-upload-complete',refresh);};
+  },[folder,offline]);
   useEffect(()=>{
     if(!creating||!state?.secureFolders||protection||draftName.trim().length<8)return;
     const controller=new AbortController();
@@ -548,11 +581,19 @@ export function FilesPage({
     const file=new globalThis.File([copy.buffer],name);
     add([file]);
   }
-  function add(files:FileList|File[]){
+  function add(files:FileList|File[],destination=folder){
     if(!files.length||!state)return;
     setStatus('');
-    transfers.add(Array.from(files,file=>({name:file.name,size:file.size,read:(offset,size)=>fileAsBase64(file.slice(offset,offset+size))})),
-      folder,api,()=>void load().catch(error=>setStatus(notice(error))),error=>setStatus(notice(error)));
+    const sources=Array.from(files,file=>({name:file.name,size:file.size,read:(offset:number,size:number)=>fileAsBase64(file.slice(offset,offset+size))}));
+    if(offline){
+      if(!offlineOwner||!downloadsAllowed||state.folders.some(item=>item.id===destination&&(item.hidden||item.secure))){
+        setStatus(accountMessage('offlineDestination','Offline uploads require an ordinary saved folder.'));return;
+      }
+      void import('./offline-music.web').then(({webUploadStore})=>enqueue(offlineOwner,webUploadStore(offlineOwner),destination,sources))
+        .then(count=>setStatus(accountMessage('queueWait','Waiting for connection')+' · '+count)).catch(error=>setStatus(notice(error)));
+      return;
+    }
+    transfers.add(sources,destination,api,()=>void load().catch(error=>setStatus(notice(error))),error=>setStatus(notice(error)));
   }
   function upload(event:ChangeEvent<HTMLInputElement>){
     if(event.target.files)add(event.target.files);
@@ -577,7 +618,7 @@ export function FilesPage({
     setDragging(false);
     setDropTarget(null);
     if(event.dataTransfer.files.length){
-      if(target===folder)add(event.dataTransfer.files);
+      if(offline||target===folder)add(event.dataTransfer.files,target);
       else transfers.add(Array.from(event.dataTransfer.files,file=>({name:file.name,size:file.size,read:(offset,size)=>fileAsBase64(file.slice(offset,offset+size))})),
         target,api,()=>void load().catch(error=>setStatus(notice(error))),error=>setStatus(notice(error)));
     }else if(dragged.current&&!busy&&dragged.current.id!==target&&event.dataTransfer.getData('application/x-xcenter-file')===dragged.current.id){
@@ -657,6 +698,7 @@ export function FilesPage({
       </>}
 
     {!summary && <>
+      {readingFiles&&state&&<progress aria-label="Refreshing files"/>}
       <div className="xc-file-toolbar">
         <nav className="xc-actions xc-file-path" aria-label="Current folder">
           <a href={folderPath(null)} {...folderTarget(null)} data-file-target={dropTarget==='root'||undefined} onClick={event=>{event.preventDefault();goTo(null);}} aria-current={folder?undefined:'page'}>Your files</a>
@@ -684,6 +726,12 @@ export function FilesPage({
         <button type="button" className="xc-button xc-secondary" onClick={downloads.cancel}>Cancel download</button>
       </div>}
       {downloads.error&&<p role="alert">{downloads.error}</p>}
+      {standalone?.libraryKind&&!offline&&<dialog className="xc-single-preview" aria-label={standalone.name}
+        ref={node=>{if(node&&!node.open)node.showModal();}} onCancel={()=>setStandalone(null)}>
+        <button className="xc-button xc-secondary" onClick={()=>setStandalone(null)}>{accountMessage('closeViewer','Close')}</button>
+        <LibraryViewer standalone kind={standalone.libraryKind} items={[standalone]} mediaBase="/account/files"
+          apiPrefix="files" canEdit={false} onDownload={item=>window.location.assign('/account/files/'+item.id)} onRefresh={load}/>
+      </dialog>}
       {specializedLibrary&&folderKind&&<LibraryViewer
         key={folder??'root'}
         draftMemory={viewMemory}
@@ -792,7 +840,12 @@ export function FilesPage({
           <tr {...entryMenuProps({...file,folder:false})} className={photoLibrary?"xc-photo-row":"xc-context-row"} draggable={!selection.selection&&!renaming&&!busy} onDragStart={event=>startDrag(event,{...file,folder:false})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
             <td>{selection.selection?<button className={photoLibrary?"xc-photo-tile":"xc-file-name xc-file-selection-choice"} aria-label={file.name} aria-pressed={selection.selection.has(file.id)} disabled={selection.working} onClick={()=>selection.toggle(file.id)}>{mark(file.id)}{photoLibrary?<PhotoPreview id={file.id} name={file.name}/>:<><File size={18}/><strong>{file.name}</strong></>}</button>:renaming?.id===file.id?<div className="xc-file-name"><File size={18}/>
               {nameField('File name',renaming.name,name=>change(()=>api('files/'+file.id,{name},'PATCH'),'File renamed.'),()=>setRenaming(null))}
-            </div>:photoLibrary?<button type="button" className="xc-photo-tile" aria-label={'View '+file.name}  onClick={()=>openPhoto(file.id)}><PhotoPreview key={folder+file.id} id={file.id} name={file.name}/>{file.favorite&&<Star className="xc-photo-star" size={17} aria-label="Favorite"/>}</button>:<a className="xc-file-name" href={'/account/files/'+file.id}><File size={18}/><strong>{file.name}</strong>{localCopy(file)&&<Download size={15} aria-label="Downloaded"/>}</a>}</td>
+            </div>:photoLibrary?<button type="button" className="xc-photo-tile" aria-label={'View '+file.name}  onClick={()=>openPhoto(file.id)}><PhotoPreview key={folder+file.id} id={file.id} name={file.name}/>{file.favorite&&<Star className="xc-photo-star" size={17} aria-label="Favorite"/>}</button>:<a className="xc-file-name" href={'/account/files/'+file.id} onClick={event=>{
+              if(offline||!isLibraryKind(file.libraryKind)||event.metaKey||event.ctrlKey)return;
+              event.preventDefault();
+              if(file.libraryKind==='photos')openPhoto(file.id);
+              else setStandalone(file);
+            }}><File size={18}/><strong>{file.name}</strong>{localCopy(file)&&<Download size={15} aria-label="Downloaded"/>}</a>}</td>
             <td>{formatBytes(file.size)}</td><td className="xc-file-date">{date(file.created)}</td>
             <td>{!photoLibrary&&<button className="xc-compact-file-menu xc-file-icon" aria-label={'Actions for '+file.name} onClick={()=>showEntryMenu({...file,folder:false})}><Settings2 size={17}/></button>}<div className="xc-file-actions">
               {photoLibrary&&<a className="xc-file-icon" href={'/account/files/'+file.id} aria-label={'Download '+file.name}><FileUp size={16}/></a>}
@@ -833,7 +886,7 @@ export function FilesPage({
       </button>):<p>{friends.length?'No matching friends.':'No friends available.'}</p>}</div>}
       <button className="xc-button xc-secondary" onClick={()=>setThumbnailAction(null)}>Cancel</button>
     </dialog>}
-    {photoLibrary&&viewPhoto&&photoItems.some(file=>file.id===viewPhoto)&&<dialog ref={photoDialog} className="xc-photo-viewer" data-immersive={immersive} tabIndex={-1} aria-label="Photo preview" onCancel={event=>{event.preventDefault();if(photoAction)setPhotoAction(null);else if(immersive)setImmersive(false);else setViewPhoto(null);}} onKeyDown={event=>{if(!photoAction&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();scrollPhoto(photoIndex+(event.key==='ArrowLeft'?-1:1));}}}>
+    {viewPhoto&&photoItems.some(file=>file.id===viewPhoto)&&<dialog ref={photoDialog} className="xc-photo-viewer" data-immersive={immersive} tabIndex={-1} aria-label="Photo preview" onCancel={event=>{event.preventDefault();if(photoAction)setPhotoAction(null);else if(immersive)setImmersive(false);else setViewPhoto(null);}} onKeyDown={event=>{if(!photoAction&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();scrollPhoto(photoIndex+(event.key==='ArrowLeft'?-1:1));}}}>
       <header className="xc-photo-header"><button className="xc-photo-control" aria-label="Back" onClick={()=>setViewPhoto(null)}><ChevronLeft/></button><div className="xc-photo-heading"><strong title={currentPhoto?.name}>{currentPhoto?.name}</strong>{photoDetails.shootTime&&<small>{photoDetails.shootTime}</small>}{photoDetails.location&&<small>{photoDetails.location}</small>}</div><button className="xc-photo-control" aria-label="Photo options" onClick={()=>setPhotoAction(photoAction?'menu'===photoAction?null:'menu':'menu')}><Ellipsis/></button></header>
       <div className="xc-photo-carousel-wrap">
         <div ref={photoTrack} className="xc-photo-carousel" onScroll={()=>{clearTimeout(photoScrollTimer.current);photoScrollTimer.current=setTimeout(()=>{const track=photoTrack.current;if(!track)return;const item=photoItems[Math.round(track.scrollLeft/track.clientWidth)];if(item){setViewPhoto(item.id);}},100);}}>
@@ -861,7 +914,7 @@ export function FilesPage({
       <div className="xc-photo-strip">{photoItems.map((file,i)=><button key={file.id} aria-label={'View '+file.name} aria-current={i===photoIndex} onClick={()=>scrollPhoto(i)}><PhotoPreview id={file.id} name={file.name}/></button>)}</div>
       <footer className="xc-photo-footer">
         <button className="xc-photo-control" aria-label="Share original" onClick={()=>{const file=currentPhoto;if(!file)return;void (async()=>{if(navigator.share&&file.size<=32*1024*1024){const response=await fetch('/account/files/'+file.id,{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error('Photo unavailable.');const original=new globalThis.File([await response.blob()],file.name);if(navigator.canShare?.({files:[original]})){await navigator.share({files:[original]});return;}}window.location.assign('/account/files/'+file.id);})().catch(error=>{if(error.name!=='AbortError')setPhotoError(notice(error));});}}><Share2/></button>
-        <button className="xc-photo-control xc-photo-favorite" disabled={photoBusy} onClick={()=>void photoMutation({favorite:!currentPhoto?.favorite})}>{currentPhoto?.favorite?<StarOff/>:<Star/>}{currentPhoto?.favorite?'Unfavorite':'Favorite'}</button>
+        {photoLibrary&&<button className="xc-photo-control xc-photo-favorite" disabled={photoBusy} onClick={()=>void photoMutation({favorite:!currentPhoto?.favorite})}>{currentPhoto?.favorite?<StarOff/>:<Star/>}{currentPhoto?.favorite?'Unfavorite':'Favorite'}</button>}
         <button className="xc-photo-control xc-photo-danger" aria-label="Delete photo" onClick={()=>setPhotoAction('delete')}><Trash2/></button>
       </footer>
       {photoAction&&photoAction!=='edit'&&<div className="xc-photo-actions-panel" aria-label="Photo actions">
@@ -975,7 +1028,11 @@ export function ConnectedApps() {
   const [status,setStatus]=useState('');
   const [confirm,setConfirm]=useState('');
   const [busy,setBusy]=useState(false);
-  useEffect(()=>{void api('connected-apps').then(data=>setApps(data.apps)).catch(error=>setStatus(notice(error)));},[]);
+  useEffect(()=>{
+    const cancel=previewDashboardReads(['connected-apps'],([data])=>setApps(data.apps));
+    void api('connected-apps').then(data=>setApps(data.apps)).catch(error=>setStatus(notice(error))).finally(cancel);
+    return cancel;
+  },[]);
   return <div className="xc-pad">
     <h2>Authorized apps</h2>
     {!apps&&!status&&<Skeleton card={false} label="Loading connected apps"/>}

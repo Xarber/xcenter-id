@@ -123,6 +123,7 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
           'data:image/jpeg;base64,'+result.preview
         );
 
+        if(!allowBackgroundVideo)return;
         artwork=new File(
           Paths.cache,
           'xid-video-artwork-'+randomUUID()+'.jpg'
@@ -196,10 +197,12 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
         // main video can play even when the optional requests are slow.
         let timeout:ReturnType<typeof setTimeout>|undefined;
         await Promise.race([
-          Promise.all([artworkTask,prepareReceiver()]),
+          prepareReceiver(),
           new Promise<void>(resolve=>{timeout=setTimeout(resolve,750);})
         ]);
         if(timeout)clearTimeout(timeout);
+        // Expo snapshots metadata when replacing a source. Wait for the bounded poster request.
+        if(Platform.OS==='ios')await artworkTask;
       }
 
       if(disposed)return;

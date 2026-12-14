@@ -1,3 +1,4 @@
+import {previewDashboardReads} from './web-account';
 import DavContactLink from './DavContactLink.web';
 import Skeleton from './Skeleton.web';
 import CopyButton from './CopyButton.web';
@@ -33,6 +34,9 @@ export default function FriendsPage() {
 
   async function load() {
     const [people,shares,index]=await Promise.all([api('friends'),api('files/shared'),api('friends/records')]);
+    display(people,shares,index);
+  }
+  function display(people:any,shares:any,index:any){
     setRecords(index);
     setFriends(people.friends);setRequests(people.requests??[]);setIncoming(shares.incoming);setOutgoing(shares.outgoing);setReady(true);
   }
@@ -42,7 +46,11 @@ export default function FriendsPage() {
     catch (error) { setStatus(error instanceof Error?error.message:'This action could not be completed.'); }
     finally { setBusy(false); }
   }
-  useEffect(()=>{void action(load);},[]);
+  useEffect(()=>{
+    const cancel=previewDashboardReads(['friends','files/shared','friends/records'],([people,shares,index])=>display(people,shares,index));
+    void action(load).finally(cancel);
+    return cancel;
+  },[]);
   return <div className="xc-stack"><section className="xc-card xc-pad xc-stack">
     <h2>{accountMessage('friends','Friends')}</h2>
     <p>Create a one-time code and share it privately. It expires after 15 minutes.</p>

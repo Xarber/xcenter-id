@@ -1,5 +1,5 @@
 const readableSections=new Set([
-  'me','devices','connected-apps','apps','data-grants','friends','friends/records',
+  'me','calendar','contacts','devices','connected-apps','apps','data-grants','friends','friends/records',
   'files/shared','profile/visibility','username-change','mail/clients','mail/aliases','dav-accounts'
 ]);
 

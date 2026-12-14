@@ -30,6 +30,8 @@ const dashboardPages=new Set([
   '/storage',
   '/files',
   '/friends',
+  '/calendar',
+  '/contacts',
   '/mail',
   '/mail-clients',
   '/admin',

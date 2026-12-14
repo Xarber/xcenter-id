@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {useEffect, useRef, useState,type ComponentRef,type ReactNode} from 'react';
 import {Alert, BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Keyboard, Platform, useWindowDimensions} from 'react-native';
 import {
@@ -142,6 +143,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
     }
 
     const reset=async()=>{
+      if(props.offline)return;
       await nativeRequest(
         'files/secure/reset',token,{}
       );
@@ -219,7 +221,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
     void task.catch(()=>{
       if(live&&tabActive)
         setScopeError(
-          'Could not reset secure folder access.'
+          accountMessage('resetAccess','Reconnect to reset secure folder access.')
         );
     });
 
@@ -232,7 +234,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
         ()=>{}
       ).then(reset).catch(()=>{});
     };
-  },[props.token,attempt,tabActive]);
+  },[props.token,attempt,tabActive,props.offline]);
 
   useEffect(()=>{
     if(!tabActive||screens.length<2)return;
@@ -433,7 +435,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
         folder={screen.folder}
         active={current.key===screen.key}
       >
-        {screen.preview?<LibraryViewer mode="preview"
+        {screen.preview?<LibraryViewer mode="preview" standalone={screen.preview.standalone}
           draftFolder={screen.app?undefined:screen.preview.draftFolder}
           draftMemory={fileViews}
           music={props.music}

@@ -37,6 +37,7 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
       if(files){
         const index=await cache.readNativeFileIndex(scoped.owner,token,files[1]??null).catch(()=>null);
         if(index)return offlineFilesPage(index);
+        if(!files[1])return offlineFilesPage({folder:null,name:'Your files',folders:[],files:[]});
       }else if(canCacheDashboardRead(path)){
         const result=await cache.readNativeDashboardRead(scoped.owner,token,path).catch(()=>null);
         if(result!==null)return result;
@@ -49,6 +50,7 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
     headers:{
       'X-AuthNJS-Native':'account-manager','X-AuthNJS-Request':'account-consent',
       'X-AuthNJS-Device-Platform':Platform.OS,
+      ...(path==='me'?{'X-XID-Avatar':'inline'}:{}),
       ...(token?{Authorization:'Bearer '+token}:{}),
       ...(data?{'Content-Type':'application/json'}:{}),
     },
@@ -56,6 +58,10 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
   });
   const result=await response.json().catch(()=>null);
   if(!response.ok)throw new AccountRequestError(response.status,result?.error??'X-Center ID could not complete this request.');
+  if(path==='files/secure/configure'&&token&&scoped&&data&&'folder' in data&&typeof data.folder==='string'){
+    const folder=data.folder;
+    await import('./native-offline-music').then(cache=>cache.forgetProtectedNativeFolder(scoped.owner,token,folder)).catch(()=>{});
+  }
   if(method==='GET'&&canCacheDashboardRead(path)&&scoped&&token&&scoped===accountCache){
     const value=sanitizeDashboardRead(path,result);
     if(value)void import('./native-offline-music').then(cache=>

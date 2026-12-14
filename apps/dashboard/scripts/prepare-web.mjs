@@ -24,7 +24,7 @@ const cache = 'authnjs-static-' + digest.digest('hex').slice(0, 16);
 await writeFile(join(root, 'service-worker.js'), `
 const CACHE = ${JSON.stringify(cache)};
 const ASSETS = ${JSON.stringify(['/', ...assets])};
-const ACCOUNT_PAGE = /^\\/(?:dashboard|profile|devices|security|apps|permissions|storage|files|friends|mail|mail-clients|settings|developer|admin|support|signin|signup)(?:\\/|$)/;
+const ACCOUNT_PAGE = /^\\/(?:dashboard|profile|devices|security|apps|permissions|storage|files|friends|calendar|contacts|mail|mail-clients|settings|developer|admin|support|signin|signup)(?:\\/|$)/;
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS))));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('authnjs-static-') && key !== CACHE).map(key => caches.delete(key))))));
 self.addEventListener('fetch', event => {

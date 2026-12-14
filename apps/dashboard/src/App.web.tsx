@@ -1,3 +1,6 @@
+import {flush} from './pending-uploads';
+import DirectoryPage from './DirectoryPage';
+import {CalendarDays,ContactRound} from 'lucide-react';
 import {scheduleOfflineExpiry} from './offline-file-index';
 import {offlineSessionExpiry,offlineVaultOwner} from './offline-music.web';
 import WebBuildRevision from './WebBuildRevision';
@@ -73,7 +76,7 @@ import './account-web.css';
 const sections = [
   ['dashboard','Overview',Grid2X2],['profile','Profile',UserRound],['devices','Devices',Smartphone],
   ['security','Sign-in & security',KeyRound],['apps','Apps',LayersIcon],['permissions','Permissions',ShieldCheck],
-  ['storage','Data usage',HardDrive],['files','Files',FolderOpen],['friends','Friends',UserRound],['mail','Mail',Mail],['settings','Settings',Settings],
+  ['storage','Data usage',HardDrive],['files','Files',FolderOpen],['friends','Friends',UserRound],['calendar','Calendar',CalendarDays],['contacts','Contacts',ContactRound],['mail','Mail',Mail],['settings','Settings',Settings],
 ] as const;
 function LayersIcon(props:{size?:number}){return <Grid2X2 {...props}/>;}
 const titles:Record<string,[string,string]> = {
@@ -85,6 +88,7 @@ const titles:Record<string,[string,string]> = {
   apps:['Apps','Find the apps and integrations available with X-Center ID.'],
   permissions:['Permissions','Choose what your apps can access.'],
   storage:['Data usage','Review storage used by your account files.'],
+  calendar:['Calendar','Upcoming and past events'],contacts:['Contacts','Your address book'],
   friends:['Friends','Manage invitations and shared files.'],
   files:['File browser','Upload, download and manage files stored in your account.'],
   mail:['Mail','Manage your X-Center mailbox.'],
@@ -417,6 +421,7 @@ export default function WebApp(){
 
 function AccountWebApp(){
   const [sidebar,setSidebar]=useState(false);
+  const [refreshing,setRefreshing]=useState(false);
   const [offline,setDashboardOffline]=useState(webOffline);
   useEffect(()=>{
     const update=()=>setDashboardOffline(webOffline());
@@ -515,6 +520,24 @@ function AccountWebApp(){
   const [emailLock,setEmailLock]=useState(false);
   const [unlockInBrowser,setUnlockInBrowser]=useState(false);
   const [notice,setNotice]=useState('');
+  useEffect(()=>{
+    const owner=account?.id;
+    if(!owner||offline||locked||refreshing)return;
+    let live=true;
+    async function replay(){
+      if(!live||!owner||webOffline()||offlineVaultOwner()!==owner)return;
+      const {webUploadStore}=await import('./offline-music.web');
+      const result=await flush(owner,webUploadStore(owner),(...args)=>{
+        if(!live||offlineVaultOwner()!==owner)throw new Error('Account changed.');
+        return api(...args);
+      });
+      if(live&&result.completed)window.dispatchEvent(new Event('xid-upload-complete'));
+      if(live&&result.failed)setNotice(accountMessage('outboxFailed','Some uploads are pending. Check storage and destination access.'));
+    }
+    const run=()=>void replay().catch(()=>{});
+    run();const timer=setInterval(run,60000);
+    return ()=>{live=false;clearInterval(timer);};
+  },[account?.id,offline,locked,refreshing]);
   const [busy,setBusy]=useState(false);
   const [signInAction,setSignInAction]=useState<SignInAction|null>(null);
   const [intro,setIntro]=useState(false);
@@ -599,7 +622,7 @@ function AccountWebApp(){
     setAccount(result.account);setLocked(!!result.locked);setEmailLock(!!result.emailLocked);
   }
   useEffect(()=>{
-    if(!offline)return;
+    if(!offline&&!refreshing)return;
     const owner=offlineVaultOwner();
     const expires=owner?offlineSessionExpiry(owner):0;
     if(!expires){setAccount(null);return;}
@@ -608,7 +631,7 @@ function AccountWebApp(){
     function accountChanged(){if(!owner||offlineVaultOwner()!==owner||!offlineSessionExpiry(owner))clear();}
     window.addEventListener('storage',accountChanged);
     return ()=>{expire();window.removeEventListener('storage',accountChanged);};
-  },[offline]);
+  },[offline,refreshing]);
 
   useEffect(()=>{
     const refresh=()=>void load().catch(()=>{});
@@ -696,7 +719,9 @@ function AccountWebApp(){
     const controller=new AbortController();routeCheck.current=controller;
     setSidebar(false);setSwitching(false);setNotice('');setDeleteText(null);
     developerPanel.hide();setSampleMode(false);setRenderScreenshots(false);setShowTechnical(false);
-    setRouteFailure('');setRoutePending(true);setRouteSnapshot(routeKey(url));
+    const immediate=!!account?.id&&offlineVaultOwner()===account.id&&!!offlineSessionExpiry(account.id)&&
+      ['/dashboard','/contacts','/calendar','/profile','/files','/devices','/friends','/apps'].includes(url.pathname)&&!url.search;
+    setRouteFailure('');setRoutePending(!immediate);setRefreshing(immediate);setRouteSnapshot(routeKey(url));
     window.scrollTo({top:0,behavior:'instant'});
     document.querySelector('.xc-main')?.scrollTo({top:0,behavior:'instant'});
     const restoredFolder=
@@ -704,7 +729,9 @@ function AccountWebApp(){
         ?url.searchParams.get('folder')??undefined
         :undefined;
 
-    void verifyRoute(controller,true,restoredFolder);
+    void verifyRoute(controller,!immediate,restoredFolder).finally(()=>{
+      if(!controller.signal.aborted)setRefreshing(false);
+    });
     return true;
   }
   useEffect(()=>{
@@ -785,7 +812,25 @@ function AccountWebApp(){
   },[path,emailToken,account,locked,adding]);
   useEffect(()=>{
     void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
-    void load().catch(()=>{setNotice(webOffline()?'You’re offline. Open a saved account while connected to prepare this device.':'The account service is temporarily unavailable.');setAccount(null);});
+    let settled=false;
+    const owner=offlineVaultOwner();
+    if(owner&&offlineSessionExpiry(owner)&&!adding&&!continuation&&!emailToken&&
+      dashboardRoute(new URL(location.href),location.origin)){
+      void import('./offline-music.web').then(async cache=>{
+        const cached=await cache.readWebDashboardRead(owner,owner+'/screen/me') as {account?:Account}|null;
+        if(!settled&&cached?.account?.id===owner&&offlineSessionExpiry(owner)){
+          setAccount(cached.account);
+          setRefreshing(!webOffline());
+        }
+      }).catch(()=>{});
+    }
+    void load().catch(error=>{
+      if(!(error instanceof AccountApiError)&&owner&&offlineVaultOwner()===owner&&offlineSessionExpiry(owner)){
+        setAccount(previous=>previous??null);
+        setNotice(accountMessage('accountRefreshFailed','Could not refresh the account.'));return;
+      }
+      setNotice(webOffline()?'You’re offline. Open a saved account while connected to prepare this device.':'The account service is temporarily unavailable.');setAccount(null);}).finally(()=>{settled=true;setRefreshing(false);});
+    return ()=>{settled=true;};
   },[]);
   useEffect(()=>{
     if(!account?.profile||locked||
@@ -968,7 +1013,7 @@ function AccountWebApp(){
     }}/></div>;
 
   const name=profile.givenName+' '+profile.surname;
-  const picture=profile.hasPicture?'/account/avatar':null;
+  const picture=profile.hasPicture?profile.avatar??'/account/avatar':null;
   const permissionClient=permissionRoute?.[1];
   const storageRoute=/^developer\/storage\/([0-9a-f-]{36})$/.exec(path)?.[1];
   const page=backupRoute?'apps':profileSection?'profile':storageRoute?'developer':!path||path==='signin'||path==='signup'?'dashboard':permissionClient?'permissions':mailRoute?'mail':path.startsWith('admin/users/')?'admin':path;
@@ -992,6 +1037,7 @@ function AccountWebApp(){
   </>;
   else if(page==='permissions')content=<PermissionsPage client={permissionClient}/>;
   else if(page==='devices')content=null;
+  else if(page==='calendar'||page==='contacts')content=<section className="xc-card xc-pad"><DirectoryPage key={account.id+page} kind={page} offline={offline} cached={async path=>(await import('./offline-music.web')).readWebDashboardRead(account.id!,account.id+'/screen/'+path)} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)'}}/></section>;
   else if(page==='friends')content=<FriendsPage/>;
   else if(page==='files'||page==='storage')content=<FilesPage
     key={page}
@@ -1071,7 +1117,7 @@ function AccountWebApp(){
   </>;
 
   return <WebAudioContext.Provider value={webAudio}><div className="xc-shell">
-    <header className="xc-topbar"><button className="xc-icon-link xc-menu-toggle" aria-label={sidebar?'Close page sidebar':'Open page sidebar'} aria-expanded={sidebar} onClick={()=>setSidebar(!sidebar)}><Menu size={23}/></button><Logo href="/dashboard"/><div className="xc-top-actions">
+    <header className="xc-topbar"><button className="xc-icon-link xc-menu-toggle" aria-label={sidebar?'Close page sidebar':'Open page sidebar'} aria-expanded={sidebar} onClick={()=>setSidebar(!sidebar)}><Menu size={23}/></button><Logo href="/dashboard"/><div className="xc-top-actions">{refreshing&&<small role="status">{accountMessage('refreshing','Refreshing…')}</small>}
       {webPlayback.playing&&webPlayback.track&&
         <button
           type="button"
@@ -1150,7 +1196,7 @@ function AccountWebApp(){
         <MailPage account={account}/>
       </Activity>
 
-      {offline&&<p role="status">Offline · Changes are unavailable{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files">Reconnect</a></>}</p>}
+      {offline&&<p role="status">{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files">Reconnect</a></>}</p>}
       <Fragment key={routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:content}</Fragment>
     </main>
     <nav className="xc-bottom" aria-label="Main screens">{[

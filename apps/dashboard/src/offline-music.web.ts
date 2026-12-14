@@ -333,3 +333,30 @@ export const offlineFileSource=(owner:string,folder:string|null,id:string)=>offl
 export async function offlineMusicQueue(owner:string,folder:string){
   return (await listOfflineTracks(owner)).filter(item=>item.folder===folder&&!item.storage&&item.leaseExpiresAt>Date.now());
 }
+
+export function webUploadStore(owner:string){
+  const key=(id:string)=>owner+'/outbox/'+id;
+  return {
+    id:()=>crypto.randomUUID(),
+    get:(id:string)=>readWebDashboardRead(owner,key(id)),
+    put:(id:string,value:unknown)=>saveWebDashboardRead(owner,key(id),value),
+    async remove(id:string){
+      const db=await open();
+      const tx=db.transaction('listings','readwrite');
+      const done=finished(tx);
+      tx.objectStore('listings').delete(key(id));
+      await done;
+    }
+  };
+}
+
+export async function forgetProtectedWebFolder(owner:string,folder:string){
+  const {forgetProtectedTree}=await import('./offline-file-index');
+  await forgetProtectedTree(folder,id=>readWebFileIndex(owner,id),async id=>{
+    const db=await open();
+    const tx=db.transaction('listings','readwrite');
+    const done=finished(tx);
+    tx.objectStore('listings').delete(listingKey(owner,id));
+    await done;
+  },await listOfflineTracks(owner),id=>removeOfflineTrack(owner,id));
+}

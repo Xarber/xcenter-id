@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {useState} from 'react';
 import {Pressable,Text,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -38,6 +39,23 @@ export default function NativeUpdateDiagnostics({
   colors
 }:{colors:DashboardTheme}){
   const [copied,setCopied]=useState(false);
+  const [updateStatus,setUpdateStatus]=useState('');
+  const [checking,setChecking]=useState(false);
+  const state=Updates.useUpdates();
+  const busy=checking||state.isChecking||state.isDownloading;
+  async function check(){
+    if(busy||!Updates.isEnabled||state.isUpdatePending)return;
+    setChecking(true);setUpdateStatus('');
+    try{
+      const result=await Updates.checkForUpdateAsync();
+      if(result.isAvailable||result.isRollBackToEmbedded){
+        const downloaded=await Updates.fetchUpdateAsync();
+        if(!downloaded.isNew&&!downloaded.isRollBackToEmbedded)throw new Error('No update');
+        setUpdateStatus(accountMessage('pendingUpdate','Update downloaded. Reopen the app to apply it.'));
+      }else setUpdateStatus(accountMessage('latestUpdate','Up to date'));
+    }catch{setUpdateStatus(accountMessage('failedUpdate','Could not check for updates.'));}
+    finally{setChecking(false);}
+  }
 
   const [binary]=useState(readBinaryIdentity);
 
@@ -154,6 +172,16 @@ export default function NativeUpdateDiagnostics({
         </View>
       </View>
 
+      {update.isEnabled&&<View style={{paddingHorizontal:16,paddingBottom:12,gap:6}}>
+        <Pressable accessibilityRole="button" disabled={busy||state.isUpdatePending} onPress={check}
+          style={{minHeight:44,flexDirection:'row',alignItems:'center',gap:8}}>
+          <Ionicons name="refresh-outline" color={colors.accent} size={19}/>
+          <Text style={{color:colors.accent,fontWeight:'600'}}>{busy?accountMessage('refreshing','Refreshing…'):accountMessage('updateCheck','Check for updates')}</Text>
+        </Pressable>
+        {(state.isUpdatePending||!!updateStatus)&&<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>
+          {state.isUpdatePending?accountMessage('pendingUpdate','Update downloaded. Reopen the app to apply it.'):updateStatus}
+        </Text>}
+      </View>}
       {rows.map(([label,value])=>
         <View key={label} style={{
           paddingHorizontal:16,

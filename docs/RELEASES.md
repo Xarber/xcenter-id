@@ -230,3 +230,7 @@ last version the user acknowledged. Web, Electron and native mobile can
 summarize the authored release notes locally without a model or network
 connection. Supported browsers also offer the optional on-device AI summary.
 The full notes remain available for every included release.
+
+### AUTHN-346 development diagnostics
+
+Mobile Settings includes a manual compatible update check using Expo Updates. The next launch can apply a downloaded update. Desktop Settings reports the active signed bundle, packaged revision and fallback state. The main release workflow assembles signed candidates. Confirm actual staging, activation, rollback and running revision separately. No OTA promotion is implied by candidate creation.

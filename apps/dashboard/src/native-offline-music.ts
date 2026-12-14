@@ -48,7 +48,7 @@ export async function saveNativeDashboardRead(owner:string,token:string,path:str
   const temporary=new File(root,'pending-'+randomUUID());
   try{
     temporary.create();
-    temporary.write(serialized);
+    await temporary.write(serialized);
     await bridge()!.commitOfflineFile!(owner,temporary.name,target);
   }finally{if(temporary.exists)temporary.delete();}
 }
@@ -132,6 +132,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     const retained=new Set(tracks.flatMap(track=>[track.file,track.artwork]));
     for(const entry of root.list()){
       if(entry instanceof File&&!retained.has(entry.name)&&
+        (!entry.name.startsWith('pending-')||!!entry.modificationTime&&Date.now()-entry.modificationTime>86400000)&&
         /^(?:pending-[a-f0-9-]{36}|[a-f0-9-]{36}-[a-f0-9]{64}\.(?:mp3|m4a|aac|ogg|flac|aiff|jpg|bin))$/.test(entry.name)){
         entry.delete();
       }
@@ -182,7 +183,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
       if(content[0]===0xff&&content[1]===0xd8&&content.at(-2)===0xff&&content.at(-1)===0xd9){
         art=new File(root,'pending-'+randomUUID());
         art.create();
-        art.write(content);
+        await art.write(content);
         track.artwork=id+'-'+checksum+'.jpg';
       }
     }
@@ -194,7 +195,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     track.leaseExpiresAt=latest.leaseExpiresAt;
     descriptor=new File(root,'pending-'+randomUUID());
     descriptor.create();
-    descriptor.write(JSON.stringify(track));
+    await descriptor.write(JSON.stringify(track));
     const commit=bridge()?.commitOfflineFile;
     if(!commit)throw new Error('Offline music requires a compatible installed dashboard.');
     signal.throwIfAborted();
@@ -275,4 +276,29 @@ export async function clearNativeDownloads(owner:string,token:string){
   if(await activeOfflineOwner(token)===owner)await SecureStore.deleteItemAsync(bindingPrefix+await credentialHash(token));
   const root=await directory(owner);
   if(root.exists)root.delete();
+}
+
+export function nativeUploadStore(owner:string,token:string){
+  return {
+    id:()=>randomUUID(),
+    get:(id:string)=>readNativeDashboardRead(owner,token,'outbox/'+id),
+    put:(id:string,value:unknown)=>saveNativeDashboardRead(owner,token,'outbox/'+id,value),
+    async remove(id:string){
+      const file=new File(await directory(owner),await nativeCacheKey(token,'outbox/'+id));
+      if(file.exists)file.delete();
+    }
+  };
+}
+
+export async function forgetProtectedNativeFolder(owner:string,token:string,folder:string){
+  const {forgetProtectedTree}=await import('./offline-file-index');
+  const root=await directory(owner);
+  await forgetProtectedTree(folder,id=>readNativeFileIndex(owner,token,id),async id=>{
+    const names=[await nativeCacheKey(token,'files:'+id),
+      (await credentialHash('listing:'+token+':'+id)).slice(0,36)+'.json'];
+    for(const name of names){
+      const file=new File(root,name);
+      if(file.exists)file.delete();
+    }
+  },await nativeOfflineTracks(owner,token),id=>removeNativeTrack(owner,token,id));
 }

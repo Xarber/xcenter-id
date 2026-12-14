@@ -30,3 +30,17 @@ export function offlineFilesPage(listing:OfflineDirectory){
   return {folders:listing.folders,files:listing.files,breadcrumbs:listing.breadcrumbs??[],
     appContainers:[],categories:{},limit:0,used:0,total:listing.files.length,secureFolders:false};
 }
+
+// A previously ordinary folder can acquire a lock on this or another device.
+// Drop only its saved tree, preserving unrelated downloads and queued uploads.
+export async function forgetProtectedTree(root:string,read:(folder:string)=>Promise<OfflineDirectory|null>,
+  remove:(folder:string)=>Promise<void>,tracks:readonly {id:string;folder:string|null}[],
+  removeTrack:(id:string)=>Promise<void>){
+  const folders=new Set([root]);
+  for(const id of folders){
+    const snapshot=await read(id);
+    for(const child of snapshot?.folders??[])folders.add(child.id);
+    await remove(id);
+  }
+  for(const track of tracks)if(track.folder&&folders.has(track.folder))await removeTrack(track.id);
+}

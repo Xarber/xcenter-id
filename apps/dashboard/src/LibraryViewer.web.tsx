@@ -13,9 +13,11 @@ import {useWebAudio,useWebAudioState} from './web-audio-context.web';
 import {offlineDownloadState} from './offline-download-state';
 import type {FileViewMemory} from './file-view-memory';
 
+import LibraryThumbnail from './LibraryThumbnail';
 export type LibraryEntry={id:string;name:string;size:number;sha256?:string;favorite?:boolean;writable?:boolean};
 
-export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onEntryMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineDownloads,draftMemory,draftFolder}:{
+export default function LibraryViewer({standalone=false,kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onEntryMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineDownloads,draftMemory,draftFolder}:{
+  standalone?:boolean;
   persistentLibraryId?:string;
   draftMemory?:FileViewMemory;draftFolder?:string;
   offlineDownloads?:ReturnType<typeof useOfflineLibrary>;
@@ -159,7 +161,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
   const [recSeconds,setRecSeconds]=useState(0);
   const [status,setStatus]=useState('');
 
-  const libraryFavorites=
+  const libraryFavorites=!standalone&&
     kind!=='library'&&kind!=='photos'&&apiPrefix==='files';
   const [favoritesOnly,setFavoritesOnly]=useState(false);
   const [favoriteBusy,setFavoriteBusy]=useState(false);
@@ -605,7 +607,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
       'xc-library-split'+
       (narrowWeb?' xc-narrow-library':'')
     }>
-      <ul className={
+      {!standalone&&<ul className={
         narrowWeb
           ?'xc-library-list xc-mobile-file-list'
           :'xc-library-list'
@@ -631,14 +633,14 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
           >
             {narrowWeb?<>
 
-              <span className="xc-narrow-file-symbol">
+              <LibraryThumbnail path={!standalone&&apiPrefix==='files'?'files/'+item.id:''} request={api}><span className="xc-narrow-file-symbol">
                 {kind==='music'?<Music size={20}/>:
                  kind==='recordings'?<Mic size={20}/>:
                  kind==='pdfs'?<BookOpen size={20}/>:
                  kind==='code'?<Code2 size={20}/>:
                  kind==='zip'?<Archive size={20}/>:
                  <FileText size={20}/>}
-              </span>
+              </span></LibraryThumbnail>
 
               <span className="xc-narrow-file-name">
                 <strong>{item.name}</strong>
@@ -656,6 +658,7 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
               <ChevronRight size={18} aria-hidden="true"/>
 
             </>:<>
+              <LibraryThumbnail path={!standalone&&apiPrefix==='files'?'files/'+item.id:''} request={api}/>
               <strong>{item.name}</strong>
               <small>{formatBytes(item.size)}
                 {libraryFavorites&&isFavorite(item)?' · Favorite':''}
@@ -663,12 +666,12 @@ export default function LibraryViewer({kind,items,mediaBase,apiPrefix,canEdit,se
             </>}
           </button>}
         </li>)}
-      </ul>
+      </ul>}
 
       {active&&(!libraryFavorites||!favoritesOnly||!!selection||visibleItems.length>0)&&<div className={
         'xc-library-stage'+
         (fullscreen?' xc-fullscreen':'')+
-        (narrowWeb
+        (narrowWeb&&!standalone
           ?fullscreen
             ?' xc-phone-preview'
             :' xc-phone-list-only'
