@@ -9136,3 +9136,15 @@ Uploading a valid `.library` archive through the Finder-mounted WebDAV volume mu
 **AUTHN-346 · Partially Completed · UADS §0 checkpoint, 14 December.** Weekly 34% remaining, reset 19 December 2026 09:17:50 UTC, below the 35% threshold with no reset credits. Five-hour 34% remaining, reset 14 December 2026 19:23:56 UTC. No reset performed. Testing commits a0f0431 and SDK 2e72cbb plus this checkpoint. No build or deployment.
 
 Next run, verify the native reset timeout and cached ordinary Files fallback during connection loss, including account change, reconnect and expiry. Check cached permission, username and mailbox refresh races and continue the outstanding read-only coverage and translation audit. Finish pending upload recovery UI and remaining viewer coverage. Check the installed iOS artwork, Finder import and signed OTA activation and rollback. Rebuild the Poppler runtime with the staged API and pair all app builds with the same revision in production after the §8 gate.
+
+### AUTHN-348 — Documentation, mail/domain portability, viewers, offline, ADP and OTA audit · Queued
+
+- Retain and review the complete historical queue in `TASKS_ARCHIVE.md`; replace `ACTIVE_TASKS.md` with a concise, audited list of work that is not fully implemented. Keep the archive updated as entries change.
+- Add SDK “Added on” dates and a “Last updated” section.
+- Improve change summaries to one line of the most relevant features using a lightweight LLM. Explore on-device Apple Foundation Models/local models for native summaries.
+- Make the SDK the primary documentation page and incorporate the current `/docs` content there, including the integration skill’s purpose, requirements and agent behavior.
+- Remove external calendar and contacts import while retaining Internet Accounts. Add dedicated first-party Calendar and Contacts pages in id.xcenter.it.
+- Complete and verify full viewers for every library kind; complete offline behavior.
+- Continue Advanced Data Protection: ordinary accounts receive server-managed encryption by default; opt-in protected data is encrypted to app-held local keys that X-Center never stores. Audit all user data coverage and recovery implications.
+- Audit OTA channels, eligibility and update status.
+- Make identity, mail and peer service domains configurable without changing the current domains. Replace hardcoded `id.xcenter.it` references with configured issuer/service endpoints, including peer leases (`lease.host`). Route legacy mail domains through configuration for later migration. Update SDK and docs; do not change domains now.
