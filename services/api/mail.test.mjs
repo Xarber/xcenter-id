@@ -21,6 +21,7 @@ test('SMTP accepts registered destinations and aliases, rejects relay and isolat
   accounts.exec("CREATE TABLE identity_profiles(owner TEXT,username TEXT); CREATE TABLE mailbox_aliases(local TEXT,owner TEXT,client TEXT,active INTEGER,created INTEGER); CREATE TABLE account_restrictions(owner TEXT,status TEXT); INSERT INTO identity_profiles VALUES ('alex-owner','alex');");
   accounts.close();
   const store = openMailStore({ accountsPath, mailPath, configuration:{
+    legacyInboundDomains:{'old.example.org':'mail.xcenter.it','private.example.org':'hme.xcenter.it'},
     inboundDomains:['mail.xcenter.it','hme.xcenter.it'], supportAddresses:['support@id.xcenter.it','support@xcenter.it'],
     storageKey:randomBytes(32).toString('hex'),
   } });
@@ -32,6 +33,9 @@ test('SMTP accepts registered destinations and aliases, rejects relay and isolat
   const send = (to) => transport.sendMail({from:'synthetic@example.test',to,subject:'Local test',text:'ciphertext check'});
   try {
     const alias = store.alias('alex-owner','test-client');
+    assert.equal(store.resolveRecipient('alex@old.example.org'),'alex-owner');
+    assert.equal(store.resolveRecipient('alex@private.example.org'),null);
+    assert.equal(store.resolveRecipient(alias.split('@')[0]+'@private.example.org'),'alex-owner');
     assert.match(alias,/^[a-f0-9]{8}-[a-f0-9-]{27}@hme\.xcenter\.it$/);
     assert.equal(alias,store.alias('alex-owner','test-client'));
     await send('alex@mail.xcenter.it');

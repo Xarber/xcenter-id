@@ -40,6 +40,13 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   const event='BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:one\r\nSUMMARY:Lunch\r\nDTSTART:20260101T123000Z\r\nDTSTAMP:20260101T000000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
   const eventPath='/dav/calendar/default/one.ics';
   const created=await call(eventPath,'PUT',a,'alice',event,{'Content-Type':'text/calendar','If-None-Match':'*'});
+  const account={owner:'a',kind:'caldav'};
+  const read={name:'one.ics',method:'GET',limit:524288,stillAllowed:()=>true};
+  assert.equal((await dav.transport(account,read)).body.toString(),event);
+  assert.equal((await dav.transport({...account,owner:'b'},read)).status,404);
+  assert.equal((await dav.transport(account,{...read,stillAllowed:()=>false})).status,403);
+  const write={...read,method:'PUT',body:event,headers:{'Content-Type':'text/calendar','If-Match':'"stale"'}};
+  assert.equal((await dav.transport(account,write)).status,412);
   assert.equal(created.status,201);
   assert.equal((await call(eventPath,'GET',b,'bob')).status,404);
   assert.equal(await (await call(eventPath,'GET')).text(),event);

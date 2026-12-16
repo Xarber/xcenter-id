@@ -15,6 +15,11 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
     throw new Error('Invalid inbound mail domain');
   }
   const accounts = new DatabaseSync(accountsPath, { readOnly:true });
+  const legacy=new Map(Object.entries(configuration.legacyInboundDomains??{}));
+  for(const [old,target] of legacy){
+    if(!/^(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,63}$/.test(old)||domains.has(old)||!domains.has(target))
+      throw new Error('Invalid legacy mail routing');
+  }
   const supportAddresses=new Set(configuration.supportAddresses??[]);
   if([...supportAddresses].some(address=>!['support@id.xcenter.it','support@xcenter.it'].includes(address)))
     throw new Error('Invalid support mail address');
@@ -74,10 +79,12 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
   const legacyPremiumName=db.prepare('SELECT 1 FROM premium_aliases WHERE id=? UNION SELECT 1 FROM revoked_premium_aliases WHERE id=?');
   function resolveRecipient(value) {
     if(supportAddresses.has(value.toLowerCase()))return externalSupportOwner;
-    const match = /^([a-z0-9_-][a-z0-9._-]{1,62})@([a-z.]+)$/i.exec(value);
+    const match = /^([a-z0-9_-][a-z0-9._-]{1,62})@([a-z0-9.-]+)$/i.exec(value);
     if (!match) return null;
     const local = match[1].toLowerCase();
-    const domain = match[2].toLowerCase();
+    const host=match[2].toLowerCase();
+    const domain=legacy.get(host)??host;
+    if(supportAddresses.has(local+'@'+domain))return externalSupportOwner;
     if (!domains.has(domain)) return null;
     if (domain === 'hme.xcenter.it') {
       const owner=(domain==='hme.xcenter.it'?resolveAlias:resolvePremium).get(local)?.owner;

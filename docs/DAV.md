@@ -11,17 +11,15 @@ In X-Center ID, open **Settings → Internet Accounts** and create an app passwo
 
 Use the mail server and ports displayed in the same Settings panel for IMAP and SMTP. In Apple Internet Accounts, add CalDAV and CardDAV separately and enter their respective URLs. Each account has one hosted calendar and one hosted address book. The hosted DAV service supports discovery, listing, fetching, conditional writes and basic reports. Client-specific filters, advanced sync reports, Notes setup and real Apple client interoperability remain unverified or unsupported. Files are stored as encrypted iCalendar and vCard objects inside the account database, with a combined service limit of 2,000 objects or 64 MiB per account.
 
-## External imports and app access
+## Hosted collections
 
-In Settings, open **External calendar and contact imports** to connect an existing provider. Enter the full HTTPS URL of a CalDAV calendar or CardDAV address book, the username and an app-specific password if your provider requires one. Use **Test connection** to verify the URL, credentials and collection type. Redirects require entering the final collection URL directly. The issuer uses verified TLS and connects only to addresses that resolve publicly. It ignores remote document links. The delegated app API below currently applies to imported collections.
-
-The issuer stores connection credentials in account-scoped, authenticated encryption backed by its protected profile key. The Settings listing omits passwords, and delegated responses contain only the selected collection label, kind and resource information. Local contact references live in the device keychain or keystore. Account deletion removes server-side DAV configuration and synchronized friend links.
+Settings → Calendar and Contacts access lists only the two hosted collections. Previously saved external credentials remain encrypted and inactive. No import, connection test or external access runs. Old provider grants do not migrate to the hosted collections. Use the existing Internet Accounts password for system clients. Apps and friend links use the same local DAV store without receiving a password.
 
 ## Select collections for an app
 
 An app can request `calendars_read`, `calendars_write`, `contacts_read` or `contacts_write` during sign-in. These are independent. After consent, use **App access** on an individual collection to enable its read or write grant for the linked app. A new collection write grant requires recent identity confirmation.
 
-Disabling a collection suspends access. Removing a collection, revoking its app grant or unlinking the app ends access to it. Scope revocation also clears the corresponding per-collection grant. Changing the endpoint, username or collection type clears its grants.
+Revoking its app grant or unlinking the app ends access to it. Scope revocation also clears the corresponding per-collection grant.
 
 ## Delegated API
 

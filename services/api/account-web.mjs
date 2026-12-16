@@ -122,8 +122,8 @@ const friendRoutes = friends && createFriendRoutes({accounts,friends,onRequest:o
   contactReference:(owner,friend,relationship)=>createHmac('sha256',contactLinkKey)
     .update(JSON.stringify([owner,friend,relationship])).digest('hex'),
 });
-const davAccounts=configuration?openDavAccounts(join(state,'accounts.sqlite'),
-  Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.dav.v1',32))):null;
+const davAccounts=hostedDav?openDavAccounts(join(state,'accounts.sqlite'),
+  Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.dav.v1',32)),origin):null;
 async function davAppPermissions(owner,client,kind){
   const permissions=await provider?.connectedPermissions(owner,client);
   return permissions&&{
@@ -135,7 +135,7 @@ async function davAppPermissions(owner,client,kind){
 const davFriendLinks=configuration?openDavFriendLinks(join(state,'accounts.sqlite'),
   Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.dav-friends.v1',32))):null;
 const davFriendRoutes=davFriendLinks&&davAccounts&&friends&&createDavFriendRoutes({accounts,friends,
-  collections:davAccounts,links:davFriendLinks,
+  collections:davAccounts,transport:hostedDav.transport,links:davFriendLinks,
 });
 const davRoutes=davAccounts&&createDavRoutes({
   accounts,store:davAccounts,appPermissions:davAppPermissions,
@@ -147,7 +147,7 @@ const davRoutes=davAccounts&&createDavRoutes({
   },
 });
 const delegatedDavRoutes=davAccounts&&createDelegatedDavRoutes({
-  accounts,store:davAccounts,authorize:token=>provider?.davAccess(token),
+  accounts,store:davAccounts,transport:hostedDav.transport,authorize:token=>provider?.davAccess(token),
 });
 
 const otherStorage=(owner,includeHosted=true)=>{
@@ -834,6 +834,9 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
   if (path.startsWith('/account/')) {
     void accounts.handle(req, res, path);
     return;
+  }
+  if(path==='/docs'&&req.method==='GET'){
+    res.writeHead(308,{Location:'/docs/sdk'+target.search}).end();return;
   }
   const webPages = new Set(['/passkey-cleanup','/mail-clients','/changelog','/docs','/docs/encryption','/','/signin','/signup','/native-session','/dashboard','/profile','/profile/visibility','/profile/username','/profile/developer','/security','/permissions','/settings','/developer','/apps','/devices','/storage','/files','/friends','/calendar','/contacts','/mail','/admin','/support','/reauth','/offline-downloads']);
   const relative = /^\/apps\/[A-Za-z0-9_-]{1,100}\/backups$/.test(path) || webPages.has(path)||/^\/docs\/sdk(?:\/[a-z0-9-]{1,60})?$/.test(path)||/^\/changelog\/(?:authnjs-)?\d+\.\d+\.\d+$/.test(path)||/^\/developer\/storage\/[0-9a-f-]{36}$/.test(path)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(path)||

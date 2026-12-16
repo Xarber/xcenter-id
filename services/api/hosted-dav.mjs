@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
+import {Readable} from 'node:stream';
 import {DatabaseSync} from 'node:sqlite';
 import {SaxesParser} from 'saxes';
 import {openMailCredentials} from './mail-credentials.mjs';
@@ -87,7 +88,7 @@ export function createHostedDav({database,key}){
     return Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]).toString('utf8');
   }
 
-  async function handle(req,res,path){
+  async function handle(req,res,path,internal){
     const send=(status,headers={},body)=>res.writeHead(status,{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}).end(body);
     if(path==='/.well-known/caldav'||path==='/.well-known/carddav'){
       return send(308,{Location:path.endsWith('/caldav')?'/dav/calendar/':'/dav/contacts/'});
@@ -101,7 +102,7 @@ export function createHostedDav({database,key}){
     const methods='OPTIONS, PROPFIND, REPORT, GET, HEAD, PUT, DELETE';
     if(req.method==='OPTIONS')return send(204,{Allow:methods,DAV:'1, '+(kind==='calendar'?'calendar-access':'addressbook')});
     const [username,password]=basic(req.headers.authorization);
-    const identity=username&&credentials.authenticate(username,password,req.headers['x-forwarded-for']??req.socket.remoteAddress);
+    const identity=internal??(username&&credentials.authenticate(username,password,req.headers['x-forwarded-for']??req.socket.remoteAddress));
     if(!identity)return send(401,{'WWW-Authenticate':'Basic realm="X-Center ID Internet Accounts", charset="UTF-8"'});
     const {owner,id}=identity;
     const isHome=tail==='';
@@ -135,7 +136,7 @@ export function createHostedDav({database,key}){
         if(lines[0]?.toUpperCase()!=='BEGIN:'+format.root||lines.at(-1)?.toUpperCase()!=='END:'+format.root||
           !lines.some(line=>/^UID(?:;[^:]*)?:\S/i.test(line))||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(body))return send(422);
       }
-      if(!credentials.valid(owner,id))return send(403);
+      if(!(internal?await internal.stillAllowed():credentials.valid(owner,id)))return send(403);
       db.exec('BEGIN IMMEDIATE');
       try{
         const row=existing();
@@ -163,7 +164,7 @@ export function createHostedDav({database,key}){
     if(req.method!=='PROPFIND'&&req.method!=='REPORT')return send(405,{Allow:methods});
     let xml;
     try{xml=requestXML(await readBounded(req,64*1024));}catch{return send(400);}
-    if(!credentials.valid(owner,id))return send(403);
+    if(!(internal?await internal.stillAllowed():credentials.valid(owner,id)))return send(403);
     const depth=req.headers.depth??'0';
     if(req.method==='PROPFIND'&&depth!=='0'&&depth!=='1')return send(403);
     if(name&&!existing())return send(404);
@@ -225,5 +226,19 @@ export function createHostedDav({database,key}){
     }
     return cards.sort((a,b)=>(a.start??a.title).localeCompare(b.start??b.title));
   }
-  return {handle,dashboard,removeOwner:owner=>purge.run(owner),close(){credentials.close();db.close();}};
+  // Delegate through the same parser, encrypted storage, quota and precondition checks.
+  // The internal identity comes exclusively from the authenticated route closure.
+  async function transport(account,{name,method,headers={},body,limit,stillAllowed}){
+    if(!account.owner||!await stillAllowed())return {status:403};
+    const req=Readable.from([Buffer.from(body??'')]);
+    req.method=method;
+    req.headers=Object.fromEntries(Object.entries(headers).map(([k,v])=>[k.toLowerCase(),v]));
+    const path='/dav/'+(account.kind==='caldav'?'calendar':'contacts')+'/default/'+encodeURIComponent(name??'');
+    const res={writeHead(status,fields){
+      const headers=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k.toLowerCase(),v]));
+      return {end(value){const body=Buffer.from(value??'');return body.length>limit?{status:507}:{status,headers,body};}};
+    }};
+    return handle(req,res,path,{owner:account.owner,stillAllowed});
+  }
+  return {handle:(req,res,path)=>handle(req,res,path),transport,dashboard,removeOwner:owner=>purge.run(owner),close(){credentials.close();db.close();}};
 }

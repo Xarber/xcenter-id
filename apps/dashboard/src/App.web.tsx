@@ -47,7 +47,7 @@ import {introduction} from './introduction';
 import screenshots from '../public/assets/onboarding/manifest.json';
 import MailClients from './MailClients.web';
 import ApplicationStorage from './ApplicationStorage.web';
-import DeveloperDocumentation from './DeveloperDocumentation.web';
+
 import EncryptionDocumentation from './EncryptionDocumentation.web';
 import SdkReference from './SdkReference.web';
 import PreferenceControls from './PreferenceControls.web';
@@ -249,7 +249,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
   },[adding,autofillAvailable,onError]);
   return <div className="xc-auth-night">
     <div className="xc-auth">
-      <header><Logo href="/"/><a href="/docs" className="xc-text-link">Developer documentation <ArrowDownRight size={15}/></a></header>
+      <header><Logo href="/"/><a href="/docs/sdk" className="xc-text-link">Developer documentation <ArrowDownRight size={15}/></a></header>
       <div className="xc-auth-grid xc-auth-night-grid">
       <div className="xc-auth-visual xc-auth-desktop-art" aria-hidden="true">
         <div className="xc-constellation" aria-hidden="true">
@@ -916,7 +916,7 @@ function AccountWebApp(){
       </section>}
     </main>;
   }
-  if(path==='docs')return <DeveloperDocumentation/>;
+  if(path==='docs')return <SdkReference/>;
   if(path==='docs/encryption')return <EncryptionDocumentation/>;
   if(path==='docs/sdk'||path.startsWith('docs/sdk/'))return <SdkReference slug={path.slice('docs/sdk/'.length)||undefined}/>;
   if(path==='passkey-cleanup')return <PasskeyCleanup/>;

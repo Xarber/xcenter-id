@@ -101,7 +101,7 @@ export function createPeerJsGateway({authenticate,settings,origin,now=Date.now})
       discoverable:input.discoverable,queued:[],until:now()+60_000,heartbeat:now(),window:now(),requests:0,origin:req.headers.origin};
     tickets.set(keyHash,entry);
     peers.set(namespace,entry);
-    return json(res,201,{id,key,token,path:prefix,connectWithin:60});
+    return json(res,201,{id,key,token,path:prefix,connectWithin:60,...(origin?{host:new URL(origin).hostname,port:Number(new URL(origin).port)||443}:{})});
   }
 
   async function handle(req,res,url){

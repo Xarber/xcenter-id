@@ -119,7 +119,11 @@ export async function testDavConnection(account,transport){
   return true;
 }
 
-export function openDavAccounts(database,key){
+export function openDavAccounts(database,key,hostedOrigin){
+  const hosted=hostedOrigin?['calendar','contacts'].map((kind,i)=>({
+    id:'00000000-0000-4000-8000-00000000000'+(i+1),kind:i?'carddav':'caldav',
+    label:i?'Contacts':'Calendar',enabled:true,endpoint:new URL('/dav/'+kind+'/default/',hostedOrigin).href
+  })):null;
   const db=new DatabaseSync(database);
   db.exec(`PRAGMA busy_timeout=3000;
     CREATE TABLE IF NOT EXISTS account_dav (
@@ -154,8 +158,13 @@ export function openDavAccounts(database,key){
   }
   const summary=({password:_password,...value})=>value;
   return {
-    list:owner=>list.all(owner).map(row=>summary(decrypt(owner,row))),
-    get:(owner,id)=>decrypt(owner,select.get(owner,id)),
+    hosted:!!hosted,
+    list:owner=>hosted??list.all(owner).map(row=>summary(decrypt(owner,row))),
+    get(owner,id){
+      if(!hosted)return decrypt(owner,select.get(owner,id));
+      const source=hosted.find(a=>a.id===id);
+      return source?{...source,owner}:null;
+    },
     write(owner,id,input,previous){
       if(!input||typeof input!=='object'||Array.isArray(input))return null;
       const label=typeof input.label==='string'?input.label.trim():'';
@@ -190,8 +199,7 @@ export function openDavAccounts(database,key){
       if(!scopes.some(scope=>Object.hasOwn(davPermissions,scope)))return;
       db.exec('BEGIN IMMEDIATE');
       try{
-        for(const row of list.all(owner)){
-          const account=decrypt(owner,row);
+        for(const account of this.list(owner)){
           const grant=grants.all(owner,account.id).find(entry=>entry.client===client);
           if(!grant)continue;
           const read=grant.read&&!scopes.includes(davScope(account.kind,false));
@@ -233,6 +241,7 @@ export function createDavRoutes({accounts,store,linkedApps,appPermissions,collec
     const route=/^\/account\/dav-accounts(?:\/([0-9a-f-]{36})(\/(?:test|grants))?)?$/.exec(path);
     if(!route)return reply(404,{error:'DAV account unavailable.'});
     const [,id,action]=route;
+    if(store.hosted&&!(action==='/grants'&&['GET','PUT'].includes(req.method)||!id&&req.method==='GET'))return reply(410,{error:'Use Internet Accounts to connect to X-Center ID.'});
     if(!id&&req.method==='GET')return reply(200,{entries:store.list(owner)});
     if(action==='/grants'&&req.method==='GET'){
       const account=store.get(owner,id);

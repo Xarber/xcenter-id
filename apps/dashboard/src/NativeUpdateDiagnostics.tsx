@@ -114,7 +114,7 @@ export default function NativeUpdateDiagnostics({
     ['Launch source',launchSource],
     ['OTA enabled',update.isEnabled?'Yes':'No'],
     ['Update ID',update.updateId??'None'],
-    ['Channel',update.channel??'Not configured'],
+    ['Channel',update.channel||(update.isEnabled?'Self-hosted · runtime matched':'Disabled')],
     [
       'Update created',
       update.createdAt instanceof Date
