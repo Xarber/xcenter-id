@@ -12,3 +12,12 @@ test('summary covers every skipped release, including a fixes-only release',()=>
   assert.deepEqual(result.flatMap(item=>item.features),['Files','Device sign-in']);
   assert.deepEqual(result[1].fixes,['Fix scrolling.']);
 });
+
+import {oneLine,releaseHighlight,summaryInput} from './release-summary.ts';
+test('one line prioritizes highlights across skipped versions and retains full model input',()=>{
+  const releases=['Mail','Files','Contacts','Calendar'].map(title=>({version:title,title,features:[['key',title]],fixes:[]}));
+  assert.equal(releaseHighlight(releases),'Mail · Files · Contacts');
+  assert.match(summaryInput(releases),/Calendar/);
+  assert.equal(oneLine('• Mail\n   Files'),'Mail Files');
+  assert.ok(oneLine('words '.repeat(60)).length<=180);
+});

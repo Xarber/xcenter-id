@@ -1,4 +1,4 @@
-import {summarizeReleaseRange} from './release-summary';
+import {oneLine,releaseHighlight} from './release-summary';
 import {useEffect,useRef,useState} from 'react';
 import {currentRelease,type Release} from './release-info';
 
@@ -11,7 +11,7 @@ type LocalSummarizer={
   create(options:object):Promise<LocalSession>;
 };
 
-export default function ReleaseSummary({previous,releases}:{previous:string|null;releases:Release[]}){
+export default function ReleaseSummary({previous,releases,compact=false}:{compact?:boolean;previous:string|null;releases:Release[]}){
   const [summary,setSummary]=useState('');
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
@@ -20,12 +20,15 @@ export default function ReleaseSummary({previous,releases}:{previous:string|null
   useEffect(()=>{
     return ()=>active.current?.abort();
   },[engine]);
+  const fallback=releaseHighlight(releases);
+  useEffect(()=>{
+    if(compact&&engine&&releases.length)void summarize();
+    return ()=>{active.current?.abort();active.current=null;};
+  },[compact,engine,previous,fallback]);
   if(!releases.length)return null;
 
   async function summarize(){
     if(active.current)return;
-    const fallback=summarizeReleaseRange(releases).map(item=>
-      [item.version+' · '+item.title,...item.features,...item.fixes].join('\n')).join('\n\n');
     setSummary(fallback);
     setNotice('');
     if(!engine)return;
@@ -41,12 +44,13 @@ export default function ReleaseSummary({previous,releases}:{previous:string|null
       const input=sections.join('\n\n');
       const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input));
       controller.signal.throwIfAborted();
-      const key='xid.release-summary.v2.'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+      const key='xid.release-summary.v3.'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
       let cached='';
       try{cached=localStorage.getItem(key)??'';}catch{}
       if(cached){setSummary(cached);return;}
-      const options={type:'key-points',format:'plain-text',length:'medium',sharedContext:'Summarize only the supplied X-Center ID release notes.'};
-      if(await engine.availability(options)==='unavailable'){
+      const options={type:'headline',format:'plain-text',length:'short',sharedContext:'Write one short line highlighting the most important user-facing features across all supplied X-Center ID releases.'};
+      const availability=await engine.availability(options);
+      if(availability==='unavailable'||compact&&availability!=='available'){
         setNotice('On-device summaries are unavailable in this browser.');
         return;
       }
@@ -65,7 +69,7 @@ export default function ReleaseSummary({previous,releases}:{previous:string|null
         if(!result)throw new Error('Empty summary');
         summaries.push(result);
       }
-      const result=summaries.join('\n\n');
+      const result=oneLine(summaries.length===1?summaries[0]:await session.summarize(summaries.join('\n'),{signal:controller.signal}))||fallback;
       controller.signal.throwIfAborted();
       try{localStorage.setItem(key,result);}catch{}
       setSummary(result);
@@ -73,11 +77,12 @@ export default function ReleaseSummary({previous,releases}:{previous:string|null
       if(!controller.signal.aborted)setNotice('Showing a summary from the release notes. The browser model did not respond.');
     }finally{
       session?.destroy();
-      active.current=null;
+      if(active.current===controller)active.current=null;
       if(!controller.signal.aborted)setBusy(false);
     }
   }
 
+  if(compact)return <p>{summary||fallback}</p>;
   return <section className="xc-card xc-pad xc-stack">
     <h2>{previous?'Summarize changes since '+previous:'Summarize '+currentRelease.version}</h2>
     <p>Includes {releases.length===1?'the release':'all '+releases.length+' releases'} between these versions. {engine?'Your browser may download its on-device model on first use.':''}</p>

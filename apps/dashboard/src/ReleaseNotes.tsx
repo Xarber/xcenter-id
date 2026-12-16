@@ -1,4 +1,6 @@
-import {summarizeReleaseRange} from './release-summary';
+import {requireOptionalNativeModule} from 'expo-modules-core';
+import {useEffect} from 'react';
+import {oneLine,releaseHighlight,summaryInput} from './release-summary';
 import NativeActionButton from './NativeActionButton';
 import {Ionicons} from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
@@ -22,7 +24,18 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
   const archive=mode==='history';
   const changes=mode==='changes';
   const unseen=releasesSince(previous);
-  const summary=summarizeReleaseRange(unseen);
+  const input=summaryInput(unseen);
+  const [generated,setGenerated]=useState({input:'',line:''});
+  const summary=generated.input===input&&generated.line||releaseHighlight(unseen);
+  useEffect(()=>{
+    if(!input||(!latest&&!showSummary))return;
+    let live=true;
+    const engine=requireOptionalNativeModule('XIDFileDrop');
+    void engine?.releaseHeadline?.(input).then((value:string)=>{
+      if(live&&value)setGenerated({input,line:oneLine(value)});
+    }).catch(()=>{});
+    return ()=>{live=false;};
+  },[input,showSummary,latest]);
   const version=mode;
   const technical=developer&&mode===technicalVersion&&!archive&&!latest;
   const release=latest?currentRelease:releaseByVersion(version??'');
@@ -45,11 +58,7 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
   }
   const summaryPanel=summary.length>0&&<View style={{gap:10}}>
     {button(showSummary?'Hide update summary':previous?'Summarize changes since '+previous:'Show update summary',()=>setShowSummary(value=>!value))}
-    {showSummary&&summary.map(item=><View key={item.version} style={{gap:6,padding:12,borderWidth:1,borderColor:colors.line,borderRadius:12}}>
-      <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{item.version} · {item.title}</Text>
-      {!!item.features.length&&<Text style={{color:colors.ink}}>{item.features.join(' · ')}</Text>}
-      {item.fixes.map(fix=><Text key={fix} style={{color:colors.muted}}>{fix}</Text>)}
-    </View>)}
+    {showSummary&&<Text style={{color:colors.ink}}>{summary}</Text>}
   </View>;
   const title=latest?'What’s new in '+currentRelease.version:archive?'Version history':changes?(previous?'Changes since '+previous:'What’s new in '+currentRelease.version):release?.version+' · '+release?.title;
   if(!mode||(!archive&&!changes&&!release)||(technical&&!details))return null;
@@ -65,7 +74,7 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
         {latest?<>{!!summary.length&&<View style={{gap:6,padding:12,borderRadius:12,borderWidth:1,borderColor:colors.line}}>
           <View style={{flexDirection:'row',alignItems:'center',gap:6}}><Ionicons name="sparkles-outline" size={17} color={colors.accent}/>
             <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>Changelog summary</Text></View>
-          {summary.map(item=><Text key={item.version} style={{color:colors.muted}}>{item.version} · {[...item.features,...item.fixes].join(' · ')}</Text>)}
+          <Text style={{color:colors.muted}}>{summary}</Text>
         </View>}{entries(rows)}{button('Full changelog',()=>open('changes'))}{button('Done',close)}</>:
           changes?<>{button('Back',back)}{summaryPanel}{unseen.map(item=><View key={releaseId(item)} style={{gap:10}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {item.title}</Text>

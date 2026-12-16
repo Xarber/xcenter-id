@@ -16,3 +16,16 @@ export function summarizeReleaseRange(releases:readonly SummaryRelease[]){
       features,fixes:fixes.map(fix=>fix.replace(/\.\s+.+$/s,'.'))}];
   });
 }
+
+export function summaryInput(releases:readonly SummaryRelease[]){
+  return summarizeReleaseRange(releases).map(r=>[r.version,...r.features,...r.fixes].join(' · ')).join('\n');
+}
+export function oneLine(value:string){
+  const line=value.replace(/^[\s*•-]+/,'').replace(/\s+/g,' ').trim();
+  return line.length<=180?line:line.slice(0,177).replace(/\s+\S*$/,'')+'…';
+}
+export function releaseHighlight(releases:readonly SummaryRelease[]){
+  const rows=summarizeReleaseRange(releases);
+  const titles=[...new Set(rows.flatMap(r=>r.features.slice(0,1)).concat(rows.flatMap(r=>r.features.slice(1))))];
+  return oneLine(titles.slice(0,3).join(' · ')||rows[0]?.fixes[0]||'');
+}
