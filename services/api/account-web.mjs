@@ -118,7 +118,7 @@ const hostedDav=configuration&&!sandbox?createHostedDav({
 const storageVolumes=parseStorageVolumes(process.env.AUTHNJS_STORAGE_VOLUMES);
 const friends = configuration ? openFriends(join(state,'accounts.sqlite'),accounts.available) : null;
 const contactLinkKey=configuration?Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.friend-contact.v1',32)):null;
-const friendRoutes = friends && createFriendRoutes({accounts,friends,onRemove:id=>davFriendLinks?.removeRelationship(id),
+const friendRoutes = friends && createFriendRoutes({accounts,friends,onRequest:owner=>applicationData?.notifyAccount(owner,'friends'),onRemove:id=>davFriendLinks?.removeRelationship(id),
   contactReference:(owner,friend,relationship)=>createHmac('sha256',contactLinkKey)
     .update(JSON.stringify([owner,friend,relationship])).digest('hex'),
 });
@@ -168,6 +168,7 @@ const mail = mailConfig?.inboundDomains?.length ? openMailStore({ configuration:
   accountService:accounts,accountsPath:join(state,'accounts.sqlite'), mailPath:join(state,'mail.sqlite') }) : null;
 function notifyAppChange(owner,client,kind,detail){
   if(!accounts.available(owner))return;
+  applicationData?.notifyAccount(owner,'apps');
   if(kind==='permissions'&&detail?.removed?.length)davAccounts?.revokePermissions(owner,client,detail.removed);
   const name=registry.publicDetails(client)?.name??accounts.linkedAppLabel(owner,client)??'A connected app';
   try{accounts.recordActivity(owner,kind,name,detail);}
@@ -196,6 +197,7 @@ const adminUsers=createAdminUsers({accounts,registry,mail,containers:owner=>appl
 let provider;
 const applicationData=configuration?openApplicationData({path:join(state,'app-data.sqlite'),registry,accounts,
   key:Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.appdata.v1',32)),
+  friends,trackingAccess:(token,scopes)=>provider?.fileAccess(token,scopes),
   authenticate:token=>provider?.dataAccess(token,{native:true}),
   otherUsage:owner=>accountFiles.fileBytes(owner)+Object.values(otherStorage(owner,false)).reduce((sum,value)=>sum+value,0),
   notify:notifyAppChange,
@@ -488,7 +490,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
   if(path==='/account/app-data-permissions'&&req.method==='PUT'&&req.headers['x-authnjs-request']!=='account-consent'){
     res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Change permissions from your account.'}));return;
   }
-  if(applicationData&&(path==='/account/file-container-preferences'||path==='/account/admin/service-storage-defaults'||/^\/(?:public|v1)\/apps\//.test(path)||path.startsWith('/account/app-storage/')||path.startsWith('/account/file-containers/')||(path.startsWith('/account/app-files/')||path.startsWith('/account/app-backups/'))||path==='/account/app-data-permissions')){
+  if(applicationData&&(path==='/account/tracked-items'||path==='/v1/tracked-items'||path==='/account/file-container-preferences'||path==='/account/admin/service-storage-defaults'||/^\/(?:public|v1)\/apps\//.test(path)||path.startsWith('/account/app-storage/')||path.startsWith('/account/file-containers/')||(path.startsWith('/account/app-files/')||path.startsWith('/account/app-backups/'))||path==='/account/app-data-permissions')){
     void applicationData.handle(req,res,target);return;
   }
   const appIcon=/^\/public\/app-icons\/([0-9a-f-]{36})$/.exec(path)?.[1];

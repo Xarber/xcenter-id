@@ -28,6 +28,24 @@ class XIDFileDropModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("XIDFileDrop")
 
+    AsyncFunction("scheduleItemAlerts") { endpoint: String, ticket: String ->
+      ItemRefresh.schedule(requireNotNull(appContext.reactContext), endpoint, ticket)
+    }
+
+    AsyncFunction("postItemAlert") { body: String ->
+      val context = requireNotNull(appContext.reactContext)
+      val manager = requireNotNull(context.getSystemService(android.app.NotificationManager::class.java))
+      val channel = "tracked-items"
+      if (android.os.Build.VERSION.SDK_INT >= 26) {
+        manager.createNotificationChannel(android.app.NotificationChannel(channel, "Tracked items", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+      }
+      if (!manager.areNotificationsEnabled()) return@AsyncFunction false
+      val builder = if (android.os.Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(context, channel) else android.app.Notification.Builder(context)
+      manager.notify(UUID.randomUUID().hashCode(), builder.setContentTitle("X-Center ID")
+        .setContentText(body).setSmallIcon(android.R.drawable.ic_dialog_info).setAutoCancel(true).build())
+      true
+    }
+
     Function("getBuildIdentity") {
       val context = appContext.reactContext
 

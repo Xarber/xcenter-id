@@ -818,3 +818,28 @@ native['mail-client-options']={
     argument('username','String','Mailbox username'),argument('password','String','Password generated in Mail app access'),
   ], "const host = 'mail.xcenter.it';\nconst imapPort = 993;\nconst smtpPort = 465;\nconst implicitTls = true;",undefined,'Use these settings with a Dart mail library and require valid TLS certificates.'),
 };
+
+const trackedId=argument('id','String','Item UUID returned by creation or listing.');
+dataExamples('tracked-list','user',['trackedItems()','trackedItems()','trackedItems()'],[],['trackedItems()','trackedItems()','trackedItems()']);
+dataExamples('tracked-history','user',[
+  'trackedHistory(_ id: String, before: Int? = nil)','trackedHistory(id: String, before: Int? = null)','trackedHistory(String id, {int? before})'
+],[trackedId,argument('before?','Integer','Return revisions below this number.')],[
+  'trackedHistory(id, before: 10)','trackedHistory(id, before = 10)','trackedHistory(id, before: 10)'
+]);
+for(const update of [false,true]){
+  const fields=update?[trackedId,argument('revision','Integer','Last known revision.')]:[];
+  const description=update?'Properties to change.':'Item details including name.';
+  dataExamples(update?'tracked-update':'tracked-create','user',[
+    'saveTrackedItem(_ data: [String:Any], id: String? = nil, revision: Int? = nil)',
+    'saveTrackedItem(data: JSONObject, id: String? = null, revision: Int? = null)',
+    'saveTrackedItem(Map<String,dynamic> data, {String? id, int? revision})'
+  ],{
+    swift:[argument('data','[String:Any]',description),...fields],
+    kotlin:[argument('data','JSONObject',description),...fields],
+    dart:[argument('data','Map<String,dynamic>',description),...fields],
+  },update?[
+    'saveTrackedItem(["battery":57], id:id, revision:revision)','saveTrackedItem(JSONObject().put("battery",57), id, revision)','saveTrackedItem({"battery":57}, id:id, revision:revision)'
+  ]:[
+    'saveTrackedItem(["name":"Bike"])','saveTrackedItem(JSONObject().put("name","Bike"))','saveTrackedItem({"name":"Bike"})'
+  ]);
+}

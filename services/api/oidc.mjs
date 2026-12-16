@@ -4,6 +4,7 @@ import { errors, interactionPolicy, Provider } from 'oidc-provider';
 import { openOidcStore } from './oidc-store.mjs';
 import {appApprovalPath,approvalDetails,approvalJson,createAppApprovals,returnToNativeReview} from './app-approval.mjs';
 import { libraryPermissions } from './libraries.mjs';
+import {trackingPermissions} from './tracked-items.mjs';
 import {davPermissions} from './dav-accounts.mjs';
 
 const deviceGrant = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -14,7 +15,7 @@ const filePermissions = {
   files_write: ['Read and write account files','List, download, add and delete your own files and folders.'],
   shared_files_read: ['Read files shared with you','List and download files other people currently share with you.'],
   ...libraryPermissions,
-  ...davPermissions,
+  ...davPermissions,...trackingPermissions,
 };
 const fileScopes=Object.keys(filePermissions);
 const overviewScope='account_overview';
@@ -24,7 +25,7 @@ const trustedPermissions={
   [manageScope]:['Manage account settings','Read linked app permissions, turn off optional grants, and change which parts of your profile are public.'],
 };
 const trustedScopes=Object.keys(trustedPermissions);
-const sensitiveScopes=[manageScope,'files_write','calendars_write','contacts_write'];
+const sensitiveScopes=['tracked_write','tracked_read_all','tracked_write_all',manageScope,'files_write','calendars_write','contacts_write'];
 const accountPermissions = ['profile','app_data','email','age_range','friends','offline_access',...fileScopes,...trustedScopes];
 
 function approveScopes(grant, scopes) {
@@ -730,6 +731,13 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const developer=brand?.owner&&accounts.identity(brand.owner);
     const developerProfile=brand?.owner?registry.developer(brand.owner):null;
     const developerName=developerProfile?.name||brand?.developerName||developer?.username||'X-Center';
+    const describeScope=scope=>{
+      const permission=filePermissions[scope]??trustedPermissions[scope];
+      if(!['tracked_read','tracked_write'].includes(scope))return permission;
+      const names=(applicationData?.trackingTargets?.(active.owner,client.client_id)??[])
+        .filter(row=>scope==='tracked_read'||row.mode==='write').map(row=>native?row.label:escape(row.label));
+      return [permission[0],permission[1]+(names.length?' Selected sources — '+names.join(', '):' No sources selected yet.')];
+    };
     const incremental=!!existingGrant;
     const requiredNote='This app requires this info to work.';
     const activeDataPermissions=appData?(applicationData?.permissions(active.owner)??[]).filter(item=>item.destination===client.client_id&&item.enabled):[];
@@ -747,7 +755,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       if(showFriends||previouslyAllowed('friends'))permissions.push(scopeRow('friends','Friends list','Share accepted friends and identify those who already use this app.',!showFriends));
       if(showOffline||previouslyAllowed('offline_access'))permissions.push(scopeRow('offline_access','Stay signed in','Let this app renew your session while you use it.',!showOffline,previouslyAllowed('offline_access')||!incremental));
       for(const scope of [...fileScopes,...showTrusted]){
-        if(scopes.has(scope)||previouslyAllowed(scope))permissions.push(scopeRow(scope,...(filePermissions[scope]??trustedPermissions[scope]),!scopes.has(scope)));
+        if(scopes.has(scope)||previouslyAllowed(scope))permissions.push(scopeRow(scope,...describeScope(scope),!scopes.has(scope)));
       }
       if(ownsStorage)permissions.push({label:'Private app storage',description:'This app can save and access your records in its own storage.',fixed:true,enabled:true});
       const emailChoices=chooseEmail?[
@@ -859,7 +867,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
         ${requiredAge||!showAge&&existingScopes.has('age_range')?fixed('age','Age range',requiredAge?requiredNote:''):''}
         ${showFriends?`<li><label class="permission-toggle">${glyph('user')}<span>Friends list<small>Share accepted friends and identify those who already use this app.</small></span><input type="checkbox" role="switch" name="permission" value="friends" aria-label="Friends list"${existingScopes.has('friends')?' checked':''}></label></li>`:existingScopes.has('friends')?fixed('user','Friends list'):''}
         ${showOffline?`<li><label class="permission-toggle">${glyph('id')}<span>Stay signed in<small>Let this app renew your session while you use it.</small></span><input type="checkbox" role="switch" name="permission" value="offline_access" aria-label="Stay signed in"${existingScopes.has('offline_access')||!incremental?' checked':''}></label></li>`:existingScopes.has('offline_access')?fixed('id','Stay signed in'):''}
-        ${fileScopes.filter(scope=>scopes.has(scope)||previouslyAllowed(scope)).map(scope=>permissionRow(scope,'records',filePermissions[scope])).join('')}
+        ${fileScopes.filter(scope=>scopes.has(scope)||previouslyAllowed(scope)).map(scope=>permissionRow(scope,'records',describeScope(scope))).join('')}
         ${ownsStorage?fixed('records','Private app storage','This app can save and access your records in its own storage.'):''}
         ${!chooseEmail&&sharedEmail?fixed('mail','Email address',escape(sharedEmail)+(requiredEmail?` · ${requiredNote}`:'')):''}
       </ul>

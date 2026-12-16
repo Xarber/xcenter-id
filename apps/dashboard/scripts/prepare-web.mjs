@@ -25,6 +25,13 @@ await writeFile(join(root, 'service-worker.js'), `
 const CACHE = ${JSON.stringify(cache)};
 const ASSETS = ${JSON.stringify(['/', ...assets])};
 const ACCOUNT_PAGE = /^\\/(?:dashboard|profile|devices|security|apps|permissions|storage|files|friends|calendar|contacts|mail|mail-clients|settings|developer|admin|support|signin|signup)(?:\\/|$)/;
+self.addEventListener('push',event=>event.waitUntil(self.registration.showNotification('X-Center ID',{
+  body:'You have an account or tracked item update. Open your dashboard for details.',icon:'/authnjs-192.png'
+})));
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow('/dashboard'));
+});
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS))));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('authnjs-static-') && key !== CACHE).map(key => caches.delete(key))))));
 self.addEventListener('fetch', event => {

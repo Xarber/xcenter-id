@@ -1,3 +1,4 @@
+import TrackedItems from './TrackedItems';
 import {useCallback} from 'react';
 import {localPreview} from './local-preview';
 import LocalFilePreview from './LocalFilePreview';
@@ -677,6 +678,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             uri:account.profile?.avatar??accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},
           }}/>:<View style={styles.heroAvatar}><Ionicons accessible={false} name="person-outline" size={30} color="#3144a5"/></View>}
         </View>
+        {!offline&&<TrackedItems accountHost={accountHost} key={token} request={api} colors={colors}/>}
         <View style={styles.shortcutGrid}>
           {accountShortcuts().map(({id,label,description})=>{
             const [icon,tint]=shortcutIcons[id];

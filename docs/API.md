@@ -1,5 +1,7 @@
 # AuthNJS replacement API
 
+[Tracked items](TRACKED_ITEMS.md) covers app permissions, updates, history, sharing and alerts.
+
 The maintained identity and storage provider runs under `services/api`. Use the [hosted developer guide](https://id.xcenter.it/docs) and [SDK reference](https://id.xcenter.it/docs/sdk) for app integration.
 
 ## Implemented HTTP contracts

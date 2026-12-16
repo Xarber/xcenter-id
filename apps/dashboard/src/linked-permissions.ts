@@ -11,6 +11,8 @@ export const permissionLabels = {
   calendars_write:'Write selected calendars',
   contacts_read:'Read selected address books',
   contacts_write:'Write selected address books',
+  tracked_own:'Manage this app’s tracked items',tracked_read:'Read selected apps’ tracked items',
+  tracked_write:'Update selected apps’ tracked items',tracked_read_all:'Read all tracked items',tracked_write_all:'Update all tracked items',
   files_read: 'Read account files',
   files_write: 'Read and write account files',
   shared_files_read: 'Read files shared with you',
@@ -28,7 +30,7 @@ export const administrativePermission = (item: LinkedPermission) =>
   item.scope === 'account_manage' || item.scope === 'account_overview';
 
 export const riskyPermission = (scope: LinkedPermission['scope']) =>
-  scope === 'account_manage' || scope === 'files_write' || scope === 'calendars_write' || scope === 'contacts_write';
+  ['tracked_read_all','tracked_write_all','tracked_write'].includes(scope) || scope === 'account_manage' || scope === 'files_write' || scope === 'calendars_write' || scope === 'contacts_write';
 
 export const linkedPermissionPath = (client: string) =>
   'connected-apps/' + encodeURIComponent(client) + '/permissions';

@@ -429,6 +429,7 @@ public final class XIDIncomingDocumentSubscriber:
     didFinishLaunchingWithOptions launchOptions:
       [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    XIDItemRefresh.register()
     if let url = launchOptions?[.url] as? URL {
 
       NSLog(

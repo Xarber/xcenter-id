@@ -1,3 +1,4 @@
+import UserNotifications
 import ExpoModulesCore
 import UIKit
 import UniformTypeIdentifiers
@@ -5,6 +6,25 @@ import UniformTypeIdentifiers
 public class XIDFileDropModule: Module {
   public func definition() -> ModuleDefinition {
     Name("XIDFileDrop")
+
+    AsyncFunction("scheduleItemAlerts") { (endpoint: String, ticket: String) in
+      try XIDItemRefresh.enable(endpoint: endpoint, ticket: ticket)
+    }
+
+    AsyncFunction("enableItemAlerts") { (promise: Promise) in
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        promise.resolve(granted)
+      }
+    }
+
+    AsyncFunction("postItemAlert") { (body: String, promise: Promise) in
+      let content = UNMutableNotificationContent()
+      content.title = "X-Center ID"
+      content.body = body
+      content.sound = .default
+      let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+      UNUserNotificationCenter.current().add(request) { error in promise.resolve(error == nil) }
+    }
 
     Function("getBuildIdentity") {
       let info = Bundle.main.infoDictionary ?? [:]

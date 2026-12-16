@@ -79,7 +79,7 @@ export function openFriends(database,available=()=>true) {
       const now=Date.now();
       db.prepare('DELETE FROM friend_requests WHERE sender=? AND created<?').run(owner,now-7*86400_000);
       if(db.prepare('SELECT count(*) AS n FROM friend_requests WHERE sender=?').get(owner).n>=30)return;
-      db.prepare('INSERT OR IGNORE INTO friend_requests VALUES(?,?,?,?)').run(randomUUID(),owner,target,now);
+      return db.prepare('INSERT OR IGNORE INTO friend_requests VALUES(?,?,?,?)').run(randomUUID(),owner,target,now).changes>0;
     },
     pending:owner=>db.prepare('SELECT id,sender FROM friend_requests WHERE recipient=? AND created>? ORDER BY created DESC LIMIT 100').all(owner,Date.now()-7*86400_000).filter(item=>available(item.sender)),
     answer(owner,id,accept){
@@ -104,7 +104,7 @@ export function openFriends(database,available=()=>true) {
   };
 }
 
-export function createFriendRoutes({accounts,friends,contactReference,onRemove}) {
+export function createFriendRoutes({accounts,friends,contactReference,onRemove,onRequest}) {
   const send=(res,status,result)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(result));
   return async (req,res,path)=>{
     const user=accounts.current(req);
@@ -145,7 +145,8 @@ export function createFriendRoutes({accounts,friends,contactReference,onRemove})
     if(path.endsWith('/request')){
       const name=typeof input?.username==='string'?input.username.trim().toLowerCase():'';
       if(!isUsername(name))return send(res,422,{error:'Enter a valid username.'});
-      friends.request(user.owner,accounts.ownerForUsername(name));
+      const target=accounts.ownerForUsername(name);
+      if(friends.request(user.owner,target))onRequest?.(target);
       return send(res,202,{ok:true});
     }
     if(path.endsWith('/respond')){

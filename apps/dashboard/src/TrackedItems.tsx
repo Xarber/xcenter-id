@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import {useEffect,useRef,useState} from 'react';
+import {View,Text,Pressable,TextInput,Linking,Platform,PermissionsAndroid} from 'react-native';
+import {Ionicons} from '@expo/vector-icons';
+import {requireNativeView} from 'expo';
+import {requireOptionalNativeModule} from 'expo-modules-core';
+
+type Field={label:string;value:string|boolean|number;icon:string};
+type Data={name:string;icon:string;battery?:number|null;location?:{latitude:number;longitude:number}|null;fields:Field[]};
+type Item={id:string;client:string;revision:number;updated:number;actor:string;from?:string;data:Data;sharedWith?:string[];
+  alerts?:{mode:string;low:number;until_ms:number;left_count:number;seen:number}};
+type App={client:string;name:string};
+type Listing={events:{kind:string;pending:number}[];pushKey:string;items:Item[];apps:App[];friends:{id:string;name:string}[];grants:{reader:string;target:string;mode:string}[]};
+type Props={accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string}};
+const icons=['cube','bicycle','car','headset','key','bag','phone-portrait','watch','location','speedometer','thermometer','battery-half','information-circle'] as const;
+const glyph=(name:string)=>icons.find(x=>x===name)??'cube';
+const modes=[['off','Off'],['once','Once'],['three','Next 3'],['hour','1 hour'],['hours3','3 hours'],['day','1 day'],['always','Always']];
+const native=Platform.OS!=='web'?requireOptionalNativeModule('XIDFileDrop'):null;
+let ItemMap:React.ComponentType<{point:number[];style:{height:number}}>|undefined;
+if(Platform.OS==='ios'&&requireOptionalNativeModule('XIDItemMap')){
+  try{ItemMap=requireNativeView('XIDItemMap');}catch{}
+}
+async function enableAlerts(){
+  if(Platform.OS==='web')return 'Notification' in window&&await Notification.requestPermission()==='granted';
+  if(Platform.OS==='android')return !!native?.postItemAlert&&(Number(Platform.Version)<33||
+    await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS)==='granted');
+  return !!await native?.enableItemAlerts?.();
+}
+async function alertUser(message:string){
+  if(Platform.OS==='web'){
+    if(!('Notification' in window)||Notification.permission!=='granted')return false;
+    const sw=await navigator.serviceWorker?.getRegistration();
+    if(sw)await sw.showNotification('X-Center ID',{body:message});
+    else new Notification('X-Center ID',{body:message});
+    return true;
+  }
+  return !!await native?.postItemAlert?.(message);
+}
+export default function TrackedItems({accountHost,request,colors:c}:Props){
+  const [list,setList]=useState<Listing>(),[selected,select]=useState(''),[edit,setEdit]=useState<Item>(),
+    [history,setHistory]=useState<Item[]>([]),[reader,setReader]=useState(''),[error,report]=useState(''),
+    [busy,setBusy]=useState(false),[lat,setLat]=useState(''),[lon,setLon]=useState(''),[battery,setBattery]=useState('');
+  const endpoint='tracked-items';
+  const epoch=useRef(0);
+  const notified=useRef(new Set<string>());
+  async function refresh(){
+    const version=++epoch.current;
+    const result:Listing=await request(endpoint);
+    if(version!==epoch.current)return;
+    setList(result);
+    for(const event of result.events){
+      if(!event.pending||version!==epoch.current)continue;
+      if(await alertUser(event.kind==='friends'?'New friend request.':'Connected app access changed.').catch(()=>false))
+        await request(endpoint,{action:'account-alert',...event});
+    }
+    for(const item of result.items){
+      const a=item.alerts,key=item.id+'/'+item.revision;
+      if(!a||item.revision<=a.seen||notified.current.has(key))continue;
+      const low=a.low&&item.data.battery!=null&&item.data.battery<=20;
+      const updates=a.mode!=='off';
+      if(!low&&!updates)continue;
+      if(version!==epoch.current)return;
+      if(await alertUser(low?'A tracked item has low battery.':'A tracked item was updated.').catch(()=>false)){
+        notified.current.add(key);
+        await request(endpoint,{action:'ack',id:item.id,revision:item.revision});
+      }
+    }
+  }
+  useEffect(()=>{
+    const run=()=>void refresh().catch(()=>report('Could not refresh tracked items.'));
+    run();const timer=setInterval(run,60000);
+    return ()=>{++epoch.current;clearInterval(timer);};
+  },[]);
+  async function change(input:object){
+    setBusy(true);report('');
+    try{
+      const response=await request(endpoint,input);
+      if(response.id){select(response.id);setEdit(undefined);setHistory([]);}
+      await refresh();
+    }catch(e){report(e instanceof Error?e.message:'Could not save changes.');}
+    finally{setBusy(false);}
+  }
+  async function configureAlerts(enabled:boolean,payload:object){
+    if(enabled&&!await enableAlerts().catch(()=>false))return report('Notifications are unavailable or disabled on this device.');
+    let pushError=false;
+    if(Platform.OS==='web'&&enabled){
+      try{
+        const reg=await navigator.serviceWorker?.getRegistration();
+        if(reg?.pushManager){
+          const sub=await reg.pushManager.getSubscription()??await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:list!.pushKey});
+          await request(endpoint,{action:'subscribe',endpoint:sub.endpoint});
+        }else pushError=true;
+      }catch{pushError=true;}
+    }
+    if(native?.scheduleItemAlerts&&enabled){
+      try{
+        if(!accountHost)throw new Error('No account host');
+        const {ticket}=await request(endpoint,{action:'poll-ticket'});
+        await native.scheduleItemAlerts(accountHost+'/account/tracked-items',ticket);
+      }catch{pushError=true;}
+    }
+    await change(payload);
+    if(pushError)report('Background alerts unavailable. Keep the dashboard open.');
+  }
+  function start(item?:Item){
+    setEdit(item??{id:'',client:'',revision:0,updated:0,actor:'',data:{name:'',icon:'cube',fields:[]}});
+    setLat(String(item?.data.location?.latitude??''));setLon(String(item?.data.location?.longitude??''));setBattery(String(item?.data.battery??''));report('');
+  }
+  const row={flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8} as const;
+  const title={fontSize:17,fontWeight:'600',color:c.ink} as const;
+  const text={color:c.muted,fontSize:14};
+  const button=(label:string,press:()=>void,on=false,icon?:string)=><Pressable key={label} disabled={busy} accessibilityRole="button" accessibilityState={{selected:on}} onPress={press}
+    style={({pressed})=>({...row,minHeight:44,paddingHorizontal:12,borderRadius:14,opacity:pressed||busy?0.65:1,backgroundColor:on?c.accent:'transparent',borderWidth:1,borderColor:c.line})}>
+    {icon&&<Ionicons name={glyph(icon)} size={18} color={on?'white':c.accent}/>}<Text style={{color:on?'white':c.ink}}>{label}</Text></Pressable>;
+  const field=(label:string,value:string,set:(next:string)=>void)=><TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={c.muted} value={value} onChangeText={set}
+    style={{minHeight:44,minWidth:100,flexGrow:1,borderWidth:1,borderColor:c.line,color:c.ink,borderRadius:12,paddingHorizontal:10}}/>;
+  const name=(id:string)=>id==='@dashboard'?'X-Center ID':list?.apps.find(a=>a.client===id)?.name??id;
+  function details(item:Item){
+    const {battery,location,fields}=item.data;
+    const coords=location&&[location.latitude,location.longitude].join(',');
+    return <View style={{gap:6}}>
+      <Text style={text}>{new Date(item.updated).toLocaleString()} · {item.from?'@'+item.from:name(item.actor)}</Text>
+      {battery!=null&&<Text style={text}>Battery · {battery}%</Text>}
+      {fields.map((f,i)=><View key={i} style={row}><Ionicons name={glyph(f.icon)} size={18} color={c.accent}/><Text style={text}>{f.label} · {String(f.value)}</Text></View>)}
+      {ItemMap&&location&&item.revision===list?.items.find(i=>i.id===item.id)?.revision&&<ItemMap point={[location.latitude,location.longitude]} style={{height:190}}/>}
+      {coords&&button('View on map · '+coords,()=>void Linking.openURL(Platform.OS==='ios'?'https://maps.apple.com/?ll='+coords+'&q='+encodeURIComponent(item.data.name):
+        'https://www.openstreetmap.org/?mlat='+location.latitude+'&mlon='+location.longitude),false,'location')}
+    </View>;
+  }
+  const data=edit?.data;
+  const patch=(changes:Partial<Data>)=>edit&&setEdit({...edit,data:{...edit.data,...changes}});
+  const picker=(value:string,set:(v:string)=>void)=><View style={row}>{icons.map(icon=><Pressable accessibilityRole="button" accessibilityLabel={icon} accessibilityState={{selected:value===icon}} key={icon} onPress={()=>set(icon)} style={{padding:11}}>
+    <Ionicons name={icon} size={22} color={value===icon?c.accent:c.muted}/></Pressable>)}</View>;
+  return <View style={{gap:12,padding:16,borderRadius:20,borderWidth:1,borderColor:c.line}}>
+    <View style={{...row,justifyContent:'space-between'}}><Text style={title}>Tracked items</Text>{!edit&&button('Add item',()=>start())}</View>
+    {error&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
+    {edit&&data?<View style={{gap:10}}>
+      {field('Item name',data.name,name=>patch({name}))}{picker(data.icon,icon=>patch({icon}))}
+      {field('Battery (%)',battery,setBattery)}<View style={row}>{field('Latitude',lat,setLat)}{field('Longitude',lon,setLon)}</View>
+      {data.fields.map((f,i)=>{
+        const update=(changes:Partial<Field>)=>patch({fields:data.fields.map((v,j)=>j===i?{...v,...changes}:v)});
+        return <View key={i} style={{gap:8}}>{field('Label',f.label,label=>update({label}))}{field('Value',String(f.value),value=>update({value}))}
+          {picker(f.icon,icon=>update({icon}))}{button('Remove field',()=>patch({fields:data.fields.filter((_,j)=>i!==j)}))}</View>;
+      })}
+      <View style={row}>{button('Add field',()=>patch({fields:[...data.fields,{label:'',value:'',icon:'information-circle'}]}))}
+      {button('Cancel',()=>setEdit(undefined))}{button('Save',()=>{
+        if(!!lat.trim()!==!!lon.trim()||![lat,lon,battery].every(v=>Number.isFinite(Number(v))))return report('Enter valid coordinates and battery level.');
+        void change({action:'save',id:edit.id||undefined,revision:edit.revision,data:{...data,battery:battery.trim()?Number(battery):null,location:lat.trim()?{latitude:Number(lat),longitude:Number(lon)}:null}});
+      },true)}</View>
+    </View>:list&&<>
+      {!list.items.length&&<Text style={text}>Add an item or connect an app to see its latest location and battery.</Text>}
+      {list.items.map(item=><View key={item.id} style={{gap:10,borderTopWidth:1,borderColor:c.line,paddingTop:10}}>
+        <Pressable accessibilityRole="button" accessibilityState={{expanded:selected===item.id}} onPress={()=>{select(selected===item.id?'':item.id);setHistory([]);}} style={{...row,minHeight:44}}>
+          <Ionicons name={glyph(item.data.icon)} size={23} color={c.accent}/><View style={{flex:1}}><Text style={title}>{item.data.name}</Text><Text style={text}>{item.from?'Shared by @'+item.from:name(item.client)}{item.data.battery!=null?' · '+item.data.battery+'%':''}</Text></View>
+          <Ionicons name={selected===item.id?'chevron-up':'chevron-down'} size={18} color={c.muted}/>
+        </Pressable>
+        {selected===item.id&&<>{details(item)}{!item.from&&<>
+          <View style={row}>{button('Update',()=>start(item))}{button(history.length?'Earlier updates':'History',()=>void request(endpoint+'?id='+item.id+'&before='+(history.at(-1)?.revision??Number.MAX_SAFE_INTEGER)).then(r=>{if(!r.history.length)report('No earlier updates.');else setHistory([...history,...r.history]);}).catch(()=>report('History unavailable.')))}</View>
+          {history.map(h=><View key={h.revision}><Text style={title}>{h.data.name}</Text>{details(h)}</View>)}
+          {!!list.friends.length&&<><Text style={title}>Share latest details with friends</Text><View style={row}>{list.friends.map(p=>{
+            const enabled=item.sharedWith?.includes(p.id);
+            return button('@'+p.name,()=>void change({action:'share',id:item.id,friend:p.id,enabled:!enabled}),enabled);
+          })}</View></>}
+          <Text style={title}>Notifications</Text>
+          <Text style={text}>Choose how long to receive updates. The dashboard checks while open.</Text>
+          <View style={row}>{[['low','Low battery (20%)'],...modes].map(([mode,label])=>{
+            const low=!!item.alerts?.low,current=item.alerts?.left_count===0||(item.alerts?.until_ms&&item.alerts.until_ms<=Date.now())?'off':item.alerts?.mode??'off';
+            return button(label,async()=>{
+              const next=mode==='low'?current:mode,warn=mode==='low'?!low:low;
+              await configureAlerts(warn||next!=='off',{action:'alerts',id:item.id,mode:next,low:warn});
+            },mode==='low'?low:current===mode);
+          })}</View>
+        </>}</>}
+      </View>)}
+      <Text style={title}>Account notifications</Text>
+      <View style={row}>{[['friends','Friend requests'],['apps','Connected app changes']].map(([kind,label])=>{
+        const enabled=list.events.some(e=>e.kind===kind);
+        return button(label,()=>void configureAlerts(!enabled,{action:'account-alert',kind,enabled:!enabled}),enabled);
+      })}</View>
+      {!!list.apps.length&&<><Text style={title}>Access across apps</Text><Text style={text}>Choose the app receiving access. Its sign-in permissions also apply.</Text>
+        <View style={row}>{list.apps.map(a=>button(a.name,()=>setReader(reader===a.client?'':a.client),reader===a.client))}</View>
+        {reader&&[{client:'@dashboard',name:'X-Center ID'},...list.apps].filter(a=>a.client!==reader).map(a=>{
+          const mode=list.grants.find(g=>g.reader===reader&&g.target===a.client)?.mode??'off';
+          return <View key={a.client} style={{gap:6}}><Text style={text}>{a.name}</Text><View style={row}>{['off','read','write'].map((m,i)=>button(['Off','Read','Read and update'][i],()=>void change({action:'grant',reader,target:a.client,mode:m}),mode===m))}</View></View>;
+        })}</>}
+    </>}
+  </View>;
+}

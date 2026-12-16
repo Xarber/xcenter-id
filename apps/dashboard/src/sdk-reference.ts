@@ -1,4 +1,4 @@
-export const sdkSource = 'https://github.com/Xarber/xcenter-id-sdk/tree/aa2e5128357d533c8d1205881b259e92055c24ef';
+export const sdkSource = 'https://github.com/Xarber/xcenter-id-sdk/tree/834b08f0f2fa3b834fcde954aa9f3d6d0cee9081';
 
 export const groups = {
   setup: 'Setup & configuration',
@@ -172,6 +172,25 @@ const profile: Reference[] = [
   {group:'profile',id:'server-user-info',title:'Bind UserInfo to a subject',signature:'auth.userInfo(accessToken, subject) → Promise<UserInfo>',description:'Fetches UserInfo and checks that its subject matches the previously authenticated subject. Use after a Node token refresh if you need updated claims.',
     access:'User access token',flow:['Access token and known subject','Fetch and bind UserInfo','Profile for the expected account'],args:[['accessToken','string','Access token from the active product session.'],subject],
     example:'const identity = await auth.userInfo(tokens.access_token, saved.subject);',output:userInfo,related:'refresh'},
+  {group:'profile',id:'tracked-list',title:'List tracked items',signature:'user.trackedItems.list(options?) → Promise<{items}>',
+    description:'Returns the latest details visible to this app. For selected sources, choose the receiving app and each source in Home → Tracked items → Access across apps. Global access includes manual items.',
+    access:'tracked_own, tracked_read or tracked_read_all',flow:['User consent','Filter by source','Latest item snapshots'],args:[signal],
+    example:'const {items} = await user.trackedItems.list();',output:'{"items":[]}',related:'tracked-create'},
+  {group:'profile',id:'tracked-create',title:'Create a tracked item',signature:'user.trackedItems.create(data, options?) → Promise<{id, revision}>',
+    description:'Creates an item in this app’s container. Each update stores a full snapshot against account storage.',
+    access:'tracked_own',flow:['Name and details','Create in own container','Item ID and revision'],
+    args:[['data','TrackedData','Name required. Optional icon, battery (0–100), location with latitude and longitude, and up to 32 fields with label, icon and text, boolean or numeric value.'],signal],
+    example:'const {id, revision} = await user.trackedItems.create({name:"Bike", icon:"bicycle"});',output:JSON.stringify({id:mockId,revision:1}),related:'tracked-update'},
+  {group:'profile',id:'tracked-update',title:'Update a tracked item',signature:'user.trackedItems.update(id, revision, data, options?) → Promise<{id, revision}>',
+    description:'The server resolves the original container by item ID. A selected source must allow updates. Global writes require separate global read and write consent. On revision conflict refresh before retrying.',
+    access:'tracked_own, tracked_read + tracked_write or tracked_read_all + tracked_write_all',flow:['ID and revision','Check scope and owner','New revision'],
+    args:[['id','string','Item UUID'],['revision','number','Last known revision'],['data','Partial<TrackedData>','Changed properties only. Fields replace the entire list.'],signal],
+    example:'const result = await user.trackedItems.update(id, revision, {battery:57});',output:JSON.stringify({id:mockId,revision:2}),related:'tracked-history'},
+  {group:'profile',id:'tracked-history',title:'Read tracked item history',signature:'user.trackedItems.history(id, options?) → Promise<{history}>',
+    description:'Reads up to 50 full snapshots newest first, including the writer, server timestamp in milliseconds and original app.',
+    access:'tracked_own, tracked_read or tracked_read_all',flow:['Item ID','Verify current grant','History page'],
+    args:[['id','string','Item UUID'],['options.before?','number','Exclusive revision boundary. Use the last revision for older updates.'],signal],
+    example:'const {history} = await user.trackedItems.history(id, {before:10});',output:'{"history":[]}',related:'tracked-list'},
   {group:'profile',id:'friends',title:'List consented friends',signature:'user.friends(options?) → Promise<{friends}>',description:'Reads accepted friends. The friend’s app-specific sub is returned only when the friend also linked this registration. Store only the identifiers needed by your integration.',
     access:'friends',flow:['User grants Friends','Look up accepted friends','Handles and linked-app subjects'],args:[signal],
     example:'const {friends} = await user.friends();\nconst linkedFriends = friends.filter(friend => friend.sub);',output:'{"friends":[{"username":"morgan","sub":"friend-pairwise-subject"},{"username":"riley"}]}',variants:platformData,related:'user-info'},
