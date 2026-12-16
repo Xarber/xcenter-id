@@ -16,3 +16,8 @@ test('a stalled reset releases the navigation queue',async()=>{
     signal.addEventListener('abort',()=>reject(signal.reason));
   }),5),{name:'AbortError'});
 });
+
+test('a transport ignoring abort cannot block later navigation',async()=>{
+  await assert.rejects(resetFileScope(()=>new Promise(()=>{}),5),{name:'AbortError'});
+  await resetFileScope(async()=>({ok:true}));
+});
