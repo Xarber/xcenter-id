@@ -9148,3 +9148,26 @@ Next run, verify the native reset timeout and cached ordinary Files fallback dur
 - Continue Advanced Data Protection: ordinary accounts receive server-managed encryption by default; opt-in protected data is encrypted to app-held local keys that X-Center never stores. Audit all user data coverage and recovery implications.
 - Audit OTA channels, eligibility and update status.
 - Make identity, mail and peer service domains configurable without changing the current domains. Replace hardcoded `id.xcenter.it` references with configured issuer/service endpoints, including peer leases (`lease.host`). Route legacy mail domains through configuration for later migration. Update SDK and docs; do not change domains now.
+
+### AUTHN-349 — Desktop window placement · Queued
+
+Center the desktop window on the active display at launch. Reduce its default height slightly to better match the screenshot proportions while respecting the display work area and saved window bounds.
+
+### AUTHN-350 — Tracked items and notifications · Implemented
+
+- Allow apps and X-Center ID to create tracked items in account app containers. Discover authorized items in the main dashboard. Support manual updates and updates by authorized apps.
+- Provide permissions for an app to manage its own items. For each specified other app, provide separate read and write permissions. Writing requires read access and explicit additional consent. Show each target app in authorization and enforce both permissions on the server for every request. Also provide separate global Read all tracked items and Write all tracked items permissions, each with explicit consent. Global writes require global read access. The server resolves the owning app and routes updates to its container so clients can use one API without implementing app-specific lookups. Preserve ownership and audit the requesting app on each write.
+- Track location, battery, name, icon and full update history. Support sharing with other users and custom typed data fields with icons selected from an icon set.
+- Use native Apple maps where supported. Evaluate a free map provider for other platforms if Google Maps requires a paid key.
+- Add web/PWA notifications and supported native notifications across the app. Consider friend requests and authentication requests. For each item, allow low battery and found/data updated notifications with one, three, one hour, three hours, one day or indefinite delivery options.
+- Evaluate native background refresh and local notifications without paid developer services. Respect platform scheduling limits and user consent.
+
+Implementation 109600b, SDK testing 834b08f and 1825de8. See [Tracked items](TRACKED_ITEMS.md). Includes optional friend request and linked-app change alerts. Personal location sharing remains separate.
+
+Verification on macOS, 2026-12-16. API 148 passed, unrelated HEVC test skipped. Dashboard 78 passed, TypeScript passed. SDK 22 passed including Chrome with existing dependencies. Swift syntax parsed only. Synthetic HTTP tests exercise target and global grants, trust changes, history, sharing, quota accounting, stale revisions, unlink and notification polling. Web Push transport was mocked. Local UADS validation blocked by missing Python jsonschema. No new tooling installed.
+
+Next verify real consent, map rendering and notification delivery on browser, installed PWA, iOS and Android using a matched production deployment and builds. Native background scheduling is best effort for the last configured account. No release or deployment in this batch.
+
+### AUTHN-351 — Future location sharing · Queued
+
+Explore consensual location sharing with profile data, the originating device, last update time, timed hiding and labeled bookmarked locations. Keep interfaces extensible for this future feature.
