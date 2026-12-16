@@ -1,4 +1,4 @@
-import {app, clipboard, BrowserWindow, dialog, Menu, session, shell, Tray, nativeImage, ipcMain, Notification, net} from 'electron';
+import {screen, app, clipboard, BrowserWindow, dialog, Menu, session, shell, Tray, nativeImage, ipcMain, Notification, net} from 'electron';
 import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links.mjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {readFile,access} from 'node:fs/promises';
@@ -546,8 +546,11 @@ function createWindow(accountSession,{
   onExpectedClose=null
 }={}) {
   runningDashboard=null;
+  const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const width=Math.min(1200,area.width),height=Math.min(760,Math.round(area.height*0.92));
   window = new BrowserWindow({
-    title: 'X-Center ID', width: 1200, height: 860, minWidth: 420, minHeight: 520, show: false,
+    title: 'X-Center ID', width,height,x:area.x+Math.round((area.width-width)/2),y:area.y+Math.round((area.height-height)/2),
+    minWidth:Math.min(420,width),minHeight:Math.min(520,height), show: false,
     autoHideMenuBar: !mac, backgroundColor: '#101c36',
     webPreferences: {
       session: accountSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
