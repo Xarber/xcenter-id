@@ -181,6 +181,7 @@ test('GLB preview uses only embedded geometry and applies static scene transform
     const padded=Buffer.from(json.padEnd(Math.ceil(json.length/4)*4,' '));
     const binary=Buffer.alloc(animated?68:36);
     [0,0,0,1,0,0,0,2,0].forEach((value,i)=>binary.writeFloatLE(value,i*4));
+    if(document.materials?.[0]?.emissiveFactor)binary.fill(255,0,3);
     if(animated)[0,1,0,0,0,4,0,0].forEach((value,i)=>binary.writeFloatLE(value,36+i*4));
     const header=Buffer.alloc(20);
     header.write('glTF');header.writeUInt32LE(2,4);header.writeUInt32LE(28+padded.length+binary.length,8);
@@ -208,6 +209,18 @@ test('GLB preview uses only embedded geometry and applies static scene transform
   assert.equal(model.animation.duration,1);
   assert.equal(model.animation.frames.length,12);
   assert.ok(model.animation.frames.at(-1)[0][0][0]>model.animation.frames[0][0][0][0]);
+  const painted=structuredClone(doc);
+  painted.extensionsRequired=['KHR_materials_unlit'];
+  painted.meshes[0].primitives[0].attributes.COLOR_0=1;
+  painted.accessors.push({bufferView:0,componentType:5121,normalized:true,count:3,type:'VEC4'});
+  painted.meshes[0].primitives[0].material=0;
+  painted.materials=[{pbrMetallicRoughness:{metallicFactor:.7,roughnessFactor:.4},
+    emissiveFactor:[.1,.2,.3],extensions:{KHR_materials_unlit:{}}}];
+  const output=previewModel(glb(painted),'paint.glb');
+  assert.deepEqual(output.colors,[[1/3,1/3,1/3,0]]);
+  assert.deepEqual(output.surfaces,[{metal:.7,rough:.4,emissive:[.1,.2,.3],unlit:true}]);
+  painted.accessors[1].count=2;
+  assert.throws(()=>previewModel(glb(painted),'paint.glb'),/unsupported or invalid/);
   doc.buffers[0].uri='https://invalid.example/geometry.bin';
   assert.throws(()=>previewModel(glb(doc),'example.glb'),/unsupported or invalid/);
 });

@@ -36,15 +36,18 @@ function multiply(left,right){
   });
 }
 
-function geometry(doc,bin,index,type,float=type!=='SCALAR'){
+function geometry(doc,bin,index,type,float=type!=='SCALAR',color=false){
   if(!unsigned(index))throw error();
   const accessor=doc.accessors?.[index];
   const view=doc.bufferViews?.[accessor?.bufferView];
-  if(!accessor||!view||view.buffer!==0||accessor.type!==type||accessor.sparse||accessor.normalized||
+  if(!accessor||!view||view.buffer!==0||accessor.type!==type||accessor.sparse||(!color&&accessor.normalized)||
     !unsigned(accessor.count)||accessor.count>geometryLimit*3)throw error();
   const component=accessor.componentType;
   const bytes={5121:1,5123:2,5125:4,5126:4}[component];
-  if(!bytes||(float?component!==5126:component===5126))throw error();
+  if(color){
+    if(!['VEC3','VEC4'].includes(type)||!bytes||
+      !(component===5126&&!accessor.normalized||[5121,5123].includes(component)&&accessor.normalized===true))throw error();
+  }else if(!bytes||(float?component!==5126:component===5126))throw error();
   const components={SCALAR:1,VEC3:3,VEC4:4}[type];
   const size=bytes*components;
   const stride=view.byteStride??size;
@@ -57,6 +60,8 @@ function geometry(doc,bin,index,type,float=type!=='SCALAR'){
     read:i=>{
       if(!unsigned(i)||i>=accessor.count)throw error();
       const at=base+offset+i*stride;
+      if(color&&component!==5126)return Array.from({length:components},(_,c)=>
+        bin.readUIntLE(at+bytes*c,bytes)/(bytes===1?255:65535));
       if(float)return components===1?bin.readFloatLE(at):Array.from({length:components},(_,component)=>bin.readFloatLE(at+4*component));
       return bin.readUIntLE(at,bytes);
     },
@@ -91,9 +96,13 @@ function trackValue(track,time){
   const before=values[next-1],after=values[next];
   if(step)return before;
   const weight=(time-times[next-1])/(times[next]-times[next-1]);
-  const flip=path==='rotation'&&before.reduce((dot,v,i)=>dot+v*after[i],0)<0?-1:1;
-  const value=before.map((v,i)=>v*(1-weight)+flip*after[i]*weight);
-  if(path!=='rotation')return value;
+  if(path!=='rotation')return before.map((v,i)=>v*(1-weight)+after[i]*weight);
+  const a=Math.hypot(...before),b=Math.hypot(...after);
+  if(!a||!b)throw error();
+  const dot=before.reduce((sum,v,i)=>sum+v*after[i],0)/(a*b);
+  const angle=Math.acos(Math.min(1,Math.abs(dot)));
+  const factor=t=>angle<1e-5?t:Math.sin(t*angle)/Math.sin(angle);
+  const value=before.map((v,i)=>v/a*factor(1-weight)+Math.sign(dot||1)*after[i]/b*factor(weight));
   const norm=Math.hypot(...value);
   if(!norm)throw error();
   return value.map(v=>v/norm);
@@ -106,7 +115,7 @@ export function parseGlb(bytes,{preview=false}={}){
     bytes.readUInt32LE(jsonEnd)!==bytes.length-jsonEnd-8)throw error();
   const bin=bytes.subarray(jsonEnd+8);
   const doc=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(20,jsonEnd)));
-  if(doc?.asset?.version!=='2.0'||doc.extensionsRequired?.length||doc.buffers?.length!==1||
+  if(doc?.asset?.version!=='2.0'||!Array.isArray(doc.extensionsRequired??[])||doc.extensionsRequired?.some(name=>name!=='KHR_materials_unlit')||doc.buffers?.length!==1||
     doc.buffers[0].uri||!unsigned(doc.buffers[0].byteLength)||doc.buffers[0].byteLength>bin.length||
     bin.length-doc.buffers[0].byteLength>3)throw error();
   const roots=doc.scenes?.[doc.scene??0]?.nodes;
@@ -115,7 +124,7 @@ export function parseGlb(bytes,{preview=false}={}){
   const tracks=preview?animationTracks(doc,bin):[];
   const duration=Math.max(0,...tracks.map(track=>track.times.at(-1)));
   function frame(time,limit){
-    const faces=[],colors=[];
+    const faces=[],colors=[],surfaces=[];
     const overrides=new Map();
     for(const track of tracks)overrides.set(track.node,{...overrides.get(track.node),[track.path]:trackValue(track,time)});
     let countFaces=0,visits=0;
@@ -138,12 +147,29 @@ export function parseGlb(bytes,{preview=false}={}){
             return numberList([0,1,2].map(axis=>
               x*transform[axis]+y*transform[axis+4]+z*transform[axis+8]+transform[axis+12]),3);
           }
-          const material=doc.materials?.[primitive.material]?.pbrMetallicRoughness?.baseColorFactor;
-          const color=material?numberList(material,4).map(value=>Math.max(0,Math.min(1,value))):null;
+          const material=doc.materials?.[primitive.material];
+          const pbr=material?.pbrMetallicRoughness;
+          const unit=value=>{
+            if(!Number.isFinite(value)||value<0||value>1)throw error();
+            return value;
+          };
+          const surface=material?{
+            metal:unit(pbr?.metallicFactor??1),rough:unit(pbr?.roughnessFactor??1),
+            emissive:numberList(material.emissiveFactor??[0,0,0],3).map(unit),
+            unlit:!!material.extensions?.KHR_materials_unlit
+          }:null;
+          const colorIndex=primitive.attributes.COLOR_0;
+          const vertexColors=colorIndex===undefined?null:geometry(doc,bin,colorIndex,doc.accessors?.[colorIndex]?.type,true,true);
+          if(vertexColors&&vertexColors.count!==positions.count)throw error();
+          const color=material||vertexColors?numberList(pbr?.baseColorFactor??[1,1,1,1],4).map(unit):null;
           for(let i=0;i<count;i+=3){
             if(countFaces++>=limit)continue;
             faces.push([vertex(i),vertex(i+1),vertex(i+2)]);
-            colors.push(color);
+            surfaces.push(surface);
+            if(vertexColors){
+              const samples=[i,i+1,i+2].map(n=>vertexColors.read(indices?indices.read(n):n));
+              colors.push(color.map((value,c)=>value*samples.reduce((sum,row)=>sum+unit(row[c]??1),0)/3));
+            }else colors.push(color);
           }
         }
       }
@@ -152,7 +178,7 @@ export function parseGlb(bytes,{preview=false}={}){
       for(const child of children)walk(child,transform,depth+1);
     }
     for(const node of roots)walk(node,identity,0);
-    return {faces,colors,countFaces};
+    return {faces,colors,surfaces,countFaces};
   }
   if(!preview)return frame(0,geometryLimit).faces;
   const base=frame(0,geometryLimit);

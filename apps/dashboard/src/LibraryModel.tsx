@@ -1,8 +1,9 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {shadeMaterial,type Surface} from './model-material';
 import {Image} from 'expo-image';
 import {AppState,PanResponder,Pressable,Text,View} from 'react-native';
 
-export type ModelDocument={format:string;dimensions:number[];faces:number;triangles:number[][][];colors?:(number[]|null)[];animation?:{duration:number;frames:number[][][][]}};
+export type ModelDocument={format:string;dimensions:number[];faces:number;triangles:number[][][];colors?:(number[]|null)[];surfaces?:(Surface|null)[];animation?:{duration:number;frames:number[][][][]}};
 
 const initial={yaw:.75,pitch:-.42,zoom:1,x:0,y:0};
 type Camera=typeof initial;
@@ -25,7 +26,7 @@ function modelImage(model:ModelDocument,camera:Camera,frame:number){
       (200+camera.x+x*122*camera.zoom).toFixed(1)+','+(150+camera.y-y*122*camera.zoom).toFixed(1)
     ).join(' ');
     const material=model.colors?.[index];
-    const rgb=material?material.slice(0,3).map(value=>Math.round(value*(.48+.52*light)*255)):[shade,shade+23,shade+39];
+    const rgb=material?shadeMaterial(material,model.surfaces?.[index],normal,light):[shade,shade+23,shade+39];
     return {points,depth:(a[2]+b[2]+c[2])/3,rgb,opacity:material?.[3]??1};
   }).sort((a,b)=>a.depth-b.depth);
   const paths=faces.map(({points,rgb,opacity})=>
@@ -46,7 +47,10 @@ export default function LibraryModel({model,ink='#26384b',accent='#176c97'}:{
   },[animation]);
   useEffect(()=>{
     if(!playing||!animation)return;
-    const started=Date.now();
+    const last=animation.frames.length-1;
+    const startFrame=frame>=0&&frame<last?frame:0;
+    setFrame(startFrame);
+    const started=Date.now()-startFrame/Math.max(1,last)*animation.duration*1000;
     const timer=setInterval(()=>{
       const index=Math.min(animation.frames.length-1,Math.floor((Date.now()-started)/1000/animation.duration*(animation.frames.length-1)));
       setFrame(index);
@@ -81,14 +85,14 @@ export default function LibraryModel({model,ink='#26384b',accent='#176c97'}:{
       <Image source={{uri:image}} contentFit="contain" accessibilityLabel="3D model preview" style={{width:'100%',height:'100%'}}/>
     </View>
     <View style={{flexDirection:'row',flexWrap:'wrap'}}>
-      {animation&&action(playing?'Stop animation':'Play animation',()=>{setFrame(playing?-1:0);setPlaying(!playing);})}
+      {animation&&action(playing?'Pause animation':'Play animation',()=>setPlaying(!playing))}
       {action('Orbit',()=>setPanning(false),!panning)}
       {action('Pan',()=>setPanning(true),panning)}
       {action('Rotate left',()=>setCamera(value=>({...value,yaw:value.yaw-.28})))}
       {action('Rotate right',()=>setCamera(value=>({...value,yaw:value.yaw+.28})))}
       {action('Zoom in',()=>setCamera(value=>({...value,zoom:Math.min(5,value.zoom*1.25)})))}
       {action('Zoom out',()=>setCamera(value=>({...value,zoom:Math.max(.25,value.zoom/1.25)})))}
-      {action('Reset view',()=>{setCamera(initial);setPanning(false);})}
+      {action('Reset view',()=>{setCamera(initial);setPanning(false);setPlaying(false);setFrame(-1);})}
     </View>
     <Text style={{color:ink}}>{model.format} · {model.faces.toLocaleString()} faces · {model.dimensions.map(value=>Number(value.toPrecision(4))).join(' × ')}</Text>
     {model.triangles.length<model.faces&&<Text style={{color:ink}}>Preview displays a subset of the original faces.</Text>}

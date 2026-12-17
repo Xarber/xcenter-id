@@ -76,3 +76,8 @@ Before publishing a queued upload or removing a completed row, the mobile and we
 ### Saved library thumbnails
 
 New Keep downloaded requests inside a folder can save a JPEG thumbnail up to 256 KiB encoded. A failed thumbnail leaves the original usable. The encrypted entry is checked against the file digest and expiry, and removed with the download. The saved photo grid retains the favorites filter. Unavailable entries stay disabled. Earlier downloads without thumbnails use a placeholder until downloaded again. The native grid no longer requests online previews when disconnected. TypeScript, 102 dashboard tests and the Chrome check including thumbnail storage and purge passed. Native and full visual verification remain pending.
+
+### GLB viewer
+Embedded geometry now carries metallic, roughness, emission and unlit factors. Normalized byte, unsigned short and floating vertex colors are averaged per triangle. Rotations use shortest-path spherical interpolation. The shared viewer can pause or restart playback. Flat directional lighting approximates highlights. This is a sampled preview without textures or skinning. Saved model JSON retains surface data on new downloads.
+
+Node 24.14.0 passed 104 dashboard tests and 155 API tests with one skipped fixture. Dashboard type checking and the isolated Chrome offline exercise passed. Tests cover invalid color counts, material propagation, emission and highlights. Visual playback still needs device review.

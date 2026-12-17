@@ -151,5 +151,6 @@ export function previewModel(bytes,name){
   const colors=glb&&indices.map(index=>glb.colors[index]);
   return {format,dimensions,faces:faces.length,triangles,
     ...(colors?.some(Boolean)?{colors}:{}),
+    ...(glb?.surfaces.some(Boolean)?{surfaces:indices.map(index=>glb.surfaces[index])}:{}),
     ...(glb?.frames.length?{animation:{duration:glb.duration,frames:glb.frames.map(normalize)}}:{})};
 }
