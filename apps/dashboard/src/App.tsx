@@ -658,11 +658,21 @@ function NativeAccount() {
         await openOffline(saved.active);
         return;
       }
-      try{await load(saved.active);}
+      const attempt=new AbortController();
+      const deadline=setTimeout(()=>attempt.abort(),12000);
+      try{await load(saved.active,false,attempt.signal);}
       catch(error){
-        if(error instanceof AccountRequestError)throw error;
+        if(activeRef.current!==saved.active)return;
+        if(error instanceof AccountRequestError&&[401,403].includes(error.status)){
+          setNativeOfflineSession(undefined);
+          setOffline(undefined);
+          setToken(null);
+          setAccount(null);
+          throw error;
+        }
+        if(error instanceof AccountRequestError&&![502,503,504].includes(error.status))throw error;
         await openOffline(saved.active);
-      }
+      }finally{clearTimeout(deadline);}
     }).catch(()=>setError('Could not restore your session. Sign in to try again.'))
       .finally(()=>{setRefreshing(false);setLoading(false);});
   },[]);

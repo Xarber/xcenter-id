@@ -144,3 +144,13 @@ export class WebTabMemory{
     return this.routes.get(tab)??'/'+tab;
   }
 }
+
+// These are display routes only. Server checks still decide every privileged
+// read and every mutation. Never optimistically mount approval continuations.
+export function cachedDashboardRoute(url:URL,origin:string){
+  if(!dashboardRoute(url,origin))return false;
+  const page=url.pathname.split('/')[1];
+  if(['admin','developer','support'].includes(page))return false;
+  if(url.search)return page==='files'&&/^\?folder=[a-f0-9-]{36}$/.test(url.search);
+  return true;
+}

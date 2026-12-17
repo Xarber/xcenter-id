@@ -17,7 +17,7 @@ import {desktopAddPasskey} from './desktop-approval.web';
 import ContainerPreferences from './ContainerPreferences.web';
 import Skeleton,{skeletonKind} from './Skeleton.web';
 import {
-  dashboardRoute,sameNestedRoute,routeKey,
+  dashboardRoute,cachedDashboardRoute,sameNestedRoute,routeKey,
   addAccountHref,cancelAddAccount,
   WebTabMemory,webTabIds,type WebTabId
 } from './web-navigation';
@@ -701,8 +701,12 @@ function AccountWebApp(){
     showSkeleton:boolean,
     restoredFolder?:string
   ){
+    const attempt=new AbortController();
+    const cancel=()=>attempt.abort();
+    controller.signal.addEventListener('abort',cancel,{once:true});
+    const timeout=setTimeout(cancel,12000);
     try{
-      const result=await api('me',undefined,'GET',controller.signal);
+      const result=await api('me',undefined,'GET',attempt.signal);
       if(controller.signal.aborted)return;
       if(result.locked||!result.account?.profile||accountIdentity(result.account)!==accountIdentity(account)){
         selectOfflineVaultOwner(!result.locked&&result.account?.profile?result.account.id:undefined,result.sessionExpiresAt);
@@ -715,7 +719,7 @@ function AccountWebApp(){
         try{
           const listing=await api(
             'files?folder='+encodeURIComponent(restoredFolder),
-            undefined,'GET',controller.signal
+            undefined,'GET',attempt.signal
           );
 
           ordinary=!!(
@@ -747,8 +751,20 @@ function AccountWebApp(){
       setAccount(result.account);setRouteFailure('');
     }catch(error){
       if(controller.signal.aborted)return;
-      if(showSkeleton)setRouteFailure(error instanceof Error?error.message:'Could not load this page.');
-    }finally{if(!controller.signal.aborted&&showSkeleton)setRoutePending(false);}
+      if(error instanceof AccountApiError&&[401,403].includes(error.status)){
+        selectOfflineVaultOwner();
+        webAudio.stop();
+        setAccount(null);
+      }else if(!webOffline()&&account?.id&&offlineSessionExpiry(account.id)&&
+        (!(error instanceof AccountApiError)||[502,503,504].includes(error.status))){
+        setServiceUnavailable(true);
+        setDashboardOffline(true);
+      }else if(showSkeleton)setRouteFailure(error instanceof Error?error.message:'Could not load this page.');
+    }finally{
+      clearTimeout(timeout);
+      controller.signal.removeEventListener('abort',cancel);
+      if(!controller.signal.aborted&&showSkeleton)setRoutePending(false);
+    }
   }
   function navigateDashboard(
     url:URL,
@@ -777,8 +793,8 @@ function AccountWebApp(){
     setSidebar(false);setSwitching(false);setNotice('');setDeleteText(null);
     developerPanel.hide();setSampleMode(false);setRenderScreenshots(false);setShowTechnical(false);
     const immediate=!!account?.id&&offlineVaultOwner()===account.id&&!!offlineSessionExpiry(account.id)&&
-      ['/dashboard','/contacts','/calendar','/profile','/files','/devices','/friends','/apps'].includes(url.pathname)&&!url.search;
-    setRouteFailure('');setRoutePending(!immediate);setRefreshing(immediate);setRouteSnapshot(routeKey(url));
+      cachedDashboardRoute(url,location.origin)&&!(restoreTab&&url.pathname==='/files'&&url.search);
+    setRouteFailure('');setRoutePending(!immediate);setRefreshing(immediate&&!webOffline());setRouteSnapshot(routeKey(url));
     window.scrollTo({top:0,behavior:'instant'});
     document.querySelector('.xc-main')?.scrollTo({top:0,behavior:'instant'});
     const restoredFolder=
@@ -1262,7 +1278,7 @@ function AccountWebApp(){
       </Activity>
 
       {offline&&<p role="status">{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files">Reconnect</a></>}</p>}
-      <Fragment key={page==='files'?routeSnapshot+':'+offline:routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:<>{content}{page==='dashboard'&&!offline&&!sampleMode&&<TrackedItems offline={!!offline} key={account.id} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
+      <Fragment key={page==='files'?routeSnapshot+':'+offline:routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:<>{content}{page==='dashboard'&&!sampleMode&&<TrackedItems offline={!!offline} key={account.id+':'+offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
     </main>
     <nav className="xc-bottom" aria-label="Main screens">{[
       ['dashboard','Home',Home],['devices','Devices',Smartphone],['apps','Apps',Grid2X2],['files','Files',FolderOpen],['mail','Mail',Mail],

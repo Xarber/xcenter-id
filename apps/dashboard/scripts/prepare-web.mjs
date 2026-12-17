@@ -37,18 +37,24 @@ self.addEventListener('activate', event => event.waitUntil(caches.keys().then(ke
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (event.request.mode === 'navigate' && (((url.pathname === '/offline-downloads' || url.pathname === '/files') && !url.search) || url.pathname === '/changelog' || url.pathname.startsWith('/changelog/') || url.pathname === '/docs' || url.pathname.startsWith('/docs/'))) {
-    event.respondWith(fetch(event.request).catch(async () => {
-      const cache = await caches.open(CACHE);
-      return await cache.match('/') ?? Response.error();
-    }));
-    return;
-  }
-  if (event.request.mode === 'navigate' && ACCOUNT_PAGE.test(url.pathname)) {
-    event.respondWith(fetch(event.request).catch(async () => {
-      const cache = await caches.open(CACHE);
-      return await cache.match('/') ?? await cache.match('/offline.html') ?? Response.error();
-    }));
+  // Never wait on an unresponsive origin before painting an installed shell.
+  // The account API independently revalidates the session and refreshes data.
+  if (event.request.mode === 'navigate' && (
+    ACCOUNT_PAGE.test(url.pathname) || url.pathname === '/' ||
+    (url.pathname === '/offline-downloads' && !url.search) ||
+    /^\\/(?:docs|changelog)(?:\\/|$)/.test(url.pathname)
+  )) {
+    const auth = /^\\/(?:signin|signup)(?:\\/|$)/.test(url.pathname) ||
+      ['continue','addAccount','request'].some(key => url.searchParams.has(key)) ||
+      (url.pathname === '/' && !!url.search);
+    if (auth) return;
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE).catch(() => null);
+      const shell = await cache?.match('/').catch(() => null);
+      if (shell) return shell;
+      try { return await fetch(event.request); }
+      catch { return await cache?.match('/offline.html') ?? Response.error(); }
+    })());
     return;
   }
   if (url.search || !ASSETS.includes(url.pathname)) return;

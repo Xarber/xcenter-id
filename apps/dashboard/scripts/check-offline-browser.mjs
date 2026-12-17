@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Run with an installed Chrome. Only synthetic accounts and a temporary profile.
-import {spawn} from 'node:child_process';
+import {spawn,execFileSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import ts from 'typescript';
+import {fileURLToPath} from 'node:url';
 
 async function exercise(){
   const storage=await import('/offline-music.web');
@@ -95,15 +96,62 @@ async function exercise(){
   check(!await reopened.load(issuer,owner,local.id),'device removal');
   reopened.close();
   window.fetch=transport;
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=2;
+  const avatar=canvas.toDataURL('image/jpeg');
+  const account={id:owner,profile:{username:'synthetic',hasPicture:true,avatar}};
+  await storage.saveWebDashboardRead(owner,owner+'/screen/me',{account,sessionExpiresAt:expires});
+  await storage.saveWebDashboardRead(owner,owner+'/screen/activity',{events:[{kind:'fixture'}]});
+  await navigator.serviceWorker.register('/service-worker.js');
+  await navigator.serviceWorker.ready;
+  location.replace('/files');
+}
+
+async function coldStart(){
+  const {api,setServiceUnavailable}=await import('/assets/web-account');
+  if(!navigator.serviceWorker.controller)throw Error('Missing worker on navigation');
+  setServiceUnavailable(true);
+  const session=await api('me');
+  const picture=new Image();
+  picture.src=session.account.profile.avatar;
+  await picture.decode();
+  if(picture.width!==2||(await api('activity')).events[0].kind!=='fixture')throw Error('Cold data missing');
+  for(const [path,payload] of [['files/secure/reset',{}],['profile',{}],['admin/accounts'],['protected-vault']]){
+    let denied=false;
+    try{await api(path,payload);}catch{denied=true;}
+    if(!denied)throw Error('Unexpected offline access');
+  }
+  window.fetch=async path=>{
+    if(path!=='/account/me')throw Error('Unexpected probe');
+    return Response.json({...session,account:{...session.account,name:'Refreshed'}});
+  };
+  if((await api('me',undefined,'GET',undefined,true)).account.name!=='Refreshed')throw Error('Probe failed');
 }
 
 const allowed=['pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
+const shell=await mkdtemp(join(tmpdir(),'xid-worker-'));
+await mkdir(join(shell,'assets'));
+for(const name of allowed){
+  const source=await readFile(new URL('../src/'+name+'.ts',import.meta.url),'utf8');
+  await writeFile(join(shell,'assets',name),ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText);
+}
+const fixture='<html><head></head><body><script type="module">const send=window.fetch.bind(window);const run=location.pathname==="/files"?('+coldStart+'):('+exercise+');run().then(()=>{if(location.pathname==="/files")return send("/ok")},error=>send("/error",{method:"POST",body:String(error.stack||error)}))</script></body></html>';
+await writeFile(join(shell,'index.html'),fixture);
+execFileSync(process.execPath,[fileURLToPath(new URL('prepare-web.mjs',import.meta.url)),shell]);
 const result=Promise.withResolvers();
 const server=createServer(async(req,res)=>{
   const name=req.url.slice(1);
   if(name===''){
     res.setHeader('content-type','text/html');
-    return res.end(`<script type="module">const send=window.fetch.bind(window);(${exercise})().then(()=>send('/ok'),error=>send('/error',{method:'POST',body:String(error.stack||error)}))</script>`);
+    return res.end(fixture);
+  }
+  if(name==='files'){
+    result.reject(Error('Navigation bypassed installed worker'));
+    return res.writeHead(503).end();
+  }
+  if(name==='service-worker.js'||name.startsWith('assets/')&&allowed.includes(name.slice(7))){
+    res.setHeader('content-type','text/javascript');
+    return res.end(await readFile(join(shell,name)));
   }
   if(name==='ok')result.resolve();
   if(name==='error'){
@@ -129,10 +177,11 @@ browser.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),20000);
 try{
   await result.promise;
-  console.log('Chrome passed: offline index, file bytes, workbook, isolation, expiry and protection purge, outbox replay, trusted key reopen and removal.');
+  console.log('Chrome passed: worker navigation, cached avatar, offline reads, mutation rejection, reconnect probe, offline index, file bytes, workbook, isolation, expiry and protection purge, outbox replay, trusted key reopen and removal.');
 }finally{
   clearTimeout(timer);
   server.close();
   if(browser.pid&&browser.exitCode===null){browser.kill();await once(browser,'exit');}
+  await rm(shell,{recursive:true,force:true});
   await rm(profile,{recursive:true,force:true,maxRetries:3});
 }
