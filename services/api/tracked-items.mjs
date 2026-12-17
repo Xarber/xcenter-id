@@ -193,6 +193,12 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
       }
       if(first&&row&&input.action==='alerts'){
         check(modes.includes(input.mode)&&typeof input.low==='boolean');
+        if(input.lowOnly===true){
+          // A battery toggle cannot restart or consume a limited notification window.
+          q(`INSERT INTO tracked_alerts VALUES(?,?,?,'off',0,-1,?)
+            ON CONFLICT(owner,item) DO UPDATE SET low=excluded.low`).run(owner,id,+input.low,row.revision);
+          return answer(200,{ok:true});
+        }
         const duration={hour:1,hours3:3,day:24}[input.mode];
         q('INSERT OR REPLACE INTO tracked_alerts VALUES(?,?,?,?,?,?,?)').run(owner,id,+input.low,input.mode,duration?now+duration*3600000:0,input.mode==='once'?1:input.mode==='three'?3:-1,row.revision);
         return answer(200,{ok:true});

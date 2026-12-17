@@ -53,6 +53,11 @@ test('tracking checks each grant, owner, history, sharing and unlink',async t=>{
   data.notifyAccount('alice','friends');
   assert.deepEqual(await poll(),{pending:true});
   await call('a',{...update,revision:3});
+  await call('alice',{action:'alerts',id,low:true,mode:'once',lowOnly:true});
+  const settings=(await call('alice')).items.find(entry=>entry.id===id).alerts;
+  assert.equal(settings.left_count,0);
+  assert.equal(settings.low,1);
+  await call('alice',{action:'alerts',id,low:false,mode:'once',lowOnly:true});
   await call('a',{...update,revision:4});
   assert.deepEqual(await poll(),{pending:true});
   await call('a',{...update,revision:5});

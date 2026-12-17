@@ -41,6 +41,7 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
     [history,setHistory]=useState<Item[]>([]),[reader,setReader]=useState(''),[error,report]=useState(''),
     [busy,setBusy]=useState(false),[lat,setLat]=useState(''),[lon,setLon]=useState(''),[battery,setBattery]=useState('');
   const endpoint='tracked-items';
+  const historyEpoch=useRef(0);
   const epoch=useRef(0);
   const notified=useRef(new Set<string>());
   async function refresh(){
@@ -69,13 +70,23 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
   useEffect(()=>{
     const run=()=>void refresh().catch(()=>report('Could not refresh tracked items.'));
     run();const timer=setInterval(run,60000);
-    return ()=>{++epoch.current;clearInterval(timer);};
+    return ()=>{++epoch.current;++historyEpoch.current;clearInterval(timer);};
   },[]);
+  async function showHistory(id:string){
+    const sequence=++historyEpoch.current;
+    try{
+      const before=history.at(-1)?.revision??Number.MAX_SAFE_INTEGER;
+      const result=await request(endpoint+'?id='+encodeURIComponent(id)+'&before='+before);
+      if(sequence!==historyEpoch.current)return;
+      if(!result.history.length)report('No earlier updates.');
+      else setHistory([...history,...result.history]);
+    }catch{if(sequence===historyEpoch.current)report('History unavailable.');}
+  }
   async function change(input:object){
     setBusy(true);report('');
     try{
       const response=await request(endpoint,input);
-      if(response.id){select(response.id);setEdit(undefined);setHistory([]);}
+      if(response.id){++historyEpoch.current;select(response.id);setEdit(undefined);setHistory([]);}
       await refresh();
     }catch(e){report(e instanceof Error?e.message:'Could not save changes.');}
     finally{setBusy(false);}
@@ -150,12 +161,12 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
     </View>:list&&<>
       {!list.items.length&&<Text style={text}>Add an item or connect an app to see its latest location and battery.</Text>}
       {list.items.map(item=><View key={item.id} style={{gap:10,borderTopWidth:1,borderColor:c.line,paddingTop:10}}>
-        <Pressable accessibilityRole="button" accessibilityState={{expanded:selected===item.id}} onPress={()=>{select(selected===item.id?'':item.id);setHistory([]);}} style={{...row,minHeight:44}}>
+        <Pressable accessibilityRole="button" accessibilityState={{expanded:selected===item.id}} onPress={()=>{++historyEpoch.current;select(selected===item.id?'':item.id);setHistory([]);}} style={{...row,minHeight:44}}>
           <Ionicons name={glyph(item.data.icon)} size={23} color={c.accent}/><View style={{flex:1}}><Text style={title}>{item.data.name}</Text><Text style={text}>{item.from?'Shared by @'+item.from:name(item.client)}{item.data.battery!=null?' · '+item.data.battery+'%':''}</Text></View>
           <Ionicons name={selected===item.id?'chevron-up':'chevron-down'} size={18} color={c.muted}/>
         </Pressable>
         {selected===item.id&&<>{details(item)}{!item.from&&<>
-          <View style={row}>{button('Update',()=>start(item))}{button(history.length?'Earlier updates':'History',()=>void request(endpoint+'?id='+item.id+'&before='+(history.at(-1)?.revision??Number.MAX_SAFE_INTEGER)).then(r=>{if(!r.history.length)report('No earlier updates.');else setHistory([...history,...r.history]);}).catch(()=>report('History unavailable.')))}</View>
+          <View style={row}>{button('Update',()=>start(item))}{button(history.length?'Earlier updates':'History',()=>void showHistory(item.id))}</View>
           {history.map(h=><View key={h.revision}><Text style={title}>{h.data.name}</Text>{details(h)}</View>)}
           {!!list.friends.length&&<><Text style={title}>Share latest details with friends</Text><View style={row}>{list.friends.map(p=>{
             const enabled=item.sharedWith?.includes(p.id);
@@ -167,7 +178,7 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
             const low=!!item.alerts?.low,current=item.alerts?.left_count===0||(item.alerts?.until_ms&&item.alerts.until_ms<=Date.now())?'off':item.alerts?.mode??'off';
             return button(label,async()=>{
               const next=mode==='low'?current:mode,warn=mode==='low'?!low:low;
-              await configureAlerts(warn||next!=='off',{action:'alerts',id:item.id,mode:next,low:warn});
+              await configureAlerts(warn||next!=='off',{action:'alerts',id:item.id,mode:next,low:warn,lowOnly:mode==='low'});
             },mode==='low'?low:current===mode);
           })}</View>
         </>}</>}

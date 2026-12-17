@@ -45,3 +45,5 @@ Low battery triggers when a reading enters the range at or below 20%. Update ale
 Source apps’ existing cross-app trust restrictions apply even to global grants. An app cannot change an item’s source or rewrite earlier revisions. A revoked source grant takes effect on the next request unless the recipient has a separate global grant.
 
 Under **Account notifications**, independently enable new friend requests and changes to connected apps. A background alert opens no approval action. Review requests inside the authenticated dashboard. On mobile, scheduling currently follows the last account that enabled background alerts on that device.
+
+Changing the low-battery switch alone preserves the update window, remaining count and pending acknowledgments. The account manager passes lowOnly with its alerts change. This is a first-party setting. Responses for a previously selected item's history are discarded when changing items.
