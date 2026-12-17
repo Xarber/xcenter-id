@@ -1,5 +1,5 @@
 import {identityOrigin} from './service-domains.ts';
-import {deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {messageCacheQueue,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {offlineFilesPage} from './offline-file-index';
 
 let accountCache:{token:string;owner:string;expires:number}|undefined;
@@ -28,7 +28,9 @@ export class AccountRequestError extends Error {
   constructor(readonly status:number,message:string) { super(message); }
 }
 
+const messages=messageCacheQueue();
 export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal,onlineOnly=false) {
+  const revision=messages.revision();
   const scoped=accountCache?.token===token?accountCache:undefined;
   if(offlineMode&&!onlineOnly){
     if(method!=='GET')throw new Error(requiresConnection);
@@ -62,7 +64,7 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
   const result=await response.json().catch(()=>null);
   const removed=deletedMessageViews(path,method,data,response.status);
   if(removed.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted)&&scoped&&token)
-    await import('./native-offline-music').then(cache=>cache.forgetNativeMessages(scoped.owner,token,removed)).catch(()=>{});
+    await messages.remove(()=>import('./native-offline-music').then(cache=>cache.forgetNativeMessages(scoped.owner,token,removed)));
   if(!response.ok)throw new AccountRequestError(response.status,result?.error??'X-Center ID could not complete this request.');
   if(path==='files/secure/configure'&&token&&scoped&&data&&'folder' in data&&typeof data.folder==='string'){
     const folder=data.folder;
@@ -70,8 +72,13 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
   }
   if(method==='GET'&&canCacheDashboardRead(path)&&scoped&&token&&scoped===accountCache){
     const value=sanitizeDashboardRead(path,result);
-    if(value)void import('./native-offline-music').then(cache=>
-      cache.saveNativeDashboardRead(scoped.owner,token,path,value)).catch(()=>{});
+    const save=async()=>{
+      const cache=await import('./native-offline-music');
+      if(scoped===accountCache&&scoped.expires>Date.now()&&!signal?.aborted)
+        await cache.saveNativeDashboardRead(scoped.owner,token,path,value);
+    };
+    if(value&&path.endsWith('/view'))void messages.save(revision,save);
+    else if(value)void save().catch(()=>{});
   }
   return result;
 }

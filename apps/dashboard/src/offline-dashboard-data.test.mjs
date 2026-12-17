@@ -30,3 +30,20 @@ test('a server-confirmed missing message expires the local copy, but outages ret
   assert.deepEqual(deletedMessageViews(path,'GET',undefined,503),[]);
   assert.deepEqual(deletedMessageViews('me','GET',undefined,404),[]);
 });
+
+import {messageCacheQueue} from './offline-dashboard-data.ts';
+test('mail removal waits for in-flight writes and prevents a late response restoring a deleted message',async()=>{
+  const cache=messageCacheQueue(),events=[];
+  const old=cache.revision();
+  let finish;
+  const gate=new Promise(resolve=>{finish=resolve;});
+  void cache.save(old,async()=>{await gate;events.push('saved');});
+  await Promise.resolve();
+  const removed=cache.remove(async()=>{events.push('removed');});
+  finish();
+  await removed;
+  await cache.save(old,async()=>events.push('stale'));
+  await cache.save(cache.revision(),async()=>{throw new Error('disk full');});
+  await cache.save(cache.revision(),async()=>events.push('new'));
+  assert.deepEqual(events,['saved','removed','new']);
+});

@@ -32,3 +32,5 @@ Native dashboard JSON snapshots use Expo Crypto AES-GCM with a separate digest-d
 Local dashboard TypeScript produced no diagnostics. All 88 dashboard tests passed including view eligibility, profile filtering and deletion path selection. Native crypto, offline recovery and reconnect on installed devices remain unverified.
 
 Follow-up regression coverage brings the dashboard suite to 89 tests. A missing message (GET view returning 404) evicts the saved view, while transient service failures retain it. Eviction is best effort, and cached mailbox listings can still be stale.
+
+The message cache now sequences deletion behind writes already in progress and drops writes from requests begun before deletion in the same JavaScript runtime. Another tab or device can still have an older snapshot. A failed disk write cannot stall the queue. TypeScript and 90 dashboard tests passed, including delayed response and storage failure cases.

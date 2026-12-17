@@ -1,4 +1,4 @@
-import {deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {messageCacheQueue,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {offlineFilesPage} from './offline-file-index';
 
 let serviceUnavailable=false;
@@ -14,7 +14,9 @@ export class AccountApiError extends Error {
   }
 }
 
+const messages=messageCacheQueue();
 export async function api(path:string, payload?:object, method = payload ? 'POST' : 'GET', signal?:AbortSignal,probe=false) {
+  const revision=messages.revision();
   if(probe&&(path!=='me'||method!=='GET'||payload))throw new Error(requiresConnection);
   if(webOffline()&&!probe){
     if(method!=='GET')throw new Error(requiresConnection);
@@ -24,11 +26,12 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
       const files=/^files(?:\?folder=([a-f0-9-]{36}))?$/.exec(path);
       if(files){
         const index=await cache.readWebFileIndex(owner,files[1]??null).catch(()=>null);
+        if(owner!==cache.offlineVaultOwner()||signal?.aborted)throw new Error(unavailableOffline);
         if(index)return offlineFilesPage(index);
         if(!files[1])return offlineFilesPage({folder:null,name:'Your files',folders:[],files:[]});
       }else if(canCacheDashboardRead(path)){
         const cached=await cache.readWebDashboardRead(owner,owner+'/screen/'+path).catch(()=>null);
-        if(cached!==null)return cached;
+        if(owner===cache.offlineVaultOwner()&&!signal?.aborted&&cached!==null)return cached;
       }
     }
     throw new Error(unavailableOffline);
@@ -43,7 +46,7 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
   signal?.throwIfAborted();
   const expired=response.status===404?deletedMessageViews(path,method,payload,response.status):removed;
   if(offlineBefore&&expired.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted))
-    await import('./offline-music.web').then(cache=>cache.forgetWebMessages(offlineBefore,expired)).catch(()=>{});
+    await messages.remove(()=>import('./offline-music.web').then(cache=>cache.forgetWebMessages(offlineBefore,expired)));
   if (!response.ok) throw new AccountApiError(response.status,result);
   if(path==='files/secure/configure'&&payload&&'folder' in payload&&typeof payload.folder==='string'){
     const cache=await import('./offline-music.web');
@@ -57,7 +60,12 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
       cache.selectOfflineVaultOwner(result.account.id,result.sessionExpiresAt);
       if(snapshot)void cache.saveWebDashboardRead(result.account.id,result.account.id+'/screen/me',snapshot).catch(()=>{});
     }else if(offlineBefore&&cache.offlineVaultOwner()===offlineBefore){
-      void cache.saveWebDashboardRead(offlineBefore,offlineBefore+'/screen/'+path,result).catch(()=>{});
+      const save=async()=>{
+        if(offlineBefore===cache.offlineVaultOwner()&&!signal?.aborted)
+          await cache.saveWebDashboardRead(offlineBefore,offlineBefore+'/screen/'+path,result);
+      };
+      if(path.endsWith('/view'))void messages.save(revision,save);
+      else void save().catch(()=>{});
     }
   }
   return result;

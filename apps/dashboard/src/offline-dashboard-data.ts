@@ -34,3 +34,24 @@ export function deletedMessageViews(path:string,method:string,payload:unknown,st
   return [...new Set(payload.ids.filter((id):id is string=>typeof id==='string')
     .map(id=>'inbox/'+id+'/view').filter(canCacheDashboardRead))];
 }
+
+// Serialise only message cache operations. A deletion invalidates requests
+// started before it and runs after writes already inside the storage bridge.
+export function messageCacheQueue(){
+  let generation=0;
+  let pending=Promise.resolve();
+  function enqueue(action:()=>Promise<unknown>){
+    pending=pending.then(action).then(()=>{},()=>{});
+    return pending;
+  }
+  return {
+    revision:()=>generation,
+    save(revision:number,write:()=>Promise<unknown>){
+      return enqueue(async()=>{if(revision===generation)await write();});
+    },
+    remove(erase:()=>Promise<unknown>){
+      generation++;
+      return enqueue(erase);
+    },
+  };
+}
