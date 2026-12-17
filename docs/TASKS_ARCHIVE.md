@@ -9179,3 +9179,19 @@ Provider testing b429428, e8f63e0, bf0d040 and SDK testing 6ce588e. Desktop 420 
 ### 16 December checkpoint — UADS §0
 
 Five-hour window 9% remaining, reset 17 December 00:05:55 UTC. Weekly 86% remaining. Paused new work. AUTHN-346 commit 8b63277 bounds reset even if cancellation is ignored. All three focused tests passed. Next run dashboard TypeScript and full tests, then verify the cached ordinary Files fallback in NativeFileStack during timeout, reconnect and account change. Continue all open batches above. No builds or deployment.
+
+### 16 December checkpoint — UADS §0
+
+Five-hour window 9% remaining, reset 17 December 00:05:55 UTC. Weekly 86% remaining. Paused new work. AUTHN-346 commit 8b63277 bounds reset even if cancellation is ignored. All three focused tests passed. Next run dashboard TypeScript and full tests, then verify the cached ordinary Files fallback in NativeFileStack during timeout, reconnect and account change. Continue all open batches above. No builds or deployment.
+
+### 17 December 2026 checkpoint — UADS §0
+
+Paused at 9% five-hour remaining, reset 10:09:11 UTC. Weekly 71% remaining, reset 23 December 19:05:56 UTC. No reset credits. Unsigned testing through 4f054a1. No builds, promotion or deployment. Next inspect source CI on testing, then exercise Files cache after reset timeout, reconnect and account change. Check late writes racing mailbox deletion and sealed snapshot recovery on device. Continue every outstanding group above.
+
+AUTHN-346 e0d358e, e1595d1, abeb0c0 and 4f054a1 add reconnect guards and encrypted native JSON writes with offline mail views. Dashboard TypeScript and 89 tests passed. 0e9e2c3 adds offline delimited sheets and Markdown slides. 26ac640 advances recovery and scoped readers in the ADP pilot only. 990d6fc isolated domain migration passed. 72fd7ca fixes tracked history and alert changes. 9fb63de translates tracking and OTA controls. 260cbfb updates mail authentication dependencies. 9210470 fixes Expo dependency alignment in CI. See archive for limitations.
+
+[Source quality](https://github.com/Xarber/xcenter-id/actions/runs/49983422471) passed at 9210470 after two Expo patch mismatches in earlier runs. API suite 149 passed, one HEVC skip. Desktop 420 passed. Six protection tests passed. API production dependency audit clean on testing. GitHub still flags four moderate default-branch advisories. Local Python schema validation unavailable without jsonschema. No SDK or testing tool installed.
+
+Production revision 8985936f009db9229cf8d4c96aca6d48d081635d. Desktop signed manifest b9bb02d (1.9.13 sequence 3001) older than installed 1.11.0. iOS runtime 575907f8c897d02ade15ac7f16cf0c671fb7ad25 returned 204. No activation evidence. Expo patch updates require matching binary and paired deployment after §8 gate. No live domain changes.
+
+Partial archive review only. 004–005 need rollout evidence, 071 repository public but support closure unknown, 100 Spark reconnect needs physical check, 155–168 have implementation records including verification of 159/160/166/167. 221/230 Apple File Provider still needs signing, entitlements and installation evidence. WebDAV is separate. ADP production migration, key enrollment, rotation and complete encryption inventory remain open.
