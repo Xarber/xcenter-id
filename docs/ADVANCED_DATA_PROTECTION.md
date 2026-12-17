@@ -56,3 +56,13 @@ The pilot gives direct testing of the cryptographic and API boundaries. An accou
 The pilot supports signed device revocation. Another enrolled device confirms with a short-lived challenge, and the server removes outstanding requests tied to the revoked signer. This stops new approvals and protected writes by that signer. Key rotation and re-encryption are still required to deny access to new versions after a revoked device has retained a key. The sandbox is paused and no ADP mode is active in production.
 
 Pilot object responses include a SHA-256 fingerprint of the stored encrypted envelope. Plaintext fingerprints remain inside client-controlled protected data.
+
+## Trusted client pilot
+
+`packages/protected-storage/client.mjs` wraps Web Crypto operations for isolated tests. Call `prepareVault(issuer, confirmRecovery)` in a trusted context. Have the user save the generated recovery key and independently enter it in the confirmation callback. Upload only `registration` once the client successfully unwraps the recovery envelope. Keep `local` on that device, with its nonextractable signing and storage keys. Do not send it to the API or another app. Recovery restores read access. Registering a replacement writer still requires device authorization.
+
+`protectedCollection(local, clientId)` derives one namespace key. Pass a stable opaque object ID and the next revision to write. Check the latest known revision when reading to detect rollback. Each envelope binds issuer, vault, collection, ID and revision. Writes remain subject to the live app declaration, account link, registered signer, quota and sequential revision checks. Do not delete the original during migration. Verify a separate recovered read before retiring any source data.
+
+`temporaryReader` requires an independently trusted approver public key, the expected vault, issuer and namespace. Use its target in a web request. Confirm the request on the trusted device before invoking approve. Pass the original request ID and signed claim to accept. The reader keeps the scoped key in memory, checks expiry before and after decrypting, and must be closed on logout or revocation. Already copied plaintext cannot be recalled.
+
+This library has no production enrollment UI or durable platform keystore adapter yet. Nonextractable keys do not defend against malicious scripts executing in the same context. The API still sees routing metadata, revisions, sizes and access patterns. Server encryption of file and app payloads, mail, hosted DAV and tracked payloads is distinct from full database encryption. Account and authorization indexes, relationships, and tracking alert settings still require a storage and migration review. No production data was migrated.
