@@ -29,3 +29,16 @@ test('Vector rendering refuses active elements, external references and oversize
   ])assert.throws(()=>sanitizeVector(Buffer.from(payload)));
   assert.throws(()=>sanitizeVector(gzipSync(Buffer.alloc(vectorLimit+1,32))));
 });
+
+test('static EPS paths and ASCII DXF lines and circles share the SVG sanitizer',async()=>{
+  const header='%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 50\n';
+  const eps=Buffer.from(header+'1 0 0 setrgbcolor newpath 0 0 moveto 10 5 lineto 0 25 lineto closepath fill showpage');
+  assert.equal(detectLibraryFile(eps,'art.eps').kind,'vector');
+  assert.match(Buffer.from((await vectorPreview(eps,false)).data,'base64').toString(),/#ff0000/);
+  const dxf=Buffer.from('0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0\n20\n0\n11\n15\n21\n10\n0\nCIRCLE\n10\n2\n20\n3\n40\n1\n0\nENDSEC\n0\nEOF\n');
+  assert.equal(detectLibraryFile(dxf,'draft.dxf').kind,'vector');
+  assert.equal((await vectorPreview(dxf,true)).mime,'image/png');
+  await assert.rejects(vectorPreview(Buffer.from(dxf.toString().replace('CIRCLE','INSERT')),false));
+  for(const command of ['show','run','1 2 add','3e400 0 moveto','0 0 moveto 1 1 lineto stroke exec'])
+    await assert.rejects(vectorPreview(Buffer.from(header+command),true));
+});

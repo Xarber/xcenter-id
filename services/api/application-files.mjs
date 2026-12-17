@@ -437,7 +437,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             const current=file.get(owner,client,fileId,Number(onlyVisible));
             if(!current||(current.content_id??current.id)!==transfer.id||(onlyVisible&&!visibleFolderPath(current)))return respond(404,hidden);
             return respond(200,preview);
-          }catch{return respond(422,{error:'This SVG cannot be previewed safely. The original file is available for download.'});}
+          }catch{return respond(422,{error:'This drawing uses unsupported features or cannot be previewed safely. The original file is available for download.'});}
         }
         if(dashboard&&url.searchParams.get('appInfo')==='1'&&parentKind==='apps'){
           const {transfer,metadata}=committed(row);

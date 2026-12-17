@@ -123,7 +123,7 @@ export function detectLibraryFile(bytes,name='',expectedKind){
     if(expectedKind!=='zip'&&/\.pptx$/i.test(name))return {kind:'presentations',mime:'application/vnd.openxmlformats-officedocument.presentationml.presentation'};
     return {kind:'zip',mime:'application/zip'};
   }
-  if(expectedKind!=='code'&&isVectorHeader(bytes,name))return {kind:'vector',mime:'image/svg+xml'};
+  if(expectedKind!=='code'&&isVectorHeader(bytes,name))return {kind:'vector',mime:/\.eps$/i.test(name)?'application/postscript':/\.dxf$/i.test(name)?'image/vnd.dxf':'image/svg+xml'};
   if(isModelHeader(bytes,name))return {kind:'models',mime:'application/octet-stream'};
   // 2. Recordings (WAV, CAF, AMR, Ogg Opus, audio-only WebM)
   if(bytes.length>=12&&ascii(0,4)==='RIFF'&&ascii(8,12)==='WAVE')return {kind:'recordings',mime:'audio/wav'};

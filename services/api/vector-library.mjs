@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {SaxesParser} from 'saxes';
 import {gunzipSync} from 'node:zlib';
+import {drawingFormat,drawingSvg} from './drawing-preview.mjs';
 import sharp from 'sharp';
 
 export const vectorLimit=1024*1024;
@@ -12,6 +13,8 @@ const localUrl=/^url\(#[A-Za-z_][\w.-]*\)$/;
 const escape=value=>value.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[char]));
 
 export function isVectorHeader(bytes,name){
+  const drawing=drawingFormat(bytes);
+  if(drawing)return name.toLowerCase().endsWith('.'+drawing);
   if(/\.svgz$/i.test(name))return bytes[0]===0x1f&&bytes[1]===0x8b;
   return /\.svg(?:\.xml)?$/i.test(name)&&/<svg(?:\s|>)/.test(bytes.subarray(0,8192).toString('utf8'));
 }
@@ -66,7 +69,8 @@ export function sanitizeVector(input){
 }
 
 export async function vectorPreview(bytes,raster){
-  const {svg,width,height}=sanitizeVector(bytes);
+  if(bytes.length>vectorLimit)throw Error('Vector preview is limited to 1 MB.');
+  const {svg,width,height}=sanitizeVector(drawingSvg(bytes));
   const input=Buffer.from(svg);
   if(!raster)return {data:input.toString('base64'),mime:'image/svg+xml',width,height};
   const png=await sharp(input,{limitInputPixels:1024*1024}).png().toBuffer();

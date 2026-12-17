@@ -1704,7 +1704,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           const current=select.get(owner,id);
           if(!current||revision(current)!==revision(row))return json(res,404,{error:'File unavailable.'});
           return json(res,200,preview);
-        }catch{return json(res,422,{error:'This SVG cannot be previewed safely. The original file is available for download.'});}
+        }catch{return json(res,422,{error:'This drawing uses unsupported features or cannot be previewed safely. The original file is available for download.'});}
       }
       if(!delegated&&!mount&&!finderView&&query.get('appInfo')==='1'&&parentKind==='apps'){
         const bytes=firstBytes(row);
