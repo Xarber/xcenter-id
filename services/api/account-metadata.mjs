@@ -29,6 +29,7 @@ export function accountMetadata(profileKey){
       if(!key)return [subject,detail?JSON.stringify(detail):null];
       return [null,JSON.stringify({sealed:seal(['activity',owner,kind,created],{subject,detail})})];
     },
+    sealedActivity:item=>item.subject===null&&JSON.parse(item.detail)?.sealed?.startsWith?.(prefix)===true,
     readActivity(owner,item){
       const detail=item.detail?JSON.parse(item.detail):null;
       if(typeof detail?.sealed!=='string'||!detail.sealed.startsWith(prefix))return {...item,detail};
