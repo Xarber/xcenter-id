@@ -9244,3 +9244,31 @@ Next action after five-hour reset: reconcile active queue and production cutover
 The user explicitly authorized a direct appliance deployment from `testing` for this batch and requested normal testing builds. Source revision `e5f302bd8e9c0c56fcd5ae9ee56d12e369f23be7`, version 1.11.0, was already pushed and clean in tracked files. GitHub run 50169222231 verified the signed canonical dashboard export for that exact revision. API files and the signed web export were staged under the versioned appliance release directory. A copied, verified SQLite snapshot was used for initial candidate smoke checks; the candidate then started against the existing live state only after an online backup completed successfully. Appliance cutover completed: public `revision.txt` equals the requested revision, OIDC discovery is 200, anonymous `/account/files` is 401, Nginx validation passed, and the new container has zero restarts. The prior issuer revision 8985936f009db9229cf8d4c96aca6d48d081635d remains on port 18952 for rollback. The unrouted obsolete container on 18950 was removed; the 18944 instance remains because Nginx routes the sample hosts there. Mail and unrelated services were not changed.
 
 Started normal `testing` preview builds against the deployed source revision: native run 50170856377 and desktop run 50170856730. Both were in progress when recorded. **Next action:** inspect both workflow results and available artifacts; keep AUTHN-352 open until build completion and package validation are recorded. The earlier request checkpoint stating that deployment was blocked is superseded by this explicit user authorization and verified cutover.
+
+### 18 December 2026 · AUTHN-353 — Offline experience, tracked items, contacts and changelog summary · Queued
+
+**Original request:** Queue this for the next run; do not begin implementation now.
+
+**Offline file experience**
+- Use the same X-Center preview components in offline and online modes; do not fall back to QuickTime or another platform preview when an equivalent in-app preview is available.
+- Put **Keep downloaded** in multi-selection actions and allow several selected items to download together. Also include it in the three-dot menu inside preview viewers, including fullscreen photo previews.
+- Show the minimal download arrow-and-line glyph whenever an item has a local copy, including while online. In the file row, show a circular progress ring around that glyph during download and fill the glyph when complete. Keep progress in the file list instead of a separate section.
+- Preserve the current navigation route when connectivity returns instead of resetting to Home. Cache app icons and related display metadata so the offline dashboard remains visually close to the connected dashboard.
+
+**Tracked items and device updates**
+- Give tracked items a dedicated page and align its layout, icon/text centering, spacing and visual language with the rest of X-Center ID.
+- Replace coordinate entry for current location with an interactive map and a confirmed **Mark as here** action that requests and uses the device's current location. Keep other status fields manually editable or app-updatable.
+- Investigate whether a registered item/device integration can safely advertise a plugin or connection mechanism for nearby devices, with explicit consent and platform permissions, so an already-authorized connection can refresh location and metadata without unnecessary re-pairing. Review Bluetooth credential sharing security and OS restrictions before choosing an approach; do not share raw credentials or promise automatic connection unless supported safely.
+
+**Friend contact linking**
+- Explain what **Synced contact** means in the friends list.
+- Align its action next to **Remove friend**, not centered in the row.
+- Repair the address-book picker so selecting the connected address book actually links the chosen contact.
+- Support one address book per account; avoid presenting multiple address books as choices.
+
+**Changelog summary presentation**
+- Do not show “On-device summaries are unavailable in this browser” when a usable summary is already displayed.
+- Show **Full changelog** with each change's title and explanatory sentence, then **Summary changelog** with one concise natural-language sentence capturing the most relevant changes.
+- Match the user's example structure: enumerate Internet Accounts, offline dashboard and update-summary changes in the full section, followed by a sentence such as “You can now share one password for services, browse your data offline, and catch up on updates with summaries.”
+
+**Dependencies and acceptance:** coordinate offline work with AUTHN-346, tracked-item UI/device work with AUTHN-350, friend/contact linking with AUTHN-342/348, and summary presentation with the release-summary provider. Verify the offline and online preview parity, bulk downloads/progress/finished state, route preservation after reconnect, app artwork cache, confirmed location permission and map behavior, friend/contact selection with exactly one address book, and truthful full/summary changelog presentation. Bluetooth behavior remains subject to a security and platform feasibility review. No implementation or verification was started while recording this queue entry.

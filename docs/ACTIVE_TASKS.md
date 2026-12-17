@@ -1,6 +1,6 @@
 # Active tasks
 
-[Full ledger and original requests](TASKS_ARCHIVE.md). Append dated progress to the archive when updating this list. All IDs 001–351 occur in the archive. This is a working consolidation. Historical reconciliation is still in progress. Absence here does not establish verification.
+[Full ledger and original requests](TASKS_ARCHIVE.md). Append dated progress to the archive when updating this list. All IDs 001–353 occur in the archive. This is a working consolidation. Historical reconciliation is still in progress. Absence here does not establish verification.
 
 ## Release operation in progress
 
@@ -21,6 +21,7 @@
 - **AUTHN-350.** 109600b. [Tracked items](TRACKED_ITEMS.md). Verify real consent, sharing, maps, push and scheduled alerts on installed clients.
 - **AUTHN-311–316 / 328 / 330 / 332–334 / 341.** Verify Finder writes, playback, reverse grants, SDK integrations, release gates, distribution sources, icon and installed updates. Pair all builds with exact production source. No promotion until ready.
 - **AUTHN-351 · Deferred by request.** Future consensual location sharing with optional source device, profile, timestamp, timed hiding and bookmarks.
+- **AUTHN-353 · Queued for next run.** Bring offline file previews and controls in line with the online experience, including bulk and viewer-menu downloads, persistent download icons and inline circular progress, cached app artwork, and preserving the current route on reconnect. Redesign tracked items as a dedicated X-Center ID page with consistent centered iconography and an interactive map plus confirmed **Mark as here** location capture; assess a safe, consent-based Bluetooth/device integration for automatic item updates. Repair friend/contact linking, explain “Synced contact,” align its action, make the address-book picker work, and support only one address book. Correct changelog-summary availability messaging and display the full changelog entries plus a separate concise generated summary. See the [full request and acceptance details](TASKS_ARCHIVE.md). **Next action:** inspect the existing offline viewers, tracked-item page and location permissions, friend/contact-link flow, and changelog summary provider before implementation. Dependencies: AUTHN-346, AUTHN-350, AUTHN-342/348.
 
 ### 17 December 2026 21:19 UTC · Older backlog
 
