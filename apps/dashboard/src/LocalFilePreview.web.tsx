@@ -45,8 +45,8 @@ export default function LocalFilePreview({item,owner,folder,music,close}:{
         <p role="alert">{accountMessage('localUnavailable','Preview unavailable.')}</p>):
       view.text!==undefined?<LocalDocument text={view.text} mime={item.mime} ink="currentColor" line="#788395"/>:
       item.mime==='application/pdf'?<iframe title={item.name} src={view.url} style={{width:'100%',height:'78dvh',border:0}}/>:
-      item.mime.startsWith('image/')?<img alt={item.name} src={view.url} style={{width:'100%',height:'76dvh',objectFit:'contain'}}/>:
-      item.mime.startsWith('audio/')?<audio controls src={view.url} style={{width:'100%'}}/>:
-      <video controls playsInline src={view.url} style={{width:'100%',maxHeight:'76dvh'}}/>}
+      item.mime.startsWith('image/')?<img onError={()=>setFailed(true)} alt={item.name} src={view.url} style={{width:'100%',height:'76dvh',objectFit:'contain'}}/>:
+      item.mime.startsWith('audio/')?<audio onError={()=>setFailed(true)} controls src={view.url} style={{width:'100%'}}/>:
+      <video onError={()=>setFailed(true)} controls playsInline src={view.url} style={{width:'100%',maxHeight:'76dvh'}}/>}
   </dialog>;
 }

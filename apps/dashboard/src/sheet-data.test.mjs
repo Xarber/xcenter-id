@@ -36,3 +36,14 @@ test('slide editing keeps blank slides, BOM and line endings when reordering',()
   assert.deepEqual(editSlides(deck.join([...deck.pages].reverse())).pages,['Text\r\n','','# Title']);
   assert.equal(editSlides('---\n'.repeat(200)),null);
 });
+
+test('offline media distinguishes audio-only WebM and original photos without executing other files',()=>{
+  for(const [kind,name,mime] of [
+    ['photos','a.heif','image/heif'],['photos','a.tif','image/tiff'],['photos','a.BMP','image/bmp'],
+    ['photos','a.webm','video/webm'],['recordings','a.webm','audio/webm'],
+    ['recordings','a.caf','audio/x-caf'],['recordings','a.amr','audio/amr'],
+    ['music','a.aiff','audio/aiff'],['music','a.m4b','audio/mp4'],['recordings','a.opus','audio/ogg']
+  ])assert.equal(localPreview(kind,name,100),mime);
+  assert.equal(localPreview('photos','a.svg',123),null);
+  assert.equal(localPreview('notes','a.txt',-1),null);
+});

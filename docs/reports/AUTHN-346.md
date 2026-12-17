@@ -87,3 +87,5 @@ Cold start, foreground and reconnect now share a deadline even if cancellation n
 
 ### Editable text documents
 LibraryViewer on web, desktop and native shares SlideEditor for .slides.md files. Select a slide, edit, duplicate or move it, or use Source for whole-document changes. Editing uses the existing draft and save checks. Slide separators normalize to three dashes. CSV and TSV grids can add rows or columns within the existing 40 by 12 editing limit. Tests cover blank rows, quotes, BOMs, CRLF and slide ordering. This does not enable binary Office editing. Type checking and 108 dashboard tests passed. API suite passed 156 with one skip.
+
+Saved media now recognizes HEIF, TIFF, BMP, AIFF, M4B, CAF, AMR, audio WebM and Ogg variants. Local image and media decoding failures show the existing unavailable state while preserving the original. This adds routing, not codecs. Actual playback depends on platform support. Type checking and 109 dashboard tests passed, including type separation and invalid size handling.

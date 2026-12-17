@@ -14,8 +14,15 @@ import {readNativeDashboardRead,localPreviewFile,exportNativeOfflineFile,type De
 import NativePdfPreview from './NativePdfPreview';
 import type {DashboardTheme} from './native-surfaces';
 
-function LocalPlayer({uri}:{uri:string}){
+function LocalPlayer({uri,fail}:{uri:string;fail:(value:boolean)=>void}){
   const player=useVideoPlayer({uri,useCaching:false});
+  useEffect(()=>{
+    const subscription=player.addListener('statusChange',({status})=>{
+      if(status==='error')fail(true);
+    });
+    if(player.status==='error')fail(true);
+    return ()=>subscription.remove();
+  },[player,fail]);
   return <VideoView style={{flex:1}} player={player} nativeControls contentFit="contain"/>;
 }
 
@@ -56,8 +63,8 @@ export default function LocalFilePreview({item,token,colors,close}:{
         view.text!==undefined?
         <LocalDocument text={view.text} mime={mime} ink={colors.ink} line={colors.line}/>:
         mime==='application/pdf'?<NativePdfPreview localUri={view.uri} token={token} colors={colors} path="" onDownload={save}/>:
-        mime.startsWith('image/')?<Image accessibilityLabel={track.name} style={{flex:1}} source={{uri:view.uri}} resizeMode="contain"/>:
-        <LocalPlayer uri={view.uri}/>}
+        mime.startsWith('image/')?<Image onError={()=>setFailed(true)} accessibilityLabel={track.name} style={{flex:1}} source={{uri:view.uri}} resizeMode="contain"/>:
+        <LocalPlayer fail={setFailed} uri={view.uri}/>}
     </SafeAreaView>
   </Modal>;
 }
