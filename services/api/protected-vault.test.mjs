@@ -224,3 +224,47 @@ test('independent recovery is read only and cannot be reused after closing',asyn
   await assert.rejects(read.read('file',record));
   await assert.rejects(recoveryReader(issuer,registration,'wrong','private'));
 });
+
+test('protected copies resume after interruption and restore only complete authenticated snapshots',async t=>{
+  const {prepareVault,protectedCollection,recoveryReader}=await import('../../packages/protected-storage/client.mjs');
+  const {copySnapshot,restoreSnapshot}=await import('../../packages/protected-storage/migration.mjs');
+  const issuer='https://identity.example.test',owner='synthetic';
+  const vault=openProtectedVault({database:':memory:',issuer,canProtectAppData:()=>false});
+  t.after(()=>vault.close());
+  let code;
+  const {registration:r,local}=await prepareVault(issuer,async value=>code=value);
+  assert.ok(vault.create(owner,r.id,r.recovery,r.device));
+  const writer=await protectedCollection(local,'private');
+  const reader=await recoveryReader(issuer,r,code,'private');
+  const id=crypto.randomUUID(),bytes=randomBytes(220000),source=new Blob([bytes]);
+  let writes=0,broken=false;
+  const transport={
+    get(key){
+      const row=vault.object(owner,'private',key);
+      if(broken&&key.endsWith('_1'))return vault.object(owner,'private','copy_'+id+'_0');
+      return row;
+    },
+    put(row){return ++writes!==2&&vault.putObject(owner,row);}
+  };
+  const options={id,source,writer,reader,transport};
+  await assert.rejects(copySnapshot(options));
+  assert.equal(transport.get('copy_'+id),null);
+  await copySnapshot(options);
+  await copySnapshot(options);
+  assert.equal(writes,5);
+  await assert.rejects(copySnapshot({...options,source:new Blob([randomBytes(bytes.length)])}));
+  const parts=[];
+  let committed=0,aborted=0;
+  const destination={write:data=>parts.push(Buffer.from(data)),commit:()=>committed++,abort(){parts.length=0;aborted++;}};
+  const restore={id,reader,transport,destination,maxBytes:bytes.length};
+  await assert.rejects(restoreSnapshot({...restore,maxBytes:100}));
+  broken=true;
+  await assert.rejects(restoreSnapshot(restore));
+  assert.equal(aborted,2);
+  assert.equal(committed,0);
+  broken=false;
+  await restoreSnapshot(restore);
+  assert.deepEqual(Buffer.concat(parts),bytes);
+  assert.equal(committed,1);
+  reader.close();
+});
