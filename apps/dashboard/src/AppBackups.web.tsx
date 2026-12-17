@@ -7,7 +7,7 @@ import {formatBytes} from './storage-summary';
 import {useConfirmDialog} from './dialog-model';
 import {confirmIdentity} from './Reauthenticate.web';
 
-export default function AppBackups({client,back}:{client:string;back?:()=>void}){
+export default function AppBackups({offline=false,client,back}:{offline?:boolean;client:string;back?:()=>void}){
   const [data,setData]=useState<Backups|null>(null);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState('');
@@ -18,9 +18,9 @@ export default function AppBackups({client,back}:{client:string;back?:()=>void})
     try{await navigator.clipboard.writeText(value);setStatus(label+' copied.');}
     catch{setStatus('Select the '+label+' to copy it.');}
   }
-  useEffect(()=>{void load().catch(error=>setStatus(error.message));},[client]);
+  useEffect(()=>{void load().catch(error=>setStatus(error.message));},[client,offline]);
   async function run(work:()=>Promise<unknown>,success:string){
-    if(busy)return;
+    if(busy||offline)return;
     setBusy(true);
     setStatus('');
     try{await work();await load();setStatus(success);}
@@ -33,8 +33,8 @@ export default function AppBackups({client,back}:{client:string;back?:()=>void})
     {!data&&!status&&<Skeleton card={false} label="Loading backups"/>}
     {data&&!data.policy&&<p>This app has not enabled backups.</p>}
     {data?.policy&&<>
-      <button type="button" className="xc-button xc-primary xc-self-start" disabled={busy} onClick={()=>void run(()=>api(path,{}),'Backup created.')}>Create backup</button>
-      <label><input type="checkbox" role="switch" checked={data.allowApp} disabled={busy}
+      <button type="button" className="xc-button xc-primary xc-self-start" disabled={busy||offline} onClick={()=>void run(()=>api(path,{}),'Backup created.')}>Create backup</button>
+      <label><input type="checkbox" role="switch" checked={data.allowApp} disabled={busy||offline}
         onChange={event=>void run(()=>api(path+'/permission',{enabled:event.currentTarget.checked},'PUT'),'Backup permission saved.')}/>
         Allow this app to request backups</label>
     </>}
@@ -50,9 +50,9 @@ export default function AppBackups({client,back}:{client:string;back?:()=>void})
           </details>
         </div>
         <div className="xc-actions">
-          {item.requested&&<button type="button" className="xc-button xc-secondary" disabled={busy}
+          {item.requested&&<button type="button" className="xc-button xc-secondary" disabled={busy||offline}
             onClick={()=>void run(()=>api(path+'/'+item.id+'/dismiss',{}),'Restore request dismissed.')}>Dismiss request</button>}
-          {canRestore(data.policy,item)&&<button type="button" className="xc-file-icon" disabled={busy}
+          {canRestore(data.policy,item)&&<button type="button" className="xc-file-icon" disabled={busy||offline}
             aria-label={'Restore backup from '+when} onClick={async()=>{
               if(!await confirm('Restore this backup?','Restore','This restores the included records and files. Data outside the backup scope stays in place.'))return;
               await run(async()=>{
@@ -60,7 +60,7 @@ export default function AppBackups({client,back}:{client:string;back?:()=>void})
                 await api(path+'/'+item.id+'/restore',{});
               },'Backup restored.');
             }}><ArchiveRestore size={18} aria-hidden/></button>}
-          <button type="button" className="xc-file-icon" disabled={busy} aria-label={'Delete backup from '+when} onClick={async()=>{
+          <button type="button" className="xc-file-icon" disabled={busy||offline} aria-label={'Delete backup from '+when} onClick={async()=>{
             if(await confirm('Permanently delete this backup?','Delete backup'))void run(()=>api(path+'/'+item.id,{},'DELETE'),'Backup deleted.');
           }}><Trash2 size={18} aria-hidden/></button>
         </div>

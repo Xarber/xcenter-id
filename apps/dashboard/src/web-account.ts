@@ -60,9 +60,10 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
       cache.selectOfflineVaultOwner(result.account.id,result.sessionExpiresAt);
       if(snapshot)void cache.saveWebDashboardRead(result.account.id,result.account.id+'/screen/me',snapshot).catch(()=>{});
     }else if(offlineBefore&&cache.offlineVaultOwner()===offlineBefore){
+      const value=sanitizeDashboardRead(path,result);
       const save=async()=>{
-        if(offlineBefore===cache.offlineVaultOwner()&&!signal?.aborted)
-          await cache.saveWebDashboardRead(offlineBefore,offlineBefore+'/screen/'+path,result);
+        if(value&&offlineBefore===cache.offlineVaultOwner()&&!signal?.aborted)
+          await cache.saveWebDashboardRead(offlineBefore,offlineBefore+'/screen/'+path,value);
       };
       if(path.endsWith('/view'))void messages.save(revision,save);
       else void save().catch(()=>{});

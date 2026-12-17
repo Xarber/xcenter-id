@@ -12,7 +12,7 @@ type Item={id:string;client:string;revision:number;updated:number;actor:string;f
   alerts?:{mode:string;low:number;until_ms:number;left_count:number;seen:number}};
 type App={client:string;name:string};
 type Listing={events:{kind:string;pending:number}[];pushKey:string;items:Item[];apps:App[];friends:{id:string;name:string}[];grants:{reader:string;target:string;mode:string}[]};
-type Props={accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string}};
+type Props={offline:boolean;accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string}};
 const icons=['cube','bicycle','car','headset','key','bag','phone-portrait','watch','location','speedometer','thermometer','battery-half','information-circle'] as const;
 const glyph=(name:string)=>icons.find(x=>x===name)??'cube';
 
@@ -37,7 +37,7 @@ async function alertUser(message:string){
   }
   return !!await native?.postItemAlert?.(message);
 }
-export default function TrackedItems({accountHost,request,colors:c}:Props){
+export default function TrackedItems({offline,accountHost,request,colors:c}:Props){
   const [list,setList]=useState<Listing>(),[selected,select]=useState(''),[edit,setEdit]=useState<Item>(),
     [history,setHistory]=useState<Item[]>([]),[reader,setReader]=useState(''),[error,report]=useState(''),
     [busy,setBusy]=useState(false),[lat,setLat]=useState(''),[lon,setLon]=useState(''),[battery,setBattery]=useState('');
@@ -51,6 +51,7 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
     const result:Listing=await request(endpoint);
     if(version!==epoch.current)return;
     setList(result);
+    if(offline)return;
     for(const event of result.events){
       if(!event.pending||version!==epoch.current)continue;
       if(await alertUser(event.kind==='friends'?'New friend request.':'Connected app access changed.').catch(()=>false))
@@ -71,9 +72,10 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
   }
   useEffect(()=>{
     const run=()=>void refresh().catch(()=>report('Could not refresh tracked items.'));
-    run();const timer=setInterval(run,60000);
+    setList(undefined);report('');
+    run();const timer=offline?undefined:setInterval(run,60000);
     return ()=>{++epoch.current;++historyEpoch.current;clearInterval(timer);};
-  },[]);
+  },[offline]);
   async function showHistory(id:string){
     const sequence=++historyEpoch.current;
     try{
@@ -135,8 +137,9 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
       <Text style={text}>{new Date(item.updated).toLocaleString()} · {item.from?'@'+item.from:name(item.actor)}</Text>
       {battery!=null&&<Text style={text}>Battery · {battery}%</Text>}
       {fields.map((f,i)=><View key={i} style={row}><Ionicons name={glyph(f.icon)} size={18} color={c.accent}/><Text style={text}>{f.label} · {String(f.value)}</Text></View>)}
-      {ItemMap&&location&&item.revision===list?.items.find(i=>i.id===item.id)?.revision&&<ItemMap point={[location.latitude,location.longitude]} style={{height:190}}/>}
-      {coords&&button('View on map · '+coords,()=>void Linking.openURL(Platform.OS==='ios'?'https://maps.apple.com/?ll='+coords+'&q='+encodeURIComponent(item.data.name):
+      {!offline&&ItemMap&&location&&item.revision===list?.items.find(i=>i.id===item.id)?.revision&&<ItemMap point={[location.latitude,location.longitude]} style={{height:190}}/>}
+      {offline&&coords&&<Text selectable style={text}>{coords}</Text>}
+      {!offline&&coords&&button('View on map · '+coords,()=>void Linking.openURL(Platform.OS==='ios'?'https://maps.apple.com/?ll='+coords+'&q='+encodeURIComponent(item.data.name):
         'https://www.openstreetmap.org/?mlat='+location.latitude+'&mlon='+location.longitude),false,'location')}
     </View>;
   }
@@ -145,9 +148,9 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
   const picker=(value:string,set:(v:string)=>void)=><View style={row}>{icons.map(icon=><Pressable accessibilityRole="button" accessibilityLabel={icon} accessibilityState={{selected:value===icon}} key={icon} onPress={()=>set(icon)} style={{padding:11}}>
     <Ionicons name={icon} size={22} color={value===icon?c.accent:c.muted}/></Pressable>)}</View>;
   return <View style={{gap:12,padding:16,borderRadius:20,borderWidth:1,borderColor:c.line}}>
-    <View style={{...row,justifyContent:'space-between'}}><Text style={title}>{accountMessage('trackedItems','Tracked items')}</Text>{!edit&&button(accountMessage('addItem','Add item'),()=>start())}</View>
+    <View style={{...row,justifyContent:'space-between'}}><Text style={title}>{accountMessage('trackedItems','Tracked items')}</Text>{!offline&&!edit&&button(accountMessage('addItem','Add item'),()=>start())}</View>
     {error&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
-    {edit&&data?<View style={{gap:10}}>
+    {!offline&&edit&&data?<View style={{gap:10}}>
       {field(accountMessage('itemName','Item name'),data.name,name=>patch({name}))}{picker(data.icon,icon=>patch({icon}))}
       {field(accountMessage('batteryLabel','Battery (%)'),battery,setBattery)}<View style={row}>{field(accountMessage('latitude','Latitude'),lat,setLat)}{field(accountMessage('longitude','Longitude'),lon,setLon)}</View>
       {data.fields.map((f,i)=>{
@@ -167,7 +170,7 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
           <Ionicons name={glyph(item.data.icon)} size={23} color={c.accent}/><View style={{flex:1}}><Text style={title}>{item.data.name}</Text><Text style={text}>{item.from?'Shared by @'+item.from:name(item.client)}{item.data.battery!=null?' · '+item.data.battery+'%':''}</Text></View>
           <Ionicons name={selected===item.id?'chevron-up':'chevron-down'} size={18} color={c.muted}/>
         </Pressable>
-        {selected===item.id&&<>{details(item)}{!item.from&&<>
+        {selected===item.id&&<>{details(item)}{!offline&&!item.from&&<>
           <View style={row}>{button(accountMessage('itemUpdate','Update'),()=>start(item))}{button(history.length?accountMessage('earlierUpdates','Earlier updates'):accountMessage('itemHistory','History'),()=>void showHistory(item.id))}</View>
           {history.map(h=><View key={h.revision}><Text style={title}>{h.data.name}</Text>{details(h)}</View>)}
           {!!list.friends.length&&<><Text style={title}>{accountMessage('itemSharing','Share latest details with friends')}</Text><View style={row}>{list.friends.map(p=>{
@@ -185,7 +188,7 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
           })}</View>
         </>}</>}
       </View>)}
-      <Text style={title}>{accountMessage('accountAlerts','Account notifications')}</Text>
+      {!offline&&<><Text style={title}>{accountMessage('accountAlerts','Account notifications')}</Text>
       <View style={row}>{[['friends',accountMessage('friendRequestsLabel','Friend requests')],['apps',accountMessage('appChanges','Connected app changes')]].map(([kind,label])=>{
         const enabled=list.events.some(e=>e.kind===kind);
         return button(label,()=>void configureAlerts(!enabled,{action:'account-alert',kind,enabled:!enabled}),enabled);
@@ -196,6 +199,7 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
           const mode=list.grants.find(g=>g.reader===reader&&g.target===a.client)?.mode??'off';
           return <View key={a.client} style={{gap:6}}><Text style={text}>{a.name}</Text><View style={row}>{['off','read','write'].map((m,i)=>button([accountMessage('modeOff','Off'),accountMessage('readOnlyLabel','Read'),accountMessage('readUpdate','Read and update')][i],()=>void change({action:'grant',reader,target:a.client,mode:m}),mode===m))}</View></View>;
         })}</>}
+      </>}
     </>}
   </View>;
 }

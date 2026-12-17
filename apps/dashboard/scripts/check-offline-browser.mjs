@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Run with an installed Chrome. Only synthetic accounts and a temporary profile.
+import {spawn} from 'node:child_process';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import ts from 'typescript';
+
+async function exercise(){
+  const storage=await import('/offline-music.web');
+  const {api,setServiceUnavailable}=await import('/web-account');
+  const {refreshDirectoryTree}=await import('/offline-file-index');
+  const owner=crypto.randomUUID(),id=crypto.randomUUID(),folder=crypto.randomUUID();
+  const content=new TextEncoder().encode('synthetic');
+  const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',content)),
+    n=>n.toString(16).padStart(2,'0')).join('');
+  const expires=Date.now()+60000;
+  storage.selectOfflineVaultOwner(owner,expires);
+  const object={name:'Sheet.xlsx',id,sha256,size:content.length};
+  const directory={name:'Folder',id:folder,size:content.length};
+  const page={indexOwner:owner,files:[],folders:[directory],breadcrumbs:[]};
+  const check=(condition,message)=>{if(!condition)throw Error(message);};
+  const transport=window.fetch;
+  let calls=0;
+  window.fetch=async url=>{
+    calls++;
+    if(url.endsWith('offlineDescriptor=2'))return Response.json({...object,owner,folder,previewKind:'spreadsheets',leaseExpiresAt:expires});
+    if(url.includes('document=1'))return Response.json({sheets:['one','two'],sheet:Number(url.at(-1)),rows:[['example']]});
+    if(url.endsWith(id))return new Response(content);
+    throw Error('unexpected network request');
+  };
+  await refreshDirectoryTree(owner,async path=>path.includes('&folder=')?
+    {...page,breadcrumbs:[directory],files:[object],folders:[]}:page,
+    listing=>storage.saveWebFileIndex(owner,listing),()=>true,async()=>{});
+  await storage.downloadOfflineTrack(owner,folder,id,new AbortController().signal,()=>{},'file');
+  const count=calls;
+  setServiceUnavailable(true);
+  check((await api('files')).folders[0].id===folder,'root');
+  check((await api('files?folder='+folder)).files[0].id===id,'child');
+  const source=await storage.offlineFileSource(owner,folder,id);
+  check(await source.blob.text()==='synthetic','bytes');
+  check(source.preview.pages[1].sheet===1,'sheet');
+  source.dispose();
+  check(calls===count,'network while offline');
+  storage.selectOfflineVaultOwner(crypto.randomUUID(),expires);
+  check(!await storage.readWebFileIndex(owner,folder),'owner mismatch');
+  storage.selectOfflineVaultOwner(owner,Date.now()-1);
+  check(!await storage.offlineFileSource(owner,folder,id),'expired session');
+  storage.selectOfflineVaultOwner(owner,expires);
+  await storage.forgetProtectedWebFolder(owner,folder);
+  check(!await storage.readWebFileIndex(owner,folder),'purge index');
+  check(!await storage.offlineFileSource(owner,folder,id),'purge content');
+  window.fetch=transport;
+}
+
+const allowed=['offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
+const result=Promise.withResolvers();
+const server=createServer(async(req,res)=>{
+  const name=req.url.slice(1);
+  if(name===''){
+    res.setHeader('content-type','text/html');
+    return res.end(`<script type="module">const send=window.fetch.bind(window);(${exercise})().then(()=>send('/ok'),error=>send('/error',{method:'POST',body:String(error.stack||error)}))</script>`);
+  }
+  if(name==='ok')result.resolve();
+  if(name==='error'){
+    let message='';
+    for await(const chunk of req)message+=chunk;
+    result.reject(Error(message));
+  }
+  if(!allowed.includes(name))return res.writeHead(204).end();
+  const source=await readFile(new URL('../src/'+name+'.ts',import.meta.url),'utf8');
+  res.setHeader('content-type','text/javascript');
+  res.end(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText);
+});
+const profile=await mkdtemp(join(tmpdir(),'xid-browser-'));
+server.listen(0,'127.0.0.1');
+await once(server,'listening');
+const browser=spawn(process.env.CHROME_BIN??(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome'),
+  ['--headless','--disable-background-networking','--no-first-run','--user-data-dir='+profile,'http://127.0.0.1:'+server.address().port],{stdio:'ignore'});
+browser.once('error',result.reject);
+const timer=setTimeout(()=>result.reject(Error('Browser timeout')),20000);
+try{
+  await result.promise;
+  console.log('Chrome passed: offline index, file bytes, workbook, isolation, expiry and protection purge.');
+}finally{
+  clearTimeout(timer);
+  server.close();
+  if(browser.pid&&browser.exitCode===null){browser.kill();await once(browser,'exit');}
+  await rm(profile,{recursive:true,force:true,maxRetries:3});
+}

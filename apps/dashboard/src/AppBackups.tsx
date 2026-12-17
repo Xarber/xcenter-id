@@ -8,16 +8,16 @@ import {nativeReauthenticate,nativeRequest} from './native-account';
 import {formatBytes} from './storage-summary';
 import {useDialog} from './dialog-model';
 
-export default function AppBackups({client,back,token,colors}:{client:string;back?:()=>void;token:string;colors:{ink:string;muted:string;accent:string;line:string}}){
+export default function AppBackups({offline=false,client,back,token,colors}:{offline?:boolean;client:string;back?:()=>void;token:string;colors:{ink:string;muted:string;accent:string;line:string}}){
   const [data,setData]=useState<Backups|null>(null),[busy,setBusy]=useState(false),[status,setStatus]=useState('');
   const [details,setDetails]=useState<string|null>(null);
   const dialog=useDialog();
   const path='app-backups/'+encodeURIComponent(client);
   const api=(route:string,body?:object,method?:string)=>nativeRequest(route,token,body,method);
   const load=async()=>{setData(await api(path));};
-  useEffect(()=>{void load().catch(error=>setStatus(error.message));},[client,token]);
+  useEffect(()=>{void load().catch(error=>setStatus(error.message));},[client,token,offline]);
   async function run(work:()=>Promise<unknown>,success:string){
-    if(busy)return;
+    if(busy||offline)return;
     setBusy(true);
     setStatus('');
     try{const result=await work();if(result===false)return;await load();setStatus(success);}
@@ -31,10 +31,10 @@ export default function AppBackups({client,back,token,colors}:{client:string;bac
     {!data&&!status&&<Text style={{color:colors.muted}}>Loading backups…</Text>}
     {data&&!data.policy&&<Text style={{color:colors.muted}}>This app has not enabled backups.</Text>}
     {data?.policy&&<>
-      {button('Create backup',()=>void run(()=>api(path,{}),'Backup created.'))}
+      {!offline&&button('Create backup',()=>void run(()=>api(path,{}),'Backup created.'))}
       <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
         <Text style={{color:colors.ink,flex:1}}>Allow this app to request backups</Text>
-        <Switch accessibilityLabel="Allow this app to request backups" value={data.allowApp} disabled={busy}
+        <Switch accessibilityLabel="Allow this app to request backups" value={data.allowApp} disabled={busy||offline}
           onValueChange={enabled=>void run(()=>api(path+'/permission',{enabled},'PUT'),'Backup permission saved.')}/>
       </View>
     </>}
@@ -49,15 +49,15 @@ export default function AppBackups({client,back,token,colors}:{client:string;bac
             <View style={{minWidth:0,flex:1}}><Text style={{color:colors.muted}}>{label}</Text><Text selectable style={{color:colors.ink}}>{value}</Text></View>
             {button('Copy '+label,()=>void Clipboard.setStringAsync(value).then(copied=>setStatus(copied?label+' copied.':'Could not copy '+label+'.')).catch(()=>setStatus('Could not copy '+label+'.')),'copy-outline')}
           </View>)}</View>
-        {item.requested&&button('Dismiss request',()=>void run(()=>api(path+'/'+item.id+'/dismiss',{}),'Restore request dismissed.'))}
-        {canRestore(data.policy,item)&&button('Restore backup from '+when,()=>dialog('Restore this backup?',
+        {!offline&&item.requested&&button('Dismiss request',()=>void run(()=>api(path+'/'+item.id+'/dismiss',{}),'Restore request dismissed.'))}
+        {!offline&&canRestore(data.policy,item)&&button('Restore backup from '+when,()=>dialog('Restore this backup?',
           'This restores the included records and files. Data outside the backup scope stays in place.',[
             {text:'Cancel',style:'cancel'},{text:'Restore',style:'destructive',onPress:()=>void run(async()=>{
               if(!(await api('session/access')).confirmed&&!await nativeReauthenticate(token))return false;
               return api(path+'/'+item.id+'/restore',{});
             },'Backup restored.')},
           ]),'archive-outline')}
-        {button('Delete backup from '+when,()=>dialog('Permanently delete this backup?',undefined,[
+        {!offline&&button('Delete backup from '+when,()=>dialog('Permanently delete this backup?',undefined,[
           {text:'Cancel',style:'cancel'},{text:'Delete backup',style:'destructive',onPress:()=>void run(()=>api(path+'/'+item.id,{},'DELETE'),'Backup deleted.')},
         ]),'trash-outline')}
       </View>;

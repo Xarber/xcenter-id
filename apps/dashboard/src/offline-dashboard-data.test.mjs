@@ -47,3 +47,15 @@ test('mail removal waits for in-flight writes and prevents a late response resto
   await cache.save(cache.revision(),async()=>events.push('new'));
   assert.deepEqual(events,['saved','removed','new']);
 });
+
+test('offline dashboard includes snapshot lists but excludes restore actions and shared tracking locations',()=>{
+  assert.equal(canCacheDashboardRead('app-backups/xid-123'),true);
+  assert.equal(canCacheDashboardRead('app-backups/xid-123/restore'),false);
+  assert.equal(canCacheDashboardRead('tracked-items?id=1'),false);
+  const own={client:'abc',actor:'abc',data:{battery:75},alerts:{pending:true}};
+  const saved=sanitizeDashboardRead('tracked-items',{items:[own,{...own,from:'friend'},{data:{location:'private'}}],apps:[],events:[{pending:true}]});
+  assert.equal(saved.items.length,1);
+  assert.equal(saved.items[0].data.battery,75);
+  assert.equal(saved.items[0].alerts,undefined);
+  assert.deepEqual(saved.events,[]);
+});

@@ -1,10 +1,10 @@
 const readableSections=new Set([
-  'me','calendar','contacts','devices','connected-apps','apps','data-grants','friends','friends/records',
+  'me','activity','tracked-items','calendar','contacts','devices','connected-apps','apps','data-grants','friends','friends/records',
   'files/shared','profile/visibility','username-change','mail/clients','mail/aliases','dav-accounts'
 ]);
 
 export function canCacheDashboardRead(path:string){
-  if(readableSections.has(path))return true;
+  if(readableSections.has(path)||/^app-backups\/[a-zA-Z0-9_-]{1,100}$/.test(path))return true;
   if(/^inbox\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/view$/.test(path))return true;
   if(!path.startsWith('inbox?')||path.length>320)return false;
   const query=new URLSearchParams(path.slice(6));
@@ -15,6 +15,14 @@ export function canCacheDashboardRead(path:string){
 }
 
 export function sanitizeDashboardRead(path:string,result:unknown){
+  if(path==='tracked-items'){
+    const listing=result as {items?:Array<Record<string,unknown>>;apps?:unknown[]};
+    if(!Array.isArray(listing?.items)||!Array.isArray(listing.apps))return null;
+    // Do not retain friends' locations, notification state or grants.
+    const items=listing.items.filter(item=>!('from' in item)&&typeof item.client==='string'&&typeof item.actor==='string')
+      .map(({id,client,revision,updated,actor,data})=>({id,client,revision,updated,actor,data}));
+    return {items,apps:listing.apps,events:[],pushKey:'',friends:[],grants:[]};
+  }
   if(path!=='me')return result;
   const response=result as {account?:Record<string,unknown>;sessionExpiresAt?:number;locked?:boolean};
   if(!response?.account||response.locked||!Number.isSafeInteger(response.sessionExpiresAt))return null;
