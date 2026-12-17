@@ -268,3 +268,67 @@ test('protected copies resume after interruption and restore only complete authe
   assert.equal(committed,1);
   reader.close();
 });
+
+test('HTTP vault rotation requires fresh proof and replaces every key and ciphertext together',async t=>{
+  const {createServer}=await import('node:http');
+  const {once}=await import('node:events');
+  const {protectedVaultRoute}=await import('./protected-vault-route.mjs');
+  const {rotateVault}=await import('../../packages/protected-storage/rotation.mjs');
+  const issuer='https://identity.example.test',owner='synthetic';
+  let allowed=true;
+  const vault=openProtectedVault({database:':memory:',issuer,canProtectAppData:()=>allowed});
+  const route=protectedVaultRoute({vault,accounts:{
+    current:()=>({owner,hash:'synthetic'}),allowsMutation:req=>req.headers.origin===issuer,
+    recentlyConfirmed:req=>req.headers.confirmed==='true'
+  }});
+  const server=createServer((req,res)=>void route(req,res,new URL(req.url,issuer))).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));vault.close();});
+  const {registration,local}=await prepareVault(issuer,k=>k);
+  const {device,id,recovery}=registration;
+  assert.ok(vault.create(owner,id,recovery,device));
+  const app=await protectedCollection(local,'app');
+  const plain=new TextEncoder().encode('private fixture');
+  assert.ok(vault.putObject(owner,await app.write('first',1,plain)));
+  const other=await protectedCollection(local,'private');
+  assert.ok(vault.putObject(owner,await other.write('second',1,plain)));
+  const previous=vault.object(owner,'app','first');
+  const request=async(action,input,status=200,confirmed=true)=>{
+    const response=await fetch('http://127.0.0.1:'+server.address().port+'/account/protected-vault/'+action,{
+      method:'POST',headers:{origin:issuer,confirmed:String(confirmed),'content-type':'application/json','x-authnjs-request':'account-consent'},
+      body:JSON.stringify(input)});
+    assert.equal(response.status,status);
+    return response.json();
+  };
+  await request('rotation-source',{device,id},403,false);
+  allowed=false;
+  await request('rotation-source',{device,id},409);
+  allowed=true;
+  let replay;
+  const options={account:owner,local,confirmRecovery:k=>k,store:{enroll:async(_,next)=>structuredClone(next)}};
+  await assert.rejects(rotateVault({...options,send:async(action,input)=>{
+    if(action==='rotation-source')return request(action,input);
+    assert.ok(vault.putObject(owner,await app.write('first',2,plain)));
+    return request(action,input,409);
+  }}),/active vault/);
+  const saved=await rotateVault({...options,send:async(action,input)=>{
+    if(action==='rotation-source')return request(action,input);
+    replay=input;
+    await request(action,input,403,false);
+    await request(action,{...input,objects:input.objects.slice(1)},409);
+    await request(action,{...input,signature:'invalid'},409);
+    assert.equal(vault.info(owner).id,id);
+    assert.equal(vault.object(owner,'private','second').revision,1);
+    return request(action,input);
+  }});
+  await request('rotate',replay,409);
+  assert.deepEqual(vault.devices(owner).map(d=>d.signer),[saved.signing.publicKey]);
+  assert.equal(vault.info(owner).id,saved.id);
+  const changed=vault.object(owner,'app','first');
+  assert.notDeepEqual(previous.envelope,changed.envelope);
+  assert.equal(changed.revision,2);
+  await assert.rejects(app.read('first',changed));
+  assert.equal(vault.putObject(owner,await app.write('first',3,plain)),false);
+  assert.deepEqual(new Uint8Array(await (await protectedCollection(saved,'app')).read('first',changed)),plain);
+  assert.deepEqual(new Uint8Array(await (await protectedCollection(saved,'private')).read('second',vault.object(owner,'private','second'))),plain);
+});

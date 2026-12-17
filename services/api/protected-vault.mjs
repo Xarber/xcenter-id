@@ -130,6 +130,42 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
         return approval;
       });
     },
+    rotationSource(owner,{id,device}){
+      if(typeof device!=='string'||!signer(owner,device)||vault(owner)?.vault!==id||
+        usage.get(owner).bytes>2*1024*1024)return null;
+      const rows=query('SELECT namespace,id,revision,envelope FROM protected_objects WHERE owner=? ORDER BY namespace,id LIMIT 2049').all(owner);
+      if(rows.length>2048||rows.some(row=>!namespaceAllowed(owner,row.namespace)))return null;
+      return {id,objects:rows.map(row=>({...row,envelope:JSON.parse(row.envelope)}))};
+    },
+    rotate(owner,input){
+      const {id,device,replacement,objects,signature}=input;
+      if(!replacement||!Array.isArray(objects))return false;
+      const {id:newId,recovery,device:newDevice}=replacement;
+      if(newId===id||bytes(newId,32)?.length!==32||!publicKey(newDevice)||
+        !validEnvelope(recovery,48)||bytes(recovery.data,48)?.length!==48)return false;
+      return transaction(()=>{
+        const source=this.rotationSource(owner,{id,device});
+        if(!source||source.objects.length!==objects.length||signer(owner,newDevice))return false;
+        const entries=[];
+        for(const [index,row] of source.objects.entries()){
+          const next=objects[index];
+          if(!next||row.namespace!==next.namespace||row.id!==next.id||row.revision!==next.revision||
+            !validEnvelope(next.envelope,envelopeSize)||next.envelope.data.length!==row.envelope.data.length||
+            next.envelope.data===row.envelope.data)return false;
+          entries.push([row.namespace,row.id,row.revision,next.envelope.iv,next.envelope.data]);
+        }
+        if(!matchesSignature(signer(owner,device),signature,['xcenter-protected-v1','rotate',issuer,id,device,
+          newId,newDevice,recovery.iv,recovery.data,entries]))return false;
+        const update=query('UPDATE protected_objects SET envelope=? WHERE owner=? AND namespace=? AND id=?');
+        for(const row of objects)update.run(JSON.stringify(row.envelope),owner,row.namespace,row.id);
+        query('UPDATE protected_vaults SET vault=?, recovery=? WHERE owner=?').run(newId,JSON.stringify(recovery),owner);
+        query('DELETE FROM protected_requests WHERE owner=?').run(owner);
+        query('DELETE FROM protected_revocations WHERE owner=?').run(owner);
+        query('DELETE FROM protected_devices WHERE owner=?').run(owner);
+        query('INSERT INTO protected_devices VALUES(?,?,?)').run(owner,newDevice,now());
+        return true;
+      });
+    },
     devices(owner){
       return query('SELECT signer,created FROM protected_devices WHERE owner=? ORDER BY created,signer').all(owner);
     },
@@ -159,6 +195,7 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
         !matchesSignature(key,signature,['xcenter-protected-v1','object write',issuer,current.vault,namespace,id,
           String(revision),envelope.iv,envelope.data]))return false;
       return transaction(()=>{
+        if(vault(owner)?.vault!==current.vault||!signer(owner,device))return false;
         const previous=query('SELECT revision,length(envelope)+512 AS bytes FROM protected_objects WHERE owner=? AND namespace=? AND id=?').get(owner,namespace,id);
         const sealed=JSON.stringify(envelope);
         const increase=sealed.length+512-(previous?.bytes??0);

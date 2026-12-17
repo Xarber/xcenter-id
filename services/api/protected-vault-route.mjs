@@ -25,11 +25,18 @@ export function protectedVaultRoute({vault,accounts}){
       if(!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent'){
         return reply(403,{error:'Use your account to change protected storage.'});
       }
-      const input=await readJson(req,action==='object'?134*1024:8192);
+      const input=await readJson(req,action==='rotate'?2*1024*1024+8192:action==='object'?134*1024:8192);
       const active=accounts.current(req);
       if(active?.owner!==owner||active.hash!==hash)return reply(403,{error:'Your session changed.'});
-      if(['initialize','approve','request-device','pending','prepare-revoke','revoke-device'].includes(action)&&!accounts.recentlyConfirmed(req)){
+      if(['rotation-source','rotate','initialize','approve','request-device','pending','prepare-revoke','revoke-device'].includes(action)&&!accounts.recentlyConfirmed(req)){
         return reply(403,{error:'Confirm your identity for this protected storage action.'});
+      }
+      if(action==='rotation-source'){
+        const source=vault.rotationSource(owner,input);
+        return source?reply(200,source):reply(409,{error:'Vault changed, inaccessible or too large for rotation.'});
+      }
+      if(action==='rotate'){
+        return vault.rotate(owner,input)?reply(200,{id:input.replacement.id}):reply(409,{error:'Rotation refused. Refresh protected storage.'});
       }
       if(action==='initialize'){
         const created=vault.create(owner,input.id,input.recovery,input.device);
