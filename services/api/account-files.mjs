@@ -1665,7 +1665,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         }
         const folder=folderForFile.get(id)?.folder??null;
         return json(res,200,{id:entry.id,owner,name:entry.name,size:entry.size,sha256:entry.sha256,
-          folder,kind:folderKindOf(owner,folder),leaseExpiresAt:offlineDescriptor==='2'?identity.expires:
+          folder,kind:folderKindOf(owner,folder),
+          previewKind:folderKindOf(owner,folder)??detectLibraryFile(firstBytes(row),entry.name)?.kind??null,
+          leaseExpiresAt:offlineDescriptor==='2'?identity.expires:
             Math.min(identity.expires,Date.now()+24*60*60*1000)});
       }
       if(!delegated&&!mount&&!finderView&&query.get('lyrics')==='1'&&parentKind==='music'){

@@ -1,3 +1,4 @@
+import {collectPreview} from './saved-preview';
 import {purgeDirectoryIndex,type OfflineDirectory} from './offline-file-index';
 import {requireOptionalNativeModule} from 'expo-modules-core';
 import {Directory,File,Paths} from 'expo-file-system';
@@ -25,7 +26,7 @@ const formats:Record<string,string>={
 };
 const active=new Map<string,AbortController>();
 export type DeviceOfflineTrack={id:string;owner:string;folder:string|null;name:string;size:number;sha256:string;
-  leaseExpiresAt:number;file:string;storage?:'file';favorite?:boolean;title?:string;artist?:string;album?:string;
+  leaseExpiresAt:number;file:string;storage?:'file';rendered?:boolean;favorite?:boolean;title?:string;artist?:string;album?:string;
   lyrics?:LyricDocument;artwork?:string};
 const credentialHash=(token:string)=>digestStringAsync(CryptoDigestAlgorithm.SHA256,token);
 
@@ -73,7 +74,7 @@ export async function readNativeDashboardRead(owner:string,token:string,path:str
   }
   // Existing outbox and index entries predate sealed snapshots. They are
   // replaced on the next save, without racing a newer network response.
-  if(path.endsWith('/view'))return null;
+  if(path.endsWith('/view')||path.startsWith('preview/'))return null;
   return JSON.parse(raw);
 }
 
@@ -210,10 +211,17 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     }
     const textual=storage==='music'?await nativeRequest('files/'+id+'?lyrics=1',token,undefined,'GET',signal).catch(()=>null):null;
     if(textual?.lyrics&&JSON.stringify(textual.lyrics).length<=24*1024)track.lyrics=textual.lyrics;
+    const rendered=storage==='file'?await collectPreview(expected.previewKind,expected.name,
+      part=>nativeRequest('files/'+id+'?'+part,token,undefined,'GET',signal)):undefined;
     const latest=verifyDescriptor(await nativeRequest(query,token,undefined,'GET',signal),owner,folder,id,storage);
     if(latest.sha256!==checksum)throw new Error('The file changed during download.');
     track.name=latest.name;
     track.leaseExpiresAt=latest.leaseExpiresAt;
+    if(rendered){
+      signal.throwIfAborted();
+      await saveNativeDashboardRead(owner,token,'preview/'+id,{checksum,rendered})
+        .then(()=>{track.rendered=true;}).catch(()=>{});
+    }
     descriptor=new File(root,'pending-'+randomUUID());
     descriptor.create();
     await descriptor.write(JSON.stringify(track));
@@ -286,6 +294,8 @@ export async function removeNativeTrack(owner:string,token:string,id:string){
   if(!track)return;
   const root=await directory(owner);
   const manifest=new File(root,id+'.json'),file=new File(root,track.file);
+  const preview=new File(root,await nativeCacheKey(token,'preview/'+id));
+  if(preview.exists)preview.delete();
   if(manifest.exists)manifest.delete();
   if(file.exists)file.delete();
   const art=new File(root,track.id+'-'+track.sha256+'.jpg');

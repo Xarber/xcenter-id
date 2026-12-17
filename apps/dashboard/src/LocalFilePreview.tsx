@@ -1,3 +1,5 @@
+import SavedPreviewView from './SavedPreviewView';
+import {renderedMime,type SavedPreview} from './saved-preview';
 import LocalDocument from './LocalDocument';
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useState} from 'react';
@@ -8,7 +10,7 @@ import {useVideoPlayer,VideoView} from 'expo-video';
 import {File} from 'expo-file-system';
 import {accountMessage} from './account-locale';
 import {scheduleOfflineExpiry} from './offline-file-index';
-import {localPreviewFile,exportNativeOfflineFile,type DeviceOfflineTrack} from './native-offline-music';
+import {readNativeDashboardRead,localPreviewFile,exportNativeOfflineFile,type DeviceOfflineTrack} from './native-offline-music';
 import NativePdfPreview from './NativePdfPreview';
 import type {DashboardTheme} from './native-surfaces';
 
@@ -21,7 +23,7 @@ export default function LocalFilePreview({item,token,colors,close}:{
   item:{track:DeviceOfflineTrack;mime:string};token:string;colors:DashboardTheme;close:()=>void;
 }){
   const {track,mime}=item;
-  const [view,setView]=useState<{uri:string;text?:string}>();
+  const [view,setView]=useState<{uri:string;text?:string;preview?:SavedPreview}>();
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
     let live=true;
@@ -29,7 +31,9 @@ export default function LocalFilePreview({item,token,colors,close}:{
     void (async()=>{
       const file=await localPreviewFile(track,token);
       const text=mime.startsWith('text/')?await file.text():undefined;
-      if(live&&track.leaseExpiresAt>Date.now())setView({uri:file.uri,text});
+      const cached=mime===renderedMime?await readNativeDashboardRead(track.owner,token,'preview/'+track.id):null;
+      if(live&&track.leaseExpiresAt>Date.now())setView({uri:file.uri,text,
+        preview:cached?.checksum===track.sha256?cached.rendered:undefined});
     })().catch(()=>{if(live)setFailed(true);});
     return ()=>{live=false;cancel();};
   },[track,token,mime,close]);
@@ -46,7 +50,10 @@ export default function LocalFilePreview({item,token,colors,close}:{
         </Pressable>
       </View>
       {failed?<Text accessibilityRole="alert" style={{padding:16,color:colors.danger}}>{accountMessage('localUnavailable','Preview unavailable.')}</Text>:
-        !view?<ActivityIndicator/>:view.text!==undefined?
+        !view?<ActivityIndicator/>:mime===renderedMime?(view.preview?
+          <SavedPreviewView name={track.name} preview={view.preview} colors={colors}/>:
+          <Text accessibilityRole="alert" style={{color:colors.danger}}>{accountMessage('localUnavailable','Preview unavailable.')}</Text>):
+        view.text!==undefined?
         <LocalDocument text={view.text} mime={mime} ink={colors.ink} line={colors.line}/>:
         mime==='application/pdf'?<NativePdfPreview localUri={view.uri} token={token} colors={colors} path="" onDownload={save}/>:
         mime.startsWith('image/')?<Image accessibilityLabel={track.name} style={{flex:1}} source={{uri:view.uri}} resizeMode="contain"/>:

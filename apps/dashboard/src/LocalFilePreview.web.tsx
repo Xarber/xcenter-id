@@ -1,3 +1,5 @@
+import SavedPreviewView from './SavedPreviewView';
+import {renderedMime,type SavedPreview} from './saved-preview';
 import LocalDocument from './LocalDocument';
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useState} from 'react';
@@ -10,7 +12,7 @@ type Item={id:string;name:string;mime:string;sha256?:string};
 export default function LocalFilePreview({item,owner,folder,music,close}:{
   item:Item;owner:string;folder:string|null;music:boolean;close:()=>void;
 }){
-  const [view,setView]=useState<{url:string;text?:string}>();
+  const [view,setView]=useState<{url:string;text?:string;preview?:SavedPreview}>();
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
     let live=true;
@@ -25,7 +27,7 @@ export default function LocalFilePreview({item,owner,folder,music,close}:{
         if(!live||source.expires<=Date.now()||item.sha256&&source.sha256!==item.sha256)throw new Error();
         const cancel=scheduleOfflineExpiry(source.expires,close);
         dispose=()=>{cancel();URL.revokeObjectURL(url);};
-        setView({url,text});
+        setView({url,text,preview:source.preview});
       }catch(error){URL.revokeObjectURL(url);throw error;}
     })().catch(()=>{if(live)setFailed(true);});
     return ()=>{live=false;dispose();};
@@ -38,6 +40,9 @@ export default function LocalFilePreview({item,owner,folder,music,close}:{
       {view&&<a href={view.url} download={item.name} className="xc-button xc-secondary" aria-label={accountMessage('saveCopy','Save a copy')}><Download size={18}/></a>}
     </div>
     {failed?<p role="alert">{accountMessage('localUnavailable','Preview unavailable.')}</p>:!view?<progress/>:
+      item.mime===renderedMime?(view.preview?<SavedPreviewView name={item.name} preview={view.preview}
+        colors={{ink:'currentColor',muted:'var(--muted)',accent:'var(--accent)',panel:'var(--panel)',line:'var(--line)',danger:'var(--danger)'}}/>:
+        <p role="alert">{accountMessage('localUnavailable','Preview unavailable.')}</p>):
       view.text!==undefined?<LocalDocument text={view.text} mime={item.mime} ink="currentColor" line="#788395"/>:
       item.mime==='application/pdf'?<iframe title={item.name} src={view.url} style={{width:'100%',height:'78dvh',border:0}}/>:
       item.mime.startsWith('image/')?<img alt={item.name} src={view.url} style={{width:'100%',height:'76dvh',objectFit:'contain'}}/>:

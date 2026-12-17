@@ -3,8 +3,8 @@ import {api} from './web-account';
 import {useLibraryDocument} from './library-document';
 import {useState} from 'react';
 
-export default function LibraryDocument({path}: {path:string}){
-  const {page,setPage,result,error,loading,thumbnails}=useLibraryDocument(path,api);
+export default function LibraryDocument({path,request=api}: {path:string;request?:Parameters<typeof useLibraryDocument>[1]}){
+  const {page,setPage,result,error,loading,thumbnails}=useLibraryDocument(path,request);
   const [formulas,setFormulas]=useState(false);
   return <section className="xc-stack" aria-busy={loading}>
     {error&&<p role="alert">{error}</p>}

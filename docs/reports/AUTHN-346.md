@@ -42,3 +42,9 @@ The dashboard requests GET /account/files?view=offline-index after session resto
 The index may be incomplete while refresh is underway or interrupted, for oversized snapshots (currently 1 MiB JSON limit), or when storage is unavailable. Protection changes made remotely require connectivity to discover. Do not promise instant remote erasure on a disconnected device. Test with an ordinary folder, locked sibling, removed file and account change during refresh. Confirm the original ordinary names remain available during an outage without unlocking protected content.
 
 Dashboard TypeScript and 92 tests passed. 19 file API tests passed including denial to delegated clients and denial for the unlocked secure tree. Device and browser acceptance remain open.
+
+### Saved viewer data
+
+Keep Downloaded now requests the API's previewKind along with the managed offline descriptor. For Office sheets and slides, models, rasterized vectors, ZIP listings and app package details, it obtains the existing read-only renditions before checking the final descriptor. The encrypted rendition belongs to the account and file digest. Web stores it beside the ciphertext in IndexedDB. Native uses a sealed preview snapshot and checks the checksum when opening it. The original remains exportable. CSV, TSV and Markdown slides use local parsers.
+
+Renditions are optional for older downloads, unsupported formats, failed requests, decks over 64 pages or sheets and serialized previews above roughly 1 MiB. Keep the file again after upgrading for new previews. Web and desktop consult actual dashboard connectivity when opening an offline copy. A working network adapter alone no longer forces an API request during a recognized outage. Dashboard typecheck, 95 dashboard tests and 19 file API tests passed. Installed app and browser rendering still need verification.

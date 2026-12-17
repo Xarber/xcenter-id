@@ -1,9 +1,10 @@
+import {collectPreview,type SavedPreview} from './saved-preview';
 import {purgeDirectoryIndex,type OfflineDirectory} from './offline-file-index';
-import {api} from './web-account';
+import {api,webOffline} from './web-account';
 
 export type OfflineTrack={
   id:string;owner:string;folder:string|null;name:string;size:number;sha256:string;leaseExpiresAt:number;mime:string;
-  storage?:'file';
+  storage?:'file';rendered?:boolean;
 };
 const maximumFile=32*1024*1024;
 const maximumAccount=256*1024*1024;
@@ -17,7 +18,7 @@ const activeVaultKey='xid.offline.active-vault';
 const offlineExpiryKey='xid.offline.session-expiry';
 let selection=0;
 let selectedOwner:string|undefined;
-type Cipher={id:string;encrypted:ArrayBuffer;iv:Uint8Array<ArrayBuffer>};
+type Cipher={id:string;preview?:{iv:Uint8Array<ArrayBuffer>;encrypted:ArrayBuffer};encrypted:ArrayBuffer;iv:Uint8Array<ArrayBuffer>};
 
 const result=<T>(request:IDBRequest<T>)=>new Promise<T>((resolve,reject)=>{
   request.onsuccess=()=>resolve(request.result);
@@ -276,14 +277,20 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
     byte=>byte.toString(16).padStart(2,'0')).join('');
   if(digest!==descriptor.sha256)throw new Error('The downloaded bytes did not match the file.');
+  const rendered=storage==='file'?await collectPreview(descriptor.previewKind,descriptor.name,
+    query=>api('files/'+id+'?'+query,undefined,'GET',signal)):undefined;
   const fresh=safeDescriptor(await api('files/'+id+'?offlineDescriptor=2',undefined,'GET',signal),owner,folder,id,storage);
   if(fresh.sha256!==digest)throw new Error('The file changed during the download.');
   const track:OfflineTrack={id,owner,folder,name:fresh.name,sha256:digest,size:received,leaseExpiresAt:fresh.leaseExpiresAt,mime,
-    ...(storage==='file'?{storage}:{})};
+    ...(storage==='file'?{storage}:{}),rendered:!!rendered};
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(track)},key.key,bytes);
   signal.throwIfAborted();
 
+  const previewIv=crypto.getRandomValues(new Uint8Array(12));
+  const preview=rendered?{iv:previewIv,encrypted:await crypto.subtle.encrypt({
+    name:'AES-GCM',iv:previewIv,additionalData:listingAAD(owner+'/preview/'+id+'/'+digest)
+  },key.key,new TextEncoder().encode(JSON.stringify(rendered)))}:undefined;
   const db=await open();
   const tx=db.transaction(['tracks','files','keys'],'readwrite');
   const done=finished(tx);
@@ -300,7 +307,7 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
       if(usage+received>maximumAccount){rejection='Remove downloads to stay within the 256 MB offline limit.';tx.abort();return;}
       if(signal.aborted){tx.abort();return;}
       records.put(track,index(owner,id));
-      tx.objectStore('files').put({id,iv,encrypted},index(owner,id));
+      tx.objectStore('files').put({id,iv,encrypted,preview},index(owner,id));
     };
   };
   try{await done;}catch(error){throw new Error(rejection||(error instanceof Error?error.message:'Could not save this download.'));}
@@ -318,7 +325,7 @@ async function offlineSource(owner:string,folder:string|null,id:string,storage:'
   const key=usableKey(owner,stored);
   if(!key||!track||track.owner!==owner||track.folder!==folder||(track.storage??'music')!==storage||
     track.leaseExpiresAt<=Date.now()||!file)return null;
-  const connected=navigator.onLine&&!/\bXCenterIDOffline\/1\b/.test(navigator.userAgent);
+  const connected=!webOffline();
   const expiry=connected?track.leaseExpiresAt:offlineSessionExpiry(owner);
   if(!expiry)return null;
   if(connected){
@@ -327,9 +334,13 @@ async function offlineSource(owner:string,folder:string|null,id:string,storage:'
   }
   const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:file.iv,additionalData:aad(track)},key.key,file.encrypted);
   if(bytes.byteLength!==track.size||Math.min(expiry,track.leaseExpiresAt)<=Date.now()||(await keyFor(owner))?.epoch!==key.epoch)return null;
+  const preview:SavedPreview|undefined=file.preview?JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({
+    name:'AES-GCM',iv:file.preview.iv,additionalData:listingAAD(owner+'/preview/'+id+'/'+track.sha256)
+  },key.key,file.preview.encrypted))):undefined;
+  if(offlineVaultOwner()!==owner||!offlineSessionExpiry(owner))return null;
   const blob=new Blob([bytes],{type:track.mime});
   const url=URL.createObjectURL(blob);
-  return {url,blob,expires:Math.min(expiry,track.leaseExpiresAt),sha256:track.sha256,dispose:()=>URL.revokeObjectURL(url)};
+  return {url,blob,preview,expires:Math.min(expiry,track.leaseExpiresAt),sha256:track.sha256,dispose:()=>URL.revokeObjectURL(url)};
 }
 
 export const offlineMusicSource=(owner:string,folder:string,id:string)=>offlineSource(owner,folder,id,'music');

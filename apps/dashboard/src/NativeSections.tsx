@@ -1,3 +1,4 @@
+import {renderedMime} from './saved-preview';
 import TrackedItems from './TrackedItems';
 import {useCallback} from 'react';
 import {localPreview} from './local-preview';
@@ -903,7 +904,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const openLocal=(item:Entry)=>{
         const track=downloads.track(item.id);
         if(!track||!downloads.available(item))return;
-        const mime=localPreview(item.libraryKind??folderKind,item.name,item.size);
+        const mime=track.rendered?renderedMime:localPreview(item.libraryKind??folderKind,item.name,item.size);
         if(mime)setLocalItem({track,mime});
         else void exportNativeOfflineFile(track,token,new AbortController().signal).catch(report);
       };

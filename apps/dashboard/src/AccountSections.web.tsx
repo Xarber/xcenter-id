@@ -1,3 +1,4 @@
+import {renderedMime} from './saved-preview';
 import {useCallback} from 'react';
 import {localPreview} from './local-preview';
 import LocalFilePreview from './LocalFilePreview.web';
@@ -336,7 +337,7 @@ export function FilesPage({
   const closeLocal=useCallback(()=>setLocalItem(undefined),[]);
   useEffect(closeLocal,[closeLocal,offlineOwner,folder,offline]);
   async function openDownloaded(file:StoredFile){
-    const mime=localPreview(file.libraryKind??folderKind,file.name,file.size);
+    const mime=downloads.tracks.find(track=>track.id===file.id)?.rendered?renderedMime:localPreview(file.libraryKind??folderKind,file.name,file.size);
     if(mime){setLocalItem({...file,mime});return;}
     if(!offlineOwner)return;
     try{

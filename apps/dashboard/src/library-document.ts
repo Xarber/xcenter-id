@@ -4,11 +4,11 @@ import type {ModelDocument} from './LibraryModel';
 type Workbook={sheets:string[];sheet:number;rows:string[][];truncated:boolean;formulas?:Record<string,string>};
 type Rect={x:number;y:number;w:number;h:number;text?:string;preview?:string;fill?:string;ink?:string};
 type Presentation={slide:number;count:number;paragraphs:string[];aspect:number;rectangles:Rect[];speakerNotes?:string[]};
-type Result=Workbook|Presentation|ModelDocument;
+export type DocumentPage=Workbook|Presentation|ModelDocument;
 
-export function useLibraryDocument(path:string,request:(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<Result>){
+export function useLibraryDocument(path:string,request:(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<DocumentPage>){
   const [page,setPage]=useState(0);
-  const [result,setResult]=useState<Result>();
+  const [result,setResult]=useState<DocumentPage>();
   const [error,setError]=useState('');
   const [loading,setLoading]=useState(true);
   const [thumbnails,setThumbnails]=useState<Presentation[]>([]);
