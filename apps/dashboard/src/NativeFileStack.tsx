@@ -21,7 +21,7 @@ import {
   retainOrdinaryFileRoutes
 } from './native-navigation';
 import {AccountRequestError,nativeRequest} from './native-account';
-import {resetFileScope} from './reset-file-scope';
+import {resetFileScope,resetUnavailable} from './reset-file-scope';
 import {shareDownload} from './native-files';
 import {
   readMusicLibrary,
@@ -223,7 +223,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
     void task.catch(error=>{
       if(!live||!tabActive)return;
       if(error instanceof AccountRequestError&&error.status===401)props.expired();
-      if(error instanceof TypeError||error?.name==='AbortError')
+      if(!props.offline&&resetUnavailable(error))
         void props.onConnectionLost().catch(()=>{});
       if(live&&tabActive)
         setScopeError(

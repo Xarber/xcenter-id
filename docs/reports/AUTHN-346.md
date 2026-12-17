@@ -14,3 +14,7 @@ Dashboard typecheck and 76 dashboard tests passed, including stale tree cleanup,
 Rebuild the photo runtime with Poppler before deployment. Check installed playback, offline PDF cleanup, offline startup, secure folder reset, physical Finder import and signed OTA activation and rollback before marking verified.
 
 The final checkpoint passed dashboard typecheck, 78 dashboard tests including two reset tests, and git diff whitespace validation. UADS source quality passed on [a0f0431](https://github.com/Xarber/xcenter-id/actions/runs/49310964584). The subsequent reset changes still need installed verification. All six account catalogs now require the English key set at typecheck time. Hardcoded strings outside the catalogs still need review.
+
+## 17 December recovery
+
+A transport timeout or temporary gateway outage during Files reset can restore ordinary cached reads within the active session lease. A denied or malformed confirmation never unlocks Files. Native dashboard reads recheck session identity and expiry after asynchronous disk access. The foreground retries a disconnected session every minute even when Wi-Fi state is unchanged, with a ten-second cancellation deadline. An offline device cannot learn about remote revocation until reconnect. Test a stalled reset, session switch during restore, then network recovery without changing interfaces on both mobile platforms. The dashboard suite passed 82 cases and TypeScript passed including the final read guard. Physical acceptance remains pending.

@@ -17,3 +17,15 @@ export async function resetFileScope(request:(signal:AbortSignal)=>Promise<{ok?:
     clearTimeout(timer);
   }
 }
+
+// Cache fallback is reserved for transport failures, never revoked authorization
+// or a successful HTTP response without an explicit reset acknowledgement.
+export function resetUnavailable(error:unknown){
+  if(!(error instanceof Error))return false;
+  if('status' in error)return [502,503,504].includes(Number(error.status));
+  return error.name==='AbortError'||error instanceof TypeError;
+}
+
+export function validOfflineSession(token:string,current:string|null,expires:number|undefined,now=Date.now()){
+  return token===current&&typeof expires==='number'&&Number.isSafeInteger(expires)&&expires>now;
+}

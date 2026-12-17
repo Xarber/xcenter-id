@@ -1,3 +1,4 @@
+import {validOfflineSession} from './reset-file-scope';
 import {flush} from './pending-uploads';
 import DirectoryPage from './DirectoryPage';
 import {scheduleOfflineExpiry} from './offline-file-index';
@@ -119,6 +120,7 @@ function NativeAccount() {
   const [deleteName,setDeleteName]=useState<string|null>(null);
   const [stored,setStored]=useState<StoredAccount[]>([]);
   const storedRef=useRef<StoredAccount[]>([]);
+  const cacheGeneration=useRef(0);
   const activeRef=useRef<string|null>(null);
   const setStoredAccounts=(value:StoredAccount[])=>{storedRef.current=value;setStored(value);};
   setAccountLanguage(preferences.language);
@@ -514,6 +516,7 @@ function NativeAccount() {
       invalidateShareUploadSession();
 
     await saveStoredAccounts({active:value,entries});
+    cacheGeneration.current++;
     activeRef.current=value;
     setStoredAccounts(entries);
   }
@@ -528,9 +531,11 @@ function NativeAccount() {
     await remember(null,storedRef.current.filter(entry=>entry.token!==value));
     closeSidebar();setSidebarOpen(false);setSwitching(false);setAccount(null);setToken(null);setLocked(false);resetNavigation();developerPanel.hide();setSampleMode(false);
   }
-  async function load(value:string,select=false){
-    const result=await nativeRequest('me',value,undefined,'GET',undefined,true);
+  async function load(value:string,select=false,signal?:AbortSignal){
+    const result=await nativeRequest('me',value,undefined,'GET',signal,true);
+    if(signal?.aborted)return;
     if(!select&&activeRef.current!==value)return;
+    cacheGeneration.current++;
     if(result.locked){
       setNativeOfflineSession(undefined);
       setOffline(undefined);
@@ -601,22 +606,29 @@ function NativeAccount() {
     return ()=>{live=false;clearInterval(timer);};
   },[token,account?.id,offline,locked]);
   async function openOffline(value:string){
+    if(activeRef.current!==value)return;
+    const generation=++cacheGeneration.current;
     const owner=await activeOfflineOwner(value);
     const tracks=owner?await nativeOfflineTracks(owner,value).catch(()=>[]):[];
     const entry=storedRef.current.find(item=>item.token===value);
     const expires=entry?.sessionExpiresAt;
     const valid=!!expires&&expires>Date.now();
     const cached=valid&&entry?await readNativeDashboardRead(entry.id,value,'me').catch(()=>null):null;
-    if(activeRef.current!==value)return;
+    if(activeRef.current!==value||generation!==cacheGeneration.current)return;
+    if(!validOfflineSession(value,activeRef.current,expires)){
+      setNativeOfflineSession(undefined,true);
+      setAccount(null);setToken(null);setOffline({token:value,tracks:[]});
+      return;
+    }
     setNativeOfflineSession(valid&&entry?{token:value,owner:entry.id,expires}:undefined,true);
-    if(valid&&cached?.account?.id===entry?.id){
+    if(valid&&entry&&cached?.account?.id===entry.id){
       setToken(value);
       setAccount(cached.account);
     }
-    if(!valid){setToken(null);setAccount(null);}
+
     setOffline({
       token:value,owner:valid?entry?.id:undefined,expires,
-      tracks:expires&&expires<=Date.now()?[]:tracks.filter(track=>track.leaseExpiresAt>Date.now())
+      tracks:tracks.filter(track=>track.owner===entry?.id&&track.leaseExpiresAt>Date.now())
     });
   }
   useEffect(()=>{
@@ -665,6 +677,32 @@ function NativeAccount() {
     });
     return ()=>listener.remove();
   },[token,pending]);
+  // An API outage can end without a connectivity event (Wi-Fi stayed up).
+  useEffect(()=>{
+    if(!offline||pending||loading||locked)return;
+    const value=offline.token;
+    let live=true;
+    let controller:AbortController|undefined;
+    const timer=setInterval(async()=>{
+      if(controller||AppState.currentState!=='active'||activeRef.current!==value)return;
+      const attempt=new AbortController();
+      controller=attempt;
+      const deadline=setTimeout(()=>attempt.abort(),10000);
+      try{
+        const network=await getNetworkStateAsync().catch(()=>null);
+        if(!live||attempt.signal.aborted||network?.isConnected===false||network?.isInternetReachable===false)return;
+        setRefreshing(true);
+        await load(value,false,attempt.signal);
+      }catch(error){
+        if(live&&error instanceof AccountRequestError&&error.status===401)await forget(value).catch(()=>{});
+      }finally{
+        clearTimeout(deadline);
+        controller=undefined;
+        if(live)setRefreshing(false);
+      }
+    },60000);
+    return ()=>{live=false;controller?.abort();clearInterval(timer);setRefreshing(false);};
+  },[offline?.token,pending,loading,locked]);
   async function useSession(value:string){
     await load(value,true);
     closeSidebar();setSwitching(false);resetNavigation();developerPanel.hide();setSampleMode(false);

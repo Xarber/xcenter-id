@@ -33,14 +33,16 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
     if(method!=='GET')throw new Error(requiresConnection);
     if(scoped&&token&&scoped.expires>Date.now()){
       const cache=await import('./native-offline-music');
+      const stillValid=()=>scoped===accountCache&&offlineMode&&scoped.expires>Date.now()&&!signal?.aborted;
       const files=/^files(?:\?folder=([a-f0-9-]{36}))?$/.exec(path);
       if(files){
         const index=await cache.readNativeFileIndex(scoped.owner,token,files[1]??null).catch(()=>null);
+        if(!stillValid())throw new Error(unavailableOffline);
         if(index)return offlineFilesPage(index);
         if(!files[1])return offlineFilesPage({folder:null,name:'Your files',folders:[],files:[]});
       }else if(canCacheDashboardRead(path)){
         const result=await cache.readNativeDashboardRead(scoped.owner,token,path).catch(()=>null);
-        if(result!==null)return result;
+        if(stillValid()&&result!==null)return result;
       }
     }
     throw new Error(unavailableOffline);
