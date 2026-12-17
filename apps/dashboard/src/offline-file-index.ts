@@ -68,3 +68,56 @@ export async function reconcileDirectory(previous:OfflineDirectory|null,next:Off
   for(const item of previous.folders)if(!folders.has(item.id))await forgetFolder(item.id);
   for(const item of downloads)if(item.folder===next.folder&&!files.has(item.id))await forgetFile(item.id);
 }
+
+// Refresh metadata only. The server independently excludes protected ancestors,
+// even if an interactive session currently has an unlock grant.
+export async function refreshDirectoryTree(
+  owner:string,
+  read:(path:string)=>Promise<any>,
+  save:(listing:OfflineDirectory)=>Promise<void>,
+  active:()=>boolean,
+  pause:()=>Promise<void>
+){
+  const pending=new Set<string|null>([null]);
+  for(const folder of pending){
+    if(!active())return;
+    if(folder!==null)await pause();
+    if(!active())return;
+    const revision=protectionRevision();
+    const page=await read('files?view=offline-index'+(folder?'&folder='+encodeURIComponent(folder):''));
+    if(!active()||page?.indexOwner!==owner)return;
+    if(revision!==protectionRevision())continue;
+    const listing=ordinaryOfflineDirectory(folder,page);
+    if(!listing)continue;
+    await updateDirectoryIndex(async()=>{
+      if(active()&&revision===protectionRevision())await save(listing);
+    });
+    for(const child of listing.folders)pending.add(child.id);
+  }
+}
+
+export function startDirectoryRefresh(owner:string,read:(path:string,signal:AbortSignal)=>Promise<any>,
+  save:(listing:OfflineDirectory)=>Promise<void>,active:()=>boolean){
+  const controller=new AbortController();
+  const live=()=>!controller.signal.aborted&&active();
+  const start=setTimeout(()=>{
+    void refreshDirectoryTree(owner,path=>read(path,controller.signal),save,live,
+      ()=>new Promise(resolve=>setTimeout(resolve,750))).catch(()=>{});
+  },1200);
+  return ()=>{clearTimeout(start);controller.abort();};
+}
+
+// Both interactive and background reads may finish after a protection change.
+// Queue erasure behind committed writes and fence out older pending responses.
+let protectionVersion=0;
+let indexTail:Promise<unknown>=Promise.resolve();
+export const protectionRevision=()=>protectionVersion;
+export function updateDirectoryIndex(write:()=>Promise<void>){
+  const next=indexTail.then(write);
+  indexTail=next.catch(()=>{});
+  return next;
+}
+export function purgeDirectoryIndex(remove:()=>Promise<void>){
+  protectionVersion++;
+  return updateDirectoryIndex(remove);
+}

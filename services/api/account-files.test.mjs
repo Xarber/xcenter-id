@@ -27,6 +27,9 @@ test('account file uploads and downloads are owner-scoped and use attachment hea
     assert.equal(created.status,201);
     const {id}=await created.json();
     assert.equal((await call('first','POST','/uploads',{name:'offline.txt',size:1,queuedOwner:'second'})).status,403);
+    const offlineListing=await (await call('first','GET','?view=offline-index')).json();
+    assert.equal(offlineListing.indexOwner,'first');
+    assert.equal(offlineListing.files[0].sha256,sha256);
     const preview=await call('first','GET','/'+id+'?text=1');
     assert.equal(preview.status,200);
     assert.equal((await preview.json()).content,raw);
@@ -368,6 +371,10 @@ test('secure file trees deny delegated tokens, keep browser unlocks separate, an
   assert.deepEqual((await (await call('friend','/shared')).json()).incoming,[]);
   assert.equal((await call('other','/secure/configure','POST',{folder:converting,method:'regular'})).status,423);
   assert.equal((await call('browser','/secure/unlock','POST',{folder:converting,pin})).status,200);
+  assert.equal((await call('browser','?view=offline-index&folder='+converting)).status,404);
+  assert.equal((await call('app','?view=offline-index')).status,403);
+  const offlineRoot=await (await call('browser','?view=offline-index')).json();
+  assert.ok(!offlineRoot.folders.some(folder=>folder.id===converting));
   assert.equal((await call('browser','/secure/configure','POST',{folder:converting,method:'regular'})).status,200);
   assert.equal((await call('app','/'+beforeConversion)).status,200);
   assert.equal((await call('app','?folder='+inner)).status,404);

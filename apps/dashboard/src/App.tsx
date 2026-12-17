@@ -1,7 +1,7 @@
 import {validOfflineSession} from './reset-file-scope';
 import {flush} from './pending-uploads';
 import DirectoryPage from './DirectoryPage';
-import {scheduleOfflineExpiry} from './offline-file-index';
+import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import OfflineMusicHome from './OfflineMusicHome';
 import {addNetworkStateListener,getNetworkStateAsync} from 'expo-network';
 import {activeOfflineOwner,clearNativeDownloads,nativeOfflineTracks,readNativeDashboardRead,saveNativeDashboardRead,type DeviceOfflineTrack} from './native-offline-music';
@@ -587,6 +587,15 @@ function NativeAccount() {
     });
   },[offline?.token,offline?.expires]);
 
+  useEffect(()=>{
+    const owner=account?.id;
+    if(!owner||offline||locked||!token)return;
+    return startDirectoryRefresh(owner,
+      (path,signal)=>nativeRequest(path,token,undefined,'GET',signal),
+      async listing=>(await import('./native-offline-music')).saveNativeFileIndex(owner,token,listing),
+      ()=>activeRef.current===token&&AppState.currentState==='active'&&
+        (storedRef.current.find(item=>item.token===token)?.sessionExpiresAt??0)>Date.now());
+  },[account?.id,token,offline,locked]);
   useEffect(()=>{
     const owner=account?.id;
     if(!owner||offline||locked||!token)return;

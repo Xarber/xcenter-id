@@ -34,3 +34,11 @@ Local dashboard TypeScript produced no diagnostics. All 88 dashboard tests passe
 Follow-up regression coverage brings the dashboard suite to 89 tests. A missing message (GET view returning 404) evicts the saved view, while transient service failures retain it. Eviction is best effort, and cached mailbox listings can still be stale.
 
 The message cache now sequences deletion behind writes already in progress and drops writes from requests begun before deletion in the same JavaScript runtime. Another tab or device can still have an older snapshot. A failed disk write cannot stall the queue. TypeScript and 90 dashboard tests passed, including delayed response and storage failure cases.
+
+### Ordinary directory indexing
+
+The dashboard requests GET /account/files?view=offline-index after session restoration and reconnect. It walks ordinary children sequentially at 750 ms intervals, checks the returned account before saving, and cancels on session change. No user file body is requested. The API excludes protected trees even with an active unlock grant and refuses app and Finder access to this view. The per-runtime write queue orders protection purges after pending commits. Existing clients can keep using ordinary listings. Older servers lack indexOwner so background saves fail closed.
+
+The index may be incomplete while refresh is underway or interrupted, for oversized snapshots (currently 1 MiB JSON limit), or when storage is unavailable. Protection changes made remotely require connectivity to discover. Do not promise instant remote erasure on a disconnected device. Test with an ordinary folder, locked sibling, removed file and account change during refresh. Confirm the original ordinary names remain available during an outage without unlocking protected content.
+
+Dashboard TypeScript and 92 tests passed. 19 file API tests passed including denial to delegated clients and denial for the unlocked secure tree. Device and browser acceptance remain open.

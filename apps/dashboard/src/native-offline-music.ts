@@ -1,4 +1,4 @@
-import type {OfflineDirectory} from './offline-file-index';
+import {purgeDirectoryIndex,type OfflineDirectory} from './offline-file-index';
 import {requireOptionalNativeModule} from 'expo-modules-core';
 import {Directory,File,Paths} from 'expo-file-system';
 import {AESEncryptionKey,AESSealedData,aesEncryptAsync,aesDecryptAsync,CryptoDigestAlgorithm,digest,digestStringAsync,randomUUID} from 'expo-crypto';
@@ -81,7 +81,7 @@ export async function saveNativeFileIndex(owner:string,token:string,listing:Offl
   const {reconcileDirectory}=await import('./offline-file-index');
   const previous=await readNativeFileIndex(owner,token,listing.folder);
   if(previous)await reconcileDirectory(previous,listing,
-    id=>forgetProtectedNativeFolder(owner,token,id),id=>removeNativeTrack(owner,token,id),await nativeOfflineTracks(owner,token));
+    id=>eraseFolder(owner,token,id),id=>removeNativeTrack(owner,token,id),await nativeOfflineTracks(owner,token));
   return saveNativeDashboardRead(owner,token,'files:'+String(listing.folder),listing);
 }
 
@@ -311,7 +311,10 @@ export function nativeUploadStore(owner:string,token:string){
   };
 }
 
-export async function forgetProtectedNativeFolder(owner:string,token:string,folder:string){
+export function forgetProtectedNativeFolder(owner:string,token:string,folder:string){
+  return purgeDirectoryIndex(()=>eraseFolder(owner,token,folder));
+}
+async function eraseFolder(owner:string,token:string,folder:string){
   const {forgetProtectedTree}=await import('./offline-file-index');
   const root=await directory(owner);
   await forgetProtectedTree(folder,id=>readNativeFileIndex(owner,token,id),async id=>{

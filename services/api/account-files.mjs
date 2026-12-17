@@ -1324,6 +1324,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const owner=identity.owner;
     const query=new URL(req.url,origin).searchParams;
     const metadata=query.get('metadata')==='1';
+    const offlineIndex=query.get('view')==='offline-index';
+    if(offlineIndex&&(delegated||path!=='/account/files'||req.method!=='GET'||req.headers['x-xid-finder-mount']))
+      return json(res,403,{error:'Use the account dashboard.'});
     const finderView=!delegated&&query.get('view')==='finder';
     const mount=!delegated&&finder.get(req,identity);
     if(req.headers['x-xid-finder-mount']&&!mount)return json(res,403,{error:'Finder connection expired.'});
@@ -1340,7 +1343,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const missing={status:404,error:'Folder unavailable.'};
     function guardFolder(folder,disclose=false,touch=false){
       const ids=destination(owner,folder??null);
-      if(!ids||((finderView||delegated)&&ids.some(id=>secure.lock(owner,id))))return missing;
+      if(!ids||((finderView||delegated||offlineIndex)&&ids.some(id=>secure.lock(owner,id))))return missing;
       return secure.access(req,folderSession,ids,{touch:touch&&!mount,disclose:!delegated&&disclose});
     }
     function guardFile(id,disclose=false,touch=false){
@@ -1349,7 +1352,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     function visibleFolder(row){
       const status=secure.lock(owner,row.id);
       if(!status)return true;
-      return !delegated&&!finderView&&(!status.hidden_key||secure.canReveal(folderSession,row.id));
+      return !delegated&&!finderView&&!offlineIndex&&(!status.hidden_key||secure.canReveal(folderSession,row.id));
     }
     const delegatedScopes=delegated?(identity.scopes===undefined?new Set(scopes):identity.scopes instanceof Set?identity.scopes:new Set(identity.scopes)):null;
     function folderEntry(row){
@@ -1599,7 +1602,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
         const deniedAfter=guardFolder(location,true,true);
         if(deniedAfter)return json(res,deniedAfter.status,deniedAfter);
-        const excludeProtected=Number(delegated||finderView||!!mount);
+        const excludeProtected=Number(delegated||finderView||offlineIndex||!!mount);
         const sizes=new Map(folderSizes.all(owner,folder,excludeProtected,owner,excludeProtected,owner).map(row=>[row.root,row.size]));
         const folderItems=children.all(owner,folder).filter(visibleFolder).map(row=>({...folderEntry(row),size:sizes.get(row.id)??0,...(mount?{revision:revision(row)}:{})}));
         const breadcrumbs=trailRows(owner,folder).map(folderEntry);
@@ -1616,11 +1619,12 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         };
         if(delegated)return json(res,200,listing);
         if(finderView||mount)return json(res,200,{finder:true,files:listing.files,folders:listing.folders,...(mount&&!folder?{appContainers:appContainers(owner)}:{})});
+        if(offlineIndex&&folder)return json(res,200,{...listing,indexOwner:owner});
         const stats=count.get(owner);
         const hidden=hiddenBytes.get(owner,owner,owner).bytes;
         const usageByCategory=usage(owner);
         const categories={files:stats.bytes-hidden,...usageByCategory,other:(usageByCategory.other??0)+hidden};
-        return json(res,200,{...listing,categories,secureFolders:secureFoldersEnabled(),appContainers:appContainers(owner),
+        return json(res,200,{...listing,...(offlineIndex?{indexOwner:owner}:{}),categories,secureFolders:secureFoldersEnabled(),appContainers:appContainers(owner),
           used:Object.values(categories).reduce((total,value)=>total+value,0),total:stats.total,limit:capacity});
       }
       if(!delegated&&path==='/account/files/destinations')return json(res,200,{folders:directory.all(owner)

@@ -53,3 +53,41 @@ test('root storage snapshots retain usage without granting cached app controls',
   assert.equal(page.appContainers[0].canBrowse,undefined);
   assert.equal(page.appContainers[0].canManage,undefined);
 });
+
+import {refreshDirectoryTree} from './offline-file-index.ts';
+test('background indexing follows ordinary folders once, excludes locked trees and stops on account change',async()=>{
+  const entry={id:'a',name:'Album',size:1};
+  const page={indexOwner:'owner',files:[],folders:[entry,{...entry,id:'secret',secure:true}],breadcrumbs:[]};
+  const calls=[],saved=[];
+  await refreshDirectoryTree('owner',async path=>{
+    calls.push(path);
+    return path.includes('&folder=')?{...page,breadcrumbs:[entry]}:page;
+  },async data=>saved.push(data.folder),()=>true,async()=>{});
+  assert.deepEqual(calls,['files?view=offline-index','files?view=offline-index&folder=a']);
+  assert.deepEqual(saved,[null,'a']);
+  for(const other of [true,false]){
+    let live=true;
+    await refreshDirectoryTree('owner',async()=>{
+      live=other;
+      return {...page,indexOwner:other?'another':'owner'};
+    },async()=>assert.fail('stale data'),()=>live,async()=>{});
+  }
+});
+
+import {purgeDirectoryIndex} from './offline-file-index.ts';
+test('locking a folder invalidates a stale background response and follows pending storage writes',async()=>{
+  const listing={indexOwner:'owner',files:[],folders:[],breadcrumbs:[]};
+  const events=[];
+  await refreshDirectoryTree('owner',async()=>{
+    await purgeDirectoryIndex(async()=>events.push('lock'));
+    return listing;
+  },async()=>events.push('stale'),()=>true,async()=>{});
+  let purge;
+  await refreshDirectoryTree('owner',async()=>listing,async()=>{
+    purge=purgeDirectoryIndex(async()=>events.push('erase'));
+    await Promise.resolve();
+    events.push('commit');
+  },()=>true,async()=>{});
+  await purge;
+  assert.deepEqual(events,['lock','commit','erase']);
+});

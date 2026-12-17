@@ -3,7 +3,7 @@ import {localPreview} from './local-preview';
 import LocalFilePreview from './LocalFilePreview.web';
 import {previewDashboardReads} from './web-account';
 import {enqueue} from './pending-uploads';
-import {offlineFilesPage,ordinaryOfflineDirectory} from './offline-file-index';
+import {offlineFilesPage,ordinaryOfflineDirectory,protectionRevision,updateDirectoryIndex} from './offline-file-index';
 import {offlineFileSource,offlineMusicSource,saveWebFileIndex,readWebFileIndex} from './offline-music.web';
 import {offlineDownloadState} from './offline-download-state';
 import MediaPlayer from './MediaPlayer.web';
@@ -384,11 +384,12 @@ export function FilesPage({
   async function load(){
     const target=currentFolder.current;
     const epoch=++listingEpoch.current;
+    const protection=protectionRevision();
     let pending=true;
     setReadingFiles(!offline);
     if(!offline&&offlineOwner&&!summary&&!container&&!state){
       void readWebFileIndex(offlineOwner,target).then(saved=>{
-        if(saved&&pending&&epoch===listingEpoch.current&&currentFolder.current===target){
+        if(saved&&pending&&protection===protectionRevision()&&epoch===listingEpoch.current&&currentFolder.current===target){
           const cached=offlineFilesPage(saved) as Files;
           setLoaded({folder:target,state:cached});
         }
@@ -426,7 +427,7 @@ export function FilesPage({
               cache.forgetProtectedWebFolder(offlineOwner,row.id)).catch(()=>{});
           }
           const index=ordinaryOfflineDirectory(target,next);
-          if(index)void saveWebFileIndex(offlineOwner,index).catch(()=>{});
+          if(index&&protection===protectionRevision())void updateDirectoryIndex(()=>saveWebFileIndex(offlineOwner,index)).catch(()=>{});
         }
       }
 

@@ -3,7 +3,7 @@ import {useCallback} from 'react';
 import {localPreview} from './local-preview';
 import LocalFilePreview from './LocalFilePreview';
 import {enqueue} from './pending-uploads';
-import {offlineFilesPage,ordinaryOfflineDirectory} from './offline-file-index';
+import {offlineFilesPage,ordinaryOfflineDirectory,protectionRevision,updateDirectoryIndex} from './offline-file-index';
 import {exportNativeOfflineFile,saveNativeFileIndex,readNativeFileIndex} from './native-offline-music';
 import {useNativeFileDownloads} from './use-native-file-downloads';
 import type {FileViewMemory} from './file-view-memory';
@@ -215,11 +215,12 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   async function refreshFiles(){
     const target=visibleFolder.current;
     const epoch=++listingEpoch.current;
+    const protection=protectionRevision();
     let pending=true;
     setReadingFiles(!offline);
     if(!offline&&account.id&&section==='files'&&!files){
       void readNativeFileIndex(account.id,token,target).then(saved=>{
-        if(saved&&pending&&epoch===listingEpoch.current&&visibleFolder.current===target){
+        if(saved&&pending&&protection===protectionRevision()&&epoch===listingEpoch.current&&visibleFolder.current===target){
           const cached=offlineFilesPage(saved) as Files;
           setFiles(cached);
         }
@@ -239,7 +240,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           const index=ordinaryOfflineDirectory(target,next);
           if(!index&&target)void import('./native-offline-music').then(cache=>
             cache.forgetProtectedNativeFolder(owner,token,target)).catch(()=>{});
-          if(index)void saveNativeFileIndex(account.id,token,index).catch(()=>{});
+          if(index&&protection===protectionRevision())void updateDirectoryIndex(()=>saveNativeFileIndex(owner,token,index)).catch(()=>{});
         }
       }
     }catch(error){

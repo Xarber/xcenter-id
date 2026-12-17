@@ -1,4 +1,4 @@
-import type {OfflineDirectory} from './offline-file-index';
+import {purgeDirectoryIndex,type OfflineDirectory} from './offline-file-index';
 import {api} from './web-account';
 
 export type OfflineTrack={
@@ -157,7 +157,7 @@ export async function saveWebFileIndex(owner:string,listing:OfflineDirectory){
   const {reconcileDirectory}=await import('./offline-file-index');
   const previous=await readWebFileIndex(owner,listing.folder);
   if(previous)await reconcileDirectory(previous,listing,
-    id=>forgetProtectedWebFolder(owner,id),id=>removeOfflineTrack(owner,id),await listOfflineTracks(owner));
+    id=>eraseFolder(owner,id),id=>removeOfflineTrack(owner,id),await listOfflineTracks(owner));
   return saveWebDashboardRead(owner,listingKey(owner,listing.folder),listing);
 }
 
@@ -355,7 +355,10 @@ export function webUploadStore(owner:string){
   };
 }
 
-export async function forgetProtectedWebFolder(owner:string,folder:string){
+export function forgetProtectedWebFolder(owner:string,folder:string){
+  return purgeDirectoryIndex(()=>eraseFolder(owner,folder));
+}
+async function eraseFolder(owner:string,folder:string){
   const {forgetProtectedTree}=await import('./offline-file-index');
   await forgetProtectedTree(folder,id=>readWebFileIndex(owner,id),async id=>{
     const db=await open();

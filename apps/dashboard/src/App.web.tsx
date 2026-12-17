@@ -3,7 +3,7 @@ import TrackedItems from './TrackedItems';
 import {flush} from './pending-uploads';
 import DirectoryPage from './DirectoryPage';
 import {CalendarDays,ContactRound} from 'lucide-react';
-import {scheduleOfflineExpiry} from './offline-file-index';
+import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import {offlineSessionExpiry,offlineVaultOwner} from './offline-music.web';
 import WebBuildRevision from './WebBuildRevision';
 import {clearOfflineTracks} from './offline-music.web';
@@ -525,6 +525,14 @@ function AccountWebApp(){
   const [emailLock,setEmailLock]=useState(false);
   const [unlockInBrowser,setUnlockInBrowser]=useState(false);
   const [notice,setNotice]=useState('');
+  useEffect(()=>{
+    const owner=account?.id;
+    if(!owner||offline||locked)return;
+    return startDirectoryRefresh(owner,
+      (path,signal)=>api(path,undefined,'GET',signal),
+      async listing=>(await import('./offline-music.web')).saveWebFileIndex(owner,listing),
+      ()=>!webOffline()&&!!offlineSessionExpiry(owner));
+  },[account?.id,offline,locked]);
   useEffect(()=>{
     const owner=account?.id;
     if(!owner||offline||locked||refreshing)return;
