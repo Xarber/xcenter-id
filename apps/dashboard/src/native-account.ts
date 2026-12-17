@@ -60,10 +60,10 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
     ...(data?{body:JSON.stringify(data)}:{}),
   });
   const result=await response.json().catch(()=>null);
-  if(!response.ok)throw new AccountRequestError(response.status,result?.error??'X-Center ID could not complete this request.');
-  const removed=deletedMessageViews(path,method,data);
-  if(removed.length&&result?.deleted&&scoped&&token)
+  const removed=deletedMessageViews(path,method,data,response.status);
+  if(removed.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted)&&scoped&&token)
     await import('./native-offline-music').then(cache=>cache.forgetNativeMessages(scoped.owner,token,removed)).catch(()=>{});
+  if(!response.ok)throw new AccountRequestError(response.status,result?.error??'X-Center ID could not complete this request.');
   if(path==='files/secure/configure'&&token&&scoped&&data&&'folder' in data&&typeof data.folder==='string'){
     const folder=data.folder;
     await import('./native-offline-music').then(cache=>cache.forgetProtectedNativeFolder(scoped.owner,token,folder)).catch(()=>{});

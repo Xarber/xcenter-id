@@ -24,3 +24,9 @@ test('only permanent inbox deletion invalidates the corresponding message views'
   assert.deepEqual(deletedMessageViews('inbox','PATCH',data),[]);
   assert.deepEqual(deletedMessageViews('apps','DELETE',data),[]);
 });
+test('a server-confirmed missing message expires the local copy, but outages retain it',()=>{
+  const path='inbox/00000000-0000-4000-8000-000000000001/view';
+  assert.deepEqual(deletedMessageViews(path,'GET',undefined,404),[path]);
+  assert.deepEqual(deletedMessageViews(path,'GET',undefined,503),[]);
+  assert.deepEqual(deletedMessageViews('me','GET',undefined,404),[]);
+});

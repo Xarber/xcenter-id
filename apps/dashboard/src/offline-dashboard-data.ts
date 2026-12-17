@@ -28,7 +28,8 @@ export function sanitizeDashboardRead(path:string,result:unknown){
 export const requiresConnection='This action needs an internet connection.';
 export const unavailableOffline='Open this page while connected to see its saved information offline.';
 
-export function deletedMessageViews(path:string,method:string,payload:unknown){
+export function deletedMessageViews(path:string,method:string,payload:unknown,status?:number){
+  if(method==='GET'&&status===404&&path.endsWith('/view')&&canCacheDashboardRead(path))return [path];
   if(method!=='DELETE'||path!=='inbox'||!payload||typeof payload!=='object'||!('ids' in payload)||!Array.isArray(payload.ids))return [];
   return [...new Set(payload.ids.filter((id):id is string=>typeof id==='string')
     .map(id=>'inbox/'+id+'/view').filter(canCacheDashboardRead))];

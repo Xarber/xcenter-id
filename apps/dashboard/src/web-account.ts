@@ -41,8 +41,9 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
   } : {}) });
   const result = await response.json().catch(() => null);
   signal?.throwIfAborted();
-  if(offlineBefore&&removed.length&&response.ok&&result?.deleted)
-    await import('./offline-music.web').then(cache=>cache.forgetWebMessages(offlineBefore,removed)).catch(()=>{});
+  const expired=response.status===404?deletedMessageViews(path,method,payload,response.status):removed;
+  if(offlineBefore&&expired.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted))
+    await import('./offline-music.web').then(cache=>cache.forgetWebMessages(offlineBefore,expired)).catch(()=>{});
   if (!response.ok) throw new AccountApiError(response.status,result);
   if(path==='files/secure/configure'&&payload&&'folder' in payload&&typeof payload.folder==='string'){
     const cache=await import('./offline-music.web');
