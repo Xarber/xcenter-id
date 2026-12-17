@@ -76,3 +76,9 @@ This library has no production enrollment UI or native keystore adapter yet. Non
 Use migration.mjs in an isolated manager with an immutable Blob, a fresh random UUID per snapshot, a trusted collection writer and an independent recovery reader for the same scope. The transport must reject failed requests and return null only for missing records. The copy retries with the same UUID, checks each recovered block byte for byte and publishes the encrypted length and ordered digest last. Each object must remain at revision one. Retain the source and UUID. An interrupted copy can consume quota and requires the same source to resume. No source deletion or automatic production migration runs.
 
 Restores require a bounded temporary destination whose write copies bytes before resolving. Only commit makes the result visible. On error abort discards staged output. Recovery tests use an in-memory service, not a production account. Rotation after revocation, recovery of write authority, durable migration tracking and physical key-store validation remain open.
+
+## Server encryption coverage
+
+accounts.mjs encrypts profile payloads when configured with the server profile key. account-metadata.mjs derives a separate key for new passkey and session labels and activity subjects and details. Encryption binds labels to their kind, owner and identifier, and activity to owner, event kind and time. Old plaintext stays readable. Encrypted label overhead counts toward stored bytes. An older reader may display unreadable labels or omit event detail. Keep a compatible reader when rolling back.
+
+This protects payloads against a database copy without the server key. It does not conceal event type, time, identity indexes, account names, addresses, authorization relationships, credential identifiers, storage sizes or all other database columns. It does not protect against a running compromised server. No existing production rows have been rewritten.

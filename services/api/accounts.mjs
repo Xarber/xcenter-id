@@ -12,6 +12,7 @@ import { openEmailSignIn } from './email-signin.mjs';
 import {matchAdminQuery} from './admin-search.mjs';
 import {deviceCodePattern,deviceCookie,openNativeDeviceHandoff} from './native-device.mjs';
 import { openNativeSession } from './native-session.mjs';
+import {accountMetadata} from './account-metadata.mjs';
 import { createPasskeyLabelResolver, passkeyLabel } from './passkey-label.mjs';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { openEmailVerification } from './email-verification.mjs';
@@ -181,6 +182,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const account = q('SELECT name,created FROM accounts WHERE id=?');
   const readProfile = q('SELECT username,given_name AS givenName,surname,age_range AS ageRange FROM identity_profiles WHERE owner=?');
   if (profileKey && profileKey.length !== 32) throw new Error('Invalid profile encryption key');
+  const metadata=accountMetadata(profileKey);
   const profileContext = (owner, username) => Buffer.from(JSON.stringify(['authnjs.profile.v1',owner,username]));
   function profile(owner) {
     const row = readProfile.get(owner);
@@ -382,8 +384,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     const stale=now()-90*86400_000;
     q('DELETE FROM account_activity WHERE owner=? AND (created<? OR id IN (SELECT id FROM account_activity WHERE owner=? ORDER BY id DESC LIMIT -1 OFFSET 99))')
       .run(owner,stale,owner);
+    const created=now();
     q('INSERT INTO account_activity(owner,kind,subject,detail,created) VALUES (?,?,?,?,?)')
-      .run(owner,kind,subject,detail?JSON.stringify(detail):null,now());
+      .run(owner,kind,...metadata.activity(owner,kind,created,subject,detail),created);
   }
 
   function login(req,res, owner, nativeSource,allowLocked=false,emailAuthenticated=false) {
@@ -400,7 +403,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     const nativePlatform = req.headers['x-authnjs-device-platform'];
     const label = nativeSource ? (nativePlatform==='ios'?'X-Center ID on iPhone or iPad'
       :nativePlatform==='android'?'X-Center ID on Android':'X-Center ID app') : deviceLabel(req);
-    q('INSERT INTO account_devices VALUES (?,?,?)').run(randomUUID(),hash,label);
+    q('INSERT INTO account_devices VALUES (?,?,?)').run(randomUUID(),hash,metadata.label('device',owner,hash,label));
     try{recordActivity(owner,'sign-in',label);}
     catch{console.warn('Sign-in activity could not be recorded.');}
     if(!nativeSource){
@@ -516,7 +519,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         name: account.get(active.owner).name,
         profile: saved ? { ...details, hasPicture:!!picture, ...(picture&&req.headers['x-xid-avatar']==='inline'?{avatar:'data:image/jpeg;base64,'+picture}:{}) } : null,
         pendingUsername: saved ? undefined : reservedUsername.get(active.owner,now())?.username,
-        passkeys: keys.all(active.owner).map(({ id, label, created }) => ({ id, label, created })),
+        passkeys: keys.all(active.owner).map(({ id, label, created }) => ({ id, label:metadata.readLabel('passkey',active.owner,id,label), created })),
         emails: [...emails.all(active.owner),...inbound.addresses(active.owner)],
         emailCodeEnabled:!!eligibleCodeEmail(active.owner)&&emailSignIn.methodEnabled(active.owner,'code'),
         emailIncomingEnabled:!!eligibleCodeEmail(active.owner)&&emailSignIn.methodEnabled(active.owner,'incoming'),
@@ -552,7 +555,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     if(req.method==='GET'&&pathname==='/account/activity'){
       requireCondition(active,401,'Sign in first.');
       const events=q('SELECT id,kind,subject,detail,created FROM account_activity WHERE owner=? AND created>=? ORDER BY id DESC LIMIT 100')
-        .all(active.owner,now()-90*86400_000).map(item=>({...item,detail:item.detail?JSON.parse(item.detail):null}));
+        .all(active.owner,now()-90*86400_000).map(item=>metadata.readActivity(active.owner,item));
       return {events};
     }
     if (req.method === 'GET' && pathname === '/account/connected-apps') {
@@ -565,8 +568,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       const register=q('INSERT OR IGNORE INTO account_devices VALUES (?,?,?)');
       const lookup=q('SELECT id,label FROM account_devices WHERE hash=?');
       return {devices:sessions.map(row=>{
-        register.run(randomUUID(),row.hash,row.hash===active.hash?deviceLabel(req):'Previously signed-in browser');
-        return {...lookup.get(row.hash),created:row.created,current:row.hash===active.hash};
+        let saved=lookup.get(row.hash);
+        if(!saved){
+          const label=row.hash===active.hash?deviceLabel(req):'Previously signed-in browser';
+          register.run(randomUUID(),row.hash,metadata.label('device',active.owner,row.hash,label));
+          saved=lookup.get(row.hash);
+        }
+        return {id:saved.id,label:metadata.readLabel('device',active.owner,row.hash,saved.label),created:row.created,current:row.hash===active.hash};
       })};
     }
     if (req.method === 'GET' && pathname === '/account/admin/accounts') {
@@ -980,7 +988,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       const label = passkeyLabel(input.name);
       requireCondition(label, 422, 'Enter a passkey name of up to 64 characters.');
       requireCondition(typeof input.id === 'string', 400, 'Select a passkey.');
-      const updated = q('UPDATE passkeys SET label=? WHERE id=? AND owner=?').run(label, input.id, active.owner);
+      const updated = q('UPDATE passkeys SET label=? WHERE id=? AND owner=?').run(metadata.label('passkey',active.owner,input.id,label), input.id, active.owner);
       requireCondition(updated.changes === 1, 404, 'Passkey not found.');
       return { ok: true };
     }
@@ -1134,7 +1142,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       }
       requireCondition(keys.all(challenge.owner).length < 20, 409, 'Passkey limit reached.');
       q('INSERT INTO passkeys VALUES (?,?,?,?,?,?,?)').run(credential.id, challenge.owner,
-        label, credential.publicKey, credential.counter,
+        metadata.label('passkey',challenge.owner,credential.id,label), credential.publicKey, credential.counter,
         JSON.stringify(credential.transports ?? []), now());
       db.exec('COMMIT');
     } catch (error) {
