@@ -9226,3 +9226,9 @@ Next resume AUTHN-346 by exercising the actual dashboard cold start with a synth
 - AUTHN-348/335–339. 13d6f88 and 9087467 add GLB lighting, vertex colors, rotation playback and text document editors. Binary Office, texture and skinning support remain open. Dashboard type checking and 109 tests passed. API suite passed 156 with one skip before the latest feed and copy changes.
 - AUTHN-178/348. 664c004 and 9009ab6 add bounded pilot rotation and HTTP copy transport. Seven vault tests passed including 112,000 bytes restored after rotation. No production enrollment or live data migration.
 - AUTHN-340/348. 7efa47f isolates the stable feed. 361 targeted tests passed. Local macOS Electron accepted a signed update and rolled back a broken update with the existing December 10 export. Public revision 8985936f009db9229cf8d4c96aca6d48d081635d. The reported iOS runtime still returned 204. CI 50159913195 passed. No build, promotion, release or production change.
+
+### 17 December 2026 21:21 UTC · UADS §0 checkpoint
+
+Five-hour window at 9% remaining. Reset 18 December 01:55:35 UTC (02:55:35 Rome). Weekly limit ignored by request. Unsigned testing through eeb5c62 passed GitHub source quality 50160307913. Final API run passed 157 with one HEVC skip. No Android device was attached. Xcode-beta points to an unavailable volume and Command Line Tools lacks simctl and devicectl. No SDK installation or Xcode changes. No builds, deployment or promotion.
+
+Next resume AUTHN-346 in pending-uploads.ts. Exercise a short source read before journal publication, verify exact decoded length, interrupted writes, and retry without duplicates. Then exercise mounted dashboard cold starts, offline sidebar routes and reconnect before remaining viewers, production protection and OTA work. Keep the existing deployment paired with its binaries until the build gate is met.
