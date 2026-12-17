@@ -1,4 +1,4 @@
-import {collectPreview,type SavedPreview} from './saved-preview';
+import {collectThumbnail,collectPreview,type SavedPreview} from './saved-preview';
 import {purgeDirectoryIndex,type OfflineDirectory} from './offline-file-index';
 import {api,webOffline} from './web-account';
 
@@ -211,8 +211,9 @@ export async function listOfflineTracks(owner:string):Promise<OfflineTrack[]>{
 
 export async function removeOfflineTrack(owner:string,id:string){
   const db=await open();
-  const tx=db.transaction(['tracks','files'],'readwrite');
+  const tx=db.transaction(['tracks','files','listings'],'readwrite');
   const done=finished(tx);
+  tx.objectStore('listings').delete(owner+'/thumbnail/'+id);
   tx.objectStore('tracks').delete(index(owner,id));
   tx.objectStore('files').delete(index(owner,id));
   await done;
@@ -279,6 +280,8 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
   if(digest!==descriptor.sha256)throw new Error('The downloaded bytes did not match the file.');
   const rendered=storage==='file'?await collectPreview(descriptor.previewKind,descriptor.name,
     query=>api('files/'+id+'?'+query,undefined,'GET',signal)):undefined;
+  const jpeg=folder?await collectThumbnail(descriptor.previewKind,
+    query=>api('files/'+id+'?'+query,undefined,'GET',signal)):undefined;
   const fresh=safeDescriptor(await api('files/'+id+'?offlineDescriptor=2',undefined,'GET',signal),owner,folder,id,storage);
   if(fresh.sha256!==digest)throw new Error('The file changed during the download.');
   const track:OfflineTrack={id,owner,folder,name:fresh.name,sha256:digest,size:received,leaseExpiresAt:fresh.leaseExpiresAt,mime,
@@ -292,7 +295,12 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
     name:'AES-GCM',iv:previewIv,additionalData:listingAAD(owner+'/preview/'+id+'/'+digest)
   },key.key,new TextEncoder().encode(JSON.stringify(rendered)))}:undefined;
   const db=await open();
-  const tx=db.transaction(['tracks','files','keys'],'readwrite');
+  const thumbnailId=owner+'/thumbnail/'+id;
+  const thumbnailIv=crypto.getRandomValues(new Uint8Array(12));
+  const thumbnail=jpeg?{owner,epoch:key.epoch,iv:thumbnailIv,encrypted:await crypto.subtle.encrypt({
+    name:'AES-GCM',iv:thumbnailIv,additionalData:listingAAD(thumbnailId)
+  },key.key,new TextEncoder().encode(JSON.stringify({jpeg,checksum:digest,expires:track.leaseExpiresAt})))}:undefined;
+  const tx=db.transaction(['tracks','files','keys','listings'],'readwrite');
   const done=finished(tx);
   const records=tx.objectStore('tracks');
   const lookup=tx.objectStore('keys').get(owner);
@@ -306,6 +314,8 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
       if(tracks.length>=maximumTracks){rejection='Remove downloads to stay within the 128-file offline limit.';tx.abort();return;}
       if(usage+received>maximumAccount){rejection='Remove downloads to stay within the 256 MB offline limit.';tx.abort();return;}
       if(signal.aborted){tx.abort();return;}
+      if(thumbnail)tx.objectStore('listings').put(thumbnail,thumbnailId);
+      else tx.objectStore('listings').delete(thumbnailId);
       records.put(track,index(owner,id));
       tx.objectStore('files').put({id,iv,encrypted,preview},index(owner,id));
     };

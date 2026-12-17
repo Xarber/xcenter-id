@@ -1,3 +1,4 @@
+import SavedThumbnail from './SavedThumbnail';
 import {renderedMime} from './saved-preview';
 import {useCallback} from 'react';
 import {localPreview} from './local-preview';
@@ -336,6 +337,14 @@ export function FilesPage({
   const [localItem,setLocalItem]=useState<StoredFile&{mime:string}>();
   const closeLocal=useCallback(()=>setLocalItem(undefined),[]);
   useEffect(closeLocal,[closeLocal,offlineOwner,folder,offline]);
+  function savedThumbnail(file:StoredFile){
+    const placeholder=photoLibrary?<PhotoIcon size={28}/>:<File size={18}/>;
+    if(!anyLibrary||!offlineOwner||!localCopy(file)||!file.sha256)return placeholder;
+    return <SavedThumbnail owner={offlineOwner} checksum={file.sha256} id={file.id} large={photoLibrary}
+      load={()=>import('./offline-music.web').then(cache=>cache.readWebDashboardRead(offlineOwner,offlineOwner+'/thumbnail/'+file.id))}>
+      {placeholder}
+    </SavedThumbnail>;
+  }
   async function openDownloaded(file:StoredFile){
     const mime=downloads.tracks.find(track=>track.id===file.id)?.rendered?renderedMime:localPreview(file.libraryKind??folderKind,file.name,file.size);
     if(mime){setLocalItem({...file,mime});return;}
@@ -731,7 +740,7 @@ export function FilesPage({
         </label>
         </div>
       </div>
-      {!offline&&photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>{
+      {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {photoItems.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>{
         const next=!favoritesOnly;
         setFavoritesOnly(next);
         if(authorizedView&&!privateView)viewMemory?.update(folder,{favoritesOnly:next});
@@ -848,10 +857,17 @@ export function FilesPage({
             <button type="button" className="xc-file-icon" disabled={row.finishing} aria-label={'Cancel upload of '+row.name} onClick={()=>transfers.cancel(row.key)}><X size={16}/></button>
           </div></td>
         </tr>)}
-        {(photoLibrary&&!offline?photoItems:state?.files)?.map(file=><FileTableRows key={file.id}>
-          {offline?<tr data-online-only={!localCopy(file)||undefined}>
+        {(photoLibrary?photoItems:state?.files)?.map(file=><FileTableRows key={file.id}>
+          {offline&&photoLibrary?<tr className="xc-photo-row" data-online-only={!localCopy(file)||undefined}>
+            <td><button className="xc-photo-tile" type="button" disabled={!localCopy(file)} aria-label={file.name}
+              onClick={()=>void openDownloaded(file)}>
+              <span className="xc-photo-preview">{savedThumbnail(file)}</span>
+              {file.favorite&&<Star className="xc-photo-star" size={17} aria-label="Favorite"/>}
+              {localCopy(file)&&<Download className="xc-saved-mark" size={16} aria-label="Downloaded"/>}
+            </button></td>
+          </tr>:offline?<tr data-online-only={!localCopy(file)||undefined}>
             <td><button className="xc-file-name" type="button" disabled={!localCopy(file)} onClick={()=>void openDownloaded(file)}>
-              <File size={18}/><strong>{file.name}</strong>{localCopy(file)&&<Download size={15} aria-label="Downloaded"/>}
+              {savedThumbnail(file)}<strong>{file.name}</strong>{localCopy(file)&&<Download size={15} aria-label="Downloaded"/>}
             </button></td><td>{formatBytes(file.size)}</td><td className="xc-file-date">{file.created?date(file.created):'—'}</td><td/>
           </tr>:<>
           <tr {...entryMenuProps({...file,folder:false})} className={photoLibrary?"xc-photo-row":"xc-context-row"} draggable={!selection.selection&&!renaming&&!busy} onDragStart={event=>startDrag(event,{...file,folder:false})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>

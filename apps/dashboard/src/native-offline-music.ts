@@ -1,4 +1,4 @@
-import {collectPreview} from './saved-preview';
+import {collectPreview,collectThumbnail} from './saved-preview';
 import {purgeDirectoryIndex,type OfflineDirectory} from './offline-file-index';
 import {requireOptionalNativeModule} from 'expo-modules-core';
 import {Directory,File,Paths} from 'expo-file-system';
@@ -213,10 +213,16 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     if(textual?.lyrics&&JSON.stringify(textual.lyrics).length<=24*1024)track.lyrics=textual.lyrics;
     const rendered=storage==='file'?await collectPreview(expected.previewKind,expected.name,
       part=>nativeRequest('files/'+id+'?'+part,token,undefined,'GET',signal)):undefined;
+    const jpeg=folder?await collectThumbnail(expected.previewKind,
+      part=>nativeRequest('files/'+id+'?'+part,token,undefined,'GET',signal)):undefined;
     const latest=verifyDescriptor(await nativeRequest(query,token,undefined,'GET',signal),owner,folder,id,storage);
     if(latest.sha256!==checksum)throw new Error('The file changed during download.');
     track.name=latest.name;
     track.leaseExpiresAt=latest.leaseExpiresAt;
+    if(jpeg){
+      signal.throwIfAborted();
+      await saveNativeDashboardRead(owner,token,'preview/thumb-'+id,{checksum,jpeg,expires:latest.leaseExpiresAt}).catch(()=>{});
+    }
     if(rendered){
       signal.throwIfAborted();
       await saveNativeDashboardRead(owner,token,'preview/'+id,{checksum,rendered})
@@ -296,6 +302,8 @@ export async function removeNativeTrack(owner:string,token:string,id:string){
   const manifest=new File(root,id+'.json'),file=new File(root,track.file);
   const preview=new File(root,await nativeCacheKey(token,'preview/'+id));
   if(preview.exists)preview.delete();
+  const thumb=new File(root,await nativeCacheKey(token,'preview/thumb-'+id));
+  if(thumb.exists)thumb.delete();
   if(manifest.exists)manifest.delete();
   if(file.exists)file.delete();
   const art=new File(root,track.id+'-'+track.sha256+'.jpg');

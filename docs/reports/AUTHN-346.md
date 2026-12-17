@@ -72,3 +72,7 @@ Dashboard TypeScript and 99 tests passed. The installed Chrome exercise now inst
 ### Chunk cleanup recovery
 
 Before publishing a queued upload or removing a completed row, the mobile and web outboxes record a transition in encrypted account storage. On the next queue operation, only chunks absent from a confirmed readable index are removed. A missing index blocks cleanup. This handles new interruptions. Unidentified leftovers predating this mechanism cannot safely be inferred from hashed cache filenames. TypeScript, 101 dashboard tests and the Chrome exercise passed.
+
+### Saved library thumbnails
+
+New Keep downloaded requests inside a folder can save a JPEG thumbnail up to 256 KiB encoded. A failed thumbnail leaves the original usable. The encrypted entry is checked against the file digest and expiry, and removed with the download. The saved photo grid retains the favorites filter. Unavailable entries stay disabled. Earlier downloads without thumbnails use a placeholder until downloaded again. The native grid no longer requests online previews when disconnected. TypeScript, 102 dashboard tests and the Chrome check including thumbnail storage and purge passed. Native and full visual verification remain pending.

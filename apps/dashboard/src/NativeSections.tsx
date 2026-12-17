@@ -1,3 +1,4 @@
+import SavedThumbnail from './SavedThumbnail';
 import {renderedMime} from './saved-preview';
 import TrackedItems from './TrackedItems';
 import {useCallback} from 'react';
@@ -72,7 +73,7 @@ import DeveloperPortal from './DeveloperPortal';
 
 type Device = {id:string;label:string;created:number;current:boolean};
 type ConnectedApp = {client:string;label:string;icon?:string|null;verified?:boolean;description?:string};
-type Entry = {libraryKind?:LibraryKind;favorite?:boolean;kind?:LibraryKind;convertError?:string;id:string;name:string;size:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
+type Entry = {sha256?:string;libraryKind?:LibraryKind;favorite?:boolean;kind?:LibraryKind;convertError?:string;id:string;name:string;size:number;secure?:boolean;hidden?:boolean;method?:'pin'|'passkey'};
 type Files = {appContainers?:Container[];secureFolders?:boolean;folders:Entry[];files:Entry[];breadcrumbs:Entry[];categories:Record<string,number>;used:number;limit:number};
 type Grant = {source:string;destination:string;expires:number};
 type SampleGrant = {source:string;destination:string;sourceName:string;app:string;shared:boolean;expires:number|null};
@@ -901,6 +902,15 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         void import('./native-offline-music').then(({nativeUploadStore})=>enqueue(owner,nativeUploadStore(owner,token),folder,sources))
           .then(count=>setStatus(accountMessage('queueWait','Waiting for connection')+' · '+count)).catch(report);
       }
+      function savedThumbnail(item:Entry){
+        const placeholder=<Ionicons name={photoLibrary?'image-outline':'document-outline'} size={22} color={colors.muted} accessible={false}/>;
+        const owner=account.id;
+        if(!anyLibrary||!owner||!item.sha256||!downloads.available(item))return placeholder;
+        return <SavedThumbnail owner={owner} id={item.id} checksum={item.sha256} large={photoLibrary}
+          load={()=>import('./native-offline-music').then(cache=>cache.readNativeDashboardRead(owner,token,'preview/thumb-'+item.id))}>
+          {placeholder}
+        </SavedThumbnail>;
+      }
       const openLocal=(item:Entry)=>{
         const track=downloads.track(item.id);
         if(!track||!downloads.available(item))return;
@@ -1159,6 +1169,16 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {!row.finishing&&icon('Cancel upload of '+row.name,'close-outline',()=>transfers.cancel(row.key))}
           </View>;
         })}
+        {offline&&photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>
+          {photoItems.map(item=><Pressable key={item.id} disabled={!downloads.available(item)}
+            accessibilityLabel={item.name} accessibilityRole="button" onPress={()=>openLocal(item)}
+            style={{width:compactFiles?'24%':110,aspectRatio:1,alignItems:'center',justifyContent:'center',overflow:'hidden',
+              borderRadius:5,backgroundColor:colors.panel,opacity:downloads.available(item)?1:0.55}}>
+            {active&&fileNavigation.active&&savedThumbnail(item)}
+            {item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4}}/>}
+            {downloads.available(item)&&<Ionicons name="download-outline" size={17} color="white" style={{position:'absolute',bottom:5,right:5,textShadowColor:'#000',textShadowRadius:4}}/>}
+          </Pressable>)}
+        </View>}
         {!offline&&photoLibrary&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{photoItems.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'View '+item.name} accessibilityState={{selected:selection.selection?.has(item.id)}} disabled={selection.working} {...menuProps(item,false)} onPress={()=>selection.selection?selection.toggle(item.id):setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110}}>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} name={item.name} token={token} color={colors.accent}/>} {selection.selection&&<View style={{position:'absolute',top:5,right:5,backgroundColor:colors.panel,borderRadius:12}}>{mark(item.id)}</View>}{item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4,textShadowOffset:{width:0,height:1}}}/>}</Pressable>)}</View>}
         {photoLibrary&&favoritesOnly&&!photoItems.length&&paragraph('No favorite photos.')}
         {thumbnailAction&&<Modal visible={active} onRequestClose={()=>setThumbnailAction(null)} presentationStyle="pageSheet">
@@ -1177,9 +1197,9 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           standalone={!photoLibrary} items={photoLibrary?photoItems:photoItems.filter(item=>item.id===selectedPhoto)} selected={selectedPhoto} token={token} close={()=>setSelectedPhoto(null)}
           select={setSelectedPhoto} download={item=>run(()=>shareDownload('files/'+item.id,item.name,token))}
           folder={folder} favoritesOnly={favoritesOnly} secure={!!files?.breadcrumbs.some(ancestor=>ancestor.secure)} refresh={refreshFiles}/>}
-        {(offline||!specializedLibrary)&&<View>{files?.files.filter(()=>offline||!photoLibrary).map(item=><View key={item.id} style={undefined}>
-          <View style={photoLibrary?{gap:8}:fileLine}>
-            {photoLibrary&&fileNavigation.active?<NativePhotoPreview key={item.id} id={item.id} token={token} color={colors.accent}/>:<Ionicons name="document-outline" size={20} color={colors.accent} accessible={false}/>}
+        {(offline||!specializedLibrary)&&<View>{files?.files.filter(()=>!photoLibrary).map(item=><View key={item.id} style={undefined}>
+          <View style={fileLine}>
+            {offline?savedThumbnail(item):<Ionicons name="document-outline" size={20} color={colors.accent} accessible={false}/>}
             {selection.selection?choose(item):renameEntry?.id===item.id?renderNameEditor('File name',renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,false),()=>setRenameEntry(null)):
               <Pressable accessibilityRole="button" {...menuProps(item,false)} style={styles.finderName} disabled={offline&&!downloads.available(item)}
                 onPress={()=>{

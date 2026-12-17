@@ -27,6 +27,7 @@ async function exercise(){
   let calls=0;
   window.fetch=async url=>{
     calls++;
+    if(url.endsWith('thumbnail=1'))return Response.json({preview:document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]});
     if(url.endsWith('offlineDescriptor=2'))return Response.json({...object,owner,folder,previewKind:'spreadsheets',leaseExpiresAt:expires});
     if(url.includes('document=1'))return Response.json({sheets:['one','two'],sheet:Number(url.at(-1)),rows:[['example']]});
     if(url.endsWith(id))return new Response(content);
@@ -44,6 +45,8 @@ async function exercise(){
   check(await source.blob.text()==='synthetic','bytes');
   check(source.preview.pages[1].sheet===1,'sheet');
   source.dispose();
+  const thumb=await storage.readWebDashboardRead(owner,owner+'/thumbnail/'+id);
+  check(thumb.checksum===sha256&&thumb.jpeg.startsWith('/9j/'),'thumbnail');
   const {enqueue,flush}=await import('/pending-uploads');
   const pending=storage.webUploadStore(owner);
   check(await enqueue(owner,pending,folder,[{name:'example.txt',size:9,read:async()=>btoa('synthetic')}])===1,'local enqueue');
@@ -75,6 +78,7 @@ async function exercise(){
   await storage.forgetProtectedWebFolder(owner,folder);
   check(!await storage.readWebFileIndex(owner,folder),'purge index');
   check(!await storage.offlineFileSource(owner,folder,id),'purge content');
+  check(!await storage.readWebDashboardRead(owner,owner+'/thumbnail/'+id),'purge thumbnail');
   const {prepareVault,protectedCollection}=await import('/client.mjs');
   const {deviceStore}=await import('/device-store.mjs');
   const issuer='https://identity.example.test';

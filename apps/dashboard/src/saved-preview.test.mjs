@@ -26,3 +26,19 @@ test('never silently save a partial or oversized rendition',async()=>{
   for(const file of ['a.csv','a.slides.md','a.tsv'])await collectPreview('spreadsheets',file,async()=>calls++);
   assert.equal(calls,0);
 });
+
+test('saved thumbnails retain only bounded JPEG bytes and omit location data',async()=>{
+  const {collectThumbnail}=await import('./saved-preview.ts');
+  for(const kind of ['photos','music','code','pdfs']){
+    let url;
+    assert.equal(await collectThumbnail(kind,async part=>{
+      url=part;
+      return {preview:'/9j/AAAA',location:'private'};
+    }),'/9j/AAAA');
+    assert.equal(url,kind==='photos'?'preview=1':'thumbnail=1');
+  }
+  for(const preview of ['<svg/>','/9j/'+'A'.repeat(262144),null]){
+    assert.equal(await collectThumbnail('photos',async()=>({preview})),undefined);
+  }
+  assert.equal(await collectThumbnail('photos',async()=>{throw Error('offline');}),undefined);
+});
