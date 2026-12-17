@@ -292,7 +292,28 @@ test('HTTP vault rotation requires fresh proof and replaces every key and cipher
   assert.ok(vault.putObject(owner,await app.write('first',1,plain)));
   const other=await protectedCollection(local,'private');
   assert.ok(vault.putObject(owner,await other.write('second',1,plain)));
-  const previous=vault.object(owner,'app','first');
+  const {protectedTransport}=await import('../../packages/protected-storage/transport.mjs');
+  const remote=protectedTransport(issuer,(url,options)=>{
+    assert.equal(new URL(url).origin,issuer);
+    assert.equal(options.redirect,'error');
+    assert.equal(options.cache,'no-store');
+    assert.ok(!options.body?.includes('private fixture'));
+    return fetch('http://127.0.0.1:'+server.address().port+new URL(url).pathname,{
+      ...options,headers:{...options.headers,origin:issuer}});
+  });
+  assert.throws(()=>protectedTransport('http://identity.example.test'));
+  assert.throws(()=>remote.collection('../other'));
+  assert.equal((await remote.info()).id,id);
+  const scope=remote.collection('app');
+  assert.equal(await scope.get('absent'),null);
+  const signed=await app.write('third',1,plain);
+  assert.ok(await scope.put({...signed,plaintext:'private fixture'}));
+  await assert.rejects(scope.put(signed),{status:409});
+  await assert.rejects(remote.collection('private').put(signed),/Wrong protected/);
+  const {copySnapshot,restoreSnapshot}=await import('../../packages/protected-storage/migration.mjs');
+  const copyId=crypto.randomUUID(),original=randomBytes(112000);
+  await copySnapshot({id:copyId,source:new Blob([original]),writer:app,reader:app,transport:scope});
+  const previous=await scope.get('first');
   const request=async(action,input,status=200,confirmed=true)=>{
     const response=await fetch('http://127.0.0.1:'+server.address().port+'/account/protected-vault/'+action,{
       method:'POST',headers:{origin:issuer,confirmed:String(confirmed),'content-type':'application/json','x-authnjs-request':'account-consent'},
@@ -324,6 +345,14 @@ test('HTTP vault rotation requires fresh proof and replaces every key and cipher
   await request('rotate',replay,409);
   assert.deepEqual(vault.devices(owner).map(d=>d.signer),[saved.signing.publicKey]);
   assert.equal(vault.info(owner).id,saved.id);
+  const parts=[];
+  let committed=false;
+  await restoreSnapshot({id:copyId,reader:await protectedCollection(saved,'app'),transport:scope,
+    maxBytes:original.length,destination:{
+      write:part=>parts.push(Buffer.from(part)),commit:()=>{committed=true;},abort:()=>{parts.length=0;}
+    }});
+  assert.ok(committed);
+  assert.deepEqual(Buffer.concat(parts),original);
   const changed=vault.object(owner,'app','first');
   assert.notDeepEqual(previous.envelope,changed.envelope);
   assert.equal(changed.revision,2);
