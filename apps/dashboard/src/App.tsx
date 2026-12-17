@@ -852,7 +852,7 @@ function NativeAccount() {
           {action('Developer documentation','book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}
           {action('View introduction' ,'information-circle-outline',()=>{setIntroStep(0);setIntro(true);})}
           {action('Version history','book-outline',()=>openRelease('history'))}
-          {action('Update diagnostics','information-circle-outline',()=>setOtaDiagnostics(true))}
+          {action(accountMessage('updateDiagnostics','Update diagnostics'),'information-circle-outline',()=>setOtaDiagnostics(true))}
           <Modal visible={screenActive&&otaDiagnostics} presentationStyle="pageSheet" onRequestClose={()=>setOtaDiagnostics(false)}>
             <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
               <ScrollView contentContainerStyle={[styles.content,{gap:16}]}>

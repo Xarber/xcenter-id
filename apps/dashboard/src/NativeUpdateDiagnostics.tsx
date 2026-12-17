@@ -88,38 +88,38 @@ export default function NativeUpdateDiagnostics({
     (binary?.build||constants.nativeBuildVersion)??
     constants.platform?.ios?.buildNumber??
     constants.platform?.android?.versionCode??
-    'Unavailable';
+    accountMessage('diagMissing','Unavailable');
 
   const launchSource=update.isEmergencyLaunch
     ?'Emergency fallback'
     :update.isEmbeddedLaunch
-      ?'Embedded bundle'
+      ?accountMessage('diagLocal','Embedded bundle')
       :update.updateId
-        ?'Downloaded OTA'
+        ?accountMessage('diagOta','Downloaded OTA')
         :'Development / unknown';
 
   const rows:[string,string][]=[
-    ['App version',binary?.version||constants.nativeAppVersion||'Unavailable'],
-    ['Native build',String(build)],
-    ['Active revision',revision],
+    [accountMessage('diagVersion','App version'),binary?.version||constants.nativeAppVersion||accountMessage('diagMissing','Unavailable')],
+    [accountMessage('diagNative','Native build'),String(build)],
+    [accountMessage('diagActive','Active revision'),revision],
     [
-      'Binary revision',
+      accountMessage('diagBinary','Binary revision'),
       binary?.revision&&/^[a-f0-9]{40}$/.test(binary.revision)
         ?binary.revision
         :update.isEmbeddedLaunch
           ?revision
           :'Unavailable on this binary'
     ],
-    ['Runtime version',update.runtimeVersion??'Unavailable'],
-    ['Launch source',launchSource],
-    ['OTA enabled',update.isEnabled?'Yes':'No'],
-    ['Update ID',update.updateId??'None'],
-    ['Channel',update.channel||(update.isEnabled?'Self-hosted · runtime matched':'Disabled')],
+    [accountMessage('diagRuntime','Runtime version'),update.runtimeVersion??accountMessage('diagMissing','Unavailable')],
+    [accountMessage('diagLaunch','Launch source'),launchSource],
+    [accountMessage('diagEnabled','OTA enabled'),update.isEnabled?accountMessage('diagYes','Yes'):accountMessage('diagNo','No')],
+    [accountMessage('diagId','Update ID'),update.updateId??accountMessage('diagNone','None')],
+    [accountMessage('diagChannel','Channel'),update.channel||(update.isEnabled?'Self-hosted · runtime matched':'Disabled')],
     [
-      'Update created',
+      accountMessage('diagCreated','Update created'),
       update.createdAt instanceof Date
         ?update.createdAt.toISOString()
-        :'Unavailable'
+        :accountMessage('diagMissing','Unavailable')
     ]
   ];
 
@@ -164,7 +164,7 @@ export default function NativeUpdateDiagnostics({
             color:colors.ink,
             fontWeight:'700',
             fontSize:17
-          }}>Update diagnostics</Text>
+          }}>{accountMessage('updateDiagnostics','Update diagnostics')}</Text>
 
           <Text style={{color:colors.muted}}>
             {launchSource}
@@ -232,7 +232,7 @@ export default function NativeUpdateDiagnostics({
         <Text style={{
           color:colors.accent,
           fontWeight:'600'
-        }}>{copied?'Copied':'Copy diagnostics'}</Text>
+        }}>{copied?accountMessage('diagCopied','Copied'):accountMessage('copyDiag','Copy diagnostics')}</Text>
       </Pressable>
     </View>
   </View>;

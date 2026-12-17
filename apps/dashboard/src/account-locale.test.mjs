@@ -12,3 +12,11 @@ test('uses regional language catalogs and falls back to English', () => {
   assert.equal(accountMessage('files','Files','ja-JP'),'Files');
   assert.equal(accountMessage('untranslated','Fallback','fr-FR'),'Fallback');
 });
+
+test('tracking access and update diagnostics use the selected language',()=>{
+  for(const locale of ['it','es','fr','de','pt']){
+    assert.notEqual(accountMessage('readUpdate','',locale),'Read and update');
+    assert.notEqual(accountMessage('updateDiagnostics','',locale),'Update diagnostics');
+    assert.notEqual(accountMessage('lowBattery','',locale),'Low battery (20%)');
+  }
+});

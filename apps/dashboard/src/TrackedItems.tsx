@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useRef,useState} from 'react';
 import {View,Text,Pressable,TextInput,Linking,Platform,PermissionsAndroid} from 'react-native';
@@ -14,7 +15,7 @@ type Listing={events:{kind:string;pending:number}[];pushKey:string;items:Item[];
 type Props={accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string}};
 const icons=['cube','bicycle','car','headset','key','bag','phone-portrait','watch','location','speedometer','thermometer','battery-half','information-circle'] as const;
 const glyph=(name:string)=>icons.find(x=>x===name)??'cube';
-const modes=[['off','Off'],['once','Once'],['three','Next 3'],['hour','1 hour'],['hours3','3 hours'],['day','1 day'],['always','Always']];
+
 const native=Platform.OS!=='web'?requireOptionalNativeModule('XIDFileDrop'):null;
 let ItemMap:React.ComponentType<{point:number[];style:{height:number}}>|undefined;
 if(Platform.OS==='ios'&&requireOptionalNativeModule('XIDItemMap')){
@@ -40,6 +41,7 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
   const [list,setList]=useState<Listing>(),[selected,select]=useState(''),[edit,setEdit]=useState<Item>(),
     [history,setHistory]=useState<Item[]>([]),[reader,setReader]=useState(''),[error,report]=useState(''),
     [busy,setBusy]=useState(false),[lat,setLat]=useState(''),[lon,setLon]=useState(''),[battery,setBattery]=useState('');
+  const modes=[['off',accountMessage('modeOff','Off')],['once',accountMessage('modeOnce','Once')],['three',accountMessage('modeThree','Next 3')],['hour',accountMessage('modeHour','1 hour')],['hours3',accountMessage('modeHours','3 hours')],['day',accountMessage('modeDay','1 day')],['always',accountMessage('modeAlways','Always')]];
   const endpoint='tracked-items';
   const historyEpoch=useRef(0);
   const epoch=useRef(0);
@@ -78,9 +80,9 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
       const before=history.at(-1)?.revision??Number.MAX_SAFE_INTEGER;
       const result=await request(endpoint+'?id='+encodeURIComponent(id)+'&before='+before);
       if(sequence!==historyEpoch.current)return;
-      if(!result.history.length)report('No earlier updates.');
+      if(!result.history.length)report(accountMessage('noEarlier','No earlier updates.'));
       else setHistory([...history,...result.history]);
-    }catch{if(sequence===historyEpoch.current)report('History unavailable.');}
+    }catch{if(sequence===historyEpoch.current)report(accountMessage('noHistory','History unavailable.'));}
   }
   async function change(input:object){
     setBusy(true);report('');
@@ -143,38 +145,38 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
   const picker=(value:string,set:(v:string)=>void)=><View style={row}>{icons.map(icon=><Pressable accessibilityRole="button" accessibilityLabel={icon} accessibilityState={{selected:value===icon}} key={icon} onPress={()=>set(icon)} style={{padding:11}}>
     <Ionicons name={icon} size={22} color={value===icon?c.accent:c.muted}/></Pressable>)}</View>;
   return <View style={{gap:12,padding:16,borderRadius:20,borderWidth:1,borderColor:c.line}}>
-    <View style={{...row,justifyContent:'space-between'}}><Text style={title}>Tracked items</Text>{!edit&&button('Add item',()=>start())}</View>
+    <View style={{...row,justifyContent:'space-between'}}><Text style={title}>{accountMessage('trackedItems','Tracked items')}</Text>{!edit&&button(accountMessage('addItem','Add item'),()=>start())}</View>
     {error&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
     {edit&&data?<View style={{gap:10}}>
-      {field('Item name',data.name,name=>patch({name}))}{picker(data.icon,icon=>patch({icon}))}
-      {field('Battery (%)',battery,setBattery)}<View style={row}>{field('Latitude',lat,setLat)}{field('Longitude',lon,setLon)}</View>
+      {field(accountMessage('itemName','Item name'),data.name,name=>patch({name}))}{picker(data.icon,icon=>patch({icon}))}
+      {field(accountMessage('batteryLabel','Battery (%)'),battery,setBattery)}<View style={row}>{field(accountMessage('latitude','Latitude'),lat,setLat)}{field(accountMessage('longitude','Longitude'),lon,setLon)}</View>
       {data.fields.map((f,i)=>{
         const update=(changes:Partial<Field>)=>patch({fields:data.fields.map((v,j)=>j===i?{...v,...changes}:v)});
-        return <View key={i} style={{gap:8}}>{field('Label',f.label,label=>update({label}))}{field('Value',String(f.value),value=>update({value}))}
-          {picker(f.icon,icon=>update({icon}))}{button('Remove field',()=>patch({fields:data.fields.filter((_,j)=>i!==j)}))}</View>;
+        return <View key={i} style={{gap:8}}>{field(accountMessage('fieldLabel','Label'),f.label,label=>update({label}))}{field(accountMessage('fieldValue','Value'),String(f.value),value=>update({value}))}
+          {picker(f.icon,icon=>update({icon}))}{button(accountMessage('removeField','Remove field'),()=>patch({fields:data.fields.filter((_,j)=>i!==j)}))}</View>;
       })}
-      <View style={row}>{button('Add field',()=>patch({fields:[...data.fields,{label:'',value:'',icon:'information-circle'}]}))}
-      {button('Cancel',()=>setEdit(undefined))}{button('Save',()=>{
+      <View style={row}>{button(accountMessage('addField','Add field'),()=>patch({fields:[...data.fields,{label:'',value:'',icon:'information-circle'}]}))}
+      {button(accountMessage('cancel','Cancel'),()=>setEdit(undefined))}{button(accountMessage('itemSave','Save'),()=>{
         if(!!lat.trim()!==!!lon.trim()||![lat,lon,battery].every(v=>Number.isFinite(Number(v))))return report('Enter valid coordinates and battery level.');
         void change({action:'save',id:edit.id||undefined,revision:edit.revision,data:{...data,battery:battery.trim()?Number(battery):null,location:lat.trim()?{latitude:Number(lat),longitude:Number(lon)}:null}});
       },true)}</View>
     </View>:list&&<>
-      {!list.items.length&&<Text style={text}>Add an item or connect an app to see its latest location and battery.</Text>}
+      {!list.items.length&&<Text style={text}>{accountMessage('itemEmpty','Add an item or connect an app to see its latest location and battery.')}</Text>}
       {list.items.map(item=><View key={item.id} style={{gap:10,borderTopWidth:1,borderColor:c.line,paddingTop:10}}>
         <Pressable accessibilityRole="button" accessibilityState={{expanded:selected===item.id}} onPress={()=>{++historyEpoch.current;select(selected===item.id?'':item.id);setHistory([]);}} style={{...row,minHeight:44}}>
           <Ionicons name={glyph(item.data.icon)} size={23} color={c.accent}/><View style={{flex:1}}><Text style={title}>{item.data.name}</Text><Text style={text}>{item.from?'Shared by @'+item.from:name(item.client)}{item.data.battery!=null?' · '+item.data.battery+'%':''}</Text></View>
           <Ionicons name={selected===item.id?'chevron-up':'chevron-down'} size={18} color={c.muted}/>
         </Pressable>
         {selected===item.id&&<>{details(item)}{!item.from&&<>
-          <View style={row}>{button('Update',()=>start(item))}{button(history.length?'Earlier updates':'History',()=>void showHistory(item.id))}</View>
+          <View style={row}>{button(accountMessage('itemUpdate','Update'),()=>start(item))}{button(history.length?accountMessage('earlierUpdates','Earlier updates'):accountMessage('itemHistory','History'),()=>void showHistory(item.id))}</View>
           {history.map(h=><View key={h.revision}><Text style={title}>{h.data.name}</Text>{details(h)}</View>)}
-          {!!list.friends.length&&<><Text style={title}>Share latest details with friends</Text><View style={row}>{list.friends.map(p=>{
+          {!!list.friends.length&&<><Text style={title}>{accountMessage('itemSharing','Share latest details with friends')}</Text><View style={row}>{list.friends.map(p=>{
             const enabled=item.sharedWith?.includes(p.id);
             return button('@'+p.name,()=>void change({action:'share',id:item.id,friend:p.id,enabled:!enabled}),enabled);
           })}</View></>}
-          <Text style={title}>Notifications</Text>
-          <Text style={text}>Choose how long to receive updates. The dashboard checks while open.</Text>
-          <View style={row}>{[['low','Low battery (20%)'],...modes].map(([mode,label])=>{
+          <Text style={title}>{accountMessage('itemNotifications','Notifications')}</Text>
+          <Text style={text}>{accountMessage('alertChoice','Choose how long to receive updates. The dashboard checks while open.')}</Text>
+          <View style={row}>{[['low',accountMessage('lowBattery','Low battery (20%)')],...modes].map(([mode,label])=>{
             const low=!!item.alerts?.low,current=item.alerts?.left_count===0||(item.alerts?.until_ms&&item.alerts.until_ms<=Date.now())?'off':item.alerts?.mode??'off';
             return button(label,async()=>{
               const next=mode==='low'?current:mode,warn=mode==='low'?!low:low;
@@ -183,16 +185,16 @@ export default function TrackedItems({accountHost,request,colors:c}:Props){
           })}</View>
         </>}</>}
       </View>)}
-      <Text style={title}>Account notifications</Text>
-      <View style={row}>{[['friends','Friend requests'],['apps','Connected app changes']].map(([kind,label])=>{
+      <Text style={title}>{accountMessage('accountAlerts','Account notifications')}</Text>
+      <View style={row}>{[['friends',accountMessage('friendRequestsLabel','Friend requests')],['apps',accountMessage('appChanges','Connected app changes')]].map(([kind,label])=>{
         const enabled=list.events.some(e=>e.kind===kind);
         return button(label,()=>void configureAlerts(!enabled,{action:'account-alert',kind,enabled:!enabled}),enabled);
       })}</View>
-      {!!list.apps.length&&<><Text style={title}>Access across apps</Text><Text style={text}>Choose the app receiving access. Its sign-in permissions also apply.</Text>
+      {!!list.apps.length&&<><Text style={title}>{accountMessage('crossAccess','Access across apps')}</Text><Text style={text}>{accountMessage('accessChoice','Choose the app receiving access. Its sign-in permissions also apply.')}</Text>
         <View style={row}>{list.apps.map(a=>button(a.name,()=>setReader(reader===a.client?'':a.client),reader===a.client))}</View>
         {reader&&[{client:'@dashboard',name:'X-Center ID'},...list.apps].filter(a=>a.client!==reader).map(a=>{
           const mode=list.grants.find(g=>g.reader===reader&&g.target===a.client)?.mode??'off';
-          return <View key={a.client} style={{gap:6}}><Text style={text}>{a.name}</Text><View style={row}>{['off','read','write'].map((m,i)=>button(['Off','Read','Read and update'][i],()=>void change({action:'grant',reader,target:a.client,mode:m}),mode===m))}</View></View>;
+          return <View key={a.client} style={{gap:6}}><Text style={text}>{a.name}</Text><View style={row}>{['off','read','write'].map((m,i)=>button([accountMessage('modeOff','Off'),accountMessage('readOnlyLabel','Read'),accountMessage('readUpdate','Read and update')][i],()=>void change({action:'grant',reader,target:a.client,mode:m}),mode===m))}</View></View>;
         })}</>}
     </>}
   </View>;
