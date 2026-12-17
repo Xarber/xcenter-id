@@ -234,3 +234,8 @@ The full notes remain available for every included release.
 ### AUTHN-346 development diagnostics
 
 Mobile Settings includes a manual compatible update check using Expo Updates. The next launch can apply a downloaded update. Desktop Settings reports the active signed bundle, packaged revision and fallback state. The main release workflow assembles signed candidates. Confirm actual staging, activation, rollback and running revision separately. No OTA promotion is implied by candidate creation.
+
+### Mobile feed isolation
+The self-hosted manifest endpoint serves stable releases only. Binaries without an Expo-Channel-Name header retain their original stable behavior. An explicit stable request uses the same platform, signature and runtime checks. Other channel names receive 204, including ambiguous combined values. The header participates in Vary. Do not treat this header as an authorization control. Preview binaries currently target the stable feed by runtime. No beta feed is published here. The native headers stay unchanged because the installed Expo Updates 58.0.23 tracks header changes when invalidating its downloaded update cache.
+
+On 17 December 2026 the local macOS Electron acceptance probe used a disposable profile, local signing fixtures and the pre-existing 10 December dashboard export. A signed trial survived reopen, a broken signed trial restored the prior release and was not retried, account cookies and preferences survived, and downloads carried no account credentials. 361 focused feed, staging and desktop bundle tests passed. This does not verify a new installer or production promotion. The public service still returned 204 for the previously reported iOS runtime.
