@@ -3,7 +3,7 @@
 import {
   createVault,createDeviceSigningKey,createDeviceStorageKey,createHandoffKey,
   deriveVaultScope,recoverVault,encryptObject,decryptObject,signObjectWrite,
-  acceptDeviceHandoff,wrapDeviceHandoff,verifyApproval,signApproval
+  acceptDeviceHandoff,wrapDeviceHandoff,verifyApproval,signApproval,signDeviceClaim
 } from './crypto.mjs';
 
 const identifier=/^[A-Za-z0-9_-]{1,100}$/;
@@ -101,6 +101,91 @@ export async function temporaryReader(issuer,vault,namespace,trustedSigner){
       check(Number.isSafeInteger(minimum)&&minimum>0&&record.revision>=minimum);
       const bytes=await decryptObject(key,record.envelope,objectScope(scope,id,record.revision));
       try{active();return bytes;}catch(error){bytes.fill(0);throw error;}
+    }
+  });
+}
+
+// Compare this value out of band on both trusted-device screens. It binds
+// both recipients and the approver. A server-provided device name is not proof.
+export async function pairingFingerprint(request,approver){
+  const payload=JSON.stringify(['xid-device-pairing-v1',request.id,request.scope,request.target,request.expires,approver]);
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(payload));
+  return Array.from(new Uint8Array(digest,0,16),b=>b.toString(16).padStart(2,'0')).join('').match(/.{4}/g).join(' ');
+}
+
+function validatePairing(request,root,signer,target){
+  check(request?.mode==='device'&&/^[A-Za-z0-9_-]{43}$/.test(request.id)&&
+    request.target===target&&Number.isSafeInteger(request.expires)&&request.expires>Date.now()&&
+    request.expires<=Date.now()+300000&&JSON.stringify(request.scope)===JSON.stringify([...root,signer]));
+}
+
+export async function approveDevice(local,input,confirmedFingerprint){
+  const request=structuredClone(input);
+  const scope=rootScope(local.issuer,local.id);
+  const device=local.signing.publicKey;
+  validatePairing(request,scope,request.scope?.[3],request.target);
+  check(request.scope[3]!==device&&typeof request.scope[3]==='string'&&
+    await pairingFingerprint(request,device)===confirmedFingerprint);
+  const packet=await wrapDeviceHandoff({deviceKey:local.storage,deviceEnvelope:local.deviceEnvelope,
+    recipient:request.target,scope:request.scope,deviceScope:scope,requestId:request.id});
+  const approval={scope:request.scope,requestId:request.id,target:request.target,mode:'device',expiry:request.expires,packet};
+  return {device,approval,signature:await signApproval(local.signing.privateKey,approval)};
+}
+
+export async function newDevice(issuer,id,trustedSigner){
+  const root=rootScope(issuer,id);
+  const storage=await createDeviceStorageKey();
+  const signing=await createDeviceSigningKey();
+  let recipient=await createHandoffKey(),pending;
+  const target=recipient.publicKey;
+  return Object.freeze({
+    registration:Object.freeze({target,device:signing.publicKey}),
+    close(){recipient=pending=undefined;},
+    async prepare(input){
+      check(recipient&&!pending);
+      const request={...structuredClone(input),mode:'device'};
+      validatePairing(request,root,signing.publicKey,target);
+      pending=request;
+      return pairingFingerprint(request,trustedSigner);
+    },
+    async claim(){
+      validatePairing(pending,root,signing.publicKey,target);
+      const {id,scope}=pending;
+      return {id,signature:await signDeviceClaim(signing.privateKey,scope,id,target)};
+    },
+    async accept(input){
+      const grant=structuredClone(input);
+      const request=pending;
+      validatePairing(request,root,signing.publicKey,target);
+      check(grant.device===trustedSigner&&grant.requestId===request.id&&grant.target===target&&
+        grant.mode==='device'&&grant.expiry===request.expires&&JSON.stringify(grant.scope)===JSON.stringify(request.scope)&&
+        await verifyApproval(trustedSigner,grant.signature,grant));
+      check(recipient&&pending===request);
+      const peer=recipient;
+      recipient=undefined;
+      const {deviceEnvelope}=await acceptDeviceHandoff({deviceKey:storage,recipient:peer,packet:grant.packet,
+        scope:request.scope,requestId:request.id,deviceScope:root});
+      check(pending===request&&request.expires>Date.now());
+      pending=undefined;
+      return {issuer,id,storage,deviceEnvelope,signing};
+    }
+  });
+}
+
+// A recovery key unlocks reads, never silently registers a writer.
+export async function recoveryReader(issuer,info,code,namespace){
+  const root=rootScope(issuer,info.id);
+  const scope=collection(root,namespace);
+  const storage=await createDeviceStorageKey();
+  const recovered=await recoverVault(code,info.recovery,root,storage);
+  let {key}=await deriveVaultScope(storage,recovered.deviceEnvelope,root,namespace);
+  return Object.freeze({
+    close(){key=undefined;},
+    async read(id,record,minimum=1){
+      check(key&&Number.isSafeInteger(minimum)&&minimum>0&&record.revision>=minimum);
+      const bytes=await decryptObject(key,record.envelope,objectScope(scope,id,record.revision));
+      if(!key){bytes.fill(0);throw Error('Recovery closed.');}
+      return bytes;
     }
   });
 }

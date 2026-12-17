@@ -174,3 +174,53 @@ test('protected client verifies recovery before registration and limits temporar
   const restored=await protectedCollection({issuer,id,storage,deviceEnvelope:recovered.deviceEnvelope},'app-one');
   assert.deepEqual(await restored.read('first',record),plain);
 });
+
+test('trusted device pairing requires matching fingerprints and a single authenticated handoff',async t=>{
+  const {prepareVault,newDevice,approveDevice,protectedCollection}=await import('../../packages/protected-storage/client.mjs');
+  const issuer='https://identity.example.test',owner='sandbox',session='secondary';
+  const service=openProtectedVault({database:':memory:',issuer});
+  t.after(()=>service.close());
+  const {registration,local}=await prepareVault(issuer,async key=>key);
+  const {device,id,recovery}=registration;
+  assert.ok(service.create(owner,id,recovery,device));
+  const next=await newDevice(issuer,id,device);
+  const {target,device:signer}=next.registration;
+  const pending=service.requestDevice(owner,session,target,signer);
+  await assert.rejects(next.prepare({...pending,target:device}));
+  const fingerprint=await next.prepare(pending);
+  const [request]=service.pending(owner,device);
+  await assert.rejects(approveDevice(local,request,'incorrect'));
+  await assert.rejects(approveDevice(local,{...request,target:signer},fingerprint));
+  const grant=await approveDevice(local,request,fingerprint);
+  assert.ok(service.approve(owner,device,grant.approval,grant.signature));
+  const proof=await next.claim();
+  assert.equal(service.claim(owner,proof.id,'other',proof),null);
+  const accepted=service.claim(owner,proof.id,session,proof);
+  await assert.rejects(next.accept({...accepted,device:signer}));
+  const paired=await next.accept(accepted);
+  await assert.rejects(next.accept(accepted));
+  const original=await protectedCollection(local,'private');
+  const replica=await protectedCollection(paired,'private');
+  const plain=new TextEncoder().encode('device test');
+  assert.ok(service.putObject(owner,await replica.write('fixture',1,plain)));
+  assert.deepEqual(await original.read('fixture',service.object(owner,'private','fixture')),plain);
+  assert.equal(paired.storage.extractable,false);
+  assert.equal(paired.signing.privateKey.extractable,false);
+});
+
+test('independent recovery is read only and cannot be reused after closing',async()=>{
+  const {prepareVault,protectedCollection,recoveryReader}=await import('../../packages/protected-storage/client.mjs');
+  const issuer='https://identity.example.test';
+  let code;
+  const {registration,local}=await prepareVault(issuer,async value=>code=value);
+  const collection=await protectedCollection(local,'private');
+  const original=new TextEncoder().encode('recovery');
+  const record=await collection.write('file',1,original);
+  const read=await recoveryReader(issuer,registration,code,'private');
+  assert.equal(read.write,undefined);
+  assert.deepEqual(await read.read('file',record),original);
+  await assert.rejects(read.read('file',record,2));
+  read.close();
+  await assert.rejects(read.read('file',record));
+  await assert.rejects(recoveryReader(issuer,registration,'wrong','private'));
+});

@@ -52,6 +52,26 @@ async function exercise(){
   await storage.forgetProtectedWebFolder(owner,folder);
   check(!await storage.readWebFileIndex(owner,folder),'purge index');
   check(!await storage.offlineFileSource(owner,folder,id),'purge content');
+  const {prepareVault,protectedCollection}=await import('/client.mjs');
+  const {deviceStore}=await import('/device-store.mjs');
+  const issuer='https://identity.example.test';
+  const {local}=await prepareVault(issuer,async key=>key);
+  const device=await deviceStore();
+  await device.enroll(owner,local);
+  const original=await protectedCollection(local,'private');
+  const sealed=await original.write('example',1,new Uint8Array([37]));
+  device.close();
+  const reopened=await deviceStore();
+  const restored=await reopened.load(issuer,owner,local.id);
+  check(!restored.storage.extractable&&!restored.signing.privateKey.extractable,'key flags');
+  check((await (await protectedCollection(restored,'private')).read('example',sealed))[0]===37,'reopen');
+  check(!await reopened.load(issuer,'another',local.id),'device owner');
+  let rejected=false;
+  try{await reopened.enroll(owner,local);}catch{rejected=true;}
+  check(rejected,'duplicate device');
+  await reopened.forget(issuer,owner,local.id);
+  check(!await reopened.load(issuer,owner,local.id),'device removal');
+  reopened.close();
   window.fetch=transport;
 }
 
@@ -69,6 +89,10 @@ const server=createServer(async(req,res)=>{
     for await(const chunk of req)message+=chunk;
     result.reject(Error(message));
   }
+  if(['crypto.mjs','client.mjs','device-store.mjs'].includes(name)){
+    res.setHeader('content-type','text/javascript');
+    return res.end(await readFile(new URL('../../../packages/protected-storage/'+name,import.meta.url)));
+  }
   if(!allowed.includes(name))return res.writeHead(204).end();
   const source=await readFile(new URL('../src/'+name+'.ts',import.meta.url),'utf8');
   res.setHeader('content-type','text/javascript');
@@ -83,7 +107,7 @@ browser.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),20000);
 try{
   await result.promise;
-  console.log('Chrome passed: offline index, file bytes, workbook, isolation, expiry and protection purge.');
+  console.log('Chrome passed: offline index, file bytes, workbook, isolation, expiry and protection purge, trusted key reopen and removal.');
 }finally{
   clearTimeout(timer);
   server.close();
