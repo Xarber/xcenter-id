@@ -9213,3 +9213,9 @@ Resumed FIFO work on offline, viewers, protection and updates. Installed Chrome 
 - **AUTHN-178 / 348 · In Progress.** 017e5bc and 7e239fa cover pairing, recovery and resumable copies in isolation. 2f7ef94 and 15d3b72 cover server metadata and a staging tool. Finish the [encryption inventory and production work](ADVANCED_DATA_PROTECTION.md), including rotation, native key storage and enrollment. Preserve existing ciphertext.
 - **AUTHN-348 / 340 · In Progress.** Check mobile and desktop publication, runtime compatibility, promotion, downgrade prevention and real rollback. 395 update tests passed. GitHub has signing environments but lacks production-cutover configuration. Live probes recorded in the archive. Activation and rollback still unverified. Validate [domain migration](SERVICE_DOMAINS.md) on isolated fixtures only. Finish local model fallback coverage.
 
+
+### 17 December 2026 16:18 UTC · UADS §0 checkpoint
+
+Five-hour remaining 9%, scheduled reset 20:54:44 UTC (21:54:44 Rome). Weekly bypass applies. Unsigned testing through b5a1073 preserves queued uploads after interrupted confirmation. Dashboard TypeScript, 98 dashboard tests, Chrome synthetic replay and 155 API tests passed. One HEVC fixture skipped. CI 50098444611 passed, recheck 50098808597 on resumption. Public desktop manifest signature verified against the repository key at 1.9.13 sequence 3001 b9bb02d. iOS runtime 575907f8c897d02ade15ac7f16cf0c671fb7ad25 returned 204. Neither establishes installed update activation. No builds, deployment or promotion.
+
+Next resume AUTHN-346 by exercising the actual dashboard cold start with a synthetic cached session and offline transport, checking each sidebar route and reconnect, including profile avatar and read-only state. Reconcile retained orphan chunks after a failed queue write. Continue the viewer, encryption and OTA items above before newer acceptance work. Preserve production and the build start gate.
