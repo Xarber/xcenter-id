@@ -68,3 +68,7 @@ On 17 December, dashboard TypeScript and 98 tests passed, including five queue c
 The installed service worker serves the public dashboard shell first on ordinary navigation, even while the network is slow. It leaves authentication continuations and sign-in requests to the network. The dashboard revalidates the session and can render saved display routes while refreshing. Account, authorization and file mutation checks still run separately. Native session startup and browser route checks have a 12-second deadline. Both dashboards can display the owner's saved tracked items in read-only mode.
 
 Dashboard TypeScript and 99 tests passed. The installed Chrome exercise now installs the generated service worker with a synthetic shell, performs a new document navigation to Files with no usable origin page, decodes a cached profile image, reads saved activity, rejects mutations and privileged requests, and probes the session on simulated reconnect. This tests real worker and storage code, not rendering every React screen or an installed native build.
+
+### Chunk cleanup recovery
+
+Before publishing a queued upload or removing a completed row, the mobile and web outboxes record a transition in encrypted account storage. On the next queue operation, only chunks absent from a confirmed readable index are removed. A missing index blocks cleanup. This handles new interruptions. Unidentified leftovers predating this mechanism cannot safely be inferred from hashed cache filenames. TypeScript, 101 dashboard tests and the Chrome exercise passed.

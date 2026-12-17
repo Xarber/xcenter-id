@@ -73,7 +73,7 @@ test('lost local confirmation retains queued bytes for a later replay',async()=>
     const get=storage.get;
     let failures=transient?1:2;
     storage.get=async key=>{
-      if(key==='pending-uploads-v1'&&storage.data.has(key)&&failures-->0)throw Error('interrupted');
+      if(key==='pending-uploads-v1'&&storage.data.get(key)?.length&&failures-->0)throw Error('interrupted');
       return get(key);
     };
     const pending=enqueue('account',storage,null,[{name:'item.txt',size:1,read:async()=>'YQ=='}]);
@@ -98,4 +98,38 @@ test('wrong upload receipt never discards the queued source',async()=>{
     ?{id:'one',chunkSize:524288}:{id:'two',committed:true});
   assert.equal(outcome.failed,1);
   assert.equal(storage.data.size,2);
+});
+
+test('unpublished chunks are reclaimed on the next drain without discarding a published sibling',async()=>{
+  const store=fixture();
+  const file={name:'one',size:1,read:async()=>'YQ=='};
+  await enqueue('account',store,null,[file]);
+  const put=store.put;
+  store.put=async(k,v)=>{
+    if(k==='pending-uploads-v1')throw Error('full');
+    await put(k,v);
+  };
+  await assert.rejects(enqueue('account',store,null,[{...file,name:'two'}]));
+  assert.equal(store.data.size,4);
+  store.put=put;
+  const result=await flush('account',store,async()=>{throw Error('offline');});
+  assert.equal(result.failed,1);
+  assert.equal(store.data.size,2);
+  assert.equal(store.data.get('pending-uploads-v1')[0].name,'one');
+});
+
+test('missing index never authorizes removal and interrupted cleanup retries',async()=>{
+  const store=fixture();
+  store.data.set('pending-transition-v1',{key:'queued-test',size:3});
+  store.data.set('queued-test-0','YWJj');
+  const drain=()=>flush('owner',store,async()=>assert.fail());
+  await assert.rejects(drain());
+  assert.equal(store.data.size,2);
+  store.data.set('pending-uploads-v1',[]);
+  const remove=store.remove;
+  store.remove=async()=>{throw Error('interrupted');};
+  await assert.rejects(drain());
+  store.remove=remove;
+  await drain();
+  assert.equal(store.data.size,1);
 });

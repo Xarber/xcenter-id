@@ -10,6 +10,7 @@ type Queued={key:string;name:string;folder:string|null;size:number;upload?:strin
 type Request=(path:string,data?:object,method?:string)=>Promise<any>;
 const step=512*1024;
 const index='pending-uploads-v1';
+const journal='pending-transition-v1';
 let tail=Promise.resolve();
 function serialize<T>(owner:string,action:()=>Promise<T>){
   const run=()=>typeof navigator!=='undefined'&&navigator.locks?
@@ -29,28 +30,48 @@ async function write(store:Store,key:string,data:unknown){
   }
   throw new Error('Could not save this upload on the device.');
 }
-async function cleanup(store:Store,item:Queued){
-  for(let offset=0;offset<item.size;offset+=step)await store.remove(item.key+'-'+offset);
+// The index is authoritative. A journal survives interrupted publication
+// and interrupted cleanup without requiring enumeration of encrypted filenames.
+async function reconcile(store:Store){
+  const pending=await store.get(journal);
+  const queue:Queued[]|null=await store.get(index);
+  if(queue!=null&&!Array.isArray(queue))throw Error('Unreadable upload index.');
+  if(!pending)return queue??[];
+  // A locked vault or expired session may look empty. Never delete on a miss.
+  if(!queue||typeof pending.key!=='string'||!/^queued-[a-zA-Z0-9-]+$/.test(pending.key)||
+    !Number.isSafeInteger(pending.size)||pending.size<0)throw Error('Unable to verify pending upload.');
+  if(!queue.some(row=>row.key===pending.key)){
+    for(let offset=0;offset<pending.size;offset+=step)await store.remove(pending.key+'-'+offset);
+  }
+  await store.remove(journal);
+  return queue;
+}
+async function beginTransition(store:Store,{key,size}:Queued){
+  await write(store,journal,{key,size});
 }
 export function enqueue(owner:string,store:Store,folder:string|null,sources:readonly Source[]){
   return serialize(owner,async()=>{
     try{
-      const queue:Queued[]=await store.get(index)??[];
+      const queue=await reconcile(store);
+      if(!queue.length)await write(store,index,queue);
       for(const source of sources){
+        if(!Number.isSafeInteger(source.size)||source.size<0)throw Error('Invalid upload size.');
         const item={key:'queued-'+store.id(),name:source.name,size:source.size,folder};
+        await beginTransition(store,item);
         try{
           for(let offset=0;offset<item.size;offset+=step){
             const content=await source.read(offset,Math.min(step,item.size-offset));
             await write(store,item.key+'-'+offset,content);
           }
         }catch(error){
-          await cleanup(store,item).catch(()=>{});
+          await reconcile(store).catch(()=>{});
           throw error;
         }
         // Once publication starts, failure to read the index is ambiguous.
         // Never delete the only local bytes behind a potentially durable row.
         queue.push(item);
         await write(store,index,queue);
+        await store.remove(journal);
       }
       return queue.length;
     }finally{for(const source of sources)source.dispose?.();}
@@ -58,7 +79,7 @@ export function enqueue(owner:string,store:Store,folder:string|null,sources:read
 }
 export function flush(owner:string,store:Store,request:Request){
   return serialize(owner,async()=>{
-    const queue:Queued[]=await store.get(index)??[];
+    const queue=await reconcile(store);
     let completed=0,failed=0;
     for(const item of [...queue]){
       try{
@@ -95,12 +116,19 @@ export function flush(owner:string,store:Store,request:Request){
           await write(store,index,queue);
           await request(path,{queuedOwner},'POST');
         }
+      }catch{failed++;continue;}
+      try{
+        await beginTransition(store,item);
         const rest=queue.filter(row=>row!==item);
         await write(store,index,rest);
         queue.splice(queue.indexOf(item),1);
         completed++;
-        await cleanup(store,item).catch(()=>{});
-      }catch{failed++;}
+        await reconcile(store);
+      }catch{
+        // A subsequent index write must not overwrite an ambiguous transition.
+        failed=queue.length;
+        break;
+      }
     }
     return {completed,failed};
   });
