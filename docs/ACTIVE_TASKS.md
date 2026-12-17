@@ -2,6 +2,10 @@
 
 [Full ledger and original requests](TASKS_ARCHIVE.md). Append dated progress to the archive when updating this list. All IDs 001–351 occur in the archive. This is a working consolidation. Historical reconciliation is still in progress. Absence here does not establish verification.
 
+## Release operation in progress
+
+- **AUTHN-352 · Implemented; builds in progress.** On 17 December 2026, deployed exact `testing` revision `e5f302bd8e9c0c56fcd5ae9ee56d12e369f23be7` (1.11.0) to the appliance under the user's explicit testing-branch deployment authorization. Public revision, OIDC discovery (200), anonymous file boundary (401), Nginx validation, and candidate restart count (0) passed. Prior issuer `8985936f009db9229cf8d4c96aca6d48d081635d` remains as the single issuer rollback. Native preview run [50170856377](https://github.com/Xarber/xcenter-id/actions/runs/50170856377) and desktop preview run [50170856730](https://github.com/Xarber/xcenter-id/actions/runs/50170856730) started on the same revision; both were still running at initial inspection. **Next action:** check each workflow result, download/inspect successful artifacts, and record any build failures. Do not mark the builds Verified until complete.
+
 ## Next implementation batch
 
 - **AUTHN-346 / 317 / 343–345 · In Progress.** [Current evidence](reports/AUTHN-346.md). 0e3cc23, bcbce5a, 300c1d9 and 04b7cbb add message invalidation, ordinary folder indexing, saved renditions and read-only sections. Probe actual cold starts with a saved session, network loss and reconnect on every sidebar route. Never cache secure contents. Finish offline read coverage, refresh indicators, queued upload recovery, avatar caching, translation audit and offline viewer support. User confirmed multi-file sharing and Notes keyboard.
