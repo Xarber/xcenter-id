@@ -1,3 +1,4 @@
+import {mailboxHost,identityDomain} from './service-domains.mjs';
 import {createHostedDav} from './hosted-dav.mjs';
 import {createNativeApproval} from './native-approval.mjs';
 import {createAppApprovals} from './app-approval.mjs';
@@ -184,7 +185,7 @@ function notifyAppChange(owner,client,kind,detail){
   if(!message)return;
   const [subject,summary]=message;
   void localAccountMessage({
-    from:'X-Center ID Security <security@id.xcenter.it>',to:username+'@mail.xcenter.it',subject,
+    from:'X-Center ID Security <security@'+identityDomain+'>',to:username+('@'+mailboxHost),subject,
     paragraphs:[summary,'If you don’t recognize this activity, review your linked apps and contact Support.'],
     action:{label:'Review linked apps',url:origin+'/apps'},
   }).then(content=>{

@@ -1,3 +1,4 @@
+import {mailboxSuffix} from './service-domains.mjs';
 import {createHash,randomBytes,scryptSync,timingSafeEqual,randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 export function openMailCredentials(path){
@@ -15,7 +16,7 @@ export function openMailCredentials(path){
   authenticate(username,password,ip='unknown'){
    const now=Date.now();for(const [key,entry]of rates)if(now>entry.until)rates.delete(key);
    if(typeof username!=='string'||username.length>254||typeof password!=='string'||password.length>256)return null;
-   const name=username.trim().toLowerCase().replace(/@mail\.xcenter\.it$/,'');
+   const name=username.trim().toLowerCase().replace(mailboxSuffix,'');
    const key=createHash('sha256').update(JSON.stringify([ip,name])).digest('hex');
    const rate=rates.get(key)??{count:0,until:now+600000};
    const peerKey='ip:'+createHash('sha256').update(String(ip)).digest('hex');

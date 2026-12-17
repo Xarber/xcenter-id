@@ -1,3 +1,4 @@
+import {mailboxHost} from './service-domains.mjs';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 
 const lifetime=5*60_000;
@@ -95,7 +96,7 @@ export function openEmailSignIn(db,{send,secret,incoming=false,now=Date.now,elig
       });
       if(result.error)return result;
       if(method==='incoming'){
-        const recipient='verify@mail.xcenter.it';
+        const recipient=('verify@'+mailboxHost);
         const subject='X-Center ID email sign-in '+code;
         const text='Hello X-Center ID,\n\nI am sending this message from '+address+
           ' to approve the X-Center ID sign-in I just started.\n\nVerification code: '+code+

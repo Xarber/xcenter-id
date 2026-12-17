@@ -1,3 +1,4 @@
+import {identityOrigin} from './service-domains.ts';
 import {canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {offlineFilesPage} from './offline-file-index';
 
@@ -20,7 +21,7 @@ import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { openAuthSessionAsync } from 'expo-web-browser';
 
-export const accountHost = 'https://id.xcenter.it';
+export const accountHost = identityOrigin;
 const sessionKey = 'authnjs.dashboard.nativeSession';
 
 export class AccountRequestError extends Error {

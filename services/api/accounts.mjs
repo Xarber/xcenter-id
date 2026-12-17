@@ -1,3 +1,4 @@
+import {primaryAddress,mailboxHost} from './service-domains.mjs';
 import {
   isNativeCallbackScheme,
   nativeCallbackURL,
@@ -255,8 +256,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   function eligibleCodeAddress(owner,address){
     const normalized=address?.toLowerCase();
     return !!normalized&&emails.all(owner).some(item=>item.address===address&&item.verified>0)&&
-      normalized!==profile(owner)?.username+'@mail.xcenter.it'&&resolveMailRecipient(normalized)!==owner&&
-      !q('SELECT 1 FROM mailbox_aliases WHERE local=? AND owner=?').get(normalized.endsWith('@mail.xcenter.it')?normalized.split('@')[0]:'',owner);
+      normalized!==profile(owner)?.username+('@'+mailboxHost)&&resolveMailRecipient(normalized)!==owner&&
+      !q('SELECT 1 FROM mailbox_aliases WHERE local=? AND owner=?').get(normalized.endsWith(('@'+mailboxHost))?normalized.split('@')[0]:'',owner);
   }
   const eligibleCodeEmails=owner=>emails.all(owner).filter(item=>eligibleCodeAddress(owner,item.address)).map(item=>item.address);
   const eligibleCodeEmail=owner=>{
@@ -525,7 +526,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         canReceiveMail,
         externalMail,
         externalMailSubmission:!!outboundMail?.external,
-        mailbox:saved ? saved.username+'@mail.xcenter.it' : null,
+        mailbox:saved ? saved.username+('@'+mailboxHost) : null,
         ...badges(active.owner),
         externalMailLimits:outboundMail?.limits?.view(active.owner)??null,
       } };
@@ -1182,7 +1183,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       lookupSession.get(hash,now())?.owner===owner&&
       available(owner),
     receiveLocalSignIn: (owner,from,subject,text)=>available(owner)&&
-      (from===profile(owner)?.username+'@mail.xcenter.it'||!!q('SELECT 1 FROM mailbox_aliases WHERE owner=? AND active=1 AND local=?').get(owner,/^([a-z0-9._-]{3,24})@mail\.xcenter\.it$/.exec(from)?.[1]??''))&&
+      (from===profile(owner)?.username+('@'+mailboxHost)||!!q('SELECT 1 FROM mailbox_aliases WHERE owner=? AND active=1 AND local=?').get(owner,primaryAddress.exec(from)?.[1]??''))&&
       inbound.receiveAuthenticatedSignIn(from,subject,text),
     limitDeviceCodeLookup,
     supportCurrent: req=>session(req,true),
@@ -1203,7 +1204,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     createMailboxAlias(owner,candidate,client=null){
       requireCondition(available(owner)&&profile(owner),403,'Account unavailable.');
       requireCondition(q('SELECT premium_mail FROM account_entitlements WHERE owner=?').get(owner)?.premium_mail===1,403,'Premium private addresses are not enabled for your account.');
-      if(client){const existing=q('SELECT local,active FROM mailbox_aliases WHERE owner=? AND client=?').get(owner,client);if(existing)return existing.active?existing.local+'@mail.xcenter.it':null;}
+      if(client){const existing=q('SELECT local,active FROM mailbox_aliases WHERE owner=? AND client=?').get(owner,client);if(existing)return existing.active?existing.local+('@'+mailboxHost):null;}
       const words=['amber','birch','cedar','dawn','fern','grove','lark','maple','moss','pearl','reed','sage'];
       const chosen=candidate||words[randomBytes(1)[0]%words.length]+randomBytes(5).toString('hex');
       const result=validateUsername(chosen,reservedNames);requireCondition(!result.error,422,result.error);
@@ -1212,7 +1213,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         requireCondition(q('SELECT count(*) AS n FROM mailbox_aliases WHERE owner=?').get(owner).n<30,409,'Private address limit reached.');
         requireCondition(!mailboxNameTaken(result.username)&&!usernameOwner.get(result.username)&&!reservedOwner.get(result.username,now())&&!q('SELECT 1 FROM retired_usernames WHERE username=?').get(result.username)&&!q('SELECT 1 FROM mailbox_aliases WHERE local=?').get(result.username),409,'This address is unavailable.');
         q('INSERT INTO mailbox_aliases VALUES(?,?,?,1,?)').run(result.username,owner,client,now());
-        db.exec('COMMIT');return result.username+'@mail.xcenter.it';
+        db.exec('COMMIT');return result.username+('@'+mailboxHost);
       }catch(error){db.exec('ROLLBACK');throw error;}
     },
     setMailboxAlias(owner,local,enabled){
@@ -1233,10 +1234,10 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       }catch(error){db.exec('ROLLBACK');throw error;}
     },
     mailboxSender(owner,address){
-      const current=profile(owner)?.username+'@mail.xcenter.it';
+      const current=profile(owner)?.username+('@'+mailboxHost);
       if(!available(owner))return false;
       if(address===current)return true;
-      const local=/^([a-z0-9._-]{3,24})@mail\.xcenter\.it$/.exec(address)?.[1];
+      const local=primaryAddress.exec(address)?.[1];
       return !!local&&!!q('SELECT 1 FROM mailbox_aliases WHERE owner=? AND local=? AND active=1').get(owner,local);
     },
     setMailLimits(owner,limits){
@@ -1276,7 +1277,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     profileBadges:owner=>available(owner)?badges(owner):{verified:false,admin:false},
     badgeForAddress(address) {
       const user=q('SELECT owner FROM verified_emails WHERE address=?').get(address?.toLowerCase());
-      const local=/^([a-z0-9._-]{3,24})@mail\.xcenter\.it$/.exec(address?.toLowerCase()??'');
+      const local=primaryAddress.exec(address?.toLowerCase()??'');
       const owner=user?.owner??(local?(usernameOwner.get(local[1])?.owner??q('SELECT owner FROM mailbox_aliases WHERE local=? AND active=1').get(local[1])?.owner):null);
       if(!owner||!available(owner))return {verified:false,admin:false};
       return badges(owner);

@@ -1,3 +1,4 @@
+import {mailboxHost} from './service-domains.mjs';
 import {openMailSenderTrust} from './mail-sender-trust.mjs';
 import { openInboundVerification } from './inbound-verification.mjs';
 import { readFileSync } from 'node:fs';
@@ -55,7 +56,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { tlsKeyFile, tlsCertificateFile } = configuration;
   if (!tlsKeyFile || !tlsCertificateFile) throw new Error('Configure an SMTP STARTTLS certificate and key');
   const server = createInboundServer({ store, verification, senderTrust:openMailSenderTrust(join(directory,'accounts.sqlite'),
-    {admins:(process.env.AUTHNJS_ADMIN_ACCOUNT_IDS??'').split(',').filter(Boolean)}), name:'mail.xcenter.it',
+    {admins:(process.env.AUTHNJS_ADMIN_ACCOUNT_IDS??'').split(',').filter(Boolean)}), name:mailboxHost,
     tls:{ key:readFileSync(tlsKeyFile),cert:readFileSync(tlsCertificateFile) } });
   server.on('error',error => {
     const code=typeof error.code==='string'&&/^E[A-Z_]{2,24}$/.test(error.code)?error.code:'UNKNOWN';

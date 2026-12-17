@@ -1,3 +1,4 @@
+import {identityDomain} from './service-domains.ts';
 import TrackedItems from './TrackedItems';
 import {flush} from './pending-uploads';
 import DirectoryPage from './DirectoryPage';
@@ -334,7 +335,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
         </>}
         {expired&&<p role="alert">This request expired. Choose another sign-in method or request a new code.</p>}
         {notice && <p className="xc-notice" role="alert">{notice}</p>}
-        {!signup&&(ticket||emailLocked||notice)&&<a href="mailto:support@id.xcenter.it">Contact support</a>}
+        {!signup&&(ticket||emailLocked||notice)&&<a href={'mailto:support@'+identityDomain}>Contact support</a>}
         {(signup||!offerPasskey&&!ticket)&&<div className="xc-auth-footer">{signup?'Already have an account?':'New to X-Center?'}{' '}
           <a href={(signup?'/signin':'/signup')+suffix}>{signup?'Sign in':'Create an account'}</a></div>}
         </>}

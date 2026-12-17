@@ -1,3 +1,4 @@
+import {aliasAddress,mailboxHost,maskedHost,identityDomain} from './service-domains.mjs';
 import {matchAdminQuery} from './admin-search.mjs';
 import { createCipheriv, createDecipheriv, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,7 +12,7 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
   const key = Buffer.from(configuration.storageKey ?? '', 'hex');
   if (key.length !== 32) throw new Error('Mail storage requires a 32-byte key');
   const domains = new Set(configuration.inboundDomains ?? []);
-  if (!domains.size || [...domains].some((value) => !['xcenter.it','mail.xcenter.it','hme.xcenter.it'].includes(value))) {
+  if (!domains.size || [...domains].some((value) => !['xcenter.it',mailboxHost,maskedHost].includes(value))) {
     throw new Error('Invalid inbound mail domain');
   }
   const accounts = new DatabaseSync(accountsPath, { readOnly:true });
@@ -21,7 +22,7 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
       throw new Error('Invalid legacy mail routing');
   }
   const supportAddresses=new Set(configuration.supportAddresses??[]);
-  if([...supportAddresses].some(address=>!['support@id.xcenter.it','support@xcenter.it'].includes(address)))
+  if([...supportAddresses].some(address=>![('support@'+identityDomain),'support@xcenter.it'].includes(address)))
     throw new Error('Invalid support mail address');
   const db = new DatabaseSync(mailPath);
   db.exec(`
@@ -86,11 +87,11 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
     const domain=legacy.get(host)??host;
     if(supportAddresses.has(local+'@'+domain))return externalSupportOwner;
     if (!domains.has(domain)) return null;
-    if (domain === 'hme.xcenter.it') {
-      const owner=(domain==='hme.xcenter.it'?resolveAlias:resolvePremium).get(local)?.owner;
+    if (domain === maskedHost) {
+      const owner=(domain===maskedHost?resolveAlias:resolvePremium).get(local)?.owner;
       return owner&&username.get(owner)&&!accounts.prepare('SELECT 1 FROM account_restrictions WHERE owner=?').get(owner)?owner:null;
     }
-    const owner=lookup.get(local)?.owner??(domain==='mail.xcenter.it'?resolvePremium.get(local)?.owner:undefined)??accounts.prepare('SELECT owner FROM mailbox_aliases WHERE local=? AND active=1').get(local)?.owner;
+    const owner=lookup.get(local)?.owner??(domain===mailboxHost?resolvePremium.get(local)?.owner:undefined)??accounts.prepare('SELECT owner FROM mailbox_aliases WHERE local=? AND active=1').get(local)?.owner;
     return owner&&username.get(owner)&&!accounts.prepare('SELECT 1 FROM account_restrictions WHERE owner=?').get(owner)?owner:null;
   }
 
@@ -145,45 +146,45 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
     resolveRecipient,
     emailKind(address){
       const [local,domain]=address.toLowerCase().split('@');
-      if(domain==='hme.xcenter.it')return 'masked';
-      if(domain!=='mail.xcenter.it')return 'verified';
+      if(domain===maskedHost)return 'masked';
+      if(domain!==mailboxHost)return 'verified';
       const premium=legacyPremiumName.get(local,local)||accounts.prepare('SELECT 1 FROM mailbox_aliases WHERE local=?').get(local);
       return premium?'masked':'primary';
     },
     hasLegacyPremiumName:name=>!!legacyPremiumName.get(name,name),
-    maskedAvailable: domains.has('hme.xcenter.it'),
-    premiumAvailable: domains.has('mail.xcenter.it'),
+    maskedAvailable: domains.has(maskedHost),
+    premiumAvailable: domains.has(mailboxHost),
     createPrivateAddress(owner,name){
       if(accountService.premiumEligible(owner))return accountService.createMailboxAlias(owner,name);
-      if(name||!domains.has('hme.xcenter.it'))return null;
+      if(name||!domains.has(maskedHost))return null;
       return this.alias(owner,'dashboard:'+randomUUID());
     },
     deleteAlias(owner,address){
-      const parts=/^([a-z0-9.-]{1,63})@(hme\.xcenter\.it|mail\.xcenter\.it)$/.exec(address);
+      const parts=aliasAddress.exec(address);
       if(!parts)return false;
-      if(parts[2]==='hme.xcenter.it')return db.prepare('DELETE FROM aliases WHERE owner=? AND id=?').run(owner,parts[1]).changes===1;
+      if(parts[2]===maskedHost)return db.prepare('DELETE FROM aliases WHERE owner=? AND id=?').run(owner,parts[1]).changes===1;
       if(accountService?.deleteMailboxAlias(owner,parts[1]))return true;
       return db.prepare('DELETE FROM premium_aliases WHERE owner=? AND id=?').run(owner,parts[1]).changes===1;
     },
     alias(owner,client) {
-      if (!domains.has('hme.xcenter.it')) return null;
+      if (!domains.has(maskedHost)) return null;
       const current=alias.get(owner,client);
-      if(current)return current.id+'@hme.xcenter.it';
+      if(current)return current.id+('@'+maskedHost);
       if(db.prepare('SELECT count(*) AS n FROM aliases WHERE owner=?').get(owner).n>=30)return null;
       const id = randomUUID();
       insertAlias.run(id,owner,client);
       const found = alias.get(owner,client);
-      return found ? found.id+'@hme.xcenter.it' : null;
+      return found ? found.id+('@'+maskedHost) : null;
     },
     premiumAlias(owner,client) {
-      if (!domains.has('mail.xcenter.it')) return null;
+      if (!domains.has(mailboxHost)) return null;
       const previous=premiumAlias.get(owner,client);
       if(!previous&&accountService)return accountService.createMailboxAlias(owner,null,client);
       for (let retry=0;retry<4;retry++) {
         const current=premiumAlias.get(owner,client);
-        if(current) return premiumRevoked.get(current.id)?null:current.id+'@mail.xcenter.it';
+        if(current) return premiumRevoked.get(current.id)?null:current.id+('@'+mailboxHost);
         const id=given[randomInt(given.length)]+'.'+surnames[randomInt(surnames.length)]+'.'+randomBytes(3).toString('hex');
-        if(insertPremium.run(id,owner,client).changes===1) return id+'@mail.xcenter.it';
+        if(insertPremium.run(id,owner,client).changes===1) return id+('@'+mailboxHost);
       }
       return null;
     },
@@ -192,12 +193,12 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
         address:id+'@'+domain,client,active:!!active,premium,
       }));
       const dashboard=accounts.prepare("SELECT local AS id,coalesce(client,'dashboard') AS client,active FROM mailbox_aliases WHERE owner=? ORDER BY created DESC").all(owner);
-      return [...entries(dashboard,'mail.xcenter.it',true),...entries(standardForOwner.all(owner),'hme.xcenter.it',false),...entries(premiumForOwner.all(owner),'mail.xcenter.it',true)];
+      return [...entries(dashboard,mailboxHost,true),...entries(standardForOwner.all(owner),maskedHost,false),...entries(premiumForOwner.all(owner),mailboxHost,true)];
     },
     setAlias(owner,address,enabled){
-      const parts=/^([a-z0-9.-]{1,63})@(hme\.xcenter\.it|mail\.xcenter\.it)$/.exec(address);
+      const parts=aliasAddress.exec(address);
       if(!parts||typeof enabled!=='boolean')return false;
-      if(parts[2]==='mail.xcenter.it'){
+      if(parts[2]===mailboxHost){
         if(enabled&&!accountService?.premiumEligible(owner))return false;
         if(accountService?.setMailboxAlias(owner,parts[1],enabled))return true;
         if(!premiumAlias.get(owner,parts[1])&&!db.prepare('SELECT 1 FROM premium_aliases WHERE owner=? AND id=?').get(owner,parts[1]))return false;
@@ -207,10 +208,10 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
       return db.prepare('UPDATE aliases SET active=? WHERE id=? AND owner=?').run(Number(enabled),parts[1],owner).changes===1;
     },
     revokeAlias(owner,address) {
-      const parts=/^([a-z0-9.-]{1,63})@(hme\.xcenter\.it|mail\.xcenter\.it)$/.exec(address);
+      const parts=aliasAddress.exec(address);
       if (!parts) return false;
-      if(parts[2]==='mail.xcenter.it'&&accountService?.setMailboxAlias(owner,parts[1],false))return true;
-      const result=(parts[2]==='hme.xcenter.it'?revokeStandard:revokePremium).run(parts[1],owner);
+      if(parts[2]===mailboxHost&&accountService?.setMailboxAlias(owner,parts[1],false))return true;
+      const result=(parts[2]===maskedHost?revokeStandard:revokePremium).run(parts[1],owner);
       return result.changes===1;
     },
     receive(recipients, content,trust) {

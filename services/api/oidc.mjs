@@ -1,3 +1,4 @@
+import {mailboxHost,maskedHost} from './service-domains.mjs';
 import {appEmailPolicy,emailRestrictionLabels,permitsAppEmail} from './app-email-policy.mjs';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { errors, interactionPolicy, Provider } from 'oidc-provider';
@@ -189,7 +190,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
   const clientsStorage = new StorageAdapter('Client');
   const selections = new Adapter('ClaimSelection');
   const requiresEmail=brand=>!!brand?.requiresEmail||appEmailPolicy(brand).length>0;
-  const classifyEmail=address=>mail?.emailKind?.(address)??(address.endsWith('@hme.xcenter.it')?'masked':address.endsWith('@mail.xcenter.it')?'primary':'verified');
+  const classifyEmail=address=>mail?.emailKind?.(address)??(address.endsWith(('@'+maskedHost))?'masked':address.endsWith(('@'+mailboxHost))?'primary':'verified');
   function eligibleEmails(person,policy){
     return person.emails.filter(item=>item.verified!==0&&permitsAppEmail(policy,classifyEmail(item.address),
       !policy.includes('deny_removed_email')||classifyEmail(item.address)==='verified'||!!mail?.resolveRecipient?.(item.address)));
@@ -199,7 +200,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const policy=appEmailPolicy(brand);
     const selection=await selections.find(grantId);
     if(selection?.primary){
-      const address=person.username+'@mail.xcenter.it';
+      const address=person.username+('@'+mailboxHost);
       return mail&&permitsAppEmail(policy,'primary')&&(!policy.length||!selection.address||selection.address===address)?address:undefined;
     }
     if(selection?.premium||selection?.alias||selection?.privateAddress){
@@ -675,7 +676,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
         if (selected === 'masked' && !alias && !premium) return render(res,'<h1>Hide My Email is unavailable</h1>',409);
         if(selected==='primary'&&!mail)return render(res,'<h1>Select a verified address</h1>',400);
         const primary=selected==='primary';
-        const email = selected==='current'?sharedEmail:premium || alias || (primary?person.username+'@mail.xcenter.it':selected);
+        const email = selected==='current'?sharedEmail:premium || alias || (primary?person.username+('@'+mailboxHost):selected);
         if (selected!=='current' && email && !alias && !premium && !primary && !person.emails.some(({address}) => address === email)) return render(res,'<h1>Select a verified address</h1>',400);
         if(appData&&brand?.local&&input.get('confirm-unsecure')!=='yes')return render(res,'<h1>Confirm unsecure app access</h1><p>Confirm the warning in the authorization form.</p>',400);
         const dataChanged=appData&&applicationData?.authorize(active.owner,client.client_id,input.getAll('data-permission'));
@@ -760,7 +761,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       if(ownsStorage)permissions.push({label:'Private app storage',description:'This app can save and access your records in its own storage.',fixed:true,enabled:true});
       const emailChoices=chooseEmail?[
         ...(!requiredEmail?[{value:'',label:'Do not share an email address'}]:[]),
-        ...(offerPrimary?[{value:'primary',label:person.username+'@mail.xcenter.it'}]:[]),
+        ...(offerPrimary?[{value:'primary',label:person.username+('@'+mailboxHost)}]:[]),
         ...(offerMasked?[{value:'masked',label:'Hide My Email'}]:[]),
         ...selectableEmails.map(({address})=>({value:address,label:address})),
       ]:null;
@@ -879,7 +880,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       ${chooseEmail&&!emailUnavailable ? `<fieldset><legend>Email address to share</legend>
       ${requiredEmail?'':`<label><input type="radio" name="email" value=""${sharedEmail?'':' checked'}>Do not share an email address</label>`}
       ${sharedEmail?`<label><input type="radio" name="email" value="current" checked>Keep sharing ${escape(sharedEmail)}</label>`:''}
-      ${offerPrimary?`<label><input type="radio" name="email" value="primary"${needsEmailSelection?' required':''}>X-Center ID · ${escape(person.username)}@mail.xcenter.it</label>`:''}
+      ${offerPrimary?`<label><input type="radio" name="email" value="primary"${needsEmailSelection?' required':''}>X-Center ID · ${escape(person.username)}@${mailboxHost}</label>`:''}
       ${offerMasked?`<label><input type="radio" name="email" value="masked"${needsEmailSelection?' required':''}>Hide My Email</label>`:''}
       ${selectableEmails.map(({address}) => `<label><input type="radio" name="email" value="${escape(address)}"${needsEmailSelection?' required':''}>${escape(address)}</label>`).join('')}
       </fieldset>` : ''}
