@@ -365,3 +365,11 @@ export async function forgetProtectedWebFolder(owner:string,folder:string){
     await done;
   },await listOfflineTracks(owner),id=>removeOfflineTrack(owner,id));
 }
+
+export async function forgetWebMessages(owner:string,paths:string[]){
+  const db=await open();
+  const tx=db.transaction('listings','readwrite');
+  const done=finished(tx);
+  for(const path of paths)tx.objectStore('listings').delete(owner+'/screen/'+path);
+  await done;
+}

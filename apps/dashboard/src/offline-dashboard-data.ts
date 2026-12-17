@@ -5,6 +5,7 @@ const readableSections=new Set([
 
 export function canCacheDashboardRead(path:string){
   if(readableSections.has(path))return true;
+  if(/^inbox\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/view$/.test(path))return true;
   if(!path.startsWith('inbox?')||path.length>320)return false;
   const query=new URLSearchParams(path.slice(6));
   const folder=query.get('folder')??'INBOX';
@@ -26,3 +27,9 @@ export function sanitizeDashboardRead(path:string,result:unknown){
 
 export const requiresConnection='This action needs an internet connection.';
 export const unavailableOffline='Open this page while connected to see its saved information offline.';
+
+export function deletedMessageViews(path:string,method:string,payload:unknown){
+  if(method!=='DELETE'||path!=='inbox'||!payload||typeof payload!=='object'||!('ids' in payload)||!Array.isArray(payload.ids))return [];
+  return [...new Set(payload.ids.filter((id):id is string=>typeof id==='string')
+    .map(id=>'inbox/'+id+'/view').filter(canCacheDashboardRead))];
+}

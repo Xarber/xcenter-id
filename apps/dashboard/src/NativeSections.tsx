@@ -532,12 +532,18 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     if(section!=='mail'||mailId||!active||!account.canReceiveMail&&!account.canSendMail)return;
     const request=new AbortController();
     setMailLoading(true);setSelectedMail([]);
-    void api(mailPath(),undefined,'GET',request.signal).then(result=>{
+    const path=mailPath();
+    let settled=false;
+    const owner=account.id;
+    if(owner&&!offline)void import('./native-offline-music').then(cache=>cache.readNativeDashboardRead(owner,token,path))
+      .then(saved=>{if(saved&&!settled&&!request.signal.aborted)applyMailbox(saved);}).catch(()=>{});
+    void api(path,undefined,'GET',request.signal).then(result=>{
+      settled=true;
       if(!request.signal.aborted)applyMailbox(result);
     }).catch(error=>{if(!request.signal.aborted)report(error);})
       .finally(()=>{if(!request.signal.aborted)setMailLoading(false);});
     return ()=>request.abort();
-  },[section,token,mailId,active,mailFolder,mailFilter,mailSort,mailQuery,mailOffset,account.canReceiveMail,account.canSendMail]);
+  },[section,token,offline,mailId,active,mailFolder,mailFilter,mailSort,mailQuery,mailOffset,account.canReceiveMail,account.canSendMail]);
   useEffect(()=>{
     if(!mailId)return;
     const controller=new AbortController();
@@ -546,14 +552,14 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const mail:MailDetail=await api(path+'/view',undefined,'GET',controller.signal);
       if(controller.signal.aborted)return;
       setOpenMail({id:mailId,message:mail});
-      if(!mail.flags.includes('\\Seen')&&mail.folder!=='Drafts'){
+      if(!offline&&!mail.flags.includes('\\Seen')&&mail.folder!=='Drafts'){
         await api(path,{action:'read',enabled:true},'PATCH',controller.signal);
         if(!controller.signal.aborted)setOpenMail(current=>current?
           {...current,message:{...current.message,flags:[...new Set([...current.message.flags,'\\Seen'])]}}:current);
       }
     })().catch(error=>{if(!controller.signal.aborted)report(error);});
     return ()=>controller.abort();
-  },[mailId,token]);
+  },[mailId,token,offline]);
   useEffect(()=>{
     if(!mailId)return;
     const controller=new AbortController();
@@ -561,7 +567,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       if(!controller.signal.aborted)setMailFolders(result.folders);
     }).catch(error=>{if(!controller.signal.aborted)report(error);});
     return ()=>controller.abort();
-  },[mailId,token]);
+  },[mailId,token,offline]);
   function selectMailFolder(name:string){
     setMailOffset(0);setMailFolder(name);setSelectedMail([]);setMailFolderEdit(null);
   }

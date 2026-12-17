@@ -1,7 +1,7 @@
 import type {OfflineDirectory} from './offline-file-index';
 import {requireOptionalNativeModule} from 'expo-modules-core';
 import {Directory,File,Paths} from 'expo-file-system';
-import {CryptoDigestAlgorithm,digest,digestStringAsync,randomUUID} from 'expo-crypto';
+import {AESEncryptionKey,AESSealedData,aesEncryptAsync,aesDecryptAsync,CryptoDigestAlgorithm,digest,digestStringAsync,randomUUID} from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import {getNetworkStateAsync,NetworkStateType} from 'expo-network';
 import {isAvailableAsync,shareAsync} from 'expo-sharing';
@@ -40,6 +40,13 @@ async function directory(owner:string){
 const nativeCacheKey=(token:string,path:string)=>credentialHash('offline:'+token+':'+path)
   .then(hash=>hash.slice(0,36)+'.json');
 
+// The session is a random 256-bit bearer stored in SecureStore. Derive a
+// separate key per entry. No token, key or logical path goes into the file.
+async function snapshotKey(owner:string,token:string,path:string){
+  const key=await credentialHash(JSON.stringify(['xid-dashboard-cache-v1',owner,token,path]));
+  return AESEncryptionKey.import(key,'hex');
+}
+
 export async function saveNativeDashboardRead(owner:string,token:string,path:string,value:unknown){
   const serialized=JSON.stringify(value);
   if(!serialized||serialized.length>1024*1024)return;
@@ -48,7 +55,8 @@ export async function saveNativeDashboardRead(owner:string,token:string,path:str
   const temporary=new File(root,'pending-'+randomUUID());
   try{
     temporary.create();
-    await temporary.write(serialized);
+    const sealed=await aesEncryptAsync(new TextEncoder().encode(serialized),await snapshotKey(owner,token,path));
+    await temporary.write('xid1:'+await sealed.combined('base64'));
     await bridge()!.commitOfflineFile!(owner,temporary.name,target);
   }finally{if(temporary.exists)temporary.delete();}
 }
@@ -57,7 +65,16 @@ export async function readNativeDashboardRead(owner:string,token:string,path:str
   const root=await directory(owner);
   const file=new File(root,await nativeCacheKey(token,path));
   if(!file.exists)return null;
-  return JSON.parse(await file.text());
+  const raw=await file.text();
+  if(raw.startsWith('xid1:')){
+    const bytes=await aesDecryptAsync(AESSealedData.fromCombined(raw.slice(5)),await snapshotKey(owner,token,path));
+    try{return JSON.parse(new TextDecoder().decode(bytes));}
+    finally{bytes.fill(0);}
+  }
+  // Existing outbox and index entries predate sealed snapshots. They are
+  // replaced on the next save, without racing a newer network response.
+  if(path.endsWith('/view'))return null;
+  return JSON.parse(raw);
 }
 
 export async function saveNativeFileIndex(owner:string,token:string,listing:OfflineDirectory){
@@ -313,4 +330,12 @@ export async function localPreviewFile(track:DeviceOfflineTrack,token:string){
     current.leaseExpiresAt<=Date.now()||current.leaseExpiresAt!==track.leaseExpiresAt)
     throw new Error('Refresh this download while connected.');
   return new File(await directory(current.owner),current.file);
+}
+
+export async function forgetNativeMessages(owner:string,token:string,paths:string[]){
+  const root=await directory(owner);
+  for(const path of paths){
+    const file=new File(root,await nativeCacheKey(token,path));
+    if(file.exists)file.delete();
+  }
 }

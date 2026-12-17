@@ -1,4 +1,4 @@
-import {canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {offlineFilesPage} from './offline-file-index';
 
 let serviceUnavailable=false;
@@ -33,13 +33,16 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
     }
     throw new Error(unavailableOffline);
   }
-  const offlineBefore=canCacheDashboardRead(path)&&method==='GET'&&path!=='me'
+  const removed=deletedMessageViews(path,method,payload);
+  const offlineBefore=removed.length||canCacheDashboardRead(path)&&method==='GET'&&path!=='me'
     ?(await import('./offline-music.web')).offlineVaultOwner():null;
   const response = await fetch('/account/'+path,{ method, signal, cache:'no-store', ...(path==='me'?{headers:{'X-XID-Avatar':'inline'}}:{}), ...(payload ? {
     headers:{'Content-Type':'application/json','X-AuthNJS-Request':'account-consent'},body:JSON.stringify(payload),
   } : {}) });
   const result = await response.json().catch(() => null);
   signal?.throwIfAborted();
+  if(offlineBefore&&removed.length&&response.ok&&result?.deleted)
+    await import('./offline-music.web').then(cache=>cache.forgetWebMessages(offlineBefore,removed)).catch(()=>{});
   if (!response.ok) throw new AccountApiError(response.status,result);
   if(path==='files/secure/configure'&&payload&&'folder' in payload&&typeof payload.folder==='string'){
     const cache=await import('./offline-music.web');

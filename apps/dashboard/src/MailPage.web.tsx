@@ -126,17 +126,19 @@ export default function MailPage({ account }:{account:Account}) {
   useEffect(()=>{
     if(!messageId)return;
     let current=true;
-    void api('inbox/'+messageId+'/view').then(message=>{
+    const path='inbox/'+messageId+'/view';
+    const cancel=previewDashboardReads([path],([message])=>setLoaded({id:messageId,message}));
+    void api(path).then(message=>{
       if(!current)return;
-      setLoaded({id:messageId,message});
-      if(!message.flags?.includes('\\Seen')&&message.folder!=='Drafts'){
+      cancel();setLoaded({id:messageId,message});
+      if(!offline&&!message.flags?.includes('\\Seen')&&message.folder!=='Drafts'){
         void api('inbox/'+messageId,{action:'read',enabled:true},'PATCH').then(({updated})=>{
           if(updated){setLoaded(previous=>previous?.id===messageId?{...previous,message:{...previous.message,flags:[...new Set([...(previous.message.flags??[]),'\\Seen'])]}}:previous);refreshMail();}
         }).catch(error=>{if(current)setStatus(notice(error));});
       }
     }).catch(error=>{if(current)setStatus(notice(error));});
-    return ()=>{current=false;};
-  },[messageId]);
+    return ()=>{current=false;cancel();};
+  },[messageId,offline]);
 
   function returnToInbox() {
     if(!visible.current)return;

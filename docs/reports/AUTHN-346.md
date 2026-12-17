@@ -22,3 +22,11 @@ A transport timeout or temporary gateway outage during Files reset can restore o
 Read-only local previews now render CSV and TSV grids and Markdown slide decks on both dashboard targets. Files over 1 MiB use export. Large or irregular grids beyond the editor parser bounds and decks over 200 slides display as literal text. No formulas, markup or scripts are evaluated. Dashboard TypeScript and 84 tests passed. Verify the preview layout on installed clients.
 
 Web startup now waits for an eligible cached profile on transport failure, including when the account service is unreachable but the network interface remains connected. Only GET me may probe while disconnected. A matching authenticated response allows ordinary requests again. A locked, expired or changed account cannot replay pending uploads through this path. Mail refreshes its list when connectivity changes without reinitializing the composer. Validate with a slow IndexedDB read, abrupt transport failure and reconnect under another account.
+
+## 17 December 2026 · Offline reading
+
+The dashboard can read previously opened mailbox views from the account cache without sending a read receipt or marking a message read while offline. Only UUID view routes qualify. Raw mail, attachments, search results and secure folder contents remain outside this cache. Permanent bulk deletion with a positive deletion count evicts the requested views on the initiating client. Changes on another device require reconnecting to discover. Revocation cannot recall copies already read offline.
+
+Native dashboard JSON snapshots use Expo Crypto AES-GCM with a separate digest-derived key per account, random session token and path. The file bridge accepts a 36-hex-character filename and atomically installs the sealed snapshot. Legacy plaintext indexes and outbox entries remain readable until rewritten. Message views require a sealed entry. This covers JSON snapshots only and does not provide end-to-end account encryption.
+
+Local dashboard TypeScript produced no diagnostics. All 88 dashboard tests passed including view eligibility, profile filtering and deletion path selection. Native crypto, offline recovery and reconnect on installed devices remain unverified.
