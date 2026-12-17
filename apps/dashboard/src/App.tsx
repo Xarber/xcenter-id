@@ -1,3 +1,4 @@
+import {sessionProbe} from './session-probe';
 import {validOfflineSession} from './reset-file-scope';
 import {flush} from './pending-uploads';
 import DirectoryPage from './DirectoryPage';
@@ -532,7 +533,21 @@ function NativeAccount() {
     closeSidebar();setSidebarOpen(false);setSwitching(false);setAccount(null);setToken(null);setLocked(false);resetNavigation();developerPanel.hide();setSampleMode(false);
   }
   async function load(value:string,select=false,signal?:AbortSignal){
-    const result=await nativeRequest('me',value,undefined,'GET',signal,true);
+    const result=await sessionProbe(
+      attempt=>nativeRequest('me',value,undefined,'GET',attempt,true),
+      async()=>{
+        if(activeRef.current!==value)return;
+        cacheGeneration.current++;
+        setNativeOfflineSession(undefined);
+        invalidateShareUploadSession();
+        setAccount(null);setToken(null);setOffline(undefined);
+        // An intermediate access denial must not erase unsent uploads.
+        // Leave this entry inactive until an online check succeeds.
+        activeRef.current=null;
+        await remember(null,storedRef.current.map(item=>
+          item.token===value?{...item,sessionExpiresAt:0}:item));
+        resetNavigation();
+      },signal);
     if(signal?.aborted)return;
     if(!select&&activeRef.current!==value)return;
     cacheGeneration.current++;
@@ -658,21 +673,11 @@ function NativeAccount() {
         await openOffline(saved.active);
         return;
       }
-      const attempt=new AbortController();
-      const deadline=setTimeout(()=>attempt.abort(),12000);
-      try{await load(saved.active,false,attempt.signal);}
+      try{await load(saved.active);}
       catch(error){
-        if(activeRef.current!==saved.active)return;
-        if(error instanceof AccountRequestError&&[401,403].includes(error.status)){
-          setNativeOfflineSession(undefined);
-          setOffline(undefined);
-          setToken(null);
-          setAccount(null);
-          throw error;
-        }
         if(error instanceof AccountRequestError&&![502,503,504].includes(error.status))throw error;
-        await openOffline(saved.active);
-      }finally{clearTimeout(deadline);}
+        if(activeRef.current===saved.active)await openOffline(saved.active);
+      }
     }).catch(()=>setError('Could not restore your session. Sign in to try again.'))
       .finally(()=>{setRefreshing(false);setLoading(false);});
   },[]);
@@ -712,8 +717,8 @@ function NativeAccount() {
         if(!live||attempt.signal.aborted||network?.isConnected===false||network?.isInternetReachable===false)return;
         setRefreshing(true);
         await load(value,false,attempt.signal);
-      }catch(error){
-        if(live&&error instanceof AccountRequestError&&error.status===401)await forget(value).catch(()=>{});
+      }catch{
+        // load handles explicit denial. Retry transport failures on the next tick.
       }finally{
         clearTimeout(deadline);
         controller=undefined;
