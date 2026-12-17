@@ -30,3 +30,9 @@
 Five-hour window at 9% remaining. Reset 18 December 01:55:35 UTC (02:55:35 Rome). Weekly limit ignored by request. Unsigned testing through eeb5c62 passed GitHub source quality 50160307913. Final API run passed 157 with one HEVC skip. No Android device was attached. Xcode-beta points to an unavailable volume and Command Line Tools lacks simctl and devicectl. No SDK installation or Xcode changes. No builds, deployment or promotion.
 
 Next resume AUTHN-346 in pending-uploads.ts. Exercise a short source read before journal publication, verify exact decoded length, interrupted writes, and retry without duplicates. Then exercise mounted dashboard cold starts, offline sidebar routes and reconnect before remaining viewers, production protection and OTA work. Keep the existing deployment paired with its binaries until the build gate is met.
+
+### 18 December 2026 · Deployment request checkpoint
+
+User requested push, production deployment and all builds. `testing` HEAD 784d3bcbbd150fe4108e2286a9f0a6a6cbbf894c matches origin. No new code changes to push. Five-hour usage 7% remaining, below UADS §0 pause threshold. Production deployment/build also blocked by release gate: `docs/RELEASES.md` says production activation and installer publication are pending protected production deployment environment and scoped appliance route. `production-preflight.yml` requires a successful candidate from `main`; current revision is on `testing`. No deployment, promotion or builds started.
+
+Next action after five-hour reset: reconcile active queue and production cutover prerequisites. Complete authorized independent development, then prepare a release candidate through the established main workflow only after the stable promotion criteria and production route are available. Pair native/desktop builds with the same revision's production web/API deployment and verify live revision before publishing.
