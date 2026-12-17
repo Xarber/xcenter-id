@@ -66,3 +66,36 @@ test('expired partial uploads restart once and an uncertain commit never duplica
   assert.equal((await drain()).completed,1);
   assert.equal(storage.data.size,1);
 });
+
+test('lost local confirmation retains queued bytes for a later replay',async()=>{
+  for(const transient of [true,false]){
+    const storage=fixture();
+    const get=storage.get;
+    let failures=transient?1:2;
+    storage.get=async key=>{
+      if(key==='pending-uploads-v1'&&storage.data.has(key)&&failures-->0)throw Error('interrupted');
+      return get(key);
+    };
+    const pending=enqueue('account',storage,null,[{name:'item.txt',size:1,read:async()=>'YQ=='}]);
+    if(transient)assert.equal(await pending,1);
+    else await assert.rejects(pending);
+    storage.get=get;
+    const sent=[];
+    const result=await flush('account',storage,async(path,data,method)=>{
+      if(path==='files/uploads')return {id:'upload',chunkSize:524288};
+      if(method==='GET')return {id:'upload',size:1,received:0,chunkSize:524288};
+      if(method==='PUT')sent.push(data.content);
+    });
+    assert.equal(result.completed,1);
+    assert.deepEqual(sent,['YQ==']);
+  }
+});
+
+test('wrong upload receipt never discards the queued source',async()=>{
+  const storage=fixture();
+  await enqueue('account',storage,null,[{name:'item.txt',size:1,read:async()=>'YQ=='}]);
+  const outcome=await flush('account',storage,async path=>path==='files/uploads'
+    ?{id:'one',chunkSize:524288}:{id:'two',committed:true});
+  assert.equal(outcome.failed,1);
+  assert.equal(storage.data.size,2);
+});

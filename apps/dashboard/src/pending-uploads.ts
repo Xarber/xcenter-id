@@ -19,8 +19,15 @@ function serialize<T>(owner:string,action:()=>Promise<T>){
   return result;
 }
 async function write(store:Store,key:string,data:unknown){
-  await store.put(key,data);
-  if(JSON.stringify(await store.get(key))!==JSON.stringify(data))throw new Error('Could not save this upload on the device.');
+  try{
+    await store.put(key,data);
+    if(JSON.stringify(await store.get(key))===JSON.stringify(data))return;
+  }catch{
+    // A write can be durable even if its acknowledgement was interrupted.
+    // Retry only the read so a newer queue can never be overwritten here.
+    if(JSON.stringify(await store.get(key))===JSON.stringify(data))return;
+  }
+  throw new Error('Could not save this upload on the device.');
 }
 async function cleanup(store:Store,item:Queued){
   for(let offset=0;offset<item.size;offset+=step)await store.remove(item.key+'-'+offset);
@@ -36,12 +43,14 @@ export function enqueue(owner:string,store:Store,folder:string|null,sources:read
             const content=await source.read(offset,Math.min(step,item.size-offset));
             await write(store,item.key+'-'+offset,content);
           }
-          queue.push(item);
-          await write(store,index,queue);
         }catch(error){
           await cleanup(store,item).catch(()=>{});
           throw error;
         }
+        // Once publication starts, failure to read the index is ambiguous.
+        // Never delete the only local bytes behind a potentially durable row.
+        queue.push(item);
+        await write(store,index,queue);
       }
       return queue.length;
     }finally{for(const source of sources)source.dispose?.();}
@@ -73,9 +82,10 @@ export function flush(owner:string,store:Store,request:Request){
           status=await request(base+'/'+item.upload,undefined,'GET');
         }
         const path=base+'/'+item.upload;
+        if(!status||status.id!==undefined&&status.id!==item.upload)throw new Error('Unexpected upload receipt.');
         if(!status.committed){
           if(status.size!==item.size||status.chunkSize!==step||!Number.isSafeInteger(status.received)||
-            status.received<0||status.received>item.size)throw new Error('Invalid upload position.');
+            status.received<0||status.received>item.size||status.received<item.size&&status.received%step!==0)throw new Error('Invalid upload position.');
           for(let position=status.received;position<item.size;position+=step){
             const content=await store.get(item.key+'-'+position);
             if(!content)throw new Error('Missing local upload.');

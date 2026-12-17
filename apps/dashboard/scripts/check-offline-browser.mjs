@@ -43,12 +43,34 @@ async function exercise(){
   check(await source.blob.text()==='synthetic','bytes');
   check(source.preview.pages[1].sheet===1,'sheet');
   source.dispose();
+  const {enqueue,flush}=await import('/pending-uploads');
+  const pending=storage.webUploadStore(owner);
+  check(await enqueue(owner,pending,folder,[{name:'example.txt',size:9,read:async()=>btoa('synthetic')}])===1,'local enqueue');
   check(calls===count,'network while offline');
   storage.selectOfflineVaultOwner(crypto.randomUUID(),expires);
   check(!await storage.readWebFileIndex(owner,folder),'owner mismatch');
   storage.selectOfflineVaultOwner(owner,Date.now()-1);
   check(!await storage.offlineFileSource(owner,folder,id),'expired session');
   storage.selectOfflineVaultOwner(owner,expires);
+  let reserved=0,sent=false;
+  async function replay(path,data,method){
+    if(method==='GET')return {id,size:9,received:sent?9:0,chunkSize:524288};
+    check(data.queuedOwner===owner,'wrong queue owner');
+    if(path==='files/uploads'){
+      reserved++;
+      check(data.folder===folder,'wrong folder');
+      return {id,chunkSize:524288};
+    }
+    if(method==='PUT'){
+      check(atob(data.content)==='synthetic','queued payload');
+      sent=true;
+      throw Error('lost server response');
+    }
+    check(sent,'early commit');
+    return {id};
+  }
+  check((await flush(owner,pending,replay)).failed===1,'interrupted upload');
+  check((await flush(owner,storage.webUploadStore(owner),replay)).completed===1&&reserved===1,'resumed upload');
   await storage.forgetProtectedWebFolder(owner,folder);
   check(!await storage.readWebFileIndex(owner,folder),'purge index');
   check(!await storage.offlineFileSource(owner,folder,id),'purge content');
@@ -75,7 +97,7 @@ async function exercise(){
   window.fetch=transport;
 }
 
-const allowed=['offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
+const allowed=['pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
 const result=Promise.withResolvers();
 const server=createServer(async(req,res)=>{
   const name=req.url.slice(1);
@@ -107,7 +129,7 @@ browser.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),20000);
 try{
   await result.promise;
-  console.log('Chrome passed: offline index, file bytes, workbook, isolation, expiry and protection purge, trusted key reopen and removal.');
+  console.log('Chrome passed: offline index, file bytes, workbook, isolation, expiry and protection purge, outbox replay, trusted key reopen and removal.');
 }finally{
   clearTimeout(timer);
   server.close();
