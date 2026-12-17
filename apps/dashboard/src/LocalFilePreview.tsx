@@ -1,6 +1,7 @@
+import LocalDocument from './LocalDocument';
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useState} from 'react';
-import {ActivityIndicator,Image,Modal,Pressable,ScrollView,Text,View} from 'react-native';
+import {ActivityIndicator,Image,Modal,Pressable,Text,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer,VideoView} from 'expo-video';
@@ -27,7 +28,7 @@ export default function LocalFilePreview({item,token,colors,close}:{
     const cancel=scheduleOfflineExpiry(track.leaseExpiresAt,close);
     void (async()=>{
       const file=await localPreviewFile(track,token);
-      const text=mime==='text/plain'?await file.text():undefined;
+      const text=mime.startsWith('text/')?await file.text():undefined;
       if(live&&track.leaseExpiresAt>Date.now())setView({uri:file.uri,text});
     })().catch(()=>{if(live)setFailed(true);});
     return ()=>{live=false;cancel();};
@@ -46,7 +47,7 @@ export default function LocalFilePreview({item,token,colors,close}:{
       </View>
       {failed?<Text accessibilityRole="alert" style={{padding:16,color:colors.danger}}>{accountMessage('localUnavailable','Preview unavailable.')}</Text>:
         !view?<ActivityIndicator/>:view.text!==undefined?
-        <ScrollView contentContainerStyle={{padding:16}}><Text selectable style={{fontSize:17,color:colors.ink}}>{view.text}</Text></ScrollView>:
+        <LocalDocument text={view.text} mime={mime} ink={colors.ink} line={colors.line}/>:
         mime==='application/pdf'?<NativePdfPreview localUri={view.uri} token={token} colors={colors} path="" onDownload={save}/>:
         mime.startsWith('image/')?<Image accessibilityLabel={track.name} style={{flex:1}} source={{uri:view.uri}} resizeMode="contain"/>:
         <LocalPlayer uri={view.uri}/>}

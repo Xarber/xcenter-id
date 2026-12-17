@@ -1,3 +1,4 @@
+import LocalDocument from './LocalDocument';
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useState} from 'react';
 import {offlineMusicSource,offlineFileSource} from './offline-music.web';
@@ -20,7 +21,7 @@ export default function LocalFilePreview({item,owner,folder,music,close}:{
       const url=URL.createObjectURL(source.blob.slice(0,source.blob.size,item.mime));
       source.dispose();
       try{
-        const text=item.mime==='text/plain'?await source.blob.text():undefined;
+        const text=item.mime.startsWith('text/')?await source.blob.text():undefined;
         if(!live||source.expires<=Date.now()||item.sha256&&source.sha256!==item.sha256)throw new Error();
         const cancel=scheduleOfflineExpiry(source.expires,close);
         dispose=()=>{cancel();URL.revokeObjectURL(url);};
@@ -37,7 +38,7 @@ export default function LocalFilePreview({item,owner,folder,music,close}:{
       {view&&<a href={view.url} download={item.name} className="xc-button xc-secondary" aria-label={accountMessage('saveCopy','Save a copy')}><Download size={18}/></a>}
     </div>
     {failed?<p role="alert">{accountMessage('localUnavailable','Preview unavailable.')}</p>:!view?<progress/>:
-      view.text!==undefined?<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{view.text}</pre>:
+      view.text!==undefined?<LocalDocument text={view.text} mime={item.mime} ink="currentColor" line="#788395"/>:
       item.mime==='application/pdf'?<iframe title={item.name} src={view.url} style={{width:'100%',height:'78dvh',border:0}}/>:
       item.mime.startsWith('image/')?<img alt={item.name} src={view.url} style={{width:'100%',height:'76dvh',objectFit:'contain'}}/>:
       item.mime.startsWith('audio/')?<audio controls src={view.url} style={{width:'100%'}}/>:

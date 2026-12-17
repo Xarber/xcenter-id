@@ -3,6 +3,11 @@
 // arbitrary downloaded document or interpret saved markup as HTML.
 export function localPreview(kind:string|undefined,name:string,size:number){
   const suffix=name.split('.').pop()?.toLowerCase()??'';
+  if(size>=0&&size<=1024*1024){
+    if(kind==='spreadsheets'&&suffix==='csv')return 'text/csv';
+    if(kind==='spreadsheets'&&suffix==='tsv')return 'text/tab-separated-values';
+    if(kind==='presentations'&&/\.slides\.md$/i.test(name))return 'text/markdown';
+  }
   if(kind==='pdfs')return 'application/pdf';
   if((kind==='notes'||kind==='code')&&size<=1024*1024)return 'text/plain';
   if(kind==='music'||kind==='recordings'){
