@@ -5,7 +5,7 @@ import {useConfirmDialog} from './dialog-model';
 import {accountMessage} from './account-locale';
 import type {MailMessage,PrivateAddress} from './mail-message';
 import {formatBytes} from './storage-summary';
-import {api,previewDashboardReads,fileAsBase64,type Account} from './web-account';
+import {api,webOffline,previewDashboardReads,fileAsBase64,type Account} from './web-account';
 import {MailboxList,folderLabel,type MailFolder,type MailSummary,type MailboxResult,type MailChange} from './MailboxList.web';
 
 const notice=(error:unknown)=>error instanceof Error?error.message:'Could not complete this action.';
@@ -13,6 +13,7 @@ const date=(value:number)=>new Date(value).toLocaleString(undefined,{dateStyle:'
 const mailLocation=()=>/^\/mail\/([0-9a-f-]{36})$/.exec(window.location.pathname)?.[1]??null;
 
 export default function MailPage({ account }:{account:Account}) {
+  const offline=webOffline();
   const confirmAction=useConfirmDialog();
   const [data,setData]=useState<MailboxResult|null>(null);
   const [folder,setFolder]=useState('INBOX');
@@ -93,7 +94,7 @@ export default function MailPage({ account }:{account:Account}) {
     }).catch(error=>{if(!controller.signal.aborted)setFailure(notice(error));})
       .finally(()=>{cancel();if(!controller.signal.aborted)setLoading(false);});
     return ()=>{cancel();controller.abort();};
-  },[folder,query,offset,revision,account.canReceiveMail,account.canSendMail]);
+  },[offline,folder,query,offset,revision,account.canReceiveMail,account.canSendMail]);
   useEffect(()=>{
     if(!account.canReceiveMail)return;
     const apply=(result:any)=>{setAliases(result.aliases);setPremiumAliases(result.premium);};

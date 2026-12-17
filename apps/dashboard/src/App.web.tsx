@@ -71,7 +71,7 @@ import MailPage from './MailPage.web';
 import { AdminPage, ConnectedApps, DevicesPage, FilesPage } from './AccountSections.web';
 import PermissionsPage from './PermissionsPage.web';
 import ProfilePage from './ProfilePage.web';
-import { api, AccountApiError, webOffline, type Account } from './web-account';
+import { api, AccountApiError, webOffline, setServiceUnavailable, type Account } from './web-account';
 import { sample } from './sample';
 import './account-web.css';
 
@@ -426,7 +426,10 @@ function AccountWebApp(){
   const [refreshing,setRefreshing]=useState(false);
   const [offline,setDashboardOffline]=useState(webOffline);
   useEffect(()=>{
-    const update=()=>setDashboardOffline(webOffline());
+    const update=()=>{
+      if(!navigator.onLine)setServiceUnavailable(true);
+      setDashboardOffline(webOffline());
+    };
     window.addEventListener('online',update);
     window.addEventListener('offline',update);
     return ()=>{
@@ -611,8 +614,11 @@ function AccountWebApp(){
   const codeSubmission=useRef(false);
   const authDestination=emailToken?'/profile'+window.location.hash:continuation??'/dashboard';
   function accountIdentity(value:Account|null|undefined){return value?.id??value?.profile?.username??null;}
-  async function load(){
-    const result=await api('me');
+  async function load(){return loadSession();}
+  async function loadSession(signal?:AbortSignal){
+    const result=await api('me',undefined,'GET',signal);
+    if(signal?.aborted)throw signal.reason;
+
     selectOfflineVaultOwner(!result.locked&&result.account?.profile?result.account.id:undefined,result.sessionExpiresAt);
     if(!adding&&account?.profile&&accountIdentity(result.account)!==accountIdentity(account)){
       webAudio.stop();
@@ -636,10 +642,51 @@ function AccountWebApp(){
   },[offline,refreshing]);
 
   useEffect(()=>{
-    const refresh=()=>void load().catch(()=>{});
+    if(!offline||/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))return;
+    let live=true;
+    let probe:AbortController|undefined;
+    const refresh=async()=>{
+      if(!navigator.onLine||document.hidden||probe||!live)return;
+      const attempt=new AbortController();
+      probe=attempt;
+      const timer=setTimeout(()=>attempt.abort(),10000);
+      setRefreshing(true);
+      try{
+        const result=await api('me',undefined,'GET',attempt.signal,true);
+        if(!live||!result||!('account' in result))return;
+        if(result.locked||!result.account?.profile||result.account.id!==account?.id){
+          selectOfflineVaultOwner(result.locked?undefined:result.account?.id,result.sessionExpiresAt);
+          webAudio.stop();
+          window.location.reload();
+          return;
+        }
+        setAccount(result.account);
+        setServiceUnavailable(false);
+        setDashboardOffline(webOffline());
+        setNotice('');
+      }catch(error){
+        if(live&&error instanceof AccountApiError&&[401,403].includes(error.status)){
+          selectOfflineVaultOwner();
+          webAudio.stop();
+          window.location.reload();
+        }
+      }finally{
+        clearTimeout(timer);
+        probe=undefined;
+        if(live)setRefreshing(false);
+      }
+    };
     window.addEventListener('online',refresh);
-    return ()=>window.removeEventListener('online',refresh);
-  },[]);
+    document.addEventListener('visibilitychange',refresh);
+    const retry=setInterval(refresh,60000);
+    return ()=>{
+      live=false;
+      probe?.abort();
+      clearInterval(retry);
+      window.removeEventListener('online',refresh);
+      document.removeEventListener('visibilitychange',refresh);
+    };
+  },[offline,account?.id]);
 
   async function verifyRoute(
     controller:AbortController,
@@ -816,23 +863,31 @@ function AccountWebApp(){
     void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
     let settled=false;
     const owner=offlineVaultOwner();
-    if(owner&&offlineSessionExpiry(owner)&&!adding&&!continuation&&!emailToken&&
-      dashboardRoute(new URL(location.href),location.origin)){
-      void import('./offline-music.web').then(async cache=>{
-        const cached=await cache.readWebDashboardRead(owner,owner+'/screen/me') as {account?:Account}|null;
-        if(!settled&&cached?.account?.id===owner&&offlineSessionExpiry(owner)){
-          setAccount(cached.account);
-          setRefreshing(!webOffline());
-        }
-      }).catch(()=>{});
-    }
-    void load().catch(error=>{
-      if(!(error instanceof AccountApiError)&&owner&&offlineVaultOwner()===owner&&offlineSessionExpiry(owner)){
-        setAccount(previous=>previous??null);
-        setNotice(accountMessage('accountRefreshFailed','Could not refresh the account.'));return;
+    const eligible=owner&&offlineSessionExpiry(owner)&&!adding&&!continuation&&!emailToken&&
+      dashboardRoute(new URL(location.href),location.origin);
+    const saved=eligible&&owner?import('./offline-music.web').then(async cache=>{
+      const cached=await cache.readWebDashboardRead(owner,owner+'/screen/me') as {account?:Account}|null;
+      if(!settled&&cached?.account?.id===owner&&offlineSessionExpiry(owner)){
+        setAccount(cached.account);
+        setRefreshing(!webOffline());
+        return true;
       }
-      setNotice(webOffline()?'You’re offline. Open a saved account while connected to prepare this device.':'The account service is temporarily unavailable.');setAccount(null);}).finally(()=>{settled=true;setRefreshing(false);});
-    return ()=>{settled=true;};
+      return false;
+    }).catch(()=>false):Promise.resolve(false);
+    const startup=new AbortController();
+    const timeout=setTimeout(()=>startup.abort(),12000);
+    void loadSession(startup.signal).catch(async error=>{
+      if((!(error instanceof AccountApiError)||[502,503,504].includes(error.status))&&
+          await saved&&!settled&&owner&&offlineSessionExpiry(owner)){
+        setServiceUnavailable(true);
+        setDashboardOffline(true);
+        return;
+      }
+      if(settled)return;
+      setNotice(webOffline()?'You’re offline. Open a saved account while connected to prepare this device.':'The account service is temporarily unavailable.');
+      setAccount(null);
+    }).finally(()=>{clearTimeout(timeout);settled=true;setRefreshing(false);});
+    return ()=>{settled=true;clearTimeout(timeout);startup.abort();};
   },[]);
   useEffect(()=>{
     if(!account?.profile||locked||
@@ -1175,7 +1230,7 @@ function AccountWebApp(){
       <div className="xc-page-title"><h1>{title}</h1><p>{summary}</p></div>
       {notice&&<p className="xc-notice" role="status">{notice}</p>}
       <Activity
-        key={'devices:'+playbackOwner}
+        key={'devices:'+playbackOwner+':'+offline}
         mode={!routePending&&!routeFailure&&page==='devices'
           ?'visible':'hidden'}
       >
@@ -1183,7 +1238,7 @@ function AccountWebApp(){
       </Activity>
 
       <Activity
-        key={'apps:'+playbackOwner}
+        key={'apps:'+playbackOwner+':'+offline}
         mode={!routePending&&!routeFailure&&page==='apps'&&!backupRoute
           ?'visible':'hidden'}
       >
@@ -1199,7 +1254,7 @@ function AccountWebApp(){
       </Activity>
 
       {offline&&<p role="status">{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files">Reconnect</a></>}</p>}
-      <Fragment key={routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:<>{content}{page==='dashboard'&&!offline&&!sampleMode&&<TrackedItems key={account.id} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
+      <Fragment key={page==='files'?routeSnapshot+':'+offline:routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:<>{content}{page==='dashboard'&&!offline&&!sampleMode&&<TrackedItems key={account.id} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
     </main>
     <nav className="xc-bottom" aria-label="Main screens">{[
       ['dashboard','Home',Home],['devices','Devices',Smartphone],['apps','Apps',Grid2X2],['files','Files',FolderOpen],['mail','Mail',Mail],
