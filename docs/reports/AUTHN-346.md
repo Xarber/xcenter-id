@@ -84,3 +84,6 @@ Node 24.14.0 passed 104 dashboard tests and 155 API tests with one skipped fixtu
 
 ### Native session probes
 Cold start, foreground and reconnect now share a deadline even if cancellation never settles. A 401 or 403 on the active account check clears the visible account, invalidates the extension session and records an inactive entry with an expired offline lease. Network interruption alone does not revoke a session. The denial handler avoids deleting queued data. A later sign-in issuing a different token cannot automatically recover data sealed with the old token. Type checking and 106 dashboard tests passed including cancellation, deadlines and denial. Device behavior still needs verification.
+
+### Editable text documents
+LibraryViewer on web, desktop and native shares SlideEditor for .slides.md files. Select a slide, edit, duplicate or move it, or use Source for whole-document changes. Editing uses the existing draft and save checks. Slide separators normalize to three dashes. CSV and TSV grids can add rows or columns within the existing 40 by 12 editing limit. Tests cover blank rows, quotes, BOMs, CRLF and slide ordering. This does not enable binary Office editing. Type checking and 108 dashboard tests passed. API suite passed 156 with one skip.

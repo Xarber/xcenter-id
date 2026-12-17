@@ -36,3 +36,24 @@ export function previewSlides(text:string){
   const pages=text.split(/^[ \t]*---[ \t]*\r?$/m);
   return pages.length<=200?pages:null;
 }
+
+export function serializeGrid(draft:string,separator:string,rows:string[][]){
+  const bom=draft.startsWith('\ufeff')?'\ufeff':'';
+  const newline=draft.match(/\r\n|\n|\r/)?.[0]??'\n';
+  const cell=(value:string)=>value.includes(separator)||/["\r\n]/.test(value)?'"'+value.replace(/"/g,'""')+'"':value;
+  return bom+rows.map(row=>row.length===1&&row[0]===''?'""':row.map(cell).join(separator))
+    .join(newline)+(/[\r\n]$/.test(draft)?newline:'');
+}
+
+export function editSlides(draft:string){
+  const bom=draft.startsWith('\ufeff')?'\ufeff':'';
+  const source=draft.slice(bom.length);
+  const newline=source.includes('\r\n')?'\r\n':'\n';
+  const raw=previewSlides(source);
+  if(!raw)return null;
+  const pages=raw.map((page,i)=>{
+    const stripped=i?page.replace(/^\n/,''):page;
+    return i===raw.length-1?stripped:stripped.replace(/\r?\n$/,'');
+  });
+  return {pages,join:(updated:string[])=>bom+updated.join(newline+'---'+newline)};
+}

@@ -1,3 +1,4 @@
+import SlideEditor from './SlideEditor';
 import SpreadsheetGrid from './SpreadsheetGrid';
 import LyricsPanel from './LyricsPanel';
 import LibraryDocument from './LibraryDocument';
@@ -1223,7 +1224,10 @@ export default function LibraryViewer({standalone=false,kind,items,token,mediaPa
             setDraft(value);
             if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
           }}/>}
-          <TextInput
+          {kind==='presentations'?<SlideEditor key={active.id} draft={draft} ink={colors.ink} line={colors.line} change={value=>{
+            setDraft(value);
+            if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
+          }}/>: <TextInput
             multiline
             accessibilityLabel="File contents"
             value={draft}
@@ -1247,7 +1251,8 @@ export default function LibraryViewer({standalone=false,kind,items,token,mediaPa
               paddingVertical:8,
               fontFamily:kind==='code'?'monospace':undefined
             }}
-          />
+          />}
+
 
 
 

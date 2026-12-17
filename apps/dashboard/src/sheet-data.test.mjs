@@ -19,3 +19,20 @@ test('local documents require recognized text types with bounded previews',()=>{
   assert.deepEqual(previewSlides('First\r\n---\r\nSecond'),['First\r\n','\nSecond']);
   assert.equal(previewSlides('---\n'.repeat(201)),null);
 });
+
+import {serializeGrid,editSlides} from './sheet-data.ts';
+test('grid edits keep blank final rows and escape embedded cells',()=>{
+  const rows=[['a,b','quote"','a\nb'],['']];
+  const result=serializeGrid('\ufeffa\r\n',',',rows);
+  assert.equal(result,'\ufeff"a,b","quote""","a\nb"\r\n""\r\n');
+  assert.deepEqual(parseEditableSheet(result.slice(1),','),rows);
+  assert.deepEqual(parseEditableSheet(serializeGrid('x','\t',[['x'],['']]),'\t'),[['x'],['']]);
+});
+test('slide editing keeps blank slides, BOM and line endings when reordering',()=>{
+  const source='\ufeff# Title\r\n---\r\n\r\n---\r\nText\r\n';
+  const deck=editSlides(source);
+  assert.deepEqual(deck.pages,['# Title','','Text\r\n']);
+  assert.equal(deck.join(deck.pages),source);
+  assert.deepEqual(editSlides(deck.join([...deck.pages].reverse())).pages,['Text\r\n','','# Title']);
+  assert.equal(editSlides('---\n'.repeat(200)),null);
+});

@@ -1,7 +1,7 @@
 import {useMemo} from 'react';
-import {ScrollView,Text,TextInput,View} from 'react-native';
+import {Pressable,ScrollView,Text,TextInput,View} from 'react-native';
 
-import {parseEditableSheet,columnName} from './sheet-data';
+import {parseEditableSheet,columnName,serializeGrid} from './sheet-data';
 export default function SpreadsheetGrid({name,draft,change,ink='#26384b',line='#aab8c8'}:{
   name:string;draft:string;change:(value:string)=>void;ink?:string;line?:string;
 }){
@@ -11,8 +11,6 @@ export default function SpreadsheetGrid({name,draft,change,ink='#26384b',line='#
   const rows=useMemo(()=>body.length<=48_000?parseEditableSheet(body,separator):null,[body,separator]);
   if(!rows)return null;
   const columns=Math.max(...rows.map(row=>row.length));
-  const newline=body.includes('\r\n')?'\r\n':'\n';
-  const trailing=/[\r\n]$/.test(body)?newline:'';
   function edit(row:number,column:number,value:string){
     if(!rows)return;
     const updated=rows.map((cells,index)=>{
@@ -22,8 +20,7 @@ export default function SpreadsheetGrid({name,draft,change,ink='#26384b',line='#
       next[column]=value;
       return next;
     });
-    const serialize=(value:string)=>value.includes(separator)||/["\r\n]/.test(value)?'"'+value.replace(/"/g,'""')+'"':value;
-    change(bom+updated.map(cells=>cells.map(serialize).join(separator)).join(newline)+trailing);
+    change(serializeGrid(draft,separator,updated));
   }
   return <ScrollView horizontal keyboardShouldPersistTaps="handled">
     <View>
@@ -38,6 +35,12 @@ export default function SpreadsheetGrid({name,draft,change,ink='#26384b',line='#
           onChangeText={value=>edit(row,column,value)} multiline maxLength={2000}
           style={{width:108,minHeight:44,color:ink,borderWidth:1,borderColor:line,padding:6}}/>)}
       </View>)}
+      <View style={{flexDirection:'row',gap:12}}>
+        {rows.length<40&&<Pressable accessibilityRole="button" onPress={()=>change(serializeGrid(draft,separator,[...rows,Array(columns).fill('')]))}
+          style={{minHeight:44,justifyContent:'center'}}><Text style={{color:ink}}>+ Row</Text></Pressable>}
+        {columns<12&&<Pressable accessibilityRole="button" onPress={()=>edit(0,columns,'')}
+          style={{minHeight:44,justifyContent:'center'}}><Text style={{color:ink}}>+ Column</Text></Pressable>}
+      </View>
     </View>
   </ScrollView>;
 }

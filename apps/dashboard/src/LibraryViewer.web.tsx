@@ -1,3 +1,4 @@
+import SlideEditor from './SlideEditor';
 import SpreadsheetGrid from './SpreadsheetGrid';
 import type {useOfflineLibrary} from './offline-library.web';
 import LyricsPanel from './LyricsPanel.web';
@@ -918,11 +919,14 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
             setDraft(value);
             if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
           }}/>}
-          <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={fullscreen?24:14} value={draft} onChange={e=>{
+          {kind==='presentations'?<SlideEditor key={active.id} draft={draft} ink="inherit" line="rgba(128,145,170,.4)" change={value=>{
+            setDraft(value);
+            if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
+          }}/>: <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={fullscreen?24:14} value={draft} onChange={e=>{
             const value=e.currentTarget.value;
             setDraft(value);
             if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
-          }}/>
+          }}/>}
           <div className="xc-actions">
             <button type="button" className="xc-button xc-primary" disabled={saving} onClick={()=>void saveNote()}>Save</button>
             <button type="button" className="xc-button xc-secondary" disabled={saving} onClick={()=>{
