@@ -1,3 +1,4 @@
+import MediaPlayer from './MediaPlayer.web';
 import SavedPreviewView from './SavedPreviewView';
 import {renderedMime,type SavedPreview} from './saved-preview';
 import LocalDocument from './LocalDocument';
@@ -13,6 +14,7 @@ export default function LocalFilePreview({item,owner,folder,music,close}:{
   item:Item;owner:string;folder:string|null;music:boolean;close:()=>void;
 }){
   const [view,setView]=useState<{url:string;text?:string;preview?:SavedPreview}>();
+  const [immersive,setImmersive]=useState(false);
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
     let live=true;
@@ -34,11 +36,11 @@ export default function LocalFilePreview({item,owner,folder,music,close}:{
   },[owner,folder,item,music,close]);
   return <dialog className="xc-single-preview" aria-label={item.name} onCancel={close}
     ref={element=>{if(element&&!element.open)element.showModal();}}>
-    <div className="xc-actions">
+    {!immersive&&<div className="xc-actions">
       <button className="xc-button xc-secondary" onClick={close} aria-label={accountMessage('closeViewer','Close')}><X size={18}/></button>
       <strong style={{overflowWrap:'anywhere',flex:1}}>{item.name}</strong>
       {view&&<a href={view.url} download={item.name} className="xc-button xc-secondary" aria-label={accountMessage('saveCopy','Save a copy')}><Download size={18}/></a>}
-    </div>
+    </div>}
     {failed?<p role="alert">{accountMessage('localUnavailable','Preview unavailable.')}</p>:!view?<progress/>:
       item.mime===renderedMime?(view.preview?<SavedPreviewView name={item.name} preview={view.preview}
         colors={{ink:'currentColor',muted:'var(--muted)',accent:'var(--accent)',panel:'var(--panel)',line:'var(--line)',danger:'var(--danger)'}}/>:
@@ -46,7 +48,6 @@ export default function LocalFilePreview({item,owner,folder,music,close}:{
       view.text!==undefined?<LocalDocument text={view.text} mime={item.mime} ink="currentColor" line="#788395"/>:
       item.mime==='application/pdf'?<iframe title={item.name} src={view.url} style={{width:'100%',height:'78dvh',border:0}}/>:
       item.mime.startsWith('image/')?<img onError={()=>setFailed(true)} alt={item.name} src={view.url} style={{width:'100%',height:'76dvh',objectFit:'contain'}}/>:
-      item.mime.startsWith('audio/')?<audio onError={()=>setFailed(true)} controls src={view.url} style={{width:'100%'}}/>:
-      <video onError={()=>setFailed(true)} controls playsInline src={view.url} style={{width:'100%',maxHeight:'76dvh'}}/>}
+      <div className="xc-photo-slide" style={{position:"relative",height:"76dvh",background:"black"}}><MediaPlayer id={item.id} name={item.name} localUri={view.url} immersive={immersive} onToggleChrome={()=>setImmersive(value=>!value)} onTime={()=>{}} onDuration={()=>{}}/></div>}
   </dialog>;
 }

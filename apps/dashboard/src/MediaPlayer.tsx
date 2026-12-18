@@ -7,7 +7,7 @@ import {File,Paths} from 'expo-file-system';
 import {randomUUID} from 'expo-crypto';
 import {accountHost,nativeRequest} from './native-account';
 import {durationLabel} from './media-library';
-export default function MediaPlayer({id,name,token,onTime,onDuration,paused=false,immersive=false,onToggleChrome,allowBackgroundVideo=false,onSessionStart}:{allowBackgroundVideo?:boolean;onSessionStart?:()=>void;immersive?:boolean;onToggleChrome?:()=>void;paused?:boolean;id:string;name:string;token:string;onTime:(time:number)=>void;onDuration:(duration:number)=>void}){
+export default function MediaPlayer({id,name,token,localUri,onTime,onDuration,paused=false,immersive=false,onToggleChrome,allowBackgroundVideo=false,onSessionStart}:{localUri?:string;allowBackgroundVideo?:boolean;onSessionStart?:()=>void;immersive?:boolean;onToggleChrome?:()=>void;paused?:boolean;id:string;name:string;token:string;onTime:(time:number)=>void;onDuration:(duration:number)=>void}){
   const player=useVideoPlayer(null,p=>{
     p.timeUpdateEventInterval=.2;
     if(Platform.OS==='ios'){
@@ -191,7 +191,7 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
     };
 
     void (async()=>{
-      const artworkTask=loadArtwork();
+      const artworkTask=localUri?Promise.resolve():loadArtwork();
       if(allowBackgroundVideo){
         // Keep artwork optional and bound receiver preparation so the
         // main video can play even when the optional requests are slow.
@@ -228,7 +228,7 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
           if(Platform.OS==='ios')
             player.allowsExternalPlayback=false;
 
-          await player.replaceAsync({
+          await player.replaceAsync(localUri?{uri:localUri,useCaching:false,metadata}:{
             uri:accountHost+'/account/files/'+id+'?media=1',
             headers:{
               Authorization:'Bearer '+token,
@@ -256,7 +256,7 @@ export default function MediaPlayer({id,name,token,onTime,onDuration,paused=fals
         if(artwork?.exists)artwork.delete();
       }catch{}
     };
-  },[id,token,player,allowBackgroundVideo]);
+  },[id,token,player,allowBackgroundVideo,localUri]);
 
   const duration=player.duration||0;
   const buffering=!paused&&!sourceError&&status.status!=='error'&&

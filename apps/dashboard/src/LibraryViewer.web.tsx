@@ -1,3 +1,4 @@
+import DownloadMark from './DownloadMark.web';
 import SlideEditor from './SlideEditor';
 import SpreadsheetGrid from './SpreadsheetGrid';
 import type {useOfflineLibrary} from './offline-library.web';
@@ -619,7 +620,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
           {selection?<button type="button" className="xc-file-selection-choice" aria-pressed={selection.has(item.id)} disabled={selectionWorking} onClick={()=>onToggleSelect?.(item.id)}>
             <span className={selection.has(item.id)?'xc-file-selection-mark selected':'xc-file-selection-mark'} aria-hidden="true">{selection.has(item.id)&&<Check size={13}/>}</span>
             <span className="xc-stack" style={{gap:2,minWidth:0,flex:1}}>
-              <strong>{item.name}</strong>
+              <strong>{item.name}</strong><DownloadMark downloads={offlineDownloads} file={item}/>
               <small>{formatBytes(item.size)}</small>
             </span>
           </button>:<button
@@ -644,7 +645,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
               </span></LibraryThumbnail>
 
               <span className="xc-narrow-file-name">
-                <strong>{item.name}</strong>
+                <strong>{item.name}</strong><DownloadMark downloads={offlineDownloads} file={item}/>
                 <small>{formatBytes(item.size)}</small>
               </span>
 
@@ -660,7 +661,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
 
             </>:<>
               <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={api}/>
-              <strong>{item.name}</strong>
+              <strong>{item.name}</strong><DownloadMark downloads={offlineDownloads} file={item}/>
               <small>{formatBytes(item.size)}
                 {libraryFavorites&&isFavorite(item)?' · Favorite':''}
               </small>
@@ -733,6 +734,12 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
                 setFullscreen(v=>!v);
               }}>{fullscreen?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>}
               <button type="button" className="xc-file-icon" aria-label={'Download '+active.name} title="Download" onClick={()=>onDownload(active)}><Download size={16}/></button>
+              {offlineDownloads&&<button type="button" className="xc-file-icon" disabled={!!offlineDownloads.progress}
+                aria-label={downloadState(active)==='downloaded'?'Remove local download':'Keep downloaded'}
+                title={downloadState(active)==='downloaded'?'Remove local download':'Keep downloaded'}
+                onClick={()=>void (downloadState(active)==='downloaded'?offlineDownloads.remove(active.id):offlineDownloads.download([active.id]))}>
+                {downloadState(active)==='downloaded'||offlineDownloads.progress?.id===active.id?<DownloadMark downloads={offlineDownloads} file={active}/>:<Download size={16}/>}
+              </button>}
               {onReplace&&active.writable&&<button type="button" className="xc-file-icon" aria-label={'Replace '+active.name} onClick={()=>onReplace(active)}>Replace</button>}
               {onDelete&&<button type="button" className="xc-file-icon" aria-label={'Delete '+active.name} title="Delete" onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
             </div>

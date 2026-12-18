@@ -16,7 +16,7 @@ export function ordinaryOfflineDirectory(folder:string|null,listing:StorageSnaps
   const storage=folder===null?{
     limit:listing.limit,used:listing.used,total:listing.total,categories:listing.categories,
     appContainers:listing.appContainers?.map(({client,name,bytes,showInFiles,icon})=>({
-      client,name,bytes,showInFiles,icon:icon?.startsWith('data:image/')&&icon.length<=32768?icon:null
+      client,name,bytes,showInFiles,icon:icon&&(/^\/public\/app-icons\/[0-9a-f-]{36}\?v=[0-9a-f]{16}$/.test(icon)||icon.startsWith('data:image/')&&icon.length<=32768)?icon:null
     }))
   }:{};
   return {...storage,folder,name:listing.breadcrumbs.at(-1)?.name??'Your files',

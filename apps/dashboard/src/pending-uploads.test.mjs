@@ -133,3 +133,24 @@ test('missing index never authorizes removal and interrupted cleanup retries',as
   await drain();
   assert.equal(store.data.size,1);
 });
+
+test('short or malformed local reads never publish and damaged blocks never reach the server',async()=>{
+  for(const block of ['YQ==','Y*I=','YWJj','']){
+    const store=fixture();
+    await assert.rejects(enqueue('owner',store,null,[{name:'two',size:2,read:async()=>block}]),/Incomplete/);
+    assert.deepEqual(store.data.get('pending-uploads-v1'),[]);
+    assert.equal(store.data.size,1);
+  }
+  const store=fixture();
+  await enqueue('owner',store,null,[{name:'two',size:2,read:async()=>'YWI='}]);
+  store.data.set(store.data.get('pending-uploads-v1')[0].key+'-0','YQ==');
+  const sent=[];
+  const result=await flush('owner',store,async(path,data,method)=>{
+    if(path==='files/uploads')return {id:'upload',chunkSize:524288};
+    if(method==='GET')return {size:2,received:0,chunkSize:524288};
+    sent.push(method);
+  });
+  assert.deepEqual(sent,[]);
+  assert.equal(result.failed,1);
+  assert.equal(store.data.get('pending-uploads-v1').length,1);
+});

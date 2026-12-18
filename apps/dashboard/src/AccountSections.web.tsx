@@ -1,3 +1,4 @@
+import DownloadMark from './DownloadMark.web';
 import SavedThumbnail from './SavedThumbnail';
 import {renderedMime} from './saved-preview';
 import {useCallback} from 'react';
@@ -331,7 +332,7 @@ export function FilesPage({
   const downloadsAllowed=!summary&&!!offlineOwner&&!!state&&
     !state.breadcrumbs.some(item=>item.secure||item.hidden);
   const downloads=useOfflineLibrary(downloadsAllowed?offlineOwner:undefined,folder,folderKind==='music'?'music':'file');
-  const savedDownloads=new Set(downloads.tracks.map(item=>item.id));
+  const savedDownloads=new Set(downloads.tracks.filter(item=>item.leaseExpiresAt>Date.now()).map(item=>item.id));
   const localCopy=(file:{id:string;size:number;sha256?:string})=>
     offlineDownloadState(downloads.tracks.find(track=>track.id===file.id),file)==='downloaded';
   const [localItem,setLocalItem]=useState<StoredFile&{mime:string}>();
@@ -729,6 +730,7 @@ export function FilesPage({
           {state?.breadcrumbs.map(item=><a key={item.id} href={folderPath(item.id)} {...folderTarget(item.id)} data-file-target={dropTarget===item.id||undefined} onClick={event=>{event.preventDefault();goTo(item.id);}} aria-current={item.id===folder?'page':undefined}>{item.name}</a>)}
         </nav>
         <div className="xc-file-toolbar-actions">
+        {downloads.progress&&<button type="button" className="xc-button xc-secondary" onClick={downloads.cancel}>Cancel download</button>}
         {selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(picked.length===selectable.length?[]:selectable)}>{selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All'}</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>Cancel</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>Select</button>}
 
         {secureHere&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
@@ -745,24 +747,20 @@ export function FilesPage({
         setFavoritesOnly(next);
         if(authorizedView&&!privateView)viewMemory?.update(folder,{favoritesOnly:next});
       }}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
-      {downloads.progress&&<div className="xc-actions" role="status">
-        <progress value={downloads.progress.received} max={Math.max(1,downloads.progress.size)} aria-label="Download progress"/>
-        <button type="button" className="xc-button xc-secondary" onClick={downloads.cancel}>Cancel download</button>
-      </div>}
       {downloads.error&&<p role="alert">{downloads.error}</p>}
       {offline&&localItem&&offlineOwner&&<LocalFilePreview item={localItem} owner={offlineOwner} folder={folder}
         music={folderKind==='music'} close={closeLocal}/>}
       {standalone?.libraryKind&&!offline&&<dialog className="xc-single-preview" aria-label={standalone.name}
         ref={node=>{if(node&&!node.open)node.showModal();}} onCancel={()=>setStandalone(null)}>
         <button className="xc-button xc-secondary" onClick={()=>setStandalone(null)}>{accountMessage('closeViewer','Close')}</button>
-        <LibraryViewer standalone kind={standalone.libraryKind} items={[standalone]} mediaBase="/account/files"
+        <LibraryViewer standalone offlineDownloads={downloadsAllowed?downloads:undefined} kind={standalone.libraryKind} items={[standalone]} mediaBase="/account/files"
           apiPrefix="files" canEdit={false} onDownload={item=>window.location.assign('/account/files/'+item.id)} onRefresh={load}/>
       </dialog>}
       {specializedLibrary&&folderKind&&<LibraryViewer
         key={folder??'root'}
         draftMemory={viewMemory}
         draftFolder={folder&&authorizedView&&!privateView?folder:undefined}
-        offlineDownloads={folderKind==='music'&&downloadsAllowed?downloads:undefined}
+        offlineDownloads={downloadsAllowed?downloads:undefined}
         persistentLibraryId={
           folder&&state&&
           !state.breadcrumbs.some(item=>item.secure||item.hidden)
@@ -786,6 +784,9 @@ export function FilesPage({
         onCreateFile={createLibraryFile} onRefresh={load}/>}
       {selection.selection&&<div className="xc-file-selection-bar" aria-label="Selection actions">
         <span role="status">{picked.length} selected</span>
+        {downloadsAllowed&&!offline&&<button className="xc-file-icon" aria-label="Keep downloaded" title="Keep downloaded"
+          disabled={!fileOnly||!picked.length||!!downloads.progress||selection.working}
+          onClick={()=>{const ids=photoItems.filter(file=>selection.selection?.has(file.id)&&!localCopy(file)).map(f=>f.id);selection.cancel();void downloads.download(ids);}}><Download size={18}/></button>}
         <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={()=>void api('files/destinations').then(result=>{setDestinations(result.folders);setBulkAction('move');}).catch(error=>setStatus(notice(error)))}>Move</button>
         <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||insideSecure||selection.working} onClick={()=>void api('friends').then(result=>{setFriends(result.friends);setBulkAction('share');}).catch(error=>setStatus(notice(error)))}>Share</button>
         <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||selection.working} onClick={()=>{for(const item of picked){const link=document.createElement('a');link.href='/account/'+selectionPath(item);link.download=item.name;document.body.append(link);link.click();link.remove();}}}>Download</button>
@@ -863,22 +864,22 @@ export function FilesPage({
               onClick={()=>void openDownloaded(file)}>
               <span className="xc-photo-preview">{savedThumbnail(file)}</span>
               {file.favorite&&<Star className="xc-photo-star" size={17} aria-label="Favorite"/>}
-              {localCopy(file)&&<Download className="xc-saved-mark" size={16} aria-label="Downloaded"/>}
+              <DownloadMark downloads={downloads} file={file} overlay/>
             </button></td>
           </tr>:offline?<tr data-online-only={!localCopy(file)||undefined}>
             <td><button className="xc-file-name" type="button" disabled={!localCopy(file)} onClick={()=>void openDownloaded(file)}>
-              {savedThumbnail(file)}<strong>{file.name}</strong>{localCopy(file)&&<Download size={15} aria-label="Downloaded"/>}
+              {savedThumbnail(file)}<strong>{file.name}</strong><DownloadMark downloads={downloads} file={file}/>
             </button></td><td>{formatBytes(file.size)}</td><td className="xc-file-date">{file.created?date(file.created):'—'}</td><td/>
           </tr>:<>
           <tr {...entryMenuProps({...file,folder:false})} className={photoLibrary?"xc-photo-row":"xc-context-row"} draggable={!selection.selection&&!renaming&&!busy} onDragStart={event=>startDrag(event,{...file,folder:false})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
             <td>{selection.selection?<button className={photoLibrary?"xc-photo-tile":"xc-file-name xc-file-selection-choice"} aria-label={file.name} aria-pressed={selection.selection.has(file.id)} disabled={selection.working} onClick={()=>selection.toggle(file.id)}>{mark(file.id)}{photoLibrary?<PhotoPreview id={file.id} name={file.name}/>:<><File size={18}/><strong>{file.name}</strong></>}</button>:renaming?.id===file.id?<div className="xc-file-name"><File size={18}/>
               {nameField('File name',renaming.name,name=>change(()=>api('files/'+file.id,{name},'PATCH'),'File renamed.'),()=>setRenaming(null))}
-            </div>:photoLibrary?<button type="button" className="xc-photo-tile" aria-label={'View '+file.name}  onClick={()=>openPhoto(file.id)}><PhotoPreview key={folder+file.id} id={file.id} name={file.name}/>{file.favorite&&<Star className="xc-photo-star" size={17} aria-label="Favorite"/>}</button>:<a className="xc-file-name" href={'/account/files/'+file.id} onClick={event=>{
+            </div>:photoLibrary?<button type="button" className="xc-photo-tile" aria-label={'View '+file.name}  onClick={()=>openPhoto(file.id)}><PhotoPreview key={folder+file.id} id={file.id} name={file.name}/><DownloadMark downloads={downloads} file={file} overlay/>{file.favorite&&<Star className="xc-photo-star" size={17} aria-label="Favorite"/>}</button>:<a className="xc-file-name" href={'/account/files/'+file.id} onClick={event=>{
               if(offline||!isLibraryKind(file.libraryKind)||event.metaKey||event.ctrlKey)return;
               event.preventDefault();
               if(file.libraryKind==='photos')openPhoto(file.id);
               else setStandalone(file);
-            }}><File size={18}/><strong>{file.name}</strong>{localCopy(file)&&<Download size={15} aria-label="Downloaded"/>}</a>}</td>
+            }}><File size={18}/><strong>{file.name}</strong><DownloadMark downloads={downloads} file={file}/></a>}</td>
             <td>{formatBytes(file.size)}</td><td className="xc-file-date">{date(file.created)}</td>
             <td>{!photoLibrary&&<button className="xc-compact-file-menu xc-file-icon" aria-label={'Actions for '+file.name} onClick={()=>showEntryMenu({...file,folder:false})}><Settings2 size={17}/></button>}<div className="xc-file-actions">
               {photoLibrary&&<a className="xc-file-icon" href={'/account/files/'+file.id} aria-label={'Download '+file.name}><FileUp size={16}/></a>}
@@ -951,7 +952,7 @@ export function FilesPage({
         <button className="xc-photo-control xc-photo-danger" aria-label="Delete photo" onClick={()=>setPhotoAction('delete')}><Trash2/></button>
       </footer>
       {photoAction&&photoAction!=='edit'&&<div className="xc-photo-actions-panel" aria-label="Photo actions">
-        {photoAction==='menu'?<><button disabled={!!currentPhoto&&isVideo(currentPhoto.name)&&!mediaDuration} onClick={()=>setPhotoAction('edit')}><Pencil/>Edit media</button>{currentPhoto&&isVideo(currentPhoto.name)&&<button disabled={!mediaDuration||photoBusy} onClick={()=>saveMedia({kind:'frame',time:mediaTime})}>Export current frame</button>}<button onClick={()=>{setPhotoName(currentPhoto?.name??'');setPhotoAction('rename');}}><Pencil/>Rename</button><button onClick={()=>{setPhotoTarget(folder??'');setPhotoAction('move');void api('files/destinations').then(r=>setDestinations(r.folders)).catch(e=>setPhotoError(notice(e)));}}><FolderInput/>Move</button>{!insideSecure&&<button onClick={()=>{setFriends([]);setPhotoAction('friend');void api('friends').then(r=>setFriends(r.friends)).catch(e=>setPhotoError(notice(e)));}}><UserRound/>Share with friend</button>}<button onClick={()=>setPhotoAction('delete')}><Trash2/>Delete</button></>:
+        {photoAction==='menu'?<>{currentPhoto&&downloadsAllowed&&<button disabled={!!downloads.progress} onClick={()=>{setPhotoAction(null);void (localCopy(currentPhoto)?downloads.remove(currentPhoto.id):downloads.download([currentPhoto.id]));}}><Download/>{localCopy(currentPhoto)?'Remove local download':'Keep downloaded'}</button>}<button disabled={!!currentPhoto&&isVideo(currentPhoto.name)&&!mediaDuration} onClick={()=>setPhotoAction('edit')}><Pencil/>Edit media</button>{currentPhoto&&isVideo(currentPhoto.name)&&<button disabled={!mediaDuration||photoBusy} onClick={()=>saveMedia({kind:'frame',time:mediaTime})}>Export current frame</button>}<button onClick={()=>{setPhotoName(currentPhoto?.name??'');setPhotoAction('rename');}}><Pencil/>Rename</button><button onClick={()=>{setPhotoTarget(folder??'');setPhotoAction('move');void api('files/destinations').then(r=>setDestinations(r.folders)).catch(e=>setPhotoError(notice(e)));}}><FolderInput/>Move</button>{!insideSecure&&<button onClick={()=>{setFriends([]);setPhotoAction('friend');void api('friends').then(r=>setFriends(r.friends)).catch(e=>setPhotoError(notice(e)));}}><UserRound/>Share with friend</button>}<button onClick={()=>setPhotoAction('delete')}><Trash2/>Delete</button></>:
         photoAction==='rename'?<><label>File name<input value={photoName} onChange={e=>setPhotoName(e.target.value)}/></label><button disabled={photoBusy||!photoName.trim()} onClick={()=>void photoMutation({name:photoName.trim()})}><Check/>Save</button></>:
         photoAction==='move'?<DestinationPicker
           folders={destinations}

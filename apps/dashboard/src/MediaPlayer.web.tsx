@@ -119,8 +119,9 @@ export default function MediaPlayer({
   paused=false,
   immersive=false,
   onToggleChrome,
-  cache
+  cache,localUri
 }:{
+  localUri?:string;
   id:string;
   name?:string;
   libraryId?:string;
@@ -199,7 +200,7 @@ export default function MediaPlayer({
 
   pausedRef.current=paused;
 
-  const rendition=useWebPhotoRendition(id,true,cache);
+  const rendition=useWebPhotoRendition(id,true,cache,!!localUri);
 
   const poster=rendition?.preview
     ?'data:image/jpeg;base64,'+rendition.preview
@@ -383,7 +384,7 @@ export default function MediaPlayer({
       external&&!isDesktop&&
       (hasAirPlayPicker||hasRemotePicker);
 
-    const normalSource=
+    const normalSource=localUri??
       '/account/files/'+encodeURIComponent(id)+'?media=1';
 
     function assignSource(
@@ -469,7 +470,7 @@ export default function MediaPlayer({
     return ()=>{
       close();
     };
-  },[webAudio,id,libraryId,external]);
+  },[webAudio,id,libraryId,external,localUri]);
 
   useEffect(()=>{
     controls.current?.update({name,poster});

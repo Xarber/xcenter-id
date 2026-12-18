@@ -9,6 +9,12 @@ export type Store={
 type Queued={key:string;name:string;folder:string|null;size:number;upload?:string;committing?:boolean};
 type Request=(path:string,data?:object,method?:string)=>Promise<any>;
 const step=512*1024;
+function checkBlock(content:unknown,length:number):asserts content is string{
+  if(typeof content!=='string'||content.length!==4*Math.ceil(length/3)||
+    /[^a-zA-Z0-9+/]/.test(content.slice(0,Math.ceil(length*4/3)))||
+    content.slice(Math.ceil(length*4/3))!=='='.repeat((3-length%3)%3))
+    throw new Error('Incomplete file data. Select the original file again.');
+}
 const index='pending-uploads-v1';
 const journal='pending-transition-v1';
 let tail=Promise.resolve();
@@ -61,6 +67,7 @@ export function enqueue(owner:string,store:Store,folder:string|null,sources:read
         try{
           for(let offset=0;offset<item.size;offset+=step){
             const content=await source.read(offset,Math.min(step,item.size-offset));
+            checkBlock(content,Math.min(step,item.size-offset));
             await write(store,item.key+'-'+offset,content);
           }
         }catch(error){
@@ -109,7 +116,7 @@ export function flush(owner:string,store:Store,request:Request){
             status.received<0||status.received>item.size||status.received<item.size&&status.received%step!==0)throw new Error('Invalid upload position.');
           for(let position=status.received;position<item.size;position+=step){
             const content=await store.get(item.key+'-'+position);
-            if(!content)throw new Error('Missing local upload.');
+            checkBlock(content,Math.min(step,item.size-position));
             await request(path,{position,content,queuedOwner},'PUT');
           }
           item.committing=true;

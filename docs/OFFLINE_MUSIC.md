@@ -38,3 +38,9 @@ Kept files support local previews for compatible images, audio, video, PDF and u
 A missing upload reservation can restart automatically before the first commit attempt. After that point, the queue waits for confirmation to avoid a second copy.
 
 Native Files requires a positive server reset before restoring live folder access. An eight-second timeout or a network failure can switch the dashboard to its offline session with ordinary saved listings only. Authorization errors do not activate that fallback. Permissions, username requests and mail aliases can display saved information while refreshing. Web also attempts to restore eligible mailbox list pages.
+
+## December 18 development
+
+Select ordinary files and choose Keep downloaded to queue a batch. Files are saved sequentially. Current progress appears beside the file and a download mark remains after completion. Photo menus and viewer toolbars expose a local copy action. Folder changes or cancellation can interrupt an active batch. Existing secure and hidden folder exclusions remain in effect.
+
+Offline media uses the dashboard playback controls with a local URI and no receiver grant. Public versioned app icons use browser Cache Storage or the native cache directory. Private previews and file content stay in the existing account cache. The upload outbox validates base64 length and padding when staging and replaying each block. A short source read stops publication. A damaged queued block leaves the item pending.
