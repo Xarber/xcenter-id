@@ -93,3 +93,7 @@ Saved media now recognizes HEIF, TIFF, BMP, AIFF, M4B, CAF, AMR, audio WebM and 
 ## December 18 · AUTHN-353
 
 The dashboard suite passed 110 tests and the desktop suite passed 420. Five DAV cases passed. A subsequent hosted CardDAV check parsed a real synthetic contact through the internal transport, and three release summary cases passed including the sentence fallback for 1.11.0. Dashboard type checking, Swift parsing and the isolated Chrome worker/storage exercise passed. This does not establish that release packages contain these changes. Validate device location permission, route restoration, download marks, photos, audio, video, preview-only actions, and cache expiry on installed clients. The browser check uses a synthetic transport. Native builds, live account linking and installed OTA activation remain separate.
+
+### 18 December · Offline carousel and selection
+
+The Files selection list now includes ordinary files independently of the photo viewer queue. Web, desktop and native use the gallery for saved photos and videos. Access still depends on the local copy and its expiry. Two queue tests cover standalone selection and offline filtering. The dashboard suite passed 113 tests, TypeScript passed and the isolated Chrome worker and storage checks passed. The mounted reconnect check in apps/dashboard/scripts/check-dashboard-reconnect.mjs is prepared but unrun. Installed platform behavior remains unverified.
