@@ -9282,3 +9282,11 @@ Unsigned testing commits a9cf48f, 9ca4438, ae81869 and 1381253 cover upload bloc
 Next resume AUTHN-346/353 with actual dashboard reconnect and offline photo carousel parity. Check the native preview download action across navigation and repeated taps, folder and account changes, and saved media with no network. Exercise the new /items page, native permission bridges and map, actual friend linking, model summaries and remaining translation work. Bluetooth connector feasibility only. Continue the existing older viewer, ADP and OTA backlog. Synchronize version, build number, changelog, SDK and skill before paired deployment/build.
 
 AUTHN-352 previous e5f302b native run 50170856377 and desktop run 50170856730 succeeded. Downloaded all eight installer artifact groups and checked source receipts and SHA-256 for nine packages. No physical installation or OTA activation implied.
+
+### 18 December 2026 · AUTHN-346 / 353 · Partially completed
+
+UADS §0 five-hour checkpoint at 9% remaining, resets 18 December 15:54:23 UTC (16:54:23 Rome). Weekly 56% remaining, resets 25 December 00:49:54 UTC. No reset used.
+
+Unsigned testing commit fe20803 restores regular folder selection on web and desktop and reuses the gallery for downloaded photos and videos across platforms. Dashboard TypeScript, 113 tests and isolated Chrome offline checks passed. See reports/AUTHN-346.md. Local server stopped. No deployment or builds.
+
+Next start the dashboard Expo web development server on localhost port 8137 and run `node apps/dashboard/scripts/check-dashboard-reconnect.mjs` from the repository root. Verify the open folder and photo survive network recovery. Check native download state across navigation and repeated taps, then resume the preceding queue including viewer coverage, Items, contacts, summaries, translations, ADP, OTA and paired release preparation.
