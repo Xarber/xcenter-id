@@ -9272,3 +9272,13 @@ Started normal `testing` preview builds against the deployed source revision: na
 - Match the user's example structure: enumerate Internet Accounts, offline dashboard and update-summary changes in the full section, followed by a sentence such as “You can now share one password for services, browse your data offline, and catch up on updates with summaries.”
 
 **Dependencies and acceptance:** coordinate offline work with AUTHN-346, tracked-item UI/device work with AUTHN-350, friend/contact linking with AUTHN-342/348, and summary presentation with the release-summary provider. Verify the offline and online preview parity, bulk downloads/progress/finished state, route preservation after reconnect, app artwork cache, confirmed location permission and map behavior, friend/contact selection with exactly one address book, and truthful full/summary changelog presentation. Bluetooth behavior remains subject to a security and platform feasibility review. No implementation or verification was started while recording this queue entry.
+
+### 18 December 2026 · AUTHN-346 / 352 / 353 · Partially completed
+
+UADS §0 five-hour checkpoint at 8% remaining, resets 18 December 10:53:47 UTC (11:53:47 Rome). Weekly 71% remaining, resets 25 December 00:49:54 UTC. No reset used. The previous override was deployment/build only.
+
+Unsigned testing commits a9cf48f, 9ca4438, ae81869 and 1381253 cover upload block integrity, reconnect navigation, local media controls, download actions and progress, app icon caching, hosted contact choices, sentence summaries and the Items page with location capture. Dashboard TypeScript, Chrome isolated offline exercise, 110 dashboard and 420 desktop tests passed. Follow-up summary and hosted contact cases passed. Swift syntax passed. No device build or deployment for these changes. Desktop windowing accepted by user. New preview formats await user testing.
+
+Next resume AUTHN-346/353 with actual dashboard reconnect and offline photo carousel parity. Check the native preview download action across navigation and repeated taps, folder and account changes, and saved media with no network. Exercise the new /items page, native permission bridges and map, actual friend linking, model summaries and remaining translation work. Bluetooth connector feasibility only. Continue the existing older viewer, ADP and OTA backlog. Synchronize version, build number, changelog, SDK and skill before paired deployment/build.
+
+AUTHN-352 previous e5f302b native run 50170856377 and desktop run 50170856730 succeeded. Downloaded all eight installer artifact groups and checked source receipts and SHA-256 for nine packages. No physical installation or OTA activation implied.

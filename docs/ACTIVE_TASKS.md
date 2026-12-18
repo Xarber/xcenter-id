@@ -2,9 +2,9 @@
 
 [Full ledger and original requests](TASKS_ARCHIVE.md). Append dated progress to the archive when updating this list. All IDs 001–353 occur in the archive. This is a working consolidation. Historical reconciliation is still in progress. Absence here does not establish verification.
 
-## Release operation in progress
+## December 18 checkpoint
 
-- **AUTHN-352 · Implemented; builds in progress.** On 17 December 2026, deployed exact `testing` revision `e5f302bd8e9c0c56fcd5ae9ee56d12e369f23be7` (1.11.0) to the appliance under the user's explicit testing-branch deployment authorization. Public revision, OIDC discovery (200), anonymous file boundary (401), Nginx validation, and candidate restart count (0) passed. Prior issuer `8985936f009db9229cf8d4c96aca6d48d081635d` remains as the single issuer rollback. Native preview run [50170856377](https://github.com/Xarber/xcenter-id/actions/runs/50170856377) and desktop preview run [50170856730](https://github.com/Xarber/xcenter-id/actions/runs/50170856730) started on the same revision; both were still running at initial inspection. **Next action:** check each workflow result, download/inspect successful artifacts, and record any build failures. Do not mark the builds Verified until complete.
+**AUTHN-352 · Verified preview artifacts.** All eight jobs succeeded on e5f302b. Four mobile and five desktop packages matched their SHA-256 receipts and source revision. See the [archive](TASKS_ARCHIVE.md) for workflow IDs. Device installation and OTA acceptance are separate.
 
 ## Next implementation batch
 
@@ -17,11 +17,11 @@
 
 - **AUTHN-342 / 348.** bf0d040, SDK 6ce588e. [Hosted DAV](DAV.md), integrated SDK reference, dates, lease host and legacy mail routing. Verify real friend links, grants and Internet Accounts. e8f63e0 adds one-line summaries. Test installed Apple and browser models and fallback.
 - **AUTHN-347.** 3939033. Verify renamed archive import on mounted Finder including bytes and favorites.
-- **AUTHN-349.** b429428. Verify launch position and 760-point height on multiple displays.
+- **AUTHN-349 · Verified by user.** b429428. User confirmed desktop placement and height. Additional display configurations have no separate evidence.
 - **AUTHN-350.** 109600b. [Tracked items](TRACKED_ITEMS.md). Verify real consent, sharing, maps, push and scheduled alerts on installed clients.
 - **AUTHN-311–316 / 328 / 330 / 332–334 / 341.** Verify Finder writes, playback, reverse grants, SDK integrations, release gates, distribution sources, icon and installed updates. Pair all builds with exact production source. No promotion until ready.
 - **AUTHN-351 · Deferred by request.** Future consensual location sharing with optional source device, profile, timestamp, timed hiding and bookmarks.
-- **AUTHN-353 · Queued for next run.** Bring offline file previews and controls in line with the online experience, including bulk and viewer-menu downloads, persistent download icons and inline circular progress, cached app artwork, and preserving the current route on reconnect. Redesign tracked items as a dedicated X-Center ID page with consistent centered iconography and an interactive map plus confirmed **Mark as here** location capture; assess a safe, consent-based Bluetooth/device integration for automatic item updates. Repair friend/contact linking, explain “Synced contact,” align its action, make the address-book picker work, and support only one address book. Correct changelog-summary availability messaging and display the full changelog entries plus a separate concise generated summary. See the [full request and acceptance details](TASKS_ARCHIVE.md). **Next action:** inspect the existing offline viewers, tracked-item page and location permissions, friend/contact-link flow, and changelog summary provider before implementation. Dependencies: AUTHN-346, AUTHN-350, AUTHN-342/348.
+- **AUTHN-353 · In Progress.** Bring offline file previews and controls in line with the online experience, including bulk and viewer-menu downloads, persistent download icons and inline circular progress, cached app artwork, and preserving the current route on reconnect. Redesign tracked items as a dedicated X-Center ID page with consistent centered iconography and an interactive map plus confirmed **Mark as here** location capture; assess a safe, consent-based Bluetooth/device integration for automatic item updates. Repair friend/contact linking, explain “Synced contact,” align its action, make the address-book picker work, and support only one address book. Correct changelog-summary availability messaging and display the full changelog entries plus a separate concise generated summary. See the [full request and acceptance details](TASKS_ARCHIVE.md). **Next action** — check the new map and location bridges in native builds, compare offline photo and other previews with their online viewers, finish action parity and test real contact linking. See [December evidence](reports/AUTHN-346.md). Dependencies: AUTHN-346, AUTHN-350, AUTHN-342/348.
 
 ### 17 December 2026 21:19 UTC · Older backlog
 
@@ -41,3 +41,13 @@ Next resume AUTHN-346 in pending-uploads.ts. Exercise a short source read before
 User requested push, production deployment and all builds. `testing` HEAD 784d3bcbbd150fe4108e2286a9f0a6a6cbbf894c matches origin. No new code changes to push. Five-hour usage 7% remaining, below UADS §0 pause threshold. Production deployment/build also blocked by release gate: `docs/RELEASES.md` says production activation and installer publication are pending protected production deployment environment and scoped appliance route. `production-preflight.yml` requires a successful candidate from `main`; current revision is on `testing`. No deployment, promotion or builds started.
 
 Next action after five-hour reset: reconcile active queue and production cutover prerequisites. Complete authorized independent development, then prepare a release candidate through the established main workflow only after the stable promotion criteria and production route are available. Pair native/desktop builds with the same revision's production web/API deployment and verify live revision before publishing.
+
+### 18 December 2026 · AUTHN-346 / 352 / 353 · Partially completed
+
+UADS §0 five-hour checkpoint at 8% remaining, resets 18 December 10:53:47 UTC (11:53:47 Rome). Weekly 71% remaining, resets 25 December 00:49:54 UTC. No reset used. The previous override was deployment/build only.
+
+Unsigned testing commits a9cf48f, 9ca4438, ae81869 and 1381253 cover upload block integrity, reconnect navigation, local media controls, download actions and progress, app icon caching, hosted contact choices, sentence summaries and the Items page with location capture. Dashboard TypeScript, Chrome isolated offline exercise, 110 dashboard and 420 desktop tests passed. Follow-up summary and hosted contact cases passed. Swift syntax passed. No device build or deployment for these changes. Desktop windowing accepted by user. New preview formats await user testing.
+
+Next resume AUTHN-346/353 with actual dashboard reconnect and offline photo carousel parity. Check the native preview download action across navigation and repeated taps, folder and account changes, and saved media with no network. Exercise the new /items page, native permission bridges and map, actual friend linking, model summaries and remaining translation work. Bluetooth connector feasibility only. Continue the existing older viewer, ADP and OTA backlog. Synchronize version, build number, changelog, SDK and skill before paired deployment/build.
+
+AUTHN-352 previous e5f302b native run 50170856377 and desktop run 50170856730 succeeded. Downloaded all eight installer artifact groups and checked source receipts and SHA-256 for nine packages. No physical installation or OTA activation implied.
