@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import {summarizeReleaseRange} from './release-summary.ts';
 
 test('summary covers every skipped release, including a fixes-only release',()=>{
@@ -16,8 +17,15 @@ test('summary covers every skipped release, including a fixes-only release',()=>
 import {oneLine,releaseHighlight,summaryInput} from './release-summary.ts';
 test('one line prioritizes highlights across skipped versions and retains full model input',()=>{
   const releases=['Mail','Files','Contacts','Calendar'].map(title=>({version:title,title,features:[['key',title]],fixes:[]}));
-  assert.equal(releaseHighlight(releases),'Mail · Files · Contacts');
+  assert.equal(releaseHighlight(releases),'You can now explore Mail, explore Files, and explore Contacts.');
   assert.match(summaryInput(releases),/Calendar/);
   assert.equal(oneLine('• Mail\n   Files'),'Mail Files');
   assert.ok(oneLine('words '.repeat(60)).length<=180);
+});
+
+test('the offline 1.11 summary explains the changes in one sentence',()=>{
+  const releases=JSON.parse(readFileSync(new URL('./release-history.json',import.meta.url),'utf8'));
+  const entry=releases.find(r=>r.version==='1.11.0');
+  assert.match(releaseHighlight([entry]),/^You can now use one app password.*offline.*summaries\.$/);
+  assert.match(summaryInput([entry]),/revocable app password/);
 });

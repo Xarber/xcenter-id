@@ -22,6 +22,7 @@ export default function ReleaseSummary({previous,releases,compact=false}:{compac
   },[engine]);
   const fallback=releaseHighlight(releases);
   useEffect(()=>{
+    setSummary('');setBusy(false);setNotice('');
     if(compact&&engine&&releases.length)void summarize();
     return ()=>{active.current?.abort();active.current=null;};
   },[compact,engine,previous,fallback]);
@@ -44,14 +45,14 @@ export default function ReleaseSummary({previous,releases,compact=false}:{compac
       const input=sections.join('\n\n');
       const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input));
       controller.signal.throwIfAborted();
-      const key='xid.release-summary.v3.'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+      const key='xid.release-summary.v4.'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
       let cached='';
       try{cached=localStorage.getItem(key)??'';}catch{}
       if(cached){setSummary(cached);return;}
-      const options={type:'headline',format:'plain-text',length:'short',sharedContext:'Write one short line highlighting the most important user-facing features across all supplied X-Center ID releases.'};
+      const options={type:'tldr',format:'plain-text',length:'short',sharedContext:'Write one short complete sentence addressed to the user highlighting the most important user-facing features across all supplied X-Center ID releases.'};
       const availability=await engine.availability(options);
       if(availability==='unavailable'||compact&&availability!=='available'){
-        setNotice('On-device summaries are unavailable in this browser.');
+        setNotice('');
         return;
       }
       session=await engine.create({...options,signal:controller.signal});
@@ -89,7 +90,7 @@ export default function ReleaseSummary({previous,releases,compact=false}:{compac
     <div><button className="xc-button xc-secondary" disabled={busy} onClick={()=>void summarize()}>
       {busy?'Summarizing…':'Summarize on this device'}
     </button></div>
-    {notice&&<p role="status">{notice}</p>}
+    {!summary&&notice&&<p role="status">{notice}</p>}
     {summary&&<div><p><strong>Changelog summary</strong></p><p style={{whiteSpace:'pre-wrap'}}>{summary}</p></div>}
   </section>;
 }

@@ -18,7 +18,7 @@ export function summarizeReleaseRange(releases:readonly SummaryRelease[]){
 }
 
 export function summaryInput(releases:readonly SummaryRelease[]){
-  return summarizeReleaseRange(releases).map(r=>[r.version,...r.features,...r.fixes].join(' · ')).join('\n');
+  return releases.map(r=>[r.version,...r.features.map(([,title,detail])=>[title,detail].filter(Boolean).join(' — ')),...r.fixes].join('\n')).join('\n\n');
 }
 export function oneLine(value:string){
   const line=value.replace(/^[\s*•-]+/,'').replace(/\s+/g,' ').trim();
@@ -27,5 +27,17 @@ export function oneLine(value:string){
 export function releaseHighlight(releases:readonly SummaryRelease[]){
   const rows=summarizeReleaseRange(releases);
   const titles=[...new Set(rows.flatMap(r=>r.features.slice(0,1)).concat(rows.flatMap(r=>r.features.slice(1))))];
-  return oneLine(titles.slice(0,3).join(' · ')||rows[0]?.fixes[0]||'');
+  const phrasing:Record<string,string>={
+    'Internet Accounts':'use one app password for mail, calendars and contacts',
+    'Open your dashboard offline':'browse saved data offline',
+    'Read a summary of your updates':'catch up on skipped updates with summaries',
+    'Files offline':'keep files on your device',
+    'Share several files from iOS':'share several files at once from iOS',
+    'Summaries across updates':'catch up on skipped updates',
+  };
+  if(!titles.length)return oneLine(rows[0]?.fixes[0]||'');
+  const phrases=titles.slice(0,3).map(title=>phrasing[title]??'explore '+title);
+  const last=phrases.pop()!;
+  const sentence=phrases.length?phrases.join(', ')+(phrases.length>1?', and ':' and ')+last:last;
+  return oneLine('You can now '+sentence.replace(/[.!?]+$/,'')+'.');
 }
