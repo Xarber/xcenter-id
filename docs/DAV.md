@@ -44,3 +44,7 @@ Provider interoperability remains pending. The source checks exercise a simulate
 ## Hosted directories and app grants
 
 The dashboard displays hosted Calendar and Contacts in the sidebar. Its signed-in account routes are private. Calendar shows the first event per resource without expanding recurring dates. Contacts shows the primary name, phone and email. Use the shared Internet Account credential only in a system mail, CalDAV or CardDAV client. An integrated app must use the user SDK and explicitly granted collections. Never ask for that credential or scrape dashboard routes.
+
+## Friend links in the dashboard
+
+Friends → Link to X-Center contact opens the account’s single hosted Contacts collection. The link stores the selected vCard UID privately against this friendship. It grants no contact access to the friend. A device contact link is independent. The picker distinguishes a loading list, an empty address book and a failed request. Duplicate UIDs cannot be selected.

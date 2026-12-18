@@ -20,19 +20,21 @@ export function useDavContactLink(friend:string,request:Request){
     catch(error){setError(error instanceof Error?error.message:'Could not update the contact link.');}
     finally{setBusy(false);}
   }
-  async function load(){setInfo(await request(path));}
+  async function load(){
+    const next:Info=await request(path);
+    setInfo(next);
+    const id=next.collections[0]?.id;
+    setContacts([]);setTruncated(false);setBook(id??'');
+    if(!id)return;
+    const result=await request(path+'/'+encodeURIComponent(id));
+    setContacts(result.contacts);
+    setTruncated(result.truncated);
+  }
   return {
     info,book,contacts,truncated,busy,error,
     toggle:()=>run(async()=>{
       if(info){setInfo(undefined);setBook('');setContacts([]);}
       else await load();
-    }),
-    chooseBook:(id:string)=>run(async()=>{
-      setBook(id);setContacts([]);setTruncated(false);
-      if(!id)return;
-      const result=await request(path+'/'+encodeURIComponent(id));
-      setContacts(result.contacts);
-      setTruncated(result.truncated);
     }),
     link:(entry:Contact)=>run(async()=>{
       await request(path+'/'+encodeURIComponent(book),{name:entry.name,uid:entry.uid},'PUT');

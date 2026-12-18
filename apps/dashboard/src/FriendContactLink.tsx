@@ -47,7 +47,7 @@ export default function FriendContactLink({linkKey,colors}:{
     {linked&&<Text style={{color:colors.muted}}>Contact linked on this device</Text>}
     <View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>
       <Pressable accessibilityRole="button" disabled={busy} onPress={()=>void change()}>
-        <Text style={{color:colors.accent,paddingVertical:8}}>{linked?'Change linked contact':'Link contact'}</Text>
+        <Text style={{color:colors.accent,paddingVertical:8}}>{linked?'Change device contact':'Link device contact'}</Text>
       </Pressable>
       {linked&&<Pressable accessibilityRole="button" disabled={busy} onPress={()=>void change(true)}>
         <Text style={{color:colors.accent,paddingVertical:8}}>Unlink contact</Text>

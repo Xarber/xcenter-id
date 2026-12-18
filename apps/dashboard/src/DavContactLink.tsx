@@ -13,13 +13,13 @@ export default function DavContactLink({friend,token,colors}:{
     </Pressable>;
   }
   return <View style={{gap:4}}>
-    {button('Synced contact',()=>void link.toggle())}
+    {button(link.info?'Close contacts':'Link to X-Center contact',()=>void link.toggle())}
     {link.info&&<>
-      {link.info.link&&<>{<Text style={{color:colors.ink}}>Contact linked</Text>}{button('Unlink synced contact',()=>void link.unlink())}</>}
-      {!link.info.collections.length&&<Text style={{color:colors.muted}}>Add a CardDAV address book in Settings.</Text>}
-      {link.info.collections.map(book=>button(book.label,()=>void link.chooseBook(book.id),false,book.id===link.book))}
+      {link.info.link&&<>{<Text style={{color:colors.ink}}>Contact linked</Text>}{button('Unlink X-Center contact',()=>void link.unlink())}</>}
+      <Text style={{color:colors.muted}}>Privately associate this friend with a contact in your X-Center address book. Your friend won’t see your contact details.</Text>
+      {link.busy?<Text style={{color:colors.muted}}>Loading contacts…</Text>:!link.contacts.length&&!link.error&&<Text style={{color:colors.muted}}>No contacts available. Sync a contact through Internet Accounts first.</Text>}
       {link.truncated&&<Text style={{color:colors.muted}}>Showing up to 500 contact choices.</Text>}
-      {link.contacts.map(contact=>button(contact.label+' · '+contact.name+(contact.ambiguous?' · Duplicate identifier':''),
+      {link.contacts.map(contact=>button(contact.label+(contact.ambiguous?' · Duplicate identifier':''),
         ()=>void link.link(contact),contact.ambiguous,link.info?.link?.collection===link.book&&link.info.link.uid===contact.uid))}
     </>}
     {!!link.error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{link.error}</Text>}

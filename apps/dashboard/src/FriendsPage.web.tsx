@@ -75,11 +75,11 @@ export default function FriendsPage() {
     </form>}<button type="button" className="xc-button xc-secondary" onClick={closeInvite}>Close</button>{status&&<p role="status">{status}</p>}</dialog>}
     {friends.map(friend=><div className="xc-list-row" key={friend.id}>
       <div className="xc-row-head"><span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={20}/>}</span><span className="xc-identity-label"><strong>@{friend.username}</strong><TrustBadges compact verified={friend.verified} admin={friend.admin}/></span></div>
-      <DavContactLink friend={friend.id}/>
+      <div className="xc-actions" style={{marginInlineStart:"auto",alignItems:"flex-start"}}><DavContactLink friend={friend.id}/>
       <button className="xc-button xc-secondary" disabled={busy} onClick={()=>{
         if(confirm!==friend.id){setConfirm(friend.id);return;}
         void action(async()=>{await api('friends/'+friend.id,{},'DELETE');setConfirm('');await load();});
-      }}>{confirm===friend.id?'Confirm removal and revoke sharing':'Remove friend'}</button>
+      }}>{confirm===friend.id?'Confirm removal and revoke sharing':'Remove friend'}</button></div>
     </div>)}
     </section><section className="xc-card xc-pad xc-stack"><h2 className="xc-row-head"><ArrowDownLeft size={20}/> Shared with you</h2>
     {ready&&incoming.length===0&&<p>No files have been shared with you.</p>}

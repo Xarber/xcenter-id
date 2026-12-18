@@ -58,6 +58,13 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   assert.equal(dav.dashboard('a','calendar')[0].title,'Lunch');
   assert.equal(dav.dashboard('a','contacts')[0].title,'Alice');
   assert.deepEqual(dav.dashboard('b','contacts'),[]);
+  const {parseAddressBook}=await import('./dav-friend-links.mjs');
+  const book={owner:'a',kind:'carddav',endpoint:'https://example.test/dav/contacts/default/'};
+  const cards=await dav.transport(book,{method:'REPORT',headers:{Depth:'1'},limit:524288,
+    body:'<c:addressbook-query xmlns:c="urn:ietf:params:xml:ns:carddav" xmlns:d="DAV:"><d:prop><c:address-data/></d:prop><c:filter/></c:addressbook-query>',
+    stillAllowed:()=>true});
+  assert.equal(cards.status,207);
+  assert.deepEqual(parseAddressBook(book,cards.body).contacts,[{name:'card.vcf',uid:'card',label:'Alice',ambiguous:false}]);
   assert.equal((await call('/dav/contacts/default/card.vcf','DELETE',a,'alice',undefined,{Origin:'https://example.test'})).status,403);
   assert.ok(credentials.revoke('a',a.id));
   assert.equal((await call(eventPath,'GET')).status,401);
