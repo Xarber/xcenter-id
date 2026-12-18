@@ -2,7 +2,7 @@ import {identityDomain} from './service-domains.ts';
 import TrackedItems from './TrackedItems';
 import {flush} from './pending-uploads';
 import DirectoryPage from './DirectoryPage';
-import {CalendarDays,ContactRound} from 'lucide-react';
+import {MapPin as ItemPin,CalendarDays,ContactRound} from 'lucide-react';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import {offlineSessionExpiry,offlineVaultOwner} from './offline-music.web';
 import WebBuildRevision from './WebBuildRevision';
@@ -78,7 +78,7 @@ import './account-web.css';
 const sections = [
   ['dashboard','Overview',Grid2X2],['profile','Profile',UserRound],['devices','Devices',Smartphone],
   ['security','Sign-in & security',KeyRound],['apps','Apps',LayersIcon],['permissions','Permissions',ShieldCheck],
-  ['storage','Data usage',HardDrive],['files','Files',FolderOpen],['friends','Friends',UserRound],['calendar','Calendar',CalendarDays],['contacts','Contacts',ContactRound],['mail','Mail',Mail],['settings','Settings',Settings],
+  ['storage','Data usage',HardDrive],['files','Files',FolderOpen],['friends','Friends',UserRound],['items','Tracked items',ItemPin],['calendar','Calendar',CalendarDays],['contacts','Contacts',ContactRound],['mail','Mail',Mail],['settings','Settings',Settings],
 ] as const;
 function LayersIcon(props:{size?:number}){return <Grid2X2 {...props}/>;}
 const titles:Record<string,[string,string]> = {
@@ -90,6 +90,7 @@ const titles:Record<string,[string,string]> = {
   apps:['Apps','Find the apps and integrations available with X-Center ID.'],
   permissions:['Permissions','Choose what your apps can access.'],
   storage:['Data usage','Review storage used by your account files.'],
+  items:['Tracked items','Find your items and manage sharing and alerts.'],
   calendar:['Calendar','Upcoming and past events'],contacts:['Contacts','Your address book'],
   friends:['Friends','Manage invitations and shared files.'],
   files:['File browser','Upload, download and manage files stored in your account.'],
@@ -1119,6 +1120,7 @@ function AccountWebApp(){
   else if(page==='permissions')content=<PermissionsPage client={permissionClient}/>;
   else if(page==='devices')content=null;
   else if(page==='calendar'||page==='contacts')content=<section className="xc-card xc-pad"><DirectoryPage key={account.id+page} kind={page} offline={offline} cached={async path=>(await import('./offline-music.web')).readWebDashboardRead(account.id!,account.id+'/screen/'+path)} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)'}}/></section>;
+  else if(page==='items')content=<TrackedItems key={account.id} offline={!!offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>;
   else if(page==='friends')content=<FriendsPage/>;
   else if(page==='files'||page==='storage')content=<FilesPage
     key={page}
@@ -1278,7 +1280,7 @@ function AccountWebApp(){
       </Activity>
 
       {offline&&<p role="status">{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files">Reconnect</a></>}</p>}
-      <Fragment key={page==='files'?routeSnapshot+':'+offline:routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:<>{content}{page==='dashboard'&&!sampleMode&&<TrackedItems offline={!!offline} key={account.id+':'+offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
+      <Fragment key={account.id+':'+routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:<>{content}{page==='dashboard'&&!sampleMode&&<TrackedItems compact openItems={()=>navigateDashboard(new URL('/items',location.origin))} offline={!!offline} key={account.id+':'+offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
     </main>
     <nav className="xc-bottom" aria-label="Main screens">{[
       ['dashboard','Home',Home],['devices','Devices',Smartphone],['apps','Apps',Grid2X2],['files','Files',FolderOpen],['mail','Mail',Mail],

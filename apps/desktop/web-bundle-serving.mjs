@@ -29,7 +29,7 @@ const dashboardPages=new Set([
   '/devices',
   '/storage',
   '/files',
-  '/friends',
+  '/items','/friends',
   '/calendar',
   '/contacts',
   '/mail',

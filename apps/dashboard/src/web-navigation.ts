@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-const section=/^\/(?:dashboard|profile(?:\/(?:visibility|username|developer))?|devices|security|apps(?:\/[A-Za-z0-9_-]{1,100}\/backups)?|permissions(?:\/[A-Za-z0-9_-]{1,100})?|storage|files|friends|calendar|contacts|mail(?:\/[a-f0-9-]{36})?|mail-clients|settings|support|admin(?:\/users\/[a-z0-9._-]{3,24})?|developer(?:\/storage\/[a-f0-9-]{36})?|changelog(?:\/(?:authnjs-)?\d+\.\d+\.\d+)?)\/?$/;
+const section=/^\/(?:dashboard|profile(?:\/(?:visibility|username|developer))?|devices|security|apps(?:\/[A-Za-z0-9_-]{1,100}\/backups)?|permissions(?:\/[A-Za-z0-9_-]{1,100})?|storage|files|friends|items|calendar|contacts|mail(?:\/[a-f0-9-]{36})?|mail-clients|settings|support|admin(?:\/users\/[a-z0-9._-]{3,24})?|developer(?:\/storage\/[a-f0-9-]{36})?|changelog(?:\/(?:authnjs-)?\d+\.\d+\.\d+)?)\/?$/;
 export function dashboardRoute(url:URL,origin:string){
   if(url.origin!==origin||url.username||url.password||url.hash)return false;
   if(url.pathname==='/'&&!url.search)return true;
@@ -96,7 +96,7 @@ export function restorableWebRoute(
     return '/devices';
 
   if(
-    /^\/(?:dashboard|profile(?:\/(?:visibility|username))?|settings|friends|storage|support|mail-clients)$/
+    /^\/(?:dashboard|profile(?:\/(?:visibility|username))?|settings|friends|items|calendar|contacts|storage|support|mail-clients)$/
       .test(url.pathname)
   )return url.pathname;
 

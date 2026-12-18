@@ -12,13 +12,13 @@ type Item={id:string;client:string;revision:number;updated:number;actor:string;f
   alerts?:{mode:string;low:number;until_ms:number;left_count:number;seen:number}};
 type App={client:string;name:string};
 type Listing={events:{kind:string;pending:number}[];pushKey:string;items:Item[];apps:App[];friends:{id:string;name:string}[];grants:{reader:string;target:string;mode:string}[]};
-type Props={offline:boolean;accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string}};
+type Props={compact?:boolean;openItems?:()=>void;offline:boolean;accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string}};
 const icons=['cube','bicycle','car','headset','key','bag','phone-portrait','watch','location','speedometer','thermometer','battery-half','information-circle'] as const;
 const glyph=(name:string)=>icons.find(x=>x===name)??'cube';
 
 const native=Platform.OS!=='web'?requireOptionalNativeModule('XIDFileDrop'):null;
 let ItemMap:React.ComponentType<{point:number[];style:{height:number}}>|undefined;
-if(Platform.OS==='ios'&&requireOptionalNativeModule('XIDItemMap')){
+if(Platform.OS!=='web'&&requireOptionalNativeModule('XIDItemMap')){
   try{ItemMap=requireNativeView('XIDItemMap');}catch{}
 }
 async function enableAlerts(){
@@ -37,10 +37,51 @@ async function alertUser(message:string){
   }
   return !!await native?.postItemAlert?.(message);
 }
-export default function TrackedItems({offline,accountHost,request,colors:c}:Props){
+function LocationMap({latitude:lat,longitude:lon}:{latitude:number;longitude:number}){
+  const [shown,show]=useState(false);
+  if(Platform.OS!=='ios'&&!shown)return <Pressable accessibilityRole="button" onPress={()=>show(true)}
+    style={{padding:14,alignItems:'center',borderRadius:12,backgroundColor:'#3564cb'}}>
+    <Text style={{color:'white',textAlign:'center'}}>Show this location on OpenStreetMap</Text>
+  </Pressable>;
+  if(ItemMap)return <ItemMap point={[lat,lon]} style={{height:230}}/>;
+  if(Platform.OS!=='web')return null;
+  const bbox=[lon-.008,lat-.005,lon+.008,lat+.005].join(',');
+  return <iframe title="Item location" sandbox="allow-scripts allow-same-origin" referrerPolicy="origin"
+    style={{width:'100%',height:250,border:0,borderRadius:14}}
+    src={'https://www.openstreetmap.org/export/embed.html?bbox='+bbox+'&layer=mapnik&marker='+lat+','+lon}/>;
+}
+async function locate(){
+  if(Platform.OS==='web')return new Promise<number[]>((resolve,reject)=>{
+    navigator.geolocation.getCurrentPosition(p=>resolve([p.coords.latitude,p.coords.longitude]),reject,
+      {maximumAge:0,enableHighAccuracy:true,timeout:20000});
+  });
+  if(Platform.OS==='android'){
+    const {ACCESS_FINE_LOCATION:fine,ACCESS_COARSE_LOCATION:coarse}=PermissionsAndroid.PERMISSIONS;
+    const permissions=await PermissionsAndroid.requestMultiple([coarse,fine]);
+    if(permissions[coarse]!=='granted'&&permissions[fine]!=='granted')throw Error('Permission required');
+  }
+  const module=requireOptionalNativeModule('XIDItemMap');
+  if(!module?.locate)throw Error('Location unavailable');
+  return await module.locate() as number[];
+}
+export default function TrackedItems({compact,openItems,offline,accountHost,request,colors:c}:Props){
   const [list,setList]=useState<Listing>(),[selected,select]=useState(''),[edit,setEdit]=useState<Item>(),
     [history,setHistory]=useState<Item[]>([]),[reader,setReader]=useState(''),[error,report]=useState(''),
     [busy,setBusy]=useState(false),[lat,setLat]=useState(''),[lon,setLon]=useState(''),[battery,setBattery]=useState('');
+  const [confirmHere,setConfirmHere]=useState(false);
+  const positionRequest=useRef(0);
+  useEffect(()=>()=>{positionRequest.current++;},[offline,edit?.id]);
+  async function markHere(){
+    const attempt=++positionRequest.current;
+    setConfirmHere(false);setBusy(true);report('');
+    try{
+      const [latitude,longitude]=await locate();
+      if(attempt!==positionRequest.current)return;
+      if(!Number.isFinite(latitude)||!Number.isFinite(longitude))throw Error();
+      setLat(String(latitude));setLon(String(longitude));
+    }catch{if(positionRequest.current===attempt)report('Could not get your location. Check location access and try again.');}
+    finally{setBusy(false);}
+  }
   const modes=[['off',accountMessage('modeOff','Off')],['once',accountMessage('modeOnce','Once')],['three',accountMessage('modeThree','Next 3')],['hour',accountMessage('modeHour','1 hour')],['hours3',accountMessage('modeHours','3 hours')],['day',accountMessage('modeDay','1 day')],['always',accountMessage('modeAlways','Always')]];
   const endpoint='tracked-items';
   const historyEpoch=useRef(0);
@@ -118,6 +159,7 @@ export default function TrackedItems({offline,accountHost,request,colors:c}:Prop
     if(pushError)report('Background alerts unavailable. Keep the dashboard open.');
   }
   function start(item?:Item){
+    setConfirmHere(false);
     setEdit(item??{id:'',client:'',revision:0,updated:0,actor:'',data:{name:'',icon:'cube',fields:[]}});
     setLat(String(item?.data.location?.latitude??''));setLon(String(item?.data.location?.longitude??''));setBattery(String(item?.data.battery??''));report('');
   }
@@ -125,8 +167,8 @@ export default function TrackedItems({offline,accountHost,request,colors:c}:Prop
   const title={fontSize:17,fontWeight:'600',color:c.ink} as const;
   const text={color:c.muted,fontSize:14};
   const button=(label:string,press:()=>void,on=false,icon?:string)=><Pressable key={label} disabled={busy} accessibilityRole="button" accessibilityState={{selected:on}} onPress={press}
-    style={({pressed})=>({...row,minHeight:44,paddingHorizontal:12,borderRadius:14,opacity:pressed||busy?0.65:1,backgroundColor:on?c.accent:'transparent',borderWidth:1,borderColor:c.line})}>
-    {icon&&<Ionicons name={glyph(icon)} size={18} color={on?'white':c.accent}/>}<Text style={{color:on?'white':c.ink}}>{label}</Text></Pressable>;
+    style={({pressed})=>({...row,justifyContent:'center',flexWrap:'nowrap',minHeight:44,paddingHorizontal:14,borderRadius:12,opacity:pressed||busy?0.65:1,backgroundColor:on?c.accent:'transparent',borderWidth:1,borderColor:c.line})}>
+    {icon&&<Ionicons name={glyph(icon)} size={18} color={on?'white':c.accent}/>}<Text style={{color:on?'white':c.ink,fontWeight:'600',textAlign:'center',flexShrink:1}}>{label}</Text></Pressable>;
   const field=(label:string,value:string,set:(next:string)=>void)=><TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={c.muted} value={value} onChangeText={set}
     style={{minHeight:44,minWidth:100,flexGrow:1,borderWidth:1,borderColor:c.line,color:c.ink,borderRadius:12,paddingHorizontal:10}}/>;
   const name=(id:string)=>id==='@dashboard'?'X-Center ID':list?.apps.find(a=>a.client===id)?.name??id;
@@ -137,22 +179,36 @@ export default function TrackedItems({offline,accountHost,request,colors:c}:Prop
       <Text style={text}>{new Date(item.updated).toLocaleString()} · {item.from?'@'+item.from:name(item.actor)}</Text>
       {battery!=null&&<Text style={text}>Battery · {battery}%</Text>}
       {fields.map((f,i)=><View key={i} style={row}><Ionicons name={glyph(f.icon)} size={18} color={c.accent}/><Text style={text}>{f.label} · {String(f.value)}</Text></View>)}
-      {!offline&&ItemMap&&location&&item.revision===list?.items.find(i=>i.id===item.id)?.revision&&<ItemMap point={[location.latitude,location.longitude]} style={{height:190}}/>}
+      {!offline&&location&&item.revision===list?.items.find(i=>i.id===item.id)?.revision&&<LocationMap latitude={location.latitude} longitude={location.longitude}/>}
       {offline&&coords&&<Text selectable style={text}>{coords}</Text>}
-      {!offline&&coords&&button('View on map · '+coords,()=>void Linking.openURL(Platform.OS==='ios'?'https://maps.apple.com/?ll='+coords+'&q='+encodeURIComponent(item.data.name):
+      {!offline&&coords&&button('Open in Maps',()=>void Linking.openURL(Platform.OS==='ios'?'https://maps.apple.com/?ll='+coords+'&q='+encodeURIComponent(item.data.name):
         'https://www.openstreetmap.org/?mlat='+location.latitude+'&mlon='+location.longitude),false,'location')}
     </View>;
   }
   const data=edit?.data;
   const patch=(changes:Partial<Data>)=>edit&&setEdit({...edit,data:{...edit.data,...changes}});
-  const picker=(value:string,set:(v:string)=>void)=><View style={row}>{icons.map(icon=><Pressable accessibilityRole="button" accessibilityLabel={icon} accessibilityState={{selected:value===icon}} key={icon} onPress={()=>set(icon)} style={{padding:11}}>
+  const picker=(value:string,set:(v:string)=>void)=><View style={row}>{icons.map(icon=><Pressable accessibilityRole="button" accessibilityLabel={icon} accessibilityState={{selected:value===icon}} key={icon} onPress={()=>set(icon)} style={{width:44,height:44,alignItems:"center",justifyContent:"center",borderRadius:12,borderWidth:1,borderColor:value===icon?c.accent:c.line}}>
     <Ionicons name={icon} size={22} color={value===icon?c.accent:c.muted}/></Pressable>)}</View>;
-  return <View style={{gap:12,padding:16,borderRadius:20,borderWidth:1,borderColor:c.line}}>
+  if(compact)return <Pressable accessibilityRole="button" onPress={openItems}
+    style={{flexDirection:'row',gap:12,alignItems:'center',padding:16,borderWidth:1,borderColor:c.line,borderRadius:16}}>
+    <Ionicons name="location-outline" color={c.accent} size={24}/>
+    <View style={{flex:1,gap:4}}><Text style={title}>{accountMessage('trackedItems','Tracked items')}</Text>
+      {!!list?.items.length&&<Text numberOfLines={1} style={text}>{list.items.map(item=>item.data.name).join(' · ')}</Text>}</View>
+    <Ionicons name="chevron-forward" color={c.muted} size={18}/>
+  </Pressable>;
+  return <View style={{gap:16,padding:16,borderRadius:16,borderWidth:1,borderColor:c.line}}>
     <View style={{...row,justifyContent:'space-between'}}><Text style={title}>{accountMessage('trackedItems','Tracked items')}</Text>{!offline&&!edit&&button(accountMessage('addItem','Add item'),()=>start())}</View>
     {error&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
     {!offline&&edit&&data?<View style={{gap:10}}>
       {field(accountMessage('itemName','Item name'),data.name,name=>patch({name}))}{picker(data.icon,icon=>patch({icon}))}
-      {field(accountMessage('batteryLabel','Battery (%)'),battery,setBattery)}<View style={row}>{field(accountMessage('latitude','Latitude'),lat,setLat)}{field(accountMessage('longitude','Longitude'),lon,setLon)}</View>
+      {field(accountMessage('batteryLabel','Battery (%)'),battery,setBattery)}
+      {!!lat&&!!lon&&<LocationMap latitude={Number(lat)} longitude={Number(lon)}/>}
+      {confirmHere?<View style={{gap:10,padding:14,borderRadius:12,borderWidth:1,borderColor:c.line}}>
+        <Text style={title}>Use your current location?</Text>
+        <Text style={text}>Saving adds this location to item history. Friends and apps with access can see your update.</Text>
+        <View style={row}>{button('Cancel',()=>setConfirmHere(false))}{button('Use current location',()=>void markHere(),true,'location')}</View>
+      </View>:<View style={row}>{button('Mark as here',()=>setConfirmHere(true),false,'location')}
+        {!!lat&&button('Clear location',()=>{setLat('');setLon('');})}</View>}
       {data.fields.map((f,i)=>{
         const update=(changes:Partial<Field>)=>patch({fields:data.fields.map((v,j)=>j===i?{...v,...changes}:v)});
         return <View key={i} style={{gap:8}}>{field(accountMessage('fieldLabel','Label'),f.label,label=>update({label}))}{field(accountMessage('fieldValue','Value'),String(f.value),value=>update({value}))}

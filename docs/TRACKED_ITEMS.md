@@ -47,3 +47,11 @@ Source apps’ existing cross-app trust restrictions apply even to global grants
 Under **Account notifications**, independently enable new friend requests and changes to connected apps. A background alert opens no approval action. Review requests inside the authenticated dashboard. On mobile, scheduling currently follows the last account that enabled background alerts on that device.
 
 Changing the low-battery switch alone preserves the update window, remaining count and pending acknowledgments. The account manager passes lowOnly with its alerts change. This is a first-party setting. Responses for a previously selected item's history are discarded when changing items.
+
+## Dashboard locations
+
+Home shows a shortcut with item names. Open **Tracked items** in the sidebar or visit /items. Choose Add item or Update, then **Mark as here**. Confirmation requests a single foreground location. Save publishes the point to item history under existing grants. Cancel discards the draft. Clear location removes the current point on Save. Previous observations remain in history. Existing friends with sharing enabled can see updated details. Coordinate typing is no longer required.
+
+The mobile location request needs an updated native module and foreground permission. iOS uses MapKit. On Android and web the map opens on demand. Choosing OpenStreetMap sends the selected position to the map provider. No map request is made from the offline view. Desktop geolocation is restricted to the main account window's /items route and depends on system support.
+
+Device integration remains an investigation. The current app contract can publish observations using tracked_own or a separately approved source. No pairing secrets should enter item fields or history. For a future connector, prefer an OS-managed bond and explicit per-device approval. Require confirmation of the accessory identity before associating a nearby phone position with it. An app-specific encrypted accessory protocol needs a vendor-supported delegated session or companion app. No generic credential transfer or automatic location reporting has been implemented.

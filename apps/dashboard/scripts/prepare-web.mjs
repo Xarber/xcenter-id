@@ -24,7 +24,7 @@ const cache = 'authnjs-static-' + digest.digest('hex').slice(0, 16);
 await writeFile(join(root, 'service-worker.js'), `
 const CACHE = ${JSON.stringify(cache)};
 const ASSETS = ${JSON.stringify(['/', ...assets])};
-const ACCOUNT_PAGE = /^\\/(?:dashboard|profile|devices|security|apps|permissions|storage|files|friends|calendar|contacts|mail|mail-clients|settings|developer|admin|support|signin|signup)(?:\\/|$)/;
+const ACCOUNT_PAGE = /^\\/(?:dashboard|profile|devices|security|apps|permissions|storage|files|friends|items|calendar|contacts|mail|mail-clients|settings|developer|admin|support|signin|signup)(?:\\/|$)/;
 self.addEventListener('push',event=>event.waitUntil(self.registration.showNotification('X-Center ID',{
   body:'You have an account or tracked item update. Open your dashboard for details.',icon:'/authnjs-192.png'
 })));

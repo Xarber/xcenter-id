@@ -65,7 +65,7 @@ const pages = [
   ['dashboard','Home','home-outline'],['profile','Profile','id-card-outline'],
   ['devices','Devices','phone-portrait-outline'],['device-signin','Device sign-in','qr-code-outline'],['security','Sign-in & security','key-outline'],
   ['apps','Apps','apps-outline'],['permissions','Permissions','shield-checkmark-outline'],
-  ['storage','Data usage','server-outline'],['files','Files','folder-open-outline'],['friends','Friends','people-outline'],['contacts','Contacts','book-outline'],['calendar','Calendar','calendar-outline'],['mail','Mail','mail-outline'],
+  ['storage','Data usage','server-outline'],['files','Files','folder-open-outline'],['friends','Friends','people-outline'],['items','Tracked items','location-outline'],['contacts','Contacts','book-outline'],['calendar','Calendar','calendar-outline'],['mail','Mail','mail-outline'],
   ['mail-clients','Internet Accounts','mail-open-outline'],['settings','Settings','settings-outline'],['support','Support','help-circle-outline'],['admin','Administration','shield-outline'],['developer','Developer apps','code-slash-outline'],
 ] as const satisfies ReadonlyArray<readonly [string,string,Icon]>;
 const primaryTabs = [
@@ -77,7 +77,7 @@ const primaryTabs = [
 ] as const;
 const sidebarPages = [
   'dashboard', 'devices', 'apps', 'files', 'mail',
-  'profile', 'security', 'permissions', 'storage', 'friends', 'calendar', 'contacts', 'settings', 'admin',
+  'profile', 'security', 'permissions', 'storage', 'friends', 'items', 'calendar', 'contacts', 'settings', 'admin',
 ] as const;
 const navigationLabel=(id:string,label:string)=>accountMessage(id==='dashboard'?'home':id,label);
 const pageById = Object.fromEntries(pages.map(page => [page[0], page])) as Record<(typeof pages)[number][0], (typeof pages)[number]>;
@@ -89,6 +89,7 @@ const copy:Record<string,string> = {
   devices:'Review active sessions and sign out other devices.', security:'Manage enrolled passkeys and security keys.',
   apps:'Review connected apps and open the developer portal.', permissions:'Choose what each app can access.',
   storage:'Review file storage used by your account.', files:'Upload, download, and manage private files.',
+  items:'Find your items and manage sharing and alerts.',
   friends:'Manage invitations and shared files.',
   mail:'Read and send mail from your mailbox.', settings:'Manage your X-Center ID experience.',developer:'Register and manage your integrations.',support:'Send feedback or get help.',admin:'Manage accounts and support requests.',
 };
@@ -139,7 +140,7 @@ function NativeAccount() {
   const [locked,setLocked]=useState(false);
 
   const navigationScope=
-    token&&account&&!locked&&!offline?token:null;
+    token&&account&&!locked?token:null;
 
   const initialNavigation=()=>
     createNativeTabState<DashboardPage>(tab=>tab);
@@ -1014,7 +1015,7 @@ function NativeAccount() {
       }}}
     >{id==='files'&&account&&token
       ?<NativeFileStack
-      key={token+':'+(offline?'offline':'live')}
+      key={token}
       offline={!!offline}
       active={selectedTab==='files'}
       onConnectionLost={()=>openOffline(token)}

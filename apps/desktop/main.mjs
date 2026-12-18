@@ -659,10 +659,15 @@ function createWindow(accountSession,{
 function reopenConnectedDashboard(target){
   if(target!==offlineDashboardWindow||!net.isOnline()||quitting||accountWindowStarting)return;
   accountWindowStarting=true;
+  const current=new URL(target.webContents.getURL());
+  // Resume only dashboard locations. Never replay a sign-in or management query.
+  const resume=current.origin===new URL(issuer).origin&&
+    /^\/(?:dashboard|files|mail|contacts|calendar|items|profile|apps|devices|friends|storage|permissions|settings|security)$/.test(current.pathname)
+    ?current.pathname+(current.pathname==='/files'&&/^\?folder=[0-9a-f-]{36}$/.test(current.search)?current.search:''):'/files';
   recoveringDashboard=true;
   target.destroy();
   recoveringDashboard=false;
-  void startAccountWindow().finally(()=>{
+  void startAccountWindow({resume}).finally(()=>{
     accountWindowStarting=false;
     showAfterStartup=false;
   });
@@ -702,7 +707,12 @@ async function startOfflineAccountWindow(hidden){
   return true;
 }
 
-async function startAccountWindow({hidden=false}={}){
+async function startAccountWindow({hidden=false,resume=''}={}){
+  const destination=resume?new URL(resume,issuer).href:issuer;
+  const hosted=()=>{
+    const target=createWindow(accountSession,{hidden,deferLoad:true});
+    void target.loadURL(destination).catch(()=>undefined);
+  };
   runningDashboard=null;
   startingDashboard=null;
   dashboardRuntime=null;
@@ -740,7 +750,7 @@ async function startAccountWindow({hidden=false}={}){
       'mode=hosted',
       'reason=no-eligible-local-candidate'
     );
-    createWindow(accountSession,{hidden});
+    hosted();
     return;
   }
 
@@ -771,7 +781,7 @@ async function startAccountWindow({hidden=false}={}){
       ).catch(()=>{});
 
     if(!quitting)
-      createWindow(accountSession,{hidden});
+      hosted();
 
     return;
   }
@@ -779,7 +789,7 @@ async function startAccountWindow({hidden=false}={}){
   await startDashboardWithTrial({
     prepared,
     hidden,
-    url:issuer,
+    url:destination,
 
     createWindow:options=>{
       runningDashboard=null;
@@ -862,7 +872,13 @@ else {
     configureAirPlay();
 
     accountSession.setPermissionCheckHandler(() => false);
-    accountSession.setPermissionRequestHandler((_contents, _permission, finish) => finish(false));
+    accountSession.setPermissionRequestHandler((contents,permission,finish,details)=>{
+      const trusted=value=>{
+        try{const u=new URL(value);return u.origin===issuer&&u.pathname==='/items';}catch{return false;}
+      };
+      finish(permission==='geolocation'&&details.isMainFrame===true&&
+        trusted(details.requestingUrl)&&trusted(contents?.getURL()));
+    });
     if(mac){
       preferencesPath=join(app.getPath('userData'),'desktop-preferences.json');
       preferences=await readDesktopPreferences(preferencesPath);

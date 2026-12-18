@@ -14,6 +14,7 @@
       "buildNumber": "65",
       "bundleIdentifier": "com.xarber.authnjs.dashboard",
       "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Use your current location when you choose Mark as here for an item.",
         "UIBackgroundModes": ["audio", "fetch"],
         "BGTaskSchedulerPermittedIdentifiers": ["com.xarber.authnjs.dashboard.item-refresh"],
         "CFBundleDocumentTypes": [
