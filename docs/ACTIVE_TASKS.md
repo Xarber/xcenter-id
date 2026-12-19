@@ -167,3 +167,16 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-viewers
 - Dashboard typecheck passed and 132 tests passed. `check-items-contacts` and `check-offline-viewers` pass in Chrome against a local Expo web server.
 
 Not verified: translated screens were not reviewed by screenshot, and the phone app was not run on devices (typechecked only). Translations were not reviewed by native speakers.
+
+### 19 December 2026 · AUTHN-346 · Translation batch 4 · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-files-page` (stacked on `claude/translate-viewers-passkeys`). No builds, deployment or promotion.
+
+- **Web Files page (`AccountSections.web.tsx`):** "Your private files", the folder path, Select, Select All and the selection bar, upload and library buttons, New folder, folder and file actions and their labels, the long-press menu, rename, share and move dialogs, the photo viewer and its action panel, empty states, and status and error messages. The storage summary (Data usage) and its category names are translated on web.
+- **Inside the file browser:** the destination picker (web and phone), spreadsheet and presentation previews (`LibraryDocument.web.tsx` and `LibraryDocument.tsx`), saved offline photos, download marks, partial results from bulk actions, offline download errors, and the Cancel and Confirm buttons of the shared confirm dialog.
+- **Same file, other sections:** Signed-in devices and Authorized apps. The administration section is left in English.
+- 150 new keys in all six languages. The translation test covers 143 of them. The other 7 legitimately match English in one language (for example "Video" in Italian and German, "Slide" in Portuguese).
+- Audit: 1822 → 1642 strings, 96 → 90 screens. Details are in `docs/reports/TRANSLATION_AUDIT.md`.
+- Dashboard typecheck passed and 133 tests passed. `check-items-contacts` and `check-offline-viewers` pass in Chrome against a local Expo web server.
+
+Not verified: translated screens were not reviewed by screenshot, and the phone components (destination picker, document preview) were typechecked only. Translations were not reviewed by native speakers.

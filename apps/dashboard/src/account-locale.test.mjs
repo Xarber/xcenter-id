@@ -71,3 +71,34 @@ test('passkey, introduction and library viewer messages are translated',()=>{
     }
   }
 });
+
+test('files page, destination picker, document preview, devices and authorized app messages are translated',()=>{
+  const keys=[
+    'fiActionFailed','fiSearchFriends','fiSelectionUpdated','fiEditedCopy','fiDownloadUnavailable','fiFolderCreated','fiHiddenSecureFolder',
+    'fiSecureFolder','fiMoved','fiSelect','fiDownloadOriginal','fiRemoveConfirm','fiItemRemoved','fiSaveName','fiLoadingStorage','fiLoadingFiles',
+    'fiBackToFiles','fiAppFolderUnavailable','fiLoadingFolder','fiAccountStorage','fiPrivateFiles','fiStorageHelp','fiUploadsHelp','fiStorageUsed',
+    'fiCatAccount','fiCatSecurity','fiCatApps','fiCatOther','fiAppContainers','fiRefreshing','fiCurrentFolder','fiYourFiles','fiCancelDownload',
+    'fiSelectAll','fiDeselectAll','fiSecureFolderSettings','fiFolderSettings','fiDownloadArchive','fiAddPhotos','fiAddFiles','fiUploadFiles',
+    'fiAllPhotos','fiFileRenamed','fiFileRemoved','fiSelectionActions','fiSelectedOne','fiSelectedOther','fiRemoveSelectedOne',
+    'fiRemoveSelectedOther','fiFilesOnlyHint','fiSecureSelectionHint','fiMoveSelected','fiShareSelected','fiNoMatchingFriends','fiNoFriends',
+    'fiAdded','fiNewFolderName','fiNewFolder','fiFolderName','fiFolderRenamed','fiActionsFor','fiRemoveFolderConfirm','fiFolderRemovedPasskeys',
+    'fiFolderContentsRemoved','fiRemoveFolderName','fiUploadProgress','fiCancelUpload','fiViewName','fiConfirmRemoveName','fiRemoveName',
+    'fiInviteHint','fiAccessGranted','fiShareWith','fiNoFavoritePhotos','fiFolderEmpty','fiRenameFile','fiShareFile','fiPhotoPreview',
+    'fiPhotoOptions','fiShowControls','fiHideControls','fiExportFailed','fiPhotoUnavailable','fiShareOriginal','fiUnfavorite','fiDeletePhoto',
+    'fiPhotoActions','fiEditMedia','fiExportFrame','fiShareWithFriend','fiDeletePhotoConfirm','fiPartial','fiWifiUnconfirmed','fiKeepFailed',
+    'fiRemoveDownloadFailed','fiDownloaded','fiDownloading','fiSavedOpenFailed','fiOpeningSaved','dpDestinationFolder','dpParentFolder',
+    'dpNoSubfolders','dpDestination','dpMoveHere','dpAudioLibrary','ldLoading','ldOpenFailed','ldWorksheet','ldShowFormulas','ldShowValues',
+    'ldTruncated','ldPrevSlide','ldNextSlide','ldSlideOf','ldThumbnails','ldLayout','ldText','ldNoText','ldNotes','ldHideNotes','dvTitle','dvHelp',
+    'dvEnterCode','dvLoading','dvSignedIn','dvThisDevice','dvSignedOut','dvConfirmSignOut','caTitle','caLoading','caEmpty','caLastAuthorized',
+    'caManageData','caUnlinkWarning','caUnlinked','caConfirmUnlink','caUnlink','caSignOutTitle','caSignOutBody','caSignedOut','caSignOutAll',
+    'dlgConfirm','dpOpen'];
+  for(const key of keys){
+    const english=accountMessage(key,'missing','en-US');
+    assert.notEqual(english,'missing',key);
+    for(const locale of ['it-IT','es-ES','fr-FR','de-DE','pt-BR']){
+      const translated=accountMessage(key,'missing',locale);
+      assert.notEqual(translated,english,key+' '+locale);
+      for(const slot of english.match(/\{\w+\}/g)??[])assert.ok(translated.includes(slot),key+' '+locale+' keeps '+slot);
+    }
+  }
+});

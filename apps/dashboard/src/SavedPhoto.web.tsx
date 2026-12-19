@@ -4,6 +4,7 @@ import {offlineFileSource} from './offline-music.web';
 import {scheduleOfflineExpiry} from './offline-file-index';
 import {localPreview} from './local-preview';
 import MediaPlayer from './MediaPlayer.web';
+import {accountMessage} from './account-locale';
 
 export default function SavedPhoto({owner,folder,file,immersive,toggle}:{
   owner:string;folder:string|null; file:{id:string;name:string;size:number;sha256?:string};
@@ -28,11 +29,11 @@ export default function SavedPhoto({owner,folder,file,immersive,toggle}:{
     }).catch(()=>{if(live)fail(true);});
     return ()=>{live=false;dispose();};
   },[owner,folder,file.id,file.sha256,mime]);
-  if(failed)return <p role="alert">Could not open this saved photo or video.</p>;
-  if(!url)return <progress aria-label="Opening saved file"/>;
+  if(failed)return <p role="alert">{accountMessage('fiSavedOpenFailed','Could not open this saved photo or video.')}</p>;
+  if(!url)return <progress aria-label={accountMessage('fiOpeningSaved','Opening saved file')}/>;
   if(mime?.startsWith('video/'))return <MediaPlayer id={file.id} name={file.name} localUri={url}
     immersive={immersive} onToggleChrome={toggle} onTime={()=>{}} onDuration={()=>{}}/>;
-  return <button className="xc-photo-media-surface" onClick={toggle} aria-label={immersive?'Show preview controls':'Hide preview controls'}>
+  return <button className="xc-photo-media-surface" onClick={toggle} aria-label={immersive?accountMessage('fiShowControls','Show preview controls'):accountMessage('fiHideControls','Hide preview controls')}>
     <span className="xc-photo-preview"><img alt={file.name} src={url} onError={()=>fail(true)}/></span>
   </button>;
 }
