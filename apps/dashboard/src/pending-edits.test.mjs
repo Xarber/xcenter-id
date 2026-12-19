@@ -66,4 +66,20 @@ test('names conflict copies beside the original',()=>{
   assert.equal(conflictName('notes.md'),'notes (offline copy).md');
   assert.equal(conflictName('deck.slides.md'),'deck (offline copy).slides.md');
   assert.equal(conflictName('README'),'README (offline copy)');
+  assert.equal(conflictName('.env'),'.env (offline copy)');
+});
+
+test('edits whose folder is gone or whose text no longer fits are kept as copies, not retried forever',async()=>{
+  const store=memory(),calls=[];
+  await queueEdit('o',store,{...edit('gone'),folder:other});
+  await queueEdit('o',store,{...edit('bad,"csv',a,other),name:'people.csv'});
+  const result=await flushEdits('o',store,async(path,data,method)=>{
+    calls.push([path,data?.folder,method]);
+    if(method==='PATCH')throw Object.assign(new Error('x'),{status:path.endsWith(file)?404:422});
+    if(data.folder)throw Object.assign(new Error('Folder unavailable'),{status:404});
+    return {};
+  });
+  assert.deepEqual(result,{completed:2,copies:2,failed:0});
+  assert.deepEqual(calls.filter(call=>call[2]==='POST').map(call=>call[1]),[other,null,null]);
+  assert.deepEqual(await pendingEdits('o',store),[]);
 });

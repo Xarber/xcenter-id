@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {delimitedWorkbook,markdownSlide,offlineViewerAnswer,offlineViewerMiss,parseViewerRead} from './offline-viewer-reads.ts';
+import {delimitedWorkbook,markdownSlide,offlineViewerAnswer,offlineViewerMiss,parseViewerRead,queuesTextEdits} from './offline-viewer-reads.ts';
 
 const id='0f8fad5b-d9cb-469f-a165-70867728950e';
 
@@ -50,4 +50,14 @@ test('splits Markdown decks into slides',()=>{
   assert.deepEqual(markdownSlide(text,0),{slide:0,count:2,paragraphs:['Title','- one'],aspect:16/9,rectangles:[]});
   assert.equal(offlineViewerAnswer('document=1&page=1',{name:'deck.slides.md',sha256:'x',text}).paragraphs[0],'Second slide');
   assert.equal(markdownSlide(text,2),null);
+});
+
+test('offline text edits follow the account API folder rules',()=>{
+  assert.equal(queuesTextEdits('notes'),true);
+  assert.equal(queuesTextEdits('spreadsheets','people.csv'),true);
+  assert.equal(queuesTextEdits('spreadsheets','book.xlsx'),false);
+  assert.equal(queuesTextEdits('regular'),false);
+  assert.equal(queuesTextEdits(null),false);
+  assert.equal(queuesTextEdits('library','notes.md'),false);
+  assert.equal(queuesTextEdits('photos'),false);
 });
