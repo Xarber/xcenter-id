@@ -143,6 +143,17 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-viewers` 
 
 Not verified: the native viewer offline on devices (typechecked only), offline music in the native library viewer, and the conflict-copy path against the real API.
 
+Review fixes (same branch):
+- Offline text edits now follow the server's folder rule. Only Notes, Code, Vector, Spreadsheet and Presentation libraries queue them. Before, editing a `.txt` from an ordinary folder offline always ended up as an "(offline copy)" file.
+- Edits that can never apply no longer retry forever. A 422 (text no longer suits the file) becomes a copy, and a copy whose folder was removed goes to the top level.
+- Offline list thumbnails come from the saved JPEG, so opening a library offline no longer decrypts every downloaded file into memory.
+- On web, a library without a verified offline source falls back to the plain list, as native already did.
+- A copy of `.env` is now named `.env (offline copy)`.
+- Dashboard: 133 tests pass. `check-offline-viewers` and `check-dashboard-reconnect` pass.
+- Known limits, not fixed:
+  - A viewer left open across a reconnect keeps its checksum, so its next save may report a change and keep a copy.
+  - SVG previews refresh only after sync.
+  - Offline copies are not refreshed after a successful sync.
 ### 19 December 2026 · UI polish of newer features · Contributor checkpoint
 
 Contributed by CapyGamesXD with Claude Code, on branch `claude/ui-polish` (stacked on `claude/offline-viewers`). No builds, deployment or promotion.

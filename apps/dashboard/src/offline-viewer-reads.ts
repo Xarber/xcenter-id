@@ -4,6 +4,7 @@
 // Only previews the account API produced at download time, and text decoded
 // from the verified bytes, are used. Nothing here interprets markup.
 import type {SavedPreview} from './saved-preview';
+import {hasLibraryTextEditor,isLibraryKind} from './media-library.ts';
 import type {DocumentPage} from './library-document';
 
 export type OfflineViewerCopy={name:string;sha256:string;text?:string;preview?:SavedPreview;thumbnail?:string};
@@ -96,4 +97,12 @@ export function parseViewerWrite(path:string,data:object|undefined,method:string
   const {text,baseSha256,...rest}=data as {text?:unknown;baseSha256?:unknown};
   if(typeof text!=='string'||Object.keys(rest).length||baseSha256!==undefined&&typeof baseSha256!=='string')return null;
   return {id:match[1],text,baseSha256:baseSha256 as string|undefined};
+}
+
+// Offline text saves follow the account API: only typed libraries with a text
+// editor accept them (not ordinary folders or mixed libraries).
+export function queuesTextEdits(folderKind:string|null|undefined,name?:string){
+  if(!isLibraryKind(folderKind)||folderKind==='library')return false;
+  return name===undefined?['notes','code','vector','spreadsheets','presentations'].includes(folderKind):
+    hasLibraryTextEditor(folderKind,name);
 }

@@ -215,7 +215,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     return new Map((files?.files??[]).map(file=>[file.id,{name:file.name,
       kind:isLibraryKind(file.libraryKind)?file.libraryKind:isLibraryKind(container)?container:undefined}]));
   },[files]);
-  const offlineViewer=useNativeOfflineViewer(token,offline&&downloadsAllowed?account.id:undefined,downloads.track,viewerFiles);
+  const offlineViewer=useNativeOfflineViewer(token,offline&&downloadsAllowed?account.id:undefined,downloads.track,viewerFiles,
+    files?.breadcrumbs.at(-1)?.kind);
 
   const selection=useFileSelection(token+':'+section+':'+(folder??''));
   const [thumbnailAction,setThumbnailAction]=useState<{item:Entry;action:'rename'|'share'}|null>(null);
@@ -935,7 +936,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         const kind=item.libraryKind;
         if(offlineViewer&&fileNavigation?.openPreview&&isLibraryKind(kind)&&kind!=='photos'&&kind!=='library'){
           fileNavigation.openPreview({standalone:true,item,kind,items:[item],token,mediaPathPrefix:'/account/files',apiPathPrefix:'files',
-            request:offlineViewer.request,offlineMedia:offlineViewer.media,offlineEdits:true,canEdit:false,
+            request:offlineViewer.request,offlineMedia:offlineViewer.media,offlineEdits:offlineViewer.queuesEdits,canEdit:false,
             onDownload:()=>void exportNativeOfflineFile(track,token,new AbortController().signal).catch(report),onRefresh:refreshFiles});
           return;
         }
@@ -1108,7 +1109,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           if(!files?.breadcrumbs.some(item=>item.secure||item.hidden))fileNavigation.viewMemory?.update(folder,{favoritesOnly:next});
         })}</View>}
         {(!offline||offlineViewer)&&specializedLibrary&&folderKind&&<LibraryViewer downloads={downloadsAllowed?downloads:undefined} kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files"
-          request={offline&&offlineViewer?offlineViewer.request:api} offlineMedia={offline?offlineViewer?.media:undefined} offlineEdits={offline&&!!offlineViewer} canEdit={!busy&&!offline}
+          request={offline&&offlineViewer?offlineViewer.request:api} offlineMedia={offline?offlineViewer?.media:undefined} offlineEdits={offline&&!!offlineViewer?.queuesEdits} canEdit={!busy&&!offline}
           selection={offline?null:selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
           onItemMenu={offline?undefined:item=>menuProps(item,false).onLongPress?.()}
           onOpenPreview={fileNavigation.openPreview?(item,queueFavoritesOnly,queueItems)=>fileNavigation.openPreview!({previewDownloads:downloadsAllowed?downloads.preview:undefined,item,kind:folderKind,items:queueItems??files?.files??[],token,queueFavoritesOnly,
@@ -1117,7 +1118,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
               files?.breadcrumbs.at(-1)?.id===folder&&
               !files.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)
                 ?folder:undefined,
-            mediaPathPrefix:'/account/files',apiPathPrefix:'files',request:offline&&offlineViewer?offlineViewer.request:api,offlineMedia:offline?offlineViewer?.media:undefined,offlineEdits:offline&&!!offlineViewer,canEdit:!busy&&!offline,onDownload:(f:any)=>void shareDownload('files/'+f.id,f.name,token).catch(report),...(offline?{}:{onRename:(f:any,name:string)=>api('files/'+f.id,{name},'PATCH').then(()=>refreshFiles()),onShare:(f:any)=>{setThumbnailAction({item:f,action:'share'});if(!friends.length)void api('friends').then(r=>setFriends(r.friends??[])).catch(report);},onMove:(f:any)=>chooseMove(f,false),onDelete:(f:any)=>confirm('Remove file?','This permanently removes the file.',()=>run(()=>mutate('files/'+f.id,{},'DELETE'),'File removed.'))}),onRefresh:refreshFiles}):undefined}
+            mediaPathPrefix:'/account/files',apiPathPrefix:'files',request:offline&&offlineViewer?offlineViewer.request:api,offlineMedia:offline?offlineViewer?.media:undefined,offlineEdits:offline&&!!offlineViewer?.queuesEdits,canEdit:!busy&&!offline,onDownload:(f:any)=>void shareDownload('files/'+f.id,f.name,token).catch(report),...(offline?{}:{onRename:(f:any,name:string)=>api('files/'+f.id,{name},'PATCH').then(()=>refreshFiles()),onShare:(f:any)=>{setThumbnailAction({item:f,action:'share'});if(!friends.length)void api('friends').then(r=>setFriends(r.friends??[])).catch(report);},onMove:(f:any)=>chooseMove(f,false),onDelete:(f:any)=>confirm('Remove file?','This permanently removes the file.',()=>run(()=>mutate('files/'+f.id,{},'DELETE'),'File removed.'))}),onRefresh:refreshFiles}):undefined}
           onDownload={item=>void shareDownload('files/'+item.id,item.name,token).catch(report)}
           onRename={offline?undefined:(item,name)=>api('files/'+item.id,{name},'PATCH').then(()=>refreshFiles())}
           onShare={offline?undefined:item=>{setThumbnailAction({item,action:'share'});if(!friends.length)void api('friends').then(r=>setFriends(r.friends??[])).catch(report);}}

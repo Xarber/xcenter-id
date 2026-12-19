@@ -266,10 +266,12 @@ export function FilesPage({
   const localCopy=(file:{id:string;size:number;sha256?:string})=>
     offlineDownloadState(downloads.tracks.find(track=>track.id===file.id),file)==='downloaded';
   // Offline, the same viewers read verified saved copies instead of the network.
-  const viewerFiles=useMemo(()=>new Map((state?.files??[]).map(file=>[file.id,{name:file.name,
+  const viewerFiles=useMemo(()=>new Map((state?.files??[]).map(file=>[file.id,{name:file.name,sha256:file.sha256,
     kind:(isLibraryKind(file.libraryKind)?file.libraryKind:isLibraryKind(folderKind)?folderKind:undefined) as LibraryKind|undefined}])),[state?.files,folderKind]);
   const offlineViewer=useOfflineViewerSource(offline&&downloadsAllowed?offlineOwner:undefined,folder,
-    folderKind==='music'?'music':'file',viewerFiles);
+    folderKind==='music'?'music':'file',viewerFiles,folderKind);
+  // Offline without a verified source (secure folders, summaries) keeps the plain list.
+  const libraryViewer=specializedLibrary&&(!offline||!!offlineViewer);
   const visible=visibleFiles(state?.files??[],photoLibrary,favoritesOnly);
   const photoItems=viewerQueue(visible,photoLibrary,viewPhoto,offline,file=>!!file.sha256&&localCopy(file));
   useEffect(()=>{
@@ -775,7 +777,7 @@ export function FilesPage({
         <LibraryViewer standalone offline={offline?offlineViewer:undefined} offlineDownloads={downloadsAllowed?downloads:undefined} kind={standalone.libraryKind} items={[standalone]} mediaBase="/account/files"
           apiPrefix="files" canEdit={false} onDownload={item=>offline?void saveLocalCopy(item):window.location.assign('/account/files/'+item.id)} onRefresh={load}/>
       </dialog>}
-      {specializedLibrary&&folderKind&&<LibraryViewer
+      {libraryViewer&&folderKind&&<LibraryViewer
         key={folder??'root'}
         draftMemory={viewMemory}
         draftFolder={folder&&authorizedView&&!privateView?folder:undefined}
@@ -831,7 +833,7 @@ export function FilesPage({
           <div className="xc-actions"><button type="button" className="xc-button xc-secondary" disabled={selection.working} onClick={()=>setBulkAction(null)}>Cancel</button></div>
         </div>}
       </dialog>}
-      {!specializedLibrary&&<>
+      {!libraryViewer&&<>
       <table className={photoLibrary?"xc-file-table xc-photo-library":"xc-file-table"}>
         <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col" className="xc-file-date">Added</th><th scope="col"><span className="xc-sr">Actions</span></th></tr></thead>
         <tbody>
@@ -927,7 +929,7 @@ export function FilesPage({
       </table>
       </>}
       {photoLibrary&&favoritesOnly&&!visible.length&&<div className="xc-empty">No favorite photos.</div>}
-      {!specializedLibrary&&transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">This folder is empty.</div>}
+      {!libraryViewer&&transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">This folder is empty.</div>}
     </>}
     {thumbnailAction&&<dialog ref={thumbnailDialog} className="xc-intro xc-release-dialog" aria-label={thumbnailAction.action==='rename'?'Rename file':'Share file'} onCancel={event=>{event.preventDefault();setThumbnailAction(null);}}>
       <h2>{thumbnailAction.action==='rename'?'Rename file':'Share file'}</h2>
