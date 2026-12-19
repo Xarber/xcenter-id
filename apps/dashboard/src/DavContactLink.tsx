@@ -17,6 +17,7 @@ export default function DavContactLink({friend,token,colors}:{
     {link.info&&<>
       {link.info.link&&<>{<Text style={{color:colors.ink}}>Contact linked</Text>}{button('Unlink X-Center contact',()=>void link.unlink())}</>}
       <Text style={{color:colors.muted}}>Privately associate this friend with a contact in your X-Center address book. Your friend won’t see your contact details.</Text>
+      {!!link.bookNote&&<Text style={{color:colors.muted}}>{link.bookNote}</Text>}
       {link.busy?<Text style={{color:colors.muted}}>Loading contacts…</Text>:!link.contacts.length&&!link.error&&<Text style={{color:colors.muted}}>No contacts available. Sync a contact through Internet Accounts first.</Text>}
       {link.truncated&&<Text style={{color:colors.muted}}>Showing up to 500 contact choices.</Text>}
       {link.contacts.map(contact=>button(contact.label+(contact.ambiguous?' · Duplicate identifier':''),

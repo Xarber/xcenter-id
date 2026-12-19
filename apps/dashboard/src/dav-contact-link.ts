@@ -11,6 +11,10 @@ export function useDavContactLink(friend:string,request:Request){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const path='friends/'+encodeURIComponent(friend)+'/contact-link';
+  const bookLabel=info?.collections.find(item=>item.id===book)?.label??'';
+  // Friend links use one address book. Name it, and say when others exist.
+  const bookNote=bookLabel?'Choosing from your “'+bookLabel+'” address book.'+
+    ((info?.collections.length??0)>1?' Other address books aren’t used for friend links.':''):'';
 
   async function run(work:()=>Promise<void>){
     if(busy)return;
@@ -31,7 +35,7 @@ export function useDavContactLink(friend:string,request:Request){
     setTruncated(result.truncated);
   }
   return {
-    info,book,contacts,truncated,busy,error,
+    info,book,bookLabel,bookNote,contacts,truncated,busy,error,
     toggle:()=>run(async()=>{
       if(info){setInfo(undefined);setBook('');setContacts([]);}
       else await load();

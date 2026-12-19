@@ -12,6 +12,7 @@ export default function DavContactLink({friend}:{friend:string}){
         <button type="button" className="xc-button xc-secondary" disabled={link.busy} onClick={()=>void link.unlink()}>Unlink contact</button>
       </div>}
       <p>Privately associate this friend with a contact in your X-Center address book. Your friend won’t see your contact details.</p>
+      {link.bookNote&&<p className="xc-contact-book">{link.bookNote}</p>}
       {link.busy?<p role="status">Loading contacts…</p>:!link.contacts.length&&!link.error&&<p>No contacts available. Sync a contact through Internet Accounts first.</p>}
       {link.truncated&&<p>Showing up to 500 contact choices.</p>}
       {link.contacts.map(contact=><button type="button" className="xc-button xc-secondary xc-self-start"
