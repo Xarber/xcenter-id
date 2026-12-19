@@ -248,3 +248,17 @@ Review fixes (same branch):
 - The dashboard file picker for presentation libraries now offers `.key`.
 - API suite passes, with 6 legacy Office tests.
 - Not addressed: presentations saved with PowerPoint's "fast save" may list a slide twice.
+### 19 December 2026 · Advanced Data Protection · Data inventory (step 1) · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/adp-inventory`. Documentation only: no code, keys, data, builds or deployment changed.
+
+- `docs/reports/ADP_DATA_INVENTORY.md` lists every table the API stores across 9 SQLite files, which columns are encrypted and with which key, and what each means for ADP.
+- Main gaps found:
+  - Secure folders use the same files key as other files, so the PIN or passkey only gates access.
+  - Email addresses are stored in plaintext.
+  - Imported lyrics and hosted DAV objects keep unkeyed SHA-256 hashes of their content.
+  - Server keys are plain config values with no key ids or rotation.
+  - Profiles are written in plaintext when `profileKey` is missing.
+- Spot-checked against the code: secure folder keys, lyrics digests and DAV ETags.
+
+Not reviewed: production config file locations, whether the mail and identity `storageKey` values match, how many legacy plaintext rows exist, logs and the temporary-file mount.
