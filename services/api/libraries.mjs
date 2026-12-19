@@ -2,6 +2,7 @@
 import {crc32,inflateRawSync} from 'node:zlib';
 import sharp from 'sharp';
 import {applicationPackage} from './application-package.mjs';
+import {debianPackageDetails,macInstallerDetails,rpmPackageDetails,windowsExecutableDetails} from './installer-metadata.mjs';
 import {androidPackageFields,appleBundleFields,bundlePackageFields,appleIconNames,argbHex,icnsPng,normalizeApplePng,readPlist} from './app-metadata.mjs';
 import {isModelHeader} from './model-library.mjs';
 import {isVectorHeader} from './vector-library.mjs';
@@ -266,9 +267,9 @@ export function readZipMember(bytes,entries,name,limit){
 
 export const appPackagePreviewLimit=32*1024*1024;
 
-export async function appPackageDetails(header,name,readArchive){
+export async function appPackageDetails(header,name,readArchive,readRange){
   const info=applicationPackage(header,name);
-  if(!info?.archive)return info;
+  if(info&&!info.archive)return installerDetails(info,header,readArchive,readRange);
   const archive=readArchive?.();
   if(!archive)return info;
   const {entries}=readZipDirectory(archive,{includeLocations:true});
@@ -296,6 +297,35 @@ export async function appPackageDetails(header,name,readArchive){
   if(!plist)return info;
   const icon=await appleIcon(appleIconNames(plist),appleBundle.name.slice(0,-'Info.plist'.length),entries,archive);
   return {...info,...appleBundleFields(plist),...(icon?{icon}:{})};
+}
+
+const installerReaders=new Map([
+  ['Portable Executable',windowsExecutableDetails],['Debian package',debianPackageDetails],
+  ['RPM package',rpmPackageDetails],['Installer package',macInstallerDetails],
+]);
+
+// Installers that are not ZIP archives. RPM headers and the Debian control
+// archive sit at the start of the file. Installer resources of Windows programs
+// sit in the program image near the start, ahead of any appended payload. A
+// macOS package keeps its Distribution file at the end of the heap; it is
+// read as a range.
+async function installerDetails(info,header,readArchive,readRange){
+  const read=installerReaders.get(info.format);
+  if(!read)return info;
+  // Files over the preview limit are read from their first 8 MB. A file
+  // replaced mid-read only loses its details.
+  let details;
+  try{details=read(readArchive?.()??readRange?.(0,8*1024*1024)??header,readRange);}catch{}
+  if(!details)return info;
+  let icon;
+  try{
+    if(details.icon?.png)icon=(await iconPng(details.icon.png)).toString('base64');
+    else if(details.icon?.raw){
+      const {raw,width,height}=details.icon;
+      icon=(await sharp(raw,{raw:{width,height,channels:4}}).resize(128,128,{fit:'inside',withoutEnlargement:true}).png().toBuffer()).toString('base64');
+    }
+  }catch{}
+  return {...info,...(!info.architecture&&details.architecture?{architecture:details.architecture}:{}),...details.fields,...(icon?{icon}:{})};
 }
 
 const iconPixels=1024*1024;
