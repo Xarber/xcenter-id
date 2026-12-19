@@ -27,12 +27,18 @@ export function protectedTransport(issuer,send=globalThis.fetch.bind(globalThis)
   }
   return Object.freeze({
     async info(){return (await request('')).vault;},
+    async devices(){return (await request('/devices')).devices;},
+    async recovery(action,{id,device,nonce,signature,proof}){
+      if(!['prepare-recovery','recover-device'].includes(action))throw Error('Unknown recovery operation.');
+      return request('/'+action,{id,device,nonce,signature,proof});
+    },
     async rotation(action,{id,device,signature,nonce,offset,replacement,objects}){
       if(!['rotation-begin','rotation-read','rotation-write','rotation-commit'].includes(action))
         throw Error('Unknown rotation operation.');
       const body={id,device,signature};
       if(action==='rotation-begin'){
-        body.replacement={id:replacement.id,device:replacement.device,recovery:envelope(replacement.recovery)};
+        body.replacement={id:replacement.id,device:replacement.device,recovery:envelope(replacement.recovery),
+          authority:{signer:replacement.authority.signer,wrapped:envelope(replacement.authority.wrapped)}};
       }else{
         Object.assign(body,{nonce,offset});
         if(action==='rotation-write')body.objects=objects.map(row=>({

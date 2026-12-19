@@ -29,7 +29,7 @@ export function protectedVaultRoute({vault,accounts}){
       const input=await readJson(req,action==='rotation-write'?1100*1024:action==='rotate'?2*1024*1024+8192:action==='object'?134*1024:8192);
       const active=accounts.current(req);
       if(active?.owner!==owner||active.hash!==hash)return reply(403,{error:'Your session changed.'});
-      if((stagedActions.has(action)||['rotation-source','rotate','initialize','approve','request-device','pending','prepare-revoke','revoke-device'].includes(action))&&!accounts.recentlyConfirmed(req)){
+      if((stagedActions.has(action)||['prepare-recovery','recover-device','rotation-source','rotate','initialize','approve','request-device','pending','prepare-revoke','revoke-device'].includes(action))&&!accounts.recentlyConfirmed(req)){
         return reply(403,{error:'Confirm your identity for this protected storage action.'});
       }
       if(stagedActions.has(action)){
@@ -43,8 +43,16 @@ export function protectedVaultRoute({vault,accounts}){
       if(action==='rotate'){
         return vault.rotate(owner,input)?reply(200,{id:input.replacement.id}):reply(409,{error:'Rotation refused. Refresh protected storage.'});
       }
+      if(action==='prepare-recovery'){
+        const request=vault.prepareRecovery(owner,hash,input);
+        return request?reply(200,request):reply(409,{error:'Recovery unavailable.'});
+      }
+      if(action==='recover-device'){
+        return vault.recoverDevice(owner,hash,input)?reply(200,{id:input.id,device:input.device}):
+          reply(409,{error:'Device recovery refused.'});
+      }
       if(action==='initialize'){
-        const created=vault.create(owner,input.id,input.recovery,input.device);
+        const created=vault.create(owner,input.id,input.recovery,input.device,input.authority);
         return created?reply(201,{id:input.id}):reply(409,{error:'Protected vault could not be initialized.'});
       }
       if(action==='request-web'||action==='request-device'){

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The trusted manager holds the root. A reader receives only a scoped key.
 import {
-  createVault,createDeviceSigningKey,createDeviceStorageKey,createHandoffKey,
+  createVault,makeRecoveryAuthority,proveRecovery,createDeviceSigningKey,createDeviceStorageKey,createHandoffKey,
   deriveVaultScope,recoverVault,encryptObject,decryptObject,signObjectWrite,
   acceptDeviceHandoff,wrapDeviceHandoff,verifyApproval,signApproval,signDeviceClaim
 } from './crypto.mjs';
@@ -36,7 +36,7 @@ export async function prepareVault(issuer,confirmRecovery){
   const confirmed=await confirmRecovery(created.recoveryKey);
   const {deviceEnvelope}=await recoverVault(confirmed,created.recoveryEnvelope,root,storage);
   return {
-    registration:{id,recovery:created.recoveryEnvelope,device:signing.publicKey},
+    registration:{id,recovery:created.recoveryEnvelope,device:signing.publicKey,authority:await makeRecoveryAuthority(confirmed,root)},
     local:{id,issuer,storage,deviceEnvelope,signing}
   };
 }
@@ -188,4 +188,33 @@ export async function recoveryReader(issuer,info,code,namespace){
       return bytes;
     }
   });
+}
+
+// A separate explicit action replaces all previous device writers. Never run
+// automatically from a read-only recovery, a web grant or a regular sign-in.
+export async function recoverWriter({issuer,account,info,code,store,send,confirmReplacement,resume=false}){
+  const {id,authority}=info;
+  const root=rootScope(issuer,id);
+  check(authority,'This vault supports read-only recovery.');
+  const prior=resume?await store.load(issuer,account,id):null;
+  if(resume)check(prior?.issuer===issuer&&prior.id===id,'Missing local recovery device.');
+  const storage=prior?.storage??await createDeviceStorageKey();
+  const signing=prior?.signing??await createDeviceSigningKey();
+  const {deviceEnvelope}=await recoverVault(code,info.recovery,root,storage);
+  check(await confirmReplacement()===true,'Recovery canceled.');
+  const device=signing.publicKey;
+  const challenge=await send('prepare-recovery',{id,device});
+  check(challenge.id===id&&challenge.device===device&&Number.isSafeInteger(challenge.expires)&&
+    challenge.expires>Date.now()&&challenge.expires<=Date.now()+300000);
+  const signatures=await proveRecovery(code,root,authority,challenge,signing);
+  const local={issuer,id,storage,deviceEnvelope,signing};
+  const saved=prior??await store.enroll(account,local);
+  check(saved?.issuer===issuer&&saved.id===id&&saved.signing.publicKey===device);
+  // Check that the reopened binding decrypts under this recovery root.
+  const source=await protectedCollection(local,'private');
+  const probe=await source.write('recovery-check',1,crypto.getRandomValues(new Uint8Array(32)));
+  await (await protectedCollection(saved,'private')).read('recovery-check',probe);
+  const result=await send('recover-device',{id,device,nonce:challenge.nonce,...signatures});
+  check(result?.id===id&&result.device===device,'Check the active device before continuing.');
+  return saved;
 }

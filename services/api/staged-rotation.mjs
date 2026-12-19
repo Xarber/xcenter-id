@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // One bounded shadow copy per owner. The active vault remains the only source
 // for reads until a transaction rechecks the full manifest and promotes it.
-export function stagedRotation({db,query,now,issuer,transaction,activate,signer,vault,usage,namespaceAllowed,
+export function stagedRotation({db,query,now,issuer,transaction,activate,signer,vault,usage,namespaceAllowed,validAuthority,
   publicKey,validEnvelope,bytes,matchesSignature,requestId,envelopeSize}){
   db.exec(`
     CREATE TABLE IF NOT EXISTS protected_stages(
@@ -31,16 +31,16 @@ export function stagedRotation({db,query,now,issuer,transaction,activate,signer,
     const verify=(...fields)=>matchesSignature(key,signature,['xcenter-protected-v1',action,issuer,id,device,...fields]);
     query('DELETE FROM protected_stages WHERE expires<=?').run(now());
     if(action==='rotation-begin'){
-      const {id:next,recovery,device:target}=input.replacement??{};
+      const {id:next,recovery,device:target,authority}=input.replacement??{};
       if(next===id||bytes(next,32)?.length!==32||!publicKey(target)||signer(owner,target)||
         !validEnvelope(recovery,48)||bytes(recovery.data,48)?.length!==48||
-        !verify(next,target,recovery.iv,recovery.data))return null;
+        !validAuthority(authority)||!verify(next,target,recovery.iv,recovery.data,authority.signer,authority.wrapped.iv,authority.wrapped.data))return null;
       const total=count.get(owner).total;
       if(total>65536||usage.get(owner).bytes>256*1024*1024||!allowed(owner))return null;
       const nonce=requestId(),expires=now()+1800000;
       query('DELETE FROM protected_stages WHERE owner=?').run(owner);
       query('INSERT INTO protected_stages VALUES(?,?,?,?,?,?,?,0)').run(owner,nonce,session,device,expires,
-        JSON.stringify({id:next,recovery,device:target}),total);
+        JSON.stringify({id:next,recovery,device:target,authority}),total);
       query(`INSERT INTO protected_stage_objects
         SELECT owner,row_number() OVER(ORDER BY namespace,id)-1,namespace,id,revision,NULL
         FROM protected_objects WHERE owner=?`).run(owner);
@@ -59,7 +59,7 @@ export function stagedRotation({db,query,now,issuer,transaction,activate,signer,
       if(matched!==offset)return null;
       query(`UPDATE protected_objects AS o SET envelope=s.envelope FROM protected_stage_objects AS s
         WHERE o.owner=? AND o.owner=s.owner AND o.namespace=s.namespace AND o.id=s.id AND o.revision=s.revision`).run(owner);
-      activate(owner,next.id,next.recovery,next.device);
+      activate(owner,next.id,next.recovery,next.device,next.authority);
       return {id:next.id};
     }
     const rows=page.all(owner,offset,offset+pageSize);

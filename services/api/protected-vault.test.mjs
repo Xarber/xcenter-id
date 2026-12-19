@@ -366,11 +366,32 @@ test('HTTP vault rotation requires fresh proof and replaces every key and cipher
     return fetch('http://127.0.0.1:'+server.address().port+new URL(url).pathname,{
       ...options,headers:{...options.headers,origin:issuer,confirmed:'true'}});
   });
-  const next=await rotateVaultInPages({...options,local:saved,send:async(action,input)=>{
+  let code;
+  const next=await rotateVaultInPages({...options,local:saved,confirmRecovery:k=>code=k,send:async(action,input)=>{
     await request(action,input,403,false);
     return pages.rotation(action,{...input,plaintext:'private fixture'});
   }});
   assert.equal((await pages.info()).id,next.id);
+  const {recoverWriter}=await import('../../packages/protected-storage/client.mjs');
+  let binding;
+  const restore={issuer,account:owner,code,info:await pages.info(),confirmReplacement:()=>true,
+    store:{enroll:async(_,local)=>binding=structuredClone(local),load:async()=>structuredClone(binding)},
+    send:async(action,input)=>{
+      await request(action,input,403,false);
+      return pages.recovery(action,{...input,plaintext:'private fixture'});
+    }};
+  await assert.rejects(recoverWriter({...restore,send:(action,input)=>{
+    if(action==='recover-device')throw Error('Interrupted');
+    return restore.send(action,input);
+  }}),/Interrupted/);
+  assert.deepEqual((await pages.devices()).map(d=>d.signer),[next.signing.publicKey]);
+  await assert.rejects(recoverWriter({...restore,resume:true,send:async(action,input)=>{
+    const value=await restore.send(action,input);
+    if(action==='recover-device')throw Error('Lost acknowledgement');
+    return value;
+  }}),/Lost acknowledgement/);
+  assert.deepEqual((await pages.devices()).map(d=>d.signer),[binding.signing.publicKey]);
+  assert.deepEqual(new Uint8Array(await (await protectedCollection(binding,'app')).read('first',await scope.get('first'))),plain);
   assert.deepEqual(new Uint8Array(await (await protectedCollection(next,'app')).read('first',await scope.get('first'))),plain);
 });
 
@@ -419,4 +440,48 @@ test('multi-page rotation keeps old keys and bytes usable through failures and c
     assert.deepEqual(Buffer.from(await reader.read(name,record)),original);
     await assert.rejects(app.read(name,record));
   }
+});
+
+test('recovery requires both proofs, fresh enrollment and explicit replacement, then retires previous writers',async t=>{
+  const {recoverWriter}=await import('../../packages/protected-storage/client.mjs');
+  const issuer='https://identity.example.test',owner='synthetic';
+  let code,delay=0;
+  const vault=openProtectedVault({database:':memory:',issuer,canProtectAppData:()=>true,now:()=>Date.now()+delay});
+  t.after(()=>vault.close());
+  const {registration:r,local}=await prepareVault(issuer,k=>code=k);
+  assert.equal(vault.create(owner,r.id,r.recovery,r.device,{...r.authority,signer:'broken'}),false);
+  assert.ok(vault.create(owner,r.id,r.recovery,r.device,r.authority));
+  const writer=await protectedCollection(local,'private'),plain=randomBytes(10);
+  assert.ok(vault.putObject(owner,await writer.write('doc',1,plain)));
+  const info=vault.info(owner);
+  let replay,requests=0;
+  const options={issuer,account:owner,info,code,store:{enroll:async(_,next)=>structuredClone(next)},
+    confirmReplacement:()=>true,send:async(action,input)=>{
+      requests++;
+      assert.ok(!JSON.stringify(input).includes(code));
+      if(action==='prepare-recovery')return vault.prepareRecovery(owner,'session',input);
+      assert.equal(action,'recover-device');
+      assert.equal(vault.recoverDevice(owner,'other',input),false);
+      assert.equal(vault.recoverDevice(owner,'session',{...input,proof:input.signature}),false);
+      assert.equal(vault.recoverDevice(owner,'session',{...input,signature:input.proof}),false);
+      delay=301000;
+      assert.equal(vault.recoverDevice(owner,'session',input),false);
+      delay=0;
+      replay=input;
+      assert.ok(vault.recoverDevice(owner,'session',input));
+      return {id:input.id,device:input.device};
+    }};
+  await assert.rejects(recoverWriter({...options,code:randomBytes(32).toString('base64url')}));
+  await assert.rejects(recoverWriter({...options,info:{...info,authority:null}}));
+  await assert.rejects(recoverWriter({...options,confirmReplacement:()=>false}));
+  assert.equal(requests,0);
+  await assert.rejects(recoverWriter({...options,store:{enroll:async()=>null}}));
+  assert.equal(requests,1);
+  assert.ok(vault.putObject(owner,await writer.write('doc',2,plain)));
+  const recovered=await recoverWriter(options);
+  assert.equal(vault.recoverDevice(owner,'session',replay),false);
+  const next=await protectedCollection(recovered,'private');
+  assert.deepEqual(Buffer.from(await next.read('doc',vault.object(owner,'private','doc'))),plain);
+  assert.equal(vault.putObject(owner,await writer.write('doc',3,plain)),false);
+  assert.ok(vault.putObject(owner,await next.write('doc',3,plain)));
 });

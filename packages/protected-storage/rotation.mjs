@@ -42,6 +42,7 @@ export async function rotateVault({account,local,store,confirmRecovery,send}){
   const objects=await rewrap(snapshot.objects,local,saved);
   const {id:newId,recovery,device:newDevice}=registration;
   const message=['xcenter-protected-v1','rotate',issuer,id,device,newId,newDevice,recovery.iv,recovery.data,
+    registration.authority.signer,registration.authority.wrapped.iv,registration.authority.wrapped.data,
     objects.map(o=>[o.namespace,o.id,o.revision,o.envelope.iv,o.envelope.data])];
   const signature=encode(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},signing.privateKey,
     new TextEncoder().encode(JSON.stringify(message))));
@@ -66,7 +67,8 @@ export async function rotateVaultInPages({account,local,store,confirmRecovery,se
     signal?.throwIfAborted();
     return send(action,{id,device,signature,...payload});
   }
-  const {nonce,total}=await signed('rotation-begin',[next,target,recovery.iv,recovery.data],{replacement:registration});
+  const {nonce,total}=await signed('rotation-begin',[next,target,recovery.iv,recovery.data,
+    registration.authority.signer,registration.authority.wrapped.iv,registration.authority.wrapped.data],{replacement:registration});
   if(typeof nonce!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(nonce)||!Number.isSafeInteger(total)||total<0||total>65536)
     throw Error('Invalid rotation manifest.');
   let offset=0;
