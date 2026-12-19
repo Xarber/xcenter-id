@@ -9376,3 +9376,11 @@ All entries below are **Queued** in request order for web, desktop and native. V
 ### 19 December 2026 · Viewer batch
 
 - **AUTHN-359 · In Progress.** Add mouse orbit, wheel and pinch zoom and touch pan to models and vector previews, a package card with description above icon-led fields, rendered PowerPoint layouts with swipe carousel, uniform picker and floating navigation, icons for all library types and bounded fullscreen audio sizing. Check web, desktop and native with samples. Complete this active batch alongside AUTHN-354 through 358 per user request.
+
+### 19 December 2026 · User-requested checkpoint · 48f35e6
+
+AUTHN-354 through 359 are **Implemented**, pending verification. This supersedes the queued statuses above. Stopped at user request with reported usage at 10%, window and reset time unavailable. User reported a newly failed run. **Next action** identify its workflow, revision and failing step before retrying. No build, promotion or deployment requested at this checkpoint.
+
+- 354–358. Aligned DAV and friend actions, month grid and event editing, contacts CRUD and friend linking, item maps, Mark as here, grouped permissions, reading history and notification settings. Chrome exercised item and friend flows and synthetic create forms. Hosted DAV tests covered writes, stale tags, ownership and field preservation. Still check a connected calendar/address book client, reverse friend links, narrow layouts and native interactions.
+- 359. Shared gesture surfaces, package cards, slide layouts and carousel, kind icons and audio sizing. Chrome exercised sample GLB orbit, wheel and simulated pinch, SVG zoom, IPA and PPTX navigation including drag. Check native and desktop gestures, fullscreen music, complex decks and offline layouts. Legacy presentation fidelity remains limited.
+- TypeScript clean, dashboard 145 passed, API 196 passed with HEVC decoder test skipped. Chrome offline worksheet check passed. UADS validator blocked by missing Python jsonschema. No device or production validation. Preserve unrelated work in the other checkout.
