@@ -386,3 +386,13 @@ Next, reconcile any independent offline and vault work before promotion. Native 
 PR #1 merged at 6861a0c. After workflow startup failure, e24b069 granted the reusable desktop workflow read access to Actions metadata. [Release build 50545400351](https://github.com/Xarber/xcenter-id/actions/runs/50545400351) passed source quality and dashboard signing. Verified signed sequence 100002001, staged matching API and deployed e24b069 with e5f302b as rollback. Public revision, OpenID issuer and unauthenticated file rejection passed. The backup service now accepts the fixed stage directory alongside randomized staging names with the same ownership and write protection. Fresh verified backups passed before and after cutover.
 
 Pending verification of all eight installer jobs, mobile signing, candidate collection and device tests. Publication and OTA activation remain separate.
+
+### 19 December 2026 · Dashboard follow-up after 1.11.0
+
+All entries below are **Queued** in request order for web, desktop and native. Verify narrow and wide layouts and native interactions before closing.
+
+- **AUTHN-354 · Internet Accounts.** Right-align the CalDAV and CardDAV server copy buttons consistently with each other and the mail settings.
+- **AUTHN-355 · Calendar.** Keep an actual calendar visible throughout the Calendar page. Build a full calendar mini-app around the hosted CalDAV data, including date navigation and creating, viewing, editing and deleting events. Verify changes in a connected client.
+- **AUTHN-356 · Contacts.** Make Contacts a full mini-app for the single hosted address book with search, details, create, edit and delete. Verify CardDAV synchronization.
+- **AUTHN-357 · Tracked items and alerts.** Redesign cross-app access as grouped permission controls with clear app identities and read/write scope. Move account notifications to a proper preferences section in main Settings. Always display known locations inline on an interactive map, with a small Open in Maps action. Remove the OpenStreetMap reveal button. Replace Update with Mark as here, requesting confirmation before using current location. Keep battery app/plugin-managed and mark stale readings in yellow. Show history as compact timestamped reading rows instead of duplicate item cards. Preserve sharing and item-specific alerts.
+- **AUTHN-358 · Friend links.** Align and vertically center Link to X-Center contact beside the other friend actions. Add Link to friend to the contact editor in AUTHN-356. Reuse the same relationship from both directions and test linking, unlinking and duplicate prevention.
