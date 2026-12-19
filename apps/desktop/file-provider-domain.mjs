@@ -63,12 +63,13 @@ export function createProviderDomain({client, authorized, name}) {
       const item = {
         id:entry.id, parent, name:filename, directory, size:entry.size ?? 0,
         modified:entry.updated ?? entry.created ?? null,
-        canCreate:directory && (personal || record?.[1] === 'collection'),
-        canReplace:!directory && (personal || !!entry.editable),
-        canReparent:personal,
-        canRename:personal || !!app?.[2] && !!entry.editable,
-        canDelete:!directory && (personal || !!entry.editable),
-        metadataVersion:digest([parent,filename,entry.icon,entry.manageable,entry.editable,entry.revision,entry.updated,entry.created]),
+        canCreate:directory && (personal || record?.[1] === 'collection' || !!entry.canUpload),
+        canReplace:!directory && (personal || (app?!!entry.writable:!!entry.editable)),
+        canReparent:personal || !!app && !!entry.writable,
+        canRename:personal || !!(app?.[2]||app?.[3]) && !!entry.editable,
+        canDelete:!directory ? personal || !!entry.editable : !!app?.[3] && !!entry.editable,
+        metadataVersion:digest([parent,filename,entry.icon,entry.manageable,entry.editable,entry.writable,
+          entry.canUpload,entry.canCreate,entry.revision,entry.updated,entry.created]),
         contentVersion:directory ? 'directory' : String(entry.revision ?? entry.sha256 ?? digest([entry.size,entry.created])),
       };
       catalog.set(item.id, {id:item.id,parent,item,entry});
@@ -145,10 +146,10 @@ export function createProviderDomain({client, authorized, name}) {
         throw problem(403, 'Cannot create an item here.');
       }
       const parentID = parent === root ? undefined : parent;
-      if (!directory && containerId(parent)) throw problem(403, 'New binary app files must originate in the app.');
+      if (directory && containerId(parent) && !destination.entry.canCreate) throw problem(403, 'This app does not allow folders here.');
       if (directory && recordId(parent)) throw problem(403, 'Record collections cannot contain subfolders.');
       if (!directory && recordId(parent) && (!recordFilename.test(name) || !body || size === 0)) throw problem(422, 'A record requires JSON contents.');
-      return mutate(parent,signal,() => directory ? client.write.mkdir(parentID,name,signal) :
+      return mutate(parent,signal,() => directory ? client.write.mkdir(parentID,name,signal,{binary:!!containerId(parent)}) :
         client.write.put(parentID,name,undefined,size,body,signal));
     },
     async replace(id, version, metadata, body, size, signal) {
@@ -165,7 +166,9 @@ export function createProviderDomain({client, authorized, name}) {
       const {item, entry} = await currentItem(id,signal);
       verifyVersion(item,version,metadata);
       const destination = await currentItem(parent,signal);
-      if (!item.canRename || (parent !== item.parent && (!item.canReparent || !destination.item.canCreate || containerId(parent) || recordId(parent))) ||
+      const sourceApp=containerId(id),destinationApp=containerId(parent);
+      if (!item.canRename || (parent !== item.parent && (!item.canReparent || !destination.item.canCreate ||
+          sourceApp?.[1]!==destinationApp?.[1] || recordId(parent))) ||
           !destination.item.directory || typeof name !== 'string' || name.length < 1 ||
           name.length > 200 || /[/\\:\x00-\x1f]/.test(name) || name === '.' || name === '..') {
         throw problem(403, 'This item cannot be moved.');
@@ -178,9 +181,9 @@ export function createProviderDomain({client, authorized, name}) {
     async remove(id, version, metadata, signal) {
       const {item, entry} = await currentItem(id,signal);
       verifyVersion(item,version,metadata);
-      // The sync extension cannot safely recurse across protected or unseen descendants.
-      if (!item.canDelete || item.directory) throw problem(403, 'Remove folders using the account manager.');
-      await mutate(item.parent,signal,() => client.write.remove({...entry,directory:false},signal));
+      // App-folder removal is nonrecursive. The server verifies that the folder is empty.
+      if (!item.canDelete) throw problem(403, 'Remove folders using the account manager.');
+      await mutate(item.parent,signal,() => client.write.remove({...entry,directory:item.directory},signal));
     },
     async changes(parent, anchor, signal) {
       await check();

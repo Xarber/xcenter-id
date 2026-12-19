@@ -1,0 +1,135 @@
+name: Distribute verified installers
+
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Stable requires the same signed dashboard to be live
+        type: choice
+        options: [nightly, stable]
+        default: nightly
+      publish:
+        description: Publish a verified candidate as a GitHub release
+        type: boolean
+        default: false
+
+concurrency:
+  group: xcenter-id-public-installer-publication
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  resolve:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.candidate.outputs.run }}
+      attempt: ${{ steps.candidate.outputs.attempt }}
+      revision: ${{ steps.candidate.outputs.revision }}
+    steps:
+      - name: Locate a complete installer candidate for the exact main revision
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+            if jq -e --arg revision "$GITHUB_SHA" '
+              any(.[][]; .draft == false and .target_commitish == $revision and
+                (.tag_name | test("^(stable|nightly)-[1-9][0-9]*-[1-9][0-9]*-[0-9a-f]{12}$")) and
+                (.assets | length) == 12 and any(.assets[]; .name == "distribution.json"))
+            ' "$RUNNER_TEMP/releases.json" >/dev/null; then
+              echo "Installers for this source revision are already published." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/production-release.yml/runs" \
+            -f branch=main -f status=success -f head_sha="$GITHUB_SHA" -F per_page=20 > "$RUNNER_TEMP/runs.json"
+          jq -r --arg repo "$GITHUB_REPOSITORY" --arg revision "$GITHUB_SHA" '
+            [.workflow_runs[] | select(
+              .head_repository.full_name == $repo and .head_branch == "main" and .head_sha == $revision and
+              .path == ".github/workflows/production-release.yml" and .status == "completed" and
+              .conclusion == "success" and (.event == "push" or .event == "workflow_dispatch")
+            )][] | [.id, .run_attempt] | @tsv
+          ' "$RUNNER_TEMP/runs.json" > "$RUNNER_TEMP/runs.tsv"
+          while IFS=$'\t' read -r run attempt; do
+            [[ "$run" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ ]]
+            name="X-Center-ID-release-candidate-$GITHUB_SHA-$attempt"
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" -f name="$name" > "$RUNNER_TEMP/artifacts.json"
+            if jq -e --arg name "$name" 'any(.artifacts[]; .name == $name and .expired == false)' "$RUNNER_TEMP/artifacts.json" >/dev/null; then
+              printf 'run=%s\nattempt=%s\nrevision=%s\n' "$run" "$attempt" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done < "$RUNNER_TEMP/runs.tsv"
+          echo "No verified installer candidate for the current main revision." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then exit 1; fi
+
+  candidate:
+    needs: resolve
+    if: needs.resolve.outputs.run != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the installers and compiled native build numbers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.resolve.outputs.run }}
+          ATTEMPT: ${{ needs.resolve.outputs.attempt }}
+          REVISION: ${{ needs.resolve.outputs.revision }}
+          CHANNEL: ${{ inputs.channel || 'nightly' }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" > "$RUNNER_TEMP/production-run.json"
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "X-Center-ID-release-candidate-$REVISION-$ATTEMPT" \
+            --dir "$RUNNER_TEMP/release-candidate"
+          python3 scripts/collect-release-candidate.py --verify "$RUNNER_TEMP/release-candidate" \
+            "$RUNNER_TEMP/production-run.json" "$GITHUB_REPOSITORY"
+          build_tools="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          python3 scripts/nightly-distribution.py "$RUNNER_TEMP/release-candidate" \
+            "${build_tools%/*}/aapt" "$build_tools" "$GITHUB_REPOSITORY" "$CHANNEL" > "$RUNNER_TEMP/distribution.json"
+          mv "$RUNNER_TEMP/distribution.json" "$RUNNER_TEMP/release-candidate/"
+      - uses: actions/upload-artifact@v4
+        if: >-
+          (inputs.channel != 'stable' && vars.XID_NIGHTLY_PUBLICATION == 'enabled' &&
+            (github.event_name == 'schedule' || inputs.publish)) ||
+          (inputs.channel == 'stable' && vars.XID_STABLE_PUBLICATION == 'enabled' && inputs.publish)
+        with:
+          name: verified-nightly-installers
+          path: ${{ runner.temp }}/release-candidate/
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    needs: [resolve, candidate]
+    if: >-
+      (inputs.channel != 'stable' && vars.XID_NIGHTLY_PUBLICATION == 'enabled' &&
+        (github.event_name == 'schedule' || inputs.publish)) ||
+      (inputs.channel == 'stable' && vars.XID_STABLE_PUBLICATION == 'enabled' && inputs.publish)
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.channel == 'stable' && 'stable-distribution' || 'nightly-distribution' }}
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-nightly-installers
+          path: ${{ runner.temp }}/nightly
+      - name: Publish only a complete verified GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          XID_DISTRIBUTION_CHANNEL: ${{ inputs.channel || 'nightly' }}
+        run: bash scripts/publish-nightly.sh "$RUNNER_TEMP/nightly"

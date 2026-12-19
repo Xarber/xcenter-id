@@ -8,6 +8,7 @@ import {
   mkdir,
   readdir,
   writeFile,
+  readFile,
   unlink,
   symlink,
   rm
@@ -947,4 +948,133 @@ test('malformed activation state prevents cache garbage collection',async t=>{
   );
 
   await store.inspect(candidate.digest);
+});
+
+test('diagnostics never alter activation state',async t=>{
+  const {root,store}=await fixture(t);
+
+  const first=await install(
+    store,release('1.9.13','first',runtime,keys.privateKey,1)
+  );
+
+  const second=await install(
+    store,release('1.9.13','second',runtime,keys.privateKey,2)
+  );
+
+  const third=await store.stage(
+    release('1.9.13','third',runtime,keys.privateKey,3)
+  );
+
+  const statePath=join(root,'state.json');
+
+  const before=await readFile(statePath);
+
+  const diagnostic=await store.diagnosticSnapshot(
+    third.digest
+  );
+
+  assert.equal(diagnostic.active.digest,second.digest);
+  assert.equal(diagnostic.rollback.digest,first.digest);
+  assert.equal(diagnostic.downloaded.digest,third.digest);
+
+  assert.equal(diagnostic.active.sequence,2);
+  assert.equal(diagnostic.rollback.sequence,1);
+  assert.equal(diagnostic.downloaded.sequence,3);
+
+  assert.equal(diagnostic.active.verified,true);
+  assert.equal(diagnostic.rollback.verified,true);
+  assert.equal(diagnostic.downloaded.verified,true);
+
+  assert.equal(diagnostic.trial,null);
+  assert.equal(diagnostic.highWater.sequence,2);
+
+  assert.deepEqual(
+    await readFile(statePath),
+    before
+  );
+
+  await store.beginTrial(third.digest);
+
+  const beforeTrial=await readFile(statePath);
+
+  const pending=await store.diagnosticSnapshot(
+    third.digest
+  );
+
+  assert.equal(pending.active.digest,second.digest);
+  assert.equal(pending.trial.digest,third.digest);
+  assert.equal(pending.highWater.sequence,3);
+
+  assert.deepEqual(
+    await readFile(statePath),
+    beforeTrial
+  );
+});
+
+test('diagnostics identify corrupt bundles without repairing or activating them',async t=>{
+  const {root,store}=await fixture(t);
+
+  const candidate=await install(
+    store,release()
+  );
+
+  const statePath=join(root,'state.json');
+  const before=await readFile(statePath);
+
+  await writeFile(
+    join(
+      root,'bundles',candidate.digest,
+      'web','index.html'
+    ),
+    'corrupt'
+  );
+
+  const diagnostic=await store.diagnosticSnapshot();
+
+  assert.equal(
+    diagnostic.active.digest,
+    candidate.digest
+  );
+
+  assert.equal(
+    diagnostic.active.verified,
+    false
+  );
+
+  assert.equal(
+    diagnostic.downloaded.verified,
+    false
+  );
+
+  assert.deepEqual(
+    await readFile(statePath),
+    before
+  );
+
+  await assert.rejects(
+    store.inspect(candidate.digest)
+  );
+});
+
+test('diagnostics do not reset malformed persistent state',async t=>{
+  const {root,store}=await fixture(t);
+
+  await store.stage(release());
+
+  const statePath=join(root,'state.json');
+
+  const corrupt=Buffer.from(
+    '{"format":2,"unexpected":true}\n'
+  );
+
+  await writeFile(statePath,corrupt);
+
+  await assert.rejects(
+    store.diagnosticSnapshot()
+  );
+
+  assert.deepEqual(
+    await readFile(statePath),
+    corrupt
+  );
 });

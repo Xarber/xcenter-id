@@ -14,6 +14,96 @@ input::after{content:"";position:absolute;left:2px;top:2px;width:18px;height:18p
 input:checked{background:#2479ee}input:checked::after{transform:translateX(16px)}
 input:focus-visible{outline:2px solid Highlight;outline-offset:4px}input:disabled{opacity:.55;cursor:wait}
 #version,#message{margin-top:14px}#message{color:CanvasText} @media(prefers-reduced-motion:reduce){input,input::after{transition:none}}
+
+#version{
+  border:0;background:none;color:GrayText;
+  padding:12px 0;margin-top:8px;
+  font:inherit;cursor:default;
+  text-align:left;width:100%;
+}
+#version:focus-visible{
+  outline:2px solid Highlight;
+  border-radius:8px;
+}
+#otaDiagnostics{
+  border:0;padding:0;margin-top:24px;
+}
+.ota-heading{
+  display:flex;align-items:center;
+  gap:12px;margin-bottom:16px;
+}
+.ota-heading h2{
+  margin:0;font-size:19px;
+  letter-spacing:-.3px;
+}
+.ota-heading>div{flex:1;min-width:0}
+.ota-card{
+  margin-bottom:12px;
+  padding:15px;
+  border:1px solid color-mix(
+    in srgb,CanvasText 15%,transparent
+  );
+  border-radius:13px;
+  background:color-mix(
+    in srgb,CanvasText 3%,Canvas
+  );
+}
+.ota-title{
+  display:flex;align-items:center;
+  justify-content:space-between;
+  gap:10px;font-weight:650;
+  margin-bottom:8px;
+}
+.ota-description{
+  font-size:12px;
+  color:GrayText;
+  margin-bottom:10px;
+}
+.ota-row{
+  display:grid;
+  grid-template-columns:110px minmax(0,1fr);
+  align-items:start;
+  gap:12px;
+  padding:8px 0;
+  border-top:1px solid color-mix(
+    in srgb,CanvasText 10%,transparent
+  );
+}
+.ota-row>span:first-child{color:GrayText}
+.ota-value{
+  overflow-wrap:anywhere;
+  user-select:text;
+  font-size:12px;
+}
+.ota-mono{
+  font-family:ui-monospace,SFMono-Regular,monospace;
+}
+.ota-verified{
+  color:#16835a;font-size:11px;
+  font-weight:650;
+}
+.ota-button{
+  border:1px solid color-mix(
+    in srgb,CanvasText 18%,transparent
+  );
+  border-radius:9px;
+  background:color-mix(
+    in srgb,CanvasText 6%,Canvas
+  );
+  color:CanvasText;
+  padding:9px 13px;
+  font:inherit;
+  cursor:pointer;
+}
+.ota-button:disabled{opacity:.5;cursor:wait}
+.ota-footer{
+  display:flex;gap:8px;
+  justify-content:flex-end;
+  margin-top:14px;
+}
+@media(prefers-color-scheme:dark){
+  .ota-verified{color:#75d7ae}
+}
 </style>
 <h1>Desktop settings</h1>
 <p>Keep your account files available in Finder.</p>
@@ -23,7 +113,22 @@ input:focus-visible{outline:2px solid Highlight;outline-offset:4px}input:disable
 <label><div><strong>Open at login</strong><p>Launch X-Center ID when you sign in to your Mac.</p></div><input id="startup" type="checkbox" role="switch" disabled></label>
 <div class="status"><div><strong>Finder connection</strong><p id="status" role="status">Checking account volumes…</p></div></div>
 </section>
+<section id="otaDiagnostics" hidden aria-label="Update diagnostics">
+  <div class="ota-heading">
+    <div>
+      <h2>Update diagnostics</h2>
+      <p>Installed and downloaded dashboard bundles</p>
+    </div>
+    <button class="ota-button" id="otaRefresh">Refresh</button>
+  </div>
+  <div id="otaCards"></div>
+  <p id="otaStatus" role="status"></p>
+  <div class="ota-footer">
+    <button class="ota-button" id="otaCopy">Copy diagnostics</button>
+  </div>
+</section>
 <p id="version"></p>
+<button class="ota-button" id="otaToggle" type="button" aria-controls="otaDiagnostics" aria-expanded="false">Update diagnostics</button>
 <p id="message" role="alert" hidden></p>
 <script src="./desktop-settings.js"></script>
 </html>

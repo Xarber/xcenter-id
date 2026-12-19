@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {canCacheDashboardRead,sanitizeDashboardRead} from './offline-dashboard-data.ts';
+
+test('allow saved message views but exclude raw messages, attachments, search and credentials',()=>{
+  const path='inbox/00000000-0000-4000-8000-000000000001';
+  assert.ok(canCacheDashboardRead(path+'/view'));
+  for(const key of [path,path+'/attachments/0',path+'/view?html=true','inbox?q=private','inbox/../view','files/secure/reset','protected-vault','login/options'])
+    assert.equal(canCacheDashboardRead(key),false);
+});
+test('offline profile retains the inline avatar without unrelated response properties',()=>{
+  const profile={avatar:'data:image/jpeg;base64,AA=='};
+  const sessionExpiresAt=12345678;
+  const snapshot=sanitizeDashboardRead('me',{account:{profile,picture:'raw'},sessionExpiresAt,token:'private'});
+  assert.deepEqual(snapshot,{account:{profile},sessionExpiresAt});
+  assert.equal(sanitizeDashboardRead('me',{account:{profile},sessionExpiresAt,locked:true}),null);
+});
+
+import {deletedMessageViews} from './offline-dashboard-data.ts';
+test('only permanent inbox deletion invalidates the corresponding message views',()=>{
+  const id='00000000-0000-4000-8000-000000000001';
+  const data={ids:[id,id,'../me',null]};
+  assert.deepEqual(deletedMessageViews('inbox','DELETE',data),['inbox/'+id+'/view']);
+  assert.deepEqual(deletedMessageViews('inbox','PATCH',data),[]);
+  assert.deepEqual(deletedMessageViews('apps','DELETE',data),[]);
+});
+test('a server-confirmed missing message expires the local copy, but outages retain it',()=>{
+  const path='inbox/00000000-0000-4000-8000-000000000001/view';
+  assert.deepEqual(deletedMessageViews(path,'GET',undefined,404),[path]);
+  assert.deepEqual(deletedMessageViews(path,'GET',undefined,503),[]);
+  assert.deepEqual(deletedMessageViews('me','GET',undefined,404),[]);
+});
+
+import {messageCacheQueue} from './offline-dashboard-data.ts';
+test('mail removal waits for in-flight writes and prevents a late response restoring a deleted message',async()=>{
+  const cache=messageCacheQueue(),events=[];
+  const old=cache.revision();
+  let finish;
+  const gate=new Promise(resolve=>{finish=resolve;});
+  void cache.save(old,async()=>{await gate;events.push('saved');});
+  await Promise.resolve();
+  const removed=cache.remove(async()=>{events.push('removed');});
+  finish();
+  await removed;
+  await cache.save(old,async()=>events.push('stale'));
+  await cache.save(cache.revision(),async()=>{throw new Error('disk full');});
+  await cache.save(cache.revision(),async()=>events.push('new'));
+  assert.deepEqual(events,['saved','removed','new']);
+});
+
+test('offline dashboard includes snapshot lists but excludes restore actions and shared tracking locations',()=>{
+  assert.equal(canCacheDashboardRead('app-backups/xid-123'),true);
+  assert.equal(canCacheDashboardRead('app-backups/xid-123/restore'),false);
+  assert.equal(canCacheDashboardRead('tracked-items?id=1'),false);
+  const own={client:'abc',actor:'abc',data:{battery:75},alerts:{pending:true}};
+  const saved=sanitizeDashboardRead('tracked-items',{items:[own,{...own,from:'friend'},{data:{location:'private'}}],apps:[],events:[{pending:true}]});
+  assert.equal(saved.items.length,1);
+  assert.equal(saved.items[0].data.battery,75);
+  assert.equal(saved.items[0].alerts,undefined);
+  assert.deepEqual(saved.events,[]);
+});
+
+test('the offline container preference snapshot contains only the two display flags',()=>{
+  const path='file-container-preferences';
+  const display={showAll:true,developerRecords:false};
+  assert.ok(canCacheDashboardRead(path));
+  assert.deepEqual(sanitizeDashboardRead(path,{...display,session:'private'}),display);
+  assert.equal(sanitizeDashboardRead(path,{showAll:true}),null);
+  assert.equal(canCacheDashboardRead('file-containers/records'),false);
+});

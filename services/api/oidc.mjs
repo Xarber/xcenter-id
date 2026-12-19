@@ -1,9 +1,12 @@
+import {mailboxHost,maskedHost} from './service-domains.mjs';
 import {appEmailPolicy,emailRestrictionLabels,permitsAppEmail} from './app-email-policy.mjs';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { errors, interactionPolicy, Provider } from 'oidc-provider';
 import { openOidcStore } from './oidc-store.mjs';
 import {appApprovalPath,approvalDetails,approvalJson,createAppApprovals,returnToNativeReview} from './app-approval.mjs';
 import { libraryPermissions } from './libraries.mjs';
+import {trackingPermissions} from './tracked-items.mjs';
+import {davPermissions} from './dav-accounts.mjs';
 
 const deviceGrant = 'urn:ietf:params:oauth:grant-type:device_code';
 const deviceCodePattern = /^[A-Z0-9]{6}$/;
@@ -13,6 +16,7 @@ const filePermissions = {
   files_write: ['Read and write account files','List, download, add and delete your own files and folders.'],
   shared_files_read: ['Read files shared with you','List and download files other people currently share with you.'],
   ...libraryPermissions,
+  ...davPermissions,...trackingPermissions,
 };
 const fileScopes=Object.keys(filePermissions);
 const overviewScope='account_overview';
@@ -22,7 +26,7 @@ const trustedPermissions={
   [manageScope]:['Manage account settings','Read linked app permissions, turn off optional grants, and change which parts of your profile are public.'],
 };
 const trustedScopes=Object.keys(trustedPermissions);
-const sensitiveScopes=[manageScope,'files_write'];
+const sensitiveScopes=['tracked_write','tracked_read_all','tracked_write_all',manageScope,'files_write','calendars_write','contacts_write'];
 const accountPermissions = ['profile','app_data','email','age_range','friends','offline_access',...fileScopes,...trustedScopes];
 
 function approveScopes(grant, scopes) {
@@ -186,7 +190,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
   const clientsStorage = new StorageAdapter('Client');
   const selections = new Adapter('ClaimSelection');
   const requiresEmail=brand=>!!brand?.requiresEmail||appEmailPolicy(brand).length>0;
-  const classifyEmail=address=>mail?.emailKind?.(address)??(address.endsWith('@hme.xcenter.it')?'masked':address.endsWith('@mail.xcenter.it')?'primary':'verified');
+  const classifyEmail=address=>mail?.emailKind?.(address)??(address.endsWith(('@'+maskedHost))?'masked':address.endsWith(('@'+mailboxHost))?'primary':'verified');
   function eligibleEmails(person,policy){
     return person.emails.filter(item=>item.verified!==0&&permitsAppEmail(policy,classifyEmail(item.address),
       !policy.includes('deny_removed_email')||classifyEmail(item.address)==='verified'||!!mail?.resolveRecipient?.(item.address)));
@@ -196,7 +200,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const policy=appEmailPolicy(brand);
     const selection=await selections.find(grantId);
     if(selection?.primary){
-      const address=person.username+'@mail.xcenter.it';
+      const address=person.username+('@'+mailboxHost);
       return mail&&permitsAppEmail(policy,'primary')&&(!policy.length||!selection.address||selection.address===address)?address:undefined;
     }
     if(selection?.premium||selection?.alias||selection?.privateAddress){
@@ -672,7 +676,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
         if (selected === 'masked' && !alias && !premium) return render(res,'<h1>Hide My Email is unavailable</h1>',409);
         if(selected==='primary'&&!mail)return render(res,'<h1>Select a verified address</h1>',400);
         const primary=selected==='primary';
-        const email = selected==='current'?sharedEmail:premium || alias || (primary?person.username+'@mail.xcenter.it':selected);
+        const email = selected==='current'?sharedEmail:premium || alias || (primary?person.username+('@'+mailboxHost):selected);
         if (selected!=='current' && email && !alias && !premium && !primary && !person.emails.some(({address}) => address === email)) return render(res,'<h1>Select a verified address</h1>',400);
         if(appData&&brand?.local&&input.get('confirm-unsecure')!=='yes')return render(res,'<h1>Confirm unsecure app access</h1><p>Confirm the warning in the authorization form.</p>',400);
         const dataChanged=appData&&applicationData?.authorize(active.owner,client.client_id,input.getAll('data-permission'));
@@ -728,6 +732,13 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const developer=brand?.owner&&accounts.identity(brand.owner);
     const developerProfile=brand?.owner?registry.developer(brand.owner):null;
     const developerName=developerProfile?.name||brand?.developerName||developer?.username||'X-Center';
+    const describeScope=scope=>{
+      const permission=filePermissions[scope]??trustedPermissions[scope];
+      if(!['tracked_read','tracked_write'].includes(scope))return permission;
+      const names=(applicationData?.trackingTargets?.(active.owner,client.client_id)??[])
+        .filter(row=>scope==='tracked_read'||row.mode==='write').map(row=>native?row.label:escape(row.label));
+      return [permission[0],permission[1]+(names.length?' Selected sources — '+names.join(', '):' No sources selected yet.')];
+    };
     const incremental=!!existingGrant;
     const requiredNote='This app requires this info to work.';
     const activeDataPermissions=appData?(applicationData?.permissions(active.owner)??[]).filter(item=>item.destination===client.client_id&&item.enabled):[];
@@ -745,12 +756,12 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       if(showFriends||previouslyAllowed('friends'))permissions.push(scopeRow('friends','Friends list','Share accepted friends and identify those who already use this app.',!showFriends));
       if(showOffline||previouslyAllowed('offline_access'))permissions.push(scopeRow('offline_access','Stay signed in','Let this app renew your session while you use it.',!showOffline,previouslyAllowed('offline_access')||!incremental));
       for(const scope of [...fileScopes,...showTrusted]){
-        if(scopes.has(scope)||previouslyAllowed(scope))permissions.push(scopeRow(scope,...(filePermissions[scope]??trustedPermissions[scope]),!scopes.has(scope)));
+        if(scopes.has(scope)||previouslyAllowed(scope))permissions.push(scopeRow(scope,...describeScope(scope),!scopes.has(scope)));
       }
       if(ownsStorage)permissions.push({label:'Private app storage',description:'This app can save and access your records in its own storage.',fixed:true,enabled:true});
       const emailChoices=chooseEmail?[
         ...(!requiredEmail?[{value:'',label:'Do not share an email address'}]:[]),
-        ...(offerPrimary?[{value:'primary',label:person.username+'@mail.xcenter.it'}]:[]),
+        ...(offerPrimary?[{value:'primary',label:person.username+('@'+mailboxHost)}]:[]),
         ...(offerMasked?[{value:'masked',label:'Hide My Email'}]:[]),
         ...selectableEmails.map(({address})=>({value:address,label:address})),
       ]:null;
@@ -857,7 +868,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
         ${requiredAge||!showAge&&existingScopes.has('age_range')?fixed('age','Age range',requiredAge?requiredNote:''):''}
         ${showFriends?`<li><label class="permission-toggle">${glyph('user')}<span>Friends list<small>Share accepted friends and identify those who already use this app.</small></span><input type="checkbox" role="switch" name="permission" value="friends" aria-label="Friends list"${existingScopes.has('friends')?' checked':''}></label></li>`:existingScopes.has('friends')?fixed('user','Friends list'):''}
         ${showOffline?`<li><label class="permission-toggle">${glyph('id')}<span>Stay signed in<small>Let this app renew your session while you use it.</small></span><input type="checkbox" role="switch" name="permission" value="offline_access" aria-label="Stay signed in"${existingScopes.has('offline_access')||!incremental?' checked':''}></label></li>`:existingScopes.has('offline_access')?fixed('id','Stay signed in'):''}
-        ${fileScopes.filter(scope=>scopes.has(scope)||previouslyAllowed(scope)).map(scope=>permissionRow(scope,'records',filePermissions[scope])).join('')}
+        ${fileScopes.filter(scope=>scopes.has(scope)||previouslyAllowed(scope)).map(scope=>permissionRow(scope,'records',describeScope(scope))).join('')}
         ${ownsStorage?fixed('records','Private app storage','This app can save and access your records in its own storage.'):''}
         ${!chooseEmail&&sharedEmail?fixed('mail','Email address',escape(sharedEmail)+(requiredEmail?` · ${requiredNote}`:'')):''}
       </ul>
@@ -869,7 +880,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       ${chooseEmail&&!emailUnavailable ? `<fieldset><legend>Email address to share</legend>
       ${requiredEmail?'':`<label><input type="radio" name="email" value=""${sharedEmail?'':' checked'}>Do not share an email address</label>`}
       ${sharedEmail?`<label><input type="radio" name="email" value="current" checked>Keep sharing ${escape(sharedEmail)}</label>`:''}
-      ${offerPrimary?`<label><input type="radio" name="email" value="primary"${needsEmailSelection?' required':''}>X-Center ID · ${escape(person.username)}@mail.xcenter.it</label>`:''}
+      ${offerPrimary?`<label><input type="radio" name="email" value="primary"${needsEmailSelection?' required':''}>X-Center ID · ${escape(person.username)}@${mailboxHost}</label>`:''}
       ${offerMasked?`<label><input type="radio" name="email" value="masked"${needsEmailSelection?' required':''}>Hide My Email</label>`:''}
       ${selectableEmails.map(({address}) => `<label><input type="radio" name="email" value="${escape(address)}"${needsEmailSelection?' required':''}>${escape(address)}</label>`).join('')}
       </fieldset>` : ''}
@@ -1003,6 +1014,16 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       const issued=new Set(access.scope?.split(' '));
       if(!scopes.some(scope=>fileScopes.includes(scope)&&current.has(scope)&&issued.has(scope)))return null;
       return {owner:access.accountId,client:access.clientId,scopes:new Set([...issued].filter(scope=>current.has(scope)))};
+    },
+    async davAccess(token){
+      const access=await provider.AccessToken.find(token);
+      if(!access?.accountId||!registry?.has(access.clientId)||
+        accounts.linkedGrant(access.accountId,access.clientId)!==access.grantId)return null;
+      const grant=await activeGrant(access);
+      const current=new Set(grant?.getOIDCScope().split(' '));
+      const issued=new Set(access.scope?.split(' '));
+      const scopes=new Set(Object.keys(davPermissions).filter(scope=>current.has(scope)&&issued.has(scope)));
+      return scopes.size?{owner:access.accountId,client:access.clientId,grant:access.grantId,scopes}:null;
     },
     async profileAvatar(token) {
       const access=await provider.AccessToken.find(token);

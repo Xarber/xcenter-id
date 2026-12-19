@@ -5,7 +5,7 @@ import {useConfirmDialog} from './dialog-model';
 import {accountMessage} from './account-locale';
 import type {MailMessage,PrivateAddress} from './mail-message';
 import {formatBytes} from './storage-summary';
-import {api,fileAsBase64,type Account} from './web-account';
+import {api,webOffline,previewDashboardReads,fileAsBase64,type Account} from './web-account';
 import {MailboxList,folderLabel,type MailFolder,type MailSummary,type MailboxResult,type MailChange} from './MailboxList.web';
 
 const notice=(error:unknown)=>error instanceof Error?error.message:'Could not complete this action.';
@@ -13,6 +13,7 @@ const date=(value:number)=>new Date(value).toLocaleString(undefined,{dateStyle:'
 const mailLocation=()=>/^\/mail\/([0-9a-f-]{36})$/.exec(window.location.pathname)?.[1]??null;
 
 export default function MailPage({ account }:{account:Account}) {
+  const offline=webOffline();
   const confirmAction=useConfirmDialog();
   const [data,setData]=useState<MailboxResult|null>(null);
   const [folder,setFolder]=useState('INBOX');
@@ -85,16 +86,21 @@ export default function MailPage({ account }:{account:Account}) {
     const controller=new AbortController();
     setLoading(true);setFailure('');
     const params=new URLSearchParams({...query,folder,offset:String(offset)});
+    const cancel=previewDashboardReads(['inbox?'+params],([saved])=>setData(saved));
     void api('inbox?'+params,undefined,'GET',controller.signal).then(result=>{
       if(controller.signal.aborted)return;
       if(offset&&offset>=result.total){setOffset(Math.max(0,Math.floor((result.total-1)/50)*50));return;}
       setData(result);
     }).catch(error=>{if(!controller.signal.aborted)setFailure(notice(error));})
-      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
-    return ()=>controller.abort();
-  },[folder,query,offset,revision,account.canReceiveMail,account.canSendMail]);
+      .finally(()=>{cancel();if(!controller.signal.aborted)setLoading(false);});
+    return ()=>{cancel();controller.abort();};
+  },[offline,folder,query,offset,revision,account.canReceiveMail,account.canSendMail]);
   useEffect(()=>{
-    if(account.canReceiveMail)void api('mail/aliases').then(result=>{setAliases(result.aliases);setPremiumAliases(result.premium);}).catch(()=>{});
+    if(!account.canReceiveMail)return;
+    const apply=(result:any)=>{setAliases(result.aliases);setPremiumAliases(result.premium);};
+    const cancel=previewDashboardReads(['mail/aliases'],([data])=>apply(data));
+    void api('mail/aliases').then(apply).catch(()=>{}).finally(cancel);
+    return cancel;
   },[account.canReceiveMail]);
   useEffect(()=>{
     const element=dialog.current;
@@ -120,17 +126,19 @@ export default function MailPage({ account }:{account:Account}) {
   useEffect(()=>{
     if(!messageId)return;
     let current=true;
-    void api('inbox/'+messageId+'/view').then(message=>{
+    const path='inbox/'+messageId+'/view';
+    const cancel=previewDashboardReads([path],([message])=>setLoaded({id:messageId,message}));
+    void api(path).then(message=>{
       if(!current)return;
-      setLoaded({id:messageId,message});
-      if(!message.flags?.includes('\\Seen')&&message.folder!=='Drafts'){
+      cancel();setLoaded({id:messageId,message});
+      if(!offline&&!message.flags?.includes('\\Seen')&&message.folder!=='Drafts'){
         void api('inbox/'+messageId,{action:'read',enabled:true},'PATCH').then(({updated})=>{
           if(updated){setLoaded(previous=>previous?.id===messageId?{...previous,message:{...previous.message,flags:[...new Set([...(previous.message.flags??[]),'\\Seen'])]}}:previous);refreshMail();}
         }).catch(error=>{if(current)setStatus(notice(error));});
       }
     }).catch(error=>{if(current)setStatus(notice(error));});
-    return ()=>{current=false;};
-  },[messageId]);
+    return ()=>{current=false;cancel();};
+  },[messageId,offline]);
 
   function returnToInbox() {
     if(!visible.current)return;

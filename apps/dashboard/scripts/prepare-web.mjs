@@ -24,24 +24,37 @@ const cache = 'authnjs-static-' + digest.digest('hex').slice(0, 16);
 await writeFile(join(root, 'service-worker.js'), `
 const CACHE = ${JSON.stringify(cache)};
 const ASSETS = ${JSON.stringify(['/', ...assets])};
-const ACCOUNT_PAGE = /^\\/(?:dashboard|profile|devices|security|apps|permissions|storage|files|friends|mail|mail-clients|settings|developer|admin|support|signin|signup)(?:\\/|$)/;
+const ACCOUNT_PAGE = /^\\/(?:dashboard|profile|devices|security|apps|permissions|storage|files|friends|items|calendar|contacts|mail|mail-clients|settings|developer|admin|support|signin|signup)(?:\\/|$)/;
+self.addEventListener('push',event=>event.waitUntil(self.registration.showNotification('X-Center ID',{
+  body:'You have an account or tracked item update. Open your dashboard for details.',icon:'/authnjs-192.png'
+})));
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow('/dashboard'));
+});
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS))));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('authnjs-static-') && key !== CACHE).map(key => caches.delete(key))))));
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (event.request.mode === 'navigate' && (url.pathname === '/changelog' || url.pathname.startsWith('/changelog/') || url.pathname === '/docs' || url.pathname.startsWith('/docs/'))) {
-    event.respondWith(fetch(event.request).catch(async () => {
-      const cache = await caches.open(CACHE);
-      return await cache.match('/') ?? Response.error();
-    }));
-    return;
-  }
-  if (event.request.mode === 'navigate' && ACCOUNT_PAGE.test(url.pathname)) {
-    event.respondWith(fetch(event.request).catch(async () => {
-      const cache = await caches.open(CACHE);
-      return await cache.match('/offline.html') ?? Response.error();
-    }));
+  // Never wait on an unresponsive origin before painting an installed shell.
+  // The account API independently revalidates the session and refreshes data.
+  if (event.request.mode === 'navigate' && (
+    ACCOUNT_PAGE.test(url.pathname) || url.pathname === '/' ||
+    (url.pathname === '/offline-downloads' && !url.search) ||
+    /^\\/(?:docs|changelog)(?:\\/|$)/.test(url.pathname)
+  )) {
+    const auth = /^\\/(?:signin|signup)(?:\\/|$)/.test(url.pathname) ||
+      ['continue','addAccount','request'].some(key => url.searchParams.has(key)) ||
+      (url.pathname === '/' && !!url.search);
+    if (auth) return;
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE).catch(() => null);
+      const shell = await cache?.match('/').catch(() => null);
+      if (shell) return shell;
+      try { return await fetch(event.request); }
+      catch { return await cache?.match('/offline.html') ?? Response.error(); }
+    })());
     return;
   }
   if (url.search || !ASSETS.includes(url.pathname)) return;

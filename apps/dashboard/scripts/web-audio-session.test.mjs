@@ -205,6 +205,38 @@ test('audio survives preview subscription changes',async t=>{
   assert.equal(f.controller.getSnapshot().time,47);
 });
 
+test('offline playback uses authorized local audio and releases it on account switch',async t=>{
+  const audio=new FakeAudio();
+  const requests=[];
+  let releases=0;
+  const controller=new WebAudioSession({
+    createAudio:()=>audio,
+    mediaSession:()=>null,
+    createMetadata:value=>value,
+    online:()=>false,
+    request:async path=>{requests.push(path);throw new Error('Offline');},
+    offlineQueue:async (owner,folder)=>{
+      assert.equal(owner,'owner');
+      assert.equal(folder,libraryId);
+      return [tracks[0]];
+    },
+    offlineSource:async (owner,folder,id)=>{
+      assert.deepEqual([owner,folder,id],['owner',libraryId,tracks[0].id]);
+      return {url:'blob:downloaded-track',expires:Date.now()+60_000,sha256:'verified',dispose:()=>{releases++;}};
+    }
+  });
+  t.after(()=>controller.setScope(null));
+  controller.setScope('owner');
+  controller.open({libraryId,kind:'music',tracks},tracks[0].id,true);
+  assert.equal(await controller.verify(),true);
+  assert.equal(audio.src,'blob:downloaded-track');
+  assert.deepEqual(requests,[]);
+
+  controller.setScope('another-owner');
+  assert.equal(releases,1);
+  assert.equal(audio.src,'');
+});
+
 test('favorites queue advances without adding nonfavorites',async t=>{
   const f=fixture(t);
 

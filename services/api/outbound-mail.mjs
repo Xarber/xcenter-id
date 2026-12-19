@@ -1,3 +1,4 @@
+import {mailboxHost} from './service-domains.mjs';
 import {isUsername} from './identity-profile.mjs';
 import { composeContent } from './mail-compose.mjs';
 import nodemailer from 'nodemailer';
@@ -6,8 +7,8 @@ const recipientPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[
 
 export function createOutboundMail(config,{limits,deliverLocal,allowSender,senderName,saveSent,receiveSignIn}={}) {
   if (!config?.userSubmission && !config?.localDelivery) return null;
-  const domain = config.mailboxDomain ?? 'mail.xcenter.it';
-  if(!['mail.xcenter.it','xcenter.it'].includes(domain)||!config.inboundDomains?.includes(domain)){
+  const domain = config.mailboxDomain ?? mailboxHost;
+  if(![mailboxHost,'xcenter.it'].includes(domain)||!config.inboundDomains?.includes(domain)){
     throw new Error('Invalid user SMTP submission domain');
   }
   const options={requireTLS:true,connectionTimeout:8000,greetingTimeout:8000,socketTimeout:12000,
@@ -19,7 +20,7 @@ export function createOutboundMail(config,{limits,deliverLocal,allowSender,sende
     upstream=nodemailer.createTransport({...options,host,port,secure:port===465,auth:{user,pass:password}});
   }
   const local=config.localDelivery?nodemailer.createTransport({...options,host:config.localDelivery.host,
-    port:config.localDelivery.port??25,secure:false,tls:{servername:'mail.xcenter.it'}}):null;
+    port:config.localDelivery.port??25,secure:false,tls:{servername:mailboxHost}}):null;
   const rates = new Map();
   let minute=0, total=0;
 
@@ -58,7 +59,7 @@ export function createOutboundMail(config,{limits,deliverLocal,allowSender,sende
       rate.count++;
       total++;
       const message={from:fromHeader,to:recipient,subject,...content};
-      const isSignIn=recipient.toLowerCase()==='verify@mail.xcenter.it'&&subject.startsWith('X-Center ID email sign-in ');
+      const isSignIn=recipient.toLowerCase()===('verify@'+mailboxHost)&&subject.startsWith('X-Center ID email sign-in ');
       const deliverDirectly=!external&&deliverLocal;
       let raw;
       try {

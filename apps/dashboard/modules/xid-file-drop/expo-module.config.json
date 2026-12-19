@@ -7,6 +7,7 @@
     "modules": [
       "XIDFileDropModule",
       "XIDPdfModule",
+      "XIDItemMapModule",
       "XIDIncomingDocumentModule"
     ],
     "appDelegateSubscribers": [
@@ -16,6 +17,7 @@
   "android": {
     "modules": [
       "it.xcenter.id.drop.XIDFileDropModule",
+      "it.xcenter.id.drop.XIDItemMapModule",
       "it.xcenter.id.drop.XIDPdfModule"
     ]
   }

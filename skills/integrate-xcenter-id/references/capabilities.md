@@ -43,6 +43,14 @@ Use the discovery document's `userinfo_endpoint` after sign-in. Check that UserI
 3. Wire changes through the app’s existing data entry points. Use stable record IDs and revision checks, handle offline retries and conflicts, and isolate caches and queues per signed-in account. Stop sync on logout or revoked consent. Never use the backend-wide key as a fallback for a user who declined.
 4. When the request is for **another app** to read those categories, configure shared collections on the publisher, declare the exact collections and labels on the requesting app, and use the issuer’s individual cross-app consent controls. Test opt-in, category denial, enabling later, offline retry, account switching and revoked access using synthetic records.
 
+## Calendars and contacts
+
+Request the specific calendar or contacts read/write scope your app needs. The user must also choose which DAV collections to share in X-Center ID Settings. Use the delegated SDK and the current resource ETag for writes. Friend-to-contact links remain private to the account or device. See the [DAV contract](https://github.com/Xarber/xcenter-id/blob/testing/docs/DAV.md).
+
+## Account-holder access to app files
+
+App containers support cumulative Browseable, Editable and Writable grants on files, folders and libraries. Use the linked user's app-data client to set folder flags explicitly and call the SDK's root access method only when the account holder should be able to create entries at the root. Keep private app state outside Writable folders. Existing individual file grants and destination grants have different effects. See the [app container contract](https://github.com/Xarber/xcenter-id/blob/testing/docs/APP_CONTAINER_FILES.md).
+
 ## Dedicated app storage
 
 Activate the registration and obtain app verification from an administrator. Open **Developer → your app → Manage app storage**. For backend-owned content such as app configuration or a catalog, generate a backend key after the passkey prompt. Save it once to the backend's secret store. Only the backend uses this key. Rotating or revoking it ends access for the old key. It cannot impersonate a user.
@@ -98,3 +106,16 @@ Use **App configuration** to export and copy the current version 1 JSON before c
 In Developer Apps → Permissions → Email address eligibility, a verified active registration can require an active verified address and independently exclude X-Center ID mailboxes or Hide My Email addresses. Request the standard `email` scope. The hosted authorization screen names the restrictions, filters address choices and blocks approval when there is no eligible address. Direct the user to the profile link to add and verify an address and then restart the app's authorization.
 
 Treat missing eligibility or an invalid refresh as an interactive reauthorization requirement. After it succeeds, fetch UserInfo and update the verified email on the existing product account identified by validated `iss` and pairwise `sub`. Keep that identity stable and preserve its records. Resolve email conflicts explicitly and require the current issuer credential wherever the product depends on the eligible email. Hosted X-Center ID records keep their existing account and app keys.
+
+## Library favorites in development
+
+Read `favorite` on each authorized account or app file in a listing and on its individual metadata response. It describes current library membership. Ordinary files return false. A favorite change leaves the file ID and SHA-256 unchanged, so refresh metadata independently of content. Older servers and incoming share descriptors may omit the field. Treat omission as unknown. Do not copy the sender’s preference into a recipient’s account or request write permission to read it.
+
+```js
+const { files } = await user.files.list({ folder: folderId });
+const favorites = files.filter(item => item.favorite === true);
+const current = await user.files.get(fileId);
+const marked = current.favorite === true;
+```
+
+Swift, Kotlin and Dart clients read the same JSON property from list entries and `getFile` or `getAppFile` results. A delegated read does not grant favorite mutation, access to secure folders or access to another app's data.

@@ -8,6 +8,7 @@ import {
   eligibleDestinations,
   type DestinationPickerProps
 } from './file-destinations';
+import {accountMessage} from './account-locale';
 
 type PickerColors={
   ink:string;
@@ -40,14 +41,28 @@ export default function DestinationPicker({
   current,
   incoming=false,
   busy=false,
-  actionLabel='Move here',
+  actionLabel=accountMessage('dpMoveHere','Move here'),
   onConfirm,
   onCancel,
-  colors
-}:DestinationPickerProps&{colors:PickerColors}){
-  const [location,setLocation]=useState<string|null>(
+  colors,
+  selectedLocation,
+  onLocationChange,
+  hideActions=false
+}:DestinationPickerProps&{
+  colors:PickerColors;
+  selectedLocation?:string|null;
+  onLocationChange?:(id:string|null)=>void;
+  hideActions?:boolean;
+}){
+  const [localLocation,setLocalLocation]=useState<string|null>(
     current??null
   );
+
+  const location=onLocationChange
+    ?selectedLocation??null
+    :localLocation;
+
+  const setLocation=onLocationChange??setLocalLocation;
 
   const eligible=eligibleDestinations(
     folders,items,incoming
@@ -88,7 +103,7 @@ export default function DestinationPicker({
     }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Parent folder"
+        accessibilityLabel={accountMessage('dpParentFolder','Parent folder')}
         disabled={busy||!active}
         onPress={()=>setLocation(active?.parent??null)}
         style={{padding:8,opacity:active?1:0.4}}>
@@ -96,7 +111,7 @@ export default function DestinationPicker({
           size={20} color={colors.accent}/>
       </Pressable>
 
-      {crumb('Your files',null)}
+      {crumb(accountMessage('fiYourFiles','Your files'),null)}
 
       {path.map(folder=>
         <View key={folder.id} style={{
@@ -115,7 +130,7 @@ export default function DestinationPicker({
         <Pressable
           key={folder.id}
           accessibilityRole="button"
-          accessibilityLabel={'Open '+folder.name}
+          accessibilityLabel={accountMessage('dpOpen','Open {name}').replace('{name}',()=>folder.name)}
           disabled={busy}
           onPress={()=>setLocation(folder.id)}
           style={{
@@ -150,17 +165,17 @@ export default function DestinationPicker({
             color={colors.muted} size={17}/>
         </Pressable>
       ):<Text style={{color:colors.muted,padding:12}}>
-        No compatible subfolders.
+        {accountMessage('dpNoSubfolders','No compatible subfolders.')}
       </Text>}
     </View>
 
     <Text numberOfLines={2} style={{color:colors.muted}}>
-      Destination: <Text style={{
+      {accountMessage('dpDestination','Destination:')} <Text style={{
         color:colors.ink,fontWeight:'600'
-      }}>{active?.name??'Your files'}</Text>
+      }}>{active?.name??accountMessage('fiYourFiles','Your files')}</Text>
     </Text>
 
-    <View style={{flexDirection:'row',gap:10}}>
+    {!hideActions&&<View style={{flexDirection:'row',gap:10}}>
       {onCancel&&<Pressable
         accessibilityRole="button"
         disabled={busy}
@@ -171,7 +186,7 @@ export default function DestinationPicker({
           borderRadius:10,borderWidth:1,
           borderColor:colors.line
         }}>
-        <Text style={{color:colors.ink}}>Cancel</Text>
+        <Text style={{color:colors.ink}}>{accountMessage('cancel','Cancel')}</Text>
       </Pressable>}
 
       <Pressable accessibilityRole="button"
@@ -188,6 +203,6 @@ export default function DestinationPicker({
           {actionLabel}
         </Text>
       </Pressable>
-    </View>
+    </View>}
   </View>;
 }

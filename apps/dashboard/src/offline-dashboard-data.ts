@@ -1,0 +1,71 @@
+import {accountMessage} from './account-locale.ts';
+const readableSections=new Set([
+  'me','file-container-preferences','activity','tracked-items','calendar','contacts','devices','connected-apps','apps','data-grants','friends','friends/records',
+  'files/shared','profile/visibility','username-change','mail/clients','mail/aliases','dav-accounts'
+]);
+
+export function canCacheDashboardRead(path:string){
+  if(readableSections.has(path)||/^app-backups\/[a-zA-Z0-9_-]{1,100}$/.test(path))return true;
+  if(/^inbox\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/view$/.test(path))return true;
+  if(!path.startsWith('inbox?')||path.length>320)return false;
+  const query=new URLSearchParams(path.slice(6));
+  const folder=query.get('folder')??'INBOX';
+  const offset=query.get('offset')??'0';
+  return /^(INBOX|Sent|Archive|Drafts|Trash|Junk)$/i.test(folder)&&
+    /^(0|50|100)$/.test(offset)&&!query.get('q');
+}
+
+export function sanitizeDashboardRead(path:string,result:unknown){
+  if(path==='file-container-preferences'){
+    const prefs=result as {showAll?:unknown;developerRecords?:unknown};
+    if(typeof prefs?.showAll!=='boolean'||typeof prefs.developerRecords!=='boolean')return null;
+    return {showAll:prefs.showAll,developerRecords:prefs.developerRecords};
+  }
+  if(path==='tracked-items'){
+    const listing=result as {items?:Array<Record<string,unknown>>;apps?:unknown[]};
+    if(!Array.isArray(listing?.items)||!Array.isArray(listing.apps))return null;
+    // Do not retain friends' locations, notification state or grants.
+    const items=listing.items.filter(item=>!('from' in item)&&typeof item.client==='string'&&typeof item.actor==='string')
+      .map(({id,client,revision,updated,actor,data})=>({id,client,revision,updated,actor,data}));
+    return {items,apps:listing.apps,events:[],pushKey:'',friends:[],grants:[]};
+  }
+  if(path!=='me')return result;
+  const response=result as {account?:Record<string,unknown>;sessionExpiresAt?:number;locked?:boolean};
+  if(!response?.account||response.locked||!Number.isSafeInteger(response.sessionExpiresAt))return null;
+  const account={...response.account};
+  // This account snapshot is for UI presentation. Never persist credentials
+  // or server-side management sessions with the offline profile.
+  delete account.picture;
+  return {account,sessionExpiresAt:response.sessionExpiresAt};
+}
+
+export const requiresConnection=()=>accountMessage('offlineNeedsConnection','This action needs an internet connection.');
+export const unavailableOffline=()=>accountMessage('offlinePageUnsaved','Open this page while connected to see its saved information offline.');
+
+export function deletedMessageViews(path:string,method:string,payload:unknown,status?:number){
+  if(method==='GET'&&status===404&&path.endsWith('/view')&&canCacheDashboardRead(path))return [path];
+  if(method!=='DELETE'||path!=='inbox'||!payload||typeof payload!=='object'||!('ids' in payload)||!Array.isArray(payload.ids))return [];
+  return [...new Set(payload.ids.filter((id):id is string=>typeof id==='string')
+    .map(id=>'inbox/'+id+'/view').filter(canCacheDashboardRead))];
+}
+
+// Serialise only message cache operations. A deletion invalidates requests
+// started before it and runs after writes already inside the storage bridge.
+export function messageCacheQueue(){
+  let generation=0;
+  let pending=Promise.resolve();
+  function enqueue(action:()=>Promise<unknown>){
+    pending=pending.then(action).then(()=>{},()=>{});
+    return pending;
+  }
+  return {
+    revision:()=>generation,
+    save(revision:number,write:()=>Promise<unknown>){
+      return enqueue(async()=>{if(revision===generation)await write();});
+    },
+    remove(erase:()=>Promise<unknown>){
+      generation++;
+      return enqueue(erase);
+    },
+  };
+}

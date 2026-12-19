@@ -1,3 +1,4 @@
+import {verificationSender} from './service-domains.mjs';
 import {accountMessage} from './account-mail.mjs';
 import { randomBytes, createHash } from 'node:crypto';
 import nodemailer from 'nodemailer';
@@ -8,7 +9,7 @@ const addressPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-
 export function createVerificationMailer(config,limits) {
   if (!config) return null;
   const from = config.from?.toLowerCase();
-  if (!/^[a-z0-9-]+@(?:management\.|mail\.)?xcenter\.it$/.test(from ?? '') ||
+  if (!verificationSender.test(from ?? '') ||
       ['support@xcenter.it','xarber@xcenter.it','schoolmanager@xcenter.it'].includes(from) ||
       !config.host || !config.user || !config.password) {
     throw new Error('Invalid X-Center verification sender configuration');

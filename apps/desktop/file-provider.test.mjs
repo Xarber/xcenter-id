@@ -129,3 +129,32 @@ test('File Provider keeps stable IDs across listings and gives distinct names to
   domain.close();
   await assert.rejects(domain.snapshot('root'),{status:401});
 });
+
+test('File Provider advertises app creation and replacement only for the corresponding grants', async () => {
+  const appFile=app+':'+file;
+  let rootWritable=false,writable=false;
+  const client={
+    list:async id=>id===app?{
+      folders:[],files:[{id:appFile,name:'App file.txt',editable:true,writable,revision:'r1'}],
+    }:{folders:[{id:app,name:'Fixture',canUpload:rootWritable,canCreate:rootWritable}],files:[]},
+    write:{},
+  };
+  const domain=createProviderDomain({client,authorized:()=>true,name:'account'});
+  try{
+    const first=await domain.snapshot('root');
+    assert.equal(first.items[0].canCreate,false);
+    const readOnly=await domain.snapshot(app);
+    assert.equal(readOnly.items[0].canRename,true);
+    assert.equal(readOnly.items[0].canReplace,false);
+    assert.equal(readOnly.items[0].canReparent,false);
+
+    rootWritable=true;
+    writable=true;
+    domain.invalidate();
+    const rootChange=await domain.changes('root',first.anchor);
+    assert.equal(rootChange.updates[0].canCreate,true);
+    const itemChange=await domain.changes(app,readOnly.anchor);
+    assert.equal(itemChange.updates[0].canReplace,true);
+    assert.equal(itemChange.updates[0].canReparent,true);
+  }finally{domain.close();}
+});

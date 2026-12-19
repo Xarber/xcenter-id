@@ -1,5 +1,7 @@
 # AuthNJS replacement API
 
+[Tracked items](TRACKED_ITEMS.md) covers app permissions, updates, history, sharing and alerts.
+
 The maintained identity and storage provider runs under `services/api`. Use the [hosted developer guide](https://id.xcenter.it/docs) and [SDK reference](https://id.xcenter.it/docs/sdk) for app integration.
 
 ## Implemented HTTP contracts
@@ -77,3 +79,34 @@ For an in-app photo viewer, first-party `GET /account/files/:id?preview=full` re
 See [Photo libraries](PHOTO_LIBRARIES.md) for `PATCH /account/files/folders/:id` with the exclusive `kind` field (photos/regular), atomic type validation and authenticated JPEG rendition behavior. These management operations are not delegated SDK permissions.
 
 Desktop management uses `POST /account/reauth/desktop` and `POST /account/reauth/desktop/status` for an account-bound, short-lived one-use confirmation. A folder-scoped proof may be issued for a desktop folder ticket; it cannot be redeemed as ordinary account reauthentication or transferred to a different folder/session. Existing native confirmation remains separate. Desktop folder requests/status/cancellation use the existing first-party `/account/files/finder` route; cross-account or stale tickets are rejected. Browser confirmation requires same-origin mutation intent, and no app or Finder credentials can redeem a scoped browser proof.
+
+## Library favorites in development
+
+Read `favorite` on each authorized account or app file in a listing and on its individual metadata response. It describes current library membership. Ordinary files return false. A favorite change leaves the file ID and SHA-256 unchanged, so refresh metadata independently of content. Older servers and incoming share descriptors may omit the field. Treat omission as unknown. Do not copy the sender’s preference into a recipient’s account or request write permission to read it.
+
+```js
+const { files } = await user.files.list({ folder: folderId });
+const favorites = files.filter(item => item.favorite === true);
+const current = await user.files.get(fileId);
+const marked = current.favorite === true;
+```
+
+Swift, Kotlin and Dart clients read the same JSON property from list entries and `getFile` or `getAppFile` results. A delegated read does not grant favorite mutation, access to secure folders or access to another app's data.
+
+## Dashboard reads
+
+Authenticated GET requests to `/account/calendar` and `/account/contacts` return `{items: […]}` with resource ID and title plus start and location or email and phone. GET `/account/me` accepts `X-XID-Avatar: inline` for the dashboard's account-scoped offline profile. These routes do not replace delegated app APIs.
+
+## Dashboard preview and queued upload changes in testing
+
+A first-party Files listing includes detected `libraryKind` on ordinary file rows. A supported standalone file can use the existing read-only preview requests without joining a library. A library item can request `?thumbnail=1` for a bounded base64 JPEG in `preview`. Unsupported formats, unavailable covers, busy renderers and files above the 16 MiB thumbnail limit need a fallback. Photos keep their existing rendition route. The dashboard does not expose preview endpoints to delegated apps.
+
+For queued first-party uploads the dashboard supplies `queuedOwner` on reservation, chunk write and commit. The server verifies the active account and destination on those writes. Keep using the normal delegated SDK upload methods in integrated apps.
+
+### Library archive imports
+
+Owner uploads of a [library archive](APP_CONTAINER_FILES.md#ordinary-account-library-archives) to ordinary Files use the validated upload filename without its final `.library` suffix. The server validates all members before inserting the library in one transaction. Finder uses the resumable upload endpoint and receives its transfer ID as the new folder ID. Web clients should use the folder ID returned by completion. Retrying completion with the same mount returns the same folder. A name conflict returns 409, an invalid archive or name returns 422 and oversized transfers return 413. Finder's preliminary empty write stays local until the real upload.
+
+The dashboard can request `?thumbnail=1` for supported app-container library items under the same visibility rules as their originals. The API rechecks the live session, file version and library access after rendering. PDF thumbnails use the first page via a bounded Poppler process in the photo runtime. Keep a fallback when the renderer is unavailable.
+
+An owner can query the resumable upload status after a lost archive import response. A matching completion receipt reports `committed: true`. Avoid restarting an upload after an ambiguous commit failure.

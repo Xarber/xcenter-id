@@ -524,6 +524,47 @@ export function createBundleStore({
   }
 
   return Object.freeze({
+    diagnosticSnapshot(downloadedDigest=null){
+      return exclusive(async()=>{
+        // Read-only: do not recover, initialize, prune,
+        // activate, repair or rewrite persistent state.
+
+        const state=await loadState();
+
+        async function describe(digest){
+          if(!digest)return null;
+
+          try{
+            const value=await inspect(digest);
+
+            return {
+              digest:value.digest,
+              revision:value.manifest.revision,
+              version:value.manifest.version,
+              sequence:value.manifest.sequence,
+              source:value.source,
+              verified:true
+            };
+          }catch{
+            return {
+              digest,
+              verified:false
+            };
+          }
+        }
+
+        return {
+          active:await describe(state.active),
+          rollback:await describe(state.previous),
+          trial:await describe(state.trial),
+          downloaded:await describe(
+            downloadedDigest??state.highWater?.digest
+          ),
+          highWater:state.highWater
+        };
+      });
+    },
+
     state(){
       return exclusive(async()=>{
         await initialize();

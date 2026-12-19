@@ -285,7 +285,7 @@ test('browser can switch only among its own saved sessions and self-deletion pre
   const database=join(dir,'accounts.sqlite');
   const origin='https://id.example.test';
   const purged=[];
-  const service=createAccounts({database,origin,purgeAccount:owner=>purged.push(owner)});
+  const service=createAccounts({database,origin,profileKey:Buffer.alloc(32,3),purgeAccount:owner=>purged.push(owner)});
   const db=new DatabaseSync(database);
   const timestamp=Date.now();
   const first='a'.repeat(43),second='b'.repeat(43),old='c'.repeat(43);
@@ -305,6 +305,12 @@ test('browser can switch only among its own saved sessions and self-deletion pre
     assert.equal((await call('activity','')).status,401);
     const {events}=await (await call('activity',cookies)).json();
     assert.equal(events.length,99);
+    const stored=db.prepare("SELECT subject,detail FROM account_activity WHERE owner='one'").get();
+    assert.equal(stored.subject,null);
+    assert.ok(!stored.detail.includes('Fixture app')&&!stored.detail.includes('friends'));
+    const devices=await (await call('devices',cookies)).json();
+    assert.ok(devices.devices[0].label);
+    assert.notEqual(db.prepare('SELECT label FROM account_devices WHERE id=?').get(devices.devices[0].id).label,devices.devices[0].label);
     assert.ok(events.every(event=>event.subject==='Fixture app'&&event.detail.added[0]==='friends'));
     assert.ok(events[0].id>events.at(-1).id);
     const otherActivity=await (await call('activity','__Host-authnjs='+second)).json();

@@ -1,3 +1,4 @@
+import {primaryAddress,mailboxHost} from './service-domains.mjs';
 import {
   isNativeCallbackScheme,
   nativeCallbackURL,
@@ -11,6 +12,7 @@ import { openEmailSignIn } from './email-signin.mjs';
 import {matchAdminQuery} from './admin-search.mjs';
 import {deviceCodePattern,deviceCookie,openNativeDeviceHandoff} from './native-device.mjs';
 import { openNativeSession } from './native-session.mjs';
+import {accountMetadata} from './account-metadata.mjs';
 import { createPasskeyLabelResolver, passkeyLabel } from './passkey-label.mjs';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { openEmailVerification } from './email-verification.mjs';
@@ -180,6 +182,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const account = q('SELECT name,created FROM accounts WHERE id=?');
   const readProfile = q('SELECT username,given_name AS givenName,surname,age_range AS ageRange FROM identity_profiles WHERE owner=?');
   if (profileKey && profileKey.length !== 32) throw new Error('Invalid profile encryption key');
+  const metadata=accountMetadata(profileKey);
   const profileContext = (owner, username) => Buffer.from(JSON.stringify(['authnjs.profile.v1',owner,username]));
   function profile(owner) {
     const row = readProfile.get(owner);
@@ -255,8 +258,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   function eligibleCodeAddress(owner,address){
     const normalized=address?.toLowerCase();
     return !!normalized&&emails.all(owner).some(item=>item.address===address&&item.verified>0)&&
-      normalized!==profile(owner)?.username+'@mail.xcenter.it'&&resolveMailRecipient(normalized)!==owner&&
-      !q('SELECT 1 FROM mailbox_aliases WHERE local=? AND owner=?').get(normalized.endsWith('@mail.xcenter.it')?normalized.split('@')[0]:'',owner);
+      normalized!==profile(owner)?.username+('@'+mailboxHost)&&resolveMailRecipient(normalized)!==owner&&
+      !q('SELECT 1 FROM mailbox_aliases WHERE local=? AND owner=?').get(normalized.endsWith(('@'+mailboxHost))?normalized.split('@')[0]:'',owner);
   }
   const eligibleCodeEmails=owner=>emails.all(owner).filter(item=>eligibleCodeAddress(owner,item.address)).map(item=>item.address);
   const eligibleCodeEmail=owner=>{
@@ -381,8 +384,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     const stale=now()-90*86400_000;
     q('DELETE FROM account_activity WHERE owner=? AND (created<? OR id IN (SELECT id FROM account_activity WHERE owner=? ORDER BY id DESC LIMIT -1 OFFSET 99))')
       .run(owner,stale,owner);
+    const created=now();
     q('INSERT INTO account_activity(owner,kind,subject,detail,created) VALUES (?,?,?,?,?)')
-      .run(owner,kind,subject,detail?JSON.stringify(detail):null,now());
+      .run(owner,kind,...metadata.activity(owner,kind,created,subject,detail),created);
   }
 
   function login(req,res, owner, nativeSource,allowLocked=false,emailAuthenticated=false) {
@@ -399,7 +403,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     const nativePlatform = req.headers['x-authnjs-device-platform'];
     const label = nativeSource ? (nativePlatform==='ios'?'X-Center ID on iPhone or iPad'
       :nativePlatform==='android'?'X-Center ID on Android':'X-Center ID app') : deviceLabel(req);
-    q('INSERT INTO account_devices VALUES (?,?,?)').run(randomUUID(),hash,label);
+    q('INSERT INTO account_devices VALUES (?,?,?)').run(randomUUID(),hash,metadata.label('device',owner,hash,label));
     try{recordActivity(owner,'sign-in',label);}
     catch{console.warn('Sign-in activity could not be recorded.');}
     if(!nativeSource){
@@ -510,12 +514,12 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       }
       const saved = profile(active.owner);
       const { picture, ...details } = saved ?? {};
-      return { account: {
+      return { sessionExpiresAt: active.expires, account: {
         id:active.owner,
         name: account.get(active.owner).name,
-        profile: saved ? { ...details, hasPicture:!!picture } : null,
+        profile: saved ? { ...details, hasPicture:!!picture, ...(picture&&req.headers['x-xid-avatar']==='inline'?{avatar:'data:image/jpeg;base64,'+picture}:{}) } : null,
         pendingUsername: saved ? undefined : reservedUsername.get(active.owner,now())?.username,
-        passkeys: keys.all(active.owner).map(({ id, label, created }) => ({ id, label, created })),
+        passkeys: keys.all(active.owner).map(({ id, label, created }) => ({ id, label:metadata.readLabel('passkey',active.owner,id,label), created })),
         emails: [...emails.all(active.owner),...inbound.addresses(active.owner)],
         emailCodeEnabled:!!eligibleCodeEmail(active.owner)&&emailSignIn.methodEnabled(active.owner,'code'),
         emailIncomingEnabled:!!eligibleCodeEmail(active.owner)&&emailSignIn.methodEnabled(active.owner,'incoming'),
@@ -525,7 +529,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         canReceiveMail,
         externalMail,
         externalMailSubmission:!!outboundMail?.external,
-        mailbox:saved ? saved.username+'@mail.xcenter.it' : null,
+        mailbox:saved ? saved.username+('@'+mailboxHost) : null,
         ...badges(active.owner),
         externalMailLimits:outboundMail?.limits?.view(active.owner)??null,
       } };
@@ -551,7 +555,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     if(req.method==='GET'&&pathname==='/account/activity'){
       requireCondition(active,401,'Sign in first.');
       const events=q('SELECT id,kind,subject,detail,created FROM account_activity WHERE owner=? AND created>=? ORDER BY id DESC LIMIT 100')
-        .all(active.owner,now()-90*86400_000).map(item=>({...item,detail:item.detail?JSON.parse(item.detail):null}));
+        .all(active.owner,now()-90*86400_000).map(item=>metadata.readActivity(active.owner,item));
       return {events};
     }
     if (req.method === 'GET' && pathname === '/account/connected-apps') {
@@ -564,8 +568,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       const register=q('INSERT OR IGNORE INTO account_devices VALUES (?,?,?)');
       const lookup=q('SELECT id,label FROM account_devices WHERE hash=?');
       return {devices:sessions.map(row=>{
-        register.run(randomUUID(),row.hash,row.hash===active.hash?deviceLabel(req):'Previously signed-in browser');
-        return {...lookup.get(row.hash),created:row.created,current:row.hash===active.hash};
+        let saved=lookup.get(row.hash);
+        if(!saved){
+          const label=row.hash===active.hash?deviceLabel(req):'Previously signed-in browser';
+          register.run(randomUUID(),row.hash,metadata.label('device',active.owner,row.hash,label));
+          saved=lookup.get(row.hash);
+        }
+        return {id:saved.id,label:metadata.readLabel('device',active.owner,row.hash,saved.label),created:row.created,current:row.hash===active.hash};
       })};
     }
     if (req.method === 'GET' && pathname === '/account/admin/accounts') {
@@ -979,7 +988,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       const label = passkeyLabel(input.name);
       requireCondition(label, 422, 'Enter a passkey name of up to 64 characters.');
       requireCondition(typeof input.id === 'string', 400, 'Select a passkey.');
-      const updated = q('UPDATE passkeys SET label=? WHERE id=? AND owner=?').run(label, input.id, active.owner);
+      const updated = q('UPDATE passkeys SET label=? WHERE id=? AND owner=?').run(metadata.label('passkey',active.owner,input.id,label), input.id, active.owner);
       requireCondition(updated.changes === 1, 404, 'Passkey not found.');
       return { ok: true };
     }
@@ -1133,7 +1142,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       }
       requireCondition(keys.all(challenge.owner).length < 20, 409, 'Passkey limit reached.');
       q('INSERT INTO passkeys VALUES (?,?,?,?,?,?,?)').run(credential.id, challenge.owner,
-        label, credential.publicKey, credential.counter,
+        metadata.label('passkey',challenge.owner,credential.id,label), credential.publicKey, credential.counter,
         JSON.stringify(credential.transports ?? []), now());
       db.exec('COMMIT');
     } catch (error) {
@@ -1177,8 +1186,12 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     current: (req) => session(req),
     sessionActive:(owner,hash)=>lookupSession.get(hash,now())?.owner===owner,
     nativeCurrent: req => nativeRequest(req) ? session(req) : null,
+    shareUploadSessionActive:(owner,hash)=>
+      native.accepts(hash)&&
+      lookupSession.get(hash,now())?.owner===owner&&
+      available(owner),
     receiveLocalSignIn: (owner,from,subject,text)=>available(owner)&&
-      (from===profile(owner)?.username+'@mail.xcenter.it'||!!q('SELECT 1 FROM mailbox_aliases WHERE owner=? AND active=1 AND local=?').get(owner,/^([a-z0-9._-]{3,24})@mail\.xcenter\.it$/.exec(from)?.[1]??''))&&
+      (from===profile(owner)?.username+('@'+mailboxHost)||!!q('SELECT 1 FROM mailbox_aliases WHERE owner=? AND active=1 AND local=?').get(owner,primaryAddress.exec(from)?.[1]??''))&&
       inbound.receiveAuthenticatedSignIn(from,subject,text),
     limitDeviceCodeLookup,
     supportCurrent: req=>session(req,true),
@@ -1199,7 +1212,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     createMailboxAlias(owner,candidate,client=null){
       requireCondition(available(owner)&&profile(owner),403,'Account unavailable.');
       requireCondition(q('SELECT premium_mail FROM account_entitlements WHERE owner=?').get(owner)?.premium_mail===1,403,'Premium private addresses are not enabled for your account.');
-      if(client){const existing=q('SELECT local,active FROM mailbox_aliases WHERE owner=? AND client=?').get(owner,client);if(existing)return existing.active?existing.local+'@mail.xcenter.it':null;}
+      if(client){const existing=q('SELECT local,active FROM mailbox_aliases WHERE owner=? AND client=?').get(owner,client);if(existing)return existing.active?existing.local+('@'+mailboxHost):null;}
       const words=['amber','birch','cedar','dawn','fern','grove','lark','maple','moss','pearl','reed','sage'];
       const chosen=candidate||words[randomBytes(1)[0]%words.length]+randomBytes(5).toString('hex');
       const result=validateUsername(chosen,reservedNames);requireCondition(!result.error,422,result.error);
@@ -1208,7 +1221,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         requireCondition(q('SELECT count(*) AS n FROM mailbox_aliases WHERE owner=?').get(owner).n<30,409,'Private address limit reached.');
         requireCondition(!mailboxNameTaken(result.username)&&!usernameOwner.get(result.username)&&!reservedOwner.get(result.username,now())&&!q('SELECT 1 FROM retired_usernames WHERE username=?').get(result.username)&&!q('SELECT 1 FROM mailbox_aliases WHERE local=?').get(result.username),409,'This address is unavailable.');
         q('INSERT INTO mailbox_aliases VALUES(?,?,?,1,?)').run(result.username,owner,client,now());
-        db.exec('COMMIT');return result.username+'@mail.xcenter.it';
+        db.exec('COMMIT');return result.username+('@'+mailboxHost);
       }catch(error){db.exec('ROLLBACK');throw error;}
     },
     setMailboxAlias(owner,local,enabled){
@@ -1229,10 +1242,10 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       }catch(error){db.exec('ROLLBACK');throw error;}
     },
     mailboxSender(owner,address){
-      const current=profile(owner)?.username+'@mail.xcenter.it';
+      const current=profile(owner)?.username+('@'+mailboxHost);
       if(!available(owner))return false;
       if(address===current)return true;
-      const local=/^([a-z0-9._-]{3,24})@mail\.xcenter\.it$/.exec(address)?.[1];
+      const local=primaryAddress.exec(address)?.[1];
       return !!local&&!!q('SELECT 1 FROM mailbox_aliases WHERE owner=? AND local=? AND active=1').get(owner,local);
     },
     setMailLimits(owner,limits){
@@ -1272,7 +1285,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     profileBadges:owner=>available(owner)?badges(owner):{verified:false,admin:false},
     badgeForAddress(address) {
       const user=q('SELECT owner FROM verified_emails WHERE address=?').get(address?.toLowerCase());
-      const local=/^([a-z0-9._-]{3,24})@mail\.xcenter\.it$/.exec(address?.toLowerCase()??'');
+      const local=primaryAddress.exec(address?.toLowerCase()??'');
       const owner=user?.owner??(local?(usernameOwner.get(local[1])?.owner??q('SELECT owner FROM mailbox_aliases WHERE local=? AND active=1').get(local[1])?.owner):null);
       if(!owner||!available(owner))return {verified:false,admin:false};
       return badges(owner);

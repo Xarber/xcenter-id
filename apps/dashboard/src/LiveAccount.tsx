@@ -1,8 +1,9 @@
+import {identityOrigin} from './service-domains.ts';
 import { AccountEntry } from '@authnjs/expo';
 import { openBrowserAsync } from 'expo-web-browser';
 import { useState } from 'react';
 
-const accountUrl = process.env.EXPO_PUBLIC_XCENTER_ID_URL ?? 'https://id.xcenter.it/';
+const accountUrl = process.env.EXPO_PUBLIC_XCENTER_ID_URL ?? identityOrigin+'/';
 
 export default function LiveAccount() {
   const [pending, setPending] = useState(false);

@@ -29,6 +29,8 @@ export function createInterceptionLifecycle({
 
   const pending=new Map();
 
+  let canceledImageFulfillments=0;
+
   function removeListeners(){
     debug.removeListener('detach',detached);
 
@@ -91,7 +93,47 @@ export function createInterceptionLifecycle({
     destroyed
   );
 
-  async function send(command,parameters){
+  // A cancellation must be reported independently
+  // by Chromium's Network domain, and must identify
+  // exactly one currently pending Image request.
+  //
+  // URL equality is never sufficient evidence.
+
+  function noteNetworkFailure(event){
+    if(state!=='active'||
+       event?.canceled!==true||
+       event.errorText!=='net::ERR_ABORTED'||
+       event.type!=='Image'||
+       typeof event.requestId!=='string'||
+       !event.requestId||
+       event.blockedReason||
+       event.corsErrorStatus)
+      return false;
+
+    const matches=[...pending.values()].filter(
+      entry=>entry.networkId===event.requestId
+    );
+
+    if(matches.length!==1)
+      return false;
+
+    const entry=matches[0];
+
+    if(entry.resourceType!=='Image'||
+       entry.method!=='GET'||
+       entry.redirected)
+      return false;
+
+    entry.browserCanceled=true;
+
+    return true;
+  }
+
+  async function send(
+    command,
+    parameters,
+    {allowCanceledImage=false}={}
+  ){
     if(!terminalCommands.has(command))
       throw new Error('Unsupported interception command');
 
@@ -108,10 +150,45 @@ export function createInterceptionLifecycle({
     // sending one, even if its acknowledgement fails.
     entry.responded=true;
 
-    return debug.sendCommand(
-      command,
-      parameters
-    );
+    try{
+      return await debug.sendCommand(
+        command,
+        parameters
+      );
+    }catch(error){
+
+      // A verified, locally fulfilled image may have
+      // been canceled by Chromium while its signed
+      // bytes were being read.
+      //
+      // Only accept the exact stale interception
+      // acknowledgement with independent cancellation
+      // evidence for this pending request.
+      //
+      // Do not retry the command, continue the request,
+      // serve hosted bytes, or claim successful delivery.
+
+      const message=String(error?.message??'');
+
+      if(state==='active'&&
+         pending.get(parameters.requestId)===entry&&
+         command==='Fetch.fulfillRequest'&&
+         allowCanceledImage===true&&
+         entry.browserCanceled===true&&
+         entry.resourceType==='Image'&&
+         entry.method==='GET'&&
+         !entry.redirected&&
+         parameters.responseCode===200&&
+         (message==='Invalid InterceptionId'||
+          message==='Invalid InterceptionId.')){
+
+        canceledImageFulfillments++;
+
+        return false;
+      }
+
+      throw error;
+    }
   }
 
   async function dispatch(event){
@@ -136,6 +213,20 @@ export function createInterceptionLifecycle({
 
     const entry={
       responded:false,
+      browserCanceled:false,
+
+      networkId:
+        typeof event.networkId==='string'&&
+        event.networkId
+          ?event.networkId
+          :null,
+
+      resourceType:event.resourceType,
+
+      method:event.request?.method,
+
+      redirected:!!event.redirectedRequestId,
+
       timer:setTimeout(()=>{
         fatal('interception-timeout');
       },timeoutMs)
@@ -172,12 +263,14 @@ export function createInterceptionLifecycle({
     dispatch,
     send,
     fatal,
+    noteNetworkFailure,
 
     snapshot(){
       return Object.freeze({
         state,
         reason,
-        pending:pending.size
+        pending:pending.size,
+        canceledImageFulfillments
       });
     },
 

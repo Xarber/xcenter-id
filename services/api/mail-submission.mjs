@@ -1,6 +1,7 @@
+import {mailboxHost} from './service-domains.mjs';
 import {SMTPServer} from 'smtp-server';
 import {simpleParser} from 'mailparser';
-export function createMailSubmission({tls,credentials,accounts,outbound,name='mail.xcenter.it'}){
+export function createMailSubmission({tls,credentials,accounts,outbound,name=mailboxHost}){
  const error=(message,code=550)=>Object.assign(new Error(message),{responseCode:code});
  return new SMTPServer({...tls,name,secure:tls.secure!==false,authOptional:false,allowInsecureAuth:tls.allowInsecureAuth===true,disableReverseLookup:true,
   size:512*1024,maxClients:20,socketTimeout:30000,

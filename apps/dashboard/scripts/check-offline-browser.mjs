@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Run with an installed Chrome. Only synthetic accounts and a temporary profile.
+import {spawn,execFileSync} from 'node:child_process';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {mkdtemp,readFile,rm,writeFile,mkdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import ts from 'typescript';
+import {fileURLToPath} from 'node:url';
+
+async function exercise(){
+  const storage=await import('/offline-music.web');
+  const {api,setServiceUnavailable}=await import('/web-account');
+  const {refreshDirectoryTree}=await import('/offline-file-index');
+  const owner=crypto.randomUUID(),id=crypto.randomUUID(),folder=crypto.randomUUID();
+  const content=new TextEncoder().encode('synthetic');
+  const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',content)),
+    n=>n.toString(16).padStart(2,'0')).join('');
+  const expires=Date.now()+60000;
+  storage.selectOfflineVaultOwner(owner,expires);
+  const object={name:'Sheet.xlsx',id,sha256,size:content.length};
+  const directory={name:'Folder',id:folder,size:content.length};
+  const page={indexOwner:owner,files:[],folders:[directory],breadcrumbs:[]};
+  const check=(condition,message)=>{if(!condition)throw Error(message);};
+  const transport=window.fetch;
+  let calls=0;
+  window.fetch=async url=>{
+    calls++;
+    if(url.endsWith('thumbnail=1'))return Response.json({preview:document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]});
+    if(url.endsWith('offlineDescriptor=2'))return Response.json({...object,owner,folder,previewKind:'spreadsheets',leaseExpiresAt:expires});
+    if(url.includes('document=1'))return Response.json({sheets:['one','two'],sheet:Number(url.at(-1)),rows:[['example']]});
+    if(url.endsWith(id))return new Response(content);
+    throw Error('unexpected network request');
+  };
+  await refreshDirectoryTree(owner,async path=>path.includes('&folder=')?
+    {...page,breadcrumbs:[directory],files:[object],folders:[]}:page,
+    listing=>storage.saveWebFileIndex(owner,listing),()=>true,async()=>{});
+  await storage.downloadOfflineTrack(owner,folder,id,new AbortController().signal,()=>{},'file');
+  const count=calls;
+  setServiceUnavailable(true);
+  check((await api('files')).folders[0].id===folder,'root');
+  check((await api('files?folder='+folder)).files[0].id===id,'child');
+  const source=await storage.offlineFileSource(owner,folder,id);
+  check(await source.blob.text()==='synthetic','bytes');
+  check(source.preview.pages[1].sheet===1,'sheet');
+  source.dispose();
+  const thumb=await storage.readWebDashboardRead(owner,owner+'/thumbnail/'+id);
+  check(thumb.checksum===sha256&&thumb.jpeg.startsWith('/9j/'),'thumbnail');
+  const {enqueue,flush}=await import('/pending-uploads');
+  const pending=storage.webUploadStore(owner);
+  check(await enqueue(owner,pending,folder,[{name:'example.txt',size:9,read:async()=>btoa('synthetic')}])===1,'local enqueue');
+  check(calls===count,'network while offline');
+  storage.selectOfflineVaultOwner(crypto.randomUUID(),expires);
+  check(!await storage.readWebFileIndex(owner,folder),'owner mismatch');
+  storage.selectOfflineVaultOwner(owner,Date.now()-1);
+  check(!await storage.offlineFileSource(owner,folder,id),'expired session');
+  storage.selectOfflineVaultOwner(owner,expires);
+  let reserved=0,sent=false;
+  async function replay(path,data,method){
+    if(method==='GET')return {id,size:9,received:sent?9:0,chunkSize:524288};
+    check(data.queuedOwner===owner,'wrong queue owner');
+    if(path==='files/uploads'){
+      reserved++;
+      check(data.folder===folder,'wrong folder');
+      return {id,chunkSize:524288};
+    }
+    if(method==='PUT'){
+      check(atob(data.content)==='synthetic','queued payload');
+      sent=true;
+      throw Error('lost server response');
+    }
+    check(sent,'early commit');
+    return {id};
+  }
+  check((await flush(owner,pending,replay)).failed===1,'interrupted upload');
+  check((await flush(owner,storage.webUploadStore(owner),replay)).completed===1&&reserved===1,'resumed upload');
+  await storage.forgetProtectedWebFolder(owner,folder);
+  check(!await storage.readWebFileIndex(owner,folder),'purge index');
+  check(!await storage.offlineFileSource(owner,folder,id),'purge content');
+  check(!await storage.readWebDashboardRead(owner,owner+'/thumbnail/'+id),'purge thumbnail');
+  const {prepareVault,protectedCollection}=await import('/client.mjs');
+  const {deviceStore}=await import('/device-store.mjs');
+  const issuer='https://identity.example.test';
+  const {local}=await prepareVault(issuer,async key=>key);
+  const device=await deviceStore();
+  await device.enroll(owner,local);
+  const original=await protectedCollection(local,'private');
+  const sealed=await original.write('example',1,new Uint8Array([37]));
+  device.close();
+  const reopened=await deviceStore();
+  const restored=await reopened.load(issuer,owner,local.id);
+  check(!restored.storage.extractable&&!restored.signing.privateKey.extractable,'key flags');
+  check((await (await protectedCollection(restored,'private')).read('example',sealed))[0]===37,'reopen');
+  check(!await reopened.load(issuer,'another',local.id),'device owner');
+  let rejected=false;
+  try{await reopened.enroll(owner,local);}catch{rejected=true;}
+  check(rejected,'duplicate device');
+  await reopened.forget(issuer,owner,local.id);
+  check(!await reopened.load(issuer,owner,local.id),'device removal');
+  reopened.close();
+  window.fetch=transport;
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=2;
+  const avatar=canvas.toDataURL('image/jpeg');
+  const account={id:owner,profile:{username:'synthetic',hasPicture:true,avatar}};
+  await storage.saveWebDashboardRead(owner,owner+'/screen/me',{account,sessionExpiresAt:expires});
+  await storage.saveWebDashboardRead(owner,owner+'/screen/activity',{events:[{kind:'fixture'}]});
+  await navigator.serviceWorker.register('/service-worker.js');
+  await navigator.serviceWorker.ready;
+  location.replace('/files');
+}
+
+async function coldStart(){
+  const {api,setServiceUnavailable}=await import('/assets/web-account');
+  if(!navigator.serviceWorker.controller)throw Error('Missing worker on navigation');
+  setServiceUnavailable(true);
+  const session=await api('me');
+  const picture=new Image();
+  picture.src=session.account.profile.avatar;
+  await picture.decode();
+  if(picture.width!==2||(await api('activity')).events[0].kind!=='fixture')throw Error('Cold data missing');
+  for(const [path,payload] of [['files/secure/reset',{}],['profile',{}],['admin/accounts'],['protected-vault']]){
+    let denied=false;
+    try{await api(path,payload);}catch{denied=true;}
+    if(!denied)throw Error('Unexpected offline access');
+  }
+  window.fetch=async path=>{
+    if(path!=='/account/me')throw Error('Unexpected probe');
+    return Response.json({...session,account:{...session.account,name:'Refreshed'}});
+  };
+  if((await api('me',undefined,'GET',undefined,true)).account.name!=='Refreshed')throw Error('Probe failed');
+}
+
+const allowed=['pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
+const shell=await mkdtemp(join(tmpdir(),'xid-worker-'));
+await mkdir(join(shell,'assets'));
+for(const name of allowed){
+  const source=await readFile(new URL('../src/'+name+'.ts',import.meta.url),'utf8');
+  await writeFile(join(shell,'assets',name),ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText);
+}
+const fixture='<html><head></head><body><script type="module">const send=window.fetch.bind(window);const run=location.pathname==="/files"?('+coldStart+'):('+exercise+');run().then(()=>{if(location.pathname==="/files")return send("/ok")},error=>send("/error",{method:"POST",body:String(error.stack||error)}))</script></body></html>';
+await writeFile(join(shell,'index.html'),fixture);
+execFileSync(process.execPath,[fileURLToPath(new URL('prepare-web.mjs',import.meta.url)),shell]);
+const result=Promise.withResolvers();
+const server=createServer(async(req,res)=>{
+  const name=req.url.slice(1);
+  if(name===''){
+    res.setHeader('content-type','text/html');
+    return res.end(fixture);
+  }
+  if(name==='files'){
+    result.reject(Error('Navigation bypassed installed worker'));
+    return res.writeHead(503).end();
+  }
+  if(name==='service-worker.js'||name.startsWith('assets/')&&allowed.includes(name.slice(7))){
+    res.setHeader('content-type','text/javascript');
+    return res.end(await readFile(join(shell,name)));
+  }
+  if(name==='ok')result.resolve();
+  if(name==='error'){
+    let message='';
+    for await(const chunk of req)message+=chunk;
+    result.reject(Error(message));
+  }
+  if(['crypto.mjs','client.mjs','device-store.mjs'].includes(name)){
+    res.setHeader('content-type','text/javascript');
+    return res.end(await readFile(new URL('../../../packages/protected-storage/'+name,import.meta.url)));
+  }
+  if(!allowed.includes(name))return res.writeHead(204).end();
+  const source=await readFile(new URL('../src/'+name+'.ts',import.meta.url),'utf8');
+  res.setHeader('content-type','text/javascript');
+  res.end(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText);
+});
+const profile=await mkdtemp(join(tmpdir(),'xid-browser-'));
+server.listen(0,'127.0.0.1');
+await once(server,'listening');
+const browser=spawn(process.env.CHROME_BIN??(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome'),
+  ['--headless','--disable-background-networking','--no-first-run','--user-data-dir='+profile,'http://127.0.0.1:'+server.address().port],{stdio:'ignore'});
+browser.once('error',result.reject);
+const timer=setTimeout(()=>result.reject(Error('Browser timeout')),20000);
+try{
+  await result.promise;
+  console.log('Chrome passed: worker navigation, cached avatar, offline reads, mutation rejection, reconnect probe, offline index, file bytes, workbook, isolation, expiry and protection purge, outbox replay, trusted key reopen and removal.');
+}finally{
+  clearTimeout(timer);
+  server.close();
+  if(browser.pid&&browser.exitCode===null){browser.kill();await once(browser,'exit');}
+  await rm(shell,{recursive:true,force:true});
+  await rm(profile,{recursive:true,force:true,maxRetries:3});
+}

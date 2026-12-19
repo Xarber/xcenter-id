@@ -265,6 +265,17 @@ test('multipart manifest response is signed',async t=>{
   );
 });
 
+test('the stable feed does not answer other channels even for the same runtime',async t=>{
+  const f=await fixture(t);
+  for(const channel of ['beta','testing','stable, beta']){
+    const response=await f.request(undefined,{'expo-channel-name':channel});
+    assert.equal(response.status,204);
+    assert.match(response.headers.get('vary'),/Expo-Channel-Name/i);
+  }
+  assert.equal((await f.request(undefined,{'expo-channel-name':'stable'})).status,200);
+  assert.equal((await f.request()).status,200);
+});
+
 test('incompatible runtime receives no update',async t=>{
   const f=await fixture(t);
 

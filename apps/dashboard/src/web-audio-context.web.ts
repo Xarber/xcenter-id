@@ -9,6 +9,7 @@ import {
   emptyWebAudioState
 } from './web-audio-session';
 
+import {offlineMusicQueue,offlineMusicSource} from './offline-music.web';
 import {api} from './web-account';
 
 export const WebAudioContext=
@@ -17,6 +18,9 @@ export const WebAudioContext=
 export function createWebAudioSession(){
   return new WebAudioSession({
     request:api,
+    online:()=>navigator.onLine,
+    offlineSource:offlineMusicSource,
+    offlineQueue:offlineMusicQueue,
 
     createAudio:()=>{
       const audio=document.createElement('audio');

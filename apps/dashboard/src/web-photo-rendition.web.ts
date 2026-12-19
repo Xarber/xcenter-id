@@ -45,7 +45,8 @@ function remember(
 export function useWebPhotoRendition(
   id:string,
   full:boolean,
-  cache?:WebPhotoCache
+  cache?:WebPhotoCache,
+  skip=false
 ){
   const key=id+':'+(full?'full':'thumbnail');
 
@@ -64,6 +65,7 @@ export function useWebPhotoRendition(
   );
 
   useEffect(()=>{
+    if(skip)return;
     const controller=new AbortController();
 
     const available=cache?.get(key);
@@ -111,7 +113,7 @@ export function useWebPhotoRendition(
     }).catch(()=>{});
 
     return ()=>controller.abort();
-  },[id,full,cache,key]);
+  },[id,full,cache,key,skip]);
 
   return rendition;
 }

@@ -63,6 +63,8 @@ Set `editable: true` alongside `browseable: true` only for binary files the acco
 
 For an app-managed file index, read the lowercase SHA-256 digest in `sha256` on each file list entry. Fetch one descriptor without downloading via `user.files.get(id)`, `user.files.getShared(shareId)`, `user.appFiles.get(id)`, or `service.files.get(id)`. Swift, Kotlin and Dart expose `getFile`, `getSharedFile`, and `getAppFile`. On direct HTTPS pass `?metadata=1` on the existing download route. Store both the file ID and digest. Renaming and moving preserve the digest. Identical bytes can exist under different IDs, and replacing bytes can change the digest under the same ID.
 
+For app-container albums or other libraries, request the matching `manage_*_libraries` permission in addition to `app_data`. Use the SDK folder methods and include the folder ID in upload reservations. A generic library can adopt the kind of its first compatible upload. Treat mixed contents and missing consent as errors. Browseable controls user visibility, and Editable permits rename and delete of an existing Browseable file. It does not grant content replacement or new uploads in an app-owned container.
+
 ## App backups
 
 Enable backups and a compatibility version in Developer Apps → Storage. With the user’s separate backup grant and `app_data` token, call JavaScript `user.appBackups.list()`, `.create()`, `.delete(id)` for app-created backups, or `.requestRestore(id)`. Swift, Kotlin and Dart use `listAppBackups`, `createAppBackup`, `deleteAppBackup` and `requestAppBackupRestore`. Open the shared user interface with `user.appBackups.managementURL()` or the issuer URL `/apps/{clientId}/backups`. The app can request restore but the user confirms it in the dashboard. Snapshots share unchanged file content and immutable record versions. Index each snapshot by its `id` and compare its `sha256` captured-manifest fingerprint within the same account and app.
@@ -74,3 +76,17 @@ The developer can limit backups to approved collection names or exact `collectio
 Production app data uses server-managed encryption. The protected-storage compatibility setting is a declaration. Production ADP and third-party protected-storage APIs are unavailable. Keep using standard records and files and follow [Encryption and ADP](https://id.xcenter.it/docs/encryption) for pilot status.
 
 Record list and get results include a lowercase SHA-256 `sha256` for the stored UTF-8 JSON payload. Use IDs for lookup, revisions for concurrency, and hashes for content comparison. Files hash bytes, and backups hash captured manifests. Keep integrations on the supported OAuth and app data surfaces. Mail uses separate credentialed IMAP/SMTP, and global storage defaults require an administrator dashboard session.
+
+## Offline and library integration
+
+Use authorized SDK downloads for app previews. Dashboard thumbnails are first-party only. A user importing an archive through account Files or Finder gets a library named after the uploaded file without its final `.library` suffix. Ignore legacy embedded library names. Uploading bytes into an app container does not invoke that owner import flow.
+
+Use the SDK's authorized file listing and metadata methods. Read `favorite === true` for library stars and refresh it even when the content hash is unchanged. Older servers and incoming shares can omit this field. Do not infer access from cached metadata. Standalone previews have no favorite action.
+
+Scope offline reads and queued uploads to the issuer and signed-in subject. Show cached content with refresh feedback, revalidate access and destination before uploading, and stop on expiry, revocation or account change. Never persist secure-folder content, thumbnails or listings. The `offline_access` grant renews sessions and does not grant file access.
+
+Calendar and Contacts in the sidebar are first-party views. Request only the needed `calendars_read`, `calendars_write`, `contacts_read` or `contacts_write` scopes and verify collection grants with the user DAV client. Never collect the shared Internet Account password.
+
+## Tracked items
+
+Use the signed-in user client and request only the necessary scopes. Use `tracked_own` for creation and own updates. For another app, request `tracked_read` and additionally `tracked_write` for updates. The user must select that app in Home → Tracked items → Access across apps. Reserve `tracked_read_all` and `tracked_write_all` for explicit account-wide use cases. Keep location private. Send the item ID and current revision on updates. On conflict refresh and reconcile. Never silently create a replacement.

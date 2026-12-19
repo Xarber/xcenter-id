@@ -1,3 +1,4 @@
+import {mailboxHost} from './service-domains.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {Resolver} from 'node:dns/promises';
@@ -5,7 +6,7 @@ import {authenticate} from 'mailauth';
 import {simpleParser} from 'mailparser';
 import {incomingSignInRequest,approveIncomingSignIn} from './email-signin.mjs';
 
-const recipient='verify@mail.xcenter.it';
+const recipient=('verify@'+mailboxHost);
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const addressPattern=/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/i;
 
@@ -84,7 +85,7 @@ export function openInboundVerification(database,{enabled=false,resolver}={}){
       if(!record||!signIn&&record.address!==from||!parsed.text?.includes('Verification code: '+code))return false;
       const domain=from.split('@')[1];
       // Recompute authentication from the original message and SMTP peer. Sender headers are untrusted.
-      const result=await authenticate(raw,{ip,helo,sender,trustReceived:false,mta:'mail.xcenter.it',
+      const result=await authenticate(raw,{ip,helo,sender,trustReceived:false,mta:mailboxHost,
         minBitLength:2048,rejectRsaSha1:true,disableArc:true,disableBimi:true,resolver:resolve});
       const signed=result.dkim?.results.some(signature=>signature.status.result==='pass'&&
         signature.signingDomain?.toLowerCase()===domain&&['rsa-sha256','ed25519-sha256'].includes(signature.algo)&&

@@ -1,0 +1,514 @@
+{
+  "register-app": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "install": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "public-config": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "load-public-config": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "server-config": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "create-public-oauth": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "create-server-oauth": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "begin-sign-in": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "complete-sign-in": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "refresh": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "session-token-source": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "begin-device": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "complete-device": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "issuer-sign-out": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "revoke": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "expo-oauth": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "authorize-native": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "swift-browser-sign-in": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "android-browser-sign-in": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "flutter-browser-sign-in": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "nextjs-routes": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "create-public-client": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "create-user-client": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "discover": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "public-profile": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "user-info": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "server-user-info": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "tracked-list": {
+    "added": "2026-12-16",
+    "updated": "2026-12-16"
+  },
+  "tracked-create": {
+    "added": "2026-12-16",
+    "updated": "2026-12-16"
+  },
+  "tracked-update": {
+    "added": "2026-12-16",
+    "updated": "2026-12-16"
+  },
+  "tracked-history": {
+    "added": "2026-12-16",
+    "updated": "2026-12-16"
+  },
+  "friends": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "public-avatar-url": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "public-avatar": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "user-avatar": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "app-icon-url": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "app-icon": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "create-service-client": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "user-records-list": {
+    "added": "2026-11-25",
+    "updated": "2026-12-04"
+  },
+  "user-records-get": {
+    "added": "2026-11-25",
+    "updated": "2026-12-04"
+  },
+  "user-records-put": {
+    "added": "2026-11-25",
+    "updated": "2026-12-04"
+  },
+  "user-records-delete": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "service-records-list": {
+    "added": "2026-11-25",
+    "updated": "2026-12-04"
+  },
+  "service-records-get": {
+    "added": "2026-11-25",
+    "updated": "2026-12-04"
+  },
+  "service-records-put": {
+    "added": "2026-11-25",
+    "updated": "2026-12-04"
+  },
+  "service-records-delete": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "shared-records-list": {
+    "added": "2026-11-25",
+    "updated": "2026-12-04"
+  },
+  "shared-records-get": {
+    "added": "2026-11-25",
+    "updated": "2026-12-04"
+  },
+  "public-records-list": {
+    "added": "2026-11-25",
+    "updated": "2026-12-04"
+  },
+  "public-records-get": {
+    "added": "2026-11-25",
+    "updated": "2026-12-04"
+  },
+  "recipient-sharing": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "list-files": {
+    "added": "2026-11-25",
+    "updated": "2026-12-14"
+  },
+  "get-file": {
+    "added": "2026-11-26",
+    "updated": "2026-12-14"
+  },
+  "download-file": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "upload-file": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "update-file": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "delete-file": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "create-folder": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "update-folder": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "delete-folder": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "list-shared-files": {
+    "added": "2026-11-25",
+    "updated": "2026-12-14"
+  },
+  "get-shared-file": {
+    "added": "2026-11-26",
+    "updated": "2026-12-14"
+  },
+  "download-shared-file": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "account-overview": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "web-account-overview": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "registered-app-sign-in": {
+    "added": "2026-11-25",
+    "updated": "2026-11-26"
+  },
+  "account-entry": {
+    "added": "2026-11-25",
+    "updated": "2026-12-04"
+  },
+  "native-backend-handoff": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "native-overview": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "create-transport": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "create-records": {
+    "added": "2026-11-25",
+    "updated": "2026-12-04"
+  },
+  "xcenter-error": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "redirect-url": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "validate-callback": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "issuer-scopes": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "web-sign-in-url": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "manage-app-url": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "safe-photo-url": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "swift-config-data": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "jvm-data-client": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "close-dart-clients": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "oauth-errors": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "session-tokens": {
+    "added": "2026-11-25",
+    "updated": "2026-11-25"
+  },
+  "account-profile-visibility": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "account-connected-apps": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "account-connected-permissions": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "account-disable-permission": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "dav-collections": {
+    "added": "2026-12-11",
+    "updated": "2026-12-11"
+  },
+  "dav-resources": {
+    "added": "2026-12-11",
+    "updated": "2026-12-11"
+  },
+  "dav-get": {
+    "added": "2026-12-11",
+    "updated": "2026-12-11"
+  },
+  "dav-write": {
+    "added": "2026-12-11",
+    "updated": "2026-12-11"
+  },
+  "start-upload": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "upload-status": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "append-upload": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "complete-upload": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "cancel-upload": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "list-peers": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "receive-peer-messages": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "send-peer-message": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "close-peer": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "account-overview-api": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "administrative-app-permissions": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "resumable-uploads": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "stock-peerjs": {
+    "added": "2026-11-26",
+    "updated": "2026-12-16"
+  },
+  "browser-peer-connections": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "peer-signaling": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "app-container-files": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "start-app-upload": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "app-upload-status": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "append-app-upload": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "complete-app-upload": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "cancel-app-upload": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "list-app-files": {
+    "added": "2026-11-26",
+    "updated": "2026-12-14"
+  },
+  "get-app-root-access": {
+    "added": "2026-12-11",
+    "updated": "2026-12-11"
+  },
+  "set-app-root-access": {
+    "added": "2026-12-11",
+    "updated": "2026-12-11"
+  },
+  "create-app-folder": {
+    "added": "2026-12-11",
+    "updated": "2026-12-11"
+  },
+  "update-app-folder": {
+    "added": "2026-12-11",
+    "updated": "2026-12-11"
+  },
+  "delete-app-folder": {
+    "added": "2026-12-11",
+    "updated": "2026-12-11"
+  },
+  "get-app-file": {
+    "added": "2026-11-26",
+    "updated": "2026-12-14"
+  },
+  "download-app-file": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "set-app-file-browseable": {
+    "added": "2026-11-26",
+    "updated": "2026-12-11"
+  },
+  "delete-app-file": {
+    "added": "2026-11-26",
+    "updated": "2026-11-26"
+  },
+  "list-app-backups": {
+    "added": "2026-11-27",
+    "updated": "2026-11-27"
+  },
+  "create-app-backup": {
+    "added": "2026-11-27",
+    "updated": "2026-11-27"
+  },
+  "delete-app-backup": {
+    "added": "2026-11-27",
+    "updated": "2026-11-27"
+  },
+  "request-app-backup-restore": {
+    "added": "2026-11-27",
+    "updated": "2026-11-27"
+  },
+  "app-backup-management-url": {
+    "added": "2026-11-27",
+    "updated": "2026-11-27"
+  },
+  "mail-client-options": {
+    "added": "2026-12-04",
+    "updated": "2026-12-04"
+  }
+}

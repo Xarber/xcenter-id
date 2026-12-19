@@ -1,3 +1,4 @@
+import {identityDomain} from './service-domains.mjs';
 import {
   createHash,
   createPrivateKey,
@@ -38,7 +39,7 @@ import {
 
 import {pipeline} from 'node:stream/promises';
 
-const origin='https://id.xcenter.it';
+const origin='https://'+identityDomain;
 const prefix='/mobile-updates';
 
 const runtimePattern=/^[a-f0-9]{40,64}$/;
@@ -943,7 +944,7 @@ export function createMobileUpdateRoutes({
         const protocol={
           'expo-protocol-version':'1',
           'expo-sfv-version':'0',
-          Vary:'Accept, Expo-Platform, Expo-Runtime-Version'
+          Vary:'Accept, Expo-Platform, Expo-Runtime-Version, Expo-Channel-Name'
         };
 
         if(req.headers['expo-protocol-version']!=='1')
@@ -962,6 +963,11 @@ export function createMobileUpdateRoutes({
         // Never allow unsigned fallback.
         if(typeof req.headers['expo-expect-signature']!=='string')
           return answer(400,protocol);
+
+        // Existing binaries use the stable feed without a channel header.
+        // Never answer a request for another channel with the stable update.
+        if((req.headers['expo-channel-name']??'stable')!=='stable')
+          return answer(204,protocol);
 
         const accept=String(
           req.headers.accept||'*/*'

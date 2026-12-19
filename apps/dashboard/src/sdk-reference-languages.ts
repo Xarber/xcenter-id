@@ -694,9 +694,52 @@ dataExamples("cancel-app-upload",'user',
   ["cancelAppUpload(id)","cancelAppUpload(id)","cancelAppUpload(id)"]);
 
 dataExamples("list-app-files",'user',
-  ["listAppFiles(cursor: String? = nil)","listAppFiles(cursor: String? = null)","listAppFiles({String? cursor})"],
+  ["listAppFiles(cursor: String? = nil, folder: String? = nil)","listAppFiles(cursor: String? = null, folder: String? = null)","listAppFiles({String? cursor, String? folder})"],
   [["cursor","Optional String","Cursor returned by the preceding page. Omit for the first page."]],
   ["listAppFiles()","listAppFiles()","listAppFiles()"]);
+
+dataExamples("dav-collections",'user',
+  ["listDavCollections()","listDavCollections()","listDavCollections()"],[],
+  ["listDavCollections()","listDavCollections()","listDavCollections()"]);
+dataExamples("dav-resources",'user',
+  ["listDavResources(collection:)","listDavResources(collection)","listDavResources(collection)"],
+  [["collection","String","ID from listDavCollections."]],
+  ["listDavResources(collection: id)","listDavResources(id)","listDavResources(id)"]);
+dataExamples("dav-get",'user',
+  ["getDavResource(collection:name:)","getDavResource(collection, name)","getDavResource(collection, name)"],
+  [["collection","String","Shared collection ID."],["name","String","Resource filename."]],
+  ['getDavResource(collection: id, name: "meeting.ics")','getDavResource(id, "meeting.ics")','getDavResource(id, "meeting.ics")']);
+dataExamples("dav-write",'user',
+  ["replaceDavResource(collection:name:content:etag:)","replaceDavResource(collection, name, content, etag)","replaceDavResource(collection, name, content, etag)"],
+  [["collection","String","Shared collection ID."],["name","String","Resource filename."],["content","String","Complete resource text."],["etag","String","Current strong ETag."]],
+  ["replaceDavResource(collection: id, name: name, content: document, etag: etag)",
+   "replaceDavResource(id, name, document, etag)","replaceDavResource(id, name, document, etag)"],
+  "Use createDavResource for a new filename and deleteDavResource with the current ETag to remove a resource.");
+
+dataExamples("get-app-root-access",'user',
+  ["getAppRootAccess()","getAppRootAccess()","getAppRootAccess()"],
+  [],
+  ["getAppRootAccess()","getAppRootAccess()","getAppRootAccess()"]);
+
+dataExamples("set-app-root-access",'user',
+  ["setAppRootAccess(rootWritable:)","setAppRootAccess(rootWritable)","setAppRootAccess(rootWritable)"],
+  [["rootWritable","Boolean","Allow root creation."]],
+  ["setAppRootAccess(rootWritable: true)","setAppRootAccess(true)","setAppRootAccess(true)"]);
+
+dataExamples("create-app-folder",'user',
+  ["createAppFolder(name:parent:kind:browseable:editable:writable:)","createAppFolder(name, parent, kind, browseable, editable, writable)","createAppFolder(name, {parent, kind, browseable, editable, writable})"],
+  [["name","String","Folder name."],["kind","Optional String","Regular folder or library kind."],["parent","Optional String","Parent folder ID."],["browseable","Optional Boolean","Allow the account holder to browse the folder."]],
+  ['createAppFolder(name: "Album", kind: "photos")','createAppFolder("Album", kind = "photos")','createAppFolder("Album", kind: "photos")']);
+
+dataExamples("update-app-folder",'user',
+  ["updateAppFolder(_ id: String, patch: Data)","updateAppFolder(id: String, patch: JSONObject)","updateAppFolder(String id, Map<String, Object?> patch)"],
+  [idArg,["patch","JSON","Optional name, folder, kind, browseable, editable and writable fields."]],
+  ['updateAppFolder(id, patch: Data(#"{"kind":"regular"}"#.utf8))','updateAppFolder(id, JSONObject().put("kind", "regular"))','updateAppFolder(id, {"kind": "regular"})']);
+
+dataExamples("delete-app-folder",'user',
+  ["deleteAppFolder(_ id: String, recursive: Bool = false)","deleteAppFolder(id: String, recursive: Boolean = false)","deleteAppFolder(String id, {bool recursive = false})"],
+  [idArg,["recursive","Optional Boolean","Remove the contents too. Defaults to false."]],
+  ['deleteAppFolder(id, recursive: true)','deleteAppFolder(id, recursive = true)','deleteAppFolder(id, recursive: true)']);
 
 dataExamples("get-app-file",'user',
   ["getAppFile(_ id: String)","getAppFile(id: String)","getAppFile(String id)"],
@@ -708,8 +751,8 @@ dataExamples("download-app-file",'user',
   ["downloadAppFile(id)","downloadAppFile(id)","downloadAppFile(id)"]);
 
 dataExamples("set-app-file-browseable",'user',
-  ["setAppFileVisibility(_ id: String, browseable: Bool, editable: Bool? = nil)","setAppFileVisibility(id: String, browseable: Boolean, editable: Boolean? = null)","setAppFileVisibility(String id, {required bool browseable, bool? editable})"],
-  [["id","String","Committed file ID."],["browseable","Boolean","Allows dashboard reads."],["editable","Optional Boolean","Allows writes and deletion only if Browseable is also true."]],
+  ["setAppFileVisibility(_ id: String, browseable: Bool, editable: Bool? = nil, writable: Bool? = nil)","setAppFileVisibility(id: String, browseable: Boolean, editable: Boolean? = null, writable: Boolean? = null)","setAppFileVisibility(String id, {required bool browseable, bool? editable, bool? writable})"],
+  [["id","String","Committed file ID."],["browseable","Boolean","Allows dashboard reads."],["editable","Optional Boolean","Allows renaming and deletion only if Browseable is also true."],["writable","Optional Boolean","Allows content changes only if Browseable and Editable are both true."]],
   ["setAppFileVisibility(id, browseable: true, editable: true)","setAppFileVisibility(id, browseable = true, editable = true)","setAppFileVisibility(id, browseable: true, editable: true)"]);
 
 dataExamples("delete-app-file",'user',
@@ -775,3 +818,28 @@ native['mail-client-options']={
     argument('username','String','Mailbox username'),argument('password','String','Password generated in Mail app access'),
   ], "const host = 'mail.xcenter.it';\nconst imapPort = 993;\nconst smtpPort = 465;\nconst implicitTls = true;",undefined,'Use these settings with a Dart mail library and require valid TLS certificates.'),
 };
+
+const trackedId=argument('id','String','Item UUID returned by creation or listing.');
+dataExamples('tracked-list','user',['trackedItems()','trackedItems()','trackedItems()'],[],['trackedItems()','trackedItems()','trackedItems()']);
+dataExamples('tracked-history','user',[
+  'trackedHistory(_ id: String, before: Int? = nil)','trackedHistory(id: String, before: Int? = null)','trackedHistory(String id, {int? before})'
+],[trackedId,argument('before?','Integer','Return revisions below this number.')],[
+  'trackedHistory(id, before: 10)','trackedHistory(id, before = 10)','trackedHistory(id, before: 10)'
+]);
+for(const update of [false,true]){
+  const fields=update?[trackedId,argument('revision','Integer','Last known revision.')]:[];
+  const description=update?'Properties to change.':'Item details including name.';
+  dataExamples(update?'tracked-update':'tracked-create','user',[
+    'saveTrackedItem(_ data: [String:Any], id: String? = nil, revision: Int? = nil)',
+    'saveTrackedItem(data: JSONObject, id: String? = null, revision: Int? = null)',
+    'saveTrackedItem(Map<String,dynamic> data, {String? id, int? revision})'
+  ],{
+    swift:[argument('data','[String:Any]',description),...fields],
+    kotlin:[argument('data','JSONObject',description),...fields],
+    dart:[argument('data','Map<String,dynamic>',description),...fields],
+  },update?[
+    'saveTrackedItem(["battery":57], id:id, revision:revision)','saveTrackedItem(JSONObject().put("battery",57), id, revision)','saveTrackedItem({"battery":57}, id:id, revision:revision)'
+  ]:[
+    'saveTrackedItem(["name":"Bike"])','saveTrackedItem(JSONObject().put("name","Bike"))','saveTrackedItem({"name":"Bike"})'
+  ]);
+}

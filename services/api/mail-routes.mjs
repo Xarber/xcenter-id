@@ -1,3 +1,4 @@
+import {aliasRoute,mailboxHost} from './service-domains.mjs';
 import {mailboxPage,mailboxFolders,validMailboxName,draftMessage} from './mailbox-views.mjs';
 import {readJson} from './server.mjs';
 import {createHash} from 'node:crypto';
@@ -49,7 +50,7 @@ export async function handleMailAliases(req,res,path,accounts,mail) {
       const address=mail.createPrivateAddress(session.owner,input?.name);json(res,address?{address}:{error:'Private address unavailable.'},address?201:422);
     }catch(error){json(res,{error:error.status?error.message:'Could not create this address.'},error.status??422);}return true;
   }
-  const address=/^\/account\/mail\/aliases\/([a-z0-9._-]+@(?:hme\.|mail\.)xcenter\.it)$/.exec(path)?.[1];
+  const address=aliasRoute.exec(path)?.[1];
   if(address&&req.method==='PUT'){
     if(!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent'){json(res,{error:'Invalid origin.'},403);return true;}
     let text='';try{for await(const chunk of req.iterator({destroyOnReturn:false})){text+=chunk.toString();if(text.length>256){req.resume();json(res,{error:'Request too large.'},413);return true;}}
@@ -90,7 +91,7 @@ export async function handleInbox(req, res, path, accounts, mail) {
         return json(res,ok?{ok:true}:{error:'Choose an available folder name. Delete only empty folders.'},ok?200:409),true;
       }
       if(req.method==='POST'&&path===inbox+'/drafts'){
-        const from=input.from||accounts.username(owner)+'@mail.xcenter.it';
+        const from=input.from||accounts.username(owner)+('@'+mailboxHost);
         if(typeof from!=='string'||!accounts.mailboxSender(owner,from)||input.id!==undefined&&(typeof input.id!=='string'||!messageId.test(input.id)))return json(res,{error:'Invalid sender or draft.'},422),true;
         const raw=await draftMessage(input,from);
         if(!mutation())return json(res,{error:'Sign in again.'},403),true;
