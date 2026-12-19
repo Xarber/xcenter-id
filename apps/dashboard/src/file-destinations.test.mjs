@@ -40,3 +40,10 @@ test('Generic libraries keep their single-kind rule and secure folders stay hidd
   assert.ok(!eligibleDestinations(folders,[{libraryKind:'spreadsheets'}],true).some(folder=>folder.id==='secret'));
   assert.ok(eligibleDestinations(folders,[{libraryKind:'spreadsheets'}],false).some(folder=>folder.id==='secret'));
 });
+
+test('shared legacy Office, Keynote and glTF files reach their viewers',()=>{
+  assert.deepEqual(sharedFileKinds('sheet.XLS'),['spreadsheets']);
+  for(const name of ['file.ppt','file.PPS'])assert.deepEqual(sharedFileKinds(name),['presentations']);
+  assert.deepEqual(sharedFileKinds('slides.key'),['presentations','zip']);
+  assert.deepEqual(sharedFileKinds('scene.gltf'),['models']);
+});

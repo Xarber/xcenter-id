@@ -73,7 +73,7 @@ export default function FriendsPage() {
       <label>{accountMessage('frInviteFrom','Invitation from a friend')}<input value={code} maxLength={32} onChange={event=>setCode(event.target.value)}/></label>
       <button className="xc-button xc-primary xc-self-start" disabled={busy||![10,32].includes(code.trim().length)}>{accountMessage('frAcceptInvitation','Accept invitation')}</button>
     </form>}<button type="button" className="xc-button xc-secondary" onClick={closeInvite}>{accountMessage('closeViewer','Close')}</button>{status&&<p role="status">{status}</p>}</dialog>}
-    {friends.map(friend=><div className="xc-list-row" key={friend.id}>
+    {friends.map(friend=><div className="xc-list-row xc-friend-row" key={friend.id}>
       <div className="xc-row-head"><span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={20}/>}</span><span className="xc-identity-label"><strong>@{friend.username}</strong><TrustBadges compact verified={friend.verified} admin={friend.admin}/></span></div>
       <div className="xc-actions" style={{marginInlineStart:"auto",alignItems:"flex-start"}}><DavContactLink friend={friend.id}/>
       <button className="xc-button xc-secondary" disabled={busy} onClick={()=>{

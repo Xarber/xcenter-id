@@ -10,6 +10,7 @@ import {
   eligibleDestinations,
   type DestinationPickerProps
 } from './file-destinations';
+import {accountMessage} from './account-locale';
 
 function DestinationIcon({kind}:{kind?:string|null}){
   const Icon=kind==='photos'?Image:
@@ -30,7 +31,7 @@ export default function DestinationPicker({
   current,
   incoming=false,
   busy=false,
-  actionLabel='Move here',
+  actionLabel=accountMessage('dpMoveHere','Move here'),
   onConfirm,
   onCancel
 }:DestinationPickerProps){
@@ -55,10 +56,10 @@ export default function DestinationPicker({
 
   return <div className="xc-destination-picker">
     <nav className="xc-destination-breadcrumb"
-      aria-label="Destination folder">
+      aria-label={accountMessage('dpDestinationFolder','Destination folder')}>
       <button type="button"
         className="xc-destination-back"
-        aria-label="Parent folder"
+        aria-label={accountMessage('dpParentFolder','Parent folder')}
         disabled={busy||!active}
         onClick={()=>setLocation(active?.parent??null)}>
         <ChevronLeft size={18}/>
@@ -67,7 +68,7 @@ export default function DestinationPicker({
       <button type="button"
         disabled={busy}
         onClick={()=>setLocation(null)}>
-        Your files
+        {accountMessage('fiYourFiles','Your files')}
       </button>
 
       {path.map(folder=>
@@ -100,19 +101,19 @@ export default function DestinationPicker({
           <ChevronRight size={17}/>
         </button>
       ):<p className="xc-destination-empty">
-        No compatible subfolders.
+        {accountMessage('dpNoSubfolders','No compatible subfolders.')}
       </p>}
     </div>
 
     <div className="xc-destination-current">
-      Destination: <strong>{active?.name??'Your files'}</strong>
+      {accountMessage('dpDestination','Destination:')} <strong>{active?.name??accountMessage('fiYourFiles','Your files')}</strong>
     </div>
 
     <div className="xc-actions xc-destination-actions">
       {onCancel&&<button type="button"
         className="xc-button xc-secondary"
         disabled={busy}
-        onClick={onCancel}>Cancel</button>}
+        onClick={onCancel}>{accountMessage('cancel','Cancel')}</button>}
       <button type="button"
         className="xc-button xc-primary"
         disabled={disabled}

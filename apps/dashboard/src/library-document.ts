@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {accountMessage} from './account-locale';
 import type {ModelDocument} from './LibraryModel';
 
 type Workbook={sheets:string[];sheet:number;rows:string[][];truncated:boolean;formulas?:Record<string,string>};
@@ -19,7 +20,7 @@ export function useLibraryDocument(path:string,request:(path:string,data?:object
     void request(path+'?document=1&page='+page,undefined,'GET',controller.signal).then(data=>{
       if(!controller.signal.aborted)setResult(data);
     }).catch(error=>{
-      if(!controller.signal.aborted)setError(error instanceof Error?error.message:'Could not open this document.');
+      if(!controller.signal.aborted)setError(error instanceof Error?error.message:accountMessage('ldOpenFailed','Could not open this document.'));
     }).finally(()=>{
       if(!controller.signal.aborted)setLoading(false);
     });

@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale.ts';
 import {
   isLibraryKind,
   isFolderEligibleForUpload,
@@ -30,10 +31,12 @@ export function sharedFileKinds(name:string,mime=''):LibraryKind[]{
   if(/\.pdf$/i.test(name))return ['pdfs'];
   if(/\.(?:apk|aab|ipa)$/i.test(name))return ['apps','zip'];
   if(/\.(?:exe|msi|appimage|deb|rpm|pkg)$/i.test(name))return ['apps'];
+  if(/\.xls$/i.test(name))return ['spreadsheets'];
+  if(/\.pp[ts]$/i.test(name))return ['presentations'];
   if(/\.(?:xlsx|ods)$/i.test(name))return ['spreadsheets','zip'];
-  if(/\.(?:pptx|odp)$/i.test(name))return ['presentations','zip'];
+  if(/\.(?:pptx|odp|key)$/i.test(name))return ['presentations','zip'];
   if(/\.zip$/i.test(name))return ['zip'];
-  if(/\.(?:stl|obj|ply|glb)$/i.test(name))return ['models'];
+  if(/\.(?:stl|obj|ply|glb|gltf)$/i.test(name))return ['models'];
   if(/\.(?:svgz|eps|dxf)$/i.test(name))return ['vector'];
   if(/\.svg$/i.test(name))return ['vector','code'];
   if(/\.(wav|caf|amr|opus|weba)$/i.test(name))return ['recordings'];
@@ -200,14 +203,14 @@ export function destinationChildren(
 
 export function destinationKindLabel(kind?:string|null){
   switch(kind){
-    case 'library':return 'Library';
-    case 'photos':return 'Photo library';
-    case 'music':return 'Music library';
-    case 'recordings':return 'Audio library';
-    case 'notes':return 'Notes library';
-    case 'pdfs':return 'PDF library';
-    case 'code':return 'Code library';
-    case 'zip':return 'ZIP library';
-    default:return 'Folder';
+    case 'library':return accountMessage('libLibrary','Library');
+    case 'photos':return accountMessage('libPhotos','Photo library');
+    case 'music':return accountMessage('libMusic','Music library');
+    case 'recordings':return accountMessage('dpAudioLibrary','Audio library');
+    case 'notes':return accountMessage('libNotes','Notes library');
+    case 'pdfs':return accountMessage('libPdfs','PDF library');
+    case 'code':return accountMessage('libCode','Code library');
+    case 'zip':return accountMessage('libZip','ZIP library');
+    default:return accountMessage('libFolder','Folder');
   }
 }

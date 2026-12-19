@@ -80,9 +80,12 @@ export async function readNativeDashboardRead(owner:string,token:string,path:str
 
 export async function saveNativeFileIndex(owner:string,token:string,listing:OfflineDirectory){
   const {reconcileDirectory}=await import('./offline-file-index');
+  const {markChangedCopies}=await import('./offline-copy-refresh');
   const previous=await readNativeFileIndex(owner,token,listing.folder);
+  const kept=await nativeOfflineTracks(owner,token);
   if(previous)await reconcileDirectory(previous,listing,
-    id=>eraseFolder(owner,token,id),id=>removeNativeTrack(owner,token,id),await nativeOfflineTracks(owner,token));
+    id=>eraseFolder(owner,token,id),id=>removeNativeTrack(owner,token,id),kept);
+  markChangedCopies(owner,listing,kept);
   return saveNativeDashboardRead(owner,token,'files:'+String(listing.folder),listing);
 }
 
@@ -256,6 +259,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
 }
 
 export function cancelNativeDownload(owner:string){active.get(owner)?.abort();}
+export const nativeDownloadRunning=(owner:string)=>active.has(owner);
 
 export async function getNativeOfflineSource(track:DeviceOfflineTrack,token:string){
   if(track.storage||track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;
