@@ -247,3 +247,5 @@ On Node 24, run `node scripts/verify-live-updates.mjs ios/mobile-export-receipt.
 This is a **strict parity** check for a paired release. An older valid desktop bundle or no compatible update (204) fails parity even when the client can safely use its embedded copy. A rollback directive requires separate multipart and installed client validation. Independent probes do not establish device acceptance. A preview receipt does not authorize promotion to stable.
 
 On December 19 the live web revision matched the canonical 1.11.0 export of run 50170856730 attempt 2. The signed desktop feed still offered 1.9.13. The iOS and Android receipts from 50170856377 matched the pinned certificate but neither runtime had a published update. See the queue archive for details. Keep installers paired with their production revision. Recheck parity after the next authorized stable update.
+
+Web release summaries use the entire selected range as their cache identity. The browser model receives chunks of at most 4,500 UTF-16 units, including when a single release exceeds the budget. The authored fallback stays available without downloading a model on launch.

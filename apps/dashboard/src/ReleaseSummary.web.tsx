@@ -1,4 +1,4 @@
-import {oneLine,releaseHighlight} from './release-summary';
+import {oneLine,releaseHighlight,summaryInput,summaryBatches} from './release-summary';
 import {useEffect,useRef,useState} from 'react';
 import {currentRelease,type Release} from './release-info';
 
@@ -21,11 +21,12 @@ export default function ReleaseSummary({previous,releases,compact=false}:{compac
     return ()=>active.current?.abort();
   },[engine]);
   const fallback=releaseHighlight(releases);
+  const input=summaryInput(releases);
   useEffect(()=>{
     setSummary('');setBusy(false);setNotice('');
     if(compact&&engine&&releases.length)void summarize();
     return ()=>{active.current?.abort();active.current=null;};
-  },[compact,engine,previous,fallback]);
+  },[compact,engine,previous,input]);
   if(!releases.length)return null;
 
   async function summarize(){
@@ -39,13 +40,9 @@ export default function ReleaseSummary({previous,releases,compact=false}:{compac
     setNotice('');
     let session:LocalSession|undefined;
     try{
-      const sections=releases.map(release=>[
-        release.version,...release.features.map(([,title,detail])=>title+': '+detail),...release.fixes,
-      ].join('\n'));
-      const input=sections.join('\n\n');
       const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input));
       controller.signal.throwIfAborted();
-      const key='xid.release-summary.v4.'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+      const key='xid.release-summary.v5.'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
       let cached='';
       try{cached=localStorage.getItem(key)??'';}catch{}
       if(cached){setSummary(cached);return;}
@@ -57,13 +54,7 @@ export default function ReleaseSummary({previous,releases,compact=false}:{compac
       }
       session=await engine.create({...options,signal:controller.signal});
       // Keep old upgrade ranges within the browser model's input budget.
-      const batches:string[]=[];
-      let batch='';
-      for(const section of sections){
-        if(batch&&batch.length+section.length>4500){batches.push(batch);batch='';}
-        batch+=(batch?'\n\n':'')+section;
-      }
-      if(batch)batches.push(batch);
+      const batches=summaryBatches(input);
       const summaries:string[]=[];
       for(const notes of batches){
         const result=(await session.summarize(notes,{signal:controller.signal})).trim();

@@ -41,3 +41,17 @@ export function releaseHighlight(releases:readonly SummaryRelease[]){
   const sentence=phrases.length?phrases.join(', ')+(phrases.length>1?', and ':' and ')+last:last;
   return oneLine('You can now '+sentence.replace(/[.!?]+$/,'')+'.');
 }
+
+export function summaryBatches(input:string){
+  const batches:string[]=[];
+  let rest=input;
+  while(rest.length>4500){
+    let split=rest.lastIndexOf('\n',4499)+1;
+    if(split<1)split=rest.lastIndexOf(' ',4499)+1;
+    if(split<1)split=/[\uD800-\uDBFF]/.test(rest[4499])?4499:4500;
+    batches.push(rest.slice(0,split));
+    rest=rest.slice(split);
+  }
+  if(rest)batches.push(rest);
+  return batches;
+}

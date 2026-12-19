@@ -29,3 +29,11 @@ test('the offline 1.11 summary explains the changes in one sentence',()=>{
   assert.match(releaseHighlight([entry]),/^You can now use one app password.*offline.*summaries\.$/);
   assert.match(summaryInput([entry]),/revocable app password/);
 });
+
+import {summaryBatches} from './release-summary.ts';
+test('large skipped release notes stay complete and respect the browser input budget',()=>{
+  const text='a'.repeat(4499)+'🌐'+'b'.repeat(4501)+'\nSkipped version\n'+'Detail '.repeat(1300);
+  const chunks=summaryBatches(text);
+  assert.ok(chunks.every(part=>part.length<=4500&&part.isWellFormed()));
+  assert.equal(chunks.join(''),text);
+});
