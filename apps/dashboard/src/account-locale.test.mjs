@@ -20,3 +20,17 @@ test('tracking access and update diagnostics use the selected language',()=>{
     assert.notEqual(accountMessage('lowBattery','',locale),'Low battery (20%)');
   }
 });
+
+test('tracked item location, sharing and alert messages are translated',()=>{
+  const keys=['markHere','useLocationTitle','useLocationDetail','useLocation','clearLocation','locationFailed','showMap','itemLocation','openMaps',
+    'batteryValue','sharedBy','invalidItem','itemSaveFailed','itemsRefreshFailed','alertsUnavailable','backgroundAlerts','alertFriend','alertApps','alertLowBattery','alertUpdated'];
+  for(const key of keys){
+    const english=accountMessage(key,'missing','en-US');
+    assert.notEqual(english,'missing',key);
+    for(const locale of ['it-IT','es-ES','fr-FR','de-DE','pt-BR']){
+      const translated=accountMessage(key,'missing',locale);
+      assert.notEqual(translated,english,key+' '+locale);
+      for(const slot of english.match(/\{\w+\}/g)??[])assert.ok(translated.includes(slot),key+' '+locale+' keeps '+slot);
+    }
+  }
+});
