@@ -7,6 +7,7 @@ import {androidPackageFields,appleBundleFields,bundlePackageFields,appleIconName
 import {isModelHeader} from './model-library.mjs';
 import {isVectorHeader} from './vector-library.mjs';
 import {mediaType} from './photo-library.mjs';
+import {isCompoundFile} from './legacy-office.mjs';
 
 export const libraryKinds=['photos','music','recordings','notes','pdfs','code','zip','apps','vector','spreadsheets','presentations','models'];
 const markers=new Map([
@@ -117,12 +118,17 @@ export function detectLibraryFile(bytes,name='',expectedKind){
   const head=bytes.subarray(0,Math.min(1024,bytes.length));
   if(head.indexOf('%PDF-')!==-1)return {kind:'pdfs',mime:'application/pdf'};
   if(expectedKind!=='zip'&&applicationPackage(bytes,name))return {kind:'apps',mime:'application/octet-stream'};
+  // Office 97–2003 workbooks and decks (Compound File Binary container).
+  if(isCompoundFile(bytes)&&/\.xls$/i.test(name))return {kind:'spreadsheets',mime:'application/vnd.ms-excel'};
+  if(isCompoundFile(bytes)&&/\.pp[ts]$/i.test(name))return {kind:'presentations',mime:'application/vnd.ms-powerpoint'};
   const zipSignature=ascii(0,4);
   if(zipSignature==='PK\x03\x04'||zipSignature==='PK\x05\x06'||zipSignature==='PK\x07\x08'){
     if(expectedKind!=='zip'&&/\.ods$/i.test(name))return {kind:'spreadsheets',mime:'application/vnd.oasis.opendocument.spreadsheet'};
     if(expectedKind!=='zip'&&/\.odp$/i.test(name))return {kind:'presentations',mime:'application/vnd.oasis.opendocument.presentation'};
     if(expectedKind!=='zip'&&/\.xlsx$/i.test(name))return {kind:'spreadsheets',mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
     if(expectedKind!=='zip'&&/\.pptx$/i.test(name))return {kind:'presentations',mime:'application/vnd.openxmlformats-officedocument.presentationml.presentation'};
+    if(expectedKind!=='zip'&&/\.key$/i.test(name)&&readZipDirectory(bytes).entries?.some(entry=>entry.name==='Index/Document.iwa'))
+      return {kind:'presentations',mime:'application/vnd.apple.keynote'};
     return {kind:'zip',mime:'application/zip'};
   }
   if(expectedKind!=='code'&&isVectorHeader(bytes,name))return {kind:'vector',mime:/\.eps$/i.test(name)?'application/postscript':/\.dxf$/i.test(name)?'image/vnd.dxf':'image/svg+xml'};

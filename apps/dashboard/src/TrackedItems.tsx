@@ -1,4 +1,15 @@
-import {accountMessage} from './account-locale';
+import {accountLocale,accountMessage} from './account-locale';
+
+// "2 hours ago" in the account language, or a date where Intl lacks relative times.
+function updatedAgo(time:number,now=Date.now()){
+  const seconds=Math.round((time-now)/1000);
+  if(typeof Intl.RelativeTimeFormat!=='function'||Math.abs(seconds)>=7*86400)
+    return new Date(time).toLocaleDateString(accountLocale());
+  const format=new Intl.RelativeTimeFormat(accountLocale(),{numeric:'auto'});
+  const [value,unit]:[number,Intl.RelativeTimeFormatUnit]=Math.abs(seconds)<60?[0,'second']:Math.abs(seconds)<3600?[Math.round(seconds/60),'minute']:
+    Math.abs(seconds)<86400?[Math.round(seconds/3600),'hour']:[Math.round(seconds/86400),'day'];
+  return format.format(value,unit);
+}
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useRef,useState} from 'react';
 import {View,Text,Pressable,TextInput,Linking,Platform,PermissionsAndroid} from 'react-native';
@@ -221,7 +232,7 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
         style={{flexDirection:'row',alignItems:'center',gap:12,minHeight:52}}>
         {tile(item.data.icon)}
         <View style={{flex:1,gap:2}}><Text numberOfLines={1} style={title}>{item.data.name}</Text>
-          <Text numberOfLines={1} style={text}>{item.from?accountMessage('sharedBy','Shared by @{name}').replace('{name}',item.from):name(item.client)}</Text></View>
+          <Text numberOfLines={1} style={text}>{item.from?accountMessage('sharedBy','Shared by @{name}').replace('{name}',item.from):name(item.client)} · {updatedAgo(item.updated)}</Text></View>
         {item.data.battery!=null&&batteryBadge(item.data.battery)}
         <Ionicons name={open?'chevron-up':'chevron-down'} size={18} color={c.muted}/>
       </Pressable>
