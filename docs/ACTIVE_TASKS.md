@@ -363,3 +363,12 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/gltf-models`. No 
 - Checked against the official Khronos glTF sample assets (not committed): the embedded Box, BoxTextured and Duck preview with textures (Duck: 4212 faces), and the separate-file BoxTextured gets the refusal message.
 
 Not verified: other exporters' output (such as Blender), and the phone and desktop viewers with a `.gltf`.
+### 19 December 2026 · AUTHN-335–339 · Share sheet reaches the newer libraries · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/share-sheet-library-kinds`. No builds, deployment or promotion.
+
+- On iOS and Android, files shared into X-Center ID from another app were classified by a short extension list that predates the Apps, 3D model, Vector, Spreadsheet and Presentation libraries. A shared `.xlsx`, `.pptx`, `.stl`, `.apk` or `.svg` could only be saved into ordinary folders, not its matching library.
+- `sharedFileKinds()` in `file-destinations.ts` mirrors the server's detection and lists every library a file can go into (for example `.csv` → Spreadsheets or Notes, `.svg` → Vector or Code, `.xlsx` → Spreadsheets or ZIP). The destination picker accepts a typed library when it matches any of them. Generic libraries keep their one-kind rule, secure and hidden folders stay excluded from incoming shares, and the server still checks the bytes on upload.
+- Dashboard typecheck passed and 121 tests passed (2 new tests for the destination rules).
+
+Not verified: the share sheet on iOS and Android devices.

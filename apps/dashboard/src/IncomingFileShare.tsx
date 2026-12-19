@@ -7,10 +7,10 @@ import {Ionicons} from '@expo/vector-icons';
 import {File} from 'expo-file-system';
 import {useIncomingShare} from 'expo-sharing';
 import {nativeRequest} from './native-account';
-import {eligibleDestinations,type FolderDestination,type DestinationItem} from './file-destinations';
+import {eligibleDestinations,sharedFileKinds,type FolderDestination,type DestinationItem} from './file-destinations';
 import DestinationPicker from './DestinationPicker';
 import {useDialog} from './dialog-model';
-import {isLibraryKind} from './media-library';
+import {isLibraryKind,type LibraryKind} from './media-library';
 import {formatBytes} from './storage-summary';
 import type {DashboardTheme} from './native-surfaces';
 
@@ -42,18 +42,6 @@ type Destination=FolderDestination&{
   secure?:boolean;
   hidden?:boolean;
 };
-
-function candidateKind(name:string,mime:string){
-  if(/\.pdf$/i.test(name))return 'pdfs';
-  if(/\.zip$/i.test(name))return 'zip';
-  if(/\.(wav|caf|amr|opus|weba)$/i.test(name))return 'recordings';
-  if(/\.(mp3|flac|m4a|m4b|aac|ogg|aiff?)$/i.test(name))return 'music';
-  if(/\.(txt|md|markdown|rtf|csv|tsv|log|org)$/i.test(name))return 'notes';
-  if(/\.(?:[cm]?[jt]sx?|py|rs|swift|go|java|kt|cpp?|hpp?|mm?|css|scss|html?|xml|svg|json|ya?ml|toml|sql|sh|zsh)$/i.test(name))return 'code';
-  if(mime.startsWith('image/')&&/\.(jpe?g|png|gif|webp|heic|heif|avif|tiff?|bmp)$/i.test(name))return 'photos';
-  if(mime.startsWith('video/')&&/\.(mp4|m4v|mov|webm)$/i.test(name))return 'photos';
-  return null;
-}
 
 export default function IncomingFileShare({token,username,colors,onUploaded}:{
   token:string;username:string;colors:DashboardTheme;onUploaded:()=>void;
@@ -271,11 +259,12 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
   const ogg=/\.(ogg|oga|opus)$/i.test(name)||
     /(?:ogg|opus)/i.test(mime);
 
-  const detected=ogg?oggKind:candidateKind(name,mime);
+  const [primary,...alternatives]:(LibraryKind|null)[]=ogg?[oggKind]:sharedFileKinds(name,mime);
 
   const incomingItems:DestinationItem[]=[{
-    libraryKind:isLibraryKind(detected)
-      ?detected:null
+    libraryKind:isLibraryKind(primary)
+      ?primary:null,
+    alternativeKinds:alternatives.filter(isLibraryKind)
   }];
 
   const destinations=eligibleDestinations(
