@@ -1,6 +1,7 @@
 import {sessionProbe} from './session-probe';
 import {validOfflineSession} from './reset-file-scope';
 import {flush} from './pending-uploads';
+import {flushEdits} from './pending-edits';
 import DirectoryPage from './DirectoryPage';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import OfflineMusicHome from './OfflineMusicHome';
@@ -625,6 +626,13 @@ function NativeAccount() {
       });
       if(live&&result.completed)setSharedUploadRevision(value=>value+1);
       if(live&&result.failed)setError(accountMessage('outboxFailed','Some uploads are pending. Check storage and destination access.'));
+      const edits=await flushEdits(owner,nativeUploadStore(owner,token),(...args)=>{
+        if(!live||activeRef.current!==token)throw new Error('Account changed.');
+        return nativeRequest(args[0],token,args[1],args[2]);
+      });
+      if(live&&edits.completed)setSharedUploadRevision(value=>value+1);
+      if(live&&edits.copies)setError(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
+      else if(live&&edits.failed)setError(accountMessage('offlineEditsPending','Some offline edits are still waiting to sync.'));
     }
     const run=()=>void replay().catch(()=>{});
     run();const timer=setInterval(run,60000);
