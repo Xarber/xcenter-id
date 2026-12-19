@@ -1,5 +1,6 @@
 // The pilot stores only ciphertext. The account credential cannot decrypt or approve device keys.
 import {createHash,createPublicKey,randomBytes,verify} from 'node:crypto';
+import {stagedRotation} from './staged-rotation.mjs';
 import {DatabaseSync} from 'node:sqlite';
 
 const identifier=/^[A-Za-z0-9_-]{1,100}$/;
@@ -75,7 +76,18 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
       return {id,expires,target,scope:scoped(owner,{namespace,targetSigner})};
     });
   }
+  function activate(owner,newId,recovery,newDevice){
+    query('DELETE FROM protected_stages WHERE owner=?').run(owner);
+    query('UPDATE protected_vaults SET vault=?, recovery=? WHERE owner=?').run(newId,JSON.stringify(recovery),owner);
+    query('DELETE FROM protected_requests WHERE owner=?').run(owner);
+    query('DELETE FROM protected_revocations WHERE owner=?').run(owner);
+    query('DELETE FROM protected_devices WHERE owner=?').run(owner);
+    query('INSERT INTO protected_devices VALUES(?,?,?)').run(owner,newDevice,now());
+  }
+  const staged=stagedRotation({db,query,now,issuer,transaction,activate,signer,vault,usage,namespaceAllowed,
+    publicKey,validEnvelope,bytes,matchesSignature,requestId,envelopeSize});
   return {
+    staged,
     create(owner,id,recovery,device){
       if(bytes(id,32)?.length!==32||!validEnvelope(recovery,48)||bytes(recovery.data,48)?.length!==48||!publicKey(device))return false;
       return transaction(()=>{
@@ -158,11 +170,7 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
           newId,newDevice,recovery.iv,recovery.data,entries]))return false;
         const update=query('UPDATE protected_objects SET envelope=? WHERE owner=? AND namespace=? AND id=?');
         for(const row of objects)update.run(JSON.stringify(row.envelope),owner,row.namespace,row.id);
-        query('UPDATE protected_vaults SET vault=?, recovery=? WHERE owner=?').run(newId,JSON.stringify(recovery),owner);
-        query('DELETE FROM protected_requests WHERE owner=?').run(owner);
-        query('DELETE FROM protected_revocations WHERE owner=?').run(owner);
-        query('DELETE FROM protected_devices WHERE owner=?').run(owner);
-        query('INSERT INTO protected_devices VALUES(?,?,?)').run(owner,newDevice,now());
+        activate(owner,newId,recovery,newDevice);
         return true;
       });
     },

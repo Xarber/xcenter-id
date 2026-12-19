@@ -1,5 +1,6 @@
 import {readJson} from './server.mjs';
 
+const stagedActions=new Set(['rotation-begin','rotation-read','rotation-write','rotation-commit']);
 const requestPattern=/^[A-Za-z0-9_-]{43}$/;
 const objectId=/^[A-Za-z0-9_-]{1,100}$/;
 
@@ -25,11 +26,15 @@ export function protectedVaultRoute({vault,accounts}){
       if(!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent'){
         return reply(403,{error:'Use your account to change protected storage.'});
       }
-      const input=await readJson(req,action==='rotate'?2*1024*1024+8192:action==='object'?134*1024:8192);
+      const input=await readJson(req,action==='rotation-write'?1100*1024:action==='rotate'?2*1024*1024+8192:action==='object'?134*1024:8192);
       const active=accounts.current(req);
       if(active?.owner!==owner||active.hash!==hash)return reply(403,{error:'Your session changed.'});
-      if(['rotation-source','rotate','initialize','approve','request-device','pending','prepare-revoke','revoke-device'].includes(action)&&!accounts.recentlyConfirmed(req)){
+      if((stagedActions.has(action)||['rotation-source','rotate','initialize','approve','request-device','pending','prepare-revoke','revoke-device'].includes(action))&&!accounts.recentlyConfirmed(req)){
         return reply(403,{error:'Confirm your identity for this protected storage action.'});
+      }
+      if(stagedActions.has(action)){
+        const result=vault.staged(owner,hash,action,input);
+        return result?reply(200,result):reply(409,{error:'Protected rotation expired or data changed.'});
       }
       if(action==='rotation-source'){
         const source=vault.rotationSource(owner,input);

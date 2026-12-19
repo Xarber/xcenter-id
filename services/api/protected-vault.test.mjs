@@ -360,4 +360,63 @@ test('HTTP vault rotation requires fresh proof and replaces every key and cipher
   assert.equal(vault.putObject(owner,await app.write('first',3,plain)),false);
   assert.deepEqual(new Uint8Array(await (await protectedCollection(saved,'app')).read('first',changed)),plain);
   assert.deepEqual(new Uint8Array(await (await protectedCollection(saved,'private')).read('second',vault.object(owner,'private','second'))),plain);
+  const {rotateVaultInPages}=await import('../../packages/protected-storage/rotation.mjs');
+  const pages=protectedTransport(issuer,(url,options)=>{
+    assert.ok(!options.body?.includes('private fixture'));
+    return fetch('http://127.0.0.1:'+server.address().port+new URL(url).pathname,{
+      ...options,headers:{...options.headers,origin:issuer,confirmed:'true'}});
+  });
+  const next=await rotateVaultInPages({...options,local:saved,send:async(action,input)=>{
+    await request(action,input,403,false);
+    return pages.rotation(action,{...input,plaintext:'private fixture'});
+  }});
+  assert.equal((await pages.info()).id,next.id);
+  assert.deepEqual(new Uint8Array(await (await protectedCollection(next,'app')).read('first',await scope.get('first'))),plain);
+});
+
+test('multi-page rotation keeps old keys and bytes usable through failures and commits only a complete snapshot',async t=>{
+  const {rotateVaultInPages}=await import('../../packages/protected-storage/rotation.mjs');
+  const issuer='https://identity.example.test',owner='page-test';
+  let now=1000,allowed=true;
+  const vault=openProtectedVault({database:':memory:',issuer,canProtectAppData:()=>allowed,now:()=>now});
+  t.after(()=>vault.close());
+  const {registration,local}=await prepareVault(issuer,k=>k);
+  const {device,id,recovery}=registration;
+  assert.ok(vault.create(owner,id,recovery,device));
+  const app=await protectedCollection(local,'app');
+  const original=randomBytes(95000);
+  for(let n=0;n<18;n++)assert.ok(vault.putObject(owner,await app.write('part'+n,1,original)));
+  assert.equal(vault.rotationSource(owner,{id,device}),null);
+  const bytes=vault.usage(owner);
+  const old=vault.object(owner,'app','part0');
+  const send=(action,input)=>{
+    assert.equal(vault.staged(owner,'session',action,{...input,signature:'wrong'}),null);
+    if(action!=='rotation-begin')assert.equal(vault.staged(owner,'other',action,input),null);
+    const result=vault.staged(owner,'session',action,input);
+    if(!result)throw Error('Rejected');
+    return result;
+  };
+  const options={account:owner,local,confirmRecovery:k=>k,store:{enroll:async(_,next)=>structuredClone(next)},send};
+  const stop=new AbortController();
+  await assert.rejects(rotateVaultInPages({...options,signal:stop.signal,onProgress:()=>stop.abort()}),{name:'AbortError'});
+  assert.deepEqual(vault.object(owner,'app','part0'),old);
+  await assert.rejects(rotateVaultInPages({...options,onProgress:()=>{now+=1800001;}}),/Rejected/);
+  await assert.rejects(rotateVaultInPages({...options,onProgress:(n,total)=>{if(n===total)allowed=false;}}),/Rejected/);
+  allowed=true;
+  await assert.rejects(rotateVaultInPages({...options,send:async(action,input)=>{
+    if(action==='rotation-commit')assert.ok(vault.putObject(owner,await app.write('part0',2,original)));
+    return send(action,input);
+  }}),/Rejected/);
+  assert.equal(vault.info(owner).id,id);
+  const progress=[];
+  const next=await rotateVaultInPages({...options,onProgress:n=>progress.push(n)});
+  assert.deepEqual(progress,[8,16,18]);
+  assert.equal(vault.usage(owner),bytes);
+  const reader=await protectedCollection(next,'app');
+  for(let n=0;n<18;n++){
+    const name='part'+n;
+    const record=vault.object(owner,'app',name);
+    assert.deepEqual(Buffer.from(await reader.read(name,record)),original);
+    await assert.rejects(app.read(name,record));
+  }
 });

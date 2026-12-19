@@ -27,6 +27,20 @@ export function protectedTransport(issuer,send=globalThis.fetch.bind(globalThis)
   }
   return Object.freeze({
     async info(){return (await request('')).vault;},
+    async rotation(action,{id,device,signature,nonce,offset,replacement,objects}){
+      if(!['rotation-begin','rotation-read','rotation-write','rotation-commit'].includes(action))
+        throw Error('Unknown rotation operation.');
+      const body={id,device,signature};
+      if(action==='rotation-begin'){
+        body.replacement={id:replacement.id,device:replacement.device,recovery:envelope(replacement.recovery)};
+      }else{
+        Object.assign(body,{nonce,offset});
+        if(action==='rotation-write')body.objects=objects.map(row=>({
+          namespace:identifier(row.namespace),id:identifier(row.id),revision:row.revision,envelope:envelope(row.envelope)
+        }));
+      }
+      return request('/'+action,body);
+    },
     collection(namespace){
       identifier(namespace);
       return Object.freeze({
