@@ -90,9 +90,9 @@ const titles:Record<string,[string,string]> = {
   apps:['Apps','Find the apps and integrations available with X-Center ID.'],
   permissions:['Permissions','Choose what your apps can access.'],
   storage:['Data usage','Review storage used by your account files.'],
-  items:['Tracked items','Find your items and manage sharing and alerts.'],
+  get items():[string,string]{return [accountMessage('trackedItems','Tracked items'),accountMessage('itemsSummary','Find your items and manage sharing and alerts.')];},
   calendar:['Calendar','Upcoming and past events'],contacts:['Contacts','Your address book'],
-  friends:['Friends','Manage invitations and shared files.'],
+  get friends():[string,string]{return [accountMessage('friends','Friends'),accountMessage('friendsSummary','Manage invitations and shared files.')];},
   files:['File browser','Upload, download and manage files stored in your account.'],
   mail:['Mail','Manage your X-Center mailbox.'],
   settings:['Settings','Manage your X-Center ID experience.'],
@@ -1231,7 +1231,7 @@ function AccountWebApp(){
     </div></header>
     {sidebar&&<button className="xc-nav-backdrop" aria-label="Close page sidebar" onClick={()=>setSidebar(false)}/>}
     <aside className="xc-side" data-open={sidebar} ref={sidebarRef}>
-      <nav aria-label="Account sections">{sections.map(([id,label,Icon])=><a key={id} href={'/'+id} aria-current={page===id?'page':undefined}><Icon size={19}/><span>{accountMessage(id,label)}</span></a>)}
+      <nav aria-label="Account sections">{sections.map(([id,label,Icon])=><a key={id} href={'/'+id} aria-current={page===id?'page':undefined}><Icon size={19}/><span>{accountMessage(id==='items'?'trackedItems':id,label)}</span></a>)}
         {account.admin&&<a href="/admin" aria-current={page==='admin'?'page':undefined}><ShieldCheck size={19}/><span>Administration</span></a>}
       </nav>
       <div className="xc-sidebar-account">

@@ -103,3 +103,19 @@ Not verified: native What's new layout on devices, and real browser model output
 Merged #2 (`aa0a5b5`) and #3 (`76852db`) into `testing`. The review fix in `841a65d` counts omitted fixes as well as features. The upgrade from 1.10.2 to 1.11.0 shows three highlights and points to two more changes in the full notes.
 
 Dashboard type checking and 119 tests passed. Isolated Chrome checks passed for tracked items and contacts (23), release summaries (18, with simulated model responses), and offline reconnect. GitHub runs [50490039220](https://github.com/Xarber/xcenter-id/actions/runs/50490039220) and [50491727344](https://github.com/Xarber/xcenter-id/actions/runs/50491727344) passed API, dashboard and desktop checks. Device layout, live CardDAV and actual on-device model output still need verification. No application builds or production deployment were started for this review.
+
+### 19 December 2026 · AUTHN-353 / 346 · Tracked items page and translation audit · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/items-page-and-queue`, based on `testing` after #2 and #3. No builds, deployment or promotion.
+
+- **Tracked items layout.** The page (web and native share `TrackedItems.tsx`) now uses separate cards like the other account pages: **Your items** (with Add item), **Shared with you**, **Account notifications** and **Access across apps**.
+  - The duplicate inner "Tracked items" heading is gone.
+  - Each item row has a centred, tinted icon tile and a battery badge that turns red at 20% or below.
+  - The editor is titled **New item** or **Edit item**.
+  - The compact home shortcut uses the same icon tile.
+  - `check-items-contacts.mjs` adds three layout steps (26 in total) and passes.
+- **Translation audit.** New `apps/dashboard/scripts/audit-untranslated.mjs` lists user-facing English that bypasses the locale catalog. Results and a suggested order are in `docs/reports/TRANSLATION_AUDIT.md`: 2245 strings in 103 of 125 screens before this change, 2188 in 99 after.
+- **Translated in all six languages:** the web Friends page, contact linking (web and native), the on-device contact link, and the Tracked items and Friends page titles. The sidebar "Tracked items" entry was always English because its page id didn't match the catalog key; it now translates. All new keys are covered by `account-locale.test.mjs`. Italian was reviewed by screenshot on /friends and /items.
+- Dashboard typecheck passed, 119 tests passed, `validate-uads.py` passed, and `check-items-contacts`, `check-release-summary` and `check-dashboard-reconnect` pass. Desktop and 375 px web screenshots were reviewed.
+
+Not verified: the native tracked-items layout on devices, and native translations on devices. Translations were written without review by native speakers.
