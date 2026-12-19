@@ -16,10 +16,13 @@ import {offlineDownloadState} from './offline-download-state';
 import type {FileViewMemory} from './file-view-memory';
 
 import LibraryThumbnail from './LibraryThumbnail';
+import type {OfflineViewerSource} from './offline-viewer.web';
 export type LibraryEntry={id:string;name:string;size:number;sha256?:string;favorite?:boolean;writable?:boolean};
 
-export default function LibraryViewer({standalone=false,kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onEntryMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineDownloads,draftMemory,draftFolder}:{
+export default function LibraryViewer({standalone=false,kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onEntryMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineDownloads,draftMemory,draftFolder,offline}:{
   standalone?:boolean;
+  // Reads saved copies instead of the network while the device is offline.
+  offline?:OfflineViewerSource;
   persistentLibraryId?:string;
   draftMemory?:FileViewMemory;draftFolder?:string;
   offlineDownloads?:ReturnType<typeof useOfflineLibrary>;
@@ -40,6 +43,18 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
   const playback=useWebAudioState(webAudio);
 
   const audio=kind==='music'||kind==='recordings';
+  const viewerRead=offline?.request??api;
+  const [offlineMedia,setOfflineMedia]=useState<{id:string;url?:string;error?:string}>();
+  useEffect(()=>{
+    setOfflineMedia(undefined);
+    if(!offline||!active||!(kind==='pdfs'||kind==='recordings'||kind==='music'))return;
+    let live=true;
+    const id=active.id;
+    offline.media(id).then(url=>{if(live)setOfflineMedia({id,url});},
+      (error:unknown)=>{if(live)setOfflineMedia({id,error:error instanceof Error?error.message:'This file is unavailable offline.'});});
+    return ()=>{live=false;};
+  },[offline,active?.id,kind]);
+  const mediaSrc=!active?undefined:offline?offlineMedia?.id===active.id?offlineMedia.url:undefined:mediaBase+'/'+active.id+'?media=1';
 
   const managed=!!(
     audio&&webAudio&&persistentLibraryId&&
@@ -126,7 +141,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     const controller=new AbortController();
     const id=active.id;
 
-    void api(
+    void viewerRead(
       apiPrefix+'/'+id+'?audioMetadata=1',
       undefined,
       'GET',
@@ -335,7 +350,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     const controller=new AbortController();
     const id=active.id;
     setZoom(1);
-    void api(apiPrefix+'/'+active.id+'?vector=1',undefined,'GET',controller.signal).then(data=>{
+    void viewerRead(apiPrefix+'/'+active.id+'?vector=1',undefined,'GET',controller.signal).then(data=>{
       if(!controller.signal.aborted)setVector({id,data});
     }).catch(error=>{
       if(!controller.signal.aborted)setVector({id,error:error instanceof Error?error.message:'Vector preview unavailable.'});
@@ -348,7 +363,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     if(kind!=='apps'||!active)return;
     const controller=new AbortController();
     const id=active.id;
-    void api(apiPrefix+'/'+active.id+'?appInfo=1',undefined,'GET',controller.signal).then(data=>{
+    void viewerRead(apiPrefix+'/'+active.id+'?appInfo=1',undefined,'GET',controller.signal).then(data=>{
       if(!controller.signal.aborted)setAppInfo({id,data});
     }).catch(()=>{
       if(!controller.signal.aborted)setAppInfo({id});
@@ -375,7 +390,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     if(kind!=='zip'||!active){setZip(null);setZipError('');return;}
     setZip(null);setZipError('');
     const controller=new AbortController();
-    void api(apiPrefix+'/'+active.id+'?zip=1',undefined,'GET',controller.signal)
+    void viewerRead(apiPrefix+'/'+active.id+'?zip=1',undefined,'GET',controller.signal)
       .then((res:{entries?:ZipEntry[];total?:number;error?:string})=>{
         if(controller.signal.aborted)return;
         if(res.error)setZipError(res.error);else setZip({entries:res.entries??[],total:res.total??0});
@@ -393,7 +408,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     setTextDigest(undefined);
     setLoadingText(true);setEditing(false);setStatus('');
     const controller=new AbortController();
-    void api(apiPrefix+'/'+active.id+'?text=1',undefined,'GET',controller.signal)
+    void viewerRead(apiPrefix+'/'+active.id+'?text=1',undefined,'GET',controller.signal)
       .then((res:{content?:string;sha256?:string})=>{
         if(controller.signal.aborted)return;
         const content=res.content??'';
@@ -521,7 +536,8 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
       if(!claimLocalAudio(player))return;
 
       if(!player.getAttribute('src')){
-        player.src=mediaBase+'/'+active.id+'?media=1';
+        if(!mediaSrc)return;
+        player.src=mediaSrc;
         player.load();
       }
 
@@ -635,7 +651,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
           >
             {narrowWeb?<>
 
-              <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={api}><span className="xc-narrow-file-symbol">
+              <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={viewerRead}><span className="xc-narrow-file-symbol">
                 {kind==='music'?<Music size={20}/>:
                  kind==='recordings'?<Mic size={20}/>:
                  kind==='pdfs'?<BookOpen size={20}/>:
@@ -660,7 +676,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
               <ChevronRight size={18} aria-hidden="true"/>
 
             </>:<>
-              <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={api}/>
+              <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={viewerRead}/>
               <strong>{item.name}</strong><DownloadMark downloads={offlineDownloads} file={item}/>
               <small>{formatBytes(item.size)}
                 {libraryFavorites&&isFavorite(item)?' · Favorite':''}
@@ -777,7 +793,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
                 </span>}
             </div>
           </div>}
-          {!managed&&<audio key={active.id} ref={audioRef} src={mediaBase+'/'+active.id+'?media=1'} preload="metadata" muted={muted}
+          {!managed&&<audio key={active.id} ref={audioRef} src={mediaSrc} preload="metadata" muted={muted}
             onPlay={event=>{
               if(claimLocalAudio(event.currentTarget))
                 setPlaying(true);
@@ -856,16 +872,18 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
             <p role="alert">{playback.error}</p>}
         </div>}
 
+        {offlineMedia?.error&&kind!=='pdfs'&&!managed&&<p role="alert">{offlineMedia.error}</p>}
         {kind==='pdfs'&&<div className="xc-pdf-viewer">
-          <iframe title={active.name} src={mediaBase+'/'+active.id+'?media=1#toolbar=1'}/>
+          {mediaSrc?<iframe title={active.name} src={mediaSrc+'#toolbar=1'}/>:
+            <p role={offlineMedia?.error?'alert':'status'}>{offlineMedia?.error??'Opening the saved copy…'}</p>}
           <div className="xc-actions" style={{justifyContent:'space-between'}}>
             <button type="button" className="xc-button xc-secondary" onClick={()=>stepTrack(-1)}>Previous document</button>
-            <a className="xc-button xc-secondary" href={mediaBase+'/'+active.id+'?media=1'} target="_blank" rel="noreferrer">Open in tab</a>
+            {mediaSrc&&<a className="xc-button xc-secondary" href={mediaSrc} target="_blank" rel="noreferrer">Open in tab</a>}
             <button type="button" className="xc-button xc-secondary" onClick={()=>stepTrack(1)}>Next document</button>
           </div>
         </div>}
 
-        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id+'-'+previewVersion} path={apiPrefix+'/'+active.id}/>}
+        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id+'-'+previewVersion} path={apiPrefix+'/'+active.id} request={viewerRead}/>}
 
         {kind==='vector'&&<section aria-label="Vector preview" className="xc-stack">
           {vector?.id!==active.id?<p role="status">Loading vector preview…</p>:
@@ -944,7 +962,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
         </div>:<div className="xc-stack">
           {kind==='code'?<pre className={'xc-code-view '+(wrapCode?'xc-code-wrap':'xc-code-scroll')}><code>{text.split('\n').map((line,idx)=><span key={idx} className="xc-code-line"><span className="xc-code-num">{idx+1}</span><span>{highlightCodeLine(line,active.name).map((tok,tIdx)=>tok.type==='plain'?tok.text:<span key={tIdx} className={'xc-tok-'+tok.type}>{tok.text}</span>)}</span></span>)}</code></pre>:
             kind==='notes'?<pre className="xc-note-view">{text}</pre>:null}
-          {textDigest!==undefined&&(canEdit||active.writable)&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
+          {textDigest!==undefined&&!offline&&(canEdit||active.writable)&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
         </div>)}
         {!!status&&<p role="status">{status}</p>}
       </div>}

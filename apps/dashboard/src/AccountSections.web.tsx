@@ -14,6 +14,7 @@ import {offlineDownloadState} from './offline-download-state';
 import MediaPlayer from './MediaPlayer.web';
 import MediaEditor from './MediaEditor.web';
 import LibraryViewer from './LibraryViewer.web';
+import {useOfflineViewerSource} from './offline-viewer.web';
 import {useOfflineLibrary} from './offline-library.web';
 import {isVideo,isGif,durationLabel,isLibraryKind,libraryAccept,libraryLabel,type LibraryKind,type MediaEdit} from './media-library';
 import {useFileSelection,selectionPath} from './file-selection';
@@ -256,7 +257,7 @@ export function FilesPage({
   const photoLibrary=folderKind==='photos';
   const offline=webOffline();
   useEffect(()=>{setStandalone(null);},[folder,offline]);
-  const specializedLibrary=!offline&&isLibraryKind(folderKind)&&folderKind!=='photos';
+  const specializedLibrary=isLibraryKind(folderKind)&&folderKind!=='photos';
   const anyLibrary=isLibraryKind(folderKind);
   const downloadsAllowed=!summary&&!!offlineOwner&&!!state&&
     !state.breadcrumbs.some(item=>item.secure||item.hidden);
@@ -264,6 +265,11 @@ export function FilesPage({
   const savedDownloads=new Set(downloads.tracks.filter(item=>item.leaseExpiresAt>Date.now()).map(item=>item.id));
   const localCopy=(file:{id:string;size:number;sha256?:string})=>
     offlineDownloadState(downloads.tracks.find(track=>track.id===file.id),file)==='downloaded';
+  // Offline, the same viewers read verified saved copies instead of the network.
+  const viewerFiles=useMemo(()=>new Map((state?.files??[]).map(file=>[file.id,{name:file.name,
+    kind:(isLibraryKind(file.libraryKind)?file.libraryKind:isLibraryKind(folderKind)?folderKind:undefined) as LibraryKind|undefined}])),[state?.files,folderKind]);
+  const offlineViewer=useOfflineViewerSource(offline&&downloadsAllowed?offlineOwner:undefined,folder,
+    folderKind==='music'?'music':'file',viewerFiles);
   const visible=visibleFiles(state?.files??[],photoLibrary,favoritesOnly);
   const photoItems=viewerQueue(visible,photoLibrary,viewPhoto,offline,file=>!!file.sha256&&localCopy(file));
   useEffect(()=>{
@@ -356,8 +362,12 @@ export function FilesPage({
   }
   async function openDownloaded(file:StoredFile){
     if((file.libraryKind??folderKind)==='photos'&&file.sha256&&localCopy(file)){openPhoto(file.id);return;}
+    if(offlineViewer&&isLibraryKind(file.libraryKind)&&file.libraryKind!=='photos'&&file.libraryKind!=='library'){setStandalone(file);return;}
     const mime=downloads.tracks.find(track=>track.id===file.id)?.rendered?renderedMime:localPreview(file.libraryKind??folderKind,file.name,file.size);
     if(mime){setLocalItem({...file,mime});return;}
+    await saveLocalCopy(file);
+  }
+  async function saveLocalCopy(file:{id:string;name:string}){
     if(!offlineOwner)return;
     try{
       const source=folderKind==='music'&&folder?
@@ -759,11 +769,11 @@ export function FilesPage({
       {downloads.error&&<p role="alert">{downloads.error}</p>}
       {offline&&localItem&&offlineOwner&&<LocalFilePreview item={localItem} owner={offlineOwner} folder={folder}
         music={folderKind==='music'} close={closeLocal}/>}
-      {standalone?.libraryKind&&!offline&&<dialog className="xc-single-preview" aria-label={standalone.name}
+      {standalone?.libraryKind&&(!offline||offlineViewer)&&<dialog className="xc-single-preview" aria-label={standalone.name}
         ref={node=>{if(node&&!node.open)node.showModal();}} onCancel={()=>setStandalone(null)}>
         <button className="xc-button xc-secondary" onClick={()=>setStandalone(null)}>{accountMessage('closeViewer','Close')}</button>
-        <LibraryViewer standalone offlineDownloads={downloadsAllowed?downloads:undefined} kind={standalone.libraryKind} items={[standalone]} mediaBase="/account/files"
-          apiPrefix="files" canEdit={false} onDownload={item=>window.location.assign('/account/files/'+item.id)} onRefresh={load}/>
+        <LibraryViewer standalone offline={offline?offlineViewer:undefined} offlineDownloads={downloadsAllowed?downloads:undefined} kind={standalone.libraryKind} items={[standalone]} mediaBase="/account/files"
+          apiPrefix="files" canEdit={false} onDownload={item=>offline?void saveLocalCopy(item):window.location.assign('/account/files/'+item.id)} onRefresh={load}/>
       </dialog>}
       {specializedLibrary&&folderKind&&<LibraryViewer
         key={folder??'root'}
@@ -775,11 +785,12 @@ export function FilesPage({
           !state.breadcrumbs.some(item=>item.secure||item.hidden)
             ?folder:undefined
         }
-        kind={folderKind} items={state?.files??[]} mediaBase="/account/files" apiPrefix="files" canEdit={!busy}
-        selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
-        onEntryMenu={item=>entryMenuProps({...item,folder:false})}
-        onDownload={item=>window.location.assign('/account/files/'+item.id)}
-        onRename={async(item,name)=>{
+        offline={offline?offlineViewer:undefined}
+        kind={folderKind} items={state?.files??[]} mediaBase="/account/files" apiPrefix="files" canEdit={!busy&&!offline}
+        selection={offline?null:selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
+        onEntryMenu={offline?undefined:item=>entryMenuProps({...item,folder:false})}
+        onDownload={item=>offline?void saveLocalCopy(item):window.location.assign('/account/files/'+item.id)}
+        onRename={offline?undefined:async(item,name)=>{
           setBusy(true);
           try{
             await api('files/'+item.id,{name},'PATCH');
@@ -787,10 +798,10 @@ export function FilesPage({
             setStatus('File renamed.');
           }finally{setBusy(false);}
         }}
-        onShare={item=>{setFriends([]);setThumbnailAction({id:item.id,name:item.name,action:'share'});void api('friends').then(result=>setFriends(result.friends??[])).catch(error=>setStatus(notice(error)));}}
-        onMove={item=>chooseMove({...item,folder:false})}
-        onDelete={item=>void confirmAction('Permanently remove '+item.name+'?').then(ok=>{if(ok)change(()=>api('files/'+item.id,{},'DELETE'),'File removed.');})}
-        onCreateFile={createLibraryFile} onRefresh={load}/>}
+        onShare={offline?undefined:item=>{setFriends([]);setThumbnailAction({id:item.id,name:item.name,action:'share'});void api('friends').then(result=>setFriends(result.friends??[])).catch(error=>setStatus(notice(error)));}}
+        onMove={offline?undefined:item=>chooseMove({...item,folder:false})}
+        onDelete={offline?undefined:item=>void confirmAction('Permanently remove '+item.name+'?').then(ok=>{if(ok)change(()=>api('files/'+item.id,{},'DELETE'),'File removed.');})}
+        onCreateFile={offline?undefined:createLibraryFile} onRefresh={load}/>}
       {selection.selection&&<div className="xc-file-selection-bar" aria-label="Selection actions">
         <span role="status">{picked.length} selected</span>
         {downloadsAllowed&&!offline&&<button className="xc-file-icon" aria-label="Keep downloaded" title="Keep downloaded"
