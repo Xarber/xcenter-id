@@ -11,6 +11,17 @@ type LocalSummarizer={
   create(options:object):Promise<LocalSession>;
 };
 
+// Some browsers never answer the availability check. Treat silence as unavailable.
+const availabilityTimeout=10000;
+function settleWithin<T>(work:Promise<T>,ms:number,signal:AbortSignal,fallback:T){
+  return new Promise<T>((resolve,reject)=>{
+    const timer=setTimeout(()=>resolve(fallback),ms);
+    const finish=()=>clearTimeout(timer);
+    signal.addEventListener('abort',()=>{finish();reject(signal.reason);},{once:true});
+    work.then(value=>{finish();resolve(value);},error=>{finish();reject(error);});
+  });
+}
+
 export default function ReleaseSummary({previous,releases,compact=false}:{compact?:boolean;previous:string|null;releases:Release[]}){
   const [summary,setSummary]=useState('');
   const [notice,setNotice]=useState('');
@@ -47,7 +58,8 @@ export default function ReleaseSummary({previous,releases,compact=false}:{compac
       try{cached=localStorage.getItem(key)??'';}catch{}
       if(cached){setSummary(cached);return;}
       const options={type:'tldr',format:'plain-text',length:'short',sharedContext:'Write one short complete sentence addressed to the user highlighting the most important user-facing features across all supplied X-Center ID releases.'};
-      const availability=await engine.availability(options);
+      const availability=await settleWithin(engine.availability(options),availabilityTimeout,controller.signal,'unavailable' as const);
+      controller.signal.throwIfAborted();
       if(availability==='unavailable'||compact&&availability!=='available'){
         setNotice('');
         return;

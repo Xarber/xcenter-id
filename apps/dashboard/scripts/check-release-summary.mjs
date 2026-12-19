@@ -23,7 +23,7 @@ async function exercise(scenario){
   const errors=[];
   window.addEventListener('error',event=>errors.push(String(event.error?.stack||event.message).slice(0,600)));
   window.addEventListener('unhandledrejection',event=>errors.push(String(event.reason?.stack||event.reason).slice(0,600)));
-  const availability={unavailable:'unavailable',broken:'available',model:'available','dialog-model':'available','dialog-downloadable':'downloadable'}[scenario];
+  const availability={unavailable:'unavailable',hang:'hang',broken:'available',model:'available','dialog-model':'available','dialog-downloadable':'downloadable'}[scenario];
   // Headless Chrome may ship its own Summarizer. 'none' removes it; 'native' keeps it.
   if(scenario==='none')delete globalThis.Summarizer;
   if(scenario==='native'){
@@ -31,7 +31,7 @@ async function exercise(scenario){
     if(real)for(const name of ['availability','create'])real[name]=new Proxy(real[name],{apply(fn,self,args){calls[name]++;return Reflect.apply(fn,self,args);}});
   }
   if(availability)globalThis.Summarizer={
-    async availability(){calls.availability++;return availability;},
+    async availability(){calls.availability++;return availability==='hang'?new Promise(()=>{}):availability;},
     async create(){
       calls.create++;
       return {
@@ -53,7 +53,7 @@ async function exercise(scenario){
   localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');
   localStorage.setItem('authnjs.dashboard.lastRelease','1.10.0');
   const wait=async(name,fn)=>{
-    for(let i=0;i<150;i++){
+    for(let i=0;i<220;i++){
       if(errors.length)throw Error(name+' · '+errors.join(' '));
       const value=fn();
       if(value)return value;
@@ -68,7 +68,8 @@ async function exercise(scenario){
     await wait('dialog summary',()=>aside.querySelector('p')?.textContent.trim());
     await settle(400);
     return {calls,rows:dialog.querySelectorAll('.xc-whats-new-highlights li').length,summary:aside.querySelector('p').textContent.trim(),
-      text:dialog.innerText,fullButton:[...dialog.querySelectorAll('button')].some(b=>b.textContent.trim()==='Full changelog')};
+      text:dialog.innerText,allButton:[...dialog.querySelectorAll('button')].some(b=>b.textContent.trim()==='Read all changes'),
+      headings:[...dialog.querySelectorAll('h3')].map(h=>h.textContent.trim()),more:dialog.querySelector('.xc-release-more')?.textContent.trim()??''};
   }
   await wait('changes heading',()=>document.querySelector('h1')?.textContent==='Changes since 1.10.0');
   const versions=[...document.querySelectorAll('.xc-release-entry h1')].map(h=>h.textContent.split(' · ')[0]);
@@ -83,10 +84,10 @@ async function exercise(scenario){
   };
   await wait('summary shown',()=>read()&&(scenario==='native'||!button().disabled)&&(availability!=='available'||calls.summarize>0||calls.create>0));
   await settle(300);
-  const first=read(),summarizeCalls=calls.summarize;
+  const first=read(),summarizeCalls=calls.summarize,busy=!!button()?.disabled;
   button().click();
   await settle(500);
-  return {calls,versions,busy:!!button()?.disabled,summary:first,again:read(),repeatCalls:calls.summarize-summarizeCalls,text:document.body.innerText,
+  return {calls,versions,busy,summary:first,again:read(),repeatCalls:calls.summarize-summarizeCalls,text:document.body.innerText,
     intro:[...document.querySelectorAll('section p')].find(p=>p.textContent.startsWith('Includes'))?.textContent??''};
 }
 
@@ -148,6 +149,9 @@ r=await run('unavailable',changes);
 assert.equal(r.summary,fallback);assert.equal(r.calls.create,0);ok('unavailable model keeps the release-notes sentence');
 assert.doesNotMatch(r.text,misleading);ok('unavailable model shows no unavailable message beside a summary');
 
+r=await run('hang',changes);
+assert.equal(r.summary,fallback);assert.equal(r.calls.create,0);assert.equal(r.busy,false);ok('a model that never answers stops summarizing and keeps the release-notes sentence');
+
 r=await run('broken',changes);
 assert.equal(r.summary,fallback);ok('failing model falls back to the release-notes sentence');
 assert.doesNotMatch(r.text,misleading);ok('failing model shows no error beside a usable summary');
@@ -159,7 +163,9 @@ assert.equal(r.again,r.summary);assert.equal(r.repeatCalls,0);ok('repeat summary
 assert.equal(r.calls.destroy,r.calls.create);ok('model session is released');
 
 r=await run('dialog-model','/dashboard');
-assert.ok(r.rows>0&&r.fullButton);ok('What’s new dialog lists changes and links the full changelog');
+assert.ok(r.rows>0&&r.allButton);ok('What’s new dialog lists changes and links all changes');
+assert.deepEqual(r.headings,['Highlights','Summary changelog']);ok('dialog labels partial highlights before the summary changelog');
+assert.match(r.more,/^\d+ more changes are in the full changelog\.$/);ok('dialog says how many skipped changes are not listed');
 assert.equal(r.summary,'Model sentence about Internet Accounts and offline use.');ok('dialog summarizes skipped releases with an available model');
 assert.doesNotMatch(r.text,misleading);
 
