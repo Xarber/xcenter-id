@@ -215,3 +215,15 @@ Still not handled:
 - Two tabs editing the same file offline.
 - Safari without `navigator.locks`.
 - On phones, pending edits are tied to the sign-in token.
+
+### 19 December 2026 · AUTHN-346 · Translation batch 5 · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-sync-polish`. No builds, deployment or promotion.
+
+- **Phone screens (`NativeSections.tsx`):** Files and libraries (toolbar, selection bar, secure folder PIN and passphrase dialogs, folder menu, move, rename and share sheets, upload rows and the photo viewer), plus the other sections in the same file: profile and username change, devices, apps and permissions, data usage, friends, administration (username and support requests) and Mail.
+- 195 new `nf*` keys in all six languages, and 114 existing keys reused (mostly `fi*`, `lv*`, `fr*`, `ca*`, `dv*` and `cancel`). The translation test covers 192 of the new keys. The other 3 legitimately match English in one language ("Passkey" in Italian and German, "Filter" and "Administrator" in German).
+- Left in English on purpose: the file action names in the long-press menu (Select, Rename, Share, Move, Delete) and the photo viewer's "Delete photo" and "Unfavorite" button labels, because the code compares them with `===` or uses them as icon keys. Also left: the "PIN" choice, "Re:"/"Fwd:" prefixes and the quoted "wrote:" line, and thrown error messages.
+- Audit: 1642 → 1414 strings, 90 → 89 screens. `NativeSections.tsx` now reports 0.
+- Dashboard typecheck passed. 141 tests pass, with both the default and the `de_DE` locale.
+
+Not verified: native screens on devices (typechecked only). Translations were not reviewed by native speakers.
