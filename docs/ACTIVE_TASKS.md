@@ -119,3 +119,15 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/items-page-and-qu
 - Dashboard typecheck passed, 119 tests passed, `validate-uads.py` passed, and `check-items-contacts`, `check-release-summary` and `check-dashboard-reconnect` pass. Desktop and 375 px web screenshots were reviewed.
 
 Not verified: the native tracked-items layout on devices, and native translations on devices. Translations were written without review by native speakers.
+
+### 19 December 2026 · AUTHN-336 · glTF models · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/gltf-models`. No builds, deployment or promotion.
+
+- AUTHN-336 asked to evaluate glTF. Self-contained `.gltf` files (base64 buffers and images) now preview in 3D libraries. `gltf-library.mjs` repacks them into an in-memory GLB, so they use the same bounded GLB reader, textures, colours and animation. Files that point at separate `.bin` files are refused with a clear message and are never fetched. Separate textures are skipped.
+- The dashboard's 3D library upload picker listed only `.stl,.obj,.ply`. It now also offers `.glb` and `.gltf`.
+- API suite: 163 pass, 1 skipped (HEVC). New tests show a `.gltf` with two embedded buffers and a data-URI texture renders identical triangles, colours and animation to the same GLB, and cover external buffers, bad sizes, wrong versions, invalid JSON and non-image data URIs. Dashboard typecheck passed and 119 tests passed.
+
+- Checked against the official Khronos glTF sample assets (not committed): the embedded Box, BoxTextured and Duck preview with textures (Duck: 4212 faces), and the separate-file BoxTextured gets the refusal message.
+
+Not verified: other exporters' output (such as Blender), and the phone and desktop viewers with a `.gltf`.

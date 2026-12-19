@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {isGlb,parseGlb} from './glb-library.mjs';
+import {gltfToGlb,isGltf} from './gltf-library.mjs';
 
 export const modelPreviewLimit=4*1024*1024;
 const geometryLimit=60000;
@@ -7,6 +8,7 @@ const renderLimit=900;
 
 export function isModelHeader(bytes,name){
   if(/\.glb$/i.test(name))return isGlb(bytes);
+  if(/\.gltf$/i.test(name))return isGltf(bytes,name);
   if(/\.obj$/i.test(name))return /^(?:v|f)\s+/m.test(bytes.subarray(0,65536).toString('utf8'));
   if(/\.ply$/i.test(name))return /^ply\r?\nformat ascii 1\.0\r?\n/.test(bytes.subarray(0,30).toString('ascii'));
   if(!/\.stl$/i.test(name))return false;
@@ -127,9 +129,9 @@ function parsePly(text){
 
 export function previewModel(bytes,name,textureData){
   if(bytes.length>modelPreviewLimit)throw new Error('Model exceeds the 4 MB preview limit.');
-  const format=/\.glb$/i.test(name)?'GLB':/\.obj$/i.test(name)?'OBJ':/\.ply$/i.test(name)?'PLY':'STL';
+  const format=/\.glb$/i.test(name)?'GLB':/\.gltf$/i.test(name)?'glTF':/\.obj$/i.test(name)?'OBJ':/\.ply$/i.test(name)?'PLY':'STL';
   const decode=()=>new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-  const glb=format==='GLB'?parseGlb(bytes,{preview:true,textures:!!textureData}):null;
+  const glb=format==='GLB'||format==='glTF'?parseGlb(format==='glTF'?gltfToGlb(bytes):bytes,{preview:true,textures:!!textureData}):null;
   const faces=glb?.faces??(format==='OBJ'?parseObj(decode()):format==='PLY'?parsePly(decode()):parseStl(bytes));
   if(!faces.length)throw new Error('This model has no faces to preview.');
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
