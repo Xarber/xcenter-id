@@ -6,20 +6,26 @@ import LyricsPanel from './LyricsPanel.web';
 import LibraryDocument from './LibraryDocument.web';
 import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
 import {useEffect,useRef,useState,type CSSProperties,type HTMLAttributes} from 'react';
+import {HardDriveDownload} from 'lucide-react';
 import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronLeft,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,Shuffle,Repeat,Repeat1,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
-import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,hasLibraryTextEditor,libraryLabel,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
+import {onOfflineEditsSynced} from './offline-edit-events';
+import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,hasLibraryTextEditor,libraryLabel,libraryLabelInline,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
+import {accountMessage} from './account-locale';
 import {useWebAudio,useWebAudioState} from './web-audio-context.web';
 
 import {offlineDownloadState} from './offline-download-state';
 import type {FileViewMemory} from './file-view-memory';
 
 import LibraryThumbnail from './LibraryThumbnail';
+import type {OfflineViewerSource} from './offline-viewer.web';
 export type LibraryEntry={id:string;name:string;size:number;sha256?:string;favorite?:boolean;writable?:boolean};
 
-export default function LibraryViewer({standalone=false,kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onEntryMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineDownloads,draftMemory,draftFolder}:{
+export default function LibraryViewer({standalone=false,kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onEntryMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineDownloads,draftMemory,draftFolder,offline}:{
   standalone?:boolean;
+  // Reads saved copies instead of the network while the device is offline.
+  offline?:OfflineViewerSource;
   persistentLibraryId?:string;
   draftMemory?:FileViewMemory;draftFolder?:string;
   offlineDownloads?:ReturnType<typeof useOfflineLibrary>;
@@ -40,6 +46,20 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
   const playback=useWebAudioState(webAudio);
 
   const audio=kind==='music'||kind==='recordings';
+  const viewerRead=offline?.request??api;
+  // Offline, text saves are kept on the device and sync later.
+  const textEditable=!!active&&(offline?offline.queuesEdits:canEdit||!!active.writable);
+  const [offlineMedia,setOfflineMedia]=useState<{id:string;url?:string;error?:string}>();
+  useEffect(()=>{
+    setOfflineMedia(undefined);
+    if(!offline||!active||!(kind==='pdfs'||kind==='recordings'||kind==='music'))return;
+    let live=true;
+    const id=active.id;
+    offline.media(id).then(url=>{if(live)setOfflineMedia({id,url});},
+      (error:unknown)=>{if(live)setOfflineMedia({id,error:error instanceof Error?error.message:accountMessage('lvUnavailableOffline','This file is unavailable offline.')});});
+    return ()=>{live=false;};
+  },[offline,active?.id,kind]);
+  const mediaSrc=!active?undefined:offline?offlineMedia?.id===active.id?offlineMedia.url:undefined:mediaBase+'/'+active.id+'?media=1';
 
   const managed=!!(
     audio&&webAudio&&persistentLibraryId&&
@@ -126,7 +146,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     const controller=new AbortController();
     const id=active.id;
 
-    void api(
+    void viewerRead(
       apiPrefix+'/'+id+'?audioMetadata=1',
       undefined,
       'GET',
@@ -214,7 +234,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     }catch(error){
       setStatus(
         error instanceof Error
-          ?error.message:'Could not update favorite.'
+          ?error.message:accountMessage('lvFavoriteFailed','Could not update favorite.')
       );
     }finally{
       setFavoriteBusy(false);
@@ -229,6 +249,20 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
   const [loadingText,setLoadingText]=useState(false);
   const [editing,setEditing]=useState(false);
   const [draft,setDraft]=useState('');
+
+  // When an offline edit of the open file syncs, adopt the server's new
+  // checksum if it holds exactly the text shown, so the next save is not
+  // reported as a conflict. A file that changed some other way keeps the old
+  // checksum and the next save asks the user to open the current version.
+  const syncedText=useRef({id:'',text:'',request:viewerRead,prefix:apiPrefix});
+  syncedText.current={id:active?.id??'',text,request:viewerRead,prefix:apiPrefix};
+  useEffect(()=>onOfflineEditsSynced(files=>{
+    const {id,request:read,prefix:path}=syncedText.current;
+    if(!id||!files.includes(id))return;
+    void read(path+'/'+id+'?text=1').then((res:{content?:string;sha256?:string})=>{
+      if(syncedText.current.id===id&&(res.content??'')===syncedText.current.text&&res.sha256)setTextDigest(res.sha256);
+    }).catch(()=>{});
+  }),[]);
   const [saving,setSaving]=useState(false);
   const [creatingNote,setCreatingNote]=useState(false);
   const [noteTitle,setNoteTitle]=useState('');
@@ -335,10 +369,10 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     const controller=new AbortController();
     const id=active.id;
     setZoom(1);
-    void api(apiPrefix+'/'+active.id+'?vector=1',undefined,'GET',controller.signal).then(data=>{
+    void viewerRead(apiPrefix+'/'+active.id+'?vector=1',undefined,'GET',controller.signal).then(data=>{
       if(!controller.signal.aborted)setVector({id,data});
     }).catch(error=>{
-      if(!controller.signal.aborted)setVector({id,error:error instanceof Error?error.message:'Vector preview unavailable.'});
+      if(!controller.signal.aborted)setVector({id,error:error instanceof Error?error.message:accountMessage('lvVectorUnavailable','Vector preview unavailable.')});
     });
     return ()=>controller.abort();
   },[active?.id,kind,apiPrefix,previewVersion]);
@@ -348,7 +382,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     if(kind!=='apps'||!active)return;
     const controller=new AbortController();
     const id=active.id;
-    void api(apiPrefix+'/'+active.id+'?appInfo=1',undefined,'GET',controller.signal).then(data=>{
+    void viewerRead(apiPrefix+'/'+active.id+'?appInfo=1',undefined,'GET',controller.signal).then(data=>{
       if(!controller.signal.aborted)setAppInfo({id,data});
     }).catch(()=>{
       if(!controller.signal.aborted)setAppInfo({id});
@@ -375,12 +409,12 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     if(kind!=='zip'||!active){setZip(null);setZipError('');return;}
     setZip(null);setZipError('');
     const controller=new AbortController();
-    void api(apiPrefix+'/'+active.id+'?zip=1',undefined,'GET',controller.signal)
+    void viewerRead(apiPrefix+'/'+active.id+'?zip=1',undefined,'GET',controller.signal)
       .then((res:{entries?:ZipEntry[];total?:number;error?:string})=>{
         if(controller.signal.aborted)return;
         if(res.error)setZipError(res.error);else setZip({entries:res.entries??[],total:res.total??0});
       })
-      .catch(error=>{if(!controller.signal.aborted)setZipError(error instanceof Error?error.message:'Could not read this archive.');});
+      .catch(error=>{if(!controller.signal.aborted)setZipError(error instanceof Error?error.message:accountMessage('lvArchiveFailed','Could not read this archive.'));});
     return ()=>controller.abort();
   },[active?.id,kind,apiPrefix]);
 
@@ -393,7 +427,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     setTextDigest(undefined);
     setLoadingText(true);setEditing(false);setStatus('');
     const controller=new AbortController();
-    void api(apiPrefix+'/'+active.id+'?text=1',undefined,'GET',controller.signal)
+    void viewerRead(apiPrefix+'/'+active.id+'?text=1',undefined,'GET',controller.signal)
       .then((res:{content?:string;sha256?:string})=>{
         if(controller.signal.aborted)return;
         const content=res.content??'';
@@ -401,9 +435,9 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
         const saved=draftFolder?draftMemory?.restoreDraft(draftFolder,active.id,content):undefined;
         setText(content);setDraft(saved?.text??content);
         setEditing(saved?.text!==undefined);
-        if(saved&&'conflict' in saved)setStatus('The file changed after the draft was made. Open the current version to edit it.');
+        if(saved&&'conflict' in saved)setStatus(accountMessage('lvDraftConflict','The file changed after the draft was made. Open the current version to edit it.'));
       })
-      .catch(e=>{if(!controller.signal.aborted)setStatus(e instanceof Error?e.message:'Could not load file.');})
+      .catch(e=>{if(!controller.signal.aborted)setStatus(e instanceof Error?e.message:accountMessage('lvLoadFailed','Could not load file.'));})
       .finally(()=>{if(!controller.signal.aborted)setLoadingText(false);});
     return ()=>controller.abort();
   },[active?.id,kind,apiPrefix,draftFolder,draftMemory]);
@@ -434,7 +468,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
           return encodeWav(merged,rate);
         }
       };
-    }catch{setStatus('Microphone access is unavailable.');}
+    }catch{setStatus(accountMessage('lvMicUnavailable','Microphone access is unavailable.'));}
   }
 
   async function finishRecording(){
@@ -444,7 +478,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
       const bytes=await rec.stop();
       const stamp=new Date().toISOString().replace(/[:T]/g,'-').slice(0,19);
       await onCreateFile('Recording '+stamp+'.wav',bytes);
-    }catch(e){setStatus(e instanceof Error?e.message:'Could not save recording.');}
+    }catch(e){setStatus(e instanceof Error?e.message:accountMessage('lvRecordingFailed','Could not save recording.'));}
   }
 
   async function createNewNote(){
@@ -455,20 +489,21 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     try{
       await onCreateFile(name,new TextEncoder().encode('# '+raw.replace(/\.(txt|md|markdown)$/i,'')+'\n\n'));
       setCreatingNote(false);setNoteTitle('');
-    }catch(e){setStatus(e instanceof Error?e.message:'Could not create note.');}
+    }catch(e){setStatus(e instanceof Error?e.message:accountMessage('lvNoteFailed','Could not create note.'));}
     finally{setSaving(false);}
   }
 
   async function saveNote(){
-    if(!active||saving||textDigest===undefined||(!canEdit&&!active.writable))return;
+    if(!active||saving||textDigest===undefined||!textEditable)return;
     setSaving(true);setStatus('');
     try{
-      const result=await api(apiPrefix+'/'+active.id,{text:draft,...(textDigest?{baseSha256:textDigest}:{})},'PATCH');
+      const result=await viewerRead(apiPrefix+'/'+active.id,{text:draft,...(textDigest?{baseSha256:textDigest}:{})},'PATCH');
       if(draftFolder)draftMemory?.forgetDraft(draftFolder,active.id);
       setText(draft);setTextDigest(result.sha256??'');setEditing(false);
       setPreviewVersion(value=>value+1);
+      if(result.queued)setStatus(accountMessage('offlineEditQueued','Saved on this device. It will sync when you’re back online.'));
       await onRefresh();
-    }catch(e){setStatus(e instanceof Error?e.message:'Could not save changes.');}
+    }catch(e){setStatus(e instanceof Error?e.message:accountMessage('lvSaveChangesFailed','Could not save changes.'));}
     finally{setSaving(false);}
   }
 
@@ -521,12 +556,13 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
       if(!claimLocalAudio(player))return;
 
       if(!player.getAttribute('src')){
-        player.src=mediaBase+'/'+active.id+'?media=1';
+        if(!mediaSrc)return;
+        player.src=mediaSrc;
         player.load();
       }
 
       void player.play().catch(()=>{
-        setStatus('Unable to start audio playback.');
+        setStatus(accountMessage('lvPlaybackFailed','Unable to start audio playback.'));
       });
     }else player.pause();
   }
@@ -557,7 +593,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
       const player=audioRef.current;
       if(player&&continuePlaying){
         player.currentTime=0;
-        void player.play().catch(()=>setStatus('Unable to start audio playback.'));
+        void player.play().catch(()=>setStatus(accountMessage('lvPlaybackFailed','Unable to start audio playback.')));
       }
       return;
     }
@@ -568,11 +604,11 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
   const shuffled=managed?playback.shuffle:!!shuffleOrder;
 
   if(kind==='library'){
-    return <div className="xc-library-empty-banner" role="region" aria-label="Empty library">
+    return <div className="xc-library-empty-banner" role="region" aria-label={accountMessage('lvEmpty','Empty library')}>
       <Library size={22} aria-hidden="true"/>
       <div className="xc-stack" style={{gap:4,flex:1}}>
-        <strong>Empty library</strong>
-        <p style={{margin:0}}>Add any file (photo, video, music, voice recording, note, PDF, code, or ZIP archive) with the upload control. The library adapts automatically to your first file&apos;s type until it is emptied.</p>
+        <strong>{accountMessage('lvEmpty','Empty library')}</strong>
+        <p style={{margin:0}}>{accountMessage('lvEmptyHelp','Add any file (photo, video, music, voice recording, note, PDF, code, or ZIP archive) with the upload control. The library adapts automatically to your first file\'s type until it is emptied.')}</p>
         {!!status&&<p role="alert" style={{margin:0}}>{status}</p>}
       </div>
     </div>;
@@ -582,7 +618,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
 
   return <section className="xc-library-viewer" aria-label={libraryLabel(kind)}>
     <div className="xc-library-bar">
-      <span>{kind==='music'?<Music size={17}/>:kind==='recordings'?<Mic size={17}/>:kind==='pdfs'?<BookOpen size={17}/>:kind==='code'?<Code2 size={17}/>:kind==='zip'?<Archive size={17}/>:<FileText size={17}/>} {libraryLabel(kind)} · {items.length} {items.length===1?'item':'items'}</span>
+      <span>{kind==='music'?<Music size={17}/>:kind==='recordings'?<Mic size={17}/>:kind==='pdfs'?<BookOpen size={17}/>:kind==='code'?<Code2 size={17}/>:kind==='zip'?<Archive size={17}/>:<FileText size={17}/>} {libraryLabel(kind)} · {(items.length===1?accountMessage('lvItemsOne','{count} item'):accountMessage('lvItemsOther','{count} items')).replace('{count}',String(items.length))}</span>
       <div className="xc-actions">
         {libraryFavorites&&<button
           type="button"
@@ -591,21 +627,21 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
           onClick={()=>setFavoritesOnly(value=>!value)}
         >
           <Star size={16} fill={favoritesOnly?'currentColor':'none'}/>
-          {favoritesOnly?'All files':'Favorites only'}
+          {favoritesOnly?accountMessage('lvAllFiles','All files'):accountMessage('lvFavoritesOnly','Favorites only')}
         </button>}
-        {canEdit&&onCreateFile&&kind==='notes'&&<button type="button" className="xc-button xc-secondary" onClick={()=>setCreatingNote(v=>!v)}><Plus size={16}/> New note</button>}
+        {canEdit&&onCreateFile&&kind==='notes'&&<button type="button" className="xc-button xc-secondary" onClick={()=>setCreatingNote(v=>!v)}><Plus size={16}/> {accountMessage('lvNewNote','New note')}</button>}
         {canEdit&&onCreateFile&&kind==='recordings'&&<button type="button" className={'xc-button '+(recording?'xc-primary':'xc-secondary')} onClick={recording?()=>void finishRecording():()=>void startRecording()}>
-          {recording?<><Square size={16}/> Stop &amp; save ({durationLabel(recSeconds)})</>:<><Mic size={16}/> Record audio</>}
+          {recording?<><Square size={16}/> {accountMessage('lvStopSave','Stop & save ({time})').replace('{time}',durationLabel(recSeconds))}</>:<><Mic size={16}/> {accountMessage('lvRecord','Record audio')}</>}
         </button>}
       </div>
     </div>
     {creatingNote&&<form className="xc-inline-form" onSubmit={e=>{e.preventDefault();void createNewNote();}}>
-      <input aria-label="Note name" placeholder="note.md" value={noteTitle} onChange={e=>setNoteTitle(e.currentTarget.value)} maxLength={120} required/>
-      <button className="xc-button xc-primary" disabled={saving}>Create note</button>
-      <button type="button" className="xc-button xc-secondary" onClick={()=>setCreatingNote(false)}>Cancel</button>
+      <input aria-label={accountMessage('lvNoteName','Note name')} placeholder="note.md" value={noteTitle} onChange={e=>setNoteTitle(e.currentTarget.value)} maxLength={120} required/>
+      <button className="xc-button xc-primary" disabled={saving}>{accountMessage('lvCreateNote','Create note')}</button>
+      <button type="button" className="xc-button xc-secondary" onClick={()=>setCreatingNote(false)}>{accountMessage('cancel','Cancel')}</button>
     </form>}
 
-    {!items.length?<p>No files in this {libraryLabel(kind).toLowerCase()}.</p>:<div className={
+    {!items.length?<p>{accountMessage('lvNoFiles','No files in this {library}.').replace('{library}',libraryLabelInline(kind))}</p>:<div className={
       'xc-library-split'+
       (narrowWeb?' xc-narrow-library':'')
     }>
@@ -613,9 +649,9 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
         narrowWeb
           ?'xc-library-list xc-mobile-file-list'
           :'xc-library-list'
-      } aria-label={libraryLabel(kind)+' files'}>
+      } aria-label={accountMessage('lvLibraryFiles','{library} files').replace('{library}',libraryLabel(kind))}>
         {libraryFavorites&&favoritesOnly&&!visibleItems.length&&
-          <li><small>No favorites in this library.</small></li>}
+          <li><small>{accountMessage('lvNoFavorites','No favorites in this library.')}</small></li>}
         {visibleItems.map(item=><li key={item.id}>
           {selection?<button type="button" className="xc-file-selection-choice" aria-pressed={selection.has(item.id)} disabled={selectionWorking} onClick={()=>onToggleSelect?.(item.id)}>
             <span className={selection.has(item.id)?'xc-file-selection-mark selected':'xc-file-selection-mark'} aria-hidden="true">{selection.has(item.id)&&<Check size={13}/>}</span>
@@ -635,7 +671,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
           >
             {narrowWeb?<>
 
-              <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={api}><span className="xc-narrow-file-symbol">
+              <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={viewerRead}><span className="xc-narrow-file-symbol">
                 {kind==='music'?<Music size={20}/>:
                  kind==='recordings'?<Mic size={20}/>:
                  kind==='pdfs'?<BookOpen size={20}/>:
@@ -653,17 +689,17 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
                 <Star
                   size={16}
                   fill="currentColor"
-                  aria-label="Favorite file"
+                  aria-label={accountMessage('lvFavoriteFile','Favorite file')}
                 />
               }
 
               <ChevronRight size={18} aria-hidden="true"/>
 
             </>:<>
-              <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={api}/>
+              <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={viewerRead}/>
               <strong>{item.name}</strong><DownloadMark downloads={offlineDownloads} file={item}/>
               <small>{formatBytes(item.size)}
-                {libraryFavorites&&isFavorite(item)?' · Favorite':''}
+                {libraryFavorites&&isFavorite(item)?' · '+accountMessage('lvFavorite','Favorite'):''}
               </small>
             </>}
           </button>}
@@ -687,18 +723,18 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
             setRenamingBusy(true);
             void Promise.resolve().then(()=>onRename(active,next))
               .then(()=>setRenamingInline(false))
-              .catch(error=>setStatus(error instanceof Error?error.message:'Could not rename file.'))
+              .catch(error=>setStatus(error instanceof Error?error.message:accountMessage('lvRenameFailed','Could not rename file.')))
               .finally(()=>setRenamingBusy(false));
           }}>
-            <input autoFocus aria-label="File name" maxLength={160} required value={renameDraft} onChange={e=>setRenameDraft(e.currentTarget.value)} onKeyDown={e=>{if(e.key==='Escape')setRenamingInline(false);}}/>
-            <button type="submit" className="xc-file-icon" aria-label="Confirm rename" title="Confirm" disabled={renamingBusy||!renameDraft.trim()}><Check size={16}/></button>
-            <button type="button" className="xc-file-icon" aria-label="Cancel rename" title="Cancel" disabled={renamingBusy} onClick={()=>setRenamingInline(false)}><X size={16}/></button>
+            <input autoFocus aria-label={accountMessage('lvFileName','File name')} maxLength={160} required value={renameDraft} onChange={e=>setRenameDraft(e.currentTarget.value)} onKeyDown={e=>{if(e.key==='Escape')setRenamingInline(false);}}/>
+            <button type="submit" className="xc-file-icon" aria-label={accountMessage('lvConfirmRename','Confirm rename')} title={accountMessage('lvConfirm','Confirm')} disabled={renamingBusy||!renameDraft.trim()}><Check size={16}/></button>
+            <button type="button" className="xc-file-icon" aria-label={accountMessage('lvCancelRename','Cancel rename')} title={accountMessage('cancel','Cancel')} disabled={renamingBusy} onClick={()=>setRenamingInline(false)}><X size={16}/></button>
           </form>:<>
             {narrowWeb&&fullscreen&&<button
               type="button"
               className="xc-file-icon"
-              aria-label="Back to files"
-              title="Back to files"
+              aria-label={accountMessage('lvBackToFiles','Back to files')}
+              title={accountMessage('lvBackToFiles','Back to files')}
               onClick={closeMobilePreview}
             ><ChevronLeft size={22}/></button>}
             <strong title={active.name}>{active.name}</strong>
@@ -707,48 +743,48 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
                 type="button"
                 className="xc-file-icon"
                 aria-label={isFavorite(active)
-                  ?'Remove from favorites':'Add to favorites'}
+                  ?accountMessage('lvRemoveFavorite','Remove from favorites'):accountMessage('lvAddFavorite','Add to favorites')}
                 aria-pressed={isFavorite(active)}
                 title={isFavorite(active)
-                  ?'Remove from favorites':'Add to favorites'}
+                  ?accountMessage('lvRemoveFavorite','Remove from favorites'):accountMessage('lvAddFavorite','Add to favorites')}
                 disabled={!canEdit||favoriteBusy}
                 onClick={()=>void toggleFavorite(active)}
               >
                 <Star size={17} fill={isFavorite(active)
                   ?'currentColor':'none'}/>
               </button>}
-              {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={wrapCode?'Use horizontal scrolling':'Wrap long lines'} title={wrapCode?'Horizontal scrolling':'Wrap lines'} aria-pressed={wrapCode} onClick={toggleWrap}><WrapText size={16}/></button>}
-              {onRename&&<button type="button" className="xc-file-icon" aria-label={'Rename '+active.name} title="Rename" onClick={()=>{setRenameDraft(active.name);setRenamingInline(true);}}><Pencil size={16}/></button>}
-              {onShare&&<button type="button" className="xc-file-icon" aria-label={'Share '+active.name} title="Share" onClick={()=>onShare(active)}><Share2 size={16}/></button>}
-              {(canEdit||active.writable)&&onMove&&<button type="button" className="xc-file-icon" aria-label={'Move '+active.name} title="Move" onClick={()=>onMove(active)}><FolderInput size={16}/></button>}
-              {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={copied?'Copied code':'Copy code'} title={copied?'Copied':'Copy'} onClick={()=>{
+              {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={wrapCode?accountMessage('lvUseScroll','Use horizontal scrolling'):accountMessage('lvWrapLong','Wrap long lines')} title={wrapCode?accountMessage('lvScroll','Horizontal scrolling'):accountMessage('lvWrap','Wrap lines')} aria-pressed={wrapCode} onClick={toggleWrap}><WrapText size={16}/></button>}
+              {onRename&&<button type="button" className="xc-file-icon" aria-label={accountMessage('lvRenameName','Rename {name}').replace('{name}',active.name)} title={accountMessage('lvRename','Rename')} onClick={()=>{setRenameDraft(active.name);setRenamingInline(true);}}><Pencil size={16}/></button>}
+              {onShare&&<button type="button" className="xc-file-icon" aria-label={accountMessage('lvShareName','Share {name}').replace('{name}',active.name)} title={accountMessage('lvShare','Share')} onClick={()=>onShare(active)}><Share2 size={16}/></button>}
+              {(canEdit||active.writable)&&onMove&&<button type="button" className="xc-file-icon" aria-label={accountMessage('lvMoveName','Move {name}').replace('{name}',active.name)} title={accountMessage('lvMove','Move')} onClick={()=>onMove(active)}><FolderInput size={16}/></button>}
+              {kind==='code'&&<button type="button" className="xc-file-icon" aria-label={copied?accountMessage('lvCopiedCode','Copied code'):accountMessage('lvCopyCode','Copy code')} title={copied?accountMessage('diagCopied','Copied'):accountMessage('lvCopy','Copy')} onClick={()=>{
                 void navigator.clipboard?.writeText(text);
                 setCopied(true);
                 if(copyTimer.current)clearTimeout(copyTimer.current);
                 copyTimer.current=setTimeout(()=>setCopied(false),2000);
               }}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}
-              {!narrowWeb&&<button type="button" className="xc-file-icon" aria-label={fullscreen?'Exit full screen':'Full screen'} title={fullscreen?'Exit full screen':'Full screen'} aria-pressed={fullscreen} onClick={()=>{
+              {!narrowWeb&&<button type="button" className="xc-file-icon" aria-label={fullscreen?accountMessage('lvExitFull','Exit full screen'):accountMessage('lvFull','Full screen')} title={fullscreen?accountMessage('lvExitFull','Exit full screen'):accountMessage('lvFull','Full screen')} aria-pressed={fullscreen} onClick={()=>{
                 if(!fullscreen&&ownedLibrary&&active)
                   openAudio(active.id,false);
 
                 setFullscreen(v=>!v);
               }}>{fullscreen?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>}
-              <button type="button" className="xc-file-icon" aria-label={'Download '+active.name} title="Download" onClick={()=>onDownload(active)}><Download size={16}/></button>
+              <button type="button" className="xc-file-icon" aria-label={accountMessage('frDownload','Download {name}').replace('{name}',active.name)} title={accountMessage('lvDownload','Download')} onClick={()=>onDownload(active)}><Download size={16}/></button>
               {offlineDownloads&&<button type="button" className="xc-file-icon" disabled={!!offlineDownloads.progress}
-                aria-label={downloadState(active)==='downloaded'?'Remove local download':'Keep downloaded'}
-                title={downloadState(active)==='downloaded'?'Remove local download':'Keep downloaded'}
+                aria-label={downloadState(active)==='downloaded'?accountMessage('lvRemoveLocal','Remove local download'):accountMessage('lvKeepDownloaded','Keep downloaded')}
+                title={downloadState(active)==='downloaded'?accountMessage('lvRemoveLocal','Remove local download'):accountMessage('lvKeepDownloaded','Keep downloaded')}
                 onClick={()=>void (downloadState(active)==='downloaded'?offlineDownloads.remove(active.id):offlineDownloads.download([active.id]))}>
-                {downloadState(active)==='downloaded'||offlineDownloads.progress?.id===active.id?<DownloadMark downloads={offlineDownloads} file={active}/>:<Download size={16}/>}
+                {downloadState(active)==='downloaded'||offlineDownloads.progress?.id===active.id?<DownloadMark downloads={offlineDownloads} file={active}/>:<HardDriveDownload size={16}/>}
               </button>}
-              {onReplace&&active.writable&&<button type="button" className="xc-file-icon" aria-label={'Replace '+active.name} onClick={()=>onReplace(active)}>Replace</button>}
-              {onDelete&&<button type="button" className="xc-file-icon" aria-label={'Delete '+active.name} title="Delete" onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
+              {onReplace&&active.writable&&<button type="button" className="xc-file-icon" aria-label={accountMessage('lvReplaceName','Replace {name}').replace('{name}',active.name)} onClick={()=>onReplace(active)}>{accountMessage('lvReplace','Replace')}</button>}
+              {onDelete&&<button type="button" className="xc-file-icon" aria-label={accountMessage('lvDeleteName','Delete {name}').replace('{name}',active.name)} title={accountMessage('naDelete','Delete')} onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
             </div>
           </>}
         </header>
 
         {audio&&<div className="xc-audio-card">
           {kind==='music'&&apiPrefix==='files'&&<button type="button" className="xc-button xc-secondary"
-            aria-pressed={lyricsOpen} onClick={()=>setLyricsOpen(value=>!value)}>{lyricsOpen?'Show artwork':'Show lyrics'}</button>}
+            aria-pressed={lyricsOpen} onClick={()=>setLyricsOpen(value=>!value)}>{lyricsOpen?accountMessage('lvShowArtwork','Show artwork'):accountMessage('lvShowLyrics','Show lyrics')}</button>}
           {lyricsOpen&&kind==='music'&&apiPrefix==='files'?<div className="xc-audio-lyrics-stage"><LyricsPanel key={active.id} path={apiPrefix+'/'+active.id} time={time}
             onSeek={seconds=>{if(managed){if(ownedTrack)webAudio?.seek(seconds);}
               else if(audioRef.current)audioRef.current.currentTime=seconds;}}/></div>:
@@ -777,7 +813,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
                 </span>}
             </div>
           </div>}
-          {!managed&&<audio key={active.id} ref={audioRef} src={mediaBase+'/'+active.id+'?media=1'} preload="metadata" muted={muted}
+          {!managed&&<audio key={active.id} ref={audioRef} src={mediaSrc} preload="metadata" muted={muted}
             onPlay={event=>{
               if(claimLocalAudio(event.currentTarget))
                 setPlaying(true);
@@ -791,14 +827,14 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
               if(autoplayTrack.current===active.id){
                 autoplayTrack.current=null;
                 const player=e.currentTarget;
-                if(claimLocalAudio(player))void player.play().catch(()=>setStatus('Unable to start audio playback.'));
+                if(claimLocalAudio(player))void player.play().catch(()=>setStatus(accountMessage('lvPlaybackFailed','Unable to start audio playback.')));
               }
             }}
-            onError={()=>setStatus('This audio format could not be played in this browser.')}/>}
+            onError={()=>setStatus(accountMessage('lvFormatUnsupported','This audio format could not be played in this browser.'))}/>}
           <div className="xc-media-controls">
             <span>{durationLabel(time)}</span>
             <input className="xc-media-seek" type="range" min={0} max={duration||1} step={0.1} value={Math.min(time,duration||1)}
-              aria-label="Audio seek" style={{'--seek-fill':`calc(${fill/100} * (100% - 14px) + 7px)`} as CSSProperties}
+              aria-label={accountMessage('lvSeek','Audio seek')} style={{'--seek-fill':`calc(${fill/100} * (100% - 14px) + 7px)`} as CSSProperties}
               onChange={e=>{
                 const t=Number(e.currentTarget.value);
 
@@ -814,25 +850,25 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
             <span>{durationLabel(duration)}</span>
           </div>
           <div className="xc-audio-controls">
-            {kind==='music'&&(!managed||ownedTrack)&&<button type="button" className="xc-photo-control" aria-label="Shuffle" aria-pressed={shuffled} onClick={toggleShuffle}><Shuffle size={18}/></button>}
+            {kind==='music'&&(!managed||ownedTrack)&&<button type="button" className="xc-photo-control" aria-label={accountMessage('lvShuffle','Shuffle')} aria-pressed={shuffled} onClick={toggleShuffle}><Shuffle size={18}/></button>}
 
-            <button type="button" className="xc-photo-control" aria-label="Previous track" onClick={()=>stepTrack(-1)}><SkipBack size={18}/></button>
-            <button type="button" className="xc-photo-control" aria-label={playing?'Pause':'Play'} onClick={toggleAudio}>{playing?<Pause size={20}/>:<Play size={20}/>}</button>
-            <button type="button" className="xc-photo-control" aria-label="Next track" onClick={()=>stepTrack(1)}><SkipForward size={18}/></button>
-            {kind==='music'&&(!managed||ownedTrack)&&<button type="button" className="xc-photo-control" aria-label={repeat==='none'?'Repeat off':repeat==='all'?'Repeat all':'Repeat one'} aria-pressed={repeat!=='none'} onClick={()=>managed?webAudio?.cycleRepeat():setLocalRepeat(nextPlaybackRepeat)}>{repeat==='single'?<Repeat1 size={18}/>:<Repeat size={18}/>}</button>}
+            <button type="button" className="xc-photo-control" aria-label={accountMessage('lvPrevTrack','Previous track')} onClick={()=>stepTrack(-1)}><SkipBack size={18}/></button>
+            <button type="button" className="xc-photo-control" aria-label={playing?accountMessage('lvPause','Pause'):accountMessage('lvPlay','Play')} onClick={toggleAudio}>{playing?<Pause size={20}/>:<Play size={20}/>}</button>
+            <button type="button" className="xc-photo-control" aria-label={accountMessage('lvNextTrack','Next track')} onClick={()=>stepTrack(1)}><SkipForward size={18}/></button>
+            {kind==='music'&&(!managed||ownedTrack)&&<button type="button" className="xc-photo-control" aria-label={repeat==='none'?accountMessage('lvRepeatOff','Repeat off'):repeat==='all'?accountMessage('lvRepeatAll','Repeat all'):accountMessage('lvRepeatOne','Repeat one')} aria-pressed={repeat!=='none'} onClick={()=>managed?webAudio?.cycleRepeat():setLocalRepeat(nextPlaybackRepeat)}>{repeat==='single'?<Repeat1 size={18}/>:<Repeat size={18}/>}</button>}
             {managed&&ownedTrack&&webAudio?.canPickAudioRoute()&&
               <button
                 type="button"
                 className="xc-photo-control"
-                aria-label="AirPlay audio"
-                title="AirPlay audio"
+                aria-label={accountMessage('lvAirPlay','AirPlay audio')}
+                title={accountMessage('lvAirPlay','AirPlay audio')}
                 onClick={()=>void webAudio.pickAudioRoute()}
               >
                 <Airplay size={20}/>
               </button>}
             <div className="xc-audio-volume">
               <button type="button" className="xc-photo-control"
-                aria-label={muted?'Unmute':'Mute'}
+                aria-label={muted?accountMessage('lvUnmute','Unmute'):accountMessage('lvMute','Mute')}
                 onClick={()=>{
                   if(managed)webAudio?.setMuted(!muted);
                   else setMuted(m=>!m);
@@ -840,7 +876,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
                 {muted||volume===0?<VolumeX size={18}/>:<Volume2 size={18}/>}
               </button>
               <input type="range" min={0} max={1} step={0.01}
-                value={muted?0:volume} aria-label="Volume"
+                value={muted?0:volume} aria-label={accountMessage('lvVolume','Volume')}
                 onChange={event=>{
                   const value=Number(event.currentTarget.value);
 
@@ -856,51 +892,53 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
             <p role="alert">{playback.error}</p>}
         </div>}
 
+        {offlineMedia?.error&&kind!=='pdfs'&&!managed&&<p role="alert">{offlineMedia.error}</p>}
         {kind==='pdfs'&&<div className="xc-pdf-viewer">
-          <iframe title={active.name} src={mediaBase+'/'+active.id+'?media=1#toolbar=1'}/>
+          {mediaSrc?<iframe title={active.name} src={mediaSrc+'#toolbar=1'}/>:
+            <p role={offlineMedia?.error?'alert':'status'}>{offlineMedia?.error??accountMessage('lvOpeningCopy','Opening the saved copy…')}</p>}
           <div className="xc-actions" style={{justifyContent:'space-between'}}>
-            <button type="button" className="xc-button xc-secondary" onClick={()=>stepTrack(-1)}>Previous document</button>
-            <a className="xc-button xc-secondary" href={mediaBase+'/'+active.id+'?media=1'} target="_blank" rel="noreferrer">Open in tab</a>
-            <button type="button" className="xc-button xc-secondary" onClick={()=>stepTrack(1)}>Next document</button>
+            <button type="button" className="xc-button xc-secondary" onClick={()=>stepTrack(-1)}>{accountMessage('lvPrevDoc','Previous document')}</button>
+            {mediaSrc&&<a className="xc-button xc-secondary" href={mediaSrc} target="_blank" rel="noreferrer">{accountMessage('lvOpenTab','Open in tab')}</a>}
+            <button type="button" className="xc-button xc-secondary" onClick={()=>stepTrack(1)}>{accountMessage('lvNextDoc','Next document')}</button>
           </div>
         </div>}
 
-        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id+'-'+previewVersion} path={apiPrefix+'/'+active.id}/>}
+        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id+'-'+previewVersion} path={apiPrefix+'/'+active.id} request={viewerRead}/>}
 
-        {kind==='vector'&&<section aria-label="Vector preview" className="xc-stack">
-          {vector?.id!==active.id?<p role="status">Loading vector preview…</p>:
+        {kind==='vector'&&<section aria-label={accountMessage('lvVectorPreview','Vector preview')} className="xc-stack">
+          {vector?.id!==active.id?<p role="status">{accountMessage('lvLoadingVector','Loading vector preview…')}</p>:
             vector.data?<><div className="xc-actions">
-              <button type="button" className="xc-button xc-secondary" disabled={zoom<=1} onClick={()=>setZoom(value=>Math.max(1,value/1.5))}>Zoom out</button>
-              <button type="button" className="xc-button xc-secondary" disabled={zoom===1} onClick={()=>setZoom(1)}>Reset zoom</button>
-              <button type="button" className="xc-button xc-secondary" disabled={zoom>=4} onClick={()=>setZoom(value=>Math.min(4,value*1.5))}>Zoom in</button>
+              <button type="button" className="xc-button xc-secondary" disabled={zoom<=1} onClick={()=>setZoom(value=>Math.max(1,value/1.5))}>{accountMessage('lvZoomOut','Zoom out')}</button>
+              <button type="button" className="xc-button xc-secondary" disabled={zoom===1} onClick={()=>setZoom(1)}>{accountMessage('lvResetZoom','Reset zoom')}</button>
+              <button type="button" className="xc-button xc-secondary" disabled={zoom>=4} onClick={()=>setZoom(value=>Math.min(4,value*1.5))}>{accountMessage('lvZoomIn','Zoom in')}</button>
             </div><div style={{overflow:'auto',maxHeight:'65vh'}}>
               <img src={'data:'+vector.data.mime+';base64,'+vector.data.data} alt={active.name} draggable={false}
                 style={{width:zoom*100+'%',height:'auto',maxWidth:'none',display:'block'}}/>
             </div></>:<p role="alert">{vector.error}</p>}
         </section>}
 
-        {kind==='apps'&&<section aria-label="Application details" className="xc-card xc-pad xc-stack">
+        {kind==='apps'&&<section aria-label={accountMessage('lvAppDetails','Application details')} className="xc-card xc-pad xc-stack">
           <h3>{appInfo?.id===active.id&&appInfo.data?.title||active.name}</h3>
           {appInfo?.id===active.id&&appInfo.data?.icon&&
             <img src={'data:image/png;base64,'+appInfo.data.icon} alt="" width={96} height={96}/>}
-          {appInfo?.id!==active.id?<p role="status">Reading application details…</p>:
+          {appInfo?.id!==active.id?<p role="status">{accountMessage('lvReadingApp','Reading application details…')}</p>:
             appInfo.data?<dl>
-              <dt>Platform</dt><dd>{appInfo.data.platform}</dd>
-              <dt>Package format</dt><dd>{appInfo.data.format}</dd>
-              {appInfo.data.architecture&&<><dt>Architecture</dt><dd>{appInfo.data.architecture}</dd></>}
-              {appInfo.data.version&&<><dt>Version</dt><dd>{appInfo.data.version}</dd></>}
-              {appInfo.data.identifier&&<><dt>Bundle identifier</dt><dd>{appInfo.data.identifier}</dd></>}
-              {appInfo.data.developer&&<><dt>Publisher</dt><dd>{appInfo.data.developer}</dd></>}
-              {appInfo.data.description&&<><dt>Description</dt><dd>{appInfo.data.description}</dd></>}
-            </dl>:<p>Application details are unavailable for this package.</p>}
+              <dt>{accountMessage('lvPlatform','Platform')}</dt><dd>{appInfo.data.platform}</dd>
+              <dt>{accountMessage('lvPackageFormat','Package format')}</dt><dd>{appInfo.data.format}</dd>
+              {appInfo.data.architecture&&<><dt>{accountMessage('lvArchitecture','Architecture')}</dt><dd>{appInfo.data.architecture}</dd></>}
+              {appInfo.data.version&&<><dt>{accountMessage('lvVersion','Version')}</dt><dd>{appInfo.data.version}</dd></>}
+              {appInfo.data.identifier&&<><dt>{accountMessage('lvBundleId','Bundle identifier')}</dt><dd>{appInfo.data.identifier}</dd></>}
+              {appInfo.data.developer&&<><dt>{accountMessage('lvPublisher','Publisher')}</dt><dd>{appInfo.data.developer}</dd></>}
+              {appInfo.data.description&&<><dt>{accountMessage('lvDescription','Description')}</dt><dd>{appInfo.data.description}</dd></>}
+            </dl>:<p>{accountMessage('lvAppUnavailable','Application details are unavailable for this package.')}</p>}
         </section>}
 
         {kind==='zip'&&<div className="xc-zip-viewer">
-          {zipError?<p role="alert">{zipError}</p>:!zip?<p>Reading archive…</p>:<>
-            <p className="xc-muted">{zip.total} {zip.total===1?'entry':'entries'} · archives are listed without being extracted.</p>
+          {zipError?<p role="alert">{zipError}</p>:!zip?<p>{accountMessage('lvReadingArchive','Reading archive…')}</p>:<>
+            <p className="xc-muted">{(zip.total===1?accountMessage('lvEntriesOne','{count} entry · archives are listed without being extracted.'):accountMessage('lvEntriesOther','{count} entries · archives are listed without being extracted.')).replace('{count}',String(zip.total))}</p>
             <div className="xc-zip-scroll">
               <table className="xc-zip-table">
-                <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col">Compressed</th><th scope="col">Method</th><th scope="col">Modified</th></tr></thead>
+                <thead><tr><th scope="col">{accountMessage('lvName','Name')}</th><th scope="col">{accountMessage('lvSize','Size')}</th><th scope="col">{accountMessage('lvCompressed','Compressed')}</th><th scope="col">{accountMessage('lvMethod','Method')}</th><th scope="col">{accountMessage('lvModified','Modified')}</th></tr></thead>
                 <tbody>{buildZipTree(zip.entries,expandedZip).map(row=><tr key={row.key}>
                   <td title={row.path} className="xc-zip-name" style={{paddingLeft:10+row.depth*18}}>
                     <div className="xc-zip-name-content">
@@ -908,7 +946,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
                       {row.hasChildren?(row.expanded?<ChevronDown size={14} aria-hidden="true"/>:<ChevronRight size={14} aria-hidden="true"/>):<span style={{width:14,display:'inline-block'}}/>}
                       <Folder size={14} aria-hidden="true"/><span>{row.name}</span>
                     </button>:<><span style={{width:14,display:'inline-block'}}/><FileText size={14} aria-hidden="true"/><span>{row.name}</span></>}
-                    {row.encrypted&&<small>encrypted</small>}
+                    {row.encrypted&&<small>{accountMessage('lvEncrypted','encrypted')}</small>}
                     </div>
                   </td>
                   <td>{row.directory?'—':formatBytes(row.size)}</td>
@@ -921,7 +959,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
           </>}
         </div>}
 
-        {hasLibraryTextEditor(kind,active.name)&&(loadingText?<p>Loading…</p>:editing?<div className="xc-stack">
+        {hasLibraryTextEditor(kind,active.name)&&(loadingText?<p>{accountMessage('lvLoading','Loading…')}</p>:editing?<div className="xc-stack">
           {kind==='spreadsheets'&&<SpreadsheetGrid name={active.name} draft={draft} change={value=>{
             setDraft(value);
             if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
@@ -929,22 +967,22 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
           {kind==='presentations'?<SlideEditor key={active.id} draft={draft} ink="inherit" line="rgba(128,145,170,.4)" change={value=>{
             setDraft(value);
             if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
-          }}/>: <textarea aria-label={active.name+' editor'} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={fullscreen?24:14} value={draft} onChange={e=>{
+          }}/>: <textarea aria-label={accountMessage('lvEditorLabel','{name} editor').replace('{name}',active.name)} className={kind==='code'?'xc-code-editor'+(wrapCode?' xc-code-wrap':''):undefined} wrap={kind==='code'&&!wrapCode?'off':'soft'} rows={fullscreen?24:14} value={draft} onChange={e=>{
             const value=e.currentTarget.value;
             setDraft(value);
             if(draftFolder)draftMemory?.writeDraft(draftFolder,active.id,text,value);
           }}/>}
           <div className="xc-actions">
-            <button type="button" className="xc-button xc-primary" disabled={saving} onClick={()=>void saveNote()}>Save</button>
+            <button type="button" className="xc-button xc-primary" disabled={saving} onClick={()=>void saveNote()}>{accountMessage('lvSave','Save')}</button>
             <button type="button" className="xc-button xc-secondary" disabled={saving} onClick={()=>{
               if(draftFolder)draftMemory?.forgetDraft(draftFolder,active.id);
               setDraft(text);setEditing(false);
-            }}>Cancel</button>
+            }}>{accountMessage('cancel','Cancel')}</button>
           </div>
         </div>:<div className="xc-stack">
           {kind==='code'?<pre className={'xc-code-view '+(wrapCode?'xc-code-wrap':'xc-code-scroll')}><code>{text.split('\n').map((line,idx)=><span key={idx} className="xc-code-line"><span className="xc-code-num">{idx+1}</span><span>{highlightCodeLine(line,active.name).map((tok,tIdx)=>tok.type==='plain'?tok.text:<span key={tIdx} className={'xc-tok-'+tok.type}>{tok.text}</span>)}</span></span>)}</code></pre>:
             kind==='notes'?<pre className="xc-note-view">{text}</pre>:null}
-          {textDigest!==undefined&&(canEdit||active.writable)&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
+          {textDigest!==undefined&&textEditable&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>{kind==='notes'?accountMessage('lvEditNote','Edit note'):accountMessage('lvEditFile','Edit file')}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>{accountMessage('lvFullEditor','Full screen editor')}</button>}</div>}
         </div>)}
         {!!status&&<p role="status">{status}</p>}
       </div>}

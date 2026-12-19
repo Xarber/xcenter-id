@@ -9344,3 +9344,7 @@ Dashboard type checking and 119 tests passed. Isolated Chrome checks passed for 
 ### 19 December 2026 · AUTHN-353 / 346 · Tracked items page and translation audit (contributor)
 
 Branch `claude/items-page-and-queue`. Tracked items split into card sections with icon tiles and battery badges. Untranslated-text scanner and `docs/reports/TRANSLATION_AUDIT.md` added (2245 → 2188 strings). Friends, contact linking and the items/friends titles translated into six languages. Typecheck, 119 tests, UADS validation and three Chrome exercises passed. Native layout on devices not verified.
+
+### 19 December 2026 · AUTHN-346 · App shell translations (contributor)
+
+Branch `claude/translate-app-shell`. Sign-in, errors, page titles, navigation, Settings and the language and theme pickers translated on web and phone (six languages); sign-in header overlap fixed at phone width. Untranslated strings 2188 → 2035. Typecheck, 119 tests, UADS validation and three Chrome exercises passed. Phone app on devices not verified.

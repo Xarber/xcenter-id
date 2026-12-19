@@ -1,4 +1,5 @@
 import {createContext, useContext} from 'react';
+import {accountMessage} from './account-locale';
 
 export type DialogAction = {
   text: string;
@@ -12,9 +13,9 @@ export const useDialog = () => useContext(DialogContext);
 
 export function useConfirmDialog() {
   const ask = useDialog();
-  return (title: string, label = 'Confirm', message?: string, destructive = true) =>
+  return (title: string, label = accountMessage('dlgConfirm','Confirm'), message?: string, destructive = true) =>
     new Promise<boolean>(resolve => ask(title, message, [
-      {text:'Cancel',style:'cancel',onPress:()=>resolve(false)},
+      {text:accountMessage('cancel','Cancel'),style:'cancel',onPress:()=>resolve(false)},
       {text:label,style:destructive?'destructive':'default',onPress:()=>resolve(true)},
     ]));
 }
