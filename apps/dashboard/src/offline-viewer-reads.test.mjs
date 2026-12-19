@@ -1,8 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {setAccountLanguage} from './account-locale.ts';
 import {delimitedWorkbook,markdownSlide,offlineViewerAnswer,offlineViewerMiss,parseViewerRead,queuesTextEdits} from './offline-viewer-reads.ts';
 
 const id='0f8fad5b-d9cb-469f-a165-70867728950e';
+setAccountLanguage('en');
 
 test('parses only file read routes',()=>{
   assert.deepEqual(parseViewerRead('files/'+id+'?text=1'),{id,query:'text=1'});
@@ -60,4 +62,17 @@ test('offline text edits follow the account API folder rules',()=>{
   assert.equal(queuesTextEdits(null),false);
   assert.equal(queuesTextEdits('library','notes.md'),false);
   assert.equal(queuesTextEdits('photos'),false);
+});
+
+test('does not show a stale vector rendering after an offline edit',()=>{
+  const image={width:1,height:1,png:'x'};
+  const copy={name:'a.svg',sha256:'x',text:'<svg/>',edited:true,preview:{type:'vector',image}};
+  assert.throws(()=>offlineViewerAnswer('vector=1',copy),{message:'This preview updates after your offline edit syncs.'});
+  assert.deepEqual(offlineViewerAnswer('text=1',copy),{content:'<svg/>',sha256:'x'});
+});
+
+test('offline viewer messages follow the account language',()=>{
+  setAccountLanguage('it');
+  try{assert.throws(()=>offlineViewerAnswer('text=1',{name:'a.bin',sha256:'abc'}),{message:/Scarica questo file/});}
+  finally{setAccountLanguage('en');}
 });

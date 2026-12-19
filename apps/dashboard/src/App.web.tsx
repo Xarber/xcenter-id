@@ -2,6 +2,8 @@ import {identityDomain} from './service-domains.ts';
 import TrackedItems from './TrackedItems';
 import {flush} from './pending-uploads';
 import {flushEdits} from './pending-edits';
+import {offlineEditsSynced} from './offline-edit-events';
+import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
 import DirectoryPage from './DirectoryPage';
 import {MapPin as ItemPin,CalendarDays,ContactRound} from 'lucide-react';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
@@ -135,14 +137,14 @@ function Intro({close}:{close:()=>void}){
   return <dialog className="xc-intro xc-tour" ref={dialog} aria-labelledby="intro-title" onCancel={event=>{event.preventDefault();close();}}>
     <img className="xc-intro-logo" src="/authnjs-icon.svg" alt="X-Center ID"/>
     <div className="xc-stack xc-tour-step" key={step}><span className="xc-symbol xc-sky"><Icon size={24}/></span>
-      <small aria-live="polite">Step {step+1} of {introduction.length}</small><h2 id="intro-title">{page.title}</h2><p>{page.description}</p></div>
+      <small aria-live="polite">{accountMessage('inStep','Step {current} of {total}').replace('{current}',String(step+1)).replace('{total}',String(introduction.length))}</small><h2 id="intro-title">{page.title}</h2><p>{page.description}</p></div>
     <picture className="xc-tour-screenshot">
       <source media="(max-width: 640px)" srcSet={'/assets/onboarding/mobile-'+page.feature+'.png'}/>
-      <img src={'/assets/onboarding/desktop-'+page.feature+'.png'} alt={page.title+' shown with sample data'}/>
+      <img src={'/assets/onboarding/desktop-'+page.feature+'.png'} alt={accountMessage('inScreenshotAlt','{title} shown with sample data').replace('{title}',page.title)}/>
     </picture>
     <div className="xc-tour-progress" aria-hidden="true">{introduction.map((entry,index)=><span key={entry.title} data-active={index<=step}/>)}</div>
-    <div className="xc-actions"><button className="xc-button xc-secondary" onClick={close}>Skip</button>{step>0&&<button className="xc-button xc-secondary" onClick={()=>setStep(step-1)}>{accountMessage('shBack','Back')}</button>}
-      <button className="xc-button xc-primary" onClick={()=>step===introduction.length-1?close():setStep(step+1)}>{step===introduction.length-1?'Open app':accountMessage('shContinue','Continue')} <ArrowRight size={16}/></button></div>
+    <div className="xc-actions"><button className="xc-button xc-secondary" onClick={close}>{accountMessage('inSkip','Skip')}</button>{step>0&&<button className="xc-button xc-secondary" onClick={()=>setStep(step-1)}>{accountMessage('shBack','Back')}</button>}
+      <button className="xc-button xc-primary" onClick={()=>step===introduction.length-1?close():setStep(step+1)}>{step===introduction.length-1?accountMessage('inOpenApp','Open app'):accountMessage('shContinue','Continue')} <ArrowRight size={16}/></button></div>
   </dialog>;
 }
 
@@ -370,48 +372,48 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
   function saveEmail(enabled:boolean,address?:string,method:'code'|'incoming'='code'){
     return act(async()=>{
       if(!(await api('session/access')).confirmed)await confirmIdentity();
-      await api('security/email-codes',{enabled,address,method});await update();setChoosingEmail(null);setStatus('Sign-in preference saved.');
+      await api('security/email-codes',{enabled,address,method});await update();setChoosingEmail(null);setStatus(accountMessage('pkPrefSaved','Sign-in preference saved.'));
     });
   }
   return <section className="xc-card xc-pad">
     <div className="xc-row-head"><span className="xc-symbol xc-mint"><Fingerprint size={22}/></span><div>
-      <h2>Passkeys</h2><p>Use a device passkey or physical security key to sign in.</p></div></div>
-    {([{method:'code',title:'Email sign-in codes',description:'Receive a six-digit code.',enabled:account.emailCodeEnabled},{method:'incoming',title:'Send email to sign in',description:'Authorize sign-in by sending a prepared message.',enabled:account.emailIncomingEnabled}] as const).map(option=><label className="xc-list-row" key={option.method}><span className="xc-security-setting-copy"><strong>{option.title}</strong><small>{option.description} Off by default.</small></span>
+      <h2>{accountMessage('pkTitle','Passkeys')}</h2><p>{accountMessage('pkHelp','Use a device passkey or physical security key to sign in.')}</p></div></div>
+    {([{method:'code',title:accountMessage('pkEmailCodes','Email sign-in codes'),description:accountMessage('pkEmailCodesHelp','Receive a six-digit code.'),enabled:account.emailCodeEnabled},{method:'incoming',title:accountMessage('pkEmailSend','Send email to sign in'),description:accountMessage('pkEmailSendHelp','Authorize sign-in by sending a prepared message.'),enabled:account.emailIncomingEnabled}] as const).map(option=><label className="xc-list-row" key={option.method}><span className="xc-security-setting-copy"><strong>{option.title}</strong><small>{option.description} {accountMessage('pkOffDefault','Off by default.')}</small></span>
       <input type="checkbox" role="switch" checked={!!option.enabled||choosingEmail===option.method} disabled={busy||!account.emailCodeAddresses?.length} onChange={event=>{
         if(event.currentTarget.checked){
           if(account.emailCodeAddress)void saveEmail(true,account.emailCodeAddress,option.method);
           else{setChoosingEmail(option.method);setSelectedEmail('');}
         }else{setChoosingEmail(null);if(option.enabled)void saveEmail(false,undefined,option.method);}
       }}/></label>)}
-    {!account.emailCodeAddresses?.length&&<p>Add and verify an eligible email address in your profile to enable email sign-in.</p>}
-    {(account.emailCodeEnabled||account.emailIncomingEnabled)&&!choosingEmail&&<div className="xc-list-row"><div><strong>Sign-in email</strong><p>{account.emailCodeAddress}</p></div><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setChoosingEmail(account.emailCodeEnabled?'code':'incoming');setSelectedEmail(account.emailCodeAddress??'');}}>Change</button></div>}
+    {!account.emailCodeAddresses?.length&&<p>{accountMessage('pkNeedEmail','Add and verify an eligible email address in your profile to enable email sign-in.')}</p>}
+    {(account.emailCodeEnabled||account.emailIncomingEnabled)&&!choosingEmail&&<div className="xc-list-row"><div><strong>{accountMessage('pkSignInEmail','Sign-in email')}</strong><p>{account.emailCodeAddress}</p></div><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setChoosingEmail(account.emailCodeEnabled?'code':'incoming');setSelectedEmail(account.emailCodeAddress??'');}}>{accountMessage('pkChange','Change')}</button></div>}
     {choosingEmail&&<form className="xc-stack" onSubmit={event=>{event.preventDefault();void saveEmail(true,selectedEmail,choosingEmail);}}>
-      <label>Verified sign-in email<select value={selectedEmail} required onChange={event=>setSelectedEmail(event.target.value)}><option value="">Choose an email</option>{account.emailCodeAddresses?.map(address=><option key={address} value={address}>{address}</option>)}</select></label>
-      <small>Both email sign-in methods use this address. Three requests per day and five incorrect attempts before account lock.</small>
-      <div className="xc-actions"><button className="xc-button xc-primary" disabled={busy||!selectedEmail}>Save</button><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setChoosingEmail(null)}>{accountMessage('cancel','Cancel')}</button></div>
+      <label>{accountMessage('pkVerifiedEmail','Verified sign-in email')}<select value={selectedEmail} required onChange={event=>setSelectedEmail(event.target.value)}><option value="">{accountMessage('pkChooseEmail','Choose an email')}</option>{account.emailCodeAddresses?.map(address=><option key={address} value={address}>{address}</option>)}</select></label>
+      <small>{accountMessage('pkEmailLimits','Both email sign-in methods use this address. Three requests per day and five incorrect attempts before account lock.')}</small>
+      <div className="xc-actions"><button className="xc-button xc-primary" disabled={busy||!selectedEmail}>{accountMessage('pkSave','Save')}</button><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setChoosingEmail(null)}>{accountMessage('cancel','Cancel')}</button></div>
     </form>}
     {account.passkeys.map(key=><div className="xc-list-row" key={key.id}>
       <div className="xc-row-head"><KeyRound size={19}/><strong>{key.label}</strong></div>
       <div className="xc-actions">
-        <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setEditing(key);setConfirm('');}}>Rename</button>
+        <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setEditing(key);setConfirm('');}}>{accountMessage('pkRename','Rename')}</button>
         {account.passkeys.length>1&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{
           if(confirm!==key.id){setConfirm(key.id);return;}
-          void act(async()=>{const result=await api('passkey/remove',{id:key.id});const signaled=await removeFolderPasskeys(result.removedCredentials??[key.id],result.credentialCleanup);await update();setConfirm('');setEditing(null);setStatus(signaled?'Passkey revoked. Password manager removal requested.':'Passkey revoked. Remove its saved copy from your password manager if it remains visible.');});
-        }}>{confirm===key.id?'Confirm removal':'Remove'}</button>}
+          void act(async()=>{const result=await api('passkey/remove',{id:key.id});const signaled=await removeFolderPasskeys(result.removedCredentials??[key.id],result.credentialCleanup);await update();setConfirm('');setEditing(null);setStatus(signaled?accountMessage('pkRevokedSignaled','Passkey revoked. Password manager removal requested.'):accountMessage('pkRevokedManual','Passkey revoked. Remove its saved copy from your password manager if it remains visible.'));});
+        }}>{confirm===key.id?accountMessage('pkConfirmRemoval','Confirm removal'):accountMessage('pkRemove','Remove')}</button>}
       </div>
     </div>)}
     {editing?<form className="xc-inline-form" onSubmit={event=>{
       event.preventDefault();
-      void act(async()=>{await api('passkey/rename',{id:editing.id,name:editing.label});await update();setEditing(null);setStatus('Passkey name saved.');});
+      void act(async()=>{await api('passkey/rename',{id:editing.id,name:editing.label});await update();setEditing(null);setStatus(accountMessage('pkNameSaved','Passkey name saved.'));});
     }}>
-      <label>Passkey name<input required value={editing.label} onChange={event=>setEditing({...editing,label:event.target.value})} maxLength={64}/></label>
-      <button className="xc-button xc-primary" disabled={busy}>Save name</button>
-      <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setEditing(null)}>Done</button>
+      <label>{accountMessage('pkName','Passkey name')}<input required value={editing.label} onChange={event=>setEditing({...editing,label:event.target.value})} maxLength={64}/></label>
+      <button className="xc-button xc-primary" disabled={busy}>{accountMessage('pkSaveName','Save name')}</button>
+      <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setEditing(null)}>{accountMessage('naDone','Done')}</button>
     </form>:<button type="button" className="xc-button xc-primary" disabled={busy} onClick={()=>void act(async()=>{
       setConfirm('');
       setEditing(await addPasskey());
-      setStatus('Passkey added. Review its suggested name.');
-    })}><KeyRound size={16}/> Add passkey</button>}
+      setStatus(accountMessage('pkAdded','Passkey added. Review its suggested name.'));
+    })}><KeyRound size={16}/> {accountMessage('pkAdd','Add passkey')}</button>}
     {status&&<p role="status">{status}</p>}
   </section>;
 }
@@ -553,8 +555,15 @@ function AccountWebApp(){
         return api(...args);
       });
       if(live&&edits.completed)window.dispatchEvent(new Event('xid-upload-complete'));
+      markStaleCopies(owner,edits.applied);
+      // Open viewers pick up the new checksum, so their next save is not a conflict.
+      if(live&&edits.applied.length)offlineEditsSynced(edits.applied);
       if(live&&edits.copies)setNotice(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
       else if(live&&edits.failed)setNotice(accountMessage('offlineEditsPending','Some offline edits are still waiting to sync.'));
+      const store=await import('./offline-music.web');
+      await refreshStaleCopies(owner,()=>store.listOfflineTracks(owner),
+        copy=>store.downloadOfflineTrack(owner,copy.folder,copy.id,new AbortController().signal,()=>{},copy.storage??'music'),
+        ()=>live&&offlineVaultOwner()===owner&&!webOffline());
     }
     const run=()=>void replay().catch(()=>{});
     run();const timer=setInterval(run,60000);

@@ -4,11 +4,14 @@
 // Only previews the account API produced at download time, and text decoded
 // from the verified bytes, are used. Nothing here interprets markup.
 import type {SavedPreview} from './saved-preview';
+import {accountMessage} from './account-locale.ts';
 import {hasLibraryTextEditor,isLibraryKind} from './media-library.ts';
 import type {DocumentPage} from './library-document';
 
-export type OfflineViewerCopy={name:string;sha256:string;text?:string;preview?:SavedPreview;thumbnail?:string};
+// `edited`: the text holds an offline edit that has not synced yet.
+export type OfflineViewerCopy={name:string;sha256:string;text?:string;edited?:boolean;preview?:SavedPreview;thumbnail?:string};
 export const offlineViewerMiss='Download this file while connected to open this view offline.';
+export const offlineMiss=()=>new Error(accountMessage('offlineViewerMiss',offlineViewerMiss));
 
 const sheetRows=200,sheetColumns=40;
 
@@ -55,12 +58,12 @@ export function offlineViewerAnswer(query:string,copy:OfflineViewerCopy):unknown
   const params=new URLSearchParams(query);
   const preview=copy.preview;
   if(params.has('text')){
-    if(copy.text===undefined)throw new Error(offlineViewerMiss);
+    if(copy.text===undefined)throw offlineMiss();
     return {content:copy.text,sha256:copy.sha256};
   }
   if(params.has('document')){
     const page=Number(params.get('page')??0);
-    if(!Number.isSafeInteger(page)||page<0)throw new Error(offlineViewerMiss);
+    if(!Number.isSafeInteger(page)||page<0)throw offlineMiss();
     if(preview?.type==='document'&&preview.pages[page])return preview.pages[page];
     if(copy.text!==undefined){
       if(/\.csv$/i.test(copy.name)&&page===0)return delimitedWorkbook(copy.name,copy.text,',');
@@ -70,9 +73,11 @@ export function offlineViewerAnswer(query:string,copy:OfflineViewerCopy):unknown
         if(slide)return slide;
       }
     }
-    throw new Error(offlineViewerMiss);
+    throw offlineMiss();
   }
   if(params.has('vector')&&preview?.type==='vector'){
+    // The saved rendering shows the old drawing; say so instead of showing it.
+    if(copy.edited)throw new Error(accountMessage('offlineVectorPending','This preview updates after your offline edit syncs.'));
     // The download keeps a raster rendering. SVG text is shown through the
     // same raster so offline viewing never renders saved markup.
     return preview.image;
@@ -80,7 +85,7 @@ export function offlineViewerAnswer(query:string,copy:OfflineViewerCopy):unknown
   if(params.has('appInfo')&&preview?.type==='apps')return preview.info;
   if(params.has('zip')&&preview?.type==='zip')return {entries:preview.entries,total:preview.total};
   if((params.has('thumbnail')||params.has('preview'))&&copy.thumbnail)return {preview:copy.thumbnail};
-  throw new Error(offlineViewerMiss);
+  throw offlineMiss();
 }
 
 // `files/<id>?query` is the only route shape the viewers use for reads.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useMemo,useRef} from 'react';
 import {localPreviewFile,nativeUploadStore,readNativeDashboardRead,type DeviceOfflineTrack} from './native-offline-music';
-import {offlineViewerAnswer,offlineViewerMiss,parseViewerRead,parseViewerWrite,type OfflineViewerCopy} from './offline-viewer-reads';
+import {offlineViewerAnswer,offlineMiss,parseViewerRead,parseViewerWrite,type OfflineViewerCopy} from './offline-viewer-reads';
 import {pendingEdits,queueEdit} from './pending-edits';
 import {requiresConnection} from './offline-dashboard-data';
 import {hasLibraryTextEditor,type LibraryKind} from './media-library';
@@ -33,7 +33,7 @@ export function useNativeOfflineViewer(token:string,owner:string|undefined,
       if(!task){
         task=(async()=>{
           const saved=lookup.current.track(id);
-          if(!saved||saved.owner!==owner)throw new Error(offlineViewerMiss);
+          if(!saved||saved.owner!==owner)throw offlineMiss();
           const file=await localPreviewFile(saved,token);
           const {name=saved.name,kind}=lookup.current.files.get(id)??{};
           const readable=!!kind&&hasLibraryTextEditor(kind,name)&&saved.size<=textLimit;
@@ -43,7 +43,7 @@ export function useNativeOfflineViewer(token:string,owner:string|undefined,
             saved.rendered?readNativeDashboardRead(owner,token,'preview/'+id).catch(()=>null):null,
             readNativeDashboardRead(owner,token,'preview/thumb-'+id).catch(()=>null),
           ]) as [{checksum?:string;rendered?:SavedPreview}|null,{checksum?:string;jpeg?:string}|null];
-          return {uri:file.uri,folder:saved.folder,copy:{name,sha256:saved.sha256,text,
+          return {uri:file.uri,folder:saved.folder,copy:{name,sha256:saved.sha256,text,edited:!!pending,
             preview:cached?.checksum===saved.sha256?cached.rendered:undefined,
             thumbnail:thumb?.checksum===saved.sha256?thumb.jpeg:undefined}};
         })();
@@ -58,21 +58,21 @@ export function useNativeOfflineViewer(token:string,owner:string|undefined,
         const write=parseViewerWrite(path,data,method);
         if(write){
           const {copy,folder}=await load(write.id);
-          if(copy.text===undefined||!queuesTextEdits(folderKind,copy.name))throw new Error(requiresConnection);
+          if(copy.text===undefined||!queuesTextEdits(folderKind,copy.name))throw new Error(requiresConnection());
           const queued=await queueEdit(owner,store,{file:write.id,name:copy.name,folder,
             baseSha256:write.baseSha256||copy.sha256,text:write.text});
-          copy.text=write.text;
+          copy.text=write.text;copy.edited=true;
           return {sha256:queued.baseSha256,queued:true};
         }
-        if(data||method!=='GET')throw new Error(requiresConnection);
+        if(data||method!=='GET')throw new Error(requiresConnection());
         const read=parseViewerRead(path);
-        if(!read)throw new Error(offlineViewerMiss);
+        if(!read)throw offlineMiss();
         if(read.query==='thumbnail=1'){
           // List thumbnails come from the saved JPEG; never open the file for them.
           const saved=lookup.current.track(read.id);
           const thumbnail=saved?.owner===owner?await readNativeDashboardRead(owner,token,'preview/thumb-'+read.id).catch(()=>null) as {checksum?:string;jpeg?:string}|null:null;
           if(saved&&thumbnail?.jpeg&&thumbnail.checksum===saved.sha256)return {preview:thumbnail.jpeg};
-          throw new Error(offlineViewerMiss);
+          throw offlineMiss();
         }
         const {copy}=await load(read.id);
         signal?.throwIfAborted();

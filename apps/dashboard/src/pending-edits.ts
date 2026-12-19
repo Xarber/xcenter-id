@@ -76,9 +76,11 @@ const base64=(text:string)=>{
 export function flushEdits(owner:string,store:Store,request:Request){
   return serialize(owner,async()=>{
     let completed=0,copies=0,failed=0;
+    // Files whose server version now holds the offline text.
+    const applied:string[]=[];
     for(const edit of await read(store)){
       try{
-        try{await request('files/'+edit.file,{text:edit.text,baseSha256:edit.baseSha256},'PATCH');}
+        try{await request('files/'+edit.file,{text:edit.text,baseSha256:edit.baseSha256},'PATCH');applied.push(edit.file);}
         catch(error){
           // 409: the file changed since the edit started. 404: it was removed.
           // A lost reply to an applied update also ends here, which costs a
@@ -103,6 +105,6 @@ export function flushEdits(owner:string,store:Store,request:Request){
         completed++;
       }catch{failed++;}
     }
-    return {completed,copies,failed};
+    return {completed,copies,failed,applied};
   });
 }

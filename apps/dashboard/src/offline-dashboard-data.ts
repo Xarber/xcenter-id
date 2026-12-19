@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale.ts';
 const readableSections=new Set([
   'me','file-container-preferences','activity','tracked-items','calendar','contacts','devices','connected-apps','apps','data-grants','friends','friends/records',
   'files/shared','profile/visibility','username-change','mail/clients','mail/aliases','dav-accounts'
@@ -38,8 +39,8 @@ export function sanitizeDashboardRead(path:string,result:unknown){
   return {account,sessionExpiresAt:response.sessionExpiresAt};
 }
 
-export const requiresConnection='This action needs an internet connection.';
-export const unavailableOffline='Open this page while connected to see its saved information offline.';
+export const requiresConnection=()=>accountMessage('offlineNeedsConnection','This action needs an internet connection.');
+export const unavailableOffline=()=>accountMessage('offlinePageUnsaved','Open this page while connected to see its saved information offline.');
 
 export function deletedMessageViews(path:string,method:string,payload:unknown,status?:number){
   if(method==='GET'&&status===404&&path.endsWith('/view')&&canCacheDashboardRead(path))return [path];

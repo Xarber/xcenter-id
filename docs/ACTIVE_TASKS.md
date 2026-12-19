@@ -165,3 +165,65 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/ui-polish` (stack
 - Dashboard typecheck passed, 131 tests passed, `check-items-contacts` and `check-offline-viewers` pass. Checked by screenshot at 1400 px and 375 px.
 
 Not verified: native screens on devices (tracked items change is shared, typechecked only).
+
+### 19 December 2026 · AUTHN-346 · Translation batch 3 · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-viewers-passkeys` (stacked on `claude/ui-polish`). No builds, deployment or promotion.
+
+- **Passkey management (web and phone):** the passkey list, rename and remove (with the password manager messages), Add passkey, and the email sign-in code and send-email options with their sign-in address picker. The passkey cleanup page (`/passkey-cleanup`) is translated too.
+- **Introduction slides (web and phone):** slide titles and text (now getters in `introduction.ts`, so they follow a language change), "Step 1 of 4", Skip and Open app.
+- **File viewers:** `LibraryViewer.web.tsx` and `LibraryViewer.tsx`, covering the toolbar, player controls, empty and loading states, notes and recordings, archive, vector and app package views, and error messages. Library type names from `libraryLabel` are translated as well, so file lists and upload buttons that show them change too. Inside a sentence, German keeps the noun's capital letter.
+- 197 new keys in all six languages. The translation test covers 189 of them. The other 8 legitimately match English in one language (for example "Passkeys" in German and "Volume" in Italian).
+- Audit: 2035 → 1822 strings, 98 → 96 screens. Details are in `docs/reports/TRANSLATION_AUDIT.md`.
+- Dashboard typecheck passed and 132 tests passed. `check-items-contacts` and `check-offline-viewers` pass in Chrome against a local Expo web server.
+
+Not verified: translated screens were not reviewed by screenshot, and the phone app was not run on devices (typechecked only). Translations were not reviewed by native speakers.
+
+### 19 December 2026 · AUTHN-346 · Translation batch 4 · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-files-page` (stacked on `claude/translate-viewers-passkeys`). No builds, deployment or promotion.
+
+- **Web Files page (`AccountSections.web.tsx`):** "Your private files", the folder path, Select, Select All and the selection bar, upload and library buttons, New folder, folder and file actions and their labels, the long-press menu, rename, share and move dialogs, the photo viewer and its action panel, empty states, and status and error messages. The storage summary (Data usage) and its category names are translated on web.
+- **Inside the file browser:** the destination picker (web and phone), spreadsheet and presentation previews (`LibraryDocument.web.tsx` and `LibraryDocument.tsx`), saved offline photos, download marks, partial results from bulk actions, offline download errors, and the Cancel and Confirm buttons of the shared confirm dialog.
+- **Same file, other sections:** Signed-in devices and Authorized apps. The administration section is left in English.
+- 150 new keys in all six languages. The translation test covers 143 of them. The other 7 legitimately match English in one language (for example "Video" in Italian and German, "Slide" in Portuguese).
+- Audit: 1822 → 1642 strings, 96 → 90 screens. Details are in `docs/reports/TRANSLATION_AUDIT.md`.
+- Dashboard typecheck passed and 133 tests passed. `check-items-contacts` and `check-offline-viewers` pass in Chrome against a local Expo web server.
+
+Not verified: translated screens were not reviewed by screenshot, and the phone components (destination picker, document preview) were typechecked only. Translations were not reviewed by native speakers.
+
+### 19 December 2026 · AUTHN-346 · Offline edits after reconnecting · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-sync-polish` (stacked on `claude/translate-files-page`). No builds, deployment or promotion. This fixes the three known limits listed in the offline viewers checkpoint above.
+
+- **A viewer left open across a reconnect.** `flushEdits` now reports which edits the server applied, and open viewers (web and phone) hear about it through `offline-edit-events.ts`. If the server now holds exactly the text on screen, the viewer takes the new checksum. Its next save goes through instead of being reported as a change, and an unsaved draft is kept. A file that changed some other way keeps the old checksum, so the next save still asks the user to open the current version.
+- **Kept downloads stay current.** Kept files are downloaded again on the next sync when:
+  - an offline edit has synced;
+  - a folder listing shows a newer version of the file (after an online save, or a change made on another device).
+
+  Before, the next offline visit showed the old text, and editing it produced an "(offline copy)". The logic is in `offline-copy-refresh.ts` and is shared by web and phone. Download lists on both platforms reload after a refresh. Without that, the phone would refuse to open a refreshed copy offline, because its stored checksum would no longer match. A download that fails is retried on the next two syncs and then given up until the file changes again, so a copy that no longer fits in offline storage isn't downloaded every minute. On phones, the refresh waits while the user's own download is running. Only file downloads are compared, because music can be stored as a transcoded copy.
+- **SVG previews.** After an offline edit, an SVG shows "This preview updates after your offline edit syncs." instead of the old drawing. The saved preview is a raster image made before the edit, and offline viewing still never renders saved markup.
+- **Translations.** "This action needs an internet connection.", "Open this page while connected…" and "Download this file while connected…" are now in all six account catalogs, along with the new SVG message.
+- **Checks:**
+  - The dashboard type check passed. 140 tests pass, with both the default and the `de_DE` locale.
+  - `check-offline-viewers` now applies each edit on its mock server. It then requires that the still-open viewer saves again with the synced checksum, that the kept copy is downloaded again, and that the next offline visit shows the synced text. With either fix disabled, the check fails at that step.
+  - `check-dashboard-reconnect` passes.
+
+Not verified: the phone viewers and native kept-copy refresh on devices (type-checked and unit-tested only).
+
+Still not handled:
+- Two tabs editing the same file offline.
+- Safari without `navigator.locks`.
+- On phones, pending edits are tied to the sign-in token.
+
+### 19 December 2026 · AUTHN-346 · Translation batch 5 · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-sync-polish`. No builds, deployment or promotion.
+
+- **Phone screens (`NativeSections.tsx`):** Files and libraries (toolbar, selection bar, secure folder PIN and passphrase dialogs, folder menu, move, rename and share sheets, upload rows and the photo viewer), plus the other sections in the same file: profile and username change, devices, apps and permissions, data usage, friends, administration (username and support requests) and Mail.
+- 195 new `nf*` keys in all six languages, and 114 existing keys reused (mostly `fi*`, `lv*`, `fr*`, `ca*`, `dv*` and `cancel`). The translation test covers 192 of the new keys. The other 3 legitimately match English in one language ("Passkey" in Italian and German, "Filter" and "Administrator" in German).
+- Left in English on purpose: the file action names in the long-press menu (Select, Rename, Share, Move, Delete) and the photo viewer's "Delete photo" and "Unfavorite" button labels, because the code compares them with `===` or uses them as icon keys. Also left: the "PIN" choice, "Re:"/"Fwd:" prefixes and the quoted "wrote:" line, and thrown error messages.
+- Audit: 1642 → 1414 strings, 90 → 89 screens. `NativeSections.tsx` now reports 0.
+- Dashboard typecheck passed. 141 tests pass, with both the default and the `de_DE` locale.
+
+Not verified: native screens on devices (typechecked only). Translations were not reviewed by native speakers.
