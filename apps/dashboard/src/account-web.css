@@ -1321,3 +1321,11 @@ button.xc-now-playing:focus-visible {
 .xc-saved-mark{position:absolute;right:5px;bottom:5px;color:white;filter:drop-shadow(0 1px 3px #000);pointer-events:none}
 /* Keep the sign-in header link clear of the logo when translations run long. */
 .xc-auth header{gap:16px}.xc-auth header>:first-child{flex:none}.xc-auth header .xc-text-link{min-width:0;text-align:end;hyphens:auto;overflow-wrap:break-word}
+
+/* Worksheet previews: keep the row-number column narrow. */
+.xc-file-table.xc-sheet-table th:first-child{inline-size:1%;white-space:nowrap;padding-inline-end:.8rem}
+.xc-file-table.xc-sheet-table td:first-child{inline-size:auto}
+/* Friend rows wrap their actions below the name instead of squeezing it. */
+.xc-friend-row{flex-wrap:wrap}
+.xc-friend-row>.xc-row-head{flex:1 1 180px}
+.xc-friend-row>.xc-actions{margin-inline-start:auto}

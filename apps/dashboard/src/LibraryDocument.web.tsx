@@ -18,7 +18,7 @@ export default function LibraryDocument({path,request=api}: {path:string;request
         onChange={event=>setFormulas(event.currentTarget.checked)}/> Show formulas</label>}
       {result.truncated&&<p>Showing the first 200 rows and 40 columns.</p>}
       <div style={{overflow:'auto',maxHeight:'60vh'}}>
-        <table className="xc-file-table" aria-label={result.sheets[result.sheet]}><tbody>
+        <table className="xc-file-table xc-sheet-table" aria-label={result.sheets[result.sheet]}><tbody>
           {result.rows.map((row,index)=><tr key={index}>
             <th scope="row">{index+1}</th>
             {row.map((cell,column)=><td key={column} style={{whiteSpace:'pre-wrap',minWidth:80}}>

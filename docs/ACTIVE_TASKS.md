@@ -142,3 +142,15 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-viewers` 
 - Dashboard typecheck passed and 131 tests passed (12 new). New `check-offline-viewers.mjs` downloads a spreadsheet library in Chrome, requires identical worksheet and CSV tables offline with no account requests, edits the CSV offline and requires exactly one sync with the original checksum. `check-dashboard-reconnect`, `check-items-contacts` and `check-release-summary` still pass.
 
 Not verified: the native viewer offline on devices (typechecked only), offline music in the native library viewer, and the conflict-copy path against the real API.
+
+### 19 December 2026 · UI polish of newer features · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/ui-polish` (stacked on `claude/offline-viewers`). No builds, deployment or promotion.
+
+- **Friends on phones.** Friend rows wrap their actions below the name instead of squeezing the username into one letter per line at 375 px.
+- **Viewer toolbar.** "Keep downloaded" uses a drive icon so it no longer looks the same as "Download" (viewer toolbar and selection bar).
+- **Worksheets.** The row-number column only takes the width it needs.
+- **Tracked items.** Rows show when the item was last updated ("1 hour ago", "yesterday") next to the app name, in the account's language.
+- Dashboard typecheck passed, 131 tests passed, `check-items-contacts` and `check-offline-viewers` pass. Checked by screenshot at 1400 px and 375 px.
+
+Not verified: native screens on devices (tracked items change is shared, typechecked only).
