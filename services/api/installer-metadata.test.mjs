@@ -264,3 +264,37 @@ test('Stored files read a byte range by decrypting only the chunks that hold it'
   assert.equal(transfers.readRange(row,content.length-1,2),null);
   assert.equal(transfers.readRange(row,-1,2),null);
 });
+
+test('Crafted installers that target slow paths finish quickly',()=>{
+  const timed=(name,run)=>{const started=performance.now();run();const ms=performance.now()-started;assert.ok(ms<1500,name+' took '+Math.round(ms)+' ms');};
+  // RPM: 65536 entries that all name the same tag over a store with no terminator.
+  {
+    const count=65536,store=8*1024*1024;
+    const lead=Buffer.alloc(96);lead.writeUInt32BE(0xedabeedb,0);
+    const signature=Buffer.alloc(16);signature.writeUInt32BE(0x8eade801,0);
+    const header=Buffer.alloc(16+count*16);header.writeUInt32BE(0x8eade801,0);header.writeUInt32BE(count,8);header.writeUInt32BE(store,12);
+    for(let k=0;k<count;k++){header.writeUInt32BE(1000,16+k*16);header.writeUInt32BE(6,20+k*16);}
+    const bytes=Buffer.concat([lead,signature,header,Buffer.alloc(store,0x41)]);
+    timed('rpm',()=>assert.equal(rpmPackageDetails(bytes).fields.title.length,200));
+  }
+  // xar: unclosed tags in a 1 MB Distribution file and a 1 MB table of contents.
+  {
+    const distribution=Buffer.from('<product <pkg-ref <bundle <title>'.repeat(32*1024));
+    timed('distribution',()=>macInstallerDetails(xar([['Distribution',distribution]])));
+    const block='<data>'.repeat(170000);
+    const toc=deflateSync(Buffer.from(`<xar><toc><file id="1"><name>Distribution</name>${block}</file></toc></xar>`));
+    const header=Buffer.alloc(28);header.write('xar!',0);header.writeUInt16BE(28,4);header.writeBigUInt64BE(BigInt(toc.length),8);
+    timed('toc',()=>assert.equal(macInstallerDetails(Buffer.concat([header,toc])),null));
+  }
+  // xz: a stream of tiny chunks that each reset the coder properties.
+  {
+    // A full reset with new properties, one byte of output and a 6-byte range coder.
+    const chunk=Buffer.from([0xe0,0x00,0x00,0x00,0x05,0x5d,0x00,0x20,0x80,0x00,0x00,0x00]);
+    const blockHeader=Buffer.from([0x02,0x00,0x21,0x01,0x16,0x00,0x00,0x00,0x00,0x00,0x00,0x00]);
+    const streamHeader=Buffer.from([0xfd,0x37,0x7a,0x58,0x5a,0x00,0x00,0x00,0,0,0,0]);
+    const stream=Buffer.concat([streamHeader,blockHeader,...Array(200000).fill(chunk),Buffer.from([0])]);
+    timed('xz',()=>assert.throws(()=>xzDecompress(stream),/Damaged/));
+    // Within the chunk budget the same chunks decode normally.
+    assert.equal(xzDecompress(Buffer.concat([streamHeader,blockHeader,...Array(1000).fill(chunk),Buffer.from([0]),Buffer.alloc(16)])).length,1000);
+  }
+});

@@ -312,9 +312,10 @@ const installerReaders=new Map([
 async function installerDetails(info,header,readArchive,readRange){
   const read=installerReaders.get(info.format);
   if(!read)return info;
-  // Files over the preview limit are read from their first 8 MB.
-  const bytes=readArchive?.()??readRange?.(0,8*1024*1024)??header;
-  const details=read(bytes,readRange)??(bytes!==header?read(header,readRange):null);
+  // Files over the preview limit are read from their first 8 MB. A file
+  // replaced mid-read only loses its details.
+  let details;
+  try{details=read(readArchive?.()??readRange?.(0,8*1024*1024)??header,readRange);}catch{}
   if(!details)return info;
   let icon;
   try{

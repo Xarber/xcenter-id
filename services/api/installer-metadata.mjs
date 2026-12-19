@@ -169,7 +169,10 @@ function iconImage(data){
 }
 
 function peIcon(resources){
+  const icons=resources(3);
+  let attempts=16;
   for(const group of resources(14).values()){
+    if(attempts<=0)break;
     if(group.length<6||group.readUInt16LE(2)!==1)continue;
     const count=Math.min(group.readUInt16LE(4),64);
     const entries=[];
@@ -178,9 +181,10 @@ function peIcon(resources){
       entries.push({size:group[at]||256,bits:group.readUInt16LE(at+6),id:group.readUInt16LE(at+12)});
     }
     entries.sort((a,b)=>b.size-a.size||b.bits-a.bits);
-    const icons=resources(3);
+    // At most 16 decodes in total, however many groups a file declares.
     for(const entry of entries){
       const data=icons.get(entry.id);
+      if(data&&attempts--<=0)break;
       const image=data&&iconImage(data);
       if(image)return image;
     }
@@ -297,11 +301,13 @@ export function rpmPackageDetails(bytes){
       const entry=header.at+16+k*16;
       const key=wanted.get(bytes.readUInt32BE(entry));
       const type=bytes.readUInt32BE(entry+4);
-      if(!key||![6,8,9].includes(type))continue;
+      // Each wanted tag is read once, and only its first 4 KB are searched.
+      if(!key||values[key]!==undefined||![6,8,9].includes(type))continue;
       const start=header.store+bytes.readUInt32BE(entry+8);
       if(start>=header.end)continue;
-      const stop=bytes.indexOf(0,start);
-      values[key]=bytes.toString('utf8',start,stop<0||stop>header.end?header.end:stop);
+      const window=bytes.subarray(start,Math.min(header.end,start+4096));
+      const stop=window.indexOf(0);
+      values[key]=window.toString('utf8',0,stop<0?window.length:stop);
     }
     const version=text(values.version,100);
     return {fields:compact({
@@ -326,6 +332,25 @@ const attribute=(tag,name)=>{
   const match=new RegExp('\\s'+name+'\\s*=\\s*("([^"]*)"|\'([^\']*)\')').exec(tag);
   return match?entities(match[2]??match[3]):undefined;
 };
+// Opening tags found with indexOf, each at most 4 KB long: regular expressions
+// over the whole document would rescan it from every unclosed tag.
+function tags(source,name,limit=256){
+  const found=[];
+  for(let at=source.indexOf('<'+name);at>=0&&found.length<limit;at=source.indexOf('<'+name,at+1)){
+    const next=source[at+name.length+1];
+    if(next!==' '&&next!=='>'&&next!=='/'&&next!=='\t'&&next!=='\n'&&next!=='\r')continue;
+    const end=source.indexOf('>',at);
+    if(end<0)break;
+    if(end-at<=4096)found.push(source.slice(at,end+1));
+  }
+  return found;
+}
+function element(source,name){
+  const start=source.indexOf('<'+name+'>');
+  if(start<0)return undefined;
+  const end=source.indexOf('</'+name+'>',start);
+  return end<0||end-start>4096?undefined:source.slice(start+name.length+2,end);
+}
 
 function xarMember(bytes,toc,heap,name,range){
   const marker='<name>'+name+'</name>';
@@ -333,12 +358,12 @@ function xarMember(bytes,toc,heap,name,range){
   if(at<0)return null;
   const start=toc.lastIndexOf('<file',at),end=toc.indexOf('</file>',at);
   if(start<0||end<0||toc.slice(at,end).includes('<file'))return null;
-  const block=toc.slice(start,end);
-  const data=/<data>([\s\S]*?)<\/data>/.exec(block)?.[1];
+  if(end-start>64*1024)return null;
+  const data=element(toc.slice(start,end),'data');
   if(!data)return null;
-  const number=tag=>Number(new RegExp('<'+tag+'>(\\d+)</'+tag+'>').exec(data)?.[1]);
+  const number=tag=>Number(element(data,tag));
   const offset=number('offset'),length=number('length'),size=number('size');
-  const encoding=/<encoding\s+style="([^"]+)"/.exec(data)?.[1]??'application/octet-stream';
+  const encoding=attribute(tags(data,'encoding',1)[0]??'','style')??'application/octet-stream';
   if(![offset,length,size].every(Number.isSafeInteger)||length>1024*1024||size>4*1024*1024)return null;
   const position=heap+offset;
   const raw=position+length<=bytes.length?bytes.subarray(position,position+length):range?.(position,length);
@@ -359,25 +384,25 @@ export function macInstallerDetails(bytes,range){
     const heap=headerSize+compressed;
     const distribution=xarMember(bytes,toc,heap,'Distribution',range)?.toString('utf8');
     if(distribution){
-      const product=/<product\b[^>]*>/.exec(distribution)?.[0];
+      const product=tags(distribution,'product',1)[0];
       // Package references often carry a placeholder version of 0; the bundles
       // they install carry the real one.
-      const reference=[...distribution.matchAll(/<pkg-ref\b[^>]*>/g)].map(match=>match[0])
-        .find(tag=>(attribute(tag,'version')??'0')!=='0');
-      const bundle=/<bundle\s[^>]*>/.exec(distribution)?.[0];
-      const title=/<title>([\s\S]*?)<\/title>/.exec(distribution)?.[1];
-      const options=/<options\b[^>]*>/.exec(distribution)?.[0];
+      const references=tags(distribution,'pkg-ref');
+      const reference=references.find(tag=>(attribute(tag,'version')??'0')!=='0');
+      const bundle=tags(distribution,'bundle',1)[0];
+      const title=element(distribution,'title');
+      const options=tags(distribution,'options',1)[0];
       return {fields:compact({
         // A localization key (SU_TITLE) is not a name.
         title:title&&!/^[A-Z0-9_]+$/.test(title.trim())?text(entities(title),200):undefined,
         identifier:text((product&&attribute(product,'id'))??(reference&&attribute(reference,'id'))??
-          attribute(/<pkg-ref\b[^>]*>/.exec(distribution)?.[0]??'','id'),200),
+          attribute(references[0]??'','id'),200),
         version:text((product&&attribute(product,'version'))??(reference&&attribute(reference,'version'))??
           (bundle&&(attribute(bundle,'CFBundleShortVersionString')??attribute(bundle,'CFBundleVersion'))),100),
       }),architecture:text(options&&attribute(options,'hostArchitectures'),40)?.replace(/,\s*/g,', ')};
     }
     const info=xarMember(bytes,toc,heap,'PackageInfo',range)?.toString('utf8');
-    const tag=info&&/<pkg-info\b[^>]*>/.exec(info)?.[0];
+    const tag=info&&tags(info,'pkg-info',1)[0];
     if(!tag)return null;
     return {fields:compact({identifier:text(attribute(tag,'identifier'),200),version:text(attribute(tag,'version'),100)})};
   }catch{return null;}

@@ -193,9 +193,13 @@ function decodeChunk(range,lzma,output,unpacked){
 }
 
 // Decode the LZMA2 chunk stream starting at `offset`; returns the end offset.
-function lzma2(input,offset,output,lzma){
+// Chunks per stream: real encoders emit few (each up to 2 MB of output), while
+// a crafted stream could reset the coder state every few bytes.
+const maximumChunks=4096;
+function lzma2(input,offset,output,lzma,budget){
   let needProperties=true,needDictionary=true;
   for(;;){
+    if(--budget.chunks<0)throw new Error('Damaged xz data.');
     if(offset>=input.length)throw new Error('Truncated xz data.');
     const control=input[offset++];
     if(control===0)return offset;
@@ -255,6 +259,7 @@ export function xzDecompress(input,{limit=8*1024*1024}={}){
   if(input.length<12||magic.some((byte,k)=>input[k]!==byte)||input[6]!==0)throw new Error('Not an xz stream.');
   const check=checkSizes[input[7]&0x0f];
   const output=new Output(limit);
+  const budget={chunks:maximumChunks};
   let offset=12;
   for(let blocks=0;;blocks++){
     if(blocks>1024||offset>=input.length)throw new Error('Damaged xz data.');
@@ -276,7 +281,7 @@ export function xzDecompress(input,{limit=8*1024*1024}={}){
     if(position.at>offset+headerSize-4)throw new Error('Damaged xz data.');
     const start=offset+headerSize;
     // Each block resets the dictionary through its first LZMA2 chunk.
-    const end=lzma2(input,start,output,new LzmaState());
+    const end=lzma2(input,start,output,new LzmaState(),budget);
     offset=end+((4-((end-start)&3))&3)+check;
   }
   return Buffer.from(output.bytes.buffer,output.bytes.byteOffset,output.size);

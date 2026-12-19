@@ -165,7 +165,18 @@ Checked against real files:
 Tests:
 - The new tests build synthetic EXE, RPM, DEB and xar files in code, so no third-party binaries are added to the repository. The fixtures are two small xz files and a demo `.deb`.
 - They also check that a self-referencing resource directory ends quickly, and that byte-range reads work across chunk boundaries.
-- API suite: 178 pass, 1 skipped.
+- An independent review found three crafted inputs that blocked the server for seconds to minutes. All three are fixed, and the attacks are now in the tests with a time limit:
+  - RPM headers that repeat one tag 65,536 times over a store with no string terminator;
+  - unclosed tags that made the `.pkg` regexes rescan the document;
+  - xz streams made of thousands of one-byte chunks.
+
+  The fixes:
+  - each RPM tag is read once, from at most 4 KB;
+  - `.pkg` tags are found with `indexOf`, and each block is capped;
+  - xz streams are limited to 4096 chunks.
+
+  Icon decoding is capped at 16 attempts per file, and a file replaced during the read only loses its details. All the attacks now finish within 140 ms in total.
+- API suite: 179 pass, 1 skipped.
 
 Not covered:
 - MSI (the Property table needs the compound file reader from #7).
