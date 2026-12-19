@@ -119,3 +119,15 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/items-page-and-qu
 - Dashboard typecheck passed, 119 tests passed, `validate-uads.py` passed, and `check-items-contacts`, `check-release-summary` and `check-dashboard-reconnect` pass. Desktop and 375 px web screenshots were reviewed.
 
 Not verified: the native tracked-items layout on devices, and native translations on devices. Translations were written without review by native speakers.
+
+### 19 December 2026 · AUTHN-348 / 336–339 · Legacy Office and Keynote previews · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/legacy-office-viewers` (based on `testing`). No builds, deployment or promotion.
+
+- **Excel 97–2003 (`.xls`).** New `services/api/legacy-office.mjs` reads the Compound File container and BIFF8 worksheets: shared strings (including UTF-16 runs split across CONTINUE records), numbers, RK and MULRK values, cached formula results, booleans and errors. Hidden sheets are skipped and the 200 × 40 limit matches XLSX. Encrypted and Excel 5.0 files are refused.
+- **PowerPoint 97–2003 (`.ppt`, `.pps`).** Slide text in slide order, from both the outline list and text drawn in slide shapes, plus the slide aspect ratio.
+- **Keynote (`.key`).** Shown as a one-slide preview of the image Keynote saves inside each document. Keynote's slide data format is undocumented, so other slides are not shown.
+- Container chains are bounded and checked for loops. `.ppt` and `.pps` are now accepted by presentation libraries.
+- API suite: 166 passed, 1 skipped (the usual HEVC fixture). Dashboard typecheck and 119 tests passed. New `legacy-office.test.mjs` uses a LibreOffice-made `.xls` fixture plus generated `.ppt`, `.xls` and Keynote packages.
+
+Not verified: files saved by Microsoft Office itself (fixtures came from LibreOffice and a generator), and the previews in the installed apps.
