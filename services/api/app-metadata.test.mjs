@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
 import sharp from 'sharp';
-import {androidPackageFields,icnsPng,normalizeApplePng,readAndroidXml,readPlist,readResourceTable} from './app-metadata.mjs';
+import {androidPackageFields,icnsPng,normalizeApplePng,readAndroidXml,readPlist,readProtoTable,readProtoXml,readResourceTable} from './app-metadata.mjs';
 import {appPackageDetails} from './libraries.mjs';
 
 function zipPackage(files){
@@ -275,4 +275,70 @@ test('Malformed package metadata never throws',async()=>{
   const damaged=Buffer.from(bytes);
   for(let k=0;k<40;k++)damaged[random(damaged.length)]^=0xff;
   await appPackageDetails(damaged,'demo.apk',()=>damaged);
+});
+
+// --- Android App Bundle (aapt2 protocol buffer) fixtures -------------------
+
+const varint=value=>{const out=[];do{let byte=value%128;value=Math.floor(value/128);if(value)byte|=128;out.push(byte);}while(value);return Buffer.from(out);};
+const message=(...fields)=>Buffer.concat(fields);
+const bytesField=(number,value)=>{const data=Buffer.isBuffer(value)?value:Buffer.from(value);return Buffer.concat([varint(number*8+2),varint(data.length),data]);};
+const numberField=(number,value)=>Buffer.concat([varint(number*8),varint(value>>>0)]);
+const item={
+  reference:id=>bytesField(1,numberField(2,id)),
+  string:text=>bytesField(2,bytesField(1,text)),
+  file:path=>bytesField(5,bytesField(1,path)),
+  int:value=>bytesField(7,numberField(6,value)),
+  color:value=>bytesField(7,numberField(9,value)),
+};
+function protoElement(name,attributes,children=[]){
+  const list=attributes.map(([attributeName,id,text,compiled])=>bytesField(4,message(
+    bytesField(2,attributeName),...(text!==undefined?[bytesField(3,text)]:[]),...(id?[numberField(5,id)]:[]),
+    ...(compiled?[bytesField(6,compiled)]:[]))));
+  return bytesField(1,message(bytesField(3,name),...list,...children.map(child=>bytesField(5,child))));
+}
+const protoManifest=protoElement('manifest',[['package',0,'com.example.bundle'],['versionCode',0x0101021b,'12',item.int(12)],
+  ['versionName',0x0101021c,'3.0.1']],[protoElement('application',[
+    ['label',0x01010001,'@string/app_name',item.reference(0x7f010000)],
+    ['icon',0x01010002,'@mipmap/ic_launcher',item.reference(0x7f020000)]])]);
+const protoAdaptive=protoElement('adaptive-icon',[],[
+  protoElement('background',[['drawable',0x01010199,'#ff336699',item.color(0xff336699)]]),
+  protoElement('foreground',[['drawable',0x01010199,'@drawable/fg',item.reference(0x7f020001)]])]);
+const configured=(config,value)=>bytesField(6,message(bytesField(1,config),bytesField(2,bytesField(4,value))));
+const protoEntry=(id,...values)=>bytesField(3,message(bytesField(1,numberField(1,id)),...values));
+const protoType=(id,...entries)=>bytesField(3,message(bytesField(1,numberField(1,id)),...entries));
+const protoTable=bytesField(2,message(bytesField(1,numberField(1,0x7f)),bytesField(2,'com.example.bundle'),
+  protoType(1,protoEntry(0,configured(Buffer.alloc(0),item.string('Bundle App')),configured(bytesField(3,'it'),item.string('App IT')))),
+  protoType(2,
+    protoEntry(0,configured(numberField(18,0xfffe),item.file('res/mipmap-anydpi-v26/ic_launcher.xml'))),
+    protoEntry(1,configured(numberField(18,480),item.file('res/drawable-xxhdpi/fg.png'))))));
+
+test('App bundle previews read the proto manifest, resources and adaptive icon',async()=>{
+  const elements=readProtoXml(protoManifest);
+  assert.deepEqual(elements.map(element=>[element.name,element.depth]),[['manifest',0],['application',1]]);
+  assert.equal(readProtoTable(protoTable).get(0x7f010000).length,2);
+  const foreground=await sharp({create:{width:324,height:324,channels:4,background:{r:0,g:0,b:0,alpha:0}}})
+    .composite([{input:await sharp({create:{width:108,height:108,channels:3,background:'#00c000'}}).png().toBuffer(),left:108,top:108}])
+    .png().toBuffer();
+  const bytes=zipPackage({
+    'base/manifest/AndroidManifest.xml':protoManifest,'base/resources.pb':protoTable,
+    'base/res/mipmap-anydpi-v26/ic_launcher.xml':protoAdaptive,'base/res/drawable-xxhdpi/fg.png':foreground,
+    'base/lib/x86_64/libdemo.so':'binary',
+  });
+  const app=await appPackageDetails(bytes,'demo.aab',()=>bytes);
+  assert.equal(app.format,'Android App Bundle');
+  assert.equal(app.title,'Bundle App');
+  assert.equal(app.identifier,'com.example.bundle');
+  assert.equal(app.version,'3.0.1');
+  assert.equal(app.architecture,'x86_64');
+  const {data,info}=await sharp(Buffer.from(app.icon,'base64')).raw().toBuffer({resolveWithObject:true});
+  assert.deepEqual([...data.subarray(0,3)],[0x33,0x66,0x99]);
+  const centre=(64*info.width+64)*info.channels;
+  assert.deepEqual([...data.subarray(centre,centre+3)],[0,192,0]);
+  for(let round=0;round<300;round++){
+    for(const input of [protoManifest,protoTable,protoAdaptive]){
+      const copy=Buffer.from(input.subarray(0,1+round%input.length));
+      copy[round%copy.length]^=round&255;
+      readProtoXml(copy);readProtoTable(copy);
+    }
+  }
 });

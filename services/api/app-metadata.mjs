@@ -465,10 +465,23 @@ function resolveFiles(reference,table,depth=0){
  * Returns {fields, icon: {bitmap?, foreground?, background?}}.
  */
 export function androidPackageFields(manifestBytes,tableBytes,readMember){
-  const elements=readAndroidXml(manifestBytes);
+  return packageFields(readAndroidXml(manifestBytes),tableBytes?readResourceTable(tableBytes):null,
+    path=>readAndroidXml(readMember(path,256*1024)));
+}
+
+/**
+ * Read the same fields from an Android App Bundle module, whose manifest and
+ * resource table are aapt2 protocol buffers. Paths returned for icons are
+ * relative to the module (prefix them with "base/").
+ */
+export function bundlePackageFields(manifestBytes,tableBytes,readMember){
+  return packageFields(readProtoXml(manifestBytes),tableBytes?readProtoTable(tableBytes):null,
+    path=>readProtoXml(readMember(path,256*1024)));
+}
+
+function packageFields(elements,table,readXml){
   const manifest=elements?.find(element=>element.name==='manifest'&&element.depth===0);
   if(!manifest)return null;
-  const table=tableBytes?readResourceTable(tableBytes):null;
   const application=elements.find(element=>element.name==='application'&&element.depth===1);
   const packageName=manifest.attributes.find(item=>item.name==='package'&&item.type==='string')?.value;
   const versionName=resolveString(attribute(manifest,'versionName'),table);
@@ -484,7 +497,7 @@ export function androidPackageFields(manifestBytes,tableBytes,readMember){
   if(bitmap)icon.bitmap=bitmap.path;
   else{
     const adaptive=files.find(file=>/\.xml$/i.test(file.path));
-    const xml=adaptive&&readAndroidXml(readMember(adaptive.path,256*1024));
+    const xml=adaptive&&readXml(adaptive.path);
     if(xml){
       for(const layer of ['background','foreground']){
         const element=xml.find(item=>item.name===layer);
@@ -502,6 +515,128 @@ export function androidPackageFields(manifestBytes,tableBytes,readMember){
     }
   }
   return {fields:Object.fromEntries(Object.entries(fields).filter(([,value])=>value!==undefined)),icon};
+}
+
+// --- aapt2 protocol buffers (Android App Bundles) ---------------------------
+
+const protoLimits={fields:200_000,depth:64};
+
+/** Decode one protobuf message into [{field, wire, value}] (value: number or Buffer). */
+function protoFields(bytes,budget){
+  const fields=[];
+  let at=0;
+  const varint=()=>{
+    let value=0,scale=1;
+    for(let k=0;k<10;k++){
+      if(at>=bytes.length)throw new Error('varint');
+      const byte=bytes[at++];
+      value+=(byte&127)*scale;scale*=128;
+      if(!(byte&128))return value;
+    }
+    throw new Error('varint');
+  };
+  while(at<bytes.length){
+    if(++budget.count>protoLimits.fields)throw new Error('size');
+    const key=varint(),field=Math.floor(key/8),wire=key%8;
+    if(wire===0)fields.push({field,wire,value:varint()});
+    else if(wire===2){
+      const length=varint();
+      if(at+length>bytes.length)throw new Error('length');
+      fields.push({field,wire,value:bytes.subarray(at,at+length)});at+=length;
+    }else if(wire===5){if(at+4>bytes.length)throw new Error('fixed');fields.push({field,wire,value:bytes.readUInt32LE(at)});at+=4;}
+    else if(wire===1){if(at+8>bytes.length)throw new Error('fixed');at+=8;}
+    else throw new Error('wire');
+  }
+  return fields;
+}
+
+const protoOne=(fields,number)=>fields.find(item=>item.field===number)?.value;
+const protoAll=(fields,number)=>fields.filter(item=>item.field===number).map(item=>item.value);
+const protoText=value=>Buffer.isBuffer(value)?value.toString('utf8'):undefined;
+
+// Item → the same {type,value} shape the binary readers produce.
+function protoItem(bytes,budget){
+  const item=protoFields(bytes,budget);
+  const reference=protoOne(item,1);
+  if(Buffer.isBuffer(reference)){
+    const id=protoOne(protoFields(reference,budget),2);
+    return typeof id==='number'?{type:'reference',value:id>>>0}:null;
+  }
+  for(const number of [2,3]){
+    const text=protoOne(item,number);
+    if(Buffer.isBuffer(text))return {type:'string',value:protoText(protoOne(protoFields(text,budget),1))??''};
+  }
+  const file=protoOne(item,5);
+  if(Buffer.isBuffer(file))return {type:'string',value:protoText(protoOne(protoFields(file,budget),1))??''};
+  const primitive=protoOne(item,7);
+  if(Buffer.isBuffer(primitive)){
+    const value=protoFields(primitive,budget)[0];
+    if(!value||typeof value.value!=='number')return null;
+    if(value.field===6)return {type:'number',value:value.value|0};
+    if(value.field===7)return {type:'number',value:value.value>>>0};
+    if(value.field===8)return {type:'boolean',value:value.value!==0};
+    if(value.field===9)return {type:'color',value:value.value>>>0};
+    if(value.field===10)return {type:'color',value:(0xff000000|value.value)>>>0};
+  }
+  return null;
+}
+
+/** Parse an aapt2 proto XmlNode into the element list readAndroidXml returns. */
+export function readProtoXml(bytes,maxElements=20_000){
+  if(!Buffer.isBuffer(bytes)||!bytes.length)return null;
+  try{
+    const budget={count:0},elements=[];
+    const visit=(node,depth)=>{
+      if(depth>protoLimits.depth||elements.length>=maxElements)throw new Error('structure');
+      const element=protoOne(protoFields(node,budget),1);
+      if(!Buffer.isBuffer(element))return;
+      const fields=protoFields(element,budget);
+      const attributes=protoAll(fields,4).map(raw=>{
+        const attribute=protoFields(raw,budget);
+        const compiled=protoOne(attribute,6);
+        const text=protoText(protoOne(attribute,3));
+        const typed=(Buffer.isBuffer(compiled)&&protoItem(compiled,budget))||{type:'string',value:text??''};
+        const id=protoOne(attribute,5);
+        return {name:protoText(protoOne(attribute,2))??'',id:typeof id==='number'&&id?id>>>0:undefined,...typed,
+          ...(text!==undefined&&typed.type!=='string'?{raw:text}:{})};
+      });
+      elements.push({name:protoText(protoOne(fields,3)),depth,attributes});
+      for(const child of protoAll(fields,5))visit(child,depth+1);
+    };
+    visit(bytes,0);
+    return elements.length?elements:null;
+  }catch{return null;}
+}
+
+/** Parse an aapt2 proto ResourceTable into the lookup readResourceTable returns. */
+export function readProtoTable(bytes){
+  if(!Buffer.isBuffer(bytes)||!bytes.length)return null;
+  try{
+    const budget={count:0},values=new Map();
+    for(const pack of protoAll(protoFields(bytes,budget),2)){
+      const packageFields=protoFields(pack,budget);
+      const packageId=protoOne(protoFields(protoOne(packageFields,1)??Buffer.alloc(0),budget),1)??0x7f;
+      for(const type of protoAll(packageFields,3)){
+        const typeFields=protoFields(type,budget);
+        const typeId=protoOne(protoFields(protoOne(typeFields,1)??Buffer.alloc(0),budget),1)??0;
+        for(const entry of protoAll(typeFields,3)){
+          const entryFields=protoFields(entry,budget);
+          const entryId=protoOne(protoFields(protoOne(entryFields,1)??Buffer.alloc(0),budget),1)??0;
+          const id=((packageId&0xff)<<24|(typeId&0xff)<<16|(entryId&0xffff))>>>0;
+          for(const configured of protoAll(entryFields,6)){
+            const configuredFields=protoFields(configured,budget);
+            const config=protoFields(protoOne(configuredFields,1)??Buffer.alloc(0),budget);
+            const item=protoOne(protoFields(protoOne(configuredFields,2)??Buffer.alloc(0),budget),4);
+            const value=Buffer.isBuffer(item)&&protoItem(item,budget);
+            if(!value)continue;
+            if(!values.has(id))values.set(id,[]);
+            values.get(id).push({...value,density:protoOne(config,18)??0,language:protoText(protoOne(config,3))?1:0});
+          }
+        }
+      }
+    }
+    return values;
+  }catch{return null;}
 }
 
 export const argbHex=value=>'#'+[16,8,0].map(shift=>((value>>>shift)&255).toString(16).padStart(2,'0')).join('')+

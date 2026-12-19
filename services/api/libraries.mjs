@@ -2,7 +2,7 @@
 import {crc32,inflateRawSync} from 'node:zlib';
 import sharp from 'sharp';
 import {applicationPackage} from './application-package.mjs';
-import {androidPackageFields,appleBundleFields,appleIconNames,argbHex,icnsPng,normalizeApplePng,readPlist} from './app-metadata.mjs';
+import {androidPackageFields,appleBundleFields,bundlePackageFields,appleIconNames,argbHex,icnsPng,normalizeApplePng,readPlist} from './app-metadata.mjs';
 import {isModelHeader} from './model-library.mjs';
 import {isVectorHeader} from './vector-library.mjs';
 import {mediaType} from './photo-library.mjs';
@@ -279,9 +279,12 @@ export async function appPackageDetails(header,name,readArchive){
       return match?[match[1]]:[];
     }));
     const withArchitecture=architectures.size?{...info,architecture:[...architectures].sort().join(', ')}:info;
-    if(info.format!=='APK')return withArchitecture;
-    const member=(path,limit)=>readZipMember(archive,entries,path,limit);
-    const android=androidPackageFields(member('AndroidManifest.xml',2*1024*1024),member('resources.arsc',24*1024*1024),member);
+    // App bundles keep the base module under base/ as aapt2 protocol buffers.
+    const bundle=info.format!=='APK';
+    const member=(path,limit)=>readZipMember(archive,entries,(bundle?'base/':'')+path,limit);
+    const read=bundle?bundlePackageFields:androidPackageFields;
+    const android=read(member(bundle?'manifest/AndroidManifest.xml':'AndroidManifest.xml',2*1024*1024),
+      member(bundle?'resources.pb':'resources.arsc',24*1024*1024),member);
     if(!android)return withArchitecture;
     const icon=await androidIcon(android.icon,member);
     return {...withArchitecture,...android.fields,...(icon?{icon}:{})};
