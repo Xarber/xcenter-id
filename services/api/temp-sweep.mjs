@@ -15,7 +15,7 @@ export async function sweepMediaTemp({directory=tmpdir(),now=Date.now(),maxAge=m
   try{names=await readdir(directory);}catch{return [];}
   const removed=[];
   for(const name of names){
-    if(!mediaTempPrefixes.some(prefix=>name.startsWith(prefix)&&name.length>prefix.length))continue;
+    if(!mediaTempPrefixes.some(prefix=>name.startsWith(prefix)&&/^[a-zA-Z0-9]{6}$/.test(name.slice(prefix.length))))continue;
     const path=join(directory,name);
     try{
       const info=await lstat(path);

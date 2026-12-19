@@ -1,6 +1,9 @@
 import {identityDomain} from './service-domains.ts';
 import TrackedItems from './TrackedItems';
 import {flush} from './pending-uploads';
+import {flushEdits} from './pending-edits';
+import {offlineEditsSynced} from './offline-edit-events';
+import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
 import DirectoryPage from './DirectoryPage';
 import {MapPin as ItemPin,CalendarDays,ContactRound} from 'lucide-react';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
@@ -82,22 +85,22 @@ const sections = [
 ] as const;
 function LayersIcon(props:{size?:number}){return <Grid2X2 {...props}/>;}
 const titles:Record<string,[string,string]> = {
-  'mail-clients':['Internet Accounts','Manage app passwords for mail, calendars and contacts.'],
-  support:['Support','Send feedback or get help with your X-Center ID.'],
-  profile:['Your profile','Manage the personal details associated with your X-Center ID.'],
-  devices:['Your devices','Review where you are signed in.'],
-  security:['Sign-in & security','Manage the passkeys that protect your account.'],
-  apps:['Apps','Find the apps and integrations available with X-Center ID.'],
-  permissions:['Permissions','Choose what your apps can access.'],
-  storage:['Data usage','Review storage used by your account files.'],
+  get 'mail-clients'():[string,string]{return [accountMessage('shInternetAccounts','Internet Accounts'),accountMessage('shInternetSummary','Manage app passwords for mail, calendars and contacts.')];},
+  get support():[string,string]{return [accountMessage('shSupport','Support'),accountMessage('shSupportSummary','Send feedback or get help with your X-Center ID.')];},
+  get profile():[string,string]{return [accountMessage('profileShortcut','Your profile'),accountMessage('shProfileSummary','Manage the personal details associated with your X-Center ID.')];},
+  get devices():[string,string]{return [accountMessage('shDevicesTitle','Your devices'),accountMessage('shDevicesSummary','Review where you are signed in.')];},
+  get security():[string,string]{return [accountMessage('security','Sign-in & security'),accountMessage('shSecuritySummary','Manage the passkeys that protect your account.')];},
+  get apps():[string,string]{return [accountMessage('apps','Apps'),accountMessage('shAppsSummary','Find the apps and integrations available with X-Center ID.')];},
+  get permissions():[string,string]{return [accountMessage('permissions','Permissions'),accountMessage('shPermissionsSummary','Choose what your apps can access.')];},
+  get storage():[string,string]{return [accountMessage('storage','Data usage'),accountMessage('shStorageSummary','Review storage used by your account files.')];},
   get items():[string,string]{return [accountMessage('trackedItems','Tracked items'),accountMessage('itemsSummary','Find your items and manage sharing and alerts.')];},
-  calendar:['Calendar','Upcoming and past events'],contacts:['Contacts','Your address book'],
+  get calendar():[string,string]{return [accountMessage('calendar','Calendar'),accountMessage('shCalendarSummary','Upcoming and past events')];},get contacts():[string,string]{return [accountMessage('contacts','Contacts'),accountMessage('shContactsSummary','Your address book')];},
   get friends():[string,string]{return [accountMessage('friends','Friends'),accountMessage('friendsSummary','Manage invitations and shared files.')];},
-  files:['File browser','Upload, download and manage files stored in your account.'],
-  mail:['Mail','Manage your X-Center mailbox.'],
-  settings:['Settings','Manage your X-Center ID experience.'],
-  developer:['Developer apps','Register and verify apps that use X-Center ID.'],
-  admin:['Administration','Manage X-Center ID account entitlements.'],
+  get files():[string,string]{return [accountMessage('shFilesTitle','File browser'),accountMessage('shFilesSummary','Upload, download and manage files stored in your account.')];},
+  get mail():[string,string]{return [accountMessage('mail','Mail'),accountMessage('shMailSummary','Manage your X-Center mailbox.')];},
+  get settings():[string,string]{return [accountMessage('settings','Settings'),accountMessage('shSettingsSummary','Manage your X-Center ID experience.')];},
+  get developer():[string,string]{return ['Developer apps','Register and verify apps that use X-Center ID.'];},
+  get admin():[string,string]{return [accountMessage('shAdmin','Administration'),'Manage X-Center ID account entitlements.'];},
 };
 
 
@@ -134,14 +137,14 @@ function Intro({close}:{close:()=>void}){
   return <dialog className="xc-intro xc-tour" ref={dialog} aria-labelledby="intro-title" onCancel={event=>{event.preventDefault();close();}}>
     <img className="xc-intro-logo" src="/authnjs-icon.svg" alt="X-Center ID"/>
     <div className="xc-stack xc-tour-step" key={step}><span className="xc-symbol xc-sky"><Icon size={24}/></span>
-      <small aria-live="polite">Step {step+1} of {introduction.length}</small><h2 id="intro-title">{page.title}</h2><p>{page.description}</p></div>
+      <small aria-live="polite">{accountMessage('inStep','Step {current} of {total}').replace('{current}',String(step+1)).replace('{total}',String(introduction.length))}</small><h2 id="intro-title">{page.title}</h2><p>{page.description}</p></div>
     <picture className="xc-tour-screenshot">
       <source media="(max-width: 640px)" srcSet={'/assets/onboarding/mobile-'+page.feature+'.png'}/>
-      <img src={'/assets/onboarding/desktop-'+page.feature+'.png'} alt={page.title+' shown with sample data'}/>
+      <img src={'/assets/onboarding/desktop-'+page.feature+'.png'} alt={accountMessage('inScreenshotAlt','{title} shown with sample data').replace('{title}',page.title)}/>
     </picture>
     <div className="xc-tour-progress" aria-hidden="true">{introduction.map((entry,index)=><span key={entry.title} data-active={index<=step}/>)}</div>
-    <div className="xc-actions"><button className="xc-button xc-secondary" onClick={close}>Skip</button>{step>0&&<button className="xc-button xc-secondary" onClick={()=>setStep(step-1)}>Back</button>}
-      <button className="xc-button xc-primary" onClick={()=>step===introduction.length-1?close():setStep(step+1)}>{step===introduction.length-1?'Open app':'Continue'} <ArrowRight size={16}/></button></div>
+    <div className="xc-actions"><button className="xc-button xc-secondary" onClick={close}>{accountMessage('inSkip','Skip')}</button>{step>0&&<button className="xc-button xc-secondary" onClick={()=>setStep(step-1)}>{accountMessage('shBack','Back')}</button>}
+      <button className="xc-button xc-primary" onClick={()=>step===introduction.length-1?close():setStep(step+1)}>{step===introduction.length-1?accountMessage('inOpenApp','Open app'):accountMessage('shContinue','Continue')} <ArrowRight size={16}/></button></div>
   </dialog>;
 }
 
@@ -251,7 +254,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
   },[adding,autofillAvailable,onError]);
   return <div className="xc-auth-night">
     <div className="xc-auth">
-      <header><Logo href="/"/><a href="/docs/sdk" className="xc-text-link">Developer documentation <ArrowDownRight size={15}/></a></header>
+      <header><Logo href="/"/><a href="/docs/sdk" className="xc-text-link">{accountMessage('shDevDocs','Developer documentation')} <ArrowDownRight size={15}/></a></header>
       <div className="xc-auth-grid xc-auth-night-grid">
       <div className="xc-auth-visual xc-auth-desktop-art" aria-hidden="true">
         <div className="xc-constellation" aria-hidden="true">
@@ -266,51 +269,51 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
             <div className="xc-service xc-service-lock"><LockKeyhole/></div>
           </div>
         </div>
-        <div className="xc-auth-caption"><p>One account for X-Center</p><span>Profile, devices, and apps in one place.</span></div>
+        <div className="xc-auth-caption"><p>{accountMessage('shTagline','One account for X-Center')}</p><span>{accountMessage('shTaglineDetail','Profile, devices, and apps in one place.')}</span></div>
       </div>
       <div className="xc-card xc-auth-card">
 
         {app&&<div className="xc-auth-app">
           <span className="xc-symbol xc-lavender">{app.icon?<img src={app.icon} alt=""/>:<Grid2X2 size={18}/>}</span>
-          <span>Signing into <strong>{app.name}</strong></span>
+          <span>{accountMessage('shSigningInto','Signing into')} <strong>{app.name}</strong></span>
         </div>}
         <div className="xc-auth-icon-row"><span className="xc-symbol xc-lavender">{signup?<IdCard size={24}/>:<Fingerprint size={24}/>}</span>
-          {adding&&<button type="button" className="xc-auth-back-account" aria-label="Cancel adding account" title="Return to active account" disabled={busy} onClick={()=>{autofill.current?.abort();onCancel();}}><ArrowLeft size={18}/><span className="xc-avatar">{previousAccounts.find(entry=>entry.current)?.hasPicture?<img alt="" src={'/account/switcher/avatar/'+previousAccounts.find(entry=>entry.current)?.slot}/>:<UserRound size={17}/>}</span></button>}
+          {adding&&<button type="button" className="xc-auth-back-account" aria-label={accountMessage('shCancelAdd','Cancel adding account')} title={accountMessage('shReturnActive','Return to active account')} disabled={busy} onClick={()=>{autofill.current?.abort();onCancel();}}><ArrowLeft size={18}/><span className="xc-avatar">{previousAccounts.find(entry=>entry.current)?.hasPicture?<img alt="" src={'/account/switcher/avatar/'+previousAccounts.find(entry=>entry.current)?.slot}/>:<UserRound size={17}/>}</span></button>}
         </div>
         {browserSignIn?<SignInQr key="browser" continuation={continuation} browser={browserSignIn} back={()=>setBrowserSignIn(null)}/>:qr&&canUseQr&&!signup?<SignInQr key="qr" continuation={continuation} back={()=>setQr(false)}/>:<>
-        {choose?<><h1>Select an account</h1><AccountSwitcher entries={previousAccounts} add={previousAccounts.length<3?'/signin?'+new URLSearchParams({...Object.fromEntries(query),addAccount:'1'}):undefined} destination={continuation??undefined} onError={onError}/></>:<>
-        <h1>{signup?'Create your X-Center ID':'Sign in to X-Center ID'}</h1>
-        {(signup||!offerPasskey&&!ticket)&&<p>{signup?'Choose your username, then save a passkey for it.':'Use your username or sign in directly with a passkey.'}</p>}
+        {choose?<><h1>{accountMessage('shSelectAccount','Select an account')}</h1><AccountSwitcher entries={previousAccounts} add={previousAccounts.length<3?'/signin?'+new URLSearchParams({...Object.fromEntries(query),addAccount:'1'}):undefined} destination={continuation??undefined} onError={onError}/></>:<>
+        <h1>{signup?accountMessage('shCreateTitle','Create your X-Center ID'):accountMessage('shSignInTitle','Sign in to X-Center ID')}</h1>
+        {(signup||!offerPasskey&&!ticket)&&<p>{signup?accountMessage('shCreateHelp','Choose your username, then save a passkey for it.'):accountMessage('shSignInHelp','Use your username or sign in directly with a passkey.')}</p>}
         {signup ? <form onSubmit={event=>{event.preventDefault();if(browserPasskeys)setBrowserSignIn({username,signup:true});else create(username);}}>
-          <label>X-Center username<input name="username" autoComplete="username" spellCheck={false}
+          <label>{accountMessage('shUsername','X-Center username')}<input name="username" autoComplete="username" spellCheck={false}
             pattern={String.raw`[A-Za-z0-9._\-]{3,24}`} maxLength={24} required value={username} onChange={event=>setUsername(event.target.value)}/></label>
           <button type="submit" className="xc-button xc-primary xc-full" disabled={busy||!username.trim()}>
-            <Fingerprint size={19}/>{busy?'Waiting for your passkey…':'Choose username and create passkey'}<ArrowRight size={17}/>
+            <Fingerprint size={19}/>{busy?accountMessage('shWaitingPasskey','Waiting for your passkey…'):accountMessage('shCreatePasskey','Choose username and create passkey')}<ArrowRight size={17}/>
           </button>
         </form> : <>
           {incoming?<div className="xc-stack">
-            <h2>Send an email to sign in</h2>
-            <p>Open the prepared message and send it from the verified address selected in Sign-in & security. Leave its subject and code unchanged. The request expires in five minutes.</p>
-            <a className="xc-button xc-primary xc-full" href={incoming.mailto}><Mail size={18}/> Open email</a>
-            <p role="status">{expired?'Request expired.':'Waiting for your email… Sign-in will finish automatically.'}</p>
-            <button className="xc-button xc-secondary" disabled={busy} onClick={resetEmail}>Choose another method</button>
+            <h2>{accountMessage('shSendEmailSignIn','Send an email to sign in')}</h2>
+            <p>{accountMessage('shIncomingHelp','Open the prepared message and send it from the verified address selected in Sign-in & security. Leave its subject and code unchanged. The request expires in five minutes.')}</p>
+            <a className="xc-button xc-primary xc-full" href={incoming.mailto}><Mail size={18}/> {accountMessage('shOpenEmail','Open email')}</a>
+            <p role="status">{expired?accountMessage('shRequestExpired','Request expired.'):accountMessage('shWaitingEmail','Waiting for your email… Sign-in will finish automatically.')}</p>
+            <button className="xc-button xc-secondary" disabled={busy} onClick={resetEmail}>{accountMessage('shOtherMethod','Choose another method')}</button>
           </div>:ticket?<form onSubmit={event=>{event.preventDefault();if(!busy&&!expired&&code.length===6)submitCode(ticket,code);}}>
-            <label htmlFor="signin-code">Email sign-in code</label>
+            <label htmlFor="signin-code">{accountMessage('shEmailCode','Email sign-in code')}</label>
             <input id="signin-code" name="one-time-code" type="text" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} pattern="[0-9]{6}"
               autoFocus value={code} onChange={event=>{
                 const next=event.target.value.replace(/\D/g,'').slice(0,6);
                 setCode(next);
                 if(!busy&&!expired&&next.length===6&&next!==code)submitCode(ticket,next);
               }} required/>
-            <p>Check your selected verified email. The six-digit code expires in five minutes or after three incorrect attempts.</p>
-            <button className="xc-button xc-primary xc-full" disabled={busy||expired||code.length!==6}>{pending==='code'?'Verifying…':'Verify code'} <ArrowRight size={17}/></button>
-            <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={resetEmail}>Choose another method</button>
+            <p>{accountMessage('shCodeHelp','Check your selected verified email. The six-digit code expires in five minutes or after three incorrect attempts.')}</p>
+            <button className="xc-button xc-primary xc-full" disabled={busy||expired||code.length!==6}>{pending==='code'?accountMessage('shVerifying','Verifying…'):accountMessage('shVerifyCode','Verify code')} <ArrowRight size={17}/></button>
+            <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={resetEmail}>{accountMessage('shOtherMethod','Choose another method')}</button>
           </form>:offerPasskey?<div className="xc-stack">
-            <h2>{Number(canPasskey)+Number(offerEmail)+Number(offerIncoming)>1?'Choose how to sign in':'Sign in'}</h2><p>@{username}</p>
-            {emailLocked&&<p role="alert">Email sign-in is locked. Use your passkey to unlock the account, or contact support.</p>}
-            {canPasskey&&<button className="xc-button xc-primary xc-full" disabled={busy} onClick={()=>usePasskey(username)}><Fingerprint size={18}/> {pending==='username-passkey'?'Waiting for your passkey…':'Use passkey'}</button>}
-            {offerEmail&&<button className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>void requestEmail('code')}>Email me a verification code</button>}
-            {offerIncoming&&<button className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>void requestEmail('incoming')}>Send an email to sign in</button>}
+            <h2>{Number(canPasskey)+Number(offerEmail)+Number(offerIncoming)>1?accountMessage('shChooseHow','Choose how to sign in'):accountMessage('shSignIn','Sign in')}</h2><p>@{username}</p>
+            {emailLocked&&<p role="alert">{accountMessage('shEmailLocked','Email sign-in is locked. Use your passkey to unlock the account, or contact support.')}</p>}
+            {canPasskey&&<button className="xc-button xc-primary xc-full" disabled={busy} onClick={()=>usePasskey(username)}><Fingerprint size={18}/> {pending==='username-passkey'?accountMessage('shWaitingPasskey','Waiting for your passkey…'):accountMessage('shUsePasskey','Use passkey')}</button>}
+            {offerEmail&&<button className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>void requestEmail('code')}>{accountMessage('shEmailMeCode','Email me a verification code')}</button>}
+            {offerIncoming&&<button className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>void requestEmail('incoming')}>{accountMessage('shSendEmailSignIn','Send an email to sign in')}</button>}
           </div>:<form onSubmit={event=>{
             event.preventDefault();autofill.current?.abort();
             void beginUsername(username).then(result=>{
@@ -324,24 +327,24 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
               }
             });
           }}>
-            <label>X-Center username<input autoComplete={isDesktopDashboard?"username":"username webauthn"} name="username" spellCheck={false}
-              value={username} onChange={event=>setUsername(event.target.value)} placeholder="Your username" required/></label>
-            <button className="xc-button xc-primary xc-full" disabled={busy||!username.trim()}>{pending==='username'?'Checking username…':'Continue'} <ArrowRight size={17}/></button>
+            <label>{accountMessage('shUsername','X-Center username')}<input autoComplete={isDesktopDashboard?"username":"username webauthn"} name="username" spellCheck={false}
+              value={username} onChange={event=>setUsername(event.target.value)} placeholder={accountMessage('shYourUsername','Your username')} required/></label>
+            <button className="xc-button xc-primary xc-full" disabled={busy||!username.trim()}>{pending==='username'?accountMessage('shCheckingUsername','Checking username…'):accountMessage('shContinue','Continue')} <ArrowRight size={17}/></button>
           </form>}
-          {offerPasskey&&!ticket&&!incoming?<button className="xc-button xc-secondary xc-signin-method-back" disabled={busy} onClick={returnToUsername}><ArrowLeft size={17}/> Back</button>:null}
-          {!offerPasskey&&!ticket&&<><div className="xc-divider"><span>or</span></div>
+          {offerPasskey&&!ticket&&!incoming?<button className="xc-button xc-secondary xc-signin-method-back" disabled={busy} onClick={returnToUsername}><ArrowLeft size={17}/> {accountMessage('shBack','Back')}</button>:null}
+          {!offerPasskey&&!ticket&&<><div className="xc-divider"><span>{accountMessage('shOr','or')}</span></div>
           <button type="button" className="xc-button xc-secondary xc-full" disabled={busy} onClick={()=>usePasskey()}>
-            <Fingerprint size={19}/>{pending==='passkey'?'Waiting for your passkey…':'Sign in with a passkey'}
+            <Fingerprint size={19}/>{pending==='passkey'?accountMessage('shWaitingPasskey','Waiting for your passkey…'):accountMessage('shPasskeySignIn','Sign in with a passkey')}
           </button></>}
         </>}
-        {expired&&<p role="alert">This request expired. Choose another sign-in method or request a new code.</p>}
+        {expired&&<p role="alert">{accountMessage('shExpiredHelp','This request expired. Choose another sign-in method or request a new code.')}</p>}
         {notice && <p className="xc-notice" role="alert">{notice}</p>}
-        {!signup&&(ticket||emailLocked||notice)&&<a href={'mailto:support@'+identityDomain}>Contact support</a>}
-        {(signup||!offerPasskey&&!ticket)&&<div className="xc-auth-footer">{signup?'Already have an account?':'New to X-Center?'}{' '}
-          <a href={(signup?'/signin':'/signup')+suffix}>{signup?'Sign in':'Create an account'}</a></div>}
+        {!signup&&(ticket||emailLocked||notice)&&<a href={'mailto:support@'+identityDomain}>{accountMessage('shContactSupport','Contact support')}</a>}
+        {(signup||!offerPasskey&&!ticket)&&<div className="xc-auth-footer">{signup?accountMessage('shHaveAccount','Already have an account?'):accountMessage('shNewHere','New to X-Center?')}{' '}
+          <a href={(signup?'/signin':'/signup')+suffix}>{signup?accountMessage('shSignIn','Sign in'):accountMessage('shCreateAccount','Create an account')}</a></div>}
         </>}
         {!signup&&!ticket&&!offerPasskey&&canUseQr&&<button className="xc-button xc-secondary xc-full xc-auth-qr-action" type="button" disabled={busy} onClick={()=>{autofill.current?.abort();setQr(true);}}>
-          <QrCode size={18}/> Sign in on another device
+          <QrCode size={18}/> {accountMessage('shOtherDevice','Sign in on another device')}
         </button>}
         </>}
       </div>
@@ -361,7 +364,7 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
     setBusy(true);
     setStatus('');
     try { await task(); }
-    catch(error) { setStatus(error instanceof Error?error.message:'Action failed.'); }
+    catch(error) { setStatus(error instanceof Error?error.message:accountMessage('shActionFailed','Action failed.')); }
     finally { setBusy(false); }
   }
   const [choosingEmail,setChoosingEmail]=useState<'code'|'incoming'|null>(null);
@@ -369,48 +372,48 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
   function saveEmail(enabled:boolean,address?:string,method:'code'|'incoming'='code'){
     return act(async()=>{
       if(!(await api('session/access')).confirmed)await confirmIdentity();
-      await api('security/email-codes',{enabled,address,method});await update();setChoosingEmail(null);setStatus('Sign-in preference saved.');
+      await api('security/email-codes',{enabled,address,method});await update();setChoosingEmail(null);setStatus(accountMessage('pkPrefSaved','Sign-in preference saved.'));
     });
   }
   return <section className="xc-card xc-pad">
     <div className="xc-row-head"><span className="xc-symbol xc-mint"><Fingerprint size={22}/></span><div>
-      <h2>Passkeys</h2><p>Use a device passkey or physical security key to sign in.</p></div></div>
-    {([{method:'code',title:'Email sign-in codes',description:'Receive a six-digit code.',enabled:account.emailCodeEnabled},{method:'incoming',title:'Send email to sign in',description:'Authorize sign-in by sending a prepared message.',enabled:account.emailIncomingEnabled}] as const).map(option=><label className="xc-list-row" key={option.method}><span className="xc-security-setting-copy"><strong>{option.title}</strong><small>{option.description} Off by default.</small></span>
+      <h2>{accountMessage('pkTitle','Passkeys')}</h2><p>{accountMessage('pkHelp','Use a device passkey or physical security key to sign in.')}</p></div></div>
+    {([{method:'code',title:accountMessage('pkEmailCodes','Email sign-in codes'),description:accountMessage('pkEmailCodesHelp','Receive a six-digit code.'),enabled:account.emailCodeEnabled},{method:'incoming',title:accountMessage('pkEmailSend','Send email to sign in'),description:accountMessage('pkEmailSendHelp','Authorize sign-in by sending a prepared message.'),enabled:account.emailIncomingEnabled}] as const).map(option=><label className="xc-list-row" key={option.method}><span className="xc-security-setting-copy"><strong>{option.title}</strong><small>{option.description} {accountMessage('pkOffDefault','Off by default.')}</small></span>
       <input type="checkbox" role="switch" checked={!!option.enabled||choosingEmail===option.method} disabled={busy||!account.emailCodeAddresses?.length} onChange={event=>{
         if(event.currentTarget.checked){
           if(account.emailCodeAddress)void saveEmail(true,account.emailCodeAddress,option.method);
           else{setChoosingEmail(option.method);setSelectedEmail('');}
         }else{setChoosingEmail(null);if(option.enabled)void saveEmail(false,undefined,option.method);}
       }}/></label>)}
-    {!account.emailCodeAddresses?.length&&<p>Add and verify an eligible email address in your profile to enable email sign-in.</p>}
-    {(account.emailCodeEnabled||account.emailIncomingEnabled)&&!choosingEmail&&<div className="xc-list-row"><div><strong>Sign-in email</strong><p>{account.emailCodeAddress}</p></div><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setChoosingEmail(account.emailCodeEnabled?'code':'incoming');setSelectedEmail(account.emailCodeAddress??'');}}>Change</button></div>}
+    {!account.emailCodeAddresses?.length&&<p>{accountMessage('pkNeedEmail','Add and verify an eligible email address in your profile to enable email sign-in.')}</p>}
+    {(account.emailCodeEnabled||account.emailIncomingEnabled)&&!choosingEmail&&<div className="xc-list-row"><div><strong>{accountMessage('pkSignInEmail','Sign-in email')}</strong><p>{account.emailCodeAddress}</p></div><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setChoosingEmail(account.emailCodeEnabled?'code':'incoming');setSelectedEmail(account.emailCodeAddress??'');}}>{accountMessage('pkChange','Change')}</button></div>}
     {choosingEmail&&<form className="xc-stack" onSubmit={event=>{event.preventDefault();void saveEmail(true,selectedEmail,choosingEmail);}}>
-      <label>Verified sign-in email<select value={selectedEmail} required onChange={event=>setSelectedEmail(event.target.value)}><option value="">Choose an email</option>{account.emailCodeAddresses?.map(address=><option key={address} value={address}>{address}</option>)}</select></label>
-      <small>Both email sign-in methods use this address. Three requests per day and five incorrect attempts before account lock.</small>
-      <div className="xc-actions"><button className="xc-button xc-primary" disabled={busy||!selectedEmail}>Save</button><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setChoosingEmail(null)}>Cancel</button></div>
+      <label>{accountMessage('pkVerifiedEmail','Verified sign-in email')}<select value={selectedEmail} required onChange={event=>setSelectedEmail(event.target.value)}><option value="">{accountMessage('pkChooseEmail','Choose an email')}</option>{account.emailCodeAddresses?.map(address=><option key={address} value={address}>{address}</option>)}</select></label>
+      <small>{accountMessage('pkEmailLimits','Both email sign-in methods use this address. Three requests per day and five incorrect attempts before account lock.')}</small>
+      <div className="xc-actions"><button className="xc-button xc-primary" disabled={busy||!selectedEmail}>{accountMessage('pkSave','Save')}</button><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setChoosingEmail(null)}>{accountMessage('cancel','Cancel')}</button></div>
     </form>}
     {account.passkeys.map(key=><div className="xc-list-row" key={key.id}>
       <div className="xc-row-head"><KeyRound size={19}/><strong>{key.label}</strong></div>
       <div className="xc-actions">
-        <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setEditing(key);setConfirm('');}}>Rename</button>
+        <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{setEditing(key);setConfirm('');}}>{accountMessage('pkRename','Rename')}</button>
         {account.passkeys.length>1&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{
           if(confirm!==key.id){setConfirm(key.id);return;}
-          void act(async()=>{const result=await api('passkey/remove',{id:key.id});const signaled=await removeFolderPasskeys(result.removedCredentials??[key.id],result.credentialCleanup);await update();setConfirm('');setEditing(null);setStatus(signaled?'Passkey revoked. Password manager removal requested.':'Passkey revoked. Remove its saved copy from your password manager if it remains visible.');});
-        }}>{confirm===key.id?'Confirm removal':'Remove'}</button>}
+          void act(async()=>{const result=await api('passkey/remove',{id:key.id});const signaled=await removeFolderPasskeys(result.removedCredentials??[key.id],result.credentialCleanup);await update();setConfirm('');setEditing(null);setStatus(signaled?accountMessage('pkRevokedSignaled','Passkey revoked. Password manager removal requested.'):accountMessage('pkRevokedManual','Passkey revoked. Remove its saved copy from your password manager if it remains visible.'));});
+        }}>{confirm===key.id?accountMessage('pkConfirmRemoval','Confirm removal'):accountMessage('pkRemove','Remove')}</button>}
       </div>
     </div>)}
     {editing?<form className="xc-inline-form" onSubmit={event=>{
       event.preventDefault();
-      void act(async()=>{await api('passkey/rename',{id:editing.id,name:editing.label});await update();setEditing(null);setStatus('Passkey name saved.');});
+      void act(async()=>{await api('passkey/rename',{id:editing.id,name:editing.label});await update();setEditing(null);setStatus(accountMessage('pkNameSaved','Passkey name saved.'));});
     }}>
-      <label>Passkey name<input required value={editing.label} onChange={event=>setEditing({...editing,label:event.target.value})} maxLength={64}/></label>
-      <button className="xc-button xc-primary" disabled={busy}>Save name</button>
-      <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setEditing(null)}>Done</button>
+      <label>{accountMessage('pkName','Passkey name')}<input required value={editing.label} onChange={event=>setEditing({...editing,label:event.target.value})} maxLength={64}/></label>
+      <button className="xc-button xc-primary" disabled={busy}>{accountMessage('pkSaveName','Save name')}</button>
+      <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setEditing(null)}>{accountMessage('naDone','Done')}</button>
     </form>:<button type="button" className="xc-button xc-primary" disabled={busy} onClick={()=>void act(async()=>{
       setConfirm('');
       setEditing(await addPasskey());
-      setStatus('Passkey added. Review its suggested name.');
-    })}><KeyRound size={16}/> Add passkey</button>}
+      setStatus(accountMessage('pkAdded','Passkey added. Review its suggested name.'));
+    })}><KeyRound size={16}/> {accountMessage('pkAdd','Add passkey')}</button>}
     {status&&<p role="status">{status}</p>}
   </section>;
 }
@@ -547,6 +550,20 @@ function AccountWebApp(){
       });
       if(live&&result.completed)window.dispatchEvent(new Event('xid-upload-complete'));
       if(live&&result.failed)setNotice(accountMessage('outboxFailed','Some uploads are pending. Check storage and destination access.'));
+      const edits=await flushEdits(owner,webUploadStore(owner),(...args)=>{
+        if(!live||offlineVaultOwner()!==owner)throw new Error('Account changed.');
+        return api(...args);
+      });
+      if(live&&edits.completed)window.dispatchEvent(new Event('xid-upload-complete'));
+      markStaleCopies(owner,edits.applied);
+      // Open viewers pick up the new checksum, so their next save is not a conflict.
+      if(live&&edits.applied.length)offlineEditsSynced(edits.applied);
+      if(live&&edits.copies)setNotice(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
+      else if(live&&edits.failed)setNotice(accountMessage('offlineEditsPending','Some offline edits are still waiting to sync.'));
+      const store=await import('./offline-music.web');
+      await refreshStaleCopies(owner,()=>store.listOfflineTracks(owner),
+        copy=>store.downloadOfflineTrack(owner,copy.folder,copy.id,new AbortController().signal,()=>{},copy.storage??'music'),
+        ()=>live&&offlineVaultOwner()===owner&&!webOffline());
     }
     const run=()=>void replay().catch(()=>{});
     run();const timer=setInterval(run,60000);
@@ -643,7 +660,7 @@ function AccountWebApp(){
     const owner=offlineVaultOwner();
     const expires=owner?offlineSessionExpiry(owner):0;
     if(!expires){setAccount(null);return;}
-    function clear(){setAccount(null);setNotice('Reconnect to restore your saved account session.');}
+    function clear(){setAccount(null);setNotice(accountMessage('shReconnectSession','Reconnect to restore your saved account session.'));}
     const expire=scheduleOfflineExpiry(expires,clear);
     function accountChanged(){if(!owner||offlineVaultOwner()!==owner||!offlineSessionExpiry(owner))clear();}
     window.addEventListener('storage',accountChanged);
@@ -876,11 +893,11 @@ function AccountWebApp(){
     const request=(account.id??account.profile?.username??'')+':'+emailToken;
     if(emailConfirmation.current===request)return;
     emailConfirmation.current=request;
-    setNotice('Verifying email address…');
+    setNotice(accountMessage('shVerifyingEmail','Verifying email address…'));
     void api('email/confirm',{token:emailToken}).then(async()=>{
       window.history.replaceState(window.history.state,'','/profile');
       setEmailToken(null);
-      setNotice('Email verified.');
+      setNotice(accountMessage('shEmailVerified','Email verified.'));
       await load();
     }).catch(error=>setNotice(error.message));
   },[path,emailToken,account,locked,adding]);
@@ -909,7 +926,7 @@ function AccountWebApp(){
         return;
       }
       if(settled)return;
-      setNotice(webOffline()?'You’re offline. Open a saved account while connected to prepare this device.':'The account service is temporarily unavailable.');
+      setNotice(webOffline()?accountMessage('shOfflineSaved','You’re offline. Open a saved account while connected to prepare this device.'):accountMessage('shServiceDown','The account service is temporarily unavailable.'));
       setAccount(null);
     }).finally(()=>{clearTimeout(timeout);settled=true;setRefreshing(false);});
     return ()=>{settled=true;clearTimeout(timeout);startup.abort();};
@@ -947,13 +964,13 @@ function AccountWebApp(){
     void passkey(mode,value).then(()=>{
       const target=mode==='signup'?'/profile':(emailToken?'/profile':'/dashboard');
       window.location.assign(target+(continuation?'?continue='+encodeURIComponent(continuation):'')+window.location.hash);
-    }).catch(error=>setNotice(error?.name==='NotAllowedError'?'The passkey request was canceled. Try again when ready.':error?.message??'Sign-in could not be completed.'))
+    }).catch(error=>setNotice(error?.name==='NotAllowedError'?accountMessage('shPasskeyCanceled','The passkey request was canceled. Try again when ready.'):error?.message??accountMessage('shSignInFailed','Sign-in could not be completed.')))
       .finally(()=>setSignInAction(null));
   }
   async function beginUsername(username:string,method?:'code'|'incoming'){
     setSignInAction('username');setNotice('');
     try {return await api(method==='code'?'login/request-code':method==='incoming'?'login/incoming':'login/username',{username,addAccount:adding});}
-    catch(error){setNotice(error instanceof Error?error.message:'Could not find this account.');}
+    catch(error){setNotice(error instanceof Error?error.message:accountMessage('shNoAccount','Could not find this account.'));}
     finally{setSignInAction(null);}
   }
   async function checkIncoming(ticket:string,signal:AbortSignal){
@@ -989,8 +1006,8 @@ function AccountWebApp(){
     }
     const back=from==='dashboard'?'/dashboard':from==='settings'?'/settings':release?'/changelog?from=settings':account?'/settings':'/';
     return <main className="xc-setup xc-changelog"><Logo href="/"/>
-      <div className="xc-changelog-back"><a className="xc-button xc-secondary" href={back}><ArrowLeft size={16}/> Back</a></div>
-      {path==='changelog'?<ReleaseArchive previous={previous} changesOnly={changesOnly}/>:release?<FullRelease release={release}/>:<><h1>Version unavailable</h1><a href="/changelog">Version history</a></>}
+      <div className="xc-changelog-back"><a className="xc-button xc-secondary" href={back}><ArrowLeft size={16}/> {accountMessage('shBack','Back')}</a></div>
+      {path==='changelog'?<ReleaseArchive previous={previous} changesOnly={changesOnly}/>:release?<FullRelease release={release}/>:<><h1>{accountMessage('shVersionUnavailable','Version unavailable')}</h1><a href="/changelog">{accountMessage('shVersionHistory','Version history')}</a></>}
       {!!account&&dev&&release&&<section className="xc-card xc-pad">
         <button className="xc-button xc-secondary" type="button" aria-expanded={showTechnical} onClick={()=>setShowTechnical(!showTechnical)}>Developer notes</button>
         {showTechnical&&<DeveloperRelease version={releaseId(release)}/>}
@@ -1012,13 +1029,13 @@ function AccountWebApp(){
 
   if(account===undefined)return <div className="xc-shell xc-loading-shell">
     <header className="xc-topbar"><Logo href="/"/><div className="xc-top-actions" aria-hidden="true"><span className="xc-skeleton-icon"/><span className="xc-skeleton-icon"/></div></header>
-    <aside className="xc-side" aria-hidden="true"><Skeleton card={false} count={7} label="Loading navigation"/></aside>
-    <main className="xc-main"><div className="xc-page-title" aria-hidden="true"><span className="xc-skeleton-line medium"/></div><Skeleton kind={skeletonKind(path.split('/')[0]||'dashboard')} label="Loading your account"/></main>
+    <aside className="xc-side" aria-hidden="true"><Skeleton card={false} count={7} label={accountMessage('shLoadingNav','Loading navigation')}/></aside>
+    <main className="xc-main"><div className="xc-page-title" aria-hidden="true"><span className="xc-skeleton-line medium"/></div><Skeleton kind={skeletonKind(path.split('/')[0]||'dashboard')} label={accountMessage('shLoadingAccount','Loading your account')}/></main>
   </div>;
-  if(locked&&!adding)return <main className="xc-setup"><Logo href="/"/><h1>Account locked</h1>
+  if(locked&&!adding)return <main className="xc-setup"><Logo href="/"/><h1>{accountMessage('shLocked','Account locked')}</h1>
     {emailLock&&(unlockInBrowser?<SignInQr continuation={null} browser={{username:browserAccounts.find(entry=>entry.current)?.username}}
       back={()=>setUnlockInBrowser(false)}/>:<button className="xc-button xc-primary" disabled={!!signInAction}
-      onClick={()=>isDesktopDashboard?setUnlockInBrowser(true):login('login')}>Unlock with a passkey</button>)}<SupportPage/>
+      onClick={()=>isDesktopDashboard?setUnlockInBrowser(true):login('login')}>{accountMessage('shUnlock','Unlock with a passkey')}</button>)}<SupportPage/>
     {nativeReturn.test(path==='native-session'?window.location.pathname+window.location.search:continuation??'')&&
       <button className="xc-button xc-secondary" disabled={busy} onClick={()=>{
         const target=path==='native-session'?window.location.pathname+window.location.search:continuation!;
@@ -1029,8 +1046,8 @@ function AccountWebApp(){
           callback_scheme:params.get('callback_scheme')??undefined
         })
           .then(result=>window.location.assign(result.location)).catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
-      }}>Return to the app</button>}
-    <button className="xc-button xc-secondary" onClick={()=>window.location.reload()}>Check again</button>
+      }}>{accountMessage('shReturnApp','Return to the app')}</button>}
+    <button className="xc-button xc-secondary" onClick={()=>window.location.reload()}>{accountMessage('shCheckAgain','Check again')}</button>
     <button className="xc-button xc-secondary" onClick={()=>{
       webAudio.stop();
       void api('logout',{}).then(async()=>{
@@ -1038,7 +1055,7 @@ function AccountWebApp(){
         if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});
         window.location.assign('/signin');
       }).catch(error=>setNotice(error.message));
-    }}>Sign out</button>
+    }}>{accountMessage('shSignOut','Sign out')}</button>
     {notice&&<p role="alert">{notice}</p>}</main>;
   if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice} onCancel={()=>window.location.replace(cancelAddAccount(continuation,new URLSearchParams(location.search).get('returnTo'),location.origin))}/>{startupPanels}</>;
 
@@ -1051,10 +1068,10 @@ function AccountWebApp(){
       const destination='/files#finder-approval='+finderTicket+
         '&account='+finderAccount+callbackScheme;
       return <main className="xc-setup"><Logo href="/dashboard"/><section className="xc-card xc-pad xc-stack">
-        <h1>Choose the matching account</h1><p>This Finder request belongs to @{finderAccount}.</p>
+        <h1>{accountMessage('shMatchingAccount','Choose the matching account')}</h1><p>{accountMessage('shFinderBelongs','This Finder request belongs to @{name}.').replace('{name}',finderAccount)}</p>
         <AccountSwitcher entries={browserAccounts.filter(entry=>entry.username===finderAccount)} destination={destination}
           add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(destination):undefined} onError={setNotice}/>
-        <a href="/dashboard">Open your account dashboard</a>{notice&&<p role="alert">{notice}</p>}
+        <a href="/dashboard">{accountMessage('shOpenDashboard','Open your account dashboard')}</a>{notice&&<p role="alert">{notice}</p>}
       </section></main>;
     }
     return <FinderApproval ticket={finderTicket}/>;
@@ -1067,8 +1084,8 @@ function AccountWebApp(){
     const valid=!!challenge&&!!state&&
       nativeReturn.test(window.location.pathname+window.location.search);
     return <div className="xc-setup"><Logo href="/"/><section className="xc-card xc-pad xc-stack">
-      <h1>Sign in to X-Center ID on your device</h1>
-      <div className="xc-native-consent-account"><small>Signing in as</small><button className="xc-native-account-choice" aria-label="Switch account" onClick={()=>setSwitching(!switching)}><span className="xc-avatar">{account.profile.hasPicture?<img src="/account/avatar" alt=""/>:<UserRound size={20}/>}</span><span><strong>{account.profile.givenName} {account.profile.surname}</strong><small>@{account.profile.username}</small></span><ChevronRight size={20}/></button><TrustBadges verified={account.verified} admin={account.admin}/></div>
+      <h1>{accountMessage('shDeviceSignIn','Sign in to X-Center ID on your device')}</h1>
+      <div className="xc-native-consent-account"><small>{accountMessage('shSigningInAs','Signing in as')}</small><button className="xc-native-account-choice" aria-label={accountMessage('shSwitchAccount','Switch account')} onClick={()=>setSwitching(!switching)}><span className="xc-avatar">{account.profile.hasPicture?<img src="/account/avatar" alt=""/>:<UserRound size={20}/>}</span><span><strong>{account.profile.givenName} {account.profile.surname}</strong><small>@{account.profile.username}</small></span><ChevronRight size={20}/></button><TrustBadges verified={account.verified} admin={account.admin}/></div>
       {valid?<button className="xc-button xc-primary" disabled={busy} onClick={()=>{
         setBusy(true);
         void api('native/authorize',{
@@ -1076,9 +1093,9 @@ function AccountWebApp(){
           callback_scheme:params.get('callback_scheme')??undefined
         }).then(({location})=>window.location.assign(location))
           .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
-      }}>Return to the app <ArrowRight size={17}/></button>:<p>Start sign-in from the X-Center ID app.</p>}
+      }}>{accountMessage('shReturnApp','Return to the app')} <ArrowRight size={17}/></button>:<p>{accountMessage('shStartFromApp','Start sign-in from the X-Center ID app.')}</p>}
       {valid&&!busy&&switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} destination={continuation??'/dashboard'} add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(continuation!):undefined} onError={setNotice}/>}
-      <a className="xc-button xc-secondary" href="/dashboard">Cancel</a>
+      <a className="xc-button xc-secondary" href="/dashboard">{accountMessage('cancel','Cancel')}</a>
       {notice&&<p role="alert">{notice}</p>}
     </section></div>;
   }
@@ -1088,8 +1105,8 @@ function AccountWebApp(){
       window.location.assign(target&&/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}(?:&callback_scheme=(?:authnjs-dashboard|xcenter-id))?$/.test(target)?target:'/admin');}}/></main>;
   const profile=account.profile;
   if(!profile) return <div className="xc-setup"><Logo href="/"/><div className="xc-page-title">
-    <span className="xc-pill"><Fingerprint size={15}/> Passkey saved</span><h1>Set up your profile</h1>
-    <p>Add your personal details to finish setup.</p></div>
+    <span className="xc-pill"><Fingerprint size={15}/> {accountMessage('shPasskeySaved','Passkey saved')}</span><h1>{accountMessage('shSetupProfile','Set up your profile')}</h1>
+    <p>{accountMessage('shSetupHelp','Add your personal details to finish setup.')}</p></div>
     <ProfilePage account={account} update={load} complete={()=>{
       window.location.assign(continuation??'/dashboard');
     }}/></div>;
@@ -1149,35 +1166,35 @@ function AccountWebApp(){
       {Object.entries(sample).map(([section,items])=><div key={section}><h3>{section}</h3>{items.map(item=><p key={item.id}>{item.title} · {item.detail}</p>)}</div>)}</div>}
   </section>;
   else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/>{account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings key={account.id??account.profile?.username}/><section className="xc-card xc-pad">
-    <div className="xc-list-row xc-first-setting"><span>Internet Accounts</span><a className="xc-button xc-secondary" href="/mail-clients">Manage Internet Accounts</a></div>
-    {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>Desktop settings</strong><p>Finder access, background operation and launch at login.</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">Open desktop settings</a></div>}
+    <div className="xc-list-row xc-first-setting"><span>{accountMessage('shInternetAccounts','Internet Accounts')}</span><a className="xc-button xc-secondary" href="/mail-clients">{accountMessage('shManageInternet','Manage Internet Accounts')}</a></div>
+    {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>{accountMessage('shDesktopSettings','Desktop settings')}</strong><p>{accountMessage('shDesktopHelp','Finder access, background operation and launch at login.')}</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">{accountMessage('shOpenDesktop','Open desktop settings')}</a></div>}
     {!isDesktopDashboard&&<div className="xc-list-row">
       <div>
-        <strong>X-Center ID app</strong>
-        <p>Continue in the installed desktop or mobile app.</p>
+        <strong>{accountMessage('shApp','X-Center ID app')}</strong>
+        <p>{accountMessage('shAppHelp','Continue in the installed desktop or mobile app.')}</p>
       </div>
-      <a className="xc-button xc-secondary" href="xcenter-id://settings">Open in app</a>
+      <a className="xc-button xc-secondary" href="xcenter-id://settings">{accountMessage('shOpenInApp','Open in app')}</a>
     </div>}
-    <ContainerPreferences/><div className="xc-list-row"><span>Feedback and support</span><a className="xc-button xc-secondary" href="/support">Contact support</a></div>
-    <div className="xc-list-row"><div className="xc-row-head"><CircleHelp size={22}/><div><strong>Introduction</strong><p>See how your X-Center ID works.</p></div></div><button className="xc-button xc-secondary" onClick={()=>setIntro(true)}>View introduction</button></div>
-    <div className="xc-list-row"><strong>Version history</strong><a className="xc-button xc-secondary" href="/changelog?from=settings">View changelog</a></div>
-    <div className="xc-list-row"><div><strong>App version</strong><p>X-Center ID for web</p><WebBuildRevision/></div>
+    <ContainerPreferences/><div className="xc-list-row"><span>{accountMessage('shFeedback','Feedback and support')}</span><a className="xc-button xc-secondary" href="/support">{accountMessage('shContactSupport','Contact support')}</a></div>
+    <div className="xc-list-row"><div className="xc-row-head"><CircleHelp size={22}/><div><strong>{accountMessage('shIntro','Introduction')}</strong><p>{accountMessage('shIntroHelp','See how your X-Center ID works.')}</p></div></div><button className="xc-button xc-secondary" onClick={()=>setIntro(true)}>{accountMessage('shViewIntro','View introduction')}</button></div>
+    <div className="xc-list-row"><strong>{accountMessage('shVersionHistory','Version history')}</strong><a className="xc-button xc-secondary" href="/changelog?from=settings">{accountMessage('shViewChangelog','View changelog')}</a></div>
+    <div className="xc-list-row"><div><strong>{accountMessage('diagVersion','App version')}</strong><p>{accountMessage('shWebApp','X-Center ID for web')}</p><WebBuildRevision/></div>
       <button type="button" className="xc-button xc-secondary" onClick={developerPanel.tap}>{currentRelease.version}</button></div>
     {developerPanel.revealed&&<>
       <label className="xc-list-row"><span>Developer Mode</span><input type="checkbox" role="switch" checked={dev} onChange={event=>toggleDeveloper(event.target.checked)}/></label>
       {dev&&<div className="xc-list-row"><span>Developer Options</span><button type="button" className="xc-button xc-secondary" onClick={developerPanel.show}>Open Developer Options</button></div>}
     </>}
-    <div className="xc-list-row"><div><strong>Delete account</strong><p>Permanently remove your account and its data.</p></div>
-      <button className="xc-button xc-secondary" type="button" onClick={()=>setDeleteText('')}>Delete account</button></div>
+    <div className="xc-list-row"><div><strong>{accountMessage('shDeleteAccount','Delete account')}</strong><p>{accountMessage('shDeleteHelp','Permanently remove your account and its data.')}</p></div>
+      <button className="xc-button xc-secondary" type="button" onClick={()=>setDeleteText('')}>{accountMessage('shDeleteAccount','Delete account')}</button></div>
     {deleteText!==null&&<form className="xc-stack" onSubmit={event=>{
       event.preventDefault();setBusy(true);setNotice('');
       void (async()=>{await confirmIdentity();webAudio.stop();const result=await api('delete',{confirmation:deleteText});if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});const signaled=await removeFolderPasskeys(result.removedCredentials,result.credentialCleanup);window.location.replace(!signaled&&result.credentialCleanup?'/passkey-cleanup#'+result.credentialCleanup:'/signin');})()
         .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
     }}>
-      <p>This revokes your sessions and removes your profile, account files, mail, and linked app data.</p>
-      <label>Enter @{profile.username} to confirm <input value={deleteText} onChange={event=>setDeleteText(event.target.value)} autoComplete="off"/></label>
-      <div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>setDeleteText(null)}>Cancel</button>
-        <button className="xc-button xc-primary" type="submit" disabled={busy||deleteText!==profile.username}>Permanently delete account</button></div>
+      <p>{accountMessage('shDeleteWarning','This revokes your sessions and removes your profile, account files, mail, and linked app data.')}</p>
+      <label>{accountMessage('shDeleteConfirm','Enter @{name} to confirm').replace('{name}',profile.username)} <input value={deleteText} onChange={event=>setDeleteText(event.target.value)} autoComplete="off"/></label>
+      <div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>setDeleteText(null)}>{accountMessage('cancel','Cancel')}</button>
+        <button className="xc-button xc-primary" type="submit" disabled={busy||deleteText!==profile.username}>{accountMessage('shDeleteForever','Permanently delete account')}</button></div>
     </form>}
   </section></>;
   else content=<>
@@ -1186,7 +1203,7 @@ function AccountWebApp(){
         <div><a className="xc-button xc-hero-button" href="/profile">{accountMessage('viewProfile','View profile')} <ArrowRight size={16}/></a></div></div>
       <div className="xc-avatar xc-hero-avatar">{picture?<img src={picture} alt=""/>:<UserRound size={43}/>}</div>
     </section>
-    <section className="xc-shortcuts" aria-label="Account shortcuts">
+    <section className="xc-shortcuts" aria-label={accountMessage('shShortcuts','Account shortcuts')}>
       {accountShortcuts().map(({id,label,description})=>{
         const [Icon,tint]=shortcutIcons[id];
         return <a className="xc-card xc-shortcut" key={id} href={'/'+id}>
@@ -1200,7 +1217,7 @@ function AccountWebApp(){
   </>;
 
   return <WebAudioContext.Provider value={webAudio}><div className="xc-shell">
-    <header className="xc-topbar"><button className="xc-icon-link xc-menu-toggle" aria-label={sidebar?'Close page sidebar':'Open page sidebar'} aria-expanded={sidebar} onClick={()=>setSidebar(!sidebar)}><Menu size={23}/></button><Logo href="/dashboard"/><div className="xc-top-actions">{refreshing&&<small role="status">{accountMessage('refreshing','Refreshing…')}</small>}
+    <header className="xc-topbar"><button className="xc-icon-link xc-menu-toggle" aria-label={sidebar?accountMessage('shCloseSidebar','Close page sidebar'):accountMessage('shOpenSidebar','Open page sidebar')} aria-expanded={sidebar} onClick={()=>setSidebar(!sidebar)}><Menu size={23}/></button><Logo href="/dashboard"/><div className="xc-top-actions">{refreshing&&<small role="status">{accountMessage('refreshing','Refreshing…')}</small>}
       {webPlayback.playing&&webPlayback.track&&
         <button
           type="button"
@@ -1226,13 +1243,13 @@ function AccountWebApp(){
             <i/><i/><i/>
           </span>
         </button>}
-      <a href="/settings" className="xc-icon-link" aria-label="Open settings"><Settings size={20}/></a>
-      <a href="/profile" className="xc-avatar" aria-label="Open profile">{picture?<img src={picture} alt=""/>:<UserRound size={19}/>}</a>
+      <a href="/settings" className="xc-icon-link" aria-label={accountMessage('shOpenSettings','Open settings')}><Settings size={20}/></a>
+      <a href="/profile" className="xc-avatar" aria-label={accountMessage('shOpenProfile','Open profile')}>{picture?<img src={picture} alt=""/>:<UserRound size={19}/>}</a>
     </div></header>
-    {sidebar&&<button className="xc-nav-backdrop" aria-label="Close page sidebar" onClick={()=>setSidebar(false)}/>}
+    {sidebar&&<button className="xc-nav-backdrop" aria-label={accountMessage('shCloseSidebar','Close page sidebar')} onClick={()=>setSidebar(false)}/>}
     <aside className="xc-side" data-open={sidebar} ref={sidebarRef}>
-      <nav aria-label="Account sections">{sections.map(([id,label,Icon])=><a key={id} href={'/'+id} aria-current={page===id?'page':undefined}><Icon size={19}/><span>{accountMessage(id==='items'?'trackedItems':id,label)}</span></a>)}
-        {account.admin&&<a href="/admin" aria-current={page==='admin'?'page':undefined}><ShieldCheck size={19}/><span>Administration</span></a>}
+      <nav aria-label={accountMessage('shSections','Account sections')}>{sections.map(([id,label,Icon])=><a key={id} href={'/'+id} aria-current={page===id?'page':undefined}><Icon size={19}/><span>{accountMessage(id==='items'?'trackedItems':id,label)}</span></a>)}
+        {account.admin&&<a href="/admin" aria-current={page==='admin'?'page':undefined}><ShieldCheck size={19}/><span>{accountMessage('shAdmin','Administration')}</span></a>}
       </nav>
       <div className="xc-sidebar-account">
         {switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} add={browserAccounts.length<3?addAccountHref(location.href,location.origin):undefined} onError={setNotice}/>}
@@ -1240,7 +1257,7 @@ function AccountWebApp(){
           <button type="button" className="xc-sidebar-profile" aria-expanded={switching} onClick={()=>setSwitching(!switching)}>
             <span className="xc-avatar">{picture?<img src={picture} alt=""/>:<UserRound size={18}/>}</span><span>@{profile.username}</span>
           </button>
-          <button type="button" className="xc-icon-link" aria-label="Sign out" title="Sign out"
+          <button type="button" className="xc-icon-link" aria-label={accountMessage('shSignOut','Sign out')} title={accountMessage('shSignOut','Sign out')}
             onClick={()=>{
       webAudio.stop();
       void api('logout',{}).then(async()=>{
@@ -1279,12 +1296,12 @@ function AccountWebApp(){
         <MailPage account={account}/>
       </Activity>
 
-      {offline&&<p role="status">{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files">Reconnect</a></>}</p>}
-      <Fragment key={account.id+':'+routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>Try again</button></section>:<>{content}{page==='dashboard'&&!sampleMode&&<TrackedItems compact openItems={()=>navigateDashboard(new URL('/items',location.origin))} offline={!!offline} key={account.id+':'+offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
+      {offline&&<p role="status">{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files">{accountMessage('shReconnect','Reconnect')}</a></>}</p>}
+      <Fragment key={account.id+':'+routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>{accountMessage('tryAgain','Try again')}</button></section>:<>{content}{page==='dashboard'&&!sampleMode&&<TrackedItems compact openItems={()=>navigateDashboard(new URL('/items',location.origin))} offline={!!offline} key={account.id+':'+offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
     </main>
-    <nav className="xc-bottom" aria-label="Main screens">{[
+    <nav className="xc-bottom" aria-label={accountMessage('shMainScreens','Main screens')}>{[
       ['dashboard','Home',Home],['devices','Devices',Smartphone],['apps','Apps',Grid2X2],['files','Files',FolderOpen],['mail','Mail',Mail],
-    ].map(([id,label,Icon])=>{const ItemIcon=Icon as typeof UserRound;const selected=id===primaryTabFor(page);return <a key={String(id)} data-xid-tab={String(id)} href={'/'+id} aria-current={selected?'page':undefined}><ItemIcon size={22}/><span>{String(label)}</span></a>;})}</nav>
+    ].map(([id,label,Icon])=>{const ItemIcon=Icon as typeof UserRound;const selected=id===primaryTabFor(page);return <a key={String(id)} data-xid-tab={String(id)} href={'/'+id} aria-current={selected?'page':undefined}><ItemIcon size={22}/><span>{accountMessage(id==='dashboard'?'home':String(id),String(label))}</span></a>;})}</nav>
     {dev&&developerPanel.open&&renderScreenshots&&<ScreenshotGallery close={()=>setRenderScreenshots(false)}/>}
     {startupPanels}
   </div></WebAudioContext.Provider>;

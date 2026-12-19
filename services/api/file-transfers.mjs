@@ -78,6 +78,20 @@ export function openFileTransfers(db,key) {
         yield decrypt(row,position);
       }
     },
+    // Bytes [offset, offset+length) of a committed file, decrypting only the
+    // chunks that hold them (for metadata stored deep inside large files).
+    readRange(row,offset,length){
+      if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||length<0||offset+length>row.size)return null;
+      const parts=[];
+      const first=Math.floor(offset/uploadChunkSize)*uploadChunkSize;
+      for(let position=first;position<offset+length;position+=uploadChunkSize){
+        const current=byId.get(row.owner,row.id);
+        if(!current||!Buffer.from(current.metadata).equals(Buffer.from(row.metadata)))throw new Error('File changed while reading.');
+        parts.push(decrypt(row,position));
+      }
+      const joined=Buffer.concat(parts);
+      return joined.subarray(offset-first,offset-first+length);
+    },
   };
 }
 

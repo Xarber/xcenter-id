@@ -8,21 +8,21 @@ import {sweepMediaTemp} from './temp-sweep.mjs';
 test('Media temp sweep removes only old leftover processing directories',async()=>{
   const root=await mkdtemp(join(tmpdir(),'xid-sweep-test-'));
   const old=new Date(Date.now()-60*60_000);
-  for(const name of ['xid-media-old','xid-heic-old','xid-audio-metadata-old','xid-media-new','other-old']){
+  for(const name of ['xid-media-old123','xid-heic-old123','xid-audio-metadata-old123','xid-media-new123','other-old','xid-media-old-backup']){
     await mkdir(join(root,name));
     await writeFile(join(root,name,'original'),'decrypted');
-    if(name.endsWith('old'))await utimes(join(root,name),old,old);
+    if(name.includes('old'))await utimes(join(root,name),old,old);
   }
   const target=await mkdtemp(join(tmpdir(),'xid-sweep-target-'));
-  await symlink(target,join(root,'xid-media-link'));
-  await writeFile(join(root,'xid-media-file'),'not a directory');
-  await utimes(join(root,'xid-media-file'),old,old);
+  await symlink(target,join(root,'xid-media-link12'));
+  await writeFile(join(root,'xid-media-file12'),'not a directory');
+  await utimes(join(root,'xid-media-file12'),old,old);
   await mkdir(join(root,'xid-media-'));
   await utimes(join(root,'xid-media-'),old,old);
 
   const removed=await sweepMediaTemp({directory:root});
-  assert.deepEqual(removed.sort(),['xid-audio-metadata-old','xid-heic-old','xid-media-old']);
-  assert.deepEqual((await readdir(root)).sort(),['other-old','xid-media-','xid-media-file','xid-media-link','xid-media-new']);
+  assert.deepEqual(removed.sort(),['xid-audio-metadata-old123','xid-heic-old123','xid-media-old123']);
+  assert.deepEqual((await readdir(root)).sort(),['other-old','xid-media-','xid-media-file12','xid-media-link12','xid-media-new123','xid-media-old-backup']);
   assert.deepEqual(await readdir(target),[]);
   assert.deepEqual(await sweepMediaTemp({directory:join(root,'missing')}),[]);
   assert.deepEqual(await sweepMediaTemp({directory:root,uid:-1,now:Date.now()+3600_000}),[]);
