@@ -7,7 +7,7 @@ import * as Clipboard from 'expo-clipboard';
 import {useState} from 'react';
 import {Modal,Pressable,ScrollView,Text,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {currentRelease,releaseByVersion,releaseHistory,releaseId,releaseOverview,releaseStatus,releasesSince} from './release-info';
+import {announcementCoverage,currentRelease,releaseByVersion,releaseHistory,releaseId,releaseOverview,releaseStatus,releasesSince} from './release-info';
 import technicalNotes from './release-commits.json';
 
 const icons={desktop:'desktop-outline',navigation:'compass-outline',mail:'mail-outline',people:'people-outline',history:'book-outline',shield:'shield-checkmark-outline',key:'key-outline',storage:'server-outline',lock:'lock-closed-outline',hidden:'eye-off-outline'} as const;
@@ -27,6 +27,7 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
   const input=summaryInput(unseen);
   const [generated,setGenerated]=useState({input:'',line:''});
   const summary=generated.input===input&&generated.line||releaseHighlight(unseen);
+  const coverage=announcementCoverage(previous,rows);
   useEffect(()=>{
     if(!input||(!latest&&!showSummary))return;
     let live=true;
@@ -71,11 +72,15 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
             <Ionicons name="close" size={22} color={colors.accent}/>
           </Pressable>
         </View>
-        {latest?<>{!!summary.length&&<View style={{gap:6,padding:12,borderRadius:12,borderWidth:1,borderColor:colors.line}}>
+        {latest?<>
+          <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{coverage.complete?'Full changelog':'Highlights'}</Text>
+          {entries(rows)}
+          {!coverage.complete&&<Text style={{color:colors.muted}}>{coverage.remaining===1?'1 more change is':coverage.remaining+' more changes are'} in the full changelog.</Text>}
+          {!!summary.length&&<View style={{gap:6,padding:12,borderRadius:12,borderWidth:1,borderColor:colors.line}}>
           <View style={{flexDirection:'row',alignItems:'center',gap:6}}><Ionicons name="sparkles-outline" size={17} color={colors.accent}/>
-            <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>Changelog summary</Text></View>
+            <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>Summary changelog</Text></View>
           <Text style={{color:colors.muted}}>{summary}</Text>
-        </View>}{entries(rows)}{button('Full changelog',()=>open('changes'))}{button('Done',close)}</>:
+        </View>}{button('Read all changes',()=>open('changes'))}{button('Done',close)}</>:
           changes?<>{button('Back',back)}{summaryPanel}{unseen.map(item=><View key={releaseId(item)} style={{gap:10}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {item.title}</Text>
             {entries(item.features)}
