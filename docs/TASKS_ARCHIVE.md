@@ -9340,3 +9340,7 @@ Not verified: native What's new layout on devices, and real browser model output
 Merged #2 (`aa0a5b5`) and #3 (`76852db`) into `testing`. The review fix in `841a65d` counts omitted fixes as well as features. The upgrade from 1.10.2 to 1.11.0 shows three highlights and points to two more changes in the full notes.
 
 Dashboard type checking and 119 tests passed. Isolated Chrome checks passed for tracked items and contacts (23), release summaries (18, with simulated model responses), and offline reconnect. GitHub runs [50490039220](https://github.com/Xarber/xcenter-id/actions/runs/50490039220) and [50491727344](https://github.com/Xarber/xcenter-id/actions/runs/50491727344) passed API, dashboard and desktop checks. Device layout, live CardDAV and actual on-device model output still need verification. No application builds or production deployment were started for this review.
+
+### 19 December 2026 · AUTHN-353 / 346 · Tracked items page and translation audit (contributor)
+
+Branch `claude/items-page-and-queue`. Tracked items split into card sections with icon tiles and battery badges. Untranslated-text scanner and `docs/reports/TRANSLATION_AUDIT.md` added (2245 → 2188 strings). Friends, contact linking and the items/friends titles translated into six languages. Typecheck, 119 tests, UADS validation and three Chrome exercises passed. Native layout on devices not verified.

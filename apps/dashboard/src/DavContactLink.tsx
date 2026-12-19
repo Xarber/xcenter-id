@@ -2,6 +2,7 @@ import {Pressable,Text,View} from 'react-native';
 import type {DashboardTheme} from './native-surfaces';
 import {nativeRequest} from './native-account';
 import {useDavContactLink} from './dav-contact-link';
+import {accountMessage} from './account-locale';
 
 export default function DavContactLink({friend,token,colors}:{
   friend:string;token:string;colors:Pick<DashboardTheme,'ink'|'muted'|'accent'|'danger'>;
@@ -13,14 +14,14 @@ export default function DavContactLink({friend,token,colors}:{
     </Pressable>;
   }
   return <View style={{gap:4}}>
-    {button(link.info?'Close contacts':'Link to X-Center contact',()=>void link.toggle())}
+    {button(link.info?accountMessage('clClose','Close contacts'):accountMessage('clLink','Link to X-Center contact'),()=>void link.toggle())}
     {link.info&&<>
-      {link.info.link&&<>{<Text style={{color:colors.ink}}>Contact linked</Text>}{button('Unlink X-Center contact',()=>void link.unlink())}</>}
-      <Text style={{color:colors.muted}}>Privately associate this friend with a contact in your X-Center address book. Your friend won’t see your contact details.</Text>
+      {link.info.link&&<>{<Text style={{color:colors.ink}}>{accountMessage('clLinked','Contact linked')}</Text>}{button(accountMessage('clUnlinkDav','Unlink X-Center contact'),()=>void link.unlink())}</>}
+      <Text style={{color:colors.muted}}>{accountMessage('clExplain','Privately associate this friend with a contact in your X-Center address book. Your friend won’t see your contact details.')}</Text>
       {!!link.bookNote&&<Text style={{color:colors.muted}}>{link.bookNote}</Text>}
-      {link.busy?<Text style={{color:colors.muted}}>Loading contacts…</Text>:!link.contacts.length&&!link.error&&<Text style={{color:colors.muted}}>No contacts available. Sync a contact through Internet Accounts first.</Text>}
-      {link.truncated&&<Text style={{color:colors.muted}}>Showing up to 500 contact choices.</Text>}
-      {link.contacts.map(contact=>button(contact.label+(contact.ambiguous?' · Duplicate identifier':''),
+      {link.busy?<Text style={{color:colors.muted}}>{accountMessage('clLoading','Loading contacts…')}</Text>:!link.contacts.length&&!link.error&&<Text style={{color:colors.muted}}>{accountMessage('clEmpty','No contacts available. Sync a contact through Internet Accounts first.')}</Text>}
+      {link.truncated&&<Text style={{color:colors.muted}}>{accountMessage('clTruncated','Showing up to 500 contact choices.')}</Text>}
+      {link.contacts.map(contact=>button(contact.label+(contact.ambiguous?' · '+accountMessage('clDuplicate','Duplicate identifier'):''),
         ()=>void link.link(contact),contact.ambiguous,link.info?.link?.collection===link.book&&link.info.link.uid===contact.uid))}
     </>}
     {!!link.error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{link.error}</Text>}

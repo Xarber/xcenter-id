@@ -12,7 +12,7 @@ type Item={id:string;client:string;revision:number;updated:number;actor:string;f
   alerts?:{mode:string;low:number;until_ms:number;left_count:number;seen:number}};
 type App={client:string;name:string};
 type Listing={events:{kind:string;pending:number}[];pushKey:string;items:Item[];apps:App[];friends:{id:string;name:string}[];grants:{reader:string;target:string;mode:string}[]};
-type Props={compact?:boolean;openItems?:()=>void;offline:boolean;accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string}};
+type Props={compact?:boolean;openItems?:()=>void;offline:boolean;accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string;danger?:string}};
 const icons=['cube','bicycle','car','headset','key','bag','phone-portrait','watch','location','speedometer','thermometer','battery-half','information-circle'] as const;
 const glyph=(name:string)=>icons.find(x=>x===name)??'cube';
 
@@ -165,7 +165,25 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
   }
   const row={flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8} as const;
   const title={fontSize:17,fontWeight:'600',color:c.ink} as const;
+  const heading={fontSize:15,fontWeight:'700',color:c.ink} as const;
   const text={color:c.muted,fontSize:14};
+  const danger=c.danger??'#d64545';
+  // Match the dashboard's tinted icon tiles and separate rounded cards.
+  const tint=(color:string)=>/^#[0-9a-f]{6}$/i.test(color)?color+'26':'rgba(65,103,196,0.16)';
+  const card={gap:12,padding:16,borderRadius:18,borderWidth:1,borderColor:c.line} as const;
+  const tile=(icon:string,size=40)=><View style={{width:size,height:size,borderRadius:Math.round(size*0.3),alignItems:'center',justifyContent:'center',backgroundColor:tint(c.accent)}}>
+    <Ionicons name={glyph(icon)} size={Math.round(size*0.55)} color={c.accent}/></View>;
+  const section=(label:string,body:React.ReactNode,action?:React.ReactNode|false)=><View style={card}>
+    <View style={{...row,justifyContent:'space-between',minHeight:action?44:undefined}}><Text accessibilityRole="header" style={heading}>{label}</Text>{action}</View>
+    {body}</View>;
+  const batteryBadge=(value:number)=>{
+    const low=value<=20,color=low?danger:c.accent;
+    return <View accessible accessibilityLabel={accountMessage('batteryValue','Battery · {value}%').replace('{value}',String(value))}
+      style={{flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:8,paddingVertical:4,borderRadius:999,backgroundColor:tint(color)}}>
+      <Ionicons name={low?'battery-dead':value<=60?'battery-half':'battery-full'} size={15} color={color}/>
+      <Text style={{color:low?danger:c.ink,fontSize:13,fontWeight:'600'}}>{value}%</Text>
+    </View>;
+  };
   const button=(label:string,press:()=>void,on=false,icon?:string)=><Pressable key={label} disabled={busy} accessibilityRole="button" accessibilityState={{selected:on}} onPress={press}
     style={({pressed})=>({...row,justifyContent:'center',flexWrap:'nowrap',minHeight:44,paddingHorizontal:14,borderRadius:12,opacity:pressed||busy?0.65:1,backgroundColor:on?c.accent:'transparent',borderWidth:1,borderColor:c.line})}>
     {icon&&<Ionicons name={glyph(icon)} size={18} color={on?'white':c.accent}/>}<Text style={{color:on?'white':c.ink,fontWeight:'600',textAlign:'center',flexShrink:1}}>{label}</Text></Pressable>;
@@ -175,31 +193,62 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
   function details(item:Item){
     const {battery,location,fields}=item.data;
     const coords=location&&[location.latitude,location.longitude].join(',');
-    return <View style={{gap:6}}>
+    return <View style={{gap:8}}>
       <Text style={text}>{new Date(item.updated).toLocaleString()} · {item.from?'@'+item.from:name(item.actor)}</Text>
       {battery!=null&&<Text style={text}>{accountMessage('batteryValue','Battery · {value}%').replace('{value}',String(battery))}</Text>}
       {fields.map((f,i)=><View key={i} style={row}><Ionicons name={glyph(f.icon)} size={18} color={c.accent}/><Text style={text}>{f.label} · {String(f.value)}</Text></View>)}
       {!offline&&location&&item.revision===list?.items.find(i=>i.id===item.id)?.revision&&<LocationMap latitude={location.latitude} longitude={location.longitude}/>}
       {offline&&coords&&<Text selectable style={text}>{coords}</Text>}
-      {!offline&&coords&&button(accountMessage('openMaps','Open in Maps'),()=>void Linking.openURL(Platform.OS==='ios'?'https://maps.apple.com/?ll='+coords+'&q='+encodeURIComponent(item.data.name):
-        'https://www.openstreetmap.org/?mlat='+location.latitude+'&mlon='+location.longitude),false,'location')}
+      {!offline&&coords&&<View style={row}>{button(accountMessage('openMaps','Open in Maps'),()=>void Linking.openURL(Platform.OS==='ios'?'https://maps.apple.com/?ll='+coords+'&q='+encodeURIComponent(item.data.name):
+        'https://www.openstreetmap.org/?mlat='+location.latitude+'&mlon='+location.longitude),false,'location')}</View>}
     </View>;
   }
   const data=edit?.data;
   const patch=(changes:Partial<Data>)=>edit&&setEdit({...edit,data:{...edit.data,...changes}});
-  const picker=(value:string,set:(v:string)=>void)=><View style={row}>{icons.map(icon=><Pressable accessibilityRole="button" accessibilityLabel={icon} accessibilityState={{selected:value===icon}} key={icon} onPress={()=>set(icon)} style={{width:44,height:44,alignItems:"center",justifyContent:"center",borderRadius:12,borderWidth:1,borderColor:value===icon?c.accent:c.line}}>
+  const picker=(value:string,set:(v:string)=>void)=><View style={row}>{icons.map(icon=><Pressable accessibilityRole="button" accessibilityLabel={icon} accessibilityState={{selected:value===icon}} key={icon} onPress={()=>set(icon)} style={{width:44,height:44,alignItems:"center",justifyContent:"center",borderRadius:12,borderWidth:1,borderColor:value===icon?c.accent:c.line,backgroundColor:value===icon?tint(c.accent):'transparent'}}>
     <Ionicons name={icon} size={22} color={value===icon?c.accent:c.muted}/></Pressable>)}</View>;
   if(compact)return <Pressable accessibilityRole="button" onPress={openItems}
-    style={{flexDirection:'row',gap:12,alignItems:'center',padding:16,borderWidth:1,borderColor:c.line,borderRadius:16}}>
-    <Ionicons name="location-outline" color={c.accent} size={24}/>
+    style={{flexDirection:'row',gap:12,alignItems:'center',padding:16,borderWidth:1,borderColor:c.line,borderRadius:18}}>
+    {tile('location')}
     <View style={{flex:1,gap:4}}><Text style={title}>{accountMessage('trackedItems','Tracked items')}</Text>
       {!!list?.items.length&&<Text numberOfLines={1} style={text}>{list.items.map(item=>item.data.name).join(' · ')}</Text>}</View>
     <Ionicons name="chevron-forward" color={c.muted} size={18}/>
   </Pressable>;
-  return <View style={{gap:16,padding:16,borderRadius:16,borderWidth:1,borderColor:c.line}}>
-    <View style={{...row,justifyContent:'space-between'}}><Text style={title}>{accountMessage('trackedItems','Tracked items')}</Text>{!offline&&!edit&&button(accountMessage('addItem','Add item'),()=>start())}</View>
-    {error&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
-    {!offline&&edit&&data?<View style={{gap:10}}>
+  function itemRow(item:Item,index:number){
+    const open=selected===item.id;
+    return <View key={item.id} style={{gap:12,borderTopWidth:index?1:0,borderColor:c.line,paddingTop:index?12:0}}>
+      <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>{++historyEpoch.current;select(open?'':item.id);setHistory([]);}}
+        style={{flexDirection:'row',alignItems:'center',gap:12,minHeight:52}}>
+        {tile(item.data.icon)}
+        <View style={{flex:1,gap:2}}><Text numberOfLines={1} style={title}>{item.data.name}</Text>
+          <Text numberOfLines={1} style={text}>{item.from?accountMessage('sharedBy','Shared by @{name}').replace('{name}',item.from):name(item.client)}</Text></View>
+        {item.data.battery!=null&&batteryBadge(item.data.battery)}
+        <Ionicons name={open?'chevron-up':'chevron-down'} size={18} color={c.muted}/>
+      </Pressable>
+      {open&&<View style={{gap:14,paddingLeft:52}}>{details(item)}{!offline&&!item.from&&<>
+        <View style={row}>{button(accountMessage('itemUpdate','Update'),()=>start(item))}{button(history.length?accountMessage('earlierUpdates','Earlier updates'):accountMessage('itemHistory','History'),()=>void showHistory(item.id))}</View>
+        {history.map(h=><View key={h.revision} style={{gap:4}}><Text style={heading}>{h.data.name}</Text>{details(h)}</View>)}
+        {!!list?.friends.length&&<View style={{gap:8}}><Text style={heading}>{accountMessage('itemSharing','Share latest details with friends')}</Text><View style={row}>{list.friends.map(p=>{
+          const enabled=item.sharedWith?.includes(p.id);
+          return button('@'+p.name,()=>void change({action:'share',id:item.id,friend:p.id,enabled:!enabled}),enabled);
+        })}</View></View>}
+        <View style={{gap:8}}><Text style={heading}>{accountMessage('itemNotifications','Notifications')}</Text>
+          <Text style={text}>{accountMessage('alertChoice','Choose how long to receive updates. The dashboard checks while open.')}</Text>
+          <View style={row}>{[['low',accountMessage('lowBattery','Low battery (20%)')],...modes].map(([mode,label])=>{
+            const low=!!item.alerts?.low,current=item.alerts?.left_count===0||(item.alerts?.until_ms&&item.alerts.until_ms<=Date.now())?'off':item.alerts?.mode??'off';
+            return button(label,async()=>{
+              const next=mode==='low'?current:mode,warn=mode==='low'?!low:low;
+              await configureAlerts(warn||next!=='off',{action:'alerts',id:item.id,mode:next,low:warn,lowOnly:mode==='low'});
+            },mode==='low'?low:current===mode);
+          })}</View></View>
+      </>}</View>}
+    </View>;
+  }
+  const own=list?.items.filter(item=>!item.from)??[];
+  const shared=list?.items.filter(item=>item.from)??[];
+  return <View style={{gap:16}}>
+    {error&&<Text accessibilityRole="alert" style={{...text,color:danger}}>{error}</Text>}
+    {!offline&&edit&&data?section(edit.id?accountMessage('editItem','Edit item'):accountMessage('newItem','New item'),<View style={{gap:10}}>
       {field(accountMessage('itemName','Item name'),data.name,name=>patch({name}))}{picker(data.icon,icon=>patch({icon}))}
       {field(accountMessage('batteryLabel','Battery (%)'),battery,setBattery)}
       {!!lat&&!!lon&&<LocationMap latitude={Number(lat)} longitude={Number(lon)}/>}
@@ -219,43 +268,23 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
         if(!!lat.trim()!==!!lon.trim()||![lat,lon,battery].every(v=>Number.isFinite(Number(v))))return report(accountMessage('invalidItem','Enter valid coordinates and battery level.'));
         void change({action:'save',id:edit.id||undefined,revision:edit.revision,data:{...data,battery:battery.trim()?Number(battery):null,location:lat.trim()?{latitude:Number(lat),longitude:Number(lon)}:null}});
       },true)}</View>
-    </View>:list&&<>
-      {!list.items.length&&<Text style={text}>{accountMessage('itemEmpty','Add an item or connect an app to see its latest location and battery.')}</Text>}
-      {list.items.map(item=><View key={item.id} style={{gap:10,borderTopWidth:1,borderColor:c.line,paddingTop:10}}>
-        <Pressable accessibilityRole="button" accessibilityState={{expanded:selected===item.id}} onPress={()=>{++historyEpoch.current;select(selected===item.id?'':item.id);setHistory([]);}} style={{...row,minHeight:44}}>
-          <Ionicons name={glyph(item.data.icon)} size={23} color={c.accent}/><View style={{flex:1}}><Text style={title}>{item.data.name}</Text><Text style={text}>{item.from?accountMessage('sharedBy','Shared by @{name}').replace('{name}',item.from):name(item.client)}{item.data.battery!=null?' · '+item.data.battery+'%':''}</Text></View>
-          <Ionicons name={selected===item.id?'chevron-up':'chevron-down'} size={18} color={c.muted}/>
-        </Pressable>
-        {selected===item.id&&<>{details(item)}{!offline&&!item.from&&<>
-          <View style={row}>{button(accountMessage('itemUpdate','Update'),()=>start(item))}{button(history.length?accountMessage('earlierUpdates','Earlier updates'):accountMessage('itemHistory','History'),()=>void showHistory(item.id))}</View>
-          {history.map(h=><View key={h.revision}><Text style={title}>{h.data.name}</Text>{details(h)}</View>)}
-          {!!list.friends.length&&<><Text style={title}>{accountMessage('itemSharing','Share latest details with friends')}</Text><View style={row}>{list.friends.map(p=>{
-            const enabled=item.sharedWith?.includes(p.id);
-            return button('@'+p.name,()=>void change({action:'share',id:item.id,friend:p.id,enabled:!enabled}),enabled);
-          })}</View></>}
-          <Text style={title}>{accountMessage('itemNotifications','Notifications')}</Text>
-          <Text style={text}>{accountMessage('alertChoice','Choose how long to receive updates. The dashboard checks while open.')}</Text>
-          <View style={row}>{[['low',accountMessage('lowBattery','Low battery (20%)')],...modes].map(([mode,label])=>{
-            const low=!!item.alerts?.low,current=item.alerts?.left_count===0||(item.alerts?.until_ms&&item.alerts.until_ms<=Date.now())?'off':item.alerts?.mode??'off';
-            return button(label,async()=>{
-              const next=mode==='low'?current:mode,warn=mode==='low'?!low:low;
-              await configureAlerts(warn||next!=='off',{action:'alerts',id:item.id,mode:next,low:warn,lowOnly:mode==='low'});
-            },mode==='low'?low:current===mode);
-          })}</View>
-        </>}</>}
-      </View>)}
-      {!offline&&<><Text style={title}>{accountMessage('accountAlerts','Account notifications')}</Text>
-      <View style={row}>{[['friends',accountMessage('friendRequestsLabel','Friend requests')],['apps',accountMessage('appChanges','Connected app changes')]].map(([kind,label])=>{
-        const enabled=list.events.some(e=>e.kind===kind);
-        return button(label,()=>void configureAlerts(!enabled,{action:'account-alert',kind,enabled:!enabled}),enabled);
-      })}</View>
-      {!!list.apps.length&&<><Text style={title}>{accountMessage('crossAccess','Access across apps')}</Text><Text style={text}>{accountMessage('accessChoice','Choose the app receiving access. Its sign-in permissions also apply.')}</Text>
+    </View>):list&&<>
+      {section(accountMessage('yourItems','Your items'),own.length?<View style={{gap:0}}>{own.map(itemRow)}</View>:
+        <Text style={text}>{accountMessage('itemEmpty','Add an item or connect an app to see its latest location and battery.')}</Text>,
+        !offline&&button(accountMessage('addItem','Add item'),()=>start(),false,'location'))}
+      {shared.length>0&&section(accountMessage('sharedWithYou','Shared with you'),<View>{shared.map(itemRow)}</View>)}
+      {!offline&&section(accountMessage('accountAlerts','Account notifications'),
+        <View style={row}>{[['friends',accountMessage('friendRequestsLabel','Friend requests')],['apps',accountMessage('appChanges','Connected app changes')]].map(([kind,label])=>{
+          const enabled=list.events.some(e=>e.kind===kind);
+          return button(label,()=>void configureAlerts(!enabled,{action:'account-alert',kind,enabled:!enabled}),enabled);
+        })}</View>)}
+      {!offline&&!!list.apps.length&&section(accountMessage('crossAccess','Access across apps'),<View style={{gap:10}}>
+        <Text style={text}>{accountMessage('accessChoice','Choose the app receiving access. Its sign-in permissions also apply.')}</Text>
         <View style={row}>{list.apps.map(a=>button(a.name,()=>setReader(reader===a.client?'':a.client),reader===a.client))}</View>
         {reader&&[{client:'@dashboard',name:'X-Center ID'},...list.apps].filter(a=>a.client!==reader).map(a=>{
           const mode=list.grants.find(g=>g.reader===reader&&g.target===a.client)?.mode??'off';
           return <View key={a.client} style={{gap:6}}><Text style={text}>{a.name}</Text><View style={row}>{['off','read','write'].map((m,i)=>button([accountMessage('modeOff','Off'),accountMessage('readOnlyLabel','Read'),accountMessage('readUpdate','Read and update')][i],()=>void change({action:'grant',reader,target:a.client,mode:m}),mode===m))}</View></View>;
-        })}</>}
-      </>}
+        })}</View>)}
     </>}
   </View>;
 }

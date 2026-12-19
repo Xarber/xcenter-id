@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import {accountMessage} from './account-locale';
 
 type Contact={name:string;uid:string;label:string;ambiguous:boolean};
 type Info={collections:{id:string;label:string}[];link:{collection:string;uid:string}|null};
@@ -13,15 +14,15 @@ export function useDavContactLink(friend:string,request:Request){
   const path='friends/'+encodeURIComponent(friend)+'/contact-link';
   const bookLabel=info?.collections.find(item=>item.id===book)?.label??'';
   // Friend links use one address book. Name it, and say when others exist.
-  const bookNote=bookLabel?'Choosing from your “'+bookLabel+'” address book.'+
-    ((info?.collections.length??0)>1?' Other address books aren’t used for friend links.':''):'';
+  const bookNote=bookLabel?accountMessage('clBook','Choosing from your “{name}” address book.').replace('{name}',bookLabel)+
+    ((info?.collections.length??0)>1?' '+accountMessage('clOtherBooks','Other address books aren’t used for friend links.'):''):'';
 
   async function run(work:()=>Promise<void>){
     if(busy)return;
     setBusy(true);
     setError('');
     try{await work();}
-    catch(error){setError(error instanceof Error?error.message:'Could not update the contact link.');}
+    catch(error){setError(error instanceof Error?error.message:accountMessage('clFailed','Could not update the contact link.'));}
     finally{setBusy(false);}
   }
   async function load(){

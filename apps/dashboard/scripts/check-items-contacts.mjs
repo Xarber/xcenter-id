@@ -120,6 +120,12 @@ async function exercise(){
   await wait('items heading',()=>location.pathname==='/items'&&/Tracked items/.test(get('.xc-main h1')?.textContent??''));
   await wait('item list',()=>text().includes('Keys'));
   expect('own and shared items listed',text().includes('Keys')&&text().includes('Shared by @alice'));
+  const cards=()=>[...main().querySelectorAll('[role="heading"],h2,h3')].map(el=>el.textContent.trim());
+  expect('items page uses separate sections',['Your items','Shared with you','Account notifications'].every(name=>cards().includes(name))&&
+    cards().filter(name=>name==='Tracked items').length<=1,cards().join(' | '));
+  const yours=[...main().querySelectorAll('[role="heading"],h2,h3')].find(el=>el.textContent.trim()==='Shared with you');
+  expect('friend items sit under Shared with you',yours?.parentElement?.parentElement?.innerText.includes('Alice umbrella')&&!yours.parentElement.parentElement.innerText.includes('Keys'));
+  expect('battery shows as a labelled badge',!!main().querySelector('[aria-label="Battery · 80%"]'));
   const shared=controls().find(el=>el.textContent.includes('Alice umbrella'));
   shared?.click();await settle();
   expect('shared item has no edit controls',!findControl('Update'));
