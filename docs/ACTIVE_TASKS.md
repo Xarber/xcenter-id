@@ -119,3 +119,13 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/items-page-and-qu
 - Dashboard typecheck passed, 119 tests passed, `validate-uads.py` passed, and `check-items-contacts`, `check-release-summary` and `check-dashboard-reconnect` pass. Desktop and 375 px web screenshots were reviewed.
 
 Not verified: the native tracked-items layout on devices, and native translations on devices. Translations were written without review by native speakers.
+
+### 19 December 2026 · AUTHN-178 · Leftover decrypted media cleanup · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/media-temp-cleanup`. No builds, deployment or promotion.
+
+- The ADP inventory (PR #9) found that HEIC, video and audio processing writes decrypted originals to `mkdtemp` directories that are removed only in `finally`, so a crash can leave plaintext in tmp. The repository does not define a private tmp mount for the service.
+- New `temp-sweep.mjs` runs at account server startup and every hour. It removes `xid-media-`, `xid-heic-` and `xid-audio-metadata-` directories older than 15 minutes. It only touches real directories owned by the server's user and never follows links. The longest media job times out after 2 minutes.
+- API suite: 162 pass, 1 skipped (HEVC), including a new sweep test (age, prefixes, links, plain files, other owners).
+
+Not verified: the production tmp mount. A private or tmpfs mount for the service would still be the stronger fix.
