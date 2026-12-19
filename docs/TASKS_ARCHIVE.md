@@ -9356,3 +9356,9 @@ All 14 ready PRs merged into testing at `2fff235`. Resolved overlapping queue an
 [Source quality](https://github.com/Xarber/xcenter-id/actions/runs/50543618860) passed on the merged revision. Dashboard type checking and 145 tests passed. API passed 194 tests with the runtime HEVC decoder test skipped. Chrome checks covered offline spreadsheet previews, CSV edit replay, photo paging, bulk downloads and navigation after reconnect.
 
 Next, reconcile any independent offline and vault work before promotion. Native share sheets, device previews and HEVC decoding still need runtime evidence. The ADP inventory does not establish production encryption coverage. Draft release PR #1 remains separate.
+
+### 19 December 2026 · 1.11.0 production promotion
+
+PR #1 merged at 6861a0c. After workflow startup failure, e24b069 granted the reusable desktop workflow read access to Actions metadata. [Release build 50545400351](https://github.com/Xarber/xcenter-id/actions/runs/50545400351) passed source quality and dashboard signing. Verified signed sequence 100002001, staged matching API and deployed e24b069 with e5f302b as rollback. Public revision, OpenID issuer and unauthenticated file rejection passed. The backup service now accepts the fixed stage directory alongside randomized staging names with the same ownership and write protection. Fresh verified backups passed before and after cutover.
+
+Pending verification of all eight installer jobs, mobile signing, candidate collection and device tests. Publication and OTA activation remain separate.
