@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {applyAspectPreset,clampCrop,clampTrimRange,presetRatio,updateCropByHandle,updateTrimHandle} from './media-editor.ts';
 import {encodeWav,isLibraryKind,libraryAccept,libraryLabel} from './media-library.ts';
+import {setAccountLanguage} from './account-locale.ts';
 
 test('crop gestures clamp bounds, preserve minimum size, and respect aspect presets', () => {
   const initial = {x: 0.2, y: 0.2, width: 0.5, height: 0.5};
@@ -51,7 +52,12 @@ test('library metadata and WAV voice encoder produce valid headers and labels', 
   assert.equal(isLibraryKind('library'), true);
   assert.equal(isLibraryKind('recordings'), true);
   assert.equal(isLibraryKind('regular'), false);
+  // Library names follow the account language; pin it so the machine locale doesn't matter.
+  setAccountLanguage('en');
   assert.equal(libraryLabel('music'), 'Music library');
+  setAccountLanguage('it');
+  assert.equal(libraryLabel('music'), 'Libreria musicale');
+  setAccountLanguage('system');
   assert.equal(libraryAccept('library'), undefined);
   assert.match(libraryAccept('pdfs') ?? '', /application\/pdf/);
 });

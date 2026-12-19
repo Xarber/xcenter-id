@@ -2,6 +2,8 @@ import {sessionProbe} from './session-probe';
 import {validOfflineSession} from './reset-file-scope';
 import {flush} from './pending-uploads';
 import {flushEdits} from './pending-edits';
+import {offlineEditsSynced} from './offline-edit-events';
+import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
 import DirectoryPage from './DirectoryPage';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import OfflineMusicHome from './OfflineMusicHome';
@@ -631,8 +633,14 @@ function NativeAccount() {
         return nativeRequest(args[0],token,args[1],args[2]);
       });
       if(live&&edits.completed)setSharedUploadRevision(value=>value+1);
+      markStaleCopies(owner,edits.applied);
+      if(live&&edits.applied.length)offlineEditsSynced(edits.applied);
       if(live&&edits.copies)setError(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
       else if(live&&edits.failed)setError(accountMessage('offlineEditsPending','Some offline edits are still waiting to sync.'));
+      const device=await import('./native-offline-music');
+      await refreshStaleCopies(owner,()=>device.nativeOfflineTracks(owner,token),
+        copy=>device.downloadNativeTrack(owner,token,copy.folder,copy.id,false,()=>{},!!copy.favorite,copy.storage??'music'),
+        ()=>live&&activeRef.current===token,()=>device.nativeDownloadRunning(owner));
     }
     const run=()=>void replay().catch(()=>{});
     run();const timer=setInterval(run,60000);
@@ -813,16 +821,16 @@ function NativeAccount() {
       <Image source={require('../public/authnjs-192.png')} accessibilityLabel="X-Center ID" style={styles.tourLogo}/>
       <Animated.View style={{gap:12}} key={introStep} entering={FadeIn.duration(180).easing(Easing.bezier(.23,1,.32,1)).reduceMotion(ReduceMotion.System)}>
         <Ionicons name={(['person-circle-outline','apps-outline','shield-checkmark-outline','code-slash-outline'] as const)[introStep]} size={35} color={colors.accent}/>
-        <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>Step {introStep+1} of {introduction.length}</Text>
+        <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{accountMessage('inStep','Step {current} of {total}').replace('{current}',String(introStep+1)).replace('{total}',String(introduction.length))}</Text>
         <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{introduction[introStep].title}</Text>
         <Text style={{color:colors.muted,fontSize:17,lineHeight:25}}>{introduction[introStep].description}</Text>
       </Animated.View>
       <View aria-hidden style={{flexDirection:'row',gap:6}}>{introduction.map((step,index)=><View key={step.title}
         style={{flex:1,height:4,borderRadius:6,backgroundColor:index<=introStep?colors.accent:colors.line}}/>)}</View>
       <View style={styles.preferenceChoices}>
-        {action('Skip','close-outline',dismissIntro)}
-        {introStep>0&&action('Back','arrow-back-outline',()=>setIntroStep(introStep-1))}
-        {action(introStep===introduction.length-1?'Open app':'Continue','arrow-forward-outline',()=>introStep===introduction.length-1?dismissIntro():setIntroStep(introStep+1))}
+        {action(accountMessage('inSkip','Skip'),'close-outline',dismissIntro)}
+        {introStep>0&&action(accountMessage('shBack','Back'),'arrow-back-outline',()=>setIntroStep(introStep-1))}
+        {action(introStep===introduction.length-1?accountMessage('inOpenApp','Open app'):accountMessage('shContinue','Continue'),'arrow-forward-outline',()=>introStep===introduction.length-1?dismissIntro():setIntroStep(introStep+1))}
       </View>
     </ScrollView>
   </SafeAreaView>;

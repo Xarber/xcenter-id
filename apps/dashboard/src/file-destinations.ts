@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {
   isLibraryKind,
   isFolderEligibleForUpload,
@@ -169,14 +170,14 @@ export function destinationChildren(
 
 export function destinationKindLabel(kind?:string|null){
   switch(kind){
-    case 'library':return 'Library';
-    case 'photos':return 'Photo library';
-    case 'music':return 'Music library';
-    case 'recordings':return 'Audio library';
-    case 'notes':return 'Notes library';
-    case 'pdfs':return 'PDF library';
-    case 'code':return 'Code library';
-    case 'zip':return 'ZIP library';
-    default:return 'Folder';
+    case 'library':return accountMessage('libLibrary','Library');
+    case 'photos':return accountMessage('libPhotos','Photo library');
+    case 'music':return accountMessage('libMusic','Music library');
+    case 'recordings':return accountMessage('dpAudioLibrary','Audio library');
+    case 'notes':return accountMessage('libNotes','Notes library');
+    case 'pdfs':return accountMessage('libPdfs','PDF library');
+    case 'code':return accountMessage('libCode','Code library');
+    case 'zip':return accountMessage('libZip','ZIP library');
+    default:return accountMessage('libFolder','Folder');
   }
 }

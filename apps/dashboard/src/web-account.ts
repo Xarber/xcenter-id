@@ -19,16 +19,16 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
   const revision=messages.revision();
   const cacheRead=method==='GET'&&canCacheDashboardRead(path)||
     method==='POST'&&path==='file-container-preferences';
-  if(probe&&(path!=='me'||method!=='GET'||payload))throw new Error(requiresConnection);
+  if(probe&&(path!=='me'||method!=='GET'||payload))throw new Error(requiresConnection());
   if(webOffline()&&!probe){
-    if(method!=='GET')throw new Error(requiresConnection);
+    if(method!=='GET')throw new Error(requiresConnection());
     const cache=await import('./offline-music.web');
     const owner=cache.offlineVaultOwner();
     if(owner){
       const files=/^files(?:\?folder=([a-f0-9-]{36}))?$/.exec(path);
       if(files){
         const index=await cache.readWebFileIndex(owner,files[1]??null).catch(()=>null);
-        if(owner!==cache.offlineVaultOwner()||signal?.aborted)throw new Error(unavailableOffline);
+        if(owner!==cache.offlineVaultOwner()||signal?.aborted)throw new Error(unavailableOffline());
         if(index)return offlineFilesPage(index);
         if(!files[1])return offlineFilesPage({folder:null,name:'Your files',folders:[],files:[]});
       }else if(canCacheDashboardRead(path)){
@@ -36,7 +36,7 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
         if(owner===cache.offlineVaultOwner()&&!signal?.aborted&&cached!==null)return cached;
       }
     }
-    throw new Error(unavailableOffline);
+    throw new Error(unavailableOffline());
   }
   const removed=deletedMessageViews(path,method,payload);
   const offlineBefore=removed.length||cacheRead&&path!=='me'

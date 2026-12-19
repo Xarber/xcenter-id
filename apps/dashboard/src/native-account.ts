@@ -35,14 +35,14 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
     method==='POST'&&path==='file-container-preferences';
   const scoped=accountCache?.token===token?accountCache:undefined;
   if(offlineMode&&!onlineOnly){
-    if(method!=='GET')throw new Error(requiresConnection);
+    if(method!=='GET')throw new Error(requiresConnection());
     if(scoped&&token&&scoped.expires>Date.now()){
       const cache=await import('./native-offline-music');
       const stillValid=()=>scoped===accountCache&&offlineMode&&scoped.expires>Date.now()&&!signal?.aborted;
       const files=/^files(?:\?folder=([a-f0-9-]{36}))?$/.exec(path);
       if(files){
         const index=await cache.readNativeFileIndex(scoped.owner,token,files[1]??null).catch(()=>null);
-        if(!stillValid())throw new Error(unavailableOffline);
+        if(!stillValid())throw new Error(unavailableOffline());
         if(index)return offlineFilesPage(index);
         if(!files[1])return offlineFilesPage({folder:null,name:'Your files',folders:[],files:[]});
       }else if(canCacheDashboardRead(path)){
@@ -50,7 +50,7 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
         if(stillValid()&&result!==null)return result;
       }
     }
-    throw new Error(unavailableOffline);
+    throw new Error(unavailableOffline());
   }
   const response=await fetch(accountHost+'/account/'+path,{
     method, signal, credentials:'omit',
