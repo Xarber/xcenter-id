@@ -191,3 +191,27 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-files-p
 - Dashboard typecheck passed and 133 tests passed. `check-items-contacts` and `check-offline-viewers` pass in Chrome against a local Expo web server.
 
 Not verified: translated screens were not reviewed by screenshot, and the phone components (destination picker, document preview) were typechecked only. Translations were not reviewed by native speakers.
+
+### 19 December 2026 · AUTHN-346 · Offline edits after reconnecting · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-sync-polish` (stacked on `claude/translate-files-page`). No builds, deployment or promotion. This fixes the three known limits listed in the offline viewers checkpoint above.
+
+- **A viewer left open across a reconnect.** `flushEdits` now reports which edits the server applied, and open viewers (web and phone) hear about it through `offline-edit-events.ts`. If the server now holds exactly the text on screen, the viewer takes the new checksum. Its next save goes through instead of being reported as a change, and an unsaved draft is kept. A file that changed some other way keeps the old checksum, so the next save still asks the user to open the current version.
+- **Kept downloads stay current.** Kept files are downloaded again on the next sync when:
+  - an offline edit has synced;
+  - a folder listing shows a newer version of the file (after an online save, or a change made on another device).
+
+  Before, the next offline visit showed the old text, and editing it produced an "(offline copy)". The logic is in `offline-copy-refresh.ts` and is shared by web and phone. A download that fails is retried on the next sync. Only plain file downloads are compared, because music can be stored as a rendered copy whose checksum never matches the listing.
+- **SVG previews.** After an offline edit, an SVG shows "This preview updates after your offline edit syncs." instead of the old drawing. The saved preview is a raster image made before the edit, and offline viewing still never renders saved markup.
+- **Translations.** "This action needs an internet connection.", "Open this page while connected…" and "Download this file while connected…" are now in all six account catalogs, along with the new SVG message.
+- **Checks:**
+  - The dashboard type check passed. 140 tests pass, with both the default and the `de_DE` locale.
+  - `check-offline-viewers` now applies each edit on its mock server. It then requires that the still-open viewer saves again with the synced checksum, that the kept copy is downloaded again, and that the next offline visit shows the synced text. With either fix disabled, the check fails at that step.
+  - `check-dashboard-reconnect` passes.
+
+Not verified: the phone viewers and native kept-copy refresh on devices (type-checked and unit-tested only).
+
+Still not handled:
+- Two tabs editing the same file offline.
+- Safari without `navigator.locks`.
+- On phones, pending edits are tied to the sign-in token.

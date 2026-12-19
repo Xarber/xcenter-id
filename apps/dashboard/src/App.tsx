@@ -2,6 +2,8 @@ import {sessionProbe} from './session-probe';
 import {validOfflineSession} from './reset-file-scope';
 import {flush} from './pending-uploads';
 import {flushEdits} from './pending-edits';
+import {offlineEditsSynced} from './offline-edit-events';
+import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
 import DirectoryPage from './DirectoryPage';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import OfflineMusicHome from './OfflineMusicHome';
@@ -631,8 +633,14 @@ function NativeAccount() {
         return nativeRequest(args[0],token,args[1],args[2]);
       });
       if(live&&edits.completed)setSharedUploadRevision(value=>value+1);
+      markStaleCopies(owner,edits.applied);
+      if(live&&edits.applied.length)offlineEditsSynced(edits.applied);
       if(live&&edits.copies)setError(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
       else if(live&&edits.failed)setError(accountMessage('offlineEditsPending','Some offline edits are still waiting to sync.'));
+      const device=await import('./native-offline-music');
+      await refreshStaleCopies(owner,()=>device.nativeOfflineTracks(owner,token),
+        copy=>device.downloadNativeTrack(owner,token,copy.folder,copy.id,false,()=>{},!!copy.favorite,copy.storage??'music'),
+        ()=>live&&activeRef.current===token);
     }
     const run=()=>void replay().catch(()=>{});
     run();const timer=setInterval(run,60000);

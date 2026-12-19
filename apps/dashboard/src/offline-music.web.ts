@@ -156,9 +156,12 @@ const listingAAD=(key:string)=>new TextEncoder().encode('xid-file-index-v1:'+key
 
 export async function saveWebFileIndex(owner:string,listing:OfflineDirectory){
   const {reconcileDirectory}=await import('./offline-file-index');
+  const {markChangedCopies}=await import('./offline-copy-refresh');
   const previous=await readWebFileIndex(owner,listing.folder);
+  const kept=await listOfflineTracks(owner);
   if(previous)await reconcileDirectory(previous,listing,
-    id=>eraseFolder(owner,id),id=>removeOfflineTrack(owner,id),await listOfflineTracks(owner));
+    id=>eraseFolder(owner,id),id=>removeOfflineTrack(owner,id),kept);
+  markChangedCopies(owner,listing,kept);
   return saveWebDashboardRead(owner,listingKey(owner,listing.folder),listing);
 }
 
