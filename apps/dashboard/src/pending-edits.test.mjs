@@ -23,7 +23,7 @@ test('syncs with the base checksum and clears the queue',async()=>{
   const store=memory(),calls=[];
   await queueEdit('o',store,edit('hello'));
   const result=await flushEdits('o',store,async(...args)=>{calls.push(args);return {sha256:b};});
-  assert.deepEqual(result,{completed:1,copies:0,failed:0});
+  assert.deepEqual(result,{completed:1,copies:0,failed:0,applied:[file]});
   assert.deepEqual(calls,[['files/'+file,{text:'hello',baseSha256:a},'PATCH']]);
   assert.deepEqual(await pendingEdits('o',store),[]);
 });
@@ -36,7 +36,7 @@ test('keeps a conflicting edit as a separate copy',async()=>{
     if(method==='PATCH')throw Object.assign(new Error('changed'),{status:409});
     return {};
   });
-  assert.deepEqual(result,{completed:1,copies:1,failed:0});
+  assert.deepEqual(result,{completed:1,copies:1,failed:0,applied:[]});
   assert.deepEqual(calls[1],['files',{name:'Plan (offline copy).md',folder:other,content:Buffer.from('héllo').toString('base64')},'POST']);
   assert.deepEqual(await pendingEdits('o',store),[]);
 });
@@ -45,7 +45,7 @@ test('keeps edits queued when the network fails',async()=>{
   const store=memory();
   await queueEdit('o',store,edit('x'));
   const result=await flushEdits('o',store,async()=>{throw Object.assign(new Error('offline'),{status:503});});
-  assert.deepEqual(result,{completed:0,copies:0,failed:1});
+  assert.deepEqual(result,{completed:0,copies:0,failed:1,applied:[]});
   assert.equal((await pendingEdits('o',store)).length,1);
 });
 
@@ -79,7 +79,7 @@ test('edits whose folder is gone or whose text no longer fits are kept as copies
     if(data.folder)throw Object.assign(new Error('Folder unavailable'),{status:404});
     return {};
   });
-  assert.deepEqual(result,{completed:2,copies:2,failed:0});
+  assert.deepEqual(result,{completed:2,copies:2,failed:0,applied:[]});
   assert.deepEqual(calls.filter(call=>call[2]==='POST').map(call=>call[1]),[other,null,null]);
   assert.deepEqual(await pendingEdits('o',store),[]);
 });

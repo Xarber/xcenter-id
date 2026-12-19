@@ -2,6 +2,8 @@ import {identityDomain} from './service-domains.ts';
 import TrackedItems from './TrackedItems';
 import {flush} from './pending-uploads';
 import {flushEdits} from './pending-edits';
+import {offlineEditsSynced} from './offline-edit-events';
+import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
 import DirectoryPage from './DirectoryPage';
 import {MapPin as ItemPin,CalendarDays,ContactRound} from 'lucide-react';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
@@ -553,8 +555,15 @@ function AccountWebApp(){
         return api(...args);
       });
       if(live&&edits.completed)window.dispatchEvent(new Event('xid-upload-complete'));
+      markStaleCopies(owner,edits.applied);
+      // Open viewers pick up the new checksum, so their next save is not a conflict.
+      if(live&&edits.applied.length)offlineEditsSynced(edits.applied);
       if(live&&edits.copies)setNotice(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
       else if(live&&edits.failed)setNotice(accountMessage('offlineEditsPending','Some offline edits are still waiting to sync.'));
+      const store=await import('./offline-music.web');
+      await refreshStaleCopies(owner,()=>store.listOfflineTracks(owner),
+        copy=>store.downloadOfflineTrack(owner,copy.folder,copy.id,new AbortController().signal,()=>{},copy.storage??'music'),
+        ()=>live&&offlineVaultOwner()===owner&&!webOffline());
     }
     const run=()=>void replay().catch(()=>{});
     run();const timer=setInterval(run,60000);

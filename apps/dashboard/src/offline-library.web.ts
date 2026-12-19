@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {accountMessage} from './account-locale';
+import {onCopiesRefreshed} from './offline-copy-refresh';
 import {downloadOfflineTrack,listOfflineTracks,removeOfflineTrack,type OfflineTrack} from './offline-music.web';
 
 export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'music'|'file'='music'){
@@ -17,10 +18,12 @@ export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'mus
     if(!owner||folder===undefined)return;
     const controller=new AbortController();
     try{setWifiOnly(localStorage.getItem('xid.offline.wifi.'+owner)==='yes');}catch{}
-    void listOfflineTracks(owner).then(rows=>{
+    const load=()=>void listOfflineTracks(owner).then(rows=>{
       if(!controller.signal.aborted)setTracks(rows.filter(row=>row.folder===folder));
     }).catch(()=>{});
-    return ()=>{controller.abort();current.current?.abort();};
+    load();
+    const stop=onCopiesRefreshed(refreshed=>{if(refreshed===owner)load();});
+    return ()=>{stop();controller.abort();current.current?.abort();};
   },[owner,folder,storage]);
 
   async function download(ids:readonly string[]){

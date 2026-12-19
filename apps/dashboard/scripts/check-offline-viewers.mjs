@@ -33,7 +33,7 @@ async function exercise(){
   const expires=Date.now()+180000;
   const account={id:owner,profile:{username:'synthetic',givenName:'Sample',surname:'Account',hasPicture:false},passkeys:[],emails:[]};
   const library={id:folder,name:'Sheets',size:fixtures.reduce((sum,f)=>sum+f.size,0),kind:'spreadsheets'};
-  let online=true,blocked=0;
+  let online=true,blocked=0,downloads=0;
   const patches=[];
   Object.defineProperty(navigator,'onLine',{get:()=>online});
   const transport=window.fetch.bind(window);
@@ -51,8 +51,15 @@ async function exercise(){
     }
     const file=fixtures.find(f=>path==='files/'+f.id);
     if(file&&options?.method==='PATCH'){
-      patches.push(JSON.parse(options.body));
-      return Response.json({sha256:'f'.repeat(64)});
+      const body=JSON.parse(options.body);
+      patches.push(body);
+      if(body.baseSha256!==file.sha256)return Response.json({error:'The file changed.'},{status:409});
+      // Apply the edit like the API does, so later reads see the new version.
+      file.bytes=encode(body.text);
+      Object.assign(file,{size:file.bytes.length,sha256:await digest(file.bytes)});
+      Object.assign(files.find(f=>f.id===file.id),{size:file.size,sha256:file.sha256});
+      pages[file.name][0]={...pages[file.name][0],rows:body.text.trim().split('\n').map(line=>line.split(','))};
+      return Response.json({sha256:file.sha256});
     }
     if(file){
       const query=target.searchParams;
@@ -63,7 +70,7 @@ async function exercise(){
       }
       if(query.has('text'))return Response.json({content:new TextDecoder().decode(file.bytes),sha256:file.sha256});
       if(query.has('thumbnail'))return Response.json({error:'No thumbnail.'},{status:404});
-      if(!target.search)return new Response(file.bytes);
+      if(!target.search){downloads++;return new Response(file.bytes);}
     }
     return Response.json({accounts:[],entries:[],sources:[],friends:[],apps:[],events:[],items:[],ok:true,devices:[],requests:[],contacts:[],messages:[],folders:[],grants:[],collections:[],linked:[],sessions:[],outgoing:[],incoming:[],aliases:[],clients:[],total:0});
   };
@@ -126,11 +133,32 @@ async function exercise(){
   if(blocked)throw Error('Offline viewer made '+blocked+' account requests');
   online=true;
   window.dispatchEvent(new Event('online'));
+  const original=fixtures.find(f=>f.name==='people.csv').sha256;
+  const downloadsBefore=downloads;
   await wait('edit synced',()=>patches.length===1);
-  const csvFile=files.find(f=>f.name==='people.csv');
-  if(patches[0].text!==edited||patches[0].baseSha256!==csvFile.sha256)throw Error('unexpected sync '+JSON.stringify(patches[0]));
+  if(patches[0].text!==edited||patches[0].baseSha256!==original)throw Error('unexpected sync '+JSON.stringify(patches[0]));
+  // The kept download is fetched again so a later offline visit shows the synced text.
+  await wait('kept copy refreshed',()=>downloads>downloadsBefore);
   await new Promise(resolve=>setTimeout(resolve,1500));
   if(patches.length!==1)throw Error('edit synced more than once');
+  // The viewer stayed open across the reconnect: its next save starts from the synced version.
+  const synced=fixtures.find(f=>f.name==='people.csv').sha256;
+  (await button('Edit file')).click();
+  const again=await wait('csv editor again',()=>get('.xc-library-viewer textarea[aria-label="people.csv editor"]'));
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(again,edited+'Dee,online\n');
+  again.dispatchEvent(new Event('input',{bubbles:true}));
+  (await button('Save')).click();
+  await wait('online save',()=>patches.length===2);
+  if(patches[1].baseSha256!==synced)throw Error('second save used a stale checksum '+patches[1].baseSha256);
+  await wait('saved online',()=>!get('.xc-library-viewer textarea'));
+  // Offline again: the refreshed copy (not the old download) is what opens.
+  await new Promise(resolve=>setTimeout(resolve,500));
+  online=false;
+  window.dispatchEvent(new Event('offline'));
+  await wait('offline banner again',()=>document.body?.innerText.includes('Offline ·'));
+  (await row('book.xlsx')).click();
+  (await row('people.csv')).click();
+  await wait('synced text offline',()=>[...(table()?.querySelectorAll('td')??[])].some(cell=>cell.textContent==='Cleo'));
 }
 
 const result=Promise.withResolvers();
@@ -162,7 +190,7 @@ chrome.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),55000);
 try{
   await result.promise;
-  console.log('Chrome passed offline viewers: worksheets and CSV render the same tables offline without requests, and an offline CSV edit syncs once with its base checksum after reconnecting.');
+  console.log('Chrome passed offline viewers: worksheets and CSV render the same tables offline without requests, and an offline CSV edit syncs once with its base checksum after reconnecting, the open viewer saves again from the synced version, and the kept copy is refreshed for the next offline visit.');
 }finally{
   clearTimeout(timer);
   chrome.kill();
