@@ -13,6 +13,7 @@ import * as Clipboard from 'expo-clipboard';
 import {accountHost} from './native-account';
 import NativePdfPreview from './NativePdfPreview';
 import type {PersistentMusicController} from './native-music';
+import {onOfflineEditsSynced} from './offline-edit-events';
 import {buildZipTree,durationLabel,highlightCodeLine,hasLibraryTextEditor,libraryLabel,libraryLabelInline,type CodeTokenType,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {formatBytes} from './storage-summary';
 import {accountMessage} from './account-locale';
@@ -433,6 +434,20 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
   const [previewVersion,setPreviewVersion]=useState(0);
   const [draft,setDraft]=useState('');
   const [editing,setEditing]=useState(false);
+
+  // When an offline edit of the open file syncs, adopt the server's new
+  // checksum if it holds exactly the text shown, so the next save is not
+  // reported as a conflict. A file that changed some other way keeps the old
+  // checksum and the next save asks the user to open the current version.
+  const syncedText=useRef({id:'',text:'',request:request,prefix:apiPathPrefix});
+  syncedText.current={id:active?.id??'',text,request:request,prefix:apiPathPrefix};
+  useEffect(()=>onOfflineEditsSynced(files=>{
+    const {id,request:read,prefix:path}=syncedText.current;
+    if(!id||!files.includes(id))return;
+    void read(path+'/'+id+'?text=1').then((res:{content?:string;sha256?:string})=>{
+      if(syncedText.current.id===id&&(res.content??'')===syncedText.current.text&&res.sha256)setTextDigest(res.sha256);
+    }).catch(()=>{});
+  }),[]);
 
   const [editorCycle,setEditorCycle]=useState(0);
   const savingRef=useRef(false);

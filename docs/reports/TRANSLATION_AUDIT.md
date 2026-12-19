@@ -25,7 +25,9 @@ Anything inside `accountMessage(...)` is skipped. Text built by string concatena
 - **Second batch** (app shell): the sign-in screen, connection and sign-in errors, page titles, the top bar, sidebar and tab bar, the account-locked and device sign-in screens, the Settings page, the language and theme pickers (web and phone), and the phone app's shell, dialogs and errors. `App.web.tsx` went from 171 to 54 strings and `App.tsx` from 32 to 5.
 - After the second batch: 2035 strings in 98 of 125 screens. The scanner misses text inside dialog calls, so the second batch translated more than the count drop shows.
 - **Third batch** (passkeys, introduction, file viewers): passkey management and email sign-in options on web (`App.web.tsx`) and phone (`NativeSections.tsx`), the passkey cleanup page, the introduction slides (web and phone), both library viewers (`LibraryViewer.web.tsx` 107 → 2, `LibraryViewer.tsx` 66 → 0), and library type names (`libraryLabel`), which other file screens also show. The two strings left in `LibraryViewer.web.tsx` are CSS class names the scanner mistakes for text.
-- **Now:** 1822 strings in 96 of 125 screens.
+- After the third batch: 1822 strings in 96 of 125 screens.
+- **Fourth batch** (web Files page): the file browser and storage summary in `AccountSections.web.tsx` (toolbar, Select and the selection bar, upload, new folder, folder and file actions, the context menu, rename, share and move dialogs, the photo viewer, empty states and status messages), the storage category names on the web summary, the destination picker (web and phone), spreadsheet and presentation previews (`LibraryDocument.web.tsx` and `LibraryDocument.tsx`), saved photo and download marks, partial selection results, offline download errors, and the shared confirm dialog buttons. The Devices and Authorized apps sections of the same file are translated too. `AccountSections.web.tsx` went from 165 to 25 strings: 20 are administration screens, 3 are CSS class names and 2 are `ListPages` labels, left in English because `ListPages` still adds an English word after them.
+- **Now:** 1642 strings in 90 of 125 screens.
 
 Every new key has all six languages and is covered by `account-locale.test.mjs`, which requires a real translation and preserved `{placeholders}`. Keys where one language legitimately keeps the English word (such as "Passkey" in German) are left out of that check.
 
@@ -34,7 +36,6 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 | Screen | Strings |
 | --- | ---: |
 | `NativeSections.tsx` | 228 |
-| `AccountSections.web.tsx` | 165 |
 | `DeveloperDocumentation.web.tsx` | 85 |
 | `DeveloperPortal.web.tsx` | 81 |
 | `AdminUsers.web.tsx` | 63 |
@@ -49,6 +50,7 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 | `NativeAdminUsers.tsx` | 32 |
 | `App.web.tsx` | 29 |
 | `LiveAccount.web.tsx` | 29 |
+| `AccountSections.web.tsx` | 25 |
 | `ApplicationStorage.tsx` | 24 |
 | `MediaPlayer.web.tsx` | 24 |
 | `FinderApproval.web.tsx` | 23 |
@@ -73,10 +75,8 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 | `MediaEditor.tsx` | 14 |
 | `DeveloperIdentity.web.tsx` | 13 |
 | `DeviceSignIn.tsx` | 13 |
-| `LibraryDocument.tsx` | 13 |
 | `LyricsPanel.web.tsx` | 13 |
 | `MailClients.tsx` | 13 |
-| `LibraryDocument.web.tsx` | 12 |
 | `AdminStorageDefaults.web.tsx` | 11 |
 | `SharingSettings.web.tsx` | 11 |
 | `AppConfiguration.web.tsx` | 10 |
@@ -98,7 +98,6 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 | `AdminSearch.tsx` | 6 |
 | `ContainerPreferences.tsx` | 6 |
 | `DavSettings.tsx` | 6 |
-| `DestinationPicker.web.tsx` | 6 |
 | `SharingEditor.tsx` | 6 |
 | `AccountActivity.tsx` | 5 |
 | `LinkedAppPermissions.tsx` | 5 |
@@ -108,12 +107,10 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 | `AdminStorageDefaults.tsx` | 4 |
 | `App.tsx` | 4 |
 | `ContainerPreferences.web.tsx` | 4 |
-| `DestinationPicker.tsx` | 4 |
 | `Landing.tsx` | 4 |
 | `ListPages.web.tsx` | 4 |
 | `LyricsPanel.tsx` | 4 |
 | `PublicProfile.tsx` | 4 |
-| `SavedPhoto.web.tsx` | 4 |
 | `DesktopEnrollment.web.tsx` | 3 |
 | `LibraryModel.tsx` | 3 |
 | `AccountSwitcher.web.tsx` | 2 |
@@ -121,7 +118,6 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 | `MusicIndicator.tsx` | 2 |
 | `TrustBadges.tsx` | 2 |
 | `DownloadMark.tsx` | 1 |
-| `DownloadMark.web.tsx` | 1 |
 | `HostedDataPermissions.tsx` | 1 |
 | `LiveAccount.tsx` | 1 |
 | `NativeFileDrop.tsx` | 1 |
@@ -133,7 +129,7 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 ## Suggested order
 
 1. ~~Sign-in, navigation and account chrome in `App.web.tsx` and `App.tsx`.~~ Done, except developer tools in those files. Passkey management and the introduction slides followed in the third batch.
-2. Files: ~~library viewers (`LibraryViewer*`)~~ done; still `AppFileContainer*` and `SecureFolderDialog.web.tsx`.
+2. Files: ~~library viewers (`LibraryViewer*`)~~ and ~~the web file browser (`AccountSections.web.tsx`, `DestinationPicker*`, `LibraryDocument*`)~~ done; still `AppFileContainer*`, `SecureFolderDialog.web.tsx`, `MediaPlayer*`, `MediaEditor*`, `SharingEditor*` and `ListPages*`.
 3. Mail (`MailPage.web.tsx`, `MailboxList.web.tsx`, `IncomingEmail*`).
 4. Native sections (`NativeSections.tsx`), screen by screen to keep reviews small.
 5. Administration and developer documentation last. They have a smaller, English-comfortable audience.

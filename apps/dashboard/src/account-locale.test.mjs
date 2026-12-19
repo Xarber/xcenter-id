@@ -71,3 +71,72 @@ test('passkey, introduction and library viewer messages are translated',()=>{
     }
   }
 });
+
+test('files page, destination picker, document preview, devices and authorized app messages are translated',()=>{
+  const keys=[
+    'fiActionFailed','fiSearchFriends','fiSelectionUpdated','fiEditedCopy','fiDownloadUnavailable','fiFolderCreated','fiHiddenSecureFolder',
+    'fiSecureFolder','fiMoved','fiSelect','fiDownloadOriginal','fiRemoveConfirm','fiItemRemoved','fiSaveName','fiLoadingStorage','fiLoadingFiles',
+    'fiBackToFiles','fiAppFolderUnavailable','fiLoadingFolder','fiAccountStorage','fiPrivateFiles','fiStorageHelp','fiUploadsHelp','fiStorageUsed',
+    'fiCatAccount','fiCatSecurity','fiCatApps','fiCatOther','fiAppContainers','fiRefreshing','fiCurrentFolder','fiYourFiles','fiCancelDownload',
+    'fiSelectAll','fiDeselectAll','fiSecureFolderSettings','fiFolderSettings','fiDownloadArchive','fiAddPhotos','fiAddFiles','fiUploadFiles',
+    'fiAllPhotos','fiFileRenamed','fiFileRemoved','fiSelectionActions','fiSelectedOne','fiSelectedOther','fiRemoveSelectedOne',
+    'fiRemoveSelectedOther','fiFilesOnlyHint','fiSecureSelectionHint','fiMoveSelected','fiShareSelected','fiNoMatchingFriends','fiNoFriends',
+    'fiAdded','fiNewFolderName','fiNewFolder','fiFolderName','fiFolderRenamed','fiActionsFor','fiRemoveFolderConfirm','fiFolderRemovedPasskeys',
+    'fiFolderContentsRemoved','fiRemoveFolderName','fiUploadProgress','fiCancelUpload','fiViewName','fiConfirmRemoveName','fiRemoveName',
+    'fiInviteHint','fiAccessGranted','fiShareWith','fiNoFavoritePhotos','fiFolderEmpty','fiRenameFile','fiShareFile','fiPhotoPreview',
+    'fiPhotoOptions','fiShowControls','fiHideControls','fiExportFailed','fiPhotoUnavailable','fiShareOriginal','fiUnfavorite','fiDeletePhoto',
+    'fiPhotoActions','fiEditMedia','fiExportFrame','fiShareWithFriend','fiDeletePhotoConfirm','fiPartial','fiWifiUnconfirmed','fiKeepFailed',
+    'fiRemoveDownloadFailed','fiDownloaded','fiDownloading','fiSavedOpenFailed','fiOpeningSaved','dpDestinationFolder','dpParentFolder',
+    'dpNoSubfolders','dpDestination','dpMoveHere','dpAudioLibrary','ldLoading','ldOpenFailed','ldWorksheet','ldShowFormulas','ldShowValues',
+    'ldTruncated','ldPrevSlide','ldNextSlide','ldSlideOf','ldThumbnails','ldLayout','ldText','ldNoText','ldNotes','ldHideNotes','dvTitle','dvHelp',
+    'dvEnterCode','dvLoading','dvSignedIn','dvThisDevice','dvSignedOut','dvConfirmSignOut','caTitle','caLoading','caEmpty','caLastAuthorized',
+    'caManageData','caUnlinkWarning','caUnlinked','caConfirmUnlink','caUnlink','caSignOutTitle','caSignOutBody','caSignedOut','caSignOutAll',
+    'dlgConfirm','dpOpen'];
+  for(const key of keys){
+    const english=accountMessage(key,'missing','en-US');
+    assert.notEqual(english,'missing',key);
+    for(const locale of ['it-IT','es-ES','fr-FR','de-DE','pt-BR']){
+      const translated=accountMessage(key,'missing',locale);
+      assert.notEqual(translated,english,key+' '+locale);
+      for(const slot of english.match(/\{\w+\}/g)??[])assert.ok(translated.includes(slot),key+' '+locale+' keeps '+slot);
+    }
+  }
+});
+
+test('phone profile, files, friends, admin and mail messages are translated',()=>{
+  const keys=[
+    'nfMoveToFolder','nfPhotoLibrary','nfTakePhoto','nfChooseFile','nfChoosePhoto','nfAdminRequired','nfProfilePhoto','nfCompleteProfile',
+    'nfRemovePhoto','nfGivenName','nfSurname','nfSaveProfile','nfProfileSaved','nfAgeGroup','nfNotSet','nfBirthdayNotSet','nfEditProfile',
+    'nfChangeUsername','nfUsernameChange','nfUsernameHelp','nfAwaitingAdmin','nfAwaitingYou','nfConfirmRequest','nfCancelRequest',
+    'nfNewUsername','nfRequestChange','nfVerifiedEmail','nfUnverifiedEmail','nfManageEmails','nfPublicProfile','nfSignOutDevice',
+    'nfSignOutDeviceTitle','nfSignOutDeviceBody','nfNoAppsYet','nfManagePermissions','nfUnlinkTitle','nfManageDeveloperApps',
+    'nfAppNoLongerLinked','nfLoadingPermissions','nfAnotherApp','nfPreviouslyShared','nfAccessRevoked','nfNoApps','nfStorageBreakdown',
+    'nfRemoveFolderTitle','nfRemoveFolderBody','nfRemoveFileTitle','nfRemoveFileBody','nfFolderRemoved','nfSetPin','nfUnlockName','nfPinHelp',
+    'nfFolderPin','nfUnlock','nfUnhideFolder','nfHideFolder','nfChangeLock','nfRemoveAuth','nfRemoveAuthTitle','nfRemoveAuthBody',
+    'nfMakeSecure','nfConvertRegular','nfConvertLibrary','nfConvertTitle','nfConvertBody','nfRenameFolder','nfMoveFolder','nfDeleteFolder',
+    'nfPassphraseHelp','nfFolderPassphrase','nfItemMoved','nfRemoveSelectedTitle','nfRemoveSelectedBody','nfInviteFriend','nfUploadName',
+    'nfFriendRequest','nfShareInvitation','nfShareInviteLink','nfInviteAccepted','nfRemoveFriendTitle','nfRemoveFriendBody','nfFriendRemoved',
+    'nfWithUser','nfNoPlaces','nfCancelSelection','nfSelectPlace','nfAuthenticate','nfUsernameRequests','nfNoConfirmed','nfConfirmedByHolder',
+    'nfApproveChange','nfDeclineRequest','nfUsernameChanged','nfRequestDeclined','nfSupportInbox','nfUnverifiedSender','nfReply','nfSendReply',
+    'nfReplyDelivered','nfRemoveRequest','nfRemoveRequestTitle','nfRemoveRequestBody','nfRequestRemoved','nfLoadingRequest','nfRefreshRequests',
+    'nfNoSupport','nfIncomingEmail','nfAnsweredRequest','nfAccountRequest','nfSupportRequests','nfAllMessages','nfUnread','nfRead','nfFlagged',
+    'nfAttachments','nfNewest','nfOldest','nfSender','nfMailDeleted','nfDeletePermanentlyTitle','nfDeleteMailOne','nfDeleteMailOther',
+    'nfToAddress','nfVerifiedSender','nfEditDraft','nfForward','nfUnflag','nfFlag','nfMarkUnread','nfMarkRead','nfMoveToInbox','nfArchive',
+    'nfMoveTo','nfDeletePermanently','nfMoveToTrash','nfRemoveFromTrash','nfDownloadAttachment','nfLoadingMessage','nfSendToXCenter',
+    'nfFromAddress','nfUsePrimary','nfPlainText','nfFormatMessage','nfFormatHelp','nfAttachFile','nfSaveDraft','nfDraftSaved','nfSentNoCopy',
+    'nfMailAccepted','nfMailAcceptedRefresh','nfNoMailbox','nfMailFolders','nfUnreadCount','nfAllMail','nfRefresh','nfDeleteEmptyFolder',
+    'nfDeleteEmptyFolderTitle','nfRemoveNameQuestion','nfSaveFolder','nfSearchMail','nfFilterMail','nfSort','nfSortMail','nfLoadingMail',
+    'nfNoMessages','nfSelectMessages','nfSelectAll','nfUnknownSender','nfRange','nfMailUnavailable','nfExternalLimits','nfUnlimited',
+    'nfCreateAlias','nfMailClients','nfAliasName','nfCreateAddress','nfAliasCreated','nfAliasOnPremium','nfAliasOnPrivate','nfAliasOff',
+    'nfCreatedByYou','nfAliasRejectBody','nfDisableAliasTitle','nfAliasDisabled','nfTurnOn','nfAliasEnabled','nfDeleteAddress',
+    'nfDeleteAliasTitle','nfAliasDeleted','nfPreviewUnavailable','nfLoadingPhoto','nfActionFailed'];
+  for(const key of keys){
+    const english=accountMessage(key,'missing','en-US');
+    assert.notEqual(english,'missing',key);
+    for(const locale of ['it-IT','es-ES','fr-FR','de-DE','pt-BR']){
+      const translated=accountMessage(key,'missing',locale);
+      assert.notEqual(translated,english,key+' '+locale);
+      for(const slot of english.match(/\{\w+\}/g)??[])assert.ok(translated.includes(slot),key+' '+locale+' keeps '+slot);
+    }
+  }
+});

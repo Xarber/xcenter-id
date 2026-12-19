@@ -1,4 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
+import {accountMessage} from './account-locale';
+import {onCopiesRefreshed} from './offline-copy-refresh';
 import {downloadOfflineTrack,listOfflineTracks,removeOfflineTrack,type OfflineTrack} from './offline-music.web';
 
 export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'music'|'file'='music'){
@@ -16,17 +18,19 @@ export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'mus
     if(!owner||folder===undefined)return;
     const controller=new AbortController();
     try{setWifiOnly(localStorage.getItem('xid.offline.wifi.'+owner)==='yes');}catch{}
-    void listOfflineTracks(owner).then(rows=>{
+    const load=()=>void listOfflineTracks(owner).then(rows=>{
       if(!controller.signal.aborted)setTracks(rows.filter(row=>row.folder===folder));
     }).catch(()=>{});
-    return ()=>{controller.abort();current.current?.abort();};
+    load();
+    const stop=onCopiesRefreshed(refreshed=>{if(refreshed===owner)load();});
+    return ()=>{stop();controller.abort();current.current?.abort();};
   },[owner,folder,storage]);
 
   async function download(ids:readonly string[]){
     if(!owner||folder===undefined||current.current||!ids.length)return;
     const network=(navigator as Navigator&{connection?:{type?:string}}).connection;
     if(wifiOnly&&network?.type!=='wifi'){
-      setError('Wi-Fi could not be confirmed. Check your connection or turn off Wi-Fi only.');
+      setError(accountMessage('fiWifiUnconfirmed','Wi-Fi could not be confirmed. Check your connection or turn off Wi-Fi only.'));
       return;
     }
     const controller=new AbortController();
@@ -46,7 +50,7 @@ export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'mus
     }catch(error){
       if(!controller.signal.aborted){
         setFailed(downloading);
-        setError(error instanceof Error?error.message:'Could not keep this file downloaded.');
+        setError(error instanceof Error?error.message:accountMessage('fiKeepFailed','Could not keep this file downloaded.'));
       }
     }finally{
       if(current.current===controller){
@@ -61,7 +65,7 @@ export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'mus
     try{
       await removeOfflineTrack(owner,id);
       setTracks(rows=>rows.filter(row=>row.id!==id));
-    }catch{setError('Could not remove the download.');}
+    }catch{setError(accountMessage('fiRemoveDownloadFailed','Could not remove the download.'));}
   }
   function changeWifiOnly(value:boolean){
     setWifiOnly(value);

@@ -51,8 +51,19 @@ import { HardDriveDownload, Archive, BookOpen, Code2, FileText, Image as PhotoIc
 import { Fragment as FileTableRows, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent, type MouseEvent } from 'react';
 import {webOffline, AccountApiError, api, fileAsBase64, type Account } from './web-account';
 
-function notice(error:unknown) { return error instanceof Error ? error.message : 'Could not complete this action.'; }
+function notice(error:unknown) { return error instanceof Error ? error.message : accountMessage('fiActionFailed','Could not complete this action.'); }
 const date = (value:number)=>new Date(value).toLocaleDateString(undefined,{dateStyle:'medium'});
+function storageLabel(id:string,label:string){
+  switch(id){
+    case 'files':return accountMessage('files',label);
+    case 'account':return accountMessage('fiCatAccount',label);
+    case 'security':return accountMessage('fiCatSecurity',label);
+    case 'apps':return accountMessage('fiCatApps',label);
+    case 'mail':return accountMessage('mail',label);
+    case 'other':return accountMessage('fiCatOther',label);
+    default:return label;
+  }
+}
 const size = (value:number)=>value>1024*1024 ? (value/(1024*1024)).toFixed(1)+' MB' : Math.ceil(value/1024)+' KB';
 
 type Session = { id:string;label:string;created:number;current:boolean };
@@ -74,15 +85,15 @@ export function DevicesPage() {
     return cancel;
   },[]);
   return <section className="xc-card xc-pad">
-    <div className="xc-row-head"><span className="xc-symbol xc-sky"><Monitor size={21}/></span><div><h2>Signed-in devices</h2><p>Review and end active browser sessions.</p></div></div>
-    <p><a className="xc-button xc-secondary" href="/device">Enter a device code</a></p>
-    {!devicesReady&&!status&&<Skeleton card={false} label="Loading devices"/>}
+    <div className="xc-row-head"><span className="xc-symbol xc-sky"><Monitor size={21}/></span><div><h2>{accountMessage('dvTitle','Signed-in devices')}</h2><p>{accountMessage('dvHelp','Review and end active browser sessions.')}</p></div></div>
+    <p><a className="xc-button xc-secondary" href="/device">{accountMessage('dvEnterCode','Enter a device code')}</a></p>
+    {!devicesReady&&!status&&<Skeleton card={false} label={accountMessage('dvLoading','Loading devices')}/>}
     {devices.slice(page.start,page.end).map(device=><div className="xc-list-row" key={device.id}>
-      <div className="xc-row-head"><Laptop size={20}/><div><strong>{device.label}</strong><p>Signed in {date(device.created)}</p></div></div>
-      {device.current?<span className="xc-pill">This device</span>:<button type="button" className="xc-button xc-secondary" disabled={busy}
+      <div className="xc-row-head"><Laptop size={20}/><div><strong>{device.label}</strong><p>{accountMessage('dvSignedIn','Signed in {date}').replace('{date}',date(device.created))}</p></div></div>
+      {device.current?<span className="xc-pill">{accountMessage('dvThisDevice','This device')}</span>:<button type="button" className="xc-button xc-secondary" disabled={busy}
         onClick={()=>{if(confirm!==device.id){setConfirm(device.id);return;}setBusy(true);void api('devices/revoke',{id:device.id}).then(load)
-          .then(()=>{setStatus('Device signed out.');setConfirm('');}).catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));}}>
-        {confirm===device.id?'Confirm sign-out':'Sign out'}</button>}
+          .then(()=>{setStatus(accountMessage('dvSignedOut','Device signed out.'));setConfirm('');}).catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));}}>
+        {confirm===device.id?accountMessage('dvConfirmSignOut','Confirm sign-out'):accountMessage('shSignOut','Sign out')}</button>}
     </div>)}
     {status && <p role="status">{status}</p>}
     <ListPages state={page} label="Devices"/>
@@ -134,7 +145,7 @@ function PhotoPreview({
     {!full&&isVideo(name)&&
       <span className="xc-media-duration">
         {rendition?.duration===undefined
-          ?'Video'
+          ?accountMessage('fiVideo','Video')
           :durationLabel(rendition.duration)}
       </span>}
   </span>;
@@ -217,8 +228,8 @@ export function FilesPage({
 
   const friendSearch=<input
     type="search"
-    aria-label="Search friends"
-    placeholder="Search friends"
+    aria-label={accountMessage('fiSearchFriends','Search friends')}
+    placeholder={accountMessage('fiSearchFriends','Search friends')}
     value={friendQuery}
     onChange={event=>setFriendQuery(event.currentTarget.value)}
     className="xc-share-friend-search"
@@ -301,7 +312,7 @@ export function FilesPage({
     });
     setBulkAction(null);
     await load();
-    setStatus(message||'Selection updated.');
+    setStatus(message||accountMessage('fiSelectionUpdated','Selection updated.'));
   }
   const photoIndex=photoItems.findIndex(file=>file.id===viewPhoto);
   const currentPhoto=photoItems[photoIndex];
@@ -309,7 +320,7 @@ export function FilesPage({
   async function photoMutation(data:object,close=false,method='PATCH'){
     if(!currentPhoto||photoBusy)return;setPhotoBusy(true);setPhotoError('');
     try{if(method==='friend')await api('files/shared',{file:currentPhoto.id,...data});else await api('files/'+currentPhoto.id,data,method);
-      if(Object.hasOwn(data,'mediaEdit'))setPhotoError('Saved an edited copy.');
+      if(Object.hasOwn(data,'mediaEdit'))setPhotoError(accountMessage('fiEditedCopy','Saved an edited copy.'));
       if(close||favoritesOnly&&Object.hasOwn(data,"favorite")&&currentPhoto.favorite)setViewPhoto(null);setPhotoAction(null);await load();
     }catch(error){setPhotoError(notice(error));}finally{setPhotoBusy(false);}
   }
@@ -374,7 +385,7 @@ export function FilesPage({
     try{
       const source=folderKind==='music'&&folder?
         await offlineMusicSource(offlineOwner,folder,file.id):await offlineFileSource(offlineOwner,folder,file.id);
-      if(!source)throw new Error('This download is unavailable.');
+      if(!source)throw new Error(accountMessage('fiDownloadUnavailable','This download is unavailable.'));
       const link=document.createElement('a');
       link.href=source.url;link.download=file.name;link.click();
       setTimeout(source.dispose,1000);
@@ -595,7 +606,7 @@ export function FilesPage({
       if(revealed.folder){await revealFolder(revealed.parent);return;}
       if(state?.secureFolders&&secureCreation){setProtection({kind:'create',name,parent:folder,folderKind:photoCreation?'library':undefined});return;}
       await api('files/folders',{name,folder,kind:photoCreation?'library':'regular'});await load();
-      setCreating(false);setDraftName('');setStatus('Folder created.');
+      setCreating(false);setDraftName('');setStatus(accountMessage('fiFolderCreated','Folder created.'));
     }catch(error){setStatus(notice(error));}
     finally{checkingName.current=false;setBusy(false);}
   }
@@ -608,17 +619,17 @@ export function FilesPage({
   }
   useEffect(()=>{if(moving)moveDialog.current?.showModal();},[moving]);
   function folderBadge(item:FolderItem){
-    if(item.hidden)return <EyeOff size={18} aria-label="Hidden secure folder"/>;
-    if(item.secure)return <LockKeyhole size={18} aria-label="Secure folder"/>;
+    if(item.hidden)return <EyeOff size={18} aria-label={accountMessage('fiHiddenSecureFolder','Hidden secure folder')}/>;
+    if(item.secure)return <LockKeyhole size={18} aria-label={accountMessage('fiSecureFolder','Secure folder')}/>;
     switch(item.kind){
-      case 'photos':return <PhotoIcon size={18} aria-label="Photo library"/>;
-      case 'music':return <Music size={18} aria-label="Music library"/>;
-      case 'recordings':return <Mic size={18} aria-label="Recordings library"/>;
-      case 'notes':return <FileText size={18} aria-label="Notes library"/>;
-      case 'pdfs':return <BookOpen size={18} aria-label="PDF library"/>;
-      case 'code':return <Code2 size={18} aria-label="Code library"/>;
-      case 'zip':return <Archive size={18} aria-label="ZIP library"/>;
-      case 'library':return <Library size={18} aria-label="Library"/>;
+      case 'photos':return <PhotoIcon size={18} aria-label={accountMessage('libPhotos','Photo library')}/>;
+      case 'music':return <Music size={18} aria-label={accountMessage('libMusic','Music library')}/>;
+      case 'recordings':return <Mic size={18} aria-label={accountMessage('libRecordings','Recordings library')}/>;
+      case 'notes':return <FileText size={18} aria-label={accountMessage('libNotes','Notes library')}/>;
+      case 'pdfs':return <BookOpen size={18} aria-label={accountMessage('libPdfs','PDF library')}/>;
+      case 'code':return <Code2 size={18} aria-label={accountMessage('libCode','Code library')}/>;
+      case 'zip':return <Archive size={18} aria-label={accountMessage('libZip','ZIP library')}/>;
+      case 'library':return <Library size={18} aria-label={accountMessage('libLibrary','Library')}/>;
       default:return <Folder size={18}/>;
     }
   }
@@ -647,7 +658,7 @@ export function FilesPage({
   }
   function move(entry:NonNullable<typeof moving>,target:string|null){
     if(target===folder)return;
-    change(()=>api('files/'+(entry.folder?'folders/':'')+entry.id,{folder:target},'PATCH'),entry.name+' moved.');
+    change(()=>api('files/'+(entry.folder?'folders/':'')+entry.id,{folder:target},'PATCH'),accountMessage('fiMoved','{name} moved.').replace('{name}',()=>entry.name));
   }
   function chooseMove(entry:NonNullable<typeof moving>){
     void api('files/destinations').then(result=>{setDestinations(result.folders);setMoving(entry);}).catch(error=>setStatus(notice(error)));
@@ -684,17 +695,17 @@ export function FilesPage({
 
     if(busy||selection.selection)return;
     showContext(entry.name,undefined,[
-      {text:'Select',onPress:()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([entry]);}},
-      {text:'Rename',onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'name');return;}if(photoLibrary&&!entry.folder){setThumbnailAction({...entry,action:'rename'});return;}setCreating(false);setRenaming(entry);}},
-      {text:'Move',onPress:()=>chooseMove(entry)},
+      {text:accountMessage('fiSelect','Select'),onPress:()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([entry]);}},
+      {text:accountMessage('lvRename','Rename'),onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'name');return;}if(photoLibrary&&!entry.folder){setThumbnailAction({...entry,action:'rename'});return;}setCreating(false);setRenaming(entry);}},
+      {text:accountMessage('lvMove','Move'),onPress:()=>chooseMove(entry)},
       ...(!entry.folder&&downloadsAllowed?[{
-        text:savedDownloads.has(entry.id)?'Remove local download':'Keep downloaded',
+        text:savedDownloads.has(entry.id)?accountMessage('lvRemoveLocal','Remove local download'):accountMessage('lvKeepDownloaded','Keep downloaded'),
         onPress:()=>void (savedDownloads.has(entry.id)?downloads.remove(entry.id):downloads.download([entry.id]))
       }]:[]),
-      ...(!entry.folder?[{text:'Download original',onPress:()=>{window.location.assign('/account/files/'+entry.id);}}]:[]),
-      ...(!entry.folder&&!insideSecure?[{text:'Share',onPress:()=>{if(photoLibrary)setThumbnailAction({...entry,action:'share'});else{setSelectedPhoto(entry.id);setSharing(entry.id);}setFriends([]);void api('friends').then(result=>setFriends(result.friends)).catch(error=>setStatus(notice(error)));}}]:[]),
-      {text:'Delete',style:'destructive',onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'delete');return;}void confirmAction('Permanently remove '+entry.name+'?').then(ok=>{if(ok)change(async()=>{const result=await api('files/'+(entry.folder?'folders/':'')+entry.id+(entry.folder?'?recursive=1':''),{},'DELETE');if(entry.folder)await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup);},'Item removed.');});}},
-      {text:'Cancel',style:'cancel'}
+      ...(!entry.folder?[{text:accountMessage('fiDownloadOriginal','Download original'),onPress:()=>{window.location.assign('/account/files/'+entry.id);}}]:[]),
+      ...(!entry.folder&&!insideSecure?[{text:accountMessage('lvShare','Share'),onPress:()=>{if(photoLibrary)setThumbnailAction({...entry,action:'share'});else{setSelectedPhoto(entry.id);setSharing(entry.id);}setFriends([]);void api('friends').then(result=>setFriends(result.friends)).catch(error=>setStatus(notice(error)));}}]:[]),
+      {text:accountMessage('naDelete','Delete'),style:'destructive',onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'delete');return;}void confirmAction(accountMessage('fiRemoveConfirm','Permanently remove {name}?').replace('{name}',()=>entry.name)).then(ok=>{if(ok)change(async()=>{const result=await api('files/'+(entry.folder?'folders/':'')+entry.id+(entry.folder?'?recursive=1':''),{},'DELETE');if(entry.folder)await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup);},accountMessage('fiItemRemoved','Item removed.'));});}},
+      {text:accountMessage('cancel','Cancel'),style:'cancel'}
     ]);
   }
   function entryMenuProps(entry:{id:string;name:string;folder:boolean;secure?:boolean}){
@@ -715,15 +726,15 @@ export function FilesPage({
       if(name)submit(name);
     }} onKeyDown={event=>{if(event.key==='Escape')cancel();}}>
       <input name="name" autoFocus aria-label={label} defaultValue={value} maxLength={160} required/>
-      <button type="submit" className="xc-file-icon" aria-label="Save name" disabled={busy}><Check size={17}/></button>
-      <button type="button" className="xc-file-icon" aria-label="Cancel" onClick={cancel}><X size={17}/></button>
+      <button type="submit" className="xc-file-icon" aria-label={accountMessage('fiSaveName','Save name')} disabled={busy}><Check size={17}/></button>
+      <button type="button" className="xc-file-icon" aria-label={accountMessage('cancel','Cancel')} onClick={cancel}><X size={17}/></button>
     </form>;
   }
-  if(!state&&!protection&&!status)return <Skeleton kind={summary?'storage':'files'} label={summary?'Loading storage':'Loading your files'}/>;
+  if(!state&&!protection&&!status)return <Skeleton kind={summary?'storage':'files'} label={summary?accountMessage('fiLoadingStorage','Loading storage'):accountMessage('fiLoadingFiles','Loading your files')}/>;
   if(container&&!offline){
     const app=state?.appContainers?.find(item=>item.client===container&&(item.canBrowse??item.canManage));
     if(app)return <AppFileContainer app={app}/>;
-    return <section className="xc-card xc-pad"><a href="/files">Back to your files</a><p role="status">{status||(state?'App folder unavailable.':'Loading folder…')}</p></section>;
+    return <section className="xc-card xc-pad"><a href="/files">{accountMessage('fiBackToFiles','Back to your files')}</a><p role="status">{status||(state?accountMessage('fiAppFolderUnavailable','App folder unavailable.'):accountMessage('fiLoadingFolder','Loading folder…'))}</p></section>;
   }
   return <section className="xc-card xc-pad" data-selecting={!!selection.selection} data-file-drop={dragging||undefined}
     onDragOver={summary?undefined:event=>{
@@ -732,42 +743,42 @@ export function FilesPage({
     onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDragging(false);}}
     onDrop={summary?undefined:event=>drop(event)}>
     <div className="xc-row-head"><span className="xc-symbol xc-lavender">{summary?<HardDrive size={21}/>:<File size={21}/>}</span>
-      <div><h2>{summary?'Account storage':'Your private files'}</h2><p>{summary?'Files, app containers and other data in this account.':'Uploads are available only in your X-Center ID account.'}</p></div></div>
-    {state && summary && <><div className="xc-storage"><strong>{formatBytes(state.used)}</strong><span> of {formatBytes(state.limit)} used</span></div>
-      <div className="xc-storage-meter" role="meter" aria-label="Account storage" aria-valuemin={0} aria-valuemax={state.limit} aria-valuenow={Math.min(state.limit,state.used)}>
+      <div><h2>{summary?accountMessage('fiAccountStorage','Account storage'):accountMessage('fiPrivateFiles','Your private files')}</h2><p>{summary?accountMessage('fiStorageHelp','Files, app containers and other data in this account.'):accountMessage('fiUploadsHelp','Uploads are available only in your X-Center ID account.')}</p></div></div>
+    {state && summary && <><div className="xc-storage"><strong>{formatBytes(state.used)}</strong><span> {accountMessage('fiStorageUsed','of {limit} used').replace('{limit}',formatBytes(state.limit))}</span></div>
+      <div className="xc-storage-meter" role="meter" aria-label={accountMessage('fiAccountStorage','Account storage')} aria-valuemin={0} aria-valuemax={state.limit} aria-valuenow={Math.min(state.limit,state.used)}>
         {storageCategories.map(([id,,color])=><span aria-hidden="true" key={id} style={{backgroundColor:color,flex:state.categories[id]??0}}/>)}
         {state.limit>state.used&&<span style={{flex:state.limit-state.used}}/>}
       </div>
-      <ul className="xc-storage-legend">{storageCategories.map(([id,label,color])=><li key={id}><span style={{backgroundColor:color}}/>{label}<strong>{formatBytes(state.categories[id]??0)}</strong></li>)}</ul>
-      {!!state.appContainers?.length&&<div className="xc-stack"><h3>App containers in your account</h3>
+      <ul className="xc-storage-legend">{storageCategories.map(([id,label,color])=><li key={id}><span style={{backgroundColor:color}}/>{storageLabel(id,label)}<strong>{formatBytes(state.categories[id]??0)}</strong></li>)}</ul>
+      {!!state.appContainers?.length&&<div className="xc-stack"><h3>{accountMessage('fiAppContainers','App containers in your account')}</h3>
         {state.appContainers.map(app=><div className="xc-list-row" key={app.client}><div className="xc-row-head"><AppIcon icon={app.icon}/><span>{app.name}</span></div><strong>{formatBytes(app.bytes)}</strong></div>)}</div>}
       </>}
 
     {!summary && <>
-      {readingFiles&&state&&<progress aria-label="Refreshing files"/>}
+      {readingFiles&&state&&<progress aria-label={accountMessage('fiRefreshing','Refreshing files')}/>}
       <div className="xc-file-toolbar">
-        <nav className="xc-actions xc-file-path" aria-label="Current folder">
-          <a href={folderPath(null)} {...folderTarget(null)} data-file-target={dropTarget==='root'||undefined} onClick={event=>{event.preventDefault();goTo(null);}} aria-current={folder?undefined:'page'}>Your files</a>
+        <nav className="xc-actions xc-file-path" aria-label={accountMessage('fiCurrentFolder','Current folder')}>
+          <a href={folderPath(null)} {...folderTarget(null)} data-file-target={dropTarget==='root'||undefined} onClick={event=>{event.preventDefault();goTo(null);}} aria-current={folder?undefined:'page'}>{accountMessage('fiYourFiles','Your files')}</a>
           {state?.breadcrumbs.map(item=><a key={item.id} href={folderPath(item.id)} {...folderTarget(item.id)} data-file-target={dropTarget===item.id||undefined} onClick={event=>{event.preventDefault();goTo(item.id);}} aria-current={item.id===folder?'page':undefined}>{item.name}</a>)}
         </nav>
         <div className="xc-file-toolbar-actions">
-        {downloads.progress&&<button type="button" className="xc-button xc-secondary" onClick={downloads.cancel}>Cancel download</button>}
-        {selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(picked.length===selectable.length?[]:selectable)}>{selectable.length>0&&picked.length===selectable.length?'Deselect All':'Select All'}</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>Cancel</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>Select</button>}
+        {downloads.progress&&<button type="button" className="xc-button xc-secondary" onClick={downloads.cancel}>{accountMessage('fiCancelDownload','Cancel download')}</button>}
+        {selection.selection?<><button className="xc-button xc-secondary" disabled={selection.working} onClick={()=>selection.select(picked.length===selectable.length?[]:selectable)}>{selectable.length>0&&picked.length===selectable.length?accountMessage('fiDeselectAll','Deselect All'):accountMessage('fiSelectAll','Select All')}</button><button className="xc-button xc-secondary" disabled={selection.working} onClick={selection.cancel}>{accountMessage('cancel','Cancel')}</button></>:<button className="xc-button xc-secondary" disabled={!selectable.length||busy} onClick={()=>{setCreating(false);setRenaming(null);setSharing('');selection.select([]);}}>{accountMessage('fiSelect','Select')}</button>}
 
-        {secureHere&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?"Secure folder settings":"Folder settings"} title="Folder settings"
+        {secureHere&&<button type="button" className="xc-file-icon" aria-label={secureHere.secure?accountMessage('fiSecureFolderSettings','Secure folder settings'):accountMessage('fiFolderSettings','Folder settings')} title={accountMessage('fiFolderSettings','Folder settings')}
           onClick={()=>manageFolder(secureHere)}><Settings2 size={18}/></button>}
         {folder&&anyLibrary&&!protectedLocation.current&&<a className="xc-file-icon" download
-          href={'/account/files/folders/'+folder+'?libraryArchive=1'} title="Download library archive" aria-label="Download library archive"><Archive size={19}/></a>}
-        <label className="xc-file-icon" title={photoLibrary?"Add photos":anyLibrary?accountMessage('libAddTo','Add to {library}').replace('{library}',libraryLabelInline(folderKind)):"Upload files"}><FileUp size={19} aria-hidden="true"/>
-          <input className="xc-sr" type="file" multiple accept={libraryAccept(folderKind)} aria-label={photoLibrary?"Add photos":anyLibrary?"Add files":"Upload files"} disabled={busy||!state} onChange={upload}/>
+          href={'/account/files/folders/'+folder+'?libraryArchive=1'} title={accountMessage('fiDownloadArchive','Download library archive')} aria-label={accountMessage('fiDownloadArchive','Download library archive')}><Archive size={19}/></a>}
+        <label className="xc-file-icon" title={photoLibrary?accountMessage('fiAddPhotos','Add photos'):anyLibrary?accountMessage('libAddTo','Add to {library}').replace('{library}',libraryLabelInline(folderKind)):accountMessage('fiUploadFiles','Upload files')}><FileUp size={19} aria-hidden="true"/>
+          <input className="xc-sr" type="file" multiple accept={libraryAccept(folderKind)} aria-label={photoLibrary?accountMessage('fiAddPhotos','Add photos'):anyLibrary?accountMessage('fiAddFiles','Add files'):accountMessage('fiUploadFiles','Upload files')} disabled={busy||!state} onChange={upload}/>
         </label>
         </div>
       </div>
-      {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {visible.length} photos</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>{
+      {photoLibrary&&<div className="xc-photo-toolbar"><span><PhotoIcon size={18}/> {(visible.length===1?accountMessage('fiPhotosOne','{count} photo'):accountMessage('fiPhotosOther','{count} photos')).replace('{count}',String(visible.length))}</span><button type="button" className="xc-button xc-secondary" aria-pressed={favoritesOnly} onClick={()=>{
         const next=!favoritesOnly;
         setFavoritesOnly(next);
         if(authorizedView&&!privateView)viewMemory?.update(folder,{favoritesOnly:next});
-      }}><Star size={17}/>{favoritesOnly?"All photos":"Favorites only"}</button></div>}
+      }}><Star size={17}/>{favoritesOnly?accountMessage('fiAllPhotos','All photos'):accountMessage('lvFavoritesOnly','Favorites only')}</button></div>}
       {downloads.error&&<p role="alert">{downloads.error}</p>}
       {offline&&localItem&&offlineOwner&&<LocalFilePreview item={localItem} owner={offlineOwner} folder={folder}
         music={folderKind==='music'} close={closeLocal}/>}
@@ -797,26 +808,26 @@ export function FilesPage({
           try{
             await api('files/'+item.id,{name},'PATCH');
             await load();
-            setStatus('File renamed.');
+            setStatus(accountMessage('fiFileRenamed','File renamed.'));
           }finally{setBusy(false);}
         }}
         onShare={offline?undefined:item=>{setFriends([]);setThumbnailAction({id:item.id,name:item.name,action:'share'});void api('friends').then(result=>setFriends(result.friends??[])).catch(error=>setStatus(notice(error)));}}
         onMove={offline?undefined:item=>chooseMove({...item,folder:false})}
-        onDelete={offline?undefined:item=>void confirmAction('Permanently remove '+item.name+'?').then(ok=>{if(ok)change(()=>api('files/'+item.id,{},'DELETE'),'File removed.');})}
+        onDelete={offline?undefined:item=>void confirmAction(accountMessage('fiRemoveConfirm','Permanently remove {name}?').replace('{name}',()=>item.name)).then(ok=>{if(ok)change(()=>api('files/'+item.id,{},'DELETE'),accountMessage('fiFileRemoved','File removed.'));})}
         onCreateFile={offline?undefined:createLibraryFile} onRefresh={load}/>}
-      {selection.selection&&<div className="xc-file-selection-bar" aria-label="Selection actions">
-        <span role="status">{picked.length} selected</span>
-        {downloadsAllowed&&!offline&&<button className="xc-file-icon" aria-label="Keep downloaded" title="Keep downloaded"
+      {selection.selection&&<div className="xc-file-selection-bar" aria-label={accountMessage('fiSelectionActions','Selection actions')}>
+        <span role="status">{(picked.length===1?accountMessage('fiSelectedOne','{count} selected'):accountMessage('fiSelectedOther','{count} selected')).replace('{count}',String(picked.length))}</span>
+        {downloadsAllowed&&!offline&&<button className="xc-file-icon" aria-label={accountMessage('lvKeepDownloaded','Keep downloaded')} title={accountMessage('lvKeepDownloaded','Keep downloaded')}
           disabled={!fileOnly||!picked.length||!!downloads.progress||selection.working}
           onClick={()=>{const ids=visible.filter(file=>selection.selection?.has(file.id)&&!localCopy(file)).map(f=>f.id);selection.cancel();void downloads.download(ids);}}><HardDriveDownload size={18}/></button>}
-        <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={()=>void api('files/destinations').then(result=>{setDestinations(result.folders);setBulkAction('move');}).catch(error=>setStatus(notice(error)))}>Move</button>
-        <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||insideSecure||selection.working} onClick={()=>void api('friends').then(result=>{setFriends(result.friends);setBulkAction('share');}).catch(error=>setStatus(notice(error)))}>Share</button>
-        <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||selection.working} onClick={()=>{for(const item of picked){const link=document.createElement('a');link.href='/account/'+selectionPath(item);link.download=item.name;document.body.append(link);link.click();link.remove();}}}>Download</button>
-        <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={async()=>{if(await confirmAction('Permanently remove '+picked.length+' selected items and any folder contents?'))await applySelection('delete');}}>Delete</button>
-        {picked.length>0&&!fileOnly&&<small>Share and Download are available for files.</small>}
-        {picked.length>0&&!canMutateSelection&&<small>Open a secure folder to authorize moving or deleting it.</small>}
+        <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={()=>void api('files/destinations').then(result=>{setDestinations(result.folders);setBulkAction('move');}).catch(error=>setStatus(notice(error)))}>{accountMessage('lvMove','Move')}</button>
+        <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||insideSecure||selection.working} onClick={()=>void api('friends').then(result=>{setFriends(result.friends);setBulkAction('share');}).catch(error=>setStatus(notice(error)))}>{accountMessage('lvShare','Share')}</button>
+        <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||selection.working} onClick={()=>{for(const item of picked){const link=document.createElement('a');link.href='/account/'+selectionPath(item);link.download=item.name;document.body.append(link);link.click();link.remove();}}}>{accountMessage('lvDownload','Download')}</button>
+        <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={async()=>{if(await confirmAction((picked.length===1?accountMessage('fiRemoveSelectedOne','Permanently remove {count} selected item and any folder contents?'):accountMessage('fiRemoveSelectedOther','Permanently remove {count} selected items and any folder contents?')).replace('{count}',String(picked.length))))await applySelection('delete');}}>{accountMessage('naDelete','Delete')}</button>
+        {picked.length>0&&!fileOnly&&<small>{accountMessage('fiFilesOnlyHint','Share and Download are available for files.')}</small>}
+        {picked.length>0&&!canMutateSelection&&<small>{accountMessage('fiSecureSelectionHint','Open a secure folder to authorize moving or deleting it.')}</small>}
       </div>}
-      {bulkAction&&selection.selection&&<dialog ref={bulkDialog} className="xc-intro xc-release-dialog" aria-label={bulkAction==='move'?'Move selected items':'Share selected files'} onCancel={event=>{event.preventDefault();if(!selection.working)setBulkAction(null);}}>
+      {bulkAction&&selection.selection&&<dialog ref={bulkDialog} className="xc-intro xc-release-dialog" aria-label={bulkAction==='move'?accountMessage('fiMoveSelected','Move selected items'):accountMessage('fiShareSelected','Share selected files')} onCancel={event=>{event.preventDefault();if(!selection.working)setBulkAction(null);}}>
         {bulkAction==='move'?<DestinationPicker
           folders={destinations}
           items={picked.map(item=>destinationFile(item,folderKind))}
@@ -825,29 +836,29 @@ export function FilesPage({
           onConfirm={target=>void applySelection('move',target)}
           onCancel={()=>setBulkAction(null)}
         />:<div className="xc-stack">
-          <h2>Share selected files</h2>
+          <h2>{accountMessage('fiShareSelected','Share selected files')}</h2>
           <div className="xc-share-friend-list">{friendSearch}{matchingFriends.length?matchingFriends.map(friend=><button key={friend.id} type="button" className="xc-button xc-secondary xc-share-friend-row" disabled={selection.working} onClick={()=>void applySelection('share',friend.id)}>
             <span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={18}/>}</span>
             <span className="xc-identity-label"><strong>@{friend.username}</strong><TrustBadges compact verified={friend.verified} admin={friend.admin}/></span>
-          </button>):<p>{friends.length?'No matching friends.':'No friends available.'}</p>}</div>
-          <div className="xc-actions"><button type="button" className="xc-button xc-secondary" disabled={selection.working} onClick={()=>setBulkAction(null)}>Cancel</button></div>
+          </button>):<p>{friends.length?accountMessage('fiNoMatchingFriends','No matching friends.'):accountMessage('fiNoFriends','No friends available.')}</p>}</div>
+          <div className="xc-actions"><button type="button" className="xc-button xc-secondary" disabled={selection.working} onClick={()=>setBulkAction(null)}>{accountMessage('cancel','Cancel')}</button></div>
         </div>}
       </dialog>}
       {!libraryViewer&&<>
       <table className={photoLibrary?"xc-file-table xc-photo-library":"xc-file-table"}>
-        <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col" className="xc-file-date">Added</th><th scope="col"><span className="xc-sr">Actions</span></th></tr></thead>
+        <thead><tr><th scope="col">{accountMessage('fiName','Name')}</th><th scope="col">{accountMessage('lvSize','Size')}</th><th scope="col" className="xc-file-date">{accountMessage('fiAdded','Added')}</th><th scope="col"><span className="xc-sr">{accountMessage('fiActions','Actions')}</span></th></tr></thead>
         <tbody>
         {!offline&&state&&!anyLibrary&&<tr><td colSpan={4}>{creating?<div className="xc-file-name">{secureCreation?<LockKeyhole size={18}/>:<Folder size={18}/>}
           <form className="xc-file-name-form" onSubmit={event=>{event.preventDefault();void createFolder();}}
             onKeyDown={event=>{if(event.key==='Escape'){setCreating(false);setDraftName('');}}}>
-            <input autoFocus aria-label="New folder name" value={draftName} onChange={event=>setDraftName(event.target.value)} autoComplete="off" maxLength={160} required/>
-            <button type="button" className="xc-file-icon xc-folder-secure-toggle" aria-label="Library" title="Library" aria-pressed={photoCreation} onClick={()=>setPhotoCreation(!photoCreation)}><Library size={17}/></button>
-            {state.secureFolders&&<button type="button" className="xc-file-icon xc-folder-secure-toggle" aria-label="Secure folder" title="Secure folder"
+            <input autoFocus aria-label={accountMessage('fiNewFolderName','New folder name')} value={draftName} onChange={event=>setDraftName(event.target.value)} autoComplete="off" maxLength={160} required/>
+            <button type="button" className="xc-file-icon xc-folder-secure-toggle" aria-label={accountMessage('libLibrary','Library')} title={accountMessage('libLibrary','Library')} aria-pressed={photoCreation} onClick={()=>setPhotoCreation(!photoCreation)}><Library size={17}/></button>
+            {state.secureFolders&&<button type="button" className="xc-file-icon xc-folder-secure-toggle" aria-label={accountMessage('fiSecureFolder','Secure folder')} title={accountMessage('fiSecureFolder','Secure folder')}
               aria-pressed={secureCreation} onClick={()=>setSecureCreation(!secureCreation)}><LockKeyhole size={17}/></button>}
-            <button type="submit" className="xc-file-icon" aria-label="Save name" disabled={busy}><Check size={17}/></button>
-            <button type="button" className="xc-file-icon" aria-label="Cancel" disabled={busy} onClick={()=>{setCreating(false);setDraftName('');}}><X size={17}/></button>
+            <button type="submit" className="xc-file-icon" aria-label={accountMessage('fiSaveName','Save name')} disabled={busy}><Check size={17}/></button>
+            <button type="button" className="xc-file-icon" aria-label={accountMessage('cancel','Cancel')} disabled={busy} onClick={()=>{setCreating(false);setDraftName('');}}><X size={17}/></button>
           </form>
-          </div>:<button type="button" className="xc-file-new" onClick={()=>{setDraftName('');setSecureCreation(false);setPhotoCreation(false);setCreating(true);setRenaming(null);}} disabled={busy}><FolderPlus size={18}/> New folder</button>}</td></tr>}
+          </div>:<button type="button" className="xc-file-new" onClick={()=>{setDraftName('');setSecureCreation(false);setPhotoCreation(false);setCreating(true);setRenaming(null);}} disabled={busy}><FolderPlus size={18}/> {accountMessage('fiNewFolder','New folder')}</button>}</td></tr>}
         {!folder&&state?.appContainers?.filter(app=>app.showInFiles).map(app=><tr key={app.client}>
           <td>{(app.canBrowse??app.canManage)?<a className="xc-file-name" href={'/files?app='+encodeURIComponent(app.client)}><AppIcon icon={app.icon} compact/><strong>{app.name}</strong></a>
             :<div className="xc-file-name"><AppIcon icon={app.icon} compact/><strong>{app.name}</strong></div>}</td>
@@ -856,28 +867,28 @@ export function FilesPage({
         {state?.folders.map(item=><tr className="xc-context-row" {...entryMenuProps({...item,folder:true})} key={item.id} draggable={!selection.selection&&!renaming&&!busy} {...folderTarget(item.id)}
           data-file-target={dropTarget===item.id||undefined} onDragStart={event=>startDrag(event,{...item,folder:true})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
           <td>{selection.selection?<button className="xc-file-name xc-file-selection-choice" aria-pressed={selection.selection.has(item.id)} disabled={selection.working} onClick={()=>selection.toggle(item.id)}>{mark(item.id)}<Folder size={18}/><strong>{item.name}</strong></button>:renaming?.id===item.id?<div className="xc-file-name"><Folder size={18}/>
-            {nameField('Folder name',renaming.name,name=>change(()=>api('files/folders/'+item.id,{name},'PATCH'),'Folder renamed.'),()=>setRenaming(null))}
+            {nameField(accountMessage('fiFolderName','Folder name'),renaming.name,name=>change(()=>api('files/folders/'+item.id,{name},'PATCH'),accountMessage('fiFolderRenamed','Folder renamed.')),()=>setRenaming(null))}
           </div>:<a className="xc-file-name" href={folderPath(item.id)} onClick={event=>{event.preventDefault();goTo(item.id);}}>
               {folderBadge(item)}<strong>{item.name}</strong></a>}</td>
-          <td>{formatBytes(item.size??0)}</td><td className="xc-file-date">—</td><td><button className="xc-compact-file-menu xc-file-icon" aria-label={'Actions for '+item.name} onClick={()=>showEntryMenu({...item,folder:true})}><Settings2 size={17}/></button><div className="xc-file-actions">
-            <button className="xc-file-icon" aria-label={'Rename '+item.name} onClick={()=>{if(item.secure){manageFolder(item,'name');return;}setCreating(false);setRenaming(item);}} disabled={busy}><Pencil size={16}/></button>
-            <button type="button" className="xc-file-icon" aria-label={'Move '+item.name} disabled={busy} onClick={()=>chooseMove({...item,folder:true})}><FolderInput size={16}/></button>
+          <td>{formatBytes(item.size??0)}</td><td className="xc-file-date">—</td><td><button className="xc-compact-file-menu xc-file-icon" aria-label={accountMessage('fiActionsFor','Actions for {name}').replace('{name}',()=>item.name)} onClick={()=>showEntryMenu({...item,folder:true})}><Settings2 size={17}/></button><div className="xc-file-actions">
+            <button className="xc-file-icon" aria-label={accountMessage('lvRenameName','Rename {name}').replace('{name}',()=>item.name)} onClick={()=>{if(item.secure){manageFolder(item,'name');return;}setCreating(false);setRenaming(item);}} disabled={busy}><Pencil size={16}/></button>
+            <button type="button" className="xc-file-icon" aria-label={accountMessage('lvMoveName','Move {name}').replace('{name}',()=>item.name)} disabled={busy} onClick={()=>chooseMove({...item,folder:true})}><FolderInput size={16}/></button>
             <button type="button" className="xc-file-icon" disabled={busy} onClick={async()=>{
               if(item.secure){manageFolder(item,'delete');return;}
-              if(!await confirmAction('Permanently remove '+item.name+' and everything inside it?'))return;
+              if(!await confirmAction(accountMessage('fiRemoveFolderConfirm','Permanently remove {name} and everything inside it?').replace('{name}',()=>item.name)))return;
               change(async()=>{
                 const result=await api('files/folders/'+item.id+'?recursive=1',{},'DELETE');
-                if(!await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup))return 'Folder removed. Remove any remaining saved folder passkeys in your password manager.';
-              },'Folder and contents removed.');
-            }} aria-label={'Remove folder '+item.name}><Trash2 size={16}/></button>
+                if(!await removeFolderPasskeys(result.folderCredentials,result.credentialCleanup))return accountMessage('fiFolderRemovedPasskeys','Folder removed. Remove any remaining saved folder passkeys in your password manager.');
+              },accountMessage('fiFolderContentsRemoved','Folder and contents removed.'));
+            }} aria-label={accountMessage('fiRemoveFolderName','Remove folder {name}').replace('{name}',()=>item.name)}><Trash2 size={16}/></button>
           </div></td>
         </tr>)}
         {transfers.rows.filter(row=>row.folder===folder).map(row=><tr key={'upload-'+row.key}>
           <td><div className="xc-file-name"><File size={18}/><strong>{row.name}</strong></div></td><td>{formatBytes(row.size)}</td>
           <td className="xc-file-date">—</td><td><div className="xc-file-actions xc-transfer">
-            <div><progress aria-label={'Upload progress for '+row.name} max={Math.max(row.size,1)} value={row.sent}/>
+            <div><progress aria-label={accountMessage('fiUploadProgress','Upload progress for {name}').replace('{name}',()=>row.name)} max={Math.max(row.size,1)} value={row.sent}/>
               <small>{row.size?Math.floor(row.sent/row.size*100):0}% ({formatBytes(row.sent)} / {formatBytes(row.size)})</small></div>
-            <button type="button" className="xc-file-icon" disabled={row.finishing} aria-label={'Cancel upload of '+row.name} onClick={()=>transfers.cancel(row.key)}><X size={16}/></button>
+            <button type="button" className="xc-file-icon" disabled={row.finishing} aria-label={accountMessage('fiCancelUpload','Cancel upload of {name}').replace('{name}',()=>row.name)} onClick={()=>transfers.cancel(row.key)}><X size={16}/></button>
           </div></td>
         </tr>)}
         {visible.map(file=><FileTableRows key={file.id}>
@@ -885,7 +896,7 @@ export function FilesPage({
             <td><button className="xc-photo-tile" type="button" disabled={!localCopy(file)} aria-label={file.name}
               onClick={()=>void openDownloaded(file)}>
               <span className="xc-photo-preview">{savedThumbnail(file)}</span>
-              {file.favorite&&<Star className="xc-photo-star" size={17} aria-label="Favorite"/>}
+              {file.favorite&&<Star className="xc-photo-star" size={17} aria-label={accountMessage('lvFavorite','Favorite')}/>}
               <DownloadMark downloads={downloads} file={file} overlay/>
             </button></td>
           </tr>:offline?<tr data-online-only={!localCopy(file)||undefined}>
@@ -895,55 +906,55 @@ export function FilesPage({
           </tr>:<>
           <tr {...entryMenuProps({...file,folder:false})} className={photoLibrary?"xc-photo-row":"xc-context-row"} draggable={!selection.selection&&!renaming&&!busy} onDragStart={event=>startDrag(event,{...file,folder:false})} onDragEnd={()=>{dragged.current=null;setDropTarget(null);}}>
             <td>{selection.selection?<button className={photoLibrary?"xc-photo-tile":"xc-file-name xc-file-selection-choice"} aria-label={file.name} aria-pressed={selection.selection.has(file.id)} disabled={selection.working} onClick={()=>selection.toggle(file.id)}>{mark(file.id)}{photoLibrary?<PhotoPreview id={file.id} name={file.name}/>:<><File size={18}/><strong>{file.name}</strong></>}</button>:renaming?.id===file.id?<div className="xc-file-name"><File size={18}/>
-              {nameField('File name',renaming.name,name=>change(()=>api('files/'+file.id,{name},'PATCH'),'File renamed.'),()=>setRenaming(null))}
-            </div>:photoLibrary?<button type="button" className="xc-photo-tile" aria-label={'View '+file.name}  onClick={()=>openPhoto(file.id)}><PhotoPreview key={folder+file.id} id={file.id} name={file.name}/><DownloadMark downloads={downloads} file={file} overlay/>{file.favorite&&<Star className="xc-photo-star" size={17} aria-label="Favorite"/>}</button>:<a className="xc-file-name" href={'/account/files/'+file.id} onClick={event=>{
+              {nameField(accountMessage('lvFileName','File name'),renaming.name,name=>change(()=>api('files/'+file.id,{name},'PATCH'),accountMessage('fiFileRenamed','File renamed.')),()=>setRenaming(null))}
+            </div>:photoLibrary?<button type="button" className="xc-photo-tile" aria-label={accountMessage('fiViewName','View {name}').replace('{name}',()=>file.name)}  onClick={()=>openPhoto(file.id)}><PhotoPreview key={folder+file.id} id={file.id} name={file.name}/><DownloadMark downloads={downloads} file={file} overlay/>{file.favorite&&<Star className="xc-photo-star" size={17} aria-label={accountMessage('lvFavorite','Favorite')}/>}</button>:<a className="xc-file-name" href={'/account/files/'+file.id} onClick={event=>{
               if(offline||!isLibraryKind(file.libraryKind)||event.metaKey||event.ctrlKey)return;
               event.preventDefault();
               if(file.libraryKind==='photos')openPhoto(file.id);
               else setStandalone(file);
             }}><File size={18}/><strong>{file.name}</strong><DownloadMark downloads={downloads} file={file}/></a>}</td>
             <td>{formatBytes(file.size)}</td><td className="xc-file-date">{date(file.created)}</td>
-            <td>{!photoLibrary&&<button className="xc-compact-file-menu xc-file-icon" aria-label={'Actions for '+file.name} onClick={()=>showEntryMenu({...file,folder:false})}><Settings2 size={17}/></button>}<div className="xc-file-actions">
-              {photoLibrary&&<a className="xc-file-icon" href={'/account/files/'+file.id} aria-label={'Download '+file.name}><FileUp size={16}/></a>}
-              <button className="xc-file-icon" aria-label={'Rename '+file.name} onClick={()=>{setCreating(false);setRenaming(file);}} disabled={busy}><Pencil size={16}/></button>
-              {!insideSecure&&<button type="button" className="xc-file-icon" aria-label={'Share '+file.name} disabled={busy} onClick={()=>{
+            <td>{!photoLibrary&&<button className="xc-compact-file-menu xc-file-icon" aria-label={accountMessage('fiActionsFor','Actions for {name}').replace('{name}',()=>file.name)} onClick={()=>showEntryMenu({...file,folder:false})}><Settings2 size={17}/></button>}<div className="xc-file-actions">
+              {photoLibrary&&<a className="xc-file-icon" href={'/account/files/'+file.id} aria-label={accountMessage('frDownload','Download {name}').replace('{name}',()=>file.name)}><FileUp size={16}/></a>}
+              <button className="xc-file-icon" aria-label={accountMessage('lvRenameName','Rename {name}').replace('{name}',()=>file.name)} onClick={()=>{setCreating(false);setRenaming(file);}} disabled={busy}><Pencil size={16}/></button>
+              {!insideSecure&&<button type="button" className="xc-file-icon" aria-label={accountMessage('lvShareName','Share {name}').replace('{name}',()=>file.name)} disabled={busy} onClick={()=>{
                 if(sharing===file.id){setSharing('');return;}
                 setSharing(file.id);setFriends([]);
                 void api('friends').then(result=>setFriends(result.friends)).catch(error=>setStatus(notice(error)));
               }}><UserRound size={16}/></button>}
-              <button type="button" className="xc-file-icon" aria-label={'Move '+file.name} disabled={busy} onClick={()=>chooseMove({...file,folder:false})}><FolderInput size={16}/></button>
+              <button type="button" className="xc-file-icon" aria-label={accountMessage('lvMoveName','Move {name}').replace('{name}',()=>file.name)} disabled={busy} onClick={()=>chooseMove({...file,folder:false})}><FolderInput size={16}/></button>
               <button type="button" className="xc-file-icon" disabled={busy} onClick={()=>{
                 if(confirm!==file.id){setConfirm(file.id);return;}
-                change(()=>api('files/'+file.id,{},'DELETE'),'File removed.');
-              }} aria-label={confirm===file.id?'Confirm permanently removing '+file.name:'Remove '+file.name}>{confirm===file.id?<Check size={16}/>:<Trash2 size={16}/>}</button>
+                change(()=>api('files/'+file.id,{},'DELETE'),accountMessage('fiFileRemoved','File removed.'));
+              }} aria-label={confirm===file.id?accountMessage('fiConfirmRemoveName','Confirm permanently removing {name}').replace('{name}',()=>file.name):accountMessage('fiRemoveName','Remove {name}').replace('{name}',()=>file.name)}>{confirm===file.id?<Check size={16}/>:<Trash2 size={16}/>}</button>
             </div></td>
           </tr>
           {sharing===file.id&&(!photoLibrary||selectedPhoto===file.id)&&<tr><td colSpan={4}><div className="xc-stack">
-            {!friends.length&&<p>Find or invite a friend from Friends.</p>}
+            {!friends.length&&<p>{accountMessage('fiInviteHint','Find or invite a friend from Friends.')}</p>}
             {friendSearch}{matchingFriends.map(friend=><button type="button" className="xc-button xc-secondary" key={friend.id} disabled={busy}
-              onClick={()=>change(async()=>{await api('files/shared',{file:file.id,friend:friend.id});setSharing('');},'Access granted.')}>Share with @{friend.username}</button>)}
+              onClick={()=>change(async()=>{await api('files/shared',{file:file.id,friend:friend.id});setSharing('');},accountMessage('fiAccessGranted','Access granted.'))}>{accountMessage('fiShareWith','Share with @{name}').replace('{name}',()=>friend.username)}</button>)}
           </div></td></tr>}
           </>}
         </FileTableRows>)}
         </tbody>
       </table>
       </>}
-      {photoLibrary&&favoritesOnly&&!visible.length&&<div className="xc-empty">No favorite photos.</div>}
-      {!libraryViewer&&transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">This folder is empty.</div>}
+      {photoLibrary&&favoritesOnly&&!visible.length&&<div className="xc-empty">{accountMessage('fiNoFavoritePhotos','No favorite photos.')}</div>}
+      {!libraryViewer&&transfers.rows.every(row=>row.folder!==folder)&&state?.files.length===0 && state.folders.length===0 && (folder||!state.appContainers?.some(app=>app.showInFiles)) && <div className="xc-empty">{accountMessage('fiFolderEmpty','This folder is empty.')}</div>}
     </>}
-    {thumbnailAction&&<dialog ref={thumbnailDialog} className="xc-intro xc-release-dialog" aria-label={thumbnailAction.action==='rename'?'Rename file':'Share file'} onCancel={event=>{event.preventDefault();setThumbnailAction(null);}}>
-      <h2>{thumbnailAction.action==='rename'?'Rename file':'Share file'}</h2>
-      {thumbnailAction.action==='rename'?<form className="xc-stack" onSubmit={event=>{event.preventDefault();const name=String(new FormData(event.currentTarget).get('name')??'').trim();if(name)change(async()=>{await api('files/'+thumbnailAction.id,{name},'PATCH');setThumbnailAction(null);},'File renamed.');}}>
-        <label>File name<input name="name" defaultValue={thumbnailAction.name} required maxLength={160}/></label>
-        <button className="xc-button xc-primary" disabled={busy}>Save</button>
-      </form>:<div className="xc-share-friend-list">{friendSearch}{matchingFriends.length?matchingFriends.map(friend=><button key={friend.id} type="button" className="xc-button xc-secondary xc-share-friend-row" disabled={busy} onClick={()=>change(async()=>{await api('files/shared',{file:thumbnailAction.id,friend:friend.id});setThumbnailAction(null);},'Access granted.')}>
+    {thumbnailAction&&<dialog ref={thumbnailDialog} className="xc-intro xc-release-dialog" aria-label={thumbnailAction.action==='rename'?accountMessage('fiRenameFile','Rename file'):accountMessage('fiShareFile','Share file')} onCancel={event=>{event.preventDefault();setThumbnailAction(null);}}>
+      <h2>{thumbnailAction.action==='rename'?accountMessage('fiRenameFile','Rename file'):accountMessage('fiShareFile','Share file')}</h2>
+      {thumbnailAction.action==='rename'?<form className="xc-stack" onSubmit={event=>{event.preventDefault();const name=String(new FormData(event.currentTarget).get('name')??'').trim();if(name)change(async()=>{await api('files/'+thumbnailAction.id,{name},'PATCH');setThumbnailAction(null);},accountMessage('fiFileRenamed','File renamed.'));}}>
+        <label>{accountMessage('lvFileName','File name')}<input name="name" defaultValue={thumbnailAction.name} required maxLength={160}/></label>
+        <button className="xc-button xc-primary" disabled={busy}>{accountMessage('lvSave','Save')}</button>
+      </form>:<div className="xc-share-friend-list">{friendSearch}{matchingFriends.length?matchingFriends.map(friend=><button key={friend.id} type="button" className="xc-button xc-secondary xc-share-friend-row" disabled={busy} onClick={()=>change(async()=>{await api('files/shared',{file:thumbnailAction.id,friend:friend.id});setThumbnailAction(null);},accountMessage('fiAccessGranted','Access granted.'))}>
         <span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={18}/>}</span>
         <span className="xc-identity-label"><strong>@{friend.username}</strong><TrustBadges compact verified={friend.verified} admin={friend.admin}/></span>
-      </button>):<p>{friends.length?'No matching friends.':'No friends available.'}</p>}</div>}
-      <button className="xc-button xc-secondary" onClick={()=>setThumbnailAction(null)}>Cancel</button>
+      </button>):<p>{friends.length?accountMessage('fiNoMatchingFriends','No matching friends.'):accountMessage('fiNoFriends','No friends available.')}</p>}</div>}
+      <button className="xc-button xc-secondary" onClick={()=>setThumbnailAction(null)}>{accountMessage('cancel','Cancel')}</button>
     </dialog>}
-    {viewPhoto&&photoItems.some(file=>file.id===viewPhoto)&&<dialog ref={photoDialog} className="xc-photo-viewer" data-immersive={immersive} tabIndex={-1} aria-label="Photo preview" onCancel={event=>{event.preventDefault();if(photoAction)setPhotoAction(null);else if(immersive)setImmersive(false);else setViewPhoto(null);}} onKeyDown={event=>{if(!photoAction&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();scrollPhoto(photoIndex+(event.key==='ArrowLeft'?-1:1));}}}>
-      <header className="xc-photo-header"><button className="xc-photo-control" aria-label="Back" onClick={()=>setViewPhoto(null)}><ChevronLeft/></button><div className="xc-photo-heading"><strong title={currentPhoto?.name}>{currentPhoto?.name}</strong>{photoDetails.shootTime&&<small>{photoDetails.shootTime}</small>}{photoDetails.location&&<small>{photoDetails.location}</small>}</div>{offline?<span/>:<button className="xc-photo-control" aria-label="Photo options" onClick={()=>setPhotoAction(photoAction?'menu'===photoAction?null:'menu':'menu')}><Ellipsis/></button>}</header>
+    {viewPhoto&&photoItems.some(file=>file.id===viewPhoto)&&<dialog ref={photoDialog} className="xc-photo-viewer" data-immersive={immersive} tabIndex={-1} aria-label={accountMessage('fiPhotoPreview','Photo preview')} onCancel={event=>{event.preventDefault();if(photoAction)setPhotoAction(null);else if(immersive)setImmersive(false);else setViewPhoto(null);}} onKeyDown={event=>{if(!photoAction&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();scrollPhoto(photoIndex+(event.key==='ArrowLeft'?-1:1));}}}>
+      <header className="xc-photo-header"><button className="xc-photo-control" aria-label={accountMessage('shBack','Back')} onClick={()=>setViewPhoto(null)}><ChevronLeft/></button><div className="xc-photo-heading"><strong title={currentPhoto?.name}>{currentPhoto?.name}</strong>{photoDetails.shootTime&&<small>{photoDetails.shootTime}</small>}{photoDetails.location&&<small>{photoDetails.location}</small>}</div>{offline?<span/>:<button className="xc-photo-control" aria-label={accountMessage('fiPhotoOptions','Photo options')} onClick={()=>setPhotoAction(photoAction?'menu'===photoAction?null:'menu':'menu')}><Ellipsis/></button>}</header>
       <div className="xc-photo-carousel-wrap">
         <div ref={photoTrack} className="xc-photo-carousel" onScroll={()=>{clearTimeout(photoScrollTimer.current);photoScrollTimer.current=setTimeout(()=>{const track=photoTrack.current;if(!track)return;const item=photoItems[Math.round(track.scrollLeft/track.clientWidth)];if(item){setViewPhoto(item.id);}},100);}}>
           {photoItems.map((file,index)=><div key={file.id} className="xc-photo-slide" aria-hidden={index!==photoIndex}>{Math.abs(index-photoIndex)<=1&&(offline?
@@ -957,7 +968,7 @@ export function FilesPage({
             folder&&state&&
             !state.breadcrumbs.some(item=>item.secure||item.hidden)
           )}
-          cache={photoViewerCache} paused={!!photoAction} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<button type="button" className="xc-photo-media-surface" tabIndex={index===photoIndex?0:-1} aria-label={immersive?"Show preview controls":"Hide preview controls"} onClick={toggleImmersive}><PhotoPreview
+          cache={photoViewerCache} paused={!!photoAction} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<button type="button" className="xc-photo-media-surface" tabIndex={index===photoIndex?0:-1} aria-label={immersive?accountMessage('fiShowControls','Show preview controls'):accountMessage('fiHideControls','Hide preview controls')} onClick={toggleImmersive}><PhotoPreview
       id={file.id}
       name={file.name}
       full={!isGif(file.name)||index===photoIndex}
@@ -966,12 +977,12 @@ export function FilesPage({
       onDetails={setPhotoDetails}
     /></button>)}</div>)}
         </div>
-        <button type="button" className="xc-photo-edge xc-photo-left" aria-label="Previous" disabled={photoIndex<=0} onClick={()=>scrollPhoto(photoIndex-1)}><ChevronLeft size={28}/></button>
-        <button type="button" className="xc-photo-edge xc-photo-right" aria-label="Next" disabled={photoIndex>=photoItems.length-1} onClick={()=>scrollPhoto(photoIndex+1)}><ChevronRight size={28}/></button>
+        <button type="button" className="xc-photo-edge xc-photo-left" aria-label={accountMessage('lvPrevious','Previous')} disabled={photoIndex<=0} onClick={()=>scrollPhoto(photoIndex-1)}><ChevronLeft size={28}/></button>
+        <button type="button" className="xc-photo-edge xc-photo-right" aria-label={accountMessage('lvNext','Next')} disabled={photoIndex>=photoItems.length-1} onClick={()=>scrollPhoto(photoIndex+1)}><ChevronRight size={28}/></button>
       </div>
-      <div className="xc-photo-strip">{photoItems.map((file,i)=><button key={file.id} aria-label={'View '+file.name} aria-current={i===photoIndex} onClick={()=>scrollPhoto(i)}>{offline?savedThumbnail(file):<PhotoPreview id={file.id} name={file.name}/>}</button>)}</div>
+      <div className="xc-photo-strip">{photoItems.map((file,i)=><button key={file.id} aria-label={accountMessage('fiViewName','View {name}').replace('{name}',()=>file.name)} aria-current={i===photoIndex} onClick={()=>scrollPhoto(i)}>{offline?savedThumbnail(file):<PhotoPreview id={file.id} name={file.name}/>}</button>)}</div>
       <footer className="xc-photo-footer">
-        <button className="xc-photo-control" aria-label="Share original" onClick={()=>{const file=currentPhoto;if(!file)return;
+        <button className="xc-photo-control" aria-label={accountMessage('fiShareOriginal','Share original')} onClick={()=>{const file=currentPhoto;if(!file)return;
           if(offline){
             if(!offlineOwner)return;
             void offlineFileSource(offlineOwner,folder,file.id).then(source=>{
@@ -980,16 +991,16 @@ export function FilesPage({
                 if(source.sha256!==file.sha256||source.expires<=Date.now())throw Error();
                 const link=document.createElement('a');link.href=source.url;link.download=file.name;link.click();
               }finally{setTimeout(source.dispose,1000);}
-            }).catch(()=>setPhotoError('Could not export this file.'));
+            }).catch(()=>setPhotoError(accountMessage('fiExportFailed','Could not export this file.')));
             return;
           }
-          void (async()=>{if(navigator.share&&file.size<=32*1024*1024){const response=await fetch('/account/files/'+file.id,{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error('Photo unavailable.');const original=new globalThis.File([await response.blob()],file.name);if(navigator.canShare?.({files:[original]})){await navigator.share({files:[original]});return;}}window.location.assign('/account/files/'+file.id);})().catch(error=>{if(error.name!=='AbortError')setPhotoError(notice(error));});}}><Share2/></button>
-        {photoLibrary&&<button className="xc-photo-control xc-photo-favorite" disabled={offline||photoBusy} onClick={()=>void photoMutation({favorite:!currentPhoto?.favorite})}>{currentPhoto?.favorite?<StarOff/>:<Star/>}{currentPhoto?.favorite?'Unfavorite':'Favorite'}</button>}
-        {offline?<span/>:<button className="xc-photo-control xc-photo-danger" aria-label="Delete photo" onClick={()=>setPhotoAction('delete')}><Trash2/></button>}
+          void (async()=>{if(navigator.share&&file.size<=32*1024*1024){const response=await fetch('/account/files/'+file.id,{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error(accountMessage('fiPhotoUnavailable','Photo unavailable.'));const original=new globalThis.File([await response.blob()],file.name);if(navigator.canShare?.({files:[original]})){await navigator.share({files:[original]});return;}}window.location.assign('/account/files/'+file.id);})().catch(error=>{if(error.name!=='AbortError')setPhotoError(notice(error));});}}><Share2/></button>
+        {photoLibrary&&<button className="xc-photo-control xc-photo-favorite" disabled={offline||photoBusy} onClick={()=>void photoMutation({favorite:!currentPhoto?.favorite})}>{currentPhoto?.favorite?<StarOff/>:<Star/>}{currentPhoto?.favorite?accountMessage('fiUnfavorite','Unfavorite'):accountMessage('lvFavorite','Favorite')}</button>}
+        {offline?<span/>:<button className="xc-photo-control xc-photo-danger" aria-label={accountMessage('fiDeletePhoto','Delete photo')} onClick={()=>setPhotoAction('delete')}><Trash2/></button>}
       </footer>
-      {!offline&&photoAction&&photoAction!=='edit'&&<div className="xc-photo-actions-panel" aria-label="Photo actions">
-        {photoAction==='menu'?<>{currentPhoto&&downloadsAllowed&&<button disabled={!!downloads.progress} onClick={()=>{setPhotoAction(null);void (localCopy(currentPhoto)?downloads.remove(currentPhoto.id):downloads.download([currentPhoto.id]));}}><Download/>{localCopy(currentPhoto)?'Remove local download':'Keep downloaded'}</button>}<button disabled={!!currentPhoto&&isVideo(currentPhoto.name)&&!mediaDuration} onClick={()=>setPhotoAction('edit')}><Pencil/>Edit media</button>{currentPhoto&&isVideo(currentPhoto.name)&&<button disabled={!mediaDuration||photoBusy} onClick={()=>saveMedia({kind:'frame',time:mediaTime})}>Export current frame</button>}<button onClick={()=>{setPhotoName(currentPhoto?.name??'');setPhotoAction('rename');}}><Pencil/>Rename</button><button onClick={()=>{setPhotoTarget(folder??'');setPhotoAction('move');void api('files/destinations').then(r=>setDestinations(r.folders)).catch(e=>setPhotoError(notice(e)));}}><FolderInput/>Move</button>{!insideSecure&&<button onClick={()=>{setFriends([]);setPhotoAction('friend');void api('friends').then(r=>setFriends(r.friends)).catch(e=>setPhotoError(notice(e)));}}><UserRound/>Share with friend</button>}<button onClick={()=>setPhotoAction('delete')}><Trash2/>Delete</button></>:
-        photoAction==='rename'?<><label>File name<input value={photoName} onChange={e=>setPhotoName(e.target.value)}/></label><button disabled={photoBusy||!photoName.trim()} onClick={()=>void photoMutation({name:photoName.trim()})}><Check/>Save</button></>:
+      {!offline&&photoAction&&photoAction!=='edit'&&<div className="xc-photo-actions-panel" aria-label={accountMessage('fiPhotoActions','Photo actions')}>
+        {photoAction==='menu'?<>{currentPhoto&&downloadsAllowed&&<button disabled={!!downloads.progress} onClick={()=>{setPhotoAction(null);void (localCopy(currentPhoto)?downloads.remove(currentPhoto.id):downloads.download([currentPhoto.id]));}}><Download/>{localCopy(currentPhoto)?accountMessage('lvRemoveLocal','Remove local download'):accountMessage('lvKeepDownloaded','Keep downloaded')}</button>}<button disabled={!!currentPhoto&&isVideo(currentPhoto.name)&&!mediaDuration} onClick={()=>setPhotoAction('edit')}><Pencil/>{accountMessage('fiEditMedia','Edit media')}</button>{currentPhoto&&isVideo(currentPhoto.name)&&<button disabled={!mediaDuration||photoBusy} onClick={()=>saveMedia({kind:'frame',time:mediaTime})}>{accountMessage('fiExportFrame','Export current frame')}</button>}<button onClick={()=>{setPhotoName(currentPhoto?.name??'');setPhotoAction('rename');}}><Pencil/>{accountMessage('lvRename','Rename')}</button><button onClick={()=>{setPhotoTarget(folder??'');setPhotoAction('move');void api('files/destinations').then(r=>setDestinations(r.folders)).catch(e=>setPhotoError(notice(e)));}}><FolderInput/>{accountMessage('lvMove','Move')}</button>{!insideSecure&&<button onClick={()=>{setFriends([]);setPhotoAction('friend');void api('friends').then(r=>setFriends(r.friends)).catch(e=>setPhotoError(notice(e)));}}><UserRound/>{accountMessage('fiShareWithFriend','Share with friend')}</button>}<button onClick={()=>setPhotoAction('delete')}><Trash2/>{accountMessage('naDelete','Delete')}</button></>:
+        photoAction==='rename'?<><label>{accountMessage('lvFileName','File name')}<input value={photoName} onChange={e=>setPhotoName(e.target.value)}/></label><button disabled={photoBusy||!photoName.trim()} onClick={()=>void photoMutation({name:photoName.trim()})}><Check/>{accountMessage('lvSave','Save')}</button></>:
         photoAction==='move'?<DestinationPicker
           folders={destinations}
           items={[{id:currentPhoto?.id,libraryKind:'photos'}]}
@@ -997,9 +1008,9 @@ export function FilesPage({
           busy={photoBusy}
           onConfirm={target=>void photoMutation({folder:target},true)}
         />:
-        photoAction==='friend'?<div className="xc-share-friend-list">{friendSearch}{matchingFriends.length?matchingFriends.map(friend=><button key={friend.id} disabled={photoBusy} onClick={()=>void photoMutation({friend:friend.id},false,'friend')}><span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={16}/>}</span>@{friend.username}</button>):<p>{friends.length?'No matching friends.':'No friends available.'}</p>}</div>:
-        <><p>Delete this photo permanently?</p><button className="xc-photo-danger" disabled={photoBusy} onClick={()=>void photoMutation({},true,'DELETE')}><Trash2/>Delete</button></>}
-        <button onClick={()=>setPhotoAction(null)}><X/>Cancel</button>
+        photoAction==='friend'?<div className="xc-share-friend-list">{friendSearch}{matchingFriends.length?matchingFriends.map(friend=><button key={friend.id} disabled={photoBusy} onClick={()=>void photoMutation({friend:friend.id},false,'friend')}><span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={16}/>}</span>@{friend.username}</button>):<p>{friends.length?accountMessage('fiNoMatchingFriends','No matching friends.'):accountMessage('fiNoFriends','No friends available.')}</p>}</div>:
+        <><p>{accountMessage('fiDeletePhotoConfirm','Delete this photo permanently?')}</p><button className="xc-photo-danger" disabled={photoBusy} onClick={()=>void photoMutation({},true,'DELETE')}><Trash2/>{accountMessage('naDelete','Delete')}</button></>}
+        <button onClick={()=>setPhotoAction(null)}><X/>{accountMessage('cancel','Cancel')}</button>
       </div>}
       {!offline&&photoAction==='edit'&&currentPhoto&&<MediaEditor id={currentPhoto.id} duration={mediaDuration} video={isVideo(currentPhoto.name)} busy={photoBusy} onSave={saveMedia} onCancel={()=>setPhotoAction(null)} onExportFrame={time=>void saveMedia({kind:'frame',time})}/>}
       {photoError&&<p className="xc-photo-error" role="alert">{photoError}</p>}
@@ -1007,7 +1018,7 @@ export function FilesPage({
     {protection&&<SecureFolderDialog key={protection.kind+('folder' in protection?protection.folder:'')} task={protection}
       complete={finishProtection} cancel={()=>{const blocked=protection.kind==='unlock';setProtection(null);if(blocked)goTo(null);}}/>}
     {moving&&<dialog className="xc-intro xc-release-dialog" ref={moveDialog} aria-labelledby="move-heading" onCancel={event=>{event.preventDefault();setMoving(null);}}>
-      <h2 id="move-heading">Move {moving.name}</h2>
+      <h2 id="move-heading">{accountMessage('lvMoveName','Move {name}').replace('{name}',()=>moving.name)}</h2>
       <DestinationPicker
         folders={destinations}
         items={[destinationFile(
@@ -1104,33 +1115,33 @@ export function ConnectedApps() {
     return cancel;
   },[]);
   return <div className="xc-pad">
-    <h2>Authorized apps</h2>
-    {!apps&&!status&&<Skeleton card={false} label="Loading connected apps"/>}
-    {apps?.length===0 && <div className="xc-empty">No apps have been authorized yet.</div>}
-    {apps?.slice(page.start,page.end).map(item=><div className="xc-list-row" key={item.client}><div className="xc-row-head"><AppIcon key={item.icon} icon={item.icon}/><div><strong className="xc-identity-label">{item.label}<TrustBadges compact kind="app" verified={item.verified}/></strong><p>Last authorized {date(item.updated)}</p></div></div>
-      <div className="xc-actions"><a href={'/permissions/'+encodeURIComponent(item.client)}>Manage data access</a>
-        <a className="xc-button xc-secondary" href={'/apps/'+encodeURIComponent(item.client)+'/backups'}>Backups</a>
-        {confirm===item.client?<><span>This ends the app’s access and permanently deletes the copies it saved in your X-Center ID account.</span><button className="xc-button xc-secondary" disabled={busy} onClick={()=>{
+    <h2>{accountMessage('caTitle','Authorized apps')}</h2>
+    {!apps&&!status&&<Skeleton card={false} label={accountMessage('caLoading','Loading connected apps')}/>}
+    {apps?.length===0 && <div className="xc-empty">{accountMessage('caEmpty','No apps have been authorized yet.')}</div>}
+    {apps?.slice(page.start,page.end).map(item=><div className="xc-list-row" key={item.client}><div className="xc-row-head"><AppIcon key={item.icon} icon={item.icon}/><div><strong className="xc-identity-label">{item.label}<TrustBadges compact kind="app" verified={item.verified}/></strong><p>{accountMessage('caLastAuthorized','Last authorized {date}').replace('{date}',date(item.updated))}</p></div></div>
+      <div className="xc-actions"><a href={'/permissions/'+encodeURIComponent(item.client)}>{accountMessage('caManageData','Manage data access')}</a>
+        <a className="xc-button xc-secondary" href={'/apps/'+encodeURIComponent(item.client)+'/backups'}>{accountMessage('caBackups','Backups')}</a>
+        {confirm===item.client?<><span>{accountMessage('caUnlinkWarning','This ends the app’s access and permanently deletes the copies it saved in your X-Center ID account.')}</span><button className="xc-button xc-secondary" disabled={busy} onClick={()=>{
           setBusy(true);
           void api('connected-apps/unlink',{client:item.client}).then(()=>{
             setApps(previous=>previous?.filter(app=>app.client!==item.client)??null);
-            setConfirm('');setStatus('App unlinked.');
+            setConfirm('');setStatus(accountMessage('caUnlinked','App unlinked.'));
           }).catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
-        }}>Confirm unlink</button><button className="xc-button xc-secondary" disabled={busy} onClick={()=>setConfirm('')}>Cancel</button></>
-          :<button className="xc-button xc-secondary" disabled={busy} onClick={()=>setConfirm(item.client)}>Unlink app</button>}
+        }}>{accountMessage('caConfirmUnlink','Confirm unlink')}</button><button className="xc-button xc-secondary" disabled={busy} onClick={()=>setConfirm('')}>{accountMessage('cancel','Cancel')}</button></>
+          :<button className="xc-button xc-secondary" disabled={busy} onClick={()=>setConfirm(item.client)}>{accountMessage('caUnlink','Unlink app')}</button>}
       </div></div>)}
     <ListPages state={page} label="Authorized apps"/>
     {!!apps?.length&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={async()=>{
-      if(busy||!await confirmAction('Sign out of all connected apps?','Sign out','Your links, permissions and stored data are kept. Apps may ask you to sign in again.',false))return;
+      if(busy||!await confirmAction(accountMessage('caSignOutTitle','Sign out of all connected apps?'),accountMessage('shSignOut','Sign out'),accountMessage('caSignOutBody','Your links, permissions and stored data are kept. Apps may ask you to sign in again.'),false))return;
       setBusy(true);
       setStatus('');
       try{
         if(!(await api('session/access')).confirmed)await confirmIdentity();
         await api('connected-apps/sign-out',{});
-        setStatus('Connected app access ended.');
+        setStatus(accountMessage('caSignedOut','Connected app access ended.'));
       }catch(error){setStatus(notice(error));}
       finally{setBusy(false);}
-    }}>Sign out of connected apps</button>}
+    }}>{accountMessage('caSignOutAll','Sign out of connected apps')}</button>}
     {status&&<p role="status">{status}</p>}
   </div>;
 }

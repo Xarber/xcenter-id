@@ -8,6 +8,7 @@ import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQu
 import {useEffect,useRef,useState,type CSSProperties,type HTMLAttributes} from 'react';
 import {HardDriveDownload} from 'lucide-react';
 import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronLeft,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,Shuffle,Repeat,Repeat1,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
+import {onOfflineEditsSynced} from './offline-edit-events';
 import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,hasLibraryTextEditor,libraryLabel,libraryLabelInline,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
@@ -248,6 +249,20 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
   const [loadingText,setLoadingText]=useState(false);
   const [editing,setEditing]=useState(false);
   const [draft,setDraft]=useState('');
+
+  // When an offline edit of the open file syncs, adopt the server's new
+  // checksum if it holds exactly the text shown, so the next save is not
+  // reported as a conflict. A file that changed some other way keeps the old
+  // checksum and the next save asks the user to open the current version.
+  const syncedText=useRef({id:'',text:'',request:viewerRead,prefix:apiPrefix});
+  syncedText.current={id:active?.id??'',text,request:viewerRead,prefix:apiPrefix};
+  useEffect(()=>onOfflineEditsSynced(files=>{
+    const {id,request:read,prefix:path}=syncedText.current;
+    if(!id||!files.includes(id))return;
+    void read(path+'/'+id+'?text=1').then((res:{content?:string;sha256?:string})=>{
+      if(syncedText.current.id===id&&(res.content??'')===syncedText.current.text&&res.sha256)setTextDigest(res.sha256);
+    }).catch(()=>{});
+  }),[]);
   const [saving,setSaving]=useState(false);
   const [creatingNote,setCreatingNote]=useState(false);
   const [noteTitle,setNoteTitle]=useState('');
