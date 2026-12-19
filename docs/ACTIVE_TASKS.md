@@ -119,3 +119,15 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/items-page-and-qu
 - Dashboard typecheck passed, 119 tests passed, `validate-uads.py` passed, and `check-items-contacts`, `check-release-summary` and `check-dashboard-reconnect` pass. Desktop and 375 px web screenshots were reviewed.
 
 Not verified: the native tracked-items layout on devices, and native translations on devices. Translations were written without review by native speakers.
+
+### 19 December 2026 · AUTHN-346 · App shell translations · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-app-shell` (stacked on `claude/items-page-and-queue`). No builds, deployment or promotion.
+
+- **Translated into all six languages (web):** the sign-in screen and its email and passkey steps, connection and sign-in errors, page titles and summaries, the top bar, sidebar and tab bar, the account-locked, Finder and device sign-in screens, the Settings page, and the language and theme pickers. Page titles are now getters, so they follow a language change made after load.
+- **Translated (phone app, `App.tsx`):** the shell's dialogs, errors, the theme and language pickers (which now show "Light" or "Dark" rather than the raw setting value), account deletion, and the Internet Accounts and Support entries.
+- **Fix:** at phone width the sign-in header's documentation link touched the logo, in English as well. It now keeps a gap and wraps with hyphenation.
+- Not translated yet: passkey management, the introduction slides and developer tools in the same files. Counts are in `docs/reports/TRANSLATION_AUDIT.md` (2188 → 2035).
+- Dashboard typecheck passed, 119 tests passed (the translation test now covers about 145 more keys), `validate-uads.py` passed, and `check-items-contacts`, `check-release-summary` and `check-dashboard-reconnect` pass. Italian was reviewed by screenshot on sign-in, Settings, /friends and /items; German on sign-in and Settings at 375 px.
+
+Not verified: the phone app on devices. Translations were written without review by native speakers.
