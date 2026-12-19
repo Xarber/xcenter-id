@@ -13,7 +13,8 @@ import {tmpdir} from 'node:os';
 import {releaseHighlight} from '../src/release-summary.ts';
 
 const history=JSON.parse(await readFile(new URL('../src/release-history.json',import.meta.url),'utf8'));
-const skipped=['1.11.0','1.10.2','1.10.1'].map(version=>history.find(release=>release.version===version));
+const skipped=history.slice(0,history.findIndex(release=>release.version==='1.10.0')).filter(release=>!release.nativeOnly);
+assert.ok(skipped.some(release=>release.version==='1.10.2'&&release.fixes.length));
 const fallback=releaseHighlight(skipped);
 const misleading=/unavailable in this browser|did not respond/i;
 
@@ -140,7 +141,7 @@ if(process.argv.includes('--native')){
 const ok=name=>console.log('ok · '+name);
 
 let r=await run('none',changes);
-assert.deepEqual(r.versions,['1.11.0','1.10.2','1.10.1']);ok('skipped range lists every release since 1.10.0');
+assert.deepEqual(r.versions,skipped.map(release=>release.version));ok('skipped range lists every release since 1.10.0');
 assert.equal(r.summary,fallback);ok('no browser model shows the release-notes sentence');
 assert.doesNotMatch(r.text,misleading);ok('no misleading model message without a model');
 assert.doesNotMatch(r.intro,/download/);ok('no model download notice without a model');
@@ -165,7 +166,8 @@ assert.equal(r.calls.destroy,r.calls.create);ok('model session is released');
 r=await run('dialog-model','/dashboard');
 assert.ok(r.rows>0&&r.allButton);ok('What’s new dialog lists changes and links all changes');
 assert.deepEqual(r.headings,['Highlights','Summary changelog']);ok('dialog labels partial highlights before the summary changelog');
-assert.match(r.more,/^\d+ more changes are in the full changelog\.$/);ok('dialog says how many skipped changes are not listed');
+const omitted=skipped.flatMap(release=>[...release.features,...release.fixes]).length-r.rows;
+assert.equal(r.more,omitted+' more changes are in the full changelog.');ok('dialog counts omitted features and fixes');
 assert.equal(r.summary,'Model sentence about Internet Accounts and offline use.');ok('dialog summarizes skipped releases with an available model');
 assert.doesNotMatch(r.text,misleading);
 

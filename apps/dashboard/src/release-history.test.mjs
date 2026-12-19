@@ -75,13 +75,28 @@ test('What’s new says whether its highlights are the full changelog',()=>{
   const latest=model.currentRelease.version;
   const previous=releases.find(release=>release.version!==latest&&!release.legacy&&!release.nativeOnly).version;
   const single=model.announcementCoverage(previous,model.releaseAnnouncement(previous));
-  const singleTotal=model.releasesSince(previous).reduce((sum,release)=>sum+release.features.length,0);
-  assert.equal(single.complete,singleTotal<=3);
+  const singleTotal=model.currentRelease.features.length+model.currentRelease.fixes.length;
+  assert.equal(single.complete,singleTotal===model.releaseAnnouncement(previous).length);
   const skipped='1.10.0';
   const rows=model.releaseAnnouncement(skipped);
-  const total=model.releasesSince(skipped).reduce((sum,release)=>sum+release.features.length,0);
+  const total=model.releasesSince(skipped).reduce((sum,release)=>sum+release.features.length+release.fixes.length,0);
   const coverage=model.announcementCoverage(skipped,rows);
   assert.ok(total>rows.length);
   assert.deepEqual({...coverage},{complete:false,remaining:total-rows.length});
   assert.equal(model.announcementCoverage(latest,[]).complete,true);
+});
+
+test('a shown fix counts once and omitted fixes still make the list partial',()=>{
+  const fixtures=[
+    {version:'3',features:[['mail','Mail','Details']],fixes:['First fix','Second fix']},
+    {version:'2',features:[],fixes:['Third fix']},
+    {version:'1',features:[],fixes:[]},
+  ];
+  const view=runInNewContext(moduleSource+'\n({releaseAnnouncement,announcementCoverage})',
+    {releases:fixtures,Platform:{OS:'web'}});
+  const coverage=previous=>({...view.announcementCoverage(previous,view.releaseAnnouncement(previous))});
+  assert.deepEqual(coverage('2'),{complete:false,remaining:1});
+  assert.deepEqual(coverage('1'),{complete:false,remaining:3});
+  fixtures[0].fixes.pop();
+  assert.deepEqual(coverage('2'),{complete:true,remaining:0});
 });
