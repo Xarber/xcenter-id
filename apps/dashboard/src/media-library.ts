@@ -46,7 +46,7 @@ export function libraryAccept(kind?:string|null){
     case 'apps':return '.exe,.msi,.appimage,.deb,.rpm,.apk,.aab,.ipa,.app,.pkg';
     case 'vector':return '.svg,.svgz,.eps,.dxf';
     case 'spreadsheets':return '.csv,.tsv,.xlsx,.ods,.xls,.xml';
-    case 'presentations':return '.pptx,.odp,.slides.md';
+    case 'presentations':return '.pptx,.odp,.ppt,.pps,.key,.slides.md';
     case 'models':return '.stl,.obj,.ply';
     default:return undefined;
   }
