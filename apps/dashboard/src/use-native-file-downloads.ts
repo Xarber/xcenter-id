@@ -2,6 +2,7 @@ import {offlineDownloadState} from './offline-download-state';
 import {downloadObserver} from './download-observer';
 import {scheduleOfflineExpiry} from './offline-file-index';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {onCopiesRefreshed} from './offline-copy-refresh';
 import {downloadNativeTrack,nativeOfflineTracks,removeNativeTrack,type DeviceOfflineTrack} from './native-offline-music';
 
 type DownloadEntry={id:string;name:string;size:number;sha256?:string;favorite?:boolean};
@@ -37,9 +38,13 @@ export function useNativeFileDownloads(owner:string,token:string,folder:string|n
     setProgress(undefined);
     if(!enabled)return;
     const generation=operation.current;
-    void nativeOfflineTracks(owner,token).then(rows=>{
+    const load=()=>void nativeOfflineTracks(owner,token).then(rows=>{
       if(operation.current===generation)setTracks(rows);
     }).catch(()=>{});
+    load();
+    // A background refresh replaced copies on disk: keep the checksums in step,
+    // or opening a refreshed copy offline would report it as changed.
+    return onCopiesRefreshed(refreshed=>{if(refreshed===owner)load();});
   },[preview]);
   useEffect(()=>{
     if(!tracks.length)return;

@@ -1,6 +1,9 @@
 import {sessionProbe} from './session-probe';
 import {validOfflineSession} from './reset-file-scope';
 import {flush} from './pending-uploads';
+import {flushEdits} from './pending-edits';
+import {offlineEditsSynced} from './offline-edit-events';
+import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
 import DirectoryPage from './DirectoryPage';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import OfflineMusicHome from './OfflineMusicHome';
@@ -79,7 +82,7 @@ const sidebarPages = [
   'dashboard', 'devices', 'apps', 'files', 'mail',
   'profile', 'security', 'permissions', 'storage', 'friends', 'items', 'calendar', 'contacts', 'settings', 'admin',
 ] as const;
-const navigationLabel=(id:string,label:string)=>accountMessage(id==='dashboard'?'home':id,label);
+const navigationLabel=(id:string,label:string)=>accountMessage(({dashboard:'home','mail-clients':'shInternetAccounts',support:'shSupport',items:'trackedItems'} as Record<string,string>)[id]??id,label);
 const pageById = Object.fromEntries(pages.map(page => [page[0], page])) as Record<(typeof pages)[number][0], (typeof pages)[number]>;
 
 
@@ -417,13 +420,13 @@ function NativeAccount() {
     if(isSignInLink(url)){
       if(isBrowserAuthorization(url)){
         showDialog(
-          'Sign-in requested',
-          'Review this authorization request in your browser.',
+          accountMessage('naSignInRequested','Sign-in requested'),
+          accountMessage('naReviewBrowser','Review this authorization request in your browser.'),
           [
-            {text:'Cancel',style:'cancel'},
-            {text:'Review request',onPress:()=>{
+            {text:accountMessage('cancel','Cancel'),style:'cancel'},
+            {text:accountMessage('naReviewRequest','Review request'),onPress:()=>{
               void openBrowserAsync(url.href).catch(()=>{
-                setError('Could not open the authorization request.');
+                setError(accountMessage('naAuthOpenFailed','Could not open the authorization request.'));
               });
             }}
           ]
@@ -463,7 +466,7 @@ function NativeAccount() {
         .catch(()=>{
           if(activeRef.current===requestAccount&&
              lastPublicLink.current?.value===requestLink)
-            setError('This sign-in request could not be opened or has expired.');
+            setError(accountMessage('naLinkExpired','This sign-in request could not be opened or has expired.'));
         });
 
       return;
@@ -485,13 +488,13 @@ function NativeAccount() {
     // Deep folder and documentation routes remain available
     // in the browser until equivalent native routes are added.
     showDialog(
-      'Open X-Center ID page',
-      'This page needs to open in your browser.',
+      accountMessage('naOpenPage','Open X-Center ID page'),
+      accountMessage('naOpenInBrowser','This page needs to open in your browser.'),
       [
-        {text:'Cancel',style:'cancel'},
-        {text:'Open page',onPress:()=>{
+        {text:accountMessage('cancel','Cancel'),style:'cancel'},
+        {text:accountMessage('naOpenPageButton','Open page'),onPress:()=>{
           void openBrowserAsync(url.href).catch(()=>{
-            setError('Could not open this page.');
+            setError(accountMessage('naPageFailed','Could not open this page.'));
           });
         }}
       ]
@@ -625,6 +628,19 @@ function NativeAccount() {
       });
       if(live&&result.completed)setSharedUploadRevision(value=>value+1);
       if(live&&result.failed)setError(accountMessage('outboxFailed','Some uploads are pending. Check storage and destination access.'));
+      const edits=await flushEdits(owner,nativeUploadStore(owner,token),(...args)=>{
+        if(!live||activeRef.current!==token)throw new Error('Account changed.');
+        return nativeRequest(args[0],token,args[1],args[2]);
+      });
+      if(live&&edits.completed)setSharedUploadRevision(value=>value+1);
+      markStaleCopies(owner,edits.applied);
+      if(live&&edits.applied.length)offlineEditsSynced(edits.applied);
+      if(live&&edits.copies)setError(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
+      else if(live&&edits.failed)setError(accountMessage('offlineEditsPending','Some offline edits are still waiting to sync.'));
+      const device=await import('./native-offline-music');
+      await refreshStaleCopies(owner,()=>device.nativeOfflineTracks(owner,token),
+        copy=>device.downloadNativeTrack(owner,token,copy.folder,copy.id,false,()=>{},!!copy.favorite,copy.storage??'music'),
+        ()=>live&&activeRef.current===token,()=>device.nativeDownloadRunning(owner));
     }
     const run=()=>void replay().catch(()=>{});
     run();const timer=setInterval(run,60000);
@@ -679,7 +695,7 @@ function NativeAccount() {
         if(error instanceof AccountRequestError&&![502,503,504].includes(error.status))throw error;
         if(activeRef.current===saved.active)await openOffline(saved.active);
       }
-    }).catch(()=>setError('Could not restore your session. Sign in to try again.'))
+    }).catch(()=>setError(accountMessage('naRestoreFailed','Could not restore your session. Sign in to try again.')))
       .finally(()=>{setRefreshing(false);setLoading(false);});
   },[]);
   useEffect(()=>{
@@ -736,7 +752,7 @@ function NativeAccount() {
     if(pending)return;
     setPending(true);setError('');
     try{await useSession(value);}
-    catch(error){setError(error instanceof Error?error.message:'Could not switch accounts.');}
+    catch(error){setError(error instanceof Error?error.message:accountMessage('naSwitchFailed','Could not switch accounts.'));}
     finally{setPending(false);}
   }
   async function signIn(signUp=false,adding=false,qr=false,username?:string){
@@ -746,7 +762,7 @@ function NativeAccount() {
       const value=await nativePasskeySession(signUp,adding,qr,username);
       if(value)await useSession(value);
     } catch(failure){
-      setError(failure instanceof Error?failure.message:'Could not sign in.');
+      setError(failure instanceof Error?failure.message:accountMessage('naSignInFailed','Could not sign in.'));
     } finally {setPending(false);}
   }
   async function signOut(){
@@ -756,7 +772,7 @@ function NativeAccount() {
     try {await nativeRequest('logout',token,{});await forget(token);}
     catch(failure){
       if(failure instanceof AccountRequestError&&failure.status===403)await forget(token);
-      else setError('Could not sign out. Try again when you are online.');
+      else setError(accountMessage('naSignOutFailed','Could not sign out. Try again when you are online.'));
     } finally {setPending(false);}
   }
   async function deleteAccount(){
@@ -767,12 +783,12 @@ function NativeAccount() {
       const result=await nativeRequest('delete',token,{confirmation:deleteName});
       await cleanupNativePasskeys(result.credentialCleanup);
       await forget(token);setDeleteName(null);
-    }catch(failure){setError(failure instanceof Error?failure.message:'Could not delete the account.');}
+    }catch(failure){setError(failure instanceof Error?failure.message:accountMessage('naDeleteFailed','Could not delete the account.'));}
     finally{setPending(false);}
   }
   async function openPasskeyEnrollment(){
     try {await openBrowserAsync(accountHost+'/security');if(token)await load(token);}
-    catch{setError('Could not open secure passkey enrollment.');}
+    catch{setError(accountMessage('naEnrollFailed','Could not open secure passkey enrollment.'));}
   }
   function action(label:string,icon:Icon,press:()=>void){
     return <Pressable accessibilityRole="button" onPress={press} disabled={pending} style={({pressed})=>[
@@ -796,8 +812,8 @@ function NativeAccount() {
   const signedOut=!loading&&!locked&&(!token||!account);
   if(offline&&!account&&!locked&&!loading)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
     <OfflineMusicHome token={offline.token} owner={offline.owner} expires={offline.expires} tracks={offline.tracks} colors={colors}
-      reconnect={()=>void load(offline.token).catch(()=>setError('Still offline. Reconnect and try again.'))}
-      forget={()=>void forget(offline.token).catch(()=>setError('Could not remove the offline session.'))}/>
+      reconnect={()=>void load(offline.token).catch(()=>setError(accountMessage('naStillOffline','Still offline. Reconnect and try again.')))}
+      forget={()=>void forget(offline.token).catch(()=>setError(accountMessage('naRemoveOfflineFailed','Could not remove the offline session.')))}/>
     {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger,padding:16}}>{error}</Text>}
   </SafeAreaView>;
   if(intro)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
@@ -805,16 +821,16 @@ function NativeAccount() {
       <Image source={require('../public/authnjs-192.png')} accessibilityLabel="X-Center ID" style={styles.tourLogo}/>
       <Animated.View style={{gap:12}} key={introStep} entering={FadeIn.duration(180).easing(Easing.bezier(.23,1,.32,1)).reduceMotion(ReduceMotion.System)}>
         <Ionicons name={(['person-circle-outline','apps-outline','shield-checkmark-outline','code-slash-outline'] as const)[introStep]} size={35} color={colors.accent}/>
-        <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>Step {introStep+1} of {introduction.length}</Text>
+        <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{accountMessage('inStep','Step {current} of {total}').replace('{current}',String(introStep+1)).replace('{total}',String(introduction.length))}</Text>
         <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{introduction[introStep].title}</Text>
         <Text style={{color:colors.muted,fontSize:17,lineHeight:25}}>{introduction[introStep].description}</Text>
       </Animated.View>
       <View aria-hidden style={{flexDirection:'row',gap:6}}>{introduction.map((step,index)=><View key={step.title}
         style={{flex:1,height:4,borderRadius:6,backgroundColor:index<=introStep?colors.accent:colors.line}}/>)}</View>
       <View style={styles.preferenceChoices}>
-        {action('Skip','close-outline',dismissIntro)}
-        {introStep>0&&action('Back','arrow-back-outline',()=>setIntroStep(introStep-1))}
-        {action(introStep===introduction.length-1?'Open app':'Continue','arrow-forward-outline',()=>introStep===introduction.length-1?dismissIntro():setIntroStep(introStep+1))}
+        {action(accountMessage('inSkip','Skip'),'close-outline',dismissIntro)}
+        {introStep>0&&action(accountMessage('shBack','Back'),'arrow-back-outline',()=>setIntroStep(introStep-1))}
+        {action(introStep===introduction.length-1?accountMessage('inOpenApp','Open app'):accountMessage('shContinue','Continue'),'arrow-forward-outline',()=>introStep===introduction.length-1?dismissIntro():setIntroStep(introStep+1))}
       </View>
     </ScrollView>
   </SafeAreaView>;
@@ -824,17 +840,17 @@ function NativeAccount() {
     owner:PrimaryTab=selectedTab,
     screenActive=true
   )=>{const tab=pageById[screenRoute.page];return <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled">
-        {loading?<ActivityIndicator accessibilityLabel="Opening account"/>:locked&&token?
+        {loading?<ActivityIndicator accessibilityLabel={accountMessage('naOpening','Opening account')}/>:locked&&token?
           <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
-            <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>Account locked</Text>
+            <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage('shLocked','Account locked')}</Text>
             {emailLock&&action('Unlock with a passkey','finger-print',()=>void signIn(false,false,false,storedRef.current.find(item=>item.token===token)?.username))}
             <NativeSupport token={token} colors={colors}/>
-            {action('Check again','refresh-outline',()=>void load(token).catch(()=>setError('Could not check your account.')))}
-            {action('Sign out','log-out-outline',()=>void signOut())}
+            {action('Check again','refresh-outline',()=>void load(token).catch(()=>setError(accountMessage('naCheckFailed','Could not check your account.'))))}
+            {action(accountMessage('shSignOut','Sign out'),'log-out-outline',()=>void signOut())}
           </View>:!token||!account?
           <View style={styles.signInGroup}>
           {stored.length>0?<View style={[styles.card,{backgroundColor:colors.panel}]}>
-            <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>Select an account</Text>
+            <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage('shSelectAccount','Select an account')}</Text>
             {accountRows(stored)}
             {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
           </View>:<>
@@ -857,23 +873,23 @@ function NativeAccount() {
           <Modal visible={screenActive&&!!picker} transparent animationType={reducedMotion?'none':'fade'} onRequestClose={()=>setPicker(null)}>
             <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
               <View style={[styles.card,{backgroundColor:colors.panel}]}>
-                <Text accessibilityRole="header" style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>{picker==='theme'?'Theme':'Language'}</Text>
-                {(picker==='theme'?[['system','System theme'],['light','Light'],['dark','Dark']]:languages).map(([id,label])=>
+                <Text accessibilityRole="header" style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>{picker==='theme'?accountMessage('naTheme','Theme'):accountMessage('naLanguage','Language')}</Text>
+                {(picker==='theme'?[['system',accountMessage('naSystemTheme','System theme')],['light',accountMessage('naLight','Light')],['dark',accountMessage('naDark','Dark')]]:languages).map(([id,label])=>
                   <Pressable key={id} accessibilityRole="radio" accessibilityState={{checked:picker==='theme'?preferences.theme===id:preferences.language===id}}
                     style={{minHeight:44,justifyContent:'center'}} onPress={()=>{
                       if(picker==='theme')preference({...preferences,theme:id as typeof preferences.theme});
                       else preference({...preferences,language:id});
                       setPicker(null);
-                    }}><Text style={{color:colors.ink}}>{label}</Text></Pressable>)}
-                {action('Done','checkmark-outline',()=>setPicker(null))}
+                    }}><Text style={{color:colors.ink}}>{picker!=='theme'&&id==='system'?accountMessage('naSystemLanguage','System language'):label}</Text></Pressable>)}
+                {action(accountMessage('naDone','Done'),'checkmark-outline',()=>setPicker(null))}
               </View>
             </View>
           </Modal>
-          {action('Theme · '+preferences.theme,'contrast-outline',()=>setPicker('theme'))}
-          {action('Language · '+(languages.find(([id])=>id===preferences.language)?.[1]??'System language'),'language-outline',()=>setPicker('language'))}
+          {action(accountMessage('naTheme','Theme')+' · '+(({system:accountMessage('naSystemTheme','System theme'),light:accountMessage('naLight','Light'),dark:accountMessage('naDark','Dark')} as Record<string,string>)[preferences.theme]??preferences.theme),'contrast-outline',()=>setPicker('theme'))}
+          {action(accountMessage('naLanguage','Language')+' · '+(preferences.language==='system'?accountMessage('naSystemLanguage','System language'):languages.find(([id])=>id===preferences.language)?.[1]??accountMessage('naSystemLanguage','System language')),'language-outline',()=>setPicker('language'))}
           {token&&<><ContainerPreferences token={token} colors={colors}/><DavSettings key={token} token={token} colors={colors}/></>}
-          {action('Internet Accounts','mail-open-outline',()=>pushTab(pages.find(page=>page[0]==='mail-clients')!))}
-          {action('Support','help-circle-outline',()=>pushTab(pages.find(page=>page[0]==='support')!))}
+          {action(accountMessage('shInternetAccounts','Internet Accounts'),'mail-open-outline',()=>pushTab(pages.find(page=>page[0]==='mail-clients')!))}
+          {action(accountMessage('shSupport','Support'),'help-circle-outline',()=>pushTab(pages.find(page=>page[0]==='support')!))}
           {action('Developer documentation','book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}
           {action('View introduction' ,'information-circle-outline',()=>{setIntroStep(0);setIntro(true);})}
           {action('Version history','book-outline',()=>openRelease('history'))}
@@ -906,16 +922,16 @@ function NativeAccount() {
           </Modal>
           {account.profile&&action('Delete account','trash-outline',()=>setDeleteName(''))}
           {deleteName!==null&&<View style={{gap:10}}>
-            <Text style={{color:colors.ink}}>Permanently remove your profile, account files, mail, and linked app data. Enter @{account.profile?.username} to confirm.</Text>
-            <TextInput accessibilityLabel="Enter your username to confirm deletion" value={deleteName} onChangeText={setDeleteName}
+            <Text style={{color:colors.ink}}>{accountMessage('naDeleteWarning','Permanently remove your profile, account files, mail, and linked app data. Enter @{name} to confirm.').replace('{name}',account.profile?.username??'')}</Text>
+            <TextInput accessibilityLabel={accountMessage('naDeleteLabel','Enter your username to confirm deletion')} value={deleteName} onChangeText={setDeleteName}
               autoCapitalize="none" autoCorrect={false} style={{minHeight:44,color:colors.ink,borderWidth:1,borderColor:colors.line,padding:8}}/>
-            {action('Cancel','close-outline',()=>setDeleteName(null))}
-            {deleteName===account.profile?.username&&action('Permanently delete account','trash-outline',()=>showDialog('Delete your account?','This cannot be undone.',[
-              {text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>void deleteAccount()},
+            {action(accountMessage('cancel','Cancel'),'close-outline',()=>setDeleteName(null))}
+            {deleteName===account.profile?.username&&action(accountMessage('shDeleteForever','Permanently delete account'),'trash-outline',()=>showDialog(accountMessage('naDeleteTitle','Delete your account?'),accountMessage('naCannotUndo','This cannot be undone.'),[
+              {text:accountMessage('cancel','Cancel'),style:'cancel'},{text:accountMessage('naDelete','Delete'),style:'destructive',onPress:()=>void deleteAccount()},
             ]))}
           </View>}
         </View>:tab[0]==='calendar'||tab[0]==='contacts'?<DirectoryPage key={account.id+tab[0]} kind={tab[0]} colors={colors} offline={!!offline} cached={path=>readNativeDashboardRead(account.id!,token,path)} request={path=>nativeRequest(path,token)}/>:screenRoute.backupClient?<AppBackups offline={!!offline} client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
-          expired={()=>void load(token).catch(()=>setError('Could not check your account.'))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
+          expired={()=>void load(token).catch(()=>setError(accountMessage('naCheckFailed','Could not check your account.')))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
           permissionClient={screenRoute.permissionClient} detail={screenRoute.detail}
           active={screenActive} offline={!!offline}
           openDetail={(detail:NativeDetail)=>{
@@ -953,7 +969,7 @@ function NativeAccount() {
     <StatusBar barStyle={signedOut||dark?'light-content':'dark-content'}/>
     {signedOut&&<SignInSky animate={!reducedMotion&&foreground}/>}
     {!fullscreenFilePreview&&<View style={styles.header}>
-      {showTabs&&<Pressable accessibilityLabel="Open page sidebar" accessibilityRole="button"
+      {showTabs&&<Pressable accessibilityLabel={accountMessage('shOpenSidebar','Open page sidebar')} accessibilityRole="button"
         accessibilityState={{expanded:sidebarOpen}} onPress={()=>drawer.current?.openDrawer()} style={{padding:10}}>
         <Ionicons name="menu-outline" size={26} color={colors.accent}/>
       </Pressable>}
@@ -1027,7 +1043,7 @@ function NativeAccount() {
       onMusicReturnHandled={nonce=>setMusicReturn(
         current=>current?.nonce===nonce?null:current
       )}
-      expired={()=>void load(token).catch(()=>setError('Could not check your account.'))}
+      expired={()=>void load(token).catch(()=>setError(accountMessage('naCheckFailed','Could not check your account.')))}
       passkeys={()=>void openPasskeyEnrollment()} permissionClient="" navigate={()=>{}}
     />:<ScreenStack style={{flex:1}}>{navigation.stacks[id].map((item,index)=><ScreenStackItem
       key={nativeRouteKey(item)} screenId={nativeRouteKey(item)} stackPresentation="push" gestureEnabled={index>0}
@@ -1075,7 +1091,7 @@ function NativeAccount() {
               style={{width:30,height:30,borderRadius:15}}/>:<Ionicons name="person-circle-outline" size={30} color={colors.accent}/>}
             <Text numberOfLines={1} style={{color:colors.ink,flex:1}}>@{account.profile?.username??'Account'}</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Sign out" onPress={()=>void signOut()} style={{padding:12}}>
+          <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('shSignOut','Sign out')} onPress={()=>void signOut()} style={{padding:12}}>
             <Ionicons name="log-out-outline" size={22} color={colors.accent}/>
           </Pressable>
         </View>

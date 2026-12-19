@@ -52,6 +52,7 @@ import { createApiHandler, readJson } from './server.mjs';
 import { openRegistry } from './registry.mjs';
 import { openStore } from './store.mjs';
 import { createIdentityProvider } from './oidc.mjs';
+import { sweepMediaTemp } from './temp-sweep.mjs';
 
 const root = resolve(process.env.AUTHNJS_WEB_ROOT ?? '/web');
 const desktopBundleRoutes=createDesktopBundleRoutes({
@@ -329,6 +330,9 @@ const consentTest=consentTestConfig&&createConsentTest({issuer:origin,...consent
 
 accounts.retryDeletions();
 setInterval(()=>accounts.retryDeletions(),5*60_000).unref();
+// Remove decrypted media left in tmp by a crashed or killed processing run.
+void sweepMediaTemp();
+setInterval(()=>void sweepMediaTemp(),60*60_000).unref();
 
 const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, (req, res) => {
   const target = new URL(req.url, 'http://localhost');

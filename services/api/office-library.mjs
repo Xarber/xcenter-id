@@ -3,6 +3,7 @@ import {posix} from 'node:path';
 import {SaxesParser} from 'saxes';
 import sharp from 'sharp';
 import {readZipDirectory,readZipMember} from './libraries.mjs';
+import {isCompoundFile,previewLegacyPresentation,previewLegacyWorkbook} from './legacy-office.mjs';
 import {builtinFormats,formatSpreadsheetNumber} from './number-format.mjs';
 
 export const officePreviewLimit=32*1024*1024;
@@ -212,6 +213,7 @@ function workbookFormats(member){
 }
 
 export function workbookPreview(bytes,name,selected){
+  if(isCompoundFile(bytes))return previewLegacyWorkbook(bytes,selected);
   if(/\.(?:xls|xml)$/i.test(name))return previewSpreadsheetXml(bytes,selected);
   if(/\.ods$/i.test(name))return previewOds(bytes,selected);
   if(/\.(csv|tsv)$/i.test(name)){
@@ -309,7 +311,22 @@ export function previewTextPresentation(bytes,selected){
   return {slide,count:slides.length,paragraphs,aspect:16/9,rectangles:[]};
 }
 
+// Keynote's slide data is in an undocumented binary format. Each document
+// also carries a rendered image of its first slide, which is shown instead.
+export async function previewKeynote(bytes,selected){
+  const {member}=openOffice(bytes,'');
+  indexWithin(selected,1);
+  const image=member('preview.jpg',8*1024*1024)??member('preview-web.jpg',8*1024*1024);
+  if(!image)throw new Error('This Keynote document has no preview image.');
+  const {data,info}=await sharp(image,{limitInputPixels:40_000_000}).rotate()
+    .resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).png().toBuffer({resolveWithObject:true});
+  const aspect=Math.min(4,Math.max(.5,info.width/info.height));
+  return {slide:0,count:1,paragraphs:[],aspect,rectangles:[{x:0,y:0,w:1,h:1,preview:data.toString('base64')}]};
+}
+
 export async function presentationPreview(bytes,selected,name=''){
+  if(isCompoundFile(bytes))return previewLegacyPresentation(bytes,selected);
+  if(/\.key$/i.test(name))return previewKeynote(bytes,selected);
   if(/\.slides\.md$/i.test(name))return previewTextPresentation(bytes,selected);
   if(/\.odp$/i.test(name))return previewOdp(bytes,selected);
   const {member,relationships}=openOffice(bytes,'ppt');

@@ -120,6 +120,219 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/items-page-and-qu
 
 Not verified: the native tracked-items layout on devices, and native translations on devices. Translations were written without review by native speakers.
 
+### 19 December 2026 · AUTHN-346 · App shell translations · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-app-shell` (stacked on `claude/items-page-and-queue`). No builds, deployment or promotion.
+
+- **Translated into all six languages (web):** the sign-in screen and its email and passkey steps, connection and sign-in errors, page titles and summaries, the top bar, sidebar and tab bar, the account-locked, Finder and device sign-in screens, the Settings page, and the language and theme pickers. Page titles are now getters, so they follow a language change made after load.
+- **Translated (phone app, `App.tsx`):** the shell's dialogs, errors, the theme and language pickers (which now show "Light" or "Dark" rather than the raw setting value), account deletion, and the Internet Accounts and Support entries.
+- **Fix:** at phone width the sign-in header's documentation link touched the logo, in English as well. It now keeps a gap and wraps with hyphenation.
+- Not translated yet: passkey management, the introduction slides and developer tools in the same files. Counts are in `docs/reports/TRANSLATION_AUDIT.md` (2188 → 2035).
+- Dashboard typecheck passed, 119 tests passed (the translation test now covers about 145 more keys), `validate-uads.py` passed, and `check-items-contacts`, `check-release-summary` and `check-dashboard-reconnect` pass. Italian was reviewed by screenshot on sign-in, Settings, /friends and /items; German on sign-in and Settings at 375 px.
+
+Not verified: the phone app on devices. Translations were written without review by native speakers.
+
+### 19 December 2026 · AUTHN-353 / 346 · Offline viewers match online viewers · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-viewers` (stacked on `claude/translate-app-shell`). No builds, deployment or promotion.
+
+- **Same viewer offline.** Offline library folders, and library files opened from ordinary folders, now use the online `LibraryViewer` on web, iOS and Android instead of the reduced offline preview. A shared module (`offline-viewer-reads.ts`) answers the viewer's reads from the verified encrypted download: text, worksheet and slide pages, vector rasters, archive listings, app details and thumbnails. Audio and PDFs open from the saved copy. CSV/TSV worksheets and Markdown decks use a port of the account API's parser, so offline tables match online ones.
+- **Edits sync once online.** Notes, code, CSV/TSV and Markdown decks can be edited offline. Saves go to an encrypted queue in the offline store (`pending-edits.ts`) and are sent on reconnect with the checksum the edit started from. If the file changed or was removed meanwhile, the offline text is uploaded beside it as "name (offline copy)" instead of overwriting.
+- Rename, move, share, delete and favorites stay unavailable offline. Files that weren't downloaded show "Download this file while connected to open this view offline."
+- Dashboard typecheck passed and 131 tests passed (12 new). New `check-offline-viewers.mjs` downloads a spreadsheet library in Chrome, requires identical worksheet and CSV tables offline with no account requests, edits the CSV offline and requires exactly one sync with the original checksum. `check-dashboard-reconnect`, `check-items-contacts` and `check-release-summary` still pass.
+
+Not verified: the native viewer offline on devices (typechecked only), offline music in the native library viewer, and the conflict-copy path against the real API.
+
+Review fixes (same branch):
+- Offline text edits now follow the server's folder rule. Only Notes, Code, Vector, Spreadsheet and Presentation libraries queue them. Before, editing a `.txt` from an ordinary folder offline always ended up as an "(offline copy)" file.
+- Edits that can never apply no longer retry forever. A 422 (text no longer suits the file) becomes a copy, and a copy whose folder was removed goes to the top level.
+- Offline list thumbnails come from the saved JPEG, so opening a library offline no longer decrypts every downloaded file into memory.
+- On web, a library without a verified offline source falls back to the plain list, as native already did.
+- A copy of `.env` is now named `.env (offline copy)`.
+- Dashboard: 133 tests pass. `check-offline-viewers` and `check-dashboard-reconnect` pass.
+- Known limits, not fixed:
+  - A viewer left open across a reconnect keeps its checksum, so its next save may report a change and keep a copy.
+  - SVG previews refresh only after sync.
+  - Offline copies are not refreshed after a successful sync.
+### 19 December 2026 · UI polish of newer features · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/ui-polish` (stacked on `claude/offline-viewers`). No builds, deployment or promotion.
+
+- **Friends on phones.** Friend rows wrap their actions below the name instead of squeezing the username into one letter per line at 375 px.
+- **Viewer toolbar.** "Keep downloaded" uses a drive icon so it no longer looks the same as "Download" (viewer toolbar and selection bar).
+- **Worksheets.** The row-number column only takes the width it needs.
+- **Tracked items.** Rows show when the item was last updated ("1 hour ago", "yesterday") next to the app name, in the account's language.
+- Dashboard typecheck passed, 131 tests passed, `check-items-contacts` and `check-offline-viewers` pass. Checked by screenshot at 1400 px and 375 px.
+
+Not verified: native screens on devices (tracked items change is shared, typechecked only).
+
+### 19 December 2026 · AUTHN-346 · Translation batch 3 · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-viewers-passkeys` (stacked on `claude/ui-polish`). No builds, deployment or promotion.
+
+- **Passkey management (web and phone):** the passkey list, rename and remove (with the password manager messages), Add passkey, and the email sign-in code and send-email options with their sign-in address picker. The passkey cleanup page (`/passkey-cleanup`) is translated too.
+- **Introduction slides (web and phone):** slide titles and text (now getters in `introduction.ts`, so they follow a language change), "Step 1 of 4", Skip and Open app.
+- **File viewers:** `LibraryViewer.web.tsx` and `LibraryViewer.tsx`, covering the toolbar, player controls, empty and loading states, notes and recordings, archive, vector and app package views, and error messages. Library type names from `libraryLabel` are translated as well, so file lists and upload buttons that show them change too. Inside a sentence, German keeps the noun's capital letter.
+- 197 new keys in all six languages. The translation test covers 189 of them. The other 8 legitimately match English in one language (for example "Passkeys" in German and "Volume" in Italian).
+- Audit: 2035 → 1822 strings, 98 → 96 screens. Details are in `docs/reports/TRANSLATION_AUDIT.md`.
+- Dashboard typecheck passed and 132 tests passed. `check-items-contacts` and `check-offline-viewers` pass in Chrome against a local Expo web server.
+
+Not verified: translated screens were not reviewed by screenshot, and the phone app was not run on devices (typechecked only). Translations were not reviewed by native speakers.
+
+### 19 December 2026 · AUTHN-346 · Translation batch 4 · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-files-page` (stacked on `claude/translate-viewers-passkeys`). No builds, deployment or promotion.
+
+- **Web Files page (`AccountSections.web.tsx`):** "Your private files", the folder path, Select, Select All and the selection bar, upload and library buttons, New folder, folder and file actions and their labels, the long-press menu, rename, share and move dialogs, the photo viewer and its action panel, empty states, and status and error messages. The storage summary (Data usage) and its category names are translated on web.
+- **Inside the file browser:** the destination picker (web and phone), spreadsheet and presentation previews (`LibraryDocument.web.tsx` and `LibraryDocument.tsx`), saved offline photos, download marks, partial results from bulk actions, offline download errors, and the Cancel and Confirm buttons of the shared confirm dialog.
+- **Same file, other sections:** Signed-in devices and Authorized apps. The administration section is left in English.
+- 150 new keys in all six languages. The translation test covers 143 of them. The other 7 legitimately match English in one language (for example "Video" in Italian and German, "Slide" in Portuguese).
+- Audit: 1822 → 1642 strings, 96 → 90 screens. Details are in `docs/reports/TRANSLATION_AUDIT.md`.
+- Dashboard typecheck passed and 133 tests passed. `check-items-contacts` and `check-offline-viewers` pass in Chrome against a local Expo web server.
+
+Not verified: translated screens were not reviewed by screenshot, and the phone components (destination picker, document preview) were typechecked only. Translations were not reviewed by native speakers.
+
+### 19 December 2026 · AUTHN-346 · Offline edits after reconnecting · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-sync-polish` (stacked on `claude/translate-files-page`). No builds, deployment or promotion. This fixes the three known limits listed in the offline viewers checkpoint above.
+
+- **A viewer left open across a reconnect.** `flushEdits` now reports which edits the server applied, and open viewers (web and phone) hear about it through `offline-edit-events.ts`. If the server now holds exactly the text on screen, the viewer takes the new checksum. Its next save goes through instead of being reported as a change, and an unsaved draft is kept. A file that changed some other way keeps the old checksum, so the next save still asks the user to open the current version.
+- **Kept downloads stay current.** Kept files are downloaded again on the next sync when:
+  - an offline edit has synced;
+  - a folder listing shows a newer version of the file (after an online save, or a change made on another device).
+
+  Before, the next offline visit showed the old text, and editing it produced an "(offline copy)". The logic is in `offline-copy-refresh.ts` and is shared by web and phone. Download lists on both platforms reload after a refresh. Without that, the phone would refuse to open a refreshed copy offline, because its stored checksum would no longer match. A download that fails is retried on the next two syncs and then given up until the file changes again, so a copy that no longer fits in offline storage isn't downloaded every minute. On phones, the refresh waits while the user's own download is running. Only file downloads are compared, because music can be stored as a transcoded copy.
+- **SVG previews.** After an offline edit, an SVG shows "This preview updates after your offline edit syncs." instead of the old drawing. The saved preview is a raster image made before the edit, and offline viewing still never renders saved markup.
+- **Translations.** "This action needs an internet connection.", "Open this page while connected…" and "Download this file while connected…" are now in all six account catalogs, along with the new SVG message.
+- **Checks:**
+  - The dashboard type check passed. 140 tests pass, with both the default and the `de_DE` locale.
+  - `check-offline-viewers` now applies each edit on its mock server. It then requires that the still-open viewer saves again with the synced checksum, that the kept copy is downloaded again, and that the next offline visit shows the synced text. With either fix disabled, the check fails at that step.
+  - `check-dashboard-reconnect` passes.
+
+Not verified: the phone viewers and native kept-copy refresh on devices (type-checked and unit-tested only).
+
+Still not handled:
+- Two tabs editing the same file offline.
+- Safari without `navigator.locks`.
+- On phones, pending edits are tied to the sign-in token.
+
+### 19 December 2026 · AUTHN-346 · Translation batch 5 · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-sync-polish`. No builds, deployment or promotion.
+
+- **Phone screens (`NativeSections.tsx`):** Files and libraries (toolbar, selection bar, secure folder PIN and passphrase dialogs, folder menu, move, rename and share sheets, upload rows and the photo viewer), plus the other sections in the same file: profile and username change, devices, apps and permissions, data usage, friends, administration (username and support requests) and Mail.
+- 195 new `nf*` keys in all six languages, and 114 existing keys reused (mostly `fi*`, `lv*`, `fr*`, `ca*`, `dv*` and `cancel`). The translation test covers 192 of the new keys. The other 3 legitimately match English in one language ("Passkey" in Italian and German, "Filter" and "Administrator" in German).
+- Left in English on purpose: the file action names in the long-press menu (Select, Rename, Share, Move, Delete) and the photo viewer's "Delete photo" and "Unfavorite" button labels, because the code compares them with `===` or uses them as icon keys. Also left: the "PIN" choice, "Re:"/"Fwd:" prefixes and the quoted "wrote:" line, and thrown error messages.
+- Audit: 1642 → 1414 strings, 90 → 89 screens. `NativeSections.tsx` now reports 0.
+- Dashboard typecheck passed. 141 tests pass, with both the default and the `de_DE` locale.
+
+Not verified: native screens on devices (typechecked only). Translations were not reviewed by native speakers.
+### 19 December 2026 · AUTHN-348 / 336–339 · Legacy Office and Keynote previews · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/legacy-office-viewers` (based on `testing`). No builds, deployment or promotion.
+
+- **Excel 97–2003 (`.xls`).** New `services/api/legacy-office.mjs` reads the Compound File container and BIFF8 worksheets: shared strings (including UTF-16 runs split across CONTINUE records), numbers, RK and MULRK values, cached formula results, booleans and errors. Hidden sheets are skipped and the 200 × 40 limit matches XLSX. Encrypted and Excel 5.0 files are refused.
+- **PowerPoint 97–2003 (`.ppt`, `.pps`).** Slide text in slide order, from both the outline list and text drawn in slide shapes, plus the slide aspect ratio.
+- **Keynote (`.key`).** Shown as a one-slide preview of the image Keynote saves inside each document. Keynote's slide data format is undocumented, so other slides are not shown.
+- Container chains are bounded and checked for loops. `.ppt` and `.pps` are now accepted by presentation libraries.
+- API suite: 166 passed, 1 skipped (the usual HEVC fixture). Dashboard typecheck and 119 tests passed. New `legacy-office.test.mjs` uses a LibreOffice-made `.xls` fixture plus generated `.ppt`, `.xls` and Keynote packages.
+
+Not verified: files saved by Microsoft Office itself (fixtures came from LibreOffice and a generator), and the previews in the installed apps.
+
+Review fixes (same branch):
+- Negative decimal numbers stored as RK or MULRK (for example -1.5) no longer stop a whole `.xls` from previewing.
+- Compound files must use the standard 64-byte mini sectors and 4096-byte cutoff. Sector chains stop at the stream's declared size and refuse revisited sectors, so a crafted file can no longer expand into gigabytes.
+- Workbook records are read lazily with a record budget. A 6 MB stream of empty records now takes 65 MB of memory instead of 367 MB.
+- Short cell records are skipped instead of failing the sheet.
+- PowerPoint slide text is de-duplicated with a set and stops at 100 paragraphs. Before, de-duplication grew quadratically with the number of text atoms.
+- The dashboard file picker for presentation libraries now offers `.key`.
+- API suite passes, with 6 legacy Office tests.
+- Not addressed: presentations saved with PowerPoint's "fast save" may list a slide twice.
+### 19 December 2026 · Advanced Data Protection · Data inventory (step 1) · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/adp-inventory`. Documentation only: no code, keys, data, builds or deployment changed.
+
+- `docs/reports/ADP_DATA_INVENTORY.md` lists every table the API stores across 9 SQLite files, which columns are encrypted and with which key, and what each means for ADP.
+- Main gaps found:
+  - Secure folders use the same files key as other files, so the PIN or passkey only gates access.
+  - Email addresses are stored in plaintext.
+  - Imported lyrics and hosted DAV objects keep unkeyed SHA-256 hashes of their content.
+  - Server keys are plain config values with no key ids or rotation.
+  - Profiles are written in plaintext when `profileKey` is missing.
+- Spot-checked against the code: secure folder keys, lyrics digests and DAV ETags.
+
+Not reviewed: production config file locations, whether the mail and identity `storageKey` values match, how many legacy plaintext rows exist, logs and the temporary-file mount.
+### 19 December 2026 · AUTHN-335 · Real app package details · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/app-package-metadata`. No builds, deployment or promotion.
+
+- **iOS and macOS.** Most real IPAs use a binary `Info.plist` and Apple-optimized (CgBI) PNG icons, which the Apps preview could not read. `app-metadata.mjs` adds bounded readers for binary and XML property lists, CgBI PNGs, `CFBundleIcons` and macOS ICNS icons.
+- **Android.** APK and AAB previews showed only the CPU architectures. They now read the manifest and resource table (binary XML for APKs, aapt2 protocol buffers for app bundles) for the app name, package name and version, and show the launcher icon, including adaptive icons.
+- Checked on two real open-source APKs from F-Droid (Binary Eye and Bubble): correct name, package, version and icon. These APKs are not committed.
+- API suite: 169 pass, 1 skipped (HEVC). 8 new tests cover binary plists, plist cycles, CgBI colour conversion, IPA and macOS icons, APK and AAB resource resolution, adaptive icon layers, and randomised malformed input.
+
+Not verified: a real IPA or AAB (synthetic fixtures only; the AAB field numbers follow aapt2's `Resources.proto`), and the dashboard viewer with these fields on devices.
+
+Review fixes (same branch):
+- Binary plists decode each shared object once and have a 2 MB decoded budget. A 115 KB plist that referenced one 64 KB string 49,000 times used to take about 3 GB of memory.
+- XML plists strip comments, processing instructions and the doctype in one linear pass. Unclosed markers used to take up to 11 s on a 256 KB `Info.plist`.
+- `resources.arsc` type chunks must hold their own offset table, and the table has a total entry budget. Thousands of tiny chunks used to take seconds to minutes.
+- Short `#rgb`/`#argb` colours in app bundles are read.
+- API suite: 170 pass, 1 skipped (HEVC). A new test replays the three crafted inputs with a 1-second limit. The two F-Droid APKs still show the right name, version and icon.
+
+### 19 December 2026 · AUTHN-335 · Installer metadata · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/installer-metadata` (stacked on `claude/app-package-metadata`). No builds, deployment or promotion.
+
+Before, the Apps library showed only the platform, format and architecture for installers that are not ZIP archives. It now shows name, version, developer, description and icon where the format stores them (`services/api/installer-metadata.mjs`):
+- **Windows programs (`.exe`).**
+  - Name, version, company and description come from the version resource. Files with no version strings fall back to the numeric version.
+  - The largest icon is shown. Both PNG icons and classic bitmap icons (1/4/8/24/32-bit, with the transparency mask) are supported.
+- **Debian packages (`.deb`).**
+  - Package, version, maintainer (name only), summary and architecture come from the control file.
+  - The control archive can be compressed with gzip, zstd or xz, or not compressed. Node has no xz decoder, so a small LZMA2 decoder was added (`xz-decode.mjs`). Its output is capped at 4 MB.
+- **RPM packages (`.rpm`).** Name, version-release, vendor or packager, summary and architecture come from the package header.
+- **macOS installer packages (`.pkg`).**
+  - Product archives use the Distribution file: title, identifier, version and host architectures. When packages only declare a placeholder version of 0, the version is taken from the app bundle the package installs.
+  - Component packages use PackageInfo.
+- **Large files.** Files over the 32 MB preview limit are read from their first 8 MB. A `.pkg` keeps its Distribution file at the end, so the transfer store can now return just a byte range (`readRange`), decrypting only the 512 KB chunks that hold it.
+
+Checked against real files:
+- **Windows (`.exe`):** a launcher from Python's packaging tools, and 7-Zip, NuGet, Squirrel, rcedit and signtool from the npm package `electron-winstaller`. Two of these carry icons (8-bit palette and 32-bit alpha), and both rendered correctly.
+- **Debian (`.deb`):** Ubuntu's `hello` (zstd), and test packages built with `dpkg-deb` using xz, gzip and no compression.
+- **RPM:** Fedora 43's `hello`.
+- **macOS (`.pkg`):** the Node.js 22.12 and Python 3.13.1 installers. Only the start of each file and its Distribution file were downloaded, as byte ranges, which exercises the large-file path.
+- **xz:** output matches Python's `lzma` byte for byte, including raw (uncompressed) chunks and unusual LZMA settings. 3000 corrupted streams all fail with an ordinary error within 60 ms.
+
+Tests:
+- The new tests build synthetic EXE, RPM, DEB and xar files in code, so no third-party binaries are added to the repository. The fixtures are two small xz files and a demo `.deb`.
+- They also check that a self-referencing resource directory ends quickly, and that byte-range reads work across chunk boundaries.
+- An independent review found three crafted inputs that blocked the server for seconds to minutes. All three are fixed, and the attacks are now in the tests with a time limit:
+  - RPM headers that repeat one tag 65,536 times over a store with no string terminator;
+  - unclosed tags that made the `.pkg` regexes rescan the document;
+  - xz streams made of thousands of one-byte chunks.
+
+  The fixes:
+  - each RPM tag is read once, from at most 4 KB;
+  - `.pkg` tags are found with `indexOf`, and each block is capped;
+  - xz streams are limited to 4096 chunks.
+
+  Icon decoding is capped at 16 attempts per file, and a file replaced during the read only loses its details. All the attacks now finish within 140 ms in total.
+- API suite: 179 pass, 1 skipped.
+
+Not covered:
+- MSI (the Property table needs the compound file reader from #7).
+- AppImage (needs a squashfs reader).
+- Signatures are not checked. Windows programs whose resources sit beyond the first 8 MB of a file over 32 MB show only the format.
+### 19 December 2026 · AUTHN-178 · Leftover decrypted media cleanup · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/media-temp-cleanup`. No builds, deployment or promotion.
+
+- The ADP inventory (PR #9) found that HEIC, video and audio processing writes decrypted originals to `mkdtemp` directories that are removed only in `finally`, so a crash can leave plaintext in tmp. The repository does not define a private tmp mount for the service.
+- New `temp-sweep.mjs` runs at account server startup and every hour. It removes `xid-media-`, `xid-heic-` and `xid-audio-metadata-` directories older than 15 minutes. It only touches real directories owned by the server's user and never follows links. The longest media job times out after 2 minutes.
+- API suite: 162 pass, 1 skipped (HEVC), including a new sweep test (age, prefixes, links, plain files, other owners).
+
+Not verified: the production tmp mount. A private or tmpfs mount for the service would still be the stronger fix.
 ### 19 December 2026 · AUTHN-338 · XLSX number formats · Contributor checkpoint
 
 Contributed by CapyGamesXD with Claude Code, on branch `claude/xlsx-number-formats`. No builds, deployment or promotion.
