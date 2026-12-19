@@ -9311,3 +9311,15 @@ UADS §0 five-hour checkpoint at 9% remaining, reset 19 December 11:20:17 UTC (1
 Unsigned testing b0482a2 updates the web model cache when the full notes change and bounds long skipped-version input. Dashboard typecheck and four focused summary tests passed. Actual local model generation remains unverified. No new builds or deployment.
 
 Next run the isolated dashboard exercise for the /items page and single-address-book contact linking with synthetic fixtures. Cover the unavailable-model and skipped-release summary paths in the mounted dashboard and real model availability where supported. Continue the open viewer, translation, offline, native protection, queue audit and device work above. Recheck the appliance feed inventory after the SSH timeouts. Do not mix the old native runtime with new native modules. Synchronize version, changelog, SDK and skill before paired builds and deployment.
+
+### 19 December 2026 · AUTHN-353 / 346 · Contributor checkpoint · Partially completed
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/items-contacts-summary-checks`. No builds, deployment or promotion.
+
+- New `apps/dashboard/scripts/check-items-contacts.mjs` covers /items in isolated Chrome. 23 steps passed: Mark as here confirmation, a single foreground location request, the opt-in OpenStreetMap preview, save, denied location, clear, history, and an offline read-only view that excludes friends' items and makes no requests. It also covers single-address-book contact linking: only the first book is read, duplicates are disabled, and link, unlink and the empty-book message work.
+- New `apps/dashboard/scripts/check-release-summary.mjs` covers skipped-release summaries (1.10.0 → 1.11.0). 15 steps passed with no model, an unavailable model, a failing model and a working model, plus the What's new dialog. None showed a misleading model message next to a usable summary. `--native` reports this Chrome's own model: in headless Chrome 158, `Summarizer.availability()` never resolved, so the release-notes sentence stayed visible and the button stayed on "Summarizing…". Actual local model generation remains unverified.
+- 20 tracked-item location, sharing and alert strings now come from the locale catalog in all six languages, with a placeholder-preserving test.
+- Contact linking names the address book in use and says when others are ignored (web and native).
+- Dashboard typecheck passed, 117 tests passed, and `check-dashboard-reconnect.mjs` still passes.
+
+Next: native acceptance for map and location bridges and native contact-link text, and a real CardDAV server. The "Synced contact" wording from the request no longer exists in source; confirm whether the current "Link to X-Center contact" copy satisfies it.
