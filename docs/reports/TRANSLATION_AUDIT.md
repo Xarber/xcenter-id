@@ -18,18 +18,20 @@ The scanner uses the TypeScript compiler API. It reports:
 
 Anything inside `accountMessage(...)` is skipped. Text built by string concatenation is not detected, so treat the counts as a floor.
 
-## Progress in this change
+## Progress
 
-- **Translated in all six languages:** tracked items (`TrackedItems.tsx`), the web Friends page, contact linking on web and native, and the on-device contact link. Each new key is covered by `account-locale.test.mjs`, which requires a real translation and preserved `{placeholders}`.
-- **Baseline before this change:** 2245 strings in 103 of 125 screens.
-- **Now:** 2188 strings in 99 of 125 screens.
+- **Baseline:** 2245 strings in 103 of 125 screens.
+- **First batch** (tracked items, Friends, contact linking, Tracked items and Friends titles): down to 2188 in 99 screens.
+- **Second batch** (app shell): the sign-in screen, connection and sign-in errors, page titles, the top bar, sidebar and tab bar, the account-locked and device sign-in screens, the Settings page, the language and theme pickers (web and phone), and the phone app's shell, dialogs and errors. `App.web.tsx` went from 171 to 54 strings and `App.tsx` from 32 to 5.
+- **Now:** 2035 strings in 98 of 125 screens. The scanner misses text inside dialog calls, so the second batch translated more than the count drop shows.
+
+Every new key has all six languages and is covered by `account-locale.test.mjs`, which requires a real translation and preserved `{placeholders}`. Keys where one language legitimately keeps the English word (such as "Passkey" in German) are left out of that check.
 
 ## Remaining by screen
 
 | Screen | Strings |
 | --- | ---: |
 | `NativeSections.tsx` | 237 |
-| `App.web.tsx` | 171 |
 | `AccountSections.web.tsx` | 165 |
 | `LibraryViewer.web.tsx` | 107 |
 | `DeveloperDocumentation.web.tsx` | 85 |
@@ -38,13 +40,13 @@ Anything inside `accountMessage(...)` is skipped. Text built by string concatena
 | `AdminUsers.web.tsx` | 63 |
 | `DeveloperPortal.tsx` | 58 |
 | `MailPage.web.tsx` | 58 |
+| `App.web.tsx` | 54 |
 | `MailboxList.web.tsx` | 45 |
 | `AppFileContainer.web.tsx` | 41 |
 | `ApplicationStorage.web.tsx` | 38 |
 | `ProfilePage.web.tsx` | 38 |
 | `SecureFolderDialog.web.tsx` | 37 |
 | `SdkReference.web.tsx` | 33 |
-| `App.tsx` | 32 |
 | `NativeAdminUsers.tsx` | 32 |
 | `LiveAccount.web.tsx` | 29 |
 | `ApplicationStorage.tsx` | 24 |
@@ -86,7 +88,6 @@ Anything inside `accountMessage(...)` is skipped. Text built by string concatena
 | `NativePdfPreview.tsx` | 9 |
 | `NativeSupport.tsx` | 9 |
 | `PermissionsPage.web.tsx` | 9 |
-| `PreferenceControls.web.tsx` | 9 |
 | `AdminSearch.web.tsx` | 8 |
 | `PublicProfile.web.tsx` | 8 |
 | `ReleaseSummary.web.tsx` | 8 |
@@ -101,6 +102,7 @@ Anything inside `accountMessage(...)` is skipped. Text built by string concatena
 | `DestinationPicker.web.tsx` | 6 |
 | `SharingEditor.tsx` | 6 |
 | `AccountActivity.tsx` | 5 |
+| `App.tsx` | 5 |
 | `LinkedAppPermissions.tsx` | 5 |
 | `LinkedAppPermissions.web.tsx` | 5 |
 | `ListPages.tsx` | 5 |
@@ -130,7 +132,7 @@ Anything inside `accountMessage(...)` is skipped. Text built by string concatena
 
 ## Suggested order
 
-1. Sign-in, navigation and account chrome in `App.web.tsx` and `App.tsx`. Everyone sees these.
+1. ~~Sign-in, navigation and account chrome in `App.web.tsx` and `App.tsx`.~~ Done, except passkey management, the introduction slides and developer tools in those files.
 2. Files and library viewers (`LibraryViewer*`, `AppFileContainer*`, `SecureFolderDialog.web.tsx`).
 3. Mail (`MailPage.web.tsx`, `MailboxList.web.tsx`, `IncomingEmail*`).
 4. Native sections (`NativeSections.tsx`), screen by screen to keep reviews small.

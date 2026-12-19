@@ -1319,3 +1319,5 @@ button.xc-now-playing:focus-visible {
 .xc-single-preview .xc-library-stage {width:100%; min-width:0}
 .xc-single-preview .xc-library-bar {display:none}
 .xc-saved-mark{position:absolute;right:5px;bottom:5px;color:white;filter:drop-shadow(0 1px 3px #000);pointer-events:none}
+/* Keep the sign-in header link clear of the logo when translations run long. */
+.xc-auth header{gap:16px}.xc-auth header>:first-child{flex:none}.xc-auth header .xc-text-link{min-width:0;text-align:end;hyphens:auto;overflow-wrap:break-word}
