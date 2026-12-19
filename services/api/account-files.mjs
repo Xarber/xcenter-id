@@ -1714,7 +1714,13 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           const transfer=transfers.byId.get(row.owner,row.id);
           return transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
         };
-        const info=bytes&&await appPackageDetails(bytes,unpack(row,false).name,readArchive);
+        // Installer metadata can sit deep inside large files; read only those bytes.
+        const readRange=(offset,length)=>{
+          const transfer=transfers.byId.get(row.owner,row.id);
+          if(!transfer?.committed||offset>=row.size)return null;
+          return transfers.readRange(transfer,offset,Math.min(length,row.size-offset));
+        };
+        const info=bytes&&await appPackageDetails(bytes,unpack(row,false).name,readArchive,readRange);
         if(!await stillAuthorized()||guardFile(id))return json(res,404,{error:'File unavailable.'});
         const current=select.get(owner,id);
         if(!current||revision(current)!==revision(row))return json(res,404,{error:'File unavailable.'});

@@ -2,6 +2,8 @@
 import {crc32,inflateRawSync} from 'node:zlib';
 import sharp from 'sharp';
 import {applicationPackage} from './application-package.mjs';
+import {debianPackageDetails,macInstallerDetails,rpmPackageDetails,windowsExecutableDetails} from './installer-metadata.mjs';
+import {androidPackageFields,appleBundleFields,bundlePackageFields,appleIconNames,argbHex,icnsPng,normalizeApplePng,readPlist} from './app-metadata.mjs';
 import {isModelHeader} from './model-library.mjs';
 import {isVectorHeader} from './vector-library.mjs';
 import {mediaType} from './photo-library.mjs';
@@ -271,9 +273,9 @@ export function readZipMember(bytes,entries,name,limit){
 
 export const appPackagePreviewLimit=32*1024*1024;
 
-export async function appPackageDetails(header,name,readArchive){
+export async function appPackageDetails(header,name,readArchive,readRange){
   const info=applicationPackage(header,name);
-  if(!info?.archive)return info;
+  if(info&&!info.archive)return installerDetails(info,header,readArchive,readRange);
   const archive=readArchive?.();
   if(!archive)return info;
   const {entries}=readZipDirectory(archive,{includeLocations:true});
@@ -283,35 +285,104 @@ export async function appPackageDetails(header,name,readArchive){
       const match=/^(?:base\/)?lib\/(arm64-v8a|armeabi-v7a|x86_64|x86|riscv64)\/[^/]+\.so$/.exec(entry.name);
       return match?[match[1]]:[];
     }));
-    return architectures.size?{...info,architecture:[...architectures].sort().join(', ')}:info;
+    const withArchitecture=architectures.size?{...info,architecture:[...architectures].sort().join(', ')}:info;
+    // App bundles keep the base module under base/ as aapt2 protocol buffers.
+    const bundle=info.format!=='APK';
+    const member=(path,limit)=>readZipMember(archive,entries,(bundle?'base/':'')+path,limit);
+    const read=bundle?bundlePackageFields:androidPackageFields;
+    const android=read(member(bundle?'manifest/AndroidManifest.xml':'AndroidManifest.xml',2*1024*1024),
+      member(bundle?'resources.pb':'resources.arsc',24*1024*1024),member);
+    if(!android)return withArchitecture;
+    const icon=await androidIcon(android.icon,member);
+    return {...withArchitecture,...android.fields,...(icon?{icon}:{})};
   }
 
   const appleBundle=entries.find(entry=>/^(?:Payload\/[^/]+\.app\/|[^/]+\.app\/Contents\/)Info\.plist$/.test(entry.name));
   if(!appleBundle)return info;
-  const plist=readZipMember(archive,entries,appleBundle.name,64*1024)?.toString('utf8');
-  if(!plist||!plist.includes('<plist'))return info;
-  const key=name=>new RegExp('<key>\\s*'+name+'\\s*</key>\\s*<string>([^<]{0,800})</string>').exec(plist)?.[1]?.trim();
-  const iconList=/<key>\s*CFBundleIconFiles\s*<\/key>\s*<array>([\s\S]{1,2000}?)<\/array>/.exec(plist)?.[1]??'';
-  const iconStem=[key('CFBundleIconFile'),...[...iconList.matchAll(/<string>([^<]+)<\/string>/g)].map(match=>match[1])]
-    .find(value=>value&&/^[a-z0-9_.-]{1,100}$/i.test(value))?.replace(/\.png$/i,'');
+  const plist=readPlist(readZipMember(archive,entries,appleBundle.name,256*1024));
+  if(!plist)return info;
+  const icon=await appleIcon(appleIconNames(plist),appleBundle.name.slice(0,-'Info.plist'.length),entries,archive);
+  return {...info,...appleBundleFields(plist),...(icon?{icon}:{})};
+}
+
+const installerReaders=new Map([
+  ['Portable Executable',windowsExecutableDetails],['Debian package',debianPackageDetails],
+  ['RPM package',rpmPackageDetails],['Installer package',macInstallerDetails],
+]);
+
+// Installers that are not ZIP archives. RPM headers and the Debian control
+// archive sit at the start of the file. Installer resources of Windows programs
+// sit in the program image near the start, ahead of any appended payload. A
+// macOS package keeps its Distribution file at the end of the heap; it is
+// read as a range.
+async function installerDetails(info,header,readArchive,readRange){
+  const read=installerReaders.get(info.format);
+  if(!read)return info;
+  // Files over the preview limit are read from their first 8 MB. A file
+  // replaced mid-read only loses its details.
+  let details;
+  try{details=read(readArchive?.()??readRange?.(0,8*1024*1024)??header,readRange);}catch{}
+  if(!details)return info;
   let icon;
-  if(iconStem){
-    const folder=appleBundle.name.slice(0,-'Info.plist'.length);
-    const location=entries.find(entry=>{
-      const sibling=entry.name.slice(folder.length);
-      return entry.name.startsWith(folder)&&!sibling.includes('/')&&sibling.startsWith(iconStem)&&/\.png$/i.test(sibling);
-    });
-    const raw=location&&readZipMember(archive,entries,location.name,512*1024);
-    if(raw?.subarray(0,8).toString('hex')==='89504e470d0a1a0a'){
-      try{
-        icon=(await sharp(raw,{limitInputPixels:1024*1024}).resize(128,128,{fit:'inside',withoutEnlargement:true})
-          .png().toBuffer()).toString('base64');
-      }catch{}
+  try{
+    if(details.icon?.png)icon=(await iconPng(details.icon.png)).toString('base64');
+    else if(details.icon?.raw){
+      const {raw,width,height}=details.icon;
+      icon=(await sharp(raw,{raw:{width,height,channels:4}}).resize(128,128,{fit:'inside',withoutEnlargement:true}).png().toBuffer()).toString('base64');
+    }
+  }catch{}
+  return {...info,...(!info.architecture&&details.architecture?{architecture:details.architecture}:{}),...details.fields,...(icon?{icon}:{})};
+}
+
+const iconPixels=1024*1024;
+const iconPng=image=>sharp(image,{limitInputPixels:iconPixels}).resize(128,128,{fit:'inside',withoutEnlargement:true}).png().toBuffer();
+
+// iOS bundles keep icons beside Info.plist (often Apple-optimized PNGs, with
+// @2x/@3x/~ipad suffixes); macOS bundles keep an ICNS file in Resources.
+async function appleIcon(names,folder,entries,archive){
+  const resources=folder.endsWith('/Contents/')?folder+'Resources/':folder;
+  for(const stem of names){
+    const base=stem.replace(/\.(?:png|icns)$/i,'');
+    const candidates=entries.filter(entry=>{
+      if(!entry.name.startsWith(resources)||entry.directory)return false;
+      const sibling=entry.name.slice(resources.length);
+      return !sibling.includes('/')&&sibling.startsWith(base)&&/^(?:@[23]x)?(?:~ip(?:ad|hone))?\.(?:png|icns)$/i.test(sibling.slice(base.length));
+    }).sort((a,b)=>b.size-a.size);
+    for(const candidate of candidates){
+      const raw=readZipMember(archive,entries,candidate.name,1024*1024);
+      const png=/\.icns$/i.test(candidate.name)?icnsPng(raw):normalizeApplePng(raw,iconPixels);
+      if(!png)continue;
+      try{return (await iconPng(png)).toString('base64');}catch{}
     }
   }
-  return {...info,title:key('CFBundleDisplayName')??key('CFBundleName'),version:key('CFBundleShortVersionString')??key('CFBundleVersion'),
-    identifier:key('CFBundleIdentifier'),description:key('CFBundleGetInfoString'),developer:key('NSHumanReadableCopyright'),
-    ...(icon?{icon}:{})};
+  return undefined;
+}
+
+async function androidIcon(icon,member){
+  const image=path=>{
+    if(!/^res\/[A-Za-z0-9_./-]{1,200}\.(?:png|webp)$/.test(path)||path.includes('..'))return null;
+    return member(path,1024*1024);
+  };
+  try{
+    if(icon.bitmap){
+      const raw=image(icon.bitmap);
+      return raw?(await iconPng(raw)).toString('base64'):undefined;
+    }
+    if(!icon.foreground)return undefined;
+    // Adaptive icons: 108dp layers with the visible 72dp centre, drawn on a 128px tile.
+    const size=128,layer=Math.round(size*108/72);
+    const fill=async part=>{
+      if(part?.color!==undefined)return sharp({create:{width:layer,height:layer,channels:4,background:argbHex(part.color)}}).png().toBuffer();
+      const raw=part?.path&&image(part.path);
+      return raw?sharp(raw,{limitInputPixels:iconPixels}).resize(layer,layer,{fit:'cover'}).png().toBuffer():null;
+    };
+    const [background,foreground]=await Promise.all([fill(icon.background),fill(icon.foreground)]);
+    if(!foreground)return undefined;
+    const offset=-Math.round((layer-size)/2);
+    const base=background??await sharp({create:{width:layer,height:layer,channels:4,background:'#ffffff'}}).png().toBuffer();
+    const stacked=await sharp(base).composite([{input:foreground}]).png().toBuffer();
+    return (await sharp(stacked).extract({left:-offset,top:-offset,width:size,height:size}).png().toBuffer()).toString('base64');
+  }catch{return undefined;}
 }
 
 export function folderConversionTarget(entries){

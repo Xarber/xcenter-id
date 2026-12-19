@@ -262,3 +262,65 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/adp-inventory`. D
 - Spot-checked against the code: secure folder keys, lyrics digests and DAV ETags.
 
 Not reviewed: production config file locations, whether the mail and identity `storageKey` values match, how many legacy plaintext rows exist, logs and the temporary-file mount.
+### 19 December 2026 · AUTHN-335 · Real app package details · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/app-package-metadata`. No builds, deployment or promotion.
+
+- **iOS and macOS.** Most real IPAs use a binary `Info.plist` and Apple-optimized (CgBI) PNG icons, which the Apps preview could not read. `app-metadata.mjs` adds bounded readers for binary and XML property lists, CgBI PNGs, `CFBundleIcons` and macOS ICNS icons.
+- **Android.** APK and AAB previews showed only the CPU architectures. They now read the manifest and resource table (binary XML for APKs, aapt2 protocol buffers for app bundles) for the app name, package name and version, and show the launcher icon, including adaptive icons.
+- Checked on two real open-source APKs from F-Droid (Binary Eye and Bubble): correct name, package, version and icon. These APKs are not committed.
+- API suite: 169 pass, 1 skipped (HEVC). 8 new tests cover binary plists, plist cycles, CgBI colour conversion, IPA and macOS icons, APK and AAB resource resolution, adaptive icon layers, and randomised malformed input.
+
+Not verified: a real IPA or AAB (synthetic fixtures only; the AAB field numbers follow aapt2's `Resources.proto`), and the dashboard viewer with these fields on devices.
+
+Review fixes (same branch):
+- Binary plists decode each shared object once and have a 2 MB decoded budget. A 115 KB plist that referenced one 64 KB string 49,000 times used to take about 3 GB of memory.
+- XML plists strip comments, processing instructions and the doctype in one linear pass. Unclosed markers used to take up to 11 s on a 256 KB `Info.plist`.
+- `resources.arsc` type chunks must hold their own offset table, and the table has a total entry budget. Thousands of tiny chunks used to take seconds to minutes.
+- Short `#rgb`/`#argb` colours in app bundles are read.
+- API suite: 170 pass, 1 skipped (HEVC). A new test replays the three crafted inputs with a 1-second limit. The two F-Droid APKs still show the right name, version and icon.
+
+### 19 December 2026 · AUTHN-335 · Installer metadata · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/installer-metadata` (stacked on `claude/app-package-metadata`). No builds, deployment or promotion.
+
+Before, the Apps library showed only the platform, format and architecture for installers that are not ZIP archives. It now shows name, version, developer, description and icon where the format stores them (`services/api/installer-metadata.mjs`):
+- **Windows programs (`.exe`).**
+  - Name, version, company and description come from the version resource. Files with no version strings fall back to the numeric version.
+  - The largest icon is shown. Both PNG icons and classic bitmap icons (1/4/8/24/32-bit, with the transparency mask) are supported.
+- **Debian packages (`.deb`).**
+  - Package, version, maintainer (name only), summary and architecture come from the control file.
+  - The control archive can be compressed with gzip, zstd or xz, or not compressed. Node has no xz decoder, so a small LZMA2 decoder was added (`xz-decode.mjs`). Its output is capped at 4 MB.
+- **RPM packages (`.rpm`).** Name, version-release, vendor or packager, summary and architecture come from the package header.
+- **macOS installer packages (`.pkg`).**
+  - Product archives use the Distribution file: title, identifier, version and host architectures. When packages only declare a placeholder version of 0, the version is taken from the app bundle the package installs.
+  - Component packages use PackageInfo.
+- **Large files.** Files over the 32 MB preview limit are read from their first 8 MB. A `.pkg` keeps its Distribution file at the end, so the transfer store can now return just a byte range (`readRange`), decrypting only the 512 KB chunks that hold it.
+
+Checked against real files:
+- **Windows (`.exe`):** a launcher from Python's packaging tools, and 7-Zip, NuGet, Squirrel, rcedit and signtool from the npm package `electron-winstaller`. Two of these carry icons (8-bit palette and 32-bit alpha), and both rendered correctly.
+- **Debian (`.deb`):** Ubuntu's `hello` (zstd), and test packages built with `dpkg-deb` using xz, gzip and no compression.
+- **RPM:** Fedora 43's `hello`.
+- **macOS (`.pkg`):** the Node.js 22.12 and Python 3.13.1 installers. Only the start of each file and its Distribution file were downloaded, as byte ranges, which exercises the large-file path.
+- **xz:** output matches Python's `lzma` byte for byte, including raw (uncompressed) chunks and unusual LZMA settings. 3000 corrupted streams all fail with an ordinary error within 60 ms.
+
+Tests:
+- The new tests build synthetic EXE, RPM, DEB and xar files in code, so no third-party binaries are added to the repository. The fixtures are two small xz files and a demo `.deb`.
+- They also check that a self-referencing resource directory ends quickly, and that byte-range reads work across chunk boundaries.
+- An independent review found three crafted inputs that blocked the server for seconds to minutes. All three are fixed, and the attacks are now in the tests with a time limit:
+  - RPM headers that repeat one tag 65,536 times over a store with no string terminator;
+  - unclosed tags that made the `.pkg` regexes rescan the document;
+  - xz streams made of thousands of one-byte chunks.
+
+  The fixes:
+  - each RPM tag is read once, from at most 4 KB;
+  - `.pkg` tags are found with `indexOf`, and each block is capped;
+  - xz streams are limited to 4096 chunks.
+
+  Icon decoding is capped at 16 attempts per file, and a file replaced during the read only loses its details. All the attacks now finish within 140 ms in total.
+- API suite: 179 pass, 1 skipped.
+
+Not covered:
+- MSI (the Property table needs the compound file reader from #7).
+- AppImage (needs a squashfs reader).
+- Signatures are not checked. Windows programs whose resources sit beyond the first 8 MB of a file over 32 MB show only the format.
