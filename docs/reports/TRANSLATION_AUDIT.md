@@ -23,7 +23,9 @@ Anything inside `accountMessage(...)` is skipped. Text built by string concatena
 - **Baseline:** 2245 strings in 103 of 125 screens.
 - **First batch** (tracked items, Friends, contact linking, Tracked items and Friends titles): down to 2188 in 99 screens.
 - **Second batch** (app shell): the sign-in screen, connection and sign-in errors, page titles, the top bar, sidebar and tab bar, the account-locked and device sign-in screens, the Settings page, the language and theme pickers (web and phone), and the phone app's shell, dialogs and errors. `App.web.tsx` went from 171 to 54 strings and `App.tsx` from 32 to 5.
-- **Now:** 2035 strings in 98 of 125 screens. The scanner misses text inside dialog calls, so the second batch translated more than the count drop shows.
+- After the second batch: 2035 strings in 98 of 125 screens. The scanner misses text inside dialog calls, so the second batch translated more than the count drop shows.
+- **Third batch** (passkeys, introduction, file viewers): passkey management and email sign-in options on web (`App.web.tsx`) and phone (`NativeSections.tsx`), the passkey cleanup page, the introduction slides (web and phone), both library viewers (`LibraryViewer.web.tsx` 107 → 2, `LibraryViewer.tsx` 66 → 0), and library type names (`libraryLabel`), which other file screens also show. The two strings left in `LibraryViewer.web.tsx` are CSS class names the scanner mistakes for text.
+- **Now:** 1822 strings in 96 of 125 screens.
 
 Every new key has all six languages and is covered by `account-locale.test.mjs`, which requires a real translation and preserved `{placeholders}`. Keys where one language legitimately keeps the English word (such as "Passkey" in German) are left out of that check.
 
@@ -31,16 +33,13 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 
 | Screen | Strings |
 | --- | ---: |
-| `NativeSections.tsx` | 237 |
+| `NativeSections.tsx` | 228 |
 | `AccountSections.web.tsx` | 165 |
-| `LibraryViewer.web.tsx` | 107 |
 | `DeveloperDocumentation.web.tsx` | 85 |
 | `DeveloperPortal.web.tsx` | 81 |
-| `LibraryViewer.tsx` | 66 |
 | `AdminUsers.web.tsx` | 63 |
 | `DeveloperPortal.tsx` | 58 |
 | `MailPage.web.tsx` | 58 |
-| `App.web.tsx` | 54 |
 | `MailboxList.web.tsx` | 45 |
 | `AppFileContainer.web.tsx` | 41 |
 | `ApplicationStorage.web.tsx` | 38 |
@@ -48,6 +47,7 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 | `SecureFolderDialog.web.tsx` | 37 |
 | `SdkReference.web.tsx` | 33 |
 | `NativeAdminUsers.tsx` | 32 |
+| `App.web.tsx` | 29 |
 | `LiveAccount.web.tsx` | 29 |
 | `ApplicationStorage.tsx` | 24 |
 | `MediaPlayer.web.tsx` | 24 |
@@ -93,7 +93,6 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 | `ReleaseSummary.web.tsx` | 8 |
 | `AdminStorageVolumes.web.tsx` | 7 |
 | `AppConfiguration.tsx` | 7 |
-| `PasskeyCleanup.web.tsx` | 7 |
 | `SlideEditor.tsx` | 7 |
 | `AccountActivity.web.tsx` | 6 |
 | `AdminSearch.tsx` | 6 |
@@ -102,12 +101,12 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 | `DestinationPicker.web.tsx` | 6 |
 | `SharingEditor.tsx` | 6 |
 | `AccountActivity.tsx` | 5 |
-| `App.tsx` | 5 |
 | `LinkedAppPermissions.tsx` | 5 |
 | `LinkedAppPermissions.web.tsx` | 5 |
 | `ListPages.tsx` | 5 |
 | `Reauthenticate.web.tsx` | 5 |
 | `AdminStorageDefaults.tsx` | 4 |
+| `App.tsx` | 4 |
 | `ContainerPreferences.web.tsx` | 4 |
 | `DestinationPicker.tsx` | 4 |
 | `Landing.tsx` | 4 |
@@ -118,6 +117,7 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 | `DesktopEnrollment.web.tsx` | 3 |
 | `LibraryModel.tsx` | 3 |
 | `AccountSwitcher.web.tsx` | 2 |
+| `LibraryViewer.web.tsx` | 2 |
 | `MusicIndicator.tsx` | 2 |
 | `TrustBadges.tsx` | 2 |
 | `DownloadMark.tsx` | 1 |
@@ -132,8 +132,8 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 
 ## Suggested order
 
-1. ~~Sign-in, navigation and account chrome in `App.web.tsx` and `App.tsx`.~~ Done, except passkey management, the introduction slides and developer tools in those files.
-2. Files and library viewers (`LibraryViewer*`, `AppFileContainer*`, `SecureFolderDialog.web.tsx`).
+1. ~~Sign-in, navigation and account chrome in `App.web.tsx` and `App.tsx`.~~ Done, except developer tools in those files. Passkey management and the introduction slides followed in the third batch.
+2. Files: ~~library viewers (`LibraryViewer*`)~~ done; still `AppFileContainer*` and `SecureFolderDialog.web.tsx`.
 3. Mail (`MailPage.web.tsx`, `MailboxList.web.tsx`, `IncomingEmail*`).
 4. Native sections (`NativeSections.tsx`), screen by screen to keep reviews small.
 5. Administration and developer documentation last. They have a smaller, English-comfortable audience.

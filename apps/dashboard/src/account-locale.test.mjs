@@ -38,3 +38,36 @@ test('tracked item, friend and contact link messages are translated',()=>{
     }
   }
 });
+
+test('passkey, introduction and library viewer messages are translated',()=>{
+  const keys=[
+    'pkPrefSaved','pkHelp','pkEmailCodes','pkEmailCodesHelp','pkEmailSend','pkEmailSendHelp','pkEmailSendHelpShort','pkOffDefault','pkNeedEmail',
+    'pkNeedEmailShort','pkSignInEmail','pkSignInEmailValue','pkChange','pkChangeEmail','pkVerifiedEmail','pkChooseEmail','pkChooseSignInEmail',
+    'pkSameAddress','pkEmailLimits','pkSave','pkRename','pkRemove','pkConfirmRemoval','pkRevokedSignaled','pkRevokedManual','pkNameSaved','pkName',
+    'pkSaveName','pkAdded','pkAdd','pkAddSecure','pkAddedOn','pkRemoveTitle','pkRemoveBody','pkRemoved','pkRenamed','pcTitle','pcHelp','pcUpdating',
+    'pcUpdate','pcDone','pcManual','pcReturn','inStep','inSkip','inOpenApp','inScreenshotAlt','inOverviewTitle','inOverview','inAppsTitle','inApps',
+    'inPermissionsTitle','inPermissions','inDevTitle','inDev','libPhotos','libMusic','libRecordings','libNotes','libPdfs','libCode','libZip',
+    'libApps','libVector','libSpreadsheets','libPresentations','libModels','libLibrary','libFolder','libAddTo','lvFavoriteFailed',
+    'lvFavoriteRefreshFailed','lvDraftConflict','lvLoadFailed','lvMicUnavailable','lvRecordingFailed','lvNoteFailed','lvSaveChangesFailed',
+    'lvSaveFileFailed','lvPlaybackFailed','lvFormatUnsupported','lvPrepareFailed','lvPlayFailed','lvShuffleFailed','lvEmpty','lvEmptyHelp',
+    'lvEmptyHelpShort','lvItemsOther','lvAllFiles','lvFavoritesOnly','lvNewNote','lvStopSave','lvRecord','lvNoteName','lvNoteNameHint','lvCreateNote',
+    'lvCreate','lvNoFiles','lvNoFavorites','lvLibraryFiles','lvFavoriteFile','lvFavorite','lvRenameFailed','lvFileName','lvConfirmRename','lvConfirm',
+    'lvCancelRename','lvBackToFiles','lvBackToLibrary','lvRemoveFavorite','lvAddFavorite','lvUseScroll','lvWrapLong','lvScroll','lvWrap','lvRename',
+    'lvRenameName','lvShare','lvShareName','lvMove','lvMoveName','lvCopiedCode','lvCopyCode','lvCopy','lvExitFull','lvFull','lvDownload',
+    'lvDownloading','lvRemoveLocal','lvKeepDownloaded','lvReplace','lvReplaceName','lvReplaceFile','lvDeleteName','lvShowArtwork','lvShowLyrics',
+    'lvSeek','lvPosition','lvShuffle','lvPrevTrack','lvNextTrack','lvPrevious','lvNext','lvPlay','lvRepeatOff','lvRepeatAll','lvRepeatOne',
+    'lvAirPlay','lvMute','lvUnmute','lvOpeningCopy','lvPrevDoc','lvOpenTab','lvNextDoc','lvVectorPreview','lvLoadingVector','lvZoomOut','lvResetZoom',
+    'lvZoomIn','lvAppDetails','lvReadingApp','lvPlatform','lvPackageFormat','lvBundleId','lvPublisher','lvAppUnavailable','lvReadingArchive',
+    'lvEntriesOne','lvEntriesOther','lvSize','lvCompressed','lvMethod','lvModified','lvEncrypted','lvLoading','lvSave','lvSaving','lvEdit',
+    'lvEditNote','lvEditFile','lvFullEditor','lvEditorLabel','lvFileContents','lvDismissKeyboard','lvFileOptions','lvUnavailableOffline',
+    'lvVectorUnavailable','lvArchiveFailed','lvEmptyFile'];
+  for(const key of keys){
+    const english=accountMessage(key,'missing','en-US');
+    assert.notEqual(english,'missing',key);
+    for(const locale of ['it-IT','es-ES','fr-FR','de-DE','pt-BR']){
+      const translated=accountMessage(key,'missing',locale);
+      assert.notEqual(translated,english,key+' '+locale);
+      for(const slot of english.match(/\{\w+\}/g)??[])assert.ok(translated.includes(slot),key+' '+locale+' keeps '+slot);
+    }
+  }
+});
