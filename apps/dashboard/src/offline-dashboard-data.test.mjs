@@ -59,3 +59,12 @@ test('offline dashboard includes snapshot lists but excludes restore actions and
   assert.equal(saved.items[0].alerts,undefined);
   assert.deepEqual(saved.events,[]);
 });
+
+test('the offline container preference snapshot contains only the two display flags',()=>{
+  const path='file-container-preferences';
+  const display={showAll:true,developerRecords:false};
+  assert.ok(canCacheDashboardRead(path));
+  assert.deepEqual(sanitizeDashboardRead(path,{...display,session:'private'}),display);
+  assert.equal(sanitizeDashboardRead(path,{showAll:true}),null);
+  assert.equal(canCacheDashboardRead('file-containers/records'),false);
+});

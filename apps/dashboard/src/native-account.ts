@@ -31,6 +31,8 @@ export class AccountRequestError extends Error {
 const messages=messageCacheQueue();
 export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal,onlineOnly=false) {
   const revision=messages.revision();
+  const cacheRead=method==='GET'&&canCacheDashboardRead(path)||
+    method==='POST'&&path==='file-container-preferences';
   const scoped=accountCache?.token===token?accountCache:undefined;
   if(offlineMode&&!onlineOnly){
     if(method!=='GET')throw new Error(requiresConnection);
@@ -70,7 +72,7 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
     const folder=data.folder;
     await import('./native-offline-music').then(cache=>cache.forgetProtectedNativeFolder(scoped.owner,token,folder)).catch(()=>{});
   }
-  if(method==='GET'&&canCacheDashboardRead(path)&&scoped&&token&&scoped===accountCache){
+  if(cacheRead&&scoped&&token&&scoped===accountCache){
     const value=sanitizeDashboardRead(path,result);
     const save=async()=>{
       const cache=await import('./native-offline-music');

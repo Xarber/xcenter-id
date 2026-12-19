@@ -4,7 +4,7 @@ import {useEffect,useState} from 'react';
 import {api} from './web-account';
 import {confirmIdentity} from './Reauthenticate.web';
 
-export default function IncomingEmail({updated,addresses}:{updated:()=>Promise<void>;addresses:VerificationAddress[]}){
+export default function IncomingEmail({updated,addresses,embedded=false}:{embedded?:boolean;updated:()=>Promise<void>;addresses:VerificationAddress[]}){
   const confirmAction=useConfirmDialog();
   const [info,setInfo]=useState<VerificationStatus|null>(null);
   const [email,setEmail]=useState('');
@@ -42,8 +42,8 @@ export default function IncomingEmail({updated,addresses}:{updated:()=>Promise<v
     return ()=>{clearInterval(timer);window.removeEventListener('focus',refresh);};
   },[info?.pending?.address,info?.outgoing?.address,draft]);
   if(!info?.enabled&&!info?.canSendLink&&!status&&!addresses.length)return null;
-  return <section className="xc-card xc-pad xc-stack">
-    <h2>Email addresses</h2>
+  return <section className={embedded?'xc-stack':'xc-card xc-pad xc-stack'}>
+    {!embedded&&<h2>Email addresses</h2>}
     <p>Verify an address by opening a link sent to it, or by sending a prepared message from that address.</p>
     <form className="xc-inline-form" onSubmit={event=>{
       event.preventDefault();setBusy(true);setStatus('');

@@ -450,7 +450,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
           queueFavoritesOnly={screen.preview.queueFavoritesOnly}
           onBack={()=>pop(screen.key)} initialFileId={screen.preview.item.id} kind={screen.preview.kind} items={screen.preview.items}
           token={screen.preview.token} mediaPathPrefix={screen.preview.mediaPathPrefix} apiPathPrefix={screen.preview.apiPathPrefix}
-          request={screen.preview.request} keepOffline={screen.preview.keepOffline} canEdit={screen.preview.canEdit} onDownload={screen.preview.onDownload}
+          request={screen.preview.request} previewDownloads={screen.preview.previewDownloads} canEdit={screen.preview.canEdit} onDownload={screen.preview.onDownload}
           onRename={screen.preview.onRename?async(item,name)=>{
             await screen.preview!.onRename!(item,name);
             setScreens(routes=>routes.map(route=>{

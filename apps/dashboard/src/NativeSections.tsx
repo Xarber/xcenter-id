@@ -1095,7 +1095,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {!offline&&specializedLibrary&&folderKind&&<LibraryViewer downloads={downloadsAllowed?downloads:undefined} kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files" request={api} canEdit={!busy}
           selection={selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
           onItemMenu={item=>menuProps(item,false).onLongPress?.()}
-          onOpenPreview={fileNavigation.openPreview?(item,queueFavoritesOnly,queueItems)=>fileNavigation.openPreview!({keepOffline:downloadsAllowed?downloads.toggle:undefined,item,kind:folderKind,items:queueItems??files?.files??[],token,queueFavoritesOnly,
+          onOpenPreview={fileNavigation.openPreview?(item,queueFavoritesOnly,queueItems)=>fileNavigation.openPreview!({previewDownloads:downloadsAllowed?downloads.preview:undefined,item,kind:folderKind,items:queueItems??files?.files??[],token,queueFavoritesOnly,
             draftFolder:folder&&files?.breadcrumbs.at(-1)?.id===folder&&!privateFileView?folder:undefined,
             musicLibraryId:(folderKind==='music'||folderKind==='recordings')&&folder&&
               files?.breadcrumbs.at(-1)?.id===folder&&
@@ -1221,7 +1221,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
                   if(offline)return openLocal(item);
                   if(item.libraryKind==='photos')return setSelectedPhoto(item.id);
                   if(item.libraryKind&&fileNavigation.openPreview)return fileNavigation.openPreview({
-                    keepOffline:downloadsAllowed?downloads.toggle:undefined,standalone:true,item,items:[item],kind:item.libraryKind,token,mediaPathPrefix:'/account/files',
+                    previewDownloads:downloadsAllowed?downloads.preview:undefined,standalone:true,item,items:[item],kind:item.libraryKind,token,mediaPathPrefix:'/account/files',
                     apiPathPrefix:'files',request:api,canEdit:false,onRefresh:refreshFiles,
                     onDownload:f=>void shareDownload('files/'+f.id,f.name,token).catch(report)
                   });

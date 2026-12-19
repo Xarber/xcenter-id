@@ -1,5 +1,5 @@
 const readableSections=new Set([
-  'me','activity','tracked-items','calendar','contacts','devices','connected-apps','apps','data-grants','friends','friends/records',
+  'me','file-container-preferences','activity','tracked-items','calendar','contacts','devices','connected-apps','apps','data-grants','friends','friends/records',
   'files/shared','profile/visibility','username-change','mail/clients','mail/aliases','dav-accounts'
 ]);
 
@@ -15,6 +15,11 @@ export function canCacheDashboardRead(path:string){
 }
 
 export function sanitizeDashboardRead(path:string,result:unknown){
+  if(path==='file-container-preferences'){
+    const prefs=result as {showAll?:unknown;developerRecords?:unknown};
+    if(typeof prefs?.showAll!=='boolean'||typeof prefs.developerRecords!=='boolean')return null;
+    return {showAll:prefs.showAll,developerRecords:prefs.developerRecords};
+  }
   if(path==='tracked-items'){
     const listing=result as {items?:Array<Record<string,unknown>>;apps?:unknown[]};
     if(!Array.isArray(listing?.items)||!Array.isArray(listing.apps))return null;

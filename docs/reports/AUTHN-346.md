@@ -97,3 +97,9 @@ The dashboard suite passed 110 tests and the desktop suite passed 420. Five DAV 
 ### 18 December · Offline carousel and selection
 
 The Files selection list now includes ordinary files independently of the photo viewer queue. Web, desktop and native use the gallery for saved photos and videos. Access still depends on the local copy and its expiry. Two queue tests cover standalone selection and offline filtering. The dashboard suite passed 113 tests, TypeScript passed and the isolated Chrome worker and storage checks passed. The mounted reconnect check in apps/dashboard/scripts/check-dashboard-reconnect.mjs is prepared but unrun. Installed platform behavior remains unverified.
+
+### 19 December · AUTHN-346 and 353
+
+Chrome mounted the Expo development dashboard on loopback with an isolated synthetic account. The reconnect script selected and saved three photos, paged offline, reloaded with the account service unavailable, reopened saved media and verified that reconnect preserved the selected photo and folder. All 14 regular sidebar routes opened online and offline. This exercise found uncached email verification and container settings requests. The corrected test passed, including display and disabling of the saved preference. It serves the app shell locally and exercises simulated API availability. The separate service worker check covers shell caching. Neither establishes physical-device behavior.
+
+Dashboard type checking and 115 tests passed, including preview subscriptions, stale copies and preference filtering. Next verify native preview state, expiry, cancellation and repeated taps across real navigation transitions. UADS-PLAT-001 and UADS-QA-001 remain partially evidenced.

@@ -4,7 +4,7 @@ import SpreadsheetGrid from './SpreadsheetGrid';
 import LyricsPanel from './LyricsPanel';
 import LibraryDocument from './LibraryDocument';
 import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {Pressable,ScrollView,Share,Text,TextInput,View,Keyboard,useColorScheme,Platform,Image,useWindowDimensions} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {useVideoPlayer} from 'expo-video';
@@ -28,7 +28,7 @@ export type NativeLibraryEntry={
   writable?:boolean;
 };
 export type LibraryPreviewArgs={
-  keepOffline?:(item:NativeLibraryEntry)=>void;
+  previewDownloads?:import('./use-native-file-downloads').PreviewDownloads;
   downloads?:ReturnType<typeof import('./use-native-file-downloads').useNativeFileDownloads>;
   standalone?:boolean;
   item:NativeLibraryEntry;kind:LibraryKind;items:NativeLibraryEntry[];
@@ -43,8 +43,24 @@ export type LibraryPreviewArgs={
   onRefresh:()=>Promise<unknown>;
 };
 
-export default function LibraryViewer({downloads,keepOffline,standalone=false,kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory}:{
-  keepOffline?:(item:NativeLibraryEntry)=>void;
+function PreviewDownloadButton({source,item,color}:{
+  source:import('./use-native-file-downloads').PreviewDownloads;item:NativeLibraryEntry;color:string;
+}){
+  const download=useSyncExternalStore(source.subscribe,source.snapshot);
+  if(!download)return null;
+  const saved=download.available(item);
+  const progress=download.progress?.id===item.id?download.progress:undefined;
+  return <Pressable accessibilityRole="button" disabled={!!download.progress}
+    accessibilityState={{busy:!!progress,disabled:!!download.progress}}
+    accessibilityLabel={progress?'Downloading '+Math.floor(100*progress.received/Math.max(1,progress.size))+'%':saved?'Remove local download':'Keep downloaded'}
+    onPress={()=>void download.toggle(item)}
+    style={({pressed})=>({width:44,height:44,alignItems:'center',justifyContent:'center',opacity:pressed?0.55:1})}>
+    {progress||saved?<DownloadMark saved={saved} progress={progress} color={color}/>:<Ionicons name="arrow-down-outline" size={20} color={color}/>}
+  </Pressable>;
+}
+
+export default function LibraryViewer({downloads,previewDownloads,standalone=false,kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory}:{
+  previewDownloads?:import('./use-native-file-downloads').PreviewDownloads;
   downloads?:ReturnType<typeof import('./use-native-file-downloads').useNativeFileDownloads>;
   standalone?:boolean;
   kind:LibraryKind;items:NativeLibraryEntry[];token:string;mediaPathPrefix:string;apiPathPrefix:string;
@@ -846,7 +862,7 @@ export default function LibraryViewer({downloads,keepOffline,standalone=false,ki
             {(canEdit||active.writable)&&onMove&&<Pressable accessibilityRole="button" accessibilityLabel="Move" onPress={()=>onMove(active)} style={{padding:8}}><Ionicons name="folder-open-outline" size={18} color={colors.accent}/></Pressable>}
             {kind==='code'&&<Pressable accessibilityRole="button" accessibilityLabel={copied?'Copied code':'Copy code'} onPress={()=>{void Clipboard.setStringAsync(text);setCopied(true);if(copyTimer.current)clearTimeout(copyTimer.current);copyTimer.current=setTimeout(()=>setCopied(false),2000);}} style={{padding:8}}><Ionicons name={copied?'checkmark':'copy-outline'} size={18} color={colors.accent}/></Pressable>}
             <Pressable accessibilityRole="button" accessibilityLabel="Download" onPress={()=>onDownload(active)} style={{padding:8}}><Ionicons name="share-outline" size={18} color={colors.accent}/></Pressable>
-            {(downloads||keepOffline)&&<Pressable accessibilityRole="button" accessibilityLabel={downloads?.available(active)?'Remove local download':'Keep downloaded'} onPress={()=>void (downloads?.toggle??keepOffline)?.(active)} style={{padding:8}}><Ionicons name="arrow-down-outline" size={18} color={colors.accent}/></Pressable>}
+            {(downloads?.preview??previewDownloads)&&<PreviewDownloadButton source={(downloads?.preview??previewDownloads)!} item={active} color={colors.accent}/>}
             {onReplace&&active.writable&&<Pressable accessibilityRole="button" accessibilityLabel="Replace file" onPress={()=>onReplace(active)} style={{padding:8}}><Ionicons name="cloud-upload-outline" size={18} color={colors.accent}/></Pressable>}
             {onDelete&&<Pressable accessibilityRole="button" accessibilityLabel="Delete" onPress={()=>onDelete(active)} style={{padding:8}}><Ionicons name="trash-outline" size={18} color="#dc2626"/></Pressable>}
           </>}

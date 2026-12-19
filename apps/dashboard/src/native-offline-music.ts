@@ -134,10 +134,10 @@ function verifyDescriptor(value:any,owner:string,folder:string|null,id:string,st
 }
 
 export async function downloadNativeTrack(owner:string,token:string,folder:string|null,id:string,wifiOnly:boolean,
-  onProgress:(received:number,size:number)=>void,favorite=false,storage:'music'|'file'='music'){
+  onProgress:(received:number,size:number)=>void,favorite=false,storage:'music'|'file'='music',operation=new AbortController()){
   if(active.has(owner))throw new Error('An offline download is already running.');
-  const operation=new AbortController();
   const {signal}=operation;
+  signal.throwIfAborted();
   active.set(owner,operation);
   let media:File|undefined,descriptor:File|undefined,art:File|undefined;
   try{

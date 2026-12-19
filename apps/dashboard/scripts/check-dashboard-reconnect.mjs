@@ -11,6 +11,9 @@ import {tmpdir} from 'node:os';
 async function exercise(){
   const folder='12345678-1234-4234-8234-123456789012';
   const owner='12345678-1234-4234-8234-123456789019';
+  const errors=[];
+  window.addEventListener('error',event=>errors.push(String(event.error?.stack||event.message).slice(0,600)));
+  window.addEventListener('unhandledrejection',event=>errors.push(String(event.reason)));
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=42;
   const jpeg=canvas.toDataURL('image/jpeg').split(',')[1];
@@ -20,7 +23,7 @@ async function exercise(){
   const expires=Date.now()+180000;
   const account={id:owner,profile:{username:'synthetic',givenName:'Sample',surname:'Account',hasPicture:false},passkeys:[],emails:[]};
   const album={id:folder,name:'Album',size:bytes.length*3,kind:'photos'};
-  let online=true,blocked=0,probes=0;
+  let online=!sessionStorage.getItem('cold'),blocked=0,probes=0;
   Object.defineProperty(navigator,'onLine',{get:()=>online});
   const transport=window.fetch.bind(window);
   window.fetch=async (url,options)=>{
@@ -28,6 +31,7 @@ async function exercise(){
     if(!target.pathname.startsWith('/account/'))return transport(url,options);
     if(!online){blocked++;throw Error('offline');}
     const path=target.pathname.slice(9);
+    if(path==='file-container-preferences')return Response.json({showAll:true,developerRecords:false});
     if(path==='me'){probes++;return Response.json({account,sessionExpiresAt:expires});}
     if(path==='files'){
       const child=target.searchParams.get('folder')===folder;
@@ -40,28 +44,48 @@ async function exercise(){
       if(target.search)return Response.json({preview:jpeg});
       return new Response(bytes);
     }
-    return Response.json({accounts:[],friends:[],apps:[],events:[],items:[],ok:true});
+    return Response.json({accounts:[],entries:[],sources:[],friends:[],apps:[],events:[],items:[],ok:true,devices:[],requests:[],contacts:[],messages:[],folders:[],grants:[],collections:[],linked:[],sessions:[],outgoing:[],incoming:[],aliases:[],clients:[],total:0});
   };
   localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');
   localStorage.setItem('authnjs.dashboard.lastRelease','1.11.0');
   const get=selector=>document.querySelector(selector);
   const wait=async(name,fn)=>{
     for(let i=0;i<120;i++){
+      if(errors.length)throw Error(name+' '+errors.join(' '));
       const value=fn();
       if(value)return value;
       await new Promise(resolve=>setTimeout(resolve,80));
     }
-    throw Error(name+' | '+document.body.innerText.slice(0,400));
+    throw Error(name+' | '+document.body?.innerText.slice(0,400));
   };
   const button=text=>wait(text,()=>[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===text&&!el.disabled));
-  await wait('online grid',()=>get('.xc-photo-tile img'));
-  (await button('Select')).click();
-  (await button('Select All')).click();
-  (await wait('bulk keep',()=>get('button[aria-label="Keep downloaded"]:not([disabled])'))).click();
-  await wait('all downloads',()=>document.querySelectorAll('.xc-photo-tile [aria-label="Downloaded"]').length===3);
-  online=false;
-  window.dispatchEvent(new Event('offline'));
-  await wait('offline banner',()=>document.body.innerText.includes('Offline ·'));
+  async function visitSidebar(){
+    const links=[...document.querySelectorAll('.xc-side nav a')].map(a=>a.pathname);
+    if(links.length<14)throw Error('Missing sidebar entries');
+    for(const path of links){
+      const link=()=>get('.xc-side nav a[href="'+path+'"]');
+      link().click();
+      await wait(path,()=>link()?.matches('[aria-current="page"]')&&location.pathname===path&&get('.xc-main h1'));
+      await new Promise(resolve=>setTimeout(resolve,200));
+      if(errors.length||!get('.xc-main h1'))throw Error(path+' '+errors.join(' '));
+      if(path==='/settings'){
+        const preference=get('.xc-container-setting-copy')?.parentElement.querySelector('input');
+        if(!preference?.checked||preference.disabled===online)throw Error('Incorrect container preference');
+      }
+      const body=get('.xc-main').innerText;
+      if(/could not load|open this page while connected|something went wrong|unexpected error/i.test(body))throw Error(path+' '+body.slice(-440));
+    }
+  }
+  if(online){
+    await wait('online grid',()=>get('.xc-photo-tile img'));
+    (await button('Select')).click();
+    (await button('Select All')).click();
+    (await wait('bulk keep',()=>get('button[aria-label="Keep downloaded"]:not([disabled])'))).click();
+    await wait('all downloads',()=>document.querySelectorAll('.xc-photo-tile [aria-label="Downloaded"]').length===3);
+    online=false;
+    window.dispatchEvent(new Event('offline'));
+  }
+  await wait('offline banner',()=>document.body?.innerText.includes('Offline ·'));
   const tiles=()=>document.querySelectorAll('.xc-photo-tile');
   await wait('local grid',()=>tiles().length===3&&!tiles()[1].disabled);
   tiles()[1].click();
@@ -69,11 +93,24 @@ async function exercise(){
   get('.xc-photo-right').click();
   await wait('slide change',()=>get('.xc-photo-heading strong')?.textContent===files[2].name);
   if(get('.xc-photo-danger')||blocked)throw Error('offline requests or write controls '+blocked);
+  if(!sessionStorage.getItem('cold')){
+    sessionStorage.setItem('cold','1');
+    location.reload();
+    return new Promise(()=>{});
+  }
   const before=probes;
   online=true;
   window.dispatchEvent(new Event('online'));
-  await wait('reconnect',()=>probes>before&&!document.body.innerText.includes('Offline ·'));
+  await wait('reconnect',()=>probes>before&&!document.body?.innerText.includes('Offline ·'));
+  await new Promise(resolve=>setTimeout(resolve,450));
   if(!location.href.endsWith('/files?folder='+folder)||get('.xc-photo-heading strong')?.textContent!==files[2].name)throw Error('lost route or selection');
+  get('.xc-photo-viewer button[aria-label="Back"]').click();
+  await visitSidebar();
+  online=false;
+  window.dispatchEvent(new Event('offline'));
+  await wait('offline again',()=>document.body?.innerText.includes('Offline ·'));
+  await visitSidebar();
+  if(blocked)throw Error('Uncached account requests '+blocked);
 }
 
 const result=Promise.withResolvers();
@@ -105,7 +142,7 @@ chrome.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),55000);
 try{
   await result.promise;
-  console.log('Chrome passed mounted dashboard bulk download, offline photo paging and reconnect.');
+  console.log('Chrome passed mounted dashboard bulk download, offline photo paging, cold start, reconnect and sidebar navigation.');
 }finally{
   clearTimeout(timer);
   chrome.kill();

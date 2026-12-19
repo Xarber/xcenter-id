@@ -17,6 +17,8 @@ export class AccountApiError extends Error {
 const messages=messageCacheQueue();
 export async function api(path:string, payload?:object, method = payload ? 'POST' : 'GET', signal?:AbortSignal,probe=false) {
   const revision=messages.revision();
+  const cacheRead=method==='GET'&&canCacheDashboardRead(path)||
+    method==='POST'&&path==='file-container-preferences';
   if(probe&&(path!=='me'||method!=='GET'||payload))throw new Error(requiresConnection);
   if(webOffline()&&!probe){
     if(method!=='GET')throw new Error(requiresConnection);
@@ -37,7 +39,7 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
     throw new Error(unavailableOffline);
   }
   const removed=deletedMessageViews(path,method,payload);
-  const offlineBefore=removed.length||canCacheDashboardRead(path)&&method==='GET'&&path!=='me'
+  const offlineBefore=removed.length||cacheRead&&path!=='me'
     ?(await import('./offline-music.web')).offlineVaultOwner():null;
   const response = await fetch('/account/'+path,{ method, signal, cache:'no-store', ...(path==='me'?{headers:{'X-XID-Avatar':'inline'}}:{}), ...(payload ? {
     headers:{'Content-Type':'application/json','X-AuthNJS-Request':'account-consent'},body:JSON.stringify(payload),
@@ -53,7 +55,7 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
     const owner=cache.offlineVaultOwner();
     if(owner)await cache.forgetProtectedWebFolder(owner,payload.folder).catch(()=>{});
   }
-  if(method==='GET'&&canCacheDashboardRead(path)){
+  if(cacheRead){
     const cache=await import('./offline-music.web');
     if(path==='me'&&result?.account?.id&&result.sessionExpiresAt){
       const snapshot=sanitizeDashboardRead(path,result);
