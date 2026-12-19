@@ -9323,3 +9323,14 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/items-contacts-su
 - Dashboard typecheck passed, 117 tests passed, and `check-dashboard-reconnect.mjs` still passes.
 
 Next: native acceptance for map and location bridges and native contact-link text, and a real CardDAV server. The "Synced contact" wording from the request no longer exists in source; confirm whether the current "Link to X-Center contact" copy satisfies it.
+
+### 19 December 2026 · AUTHN-353 · Changelog presentation · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/changelog-friends-polish` (stacked on `claude/items-contacts-summary-checks`). No builds, deployment or promotion.
+
+- What's new (web and native) now shows **Full changelog** (title and sentence per change), then **Summary changelog** (one sentence), in that order at every width. When skipped releases have more than the three highlights, the list is titled **Highlights** and says how many changes are in the full changelog. The dialog button reads **Read all changes**. The new `announcementCoverage` in `release-info.ts` has a unit test.
+- Web summaries stop waiting after 10 seconds when `Summarizer.availability()` never answers, and keep the release-notes sentence. This was seen in headless Chrome 158.
+- `check-release-summary.mjs` now passes 18 steps, including the silent-model case and the dialog headings. Dashboard typecheck passed, 118 tests passed, and `check-items-contacts.mjs` and `check-dashboard-reconnect.mjs` pass. Desktop and 375 px web screenshots were reviewed for skipped (1.10.0) and single (1.10.2) upgrades.
+- Friend contact linking needed no change: "Synced contact" became "Link to X-Center contact", with an explanation, in 9ca4438, and the action already sits beside **Remove friend** on web and native.
+
+Not verified: native What's new layout on devices, and real browser model output.
