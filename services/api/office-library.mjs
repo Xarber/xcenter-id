@@ -4,6 +4,7 @@ import {SaxesParser} from 'saxes';
 import sharp from 'sharp';
 import {readZipDirectory,readZipMember} from './libraries.mjs';
 import {isCompoundFile,previewLegacyPresentation,previewLegacyWorkbook} from './legacy-office.mjs';
+import {builtinFormats,formatSpreadsheetNumber} from './number-format.mjs';
 
 export const officePreviewLimit=32*1024*1024;
 const xmlLimit=1024*1024;
@@ -198,6 +199,19 @@ function previewSpreadsheetXml(bytes,selected){
     rows,truncated,...(Object.keys(formulas).length?{formulas}:{})};
 }
 
+// Number format code for each cell style index (cellXfs order), when the
+// workbook has a readable styles part.
+function workbookFormats(member){
+  let styles;
+  try{styles=parseXml(member('xl/styles.xml'));}catch{return [];}
+  const custom=new Map(descendants(children(styles,'numFmts')[0],'numFmt')
+    .map(node=>[Number(node.attributes.numFmtId),node.attributes.formatCode]));
+  return children(children(styles,'cellXfs')[0],'xf').slice(0,10_000).map(node=>{
+    const id=Number(node.attributes.numFmtId??0);
+    return custom.get(id)??builtinFormats.get(id);
+  });
+}
+
 export function workbookPreview(bytes,name,selected){
   if(isCompoundFile(bytes))return previewLegacyWorkbook(bytes,selected);
   if(/\.(?:xls|xml)$/i.test(name))return previewSpreadsheetXml(bytes,selected);
@@ -217,6 +231,8 @@ export function workbookPreview(bytes,name,selected){
   const location=rel.get(sheets[sheet].attributes['r:id']);
   if(!location?.startsWith('xl/worksheets/'))throw new Error('Worksheet data is unavailable.');
   const sheetData=parseXml(member(location));
+  const date1904=descendants(workbook,'workbookPr').some(node=>['1','true'].includes(node.attributes.date1904));
+  const cellFormats=workbookFormats(member);
   const shared=member('xl/sharedStrings.xml');
   const strings=shared?children(parseXml(shared),'si').map(node=>descendants(node,'t').map(string).join('')):[];
   const formulas={};
@@ -236,6 +252,10 @@ export function workbookPreview(bytes,name,selected){
       if(cell.attributes.t==='s')value=strings[Number(raw)];
       else if(cell.attributes.t==='inlineStr')value=descendants(cell,'t').map(string).join('');
       else if(cell.attributes.t==='b')value=raw==='1'?'TRUE':'FALSE';
+      else if(raw!==undefined&&(!cell.attributes.t||cell.attributes.t==='n')&&raw.trim()!==''&&Number.isFinite(Number(raw))){
+        const code=cellFormats[Number(cell.attributes.s??0)];
+        value=(code&&formatSpreadsheetNumber(Number(raw),code,{date1904}))??raw;
+      }
       else value=raw??(formula?'='+formula:'');
       if(value?.length>2000)truncated=true;
       cells[index]=(value??'').slice(0,2000);
