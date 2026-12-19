@@ -1,3 +1,4 @@
+import {accountLanguage,accountLocale,accountMessage} from './account-locale.ts';
 export const isVideo=(name:string)=>/\.(mp4|m4v|mov|webm)$/i.test(name);
 export const isGif=(name:string)=>/\.gif$/i.test(name);
 export type LibraryKind='library'|'photos'|'music'|'recordings'|'notes'|'pdfs'|'code'|'zip'|'apps'|'vector'|'spreadsheets'|'presentations'|'models';
@@ -8,21 +9,30 @@ export function isLibraryKind(kind?:unknown):kind is LibraryKind{
 
 export function libraryLabel(kind?:string|null){
   switch(kind){
-    case 'photos':return 'Photo library';
-    case 'music':return 'Music library';
-    case 'recordings':return 'Recordings library';
-    case 'notes':return 'Notes library';
-    case 'pdfs':return 'PDF library';
-    case 'code':return 'Code library';
-    case 'zip':return 'ZIP library';
-    case 'apps':return 'Apps library';
-    case 'vector':return 'Vector library';
-    case 'spreadsheets':return 'Spreadsheet library';
-    case 'presentations':return 'Presentation library';
-    case 'models':return '3D model library';
-    case 'library':return 'Library';
-    default:return 'Folder';
+    case 'photos':return accountMessage('libPhotos','Photo library');
+    case 'music':return accountMessage('libMusic','Music library');
+    case 'recordings':return accountMessage('libRecordings','Recordings library');
+    case 'notes':return accountMessage('libNotes','Notes library');
+    case 'pdfs':return accountMessage('libPdfs','PDF library');
+    case 'code':return accountMessage('libCode','Code library');
+    case 'zip':return accountMessage('libZip','ZIP library');
+    case 'apps':return accountMessage('libApps','Apps library');
+    case 'vector':return accountMessage('libVector','Vector library');
+    case 'spreadsheets':return accountMessage('libSpreadsheets','Spreadsheet library');
+    case 'presentations':return accountMessage('libPresentations','Presentation library');
+    case 'models':return accountMessage('libModels','3D model library');
+    case 'library':return accountMessage('libLibrary','Library');
+    default:return accountMessage('libFolder','Folder');
   }
+}
+
+/** The library name for use inside a sentence: English lowercases it, German keeps noun capitals, other languages lowercase the first letter. */
+export function libraryLabelInline(kind?:string|null){
+  const label=libraryLabel(kind);
+  const language=accountLanguage(accountLocale());
+  if(language==='en')return label.toLowerCase();
+  if(language==='de')return label;
+  return label.charAt(0).toLocaleLowerCase(language)+label.slice(1);
 }
 
 export function libraryAccept(kind?:string|null){
@@ -36,7 +46,7 @@ export function libraryAccept(kind?:string|null){
     case 'apps':return '.exe,.msi,.appimage,.deb,.rpm,.apk,.aab,.ipa,.app,.pkg';
     case 'vector':return '.svg,.svgz,.eps,.dxf';
     case 'spreadsheets':return '.csv,.tsv,.xlsx,.ods,.xls,.xml';
-    case 'presentations':return '.pptx,.odp,.slides.md';
+    case 'presentations':return '.pptx,.odp,.ppt,.pps,.key,.slides.md';
     case 'models':return '.stl,.obj,.ply';
     default:return undefined;
   }
