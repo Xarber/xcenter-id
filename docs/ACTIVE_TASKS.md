@@ -131,3 +131,14 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-app-she
 - Dashboard typecheck passed, 119 tests passed (the translation test now covers about 145 more keys), `validate-uads.py` passed, and `check-items-contacts`, `check-release-summary` and `check-dashboard-reconnect` pass. Italian was reviewed by screenshot on sign-in, Settings, /friends and /items; German on sign-in and Settings at 375 px.
 
 Not verified: the phone app on devices. Translations were written without review by native speakers.
+
+### 19 December 2026 · AUTHN-353 / 346 · Offline viewers match online viewers · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-viewers` (stacked on `claude/translate-app-shell`). No builds, deployment or promotion.
+
+- **Same viewer offline.** Offline library folders, and library files opened from ordinary folders, now use the online `LibraryViewer` on web, iOS and Android instead of the reduced offline preview. A shared module (`offline-viewer-reads.ts`) answers the viewer's reads from the verified encrypted download: text, worksheet and slide pages, vector rasters, archive listings, app details and thumbnails. Audio and PDFs open from the saved copy. CSV/TSV worksheets and Markdown decks use a port of the account API's parser, so offline tables match online ones.
+- **Edits sync once online.** Notes, code, CSV/TSV and Markdown decks can be edited offline. Saves go to an encrypted queue in the offline store (`pending-edits.ts`) and are sent on reconnect with the checksum the edit started from. If the file changed or was removed meanwhile, the offline text is uploaded beside it as "name (offline copy)" instead of overwriting.
+- Rename, move, share, delete and favorites stay unavailable offline. Files that weren't downloaded show "Download this file while connected to open this view offline."
+- Dashboard typecheck passed and 131 tests passed (12 new). New `check-offline-viewers.mjs` downloads a spreadsheet library in Chrome, requires identical worksheet and CSV tables offline with no account requests, edits the CSV offline and requires exactly one sync with the original checksum. `check-dashboard-reconnect`, `check-items-contacts` and `check-release-summary` still pass.
+
+Not verified: the native viewer offline on devices (typechecked only), offline music in the native library viewer, and the conflict-copy path against the real API.
