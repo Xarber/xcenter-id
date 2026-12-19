@@ -19,7 +19,10 @@ export function openCompoundFile(bytes){
   const shift=bytes.readUInt16LE(30);
   if(shift!==9&&shift!==12)throw new Error('Unsupported Office file sector size.');
   const size=1<<shift;
-  const miniSize=1<<bytes.readUInt16LE(32);
+  // The format fixes mini sectors at 64 bytes; other values only make
+  // chains longer, so refuse them.
+  if(bytes.readUInt16LE(32)!==6)throw new Error('This Office file is damaged.');
+  const miniSize=64;
   const sectors=Math.floor((bytes.length-size)/size);
   const sector=index=>{
     if(!Number.isSafeInteger(index)||index<0||index>=sectors)throw new Error('This Office file is damaged.');
@@ -47,11 +50,15 @@ export function openCompoundFile(bytes){
     if(index*4+4>fat.length)throw new Error('This Office file is damaged.');
     return fat.readUInt32LE(index*4);
   };
-  const chain=(start,limit,step,read)=>{
+  // Follow a sector chain, stopping once `needed` bytes are read, so a looping
+  // chain can never produce more than the stream's declared size.
+  const chain=(start,limit,step,read,needed=maximumStream)=>{
     const parts=[];
     let total=0;
-    for(let index=start,hops=0;index!==endOfChain;index=step(index),hops++){
-      if(hops>limit)throw new Error('This Office file is damaged.');
+    const visited=new Set();
+    for(let index=start,hops=0;index!==endOfChain&&total<needed;index=step(index),hops++){
+      if(hops>limit||visited.has(index))throw new Error('This Office file is damaged.');
+      visited.add(index);
       const part=read(index);
       parts.push(part);
       total+=part.length;
@@ -70,12 +77,14 @@ export function openCompoundFile(bytes){
   }
   const root=entries.find(entry=>entry.type===5);
   if(!root)throw new Error('This Office file is damaged.');
-  const cutoff=bytes.readUInt32LE(56);
+  if(bytes.readUInt32LE(56)!==4096)throw new Error('This Office file is damaged.');
+  const cutoff=4096;
   let mini;
   const miniStream=()=>{
     if(!mini){
       const miniFat=bytes.readUInt32LE(60)===endOfChain?Buffer.alloc(0):chain(bytes.readUInt32LE(60),sectors,next,sector);
-      const data=chain(root.start,sectors,next,sector).subarray(0,root.size);
+      if(root.size>maximumStream)throw new Error('This Office file is too large to preview.');
+      const data=chain(root.start,sectors,next,sector,root.size).subarray(0,root.size);
       mini={data,next:index=>{
         if(index*4+4>miniFat.length)throw new Error('This Office file is damaged.');
         return miniFat.readUInt32LE(index*4);
@@ -91,19 +100,21 @@ export function openCompoundFile(bytes){
       if(entry.size>maximumStream)throw new Error('This Office file is too large to preview.');
       if(entry.size<cutoff){
         const {data,next:step}=miniStream();
-        const limit=Math.ceil(data.length/miniSize);
+        const limit=Math.ceil(entry.size/miniSize);
         return chain(entry.start,limit,step,index=>{
           if(index<0||(index+1)*miniSize>data.length)throw new Error('This Office file is damaged.');
           return data.subarray(index*miniSize,(index+1)*miniSize);
-        }).subarray(0,entry.size);
+        },entry.size).subarray(0,entry.size);
       }
-      return chain(entry.start,sectors,next,sector).subarray(0,entry.size);
+      return chain(entry.start,Math.ceil(entry.size/size),next,sector,entry.size).subarray(0,entry.size);
     },
   };
 }
 
-function* biffRecords(stream){
-  for(let offset=0;offset+4<=stream.length;){
+const recordBudget=4_000_000;
+function* biffRecords(stream,offset=0){
+  for(let count=0;offset+4<=stream.length;count++){
+    if(count>recordBudget)throw new Error('This workbook is too large to preview.');
     const type=stream.readUInt16LE(offset),length=stream.readUInt16LE(offset+2);
     if(offset+4+length>stream.length)throw new Error('This workbook is damaged.');
     yield {type,offset,data:stream.subarray(offset+4,offset+4+length)};
@@ -166,7 +177,7 @@ function rkValue(rk){
   if(rk&2)value=(rk>>2);
   else{
     const buffer=Buffer.alloc(8);
-    buffer.writeUInt32LE(rk&0xfffffffc,4);
+    buffer.writeInt32LE(rk&~3,4);
     value=buffer.readDoubleLE(0);
   }
   return rk&1?value/100:value;
@@ -178,30 +189,33 @@ export function previewLegacyWorkbook(bytes,selected){
   const file=openCompoundFile(bytes);
   const stream=file.stream('Workbook');
   if(!stream)throw new Error(file.stream('Book')?'Excel 5.0 workbooks cannot be previewed.':'This file has no Excel workbook.');
-  const records=[...biffRecords(stream)];
   const sheets=[],strings=[];
-  for(let i=0;i<records.length;i++){
-    const {type,data}=records[i];
+  let sst=null;
+  const readStrings=()=>{
+    const reader=new Segments(sst.parts);
+    for(let n=0;n<sst.total;n++){
+      try{strings.push(reader.string().slice(0,2000));}catch{break;}
+    }
+    sst=null;
+  };
+  for(const {type,data} of biffRecords(stream)){
+    if(sst){
+      if(type===0x003c){sst.parts.push(data);continue;}
+      readStrings();
+    }
     if(type===0x002f)throw new Error('Encrypted workbooks cannot be previewed.');
     if(type===0x0085&&data.length>=8){
       // Worksheets only (type 0); hidden sheets are skipped as for XLSX.
       if(data[5]===0&&data[4]===0)sheets.push({offset:data.readUInt32LE(0),name:new Segments([data.subarray(6)]).string(1).slice(0,100)});
     }
-    if(type===0x00fc&&data.length>=8){
-      const parts=[data.subarray(8)];
-      while(records[i+1]?.type===0x003c)parts.push(records[++i].data);
-      const total=Math.min(data.readUInt32LE(4),1_000_000);
-      const reader=new Segments(parts);
-      for(let n=0;n<total;n++){
-        try{strings.push(reader.string().slice(0,2000));}catch{break;}
-      }
-    }
+    if(type===0x00fc&&data.length>=8)sst={parts:[data.subarray(8)],total:Math.min(data.readUInt32LE(4),1_000_000)};
     if(type===0x000a&&sheets.length)break;
   }
+  if(sst)readStrings();
   if(!sheets.length)throw new Error('This workbook has no worksheets.');
   const sheet=Number.isSafeInteger(selected)&&selected>=0&&selected<Math.min(sheets.length,100)?selected:0;
-  const start=records.findIndex(record=>record.offset===sheets[sheet].offset);
-  if(start<0||records[start].type!==0x0809)throw new Error('This worksheet is damaged.');
+  const start=sheets[sheet].offset;
+  if(start+4>stream.length||stream.readUInt16LE(start)!==0x0809)throw new Error('This worksheet is damaged.');
   const rows=[],formulas={};
   let truncated=false;
   const put=(row,column,value)=>{
@@ -211,13 +225,15 @@ export function previewLegacyWorkbook(bytes,selected){
     while(cells.length<column)cells.push('');
     cells[column]=String(value).slice(0,2000);
   };
-  let pending=null;
-  for(let i=start+1;i<records.length;i++){
-    const {type,data}=records[i];
+  let pending=null,first=true;
+  // Minimum lengths of the cell records read below; shorter ones are skipped.
+  const minimum={0x00fd:10,0x0203:14,0x027e:10,0x00bd:12,0x0204:9,0x0205:8,0x0006:14,0x0207:3};
+  for(const {type,data} of biffRecords(stream,start)){
+    if(first){first=false;continue;}
     if(type===0x000a)break;
-    if(data.length<6&&type!==0x0207)continue;
-    const row=data.readUInt16LE(0),column=data.length>=4?data.readUInt16LE(2):0;
-    switch(type){
+    if(!(type in minimum)||data.length<minimum[type])continue;
+    const row=type===0x0207?0:data.readUInt16LE(0),column=type===0x0207?0:data.readUInt16LE(2);
+    try{switch(type){
       case 0x00fd:put(row,column,strings[data.readUInt32LE(6)]??'');break;
       case 0x0203:put(row,column,number(data.readDoubleLE(6)));break;
       case 0x027e:put(row,column,number(rkValue(data.readInt32LE(6))));break;
@@ -241,7 +257,7 @@ export function previewLegacyWorkbook(bytes,selected){
       case 0x0207:
         if(pending){put(pending.row,pending.column,new Segments([data]).string());pending=null;}
         break;
-    }
+    }}catch{/* A malformed cell is left empty. */}
   }
   return {sheets:sheets.slice(0,100).map(item=>item.name),sheet,rows,truncated};
 }
@@ -297,21 +313,23 @@ export function previewLegacyPresentation(bytes,selected){
       slides.push(current);
       continue;
     }
-    const text=current&&textAtom(stream,record);
+    const text=current&&current.text.length<100&&textAtom(stream,record);
     if(text)current.text.push(...lines(text));
   }
   if(!slides.length)throw new Error('This presentation has no slides.');
   const capped=slides.slice(0,200);
   const slide=Number.isSafeInteger(selected)&&selected>=0&&selected<capped.length?selected:0;
-  const paragraphs=[...capped[slide].text];
+  const paragraphs=capped[slide].text.slice(0,100);
+  const seen=new Set(paragraphs);
   // Text drawn in shapes is stored in the slide itself rather than the list.
   const offset=persist.get(capped[slide].reference);
   if(offset!==undefined&&offset+8<=stream.length&&stream.readUInt16LE(offset+2)===0x03ee){
     const end=offset+8+stream.readUInt32LE(offset+4);
     if(end>stream.length)throw new Error('This presentation is damaged.');
     for(const record of pptRecords(stream,offset+8,end,1)){
+      if(paragraphs.length>=100)break;
       const text=textAtom(stream,record);
-      if(text)for(const line of lines(text))if(!paragraphs.includes(line))paragraphs.push(line);
+      if(text)for(const line of lines(text))if(!seen.has(line)){seen.add(line);paragraphs.push(line);}
     }
   }
   return {slide,count:capped.length,paragraphs:paragraphs.slice(0,100).map(line=>line.slice(0,2000)),aspect,rectangles:[]};

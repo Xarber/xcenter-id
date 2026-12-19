@@ -98,6 +98,7 @@ test('refuses encrypted, damaged and looping files',()=>{
   assert.throws(()=>previewLegacyWorkbook(encrypted.bytes,0),/Encrypted/);
   const looping=compound([['PowerPoint Document',Buffer.alloc(8)]]);
   looping.bytes.writeUInt32LE(2,512+2*4);
+  // A chain that returns to an earlier sector is refused even inside the declared size.
   assert.throws(()=>openCompoundFile(looping.bytes).stream('PowerPoint Document'),/damaged/);
   assert.throws(()=>openCompoundFile(Buffer.alloc(1024)),/not an Office/);
   assert.throws(()=>previewLegacyWorkbook(compound([['Book',Buffer.alloc(8)]]).bytes,0),/Excel 5\.0/);
@@ -167,4 +168,26 @@ test('shows the first-slide image saved in Keynote documents',async()=>{
   assert.deepEqual([image.format,image.width,image.height],['png',320,180]);
   const plain=await storedZip([['Index/Document.iwa',Buffer.from('iwa')]]);
   await assert.rejects(presentationPreview(plain,0,'Talk.key'),/no preview image/);
+});
+
+test('rejects odd mini-sector settings and reads negative RK values',()=>{
+  const odd=compound([['Workbook',Buffer.alloc(8)]]);
+  odd.bytes.writeUInt16LE(0,32);
+  assert.throws(()=>openCompoundFile(odd.bytes),/damaged/);
+  const cutoff=compound([['Workbook',Buffer.alloc(8)]]);
+  cutoff.bytes.writeUInt32LE(0xffffffff,56);
+  assert.throws(()=>openCompoundFile(cutoff.bytes),/damaged/);
+  // -1.5 and -0.25 as RK (IEEE high word) and an integer RK of -7.
+  const rk=value=>{const b=Buffer.alloc(8);b.writeDoubleLE(value);return (b.readInt32LE(4)&~3)>>>0;};
+  const sheetName=Buffer.concat([Buffer.from([5,0]),Buffer.from('Sheet','latin1')]);
+  const bound=offset=>record(0x0085,Buffer.concat([u32(offset),Buffer.from([0,0]),sheetName]));
+  const globals=offset=>Buffer.concat([record(0x0809,Buffer.alloc(16)),bound(offset),record(0x000a)]);
+  const cells=Buffer.concat([record(0x0809,Buffer.alloc(16)),
+    record(0x027e,Buffer.concat([u16(0),u16(0),u16(0),u32(rk(-1.5))])),
+    record(0x00bd,Buffer.concat([u16(1),u16(0),u16(0),u32(rk(-0.25)),u16(0),u32((((-7)<<2)|2)>>>0),u16(1)])),
+    record(0x00fd,Buffer.alloc(4)),record(0x0207),record(0x000a)]);
+  const offset=globals(0).length;
+  const stream=Buffer.concat([globals(offset),cells]);
+  const {rows}=previewLegacyWorkbook(compound([['Workbook',stream]]).bytes,0);
+  assert.deepEqual(rows,[['-1.5'],['-0.25','-7']]);
 });

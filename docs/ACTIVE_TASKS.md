@@ -131,3 +131,13 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/legacy-office-vie
 - API suite: 166 passed, 1 skipped (the usual HEVC fixture). Dashboard typecheck and 119 tests passed. New `legacy-office.test.mjs` uses a LibreOffice-made `.xls` fixture plus generated `.ppt`, `.xls` and Keynote packages.
 
 Not verified: files saved by Microsoft Office itself (fixtures came from LibreOffice and a generator), and the previews in the installed apps.
+
+Review fixes (same branch):
+- Negative decimal numbers stored as RK or MULRK (for example -1.5) no longer stop a whole `.xls` from previewing.
+- Compound files must use the standard 64-byte mini sectors and 4096-byte cutoff. Sector chains stop at the stream's declared size and refuse revisited sectors, so a crafted file can no longer expand into gigabytes.
+- Workbook records are read lazily with a record budget. A 6 MB stream of empty records now takes 65 MB of memory instead of 367 MB.
+- Short cell records are skipped instead of failing the sheet.
+- PowerPoint slide text is de-duplicated with a set and stops at 100 paragraphs. Before, de-duplication grew quadratically with the number of text atoms.
+- The dashboard file picker for presentation libraries now offers `.key`.
+- API suite passes, with 6 legacy Office tests.
+- Not addressed: presentations saved with PowerPoint's "fast save" may list a slide twice.
