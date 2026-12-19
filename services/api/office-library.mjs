@@ -252,7 +252,7 @@ export function workbookPreview(bytes,name,selected){
       else if(cell.attributes.t==='b')value=raw==='1'?'TRUE':'FALSE';
       else if(raw!==undefined&&(!cell.attributes.t||cell.attributes.t==='n')&&raw.trim()!==''&&Number.isFinite(Number(raw))){
         const code=cellFormats[Number(cell.attributes.s??0)];
-        value=code&&formatSpreadsheetNumber(Number(raw),code,{date1904})||raw;
+        value=(code&&formatSpreadsheetNumber(Number(raw),code,{date1904}))??raw;
       }
       else value=raw??(formula?'='+formula:'');
       if(value?.length>2000)truncated=true;

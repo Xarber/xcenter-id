@@ -36,6 +36,27 @@ test('Spreadsheet number formats show grouping, decimals, percentages and sectio
   assert.equal(format(-0.001,'0.00'),'0.00');
 });
 
+test('Spreadsheet formats match spreadsheet rounding, exponents and empty sections',()=>{
+  assert.equal(format(1.005,'0.00'),'1.01');
+  assert.equal(format(2.675,'0.00'),'2.68');
+  assert.equal(format(12345,'##0.0E+0'),'12.3E+3');
+  assert.equal(format(123456,'##0.0E+0'),'123.5E+3');
+  assert.equal(format(999.96,'##0.0E+0'),'1.0E+3');
+  assert.equal(format(12345,'00.00E+00'),'12.35E+03');
+  assert.equal(format(9.996,'0.00E+00'),'1.00E+01');
+  assert.equal(format(-5,'0;;'),'');
+  assert.equal(format(0,'0;;'),'');
+  assert.equal(format(5,';;;'),'');
+  assert.equal(format(5,'0;;'),'5');
+  assert.equal(format(1234567,'0.0,'),'1234.6');
+  assert.equal(format(1e21,'0'),'1000000000000000000000');
+  assert.equal(format(5,'General" kg"'),'5 kg');
+  assert.equal(format(-5,'General;"("General")"'),'(5)');
+  // Serial 60 is 29 February 1900, which never existed; 61 is 1 March.
+  assert.equal(format(60,'yyyy-mm-dd'),null);
+  assert.equal(format(60.5,'yyyy-mm-dd'),null);
+});
+
 test('Unsupported spreadsheet formats leave the value unchanged',()=>{
   assert.equal(format(5,'[>100]0;0.0'),null);
   assert.equal(format(0.25,'# ?/?'),null);

@@ -129,3 +129,13 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/xlsx-number-forma
 - API suite: 166 pass, 1 skipped (HEVC). New tests cover formatter edge cases, 3000 random format codes, and a LibreOffice-made fixture (`fixtures/number-formats.xlsx`) whose preview matches LibreOffice's own display.
 
 Not verified: workbooks saved by Microsoft Excel. Legacy `.xls` (PR #7) and ODS number formats are not applied yet.
+
+Review fixes (same branch):
+- Fixed decimals round from 15 significant digits, half away from zero, so `1.005` with `0.00` shows `1.01` the way spreadsheets show it. Numbers of 1e21 and above show all their digits instead of exponent form.
+- Exponent formats with more than one integer placeholder now behave like spreadsheets. With 12345, `##0.0E+0` shows `12.3E+3` (engineering style) and `00.00E+00` shows `12.35E+03`. When rounding carries into another digit, the exponent moves up.
+- An empty section hides the value: `0;;` shows nothing for negatives and zero, and `;;;` hides everything. The XLSX preview keeps that empty text instead of falling back to the raw number.
+- A trailing scaling comma after the decimal point (`0.0,`) divides by 1000.
+- Text around `General` is kept, so `General" kg"` shows `5 kg`.
+- Serial 60, the fictional 29 February 1900, keeps its raw value instead of showing the same date as serial 61.
+- East Asian built-in IDs are handled. Those that are dates in every locale (27–31, 36, 50, 51, 54, 57, 58) show as ISO dates, and 32 and 33 show as times. 34, 35, 52, 53, 55 and 56 mean a date in some locales and a time in others, so they keep the raw value.
+- API suite: 167 pass, 1 skipped.

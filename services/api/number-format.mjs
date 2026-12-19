@@ -12,6 +12,11 @@ export const builtinFormats=new Map([
   [20,'h:mm'],[21,'h:mm:ss'],[22,'yyyy-mm-dd h:mm'],
   [37,'#,##0 ;(#,##0)'],[38,'#,##0 ;(#,##0)'],[39,'#,##0.00;(#,##0.00)'],[40,'#,##0.00;(#,##0.00)'],
   [45,'mm:ss'],[46,'[h]:mm:ss'],[47,'mm:ss.0'],[48,'##0.0E+0'],[49,'@'],
+  // East Asian built-ins differ by locale (era years, "年/月/日" text). The
+  // ones that are dates in every locale show as ISO dates, the two that are
+  // always times as times; 34, 35, 52, 53, 55 and 56 are dates in some
+  // locales and times in others, so they keep the raw value.
+  ...[27,28,29,30,31,36,50,51,54,57,58].map(id=>[id,'yyyy-mm-dd']),[32,'h:mm'],[33,'h:mm:ss'],
 ]);
 
 const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -84,13 +89,17 @@ const isDateToken=token=>token.code&&/^(?:y+|m+|d+|h+|s+|\[[hms]+\]|AM\/PM|A\/P)
 function serialDate(serial,date1904){
   const day=86_400_000;
   if(date1904)return Date.UTC(1904,0,1)+serial*day;
-  // Serial 60 is the fictional 29 February 1900; earlier serials are one day off.
-  return serial<61?Date.UTC(1899,11,31)+serial*day:Date.UTC(1899,11,30)+serial*day;
+  // Serial 60 is the fictional 29 February 1900 (no real date to show);
+  // earlier serials are one day off.
+  if(serial>=60&&serial<61)return null;
+  return serial<60?Date.UTC(1899,11,31)+serial*day:Date.UTC(1899,11,30)+serial*day;
 }
 
 function formatDate(value,tokens,date1904){
   if(value<0||value>2_958_466)return null;
-  const time=Math.round(serialDate(value,date1904)/1000)*1000;
+  const base=serialDate(value,date1904);
+  if(base===null)return null;
+  const time=Math.round(base/1000)*1000;
   const date=new Date(time);
   const twelve=tokens.some(token=>token.code==='AM/PM'||token.code==='A/P');
   const hours=date.getUTCHours();
@@ -133,6 +142,23 @@ function formatDate(value,tokens,date1904){
   return out.includes(null)?null:out.join('');
 }
 
+/**
+ * Round a non-negative number to a fixed count of decimals the way a
+ * spreadsheet does: from its 15 significant digits, half away from zero, so
+ * 1.005 shows as 1.01 and 1e21 shows every digit instead of exponent form.
+ */
+export function fixedDecimal(number,decimals){
+  if(number===0)return {whole:'0',fraction:'0'.repeat(decimals)};
+  const [mantissa,power]=number.toExponential(14).split('e');
+  const digits=BigInt(mantissa.replace('.',''));
+  const shift=Number(power)-14+decimals;
+  let scaled;
+  if(shift>=0)scaled=digits*10n**BigInt(shift);
+  else{const divisor=10n**BigInt(-shift);scaled=(digits+divisor/2n)/divisor;}
+  const text=scaled.toString().padStart(decimals+1,'0');
+  return {whole:text.slice(0,text.length-decimals),fraction:text.slice(text.length-decimals)};
+}
+
 function formatNumber(value,tokens,negativeSign){
   const digit=token=>token.code!==undefined&&/^[0#?.,]$/.test(token.code);
   const first=tokens.findIndex(digit);
@@ -148,28 +174,45 @@ function formatNumber(value,tokens,negativeSign){
   const pattern=tokens.slice(first,last+1);
   if(pattern.some(token=>!digit(token)))return null;
   const text=pattern.map(token=>token.code).join('');
-  const [integerPattern,decimalPattern='']=text.split('.');
-  const scale=(/,+$/.exec(integerPattern)?.[0].length)??0;
-  const integerDigits=integerPattern.slice(0,integerPattern.length-scale);
+  // Commas at the very end (before or after the point) divide by 1000 each.
+  const scale=(/,+$/.exec(text)?.[0].length)??0;
+  const [integerPattern,decimalPattern='']=text.slice(0,text.length-scale).split('.');
+  const integerDigits=integerPattern;
   const grouping=integerDigits.includes(',');
   const minimumInteger=(integerDigits.match(/0/g)??[]).length;
   const minimumDecimals=(decimalPattern.match(/0/g)??[]).length;
-  const maximumDecimals=(decimalPattern.match(/[0#?]/g)??[]).length;
+  const maximumDecimals=Math.min((decimalPattern.match(/[0#?]/g)??[]).length,30);
+  const trim=(whole,fraction)=>{
+    while(fraction.length>minimumDecimals&&fraction.endsWith('0'))fraction=fraction.slice(0,-1);
+    return {whole,fraction};
+  };
+  const point=fraction=>fraction||decimalPattern.includes('.')&&maximumDecimals&&minimumDecimals?'.'+fraction:'';
   const percents=tokens.filter(token=>token.code==='%').length;
   let number=Math.abs(value)*100**percents/1000**scale;
   let body;
   if(exponent){
     const afterExponent=tokens.slice(exponentAt+1).filter(token=>/^[0#]$/.test(token.code??'')).length;
-    const [mantissa,power]=number.toExponential(maximumDecimals).split('e');
-    const sign=Number(power)<0?'-':exponent.code==='E+'?'+':'';
-    body=mantissa+'E'+sign+String(Math.abs(Number(power))).padStart(Math.max(1,afterExponent),'0');
+    // More than one integer placeholder: "##0.0E+0" keeps the exponent a
+    // multiple of three (engineering), "00.00E+00" shows two integer digits.
+    const places=Math.max(1,(integerDigits.match(/[0#?]/g)??[]).length);
+    const engineering=places>1&&/[#?]/.test(integerDigits);
+    const exponentFor=magnitude=>engineering?Math.floor(magnitude/places)*places:magnitude-(places-1);
+    let power=number===0?0:exponentFor(Math.floor(Math.log10(number)));
+    let parts=fixedDecimal(number/10**power,maximumDecimals);
+    // Rounding can carry into a new digit (9.96 -> 10.0): move to the next exponent.
+    if(number!==0&&parts.whole.length>places){
+      power=exponentFor(Math.floor(Math.log10(number))+1);
+      parts=fixedDecimal(number/10**power,maximumDecimals);
+    }
+    const {whole,fraction}=trim(parts.whole,parts.fraction);
+    const sign=power<0?'-':exponent.code==='E+'?'+':'';
+    body=whole.padStart(minimumInteger,'0')+point(fraction)+'E'+sign+String(Math.abs(power)).padStart(Math.max(1,afterExponent),'0');
   }else{
-    let [whole,fraction='']=number.toFixed(Math.min(maximumDecimals,20)).split('.');
-    while(fraction.length>minimumDecimals&&fraction.endsWith('0'))fraction=fraction.slice(0,-1);
+    let {whole,fraction}=trim(...Object.values(fixedDecimal(number,maximumDecimals)));
     if(whole==='0'&&minimumInteger===0)whole='';
     whole=whole.padStart(minimumInteger,'0');
     if(grouping)whole=whole.replace(/\B(?=(\d{3})+(?!\d))/g,',');
-    body=whole+(fraction||decimalPattern.includes('.')&&maximumDecimals&&minimumDecimals?'.'+fraction:'');
+    body=whole+point(fraction);
     if(!body)body='0';
   }
   const render=part=>part.map(token=>token.literal??(token.code==='%'?'%':'')).join('');
@@ -188,11 +231,18 @@ export function formatSpreadsheetNumber(value,code,{date1904=false}={}){
   if(/^general$/i.test(code.trim()))return generalNumber(value);
   const sections=splitSections(code);
   let section=sections[0],negativeSign=true;
-  if(value<0&&sections.length>1&&sections[1]!==''){section=sections[1];negativeSign=false;}
-  else if(value===0&&sections.length>2&&sections[2]!=='')section=sections[2];
+  if(value<0&&sections.length>1){section=sections[1];negativeSign=false;}
+  else if(value===0&&sections.length>2)section=sections[2];
+  // An empty section hides the value ("0;;" shows nothing for negatives and zero).
+  if(section==='')return '';
   const tokens=tokenize(section);
   if(!tokens||tokens.some(token=>token.code==='@'))return null;
-  if(tokens.some(token=>token.code==='general'))return generalNumber(value);
+  if(tokens.some(token=>token.code==='general')){
+    // "General" with text around it: keep the text.
+    if(tokens.some(token=>token.code!==undefined&&token.code!=='general'))return generalNumber(value);
+    const shown=generalNumber(negativeSign?value:Math.abs(value));
+    return tokens.map(token=>token.literal??shown).join('');
+  }
   try{
     if(tokens.some(isDateToken)){
       if(tokens.some(token=>token.code&&/^[0#?,%]$/.test(token.code)))return null;
