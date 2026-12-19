@@ -324,3 +324,12 @@ Not covered:
 - MSI (the Property table needs the compound file reader from #7).
 - AppImage (needs a squashfs reader).
 - Signatures are not checked. Windows programs whose resources sit beyond the first 8 MB of a file over 32 MB show only the format.
+### 19 December 2026 · AUTHN-178 · Leftover decrypted media cleanup · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/media-temp-cleanup`. No builds, deployment or promotion.
+
+- The ADP inventory (PR #9) found that HEIC, video and audio processing writes decrypted originals to `mkdtemp` directories that are removed only in `finally`, so a crash can leave plaintext in tmp. The repository does not define a private tmp mount for the service.
+- New `temp-sweep.mjs` runs at account server startup and every hour. It removes `xid-media-`, `xid-heic-` and `xid-audio-metadata-` directories older than 15 minutes. It only touches real directories owned by the server's user and never follows links. The longest media job times out after 2 minutes.
+- API suite: 162 pass, 1 skipped (HEVC), including a new sweep test (age, prefixes, links, plain files, other owners).
+
+Not verified: the production tmp mount. A private or tmpfs mount for the service would still be the stronger fix.
