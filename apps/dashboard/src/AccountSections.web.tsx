@@ -47,7 +47,7 @@ import { AdminSupport } from './Support.web';
 import { accountMessage } from './account-locale';
 import type { Friend } from './friends-model';
 import { formatBytes, storageCategories } from './storage-summary';
-import { Archive, BookOpen, Code2, FileText, Image as PhotoIcon, Library, Mic, Music, Ellipsis, Share2, Star, StarOff, ChevronLeft, ChevronRight, Database, Download, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, EyeOff, LockKeyhole, Settings2, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
+import { HardDriveDownload, Archive, BookOpen, Code2, FileText, Image as PhotoIcon, Library, Mic, Music, Ellipsis, Share2, Star, StarOff, ChevronLeft, ChevronRight, Database, Download, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, EyeOff, LockKeyhole, Settings2, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
 import { Fragment as FileTableRows, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent, type MouseEvent } from 'react';
 import {webOffline, AccountApiError, api, fileAsBase64, type Account } from './web-account';
 
@@ -806,7 +806,7 @@ export function FilesPage({
         <span role="status">{picked.length} selected</span>
         {downloadsAllowed&&!offline&&<button className="xc-file-icon" aria-label="Keep downloaded" title="Keep downloaded"
           disabled={!fileOnly||!picked.length||!!downloads.progress||selection.working}
-          onClick={()=>{const ids=visible.filter(file=>selection.selection?.has(file.id)&&!localCopy(file)).map(f=>f.id);selection.cancel();void downloads.download(ids);}}><Download size={18}/></button>}
+          onClick={()=>{const ids=visible.filter(file=>selection.selection?.has(file.id)&&!localCopy(file)).map(f=>f.id);selection.cancel();void downloads.download(ids);}}><HardDriveDownload size={18}/></button>}
         <button className="xc-button xc-secondary" disabled={!canMutateSelection||selection.working} onClick={()=>void api('files/destinations').then(result=>{setDestinations(result.folders);setBulkAction('move');}).catch(error=>setStatus(notice(error)))}>Move</button>
         <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||insideSecure||selection.working} onClick={()=>void api('friends').then(result=>{setFriends(result.friends);setBulkAction('share');}).catch(error=>setStatus(notice(error)))}>Share</button>
         <button className="xc-button xc-secondary" disabled={!picked.length||!fileOnly||selection.working} onClick={()=>{for(const item of picked){const link=document.createElement('a');link.href='/account/'+selectionPath(item);link.download=item.name;document.body.append(link);link.click();link.remove();}}}>Download</button>

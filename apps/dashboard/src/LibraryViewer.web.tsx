@@ -6,6 +6,7 @@ import LyricsPanel from './LyricsPanel.web';
 import LibraryDocument from './LibraryDocument.web';
 import {nextPlaybackRepeat,playbackStep,reconcilePlaybackOrder,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue';
 import {useEffect,useRef,useState,type CSSProperties,type HTMLAttributes} from 'react';
+import {HardDriveDownload} from 'lucide-react';
 import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronLeft,ChevronRight,Code2,Copy,Download,FileText,Folder,FolderInput,Library,Maximize2,Mic,Minimize2,Music,Pause,Pencil,Play,Plus,Share2,Shuffle,Repeat,Repeat1,SkipBack,SkipForward,Square,Star,Trash2,Volume2,VolumeX,WrapText,X} from 'lucide-react';
 import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,hasLibraryTextEditor,libraryLabel,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {api} from './web-account';
@@ -758,7 +759,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
                 aria-label={downloadState(active)==='downloaded'?'Remove local download':'Keep downloaded'}
                 title={downloadState(active)==='downloaded'?'Remove local download':'Keep downloaded'}
                 onClick={()=>void (downloadState(active)==='downloaded'?offlineDownloads.remove(active.id):offlineDownloads.download([active.id]))}>
-                {downloadState(active)==='downloaded'||offlineDownloads.progress?.id===active.id?<DownloadMark downloads={offlineDownloads} file={active}/>:<Download size={16}/>}
+                {downloadState(active)==='downloaded'||offlineDownloads.progress?.id===active.id?<DownloadMark downloads={offlineDownloads} file={active}/>:<HardDriveDownload size={16}/>}
               </button>}
               {onReplace&&active.writable&&<button type="button" className="xc-file-icon" aria-label={'Replace '+active.name} onClick={()=>onReplace(active)}>Replace</button>}
               {onDelete&&<button type="button" className="xc-file-icon" aria-label={'Delete '+active.name} title="Delete" onClick={()=>onDelete(active)}><Trash2 size={16}/></button>}
