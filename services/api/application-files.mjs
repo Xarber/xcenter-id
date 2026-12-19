@@ -444,8 +444,8 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           const {transfer,metadata}=committed(row);
           const bytes=transfers.read(transfer).next().value;
           const app=bytes&&await appPackageDetails(bytes,metadata.name,()=>
-            row.size<=appPackagePreviewLimit?Buffer.concat([...transfers.read(transfer)]):null
-          );
+            row.size<=appPackagePreviewLimit?Buffer.concat([...transfers.read(transfer)]):null,
+          (offset,length)=>offset<row.size?transfers.readRange(transfer,offset,Math.min(length,row.size-offset)):null);
           if(!app)return respond(415,{error:'Application metadata unavailable.'});
           if(!await live())return respond(404,hidden);
           const current=file.get(owner,client,fileId,Number(browseableOnly||canReadPrivate?.()===false));

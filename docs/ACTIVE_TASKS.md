@@ -137,3 +137,37 @@ Review fixes (same branch):
 - `resources.arsc` type chunks must hold their own offset table, and the table has a total entry budget. Thousands of tiny chunks used to take seconds to minutes.
 - Short `#rgb`/`#argb` colours in app bundles are read.
 - API suite: 170 pass, 1 skipped (HEVC). A new test replays the three crafted inputs with a 1-second limit. The two F-Droid APKs still show the right name, version and icon.
+
+### 19 December 2026 · AUTHN-335 · Installer metadata · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/installer-metadata` (stacked on `claude/app-package-metadata`). No builds, deployment or promotion.
+
+Before, the Apps library showed only the platform, format and architecture for installers that are not ZIP archives. It now shows name, version, developer, description and icon where the format stores them (`services/api/installer-metadata.mjs`):
+- **Windows programs (`.exe`).**
+  - Name, version, company and description come from the version resource. Files with no version strings fall back to the numeric version.
+  - The largest icon is shown. Both PNG icons and classic bitmap icons (1/4/8/24/32-bit, with the transparency mask) are supported.
+- **Debian packages (`.deb`).**
+  - Package, version, maintainer (name only), summary and architecture come from the control file.
+  - The control archive can be compressed with gzip, zstd or xz, or not compressed. Node has no xz decoder, so a small LZMA2 decoder was added (`xz-decode.mjs`). Its output is capped at 4 MB.
+- **RPM packages (`.rpm`).** Name, version-release, vendor or packager, summary and architecture come from the package header.
+- **macOS installer packages (`.pkg`).**
+  - Product archives use the Distribution file: title, identifier, version and host architectures. When packages only declare a placeholder version of 0, the version is taken from the app bundle the package installs.
+  - Component packages use PackageInfo.
+- **Large files.** Files over the 32 MB preview limit are read from their first 8 MB. A `.pkg` keeps its Distribution file at the end, so the transfer store can now return just a byte range (`readRange`), decrypting only the 512 KB chunks that hold it.
+
+Checked against real files:
+- **Windows (`.exe`):** a launcher from Python's packaging tools, and 7-Zip, NuGet, Squirrel, rcedit and signtool from the npm package `electron-winstaller`. Two of these carry icons (8-bit palette and 32-bit alpha), and both rendered correctly.
+- **Debian (`.deb`):** Ubuntu's `hello` (zstd), and test packages built with `dpkg-deb` using xz, gzip and no compression.
+- **RPM:** Fedora 43's `hello`.
+- **macOS (`.pkg`):** the Node.js 22.12 and Python 3.13.1 installers. Only the start of each file and its Distribution file were downloaded, as byte ranges, which exercises the large-file path.
+- **xz:** output matches Python's `lzma` byte for byte, including raw (uncompressed) chunks and unusual LZMA settings. 3000 corrupted streams all fail with an ordinary error within 60 ms.
+
+Tests:
+- The new tests build synthetic EXE, RPM, DEB and xar files in code, so no third-party binaries are added to the repository. The fixtures are two small xz files and a demo `.deb`.
+- They also check that a self-referencing resource directory ends quickly, and that byte-range reads work across chunk boundaries.
+- API suite: 178 pass, 1 skipped.
+
+Not covered:
+- MSI (the Property table needs the compound file reader from #7).
+- AppImage (needs a squashfs reader).
+- Signatures are not checked. Windows programs whose resources sit beyond the first 8 MB of a file over 32 MB show only the format.
