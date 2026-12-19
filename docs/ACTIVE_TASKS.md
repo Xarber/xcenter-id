@@ -119,3 +119,13 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/items-page-and-qu
 - Dashboard typecheck passed, 119 tests passed, `validate-uads.py` passed, and `check-items-contacts`, `check-release-summary` and `check-dashboard-reconnect` pass. Desktop and 375 px web screenshots were reviewed.
 
 Not verified: the native tracked-items layout on devices, and native translations on devices. Translations were written without review by native speakers.
+
+### 19 December 2026 · AUTHN-338 · XLSX number formats · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/xlsx-number-formats`. No builds, deployment or promotion.
+
+- XLSX previews ignored number formats, so dates showed as serial numbers (46375), percentages as fractions (0.255) and floating-point noise was visible (0.30000000000000004).
+- New `number-format.mjs` applies each cell's format from `xl/styles.xml`. It covers dates and times, elapsed times, percentages, decimals, thousands separators, scientific notation, currency, literal text, and negative and zero sections. It honours `date1904`. Formats it cannot show faithfully (conditions, fractions) keep the plain value.
+- API suite: 166 pass, 1 skipped (HEVC). New tests cover formatter edge cases, 3000 random format codes, and a LibreOffice-made fixture (`fixtures/number-formats.xlsx`) whose preview matches LibreOffice's own display.
+
+Not verified: workbooks saved by Microsoft Excel. Legacy `.xls` (PR #7) and ODS number formats are not applied yet.
