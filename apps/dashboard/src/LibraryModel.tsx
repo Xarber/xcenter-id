@@ -3,7 +3,7 @@ import {shadeMaterial,type Surface} from './model-material';
 import {Image} from 'expo-image';
 import {AppState,PanResponder,Pressable,Text,View} from 'react-native';
 
-export type ModelDocument={format:string;dimensions:number[];faces:number;triangles:number[][][];colors?:(number[]|null)[];surfaces?:(Surface|null)[];animation?:{duration:number;frames:number[][][][]}};
+export type ModelDocument={format:string;textured?:boolean;dimensions:number[];faces:number;triangles:number[][][];colors?:(number[]|null)[];surfaces?:(Surface|null)[];animation?:{duration:number;frames:number[][][][]}};
 
 const initial={yaw:.75,pitch:-.42,zoom:1,x:0,y:0};
 type Camera=typeof initial;
@@ -30,7 +30,7 @@ function modelImage(model:ModelDocument,camera:Camera,frame:number){
     return {points,depth:(a[2]+b[2]+c[2])/3,rgb,opacity:material?.[3]??1};
   }).sort((a,b)=>a.depth-b.depth);
   const paths=faces.map(({points,rgb,opacity})=>
-    '<polygon points="'+points+'" fill="rgb('+rgb.join(',')+')" opacity="'+opacity+'" stroke="#162b39" stroke-width=".5"/>').join('');
+    '<polygon points="'+points+'" fill="rgb('+rgb.join(',')+')" opacity="'+opacity+'" stroke="'+(model.textured?'rgb('+rgb.join(',')+')':'#162b39')+'" stroke-width=".5"/>').join('');
   return 'data:image/svg+xml;base64,'+btoa('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">'+paths+'</svg>');
 }
 

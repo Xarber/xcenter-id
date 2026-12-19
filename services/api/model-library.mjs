@@ -125,11 +125,11 @@ function parsePly(text){
   return triangles;
 }
 
-export function previewModel(bytes,name){
+export function previewModel(bytes,name,textureData){
   if(bytes.length>modelPreviewLimit)throw new Error('Model exceeds the 4 MB preview limit.');
   const format=/\.glb$/i.test(name)?'GLB':/\.obj$/i.test(name)?'OBJ':/\.ply$/i.test(name)?'PLY':'STL';
   const decode=()=>new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-  const glb=format==='GLB'?parseGlb(bytes,{preview:true}):null;
+  const glb=format==='GLB'?parseGlb(bytes,{preview:true,textures:!!textureData}):null;
   const faces=glb?.faces??(format==='OBJ'?parseObj(decode()):format==='PLY'?parsePly(decode()):parseStl(bytes));
   if(!faces.length)throw new Error('This model has no faces to preview.');
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
@@ -147,6 +147,10 @@ export function previewModel(bytes,name){
   const indices=Array.from({length},(_,index)=>Math.floor(index*faces.length/length));
   const normalize=mesh=>indices.map(index=>mesh[index]
     .map(vertex=>vertex.map((component,axis)=>Number(((component-center[axis])*2/scale).toFixed(5)))));
+  if(textureData&&glb){
+    textureData.images=glb.images;
+    textureData.mapping=indices.map(index=>glb.mapping[index]);
+  }
   const triangles=normalize(faces);
   const colors=glb&&indices.map(index=>glb.colors[index]);
   return {format,dimensions,faces:faces.length,triangles,

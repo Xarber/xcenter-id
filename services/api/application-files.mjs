@@ -1,6 +1,7 @@
 import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
-import {modelPreviewLimit,previewModel} from './model-library.mjs';
+import {renderModel} from './textured-model.mjs';
+import {modelPreviewLimit} from './model-library.mjs';
 import {officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
 import {vectorLimit,vectorPreview} from './vector-library.mjs';
 import {createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID} from 'node:crypto';
@@ -418,7 +419,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
             const {transfer,metadata}=committed(row);
             const content=Buffer.concat([...transfers.read(transfer)]);
             const page=Number(url.searchParams.get('page')??0);
-            const data=parentKind==='models'?previewModel(content,metadata.name):
+            const data=parentKind==='models'?await renderModel(content,metadata.name):
               parentKind==='spreadsheets'?workbookPreview(content,metadata.name,page):await presentationPreview(content,page,metadata.name);
             if(!await live())return respond(404,hidden);
             const onlyVisible=browseableOnly||canReadPrivate?.()===false;

@@ -2,7 +2,8 @@ import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
 import {lyricsLimit,openLyrics,parseLyrics} from './music-lyrics.mjs';
 import {exportLibraryArchive,importLibraryArchive,libraryArchiveEntries,libraryArchiveLimit} from './library-archive.mjs';
-import {modelPreviewLimit,previewModel} from './model-library.mjs';
+import {renderModel} from './textured-model.mjs';
+import {modelPreviewLimit} from './model-library.mjs';
 import {officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
 import {vectorLimit,vectorPreview} from './vector-library.mjs';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -1686,7 +1687,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           const content=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
           const page=Number(query.get('page')??0);
           const filename=unpack(row,false).name;
-          const data=parentKind==='models'?previewModel(content,filename):
+          const data=parentKind==='models'?await renderModel(content,filename):
             parentKind==='spreadsheets'?workbookPreview(content,filename,page):await presentationPreview(content,page,filename);
           if(!await stillAuthorized()||guardFile(id))return json(res,404,{error:'File unavailable.'});
           const current=select.get(owner,id);
