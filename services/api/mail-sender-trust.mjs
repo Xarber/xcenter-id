@@ -1,3 +1,4 @@
+import {primaryAddress,mailboxHost} from './service-domains.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {Resolver} from 'node:dns/promises';
 import {simpleParser} from 'mailparser';
@@ -11,13 +12,13 @@ export function openMailSenderTrust(path,{admins=[],resolver}={}){
   if(parsed.headerLines.filter(h=>h.key==='from').length!==1||parsed.from?.value.length!==1||parsed.headerLines.filter(h=>h.key==='dkim-signature').length>8)return noTrust;
   const address=parsed.from.value[0].address?.toLowerCase();if(!address)return noTrust;
   let owner=db.prepare('SELECT owner FROM verified_emails WHERE address=?').get(address)?.owner;
-  const local=/^([a-z0-9._-]{3,24})@mail\.xcenter\.it$/.exec(address);
+  const local=primaryAddress.exec(address);
   if(!owner&&local)owner=db.prepare('SELECT owner FROM identity_profiles WHERE username=?').get(local[1])?.owner??db.prepare('SELECT owner FROM mailbox_aliases WHERE local=? AND active=1').get(local[1])?.owner;
   if(!owner||db.prepare('SELECT 1 FROM account_restrictions WHERE owner=?').get(owner))return noTrust;
   const flags=db.prepare('SELECT verified,admin FROM account_flags WHERE owner=?').get(owner);
   const badges={verified:!!flags?.verified,admin:admins.includes(owner)||!!flags?.admin};
   if(!badges.verified&&!badges.admin)return noTrust;
-  const proof=await authenticate(raw,{ip,helo,sender,trustReceived:false,mta:'mail.xcenter.it',minBitLength:2048,
+  const proof=await authenticate(raw,{ip,helo,sender,trustReceived:false,mta:mailboxHost,minBitLength:2048,
     rejectRsaSha1:true,disableArc:true,disableBimi:true,resolver:resolver??((name,type)=>dns.resolve(name,type))});
   const signed=proof.dkim?.results.some(s=>s.status.result==='pass'&&s.signingDomain?.toLowerCase()===address.split('@')[1]&&
     ['rsa-sha256','ed25519-sha256'].includes(s.algo)&&s.canonBodyLength===s.canonBodyLengthTotal&&

@@ -41,6 +41,8 @@ export function createDashboardRuntime({
   let baseline=null;
   let selected=null;
   let trial=null;
+  let lastDownloaded=null;
+  let lastReason='Not initialized';
 
   let operations=Promise.resolve();
 
@@ -78,6 +80,8 @@ export function createDashboardRuntime({
   }
 
   function result(mode,reason,candidate=null,extra={}){
+    lastReason=reason;
+
     return Object.freeze({
       mode,
       reason,
@@ -96,6 +100,55 @@ export function createDashboardRuntime({
   }
 
   return Object.freeze({
+    diagnostics(){
+      return exclusive(async()=>{
+        let embedded=null;
+
+        try{
+          const candidate=await packaged();
+
+          if(candidate){
+            embedded={
+              digest:candidate.digest,
+              revision:candidate.manifest.revision,
+              version:candidate.manifest.version,
+              sequence:candidate.manifest.sequence,
+              source:candidate.source,
+              verified:true
+            };
+          }
+        }catch{}
+
+        // A hosted fallback can still have a local
+        // cache worth inspecting. This store instance
+        // only performs the read-only diagnostic call.
+
+        const diagnosticStore=store??createBundleStore({
+          root,
+          publicKey,
+          runtime:null
+        });
+
+        let cached=null;
+        let cacheUnavailable=false;
+
+        try{
+          cached=await diagnosticStore.diagnosticSnapshot(
+            lastDownloaded
+          );
+        }catch{
+          cacheUnavailable=true;
+        }
+
+        return {
+          embedded,
+          cached,
+          cacheUnavailable,
+          lastReason
+        };
+      });
+    },
+
     prepareStartup({
       signal,
       checkUpdates=true
@@ -250,6 +303,7 @@ export function createDashboardRuntime({
           return fallback(update.reason);
 
         const incoming=update.candidate;
+        lastDownloaded=incoming.digest;
 
         const state=await store.state();
 

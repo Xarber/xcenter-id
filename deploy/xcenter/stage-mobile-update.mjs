@@ -1,3 +1,4 @@
+import {mobileRuntimeCoverage} from '../../services/api/mobile-runtime-coverage.mjs';
 import assert from 'node:assert/strict';
 
 import {
@@ -528,10 +529,8 @@ export async function stageMobileCandidate({
     receipt.certificateSha256
   );
 
-  assert.ok(
-    Array.isArray(receipt.releases)&&
-    receipt.releases.length===2
-  );
+  const coverage=mobileRuntimeCoverage(receipt);
+  assert.ok(Array.isArray(receipt.releases)&&receipt.releases.length===coverage.length);
 
   const allowed=new Set([
     'certificate.pem',
@@ -541,9 +540,9 @@ export async function stageMobileCandidate({
   const records=[];
   const assets=new Map();
 
-  for(const platform of ['ios','android']){
+  for(const {platform,runtimeVersion} of coverage){
     const matching=receipt.releases.filter(
-      release=>release.platform===platform
+      release=>release.platform===platform&&release.runtimeVersion===runtimeVersion
     );
 
     assert.equal(matching.length,1);
@@ -561,22 +560,6 @@ export async function stageMobileCandidate({
     );
 
     assert.equal(release.rollback,false);
-
-    assert.equal(
-      receipt.platforms[platform].runtimeVersion,
-      release.runtimeVersion
-    );
-
-    const target=platform==='ios'
-      ?'ios-device'
-      :'android-apk';
-
-    assert.equal(
-      receipt.nativeRuntimeTargets[target]
-        .runtimeVersion,
-      release.runtimeVersion,
-      'Installed native runtime mismatch'
-    );
 
     const root=
       'publication/runtimes/'+platform+

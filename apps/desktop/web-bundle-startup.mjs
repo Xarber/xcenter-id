@@ -18,6 +18,7 @@ export async function prepareDesktopDashboard({
   expectedVersion,
   accountSession,
   signal,
+  onRuntime=()=>{},
   createRuntime=createDashboardRuntime,
   prepareSession=prepareDashboardSession
 }){
@@ -48,6 +49,8 @@ export async function prepareDesktopDashboard({
       expectedVersion,
       publicKey
     });
+
+    onRuntime(runtime);
 
     const updatesEnabled=
       trust.updatesEnabled===true;

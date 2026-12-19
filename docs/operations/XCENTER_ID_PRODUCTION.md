@@ -1,6 +1,6 @@
 # X-Center ID public deployment
 
-The live issuer is https://id.xcenter.it. Current mail rollout: API 5c3187f on18804, Web c27d386, incoming SMTP 5c3187f on25 and mail-client TLS on465/993. See the current receipt below; earlier paragraphs are dated history.  Nginx terminates TLS with the appliance's existing certificate and routes the issuer and both sample hosts to revision d4de743 on loopback 18803 (`xcenter-id-public-d4de743`). The prior version remains running on 18802 for rollback. Restore the two proxy files under `/srv/xcenter/infra/changes/pre-d4de743/`, validate Nginx and reload it to return to that version. Six SQLite online snapshots passed quick_check in `/var/lib/xcenter-id-rollbacks/pre-d4de743.pssz7kwn`. Persistent state and keys remain in their established directories. Preserve the pairwise-subject key and relying-party domain. Earlier dated sections below are historical evidence, not the current deployment description.
+The live issuer is https://id.xcenter.it. On 17 December 2026, revision `e5f302bd8e9c0c56fcd5ae9ee56d12e369f23be7` (dashboard 1.11.0) was deployed on loopback port 18951 as `xcenter-id-public-e5f302b`. The immediately preceding issuer revision `8985936f009db9229cf8d4c96aca6d48d081635d` remains running on port 18952 for rollback. The isolated candidate was first smoke-checked against a copied SQLite snapshot, then started against the live state after a fresh verified backup; the initial database copy under staging must be treated as sensitive. The live container uses the original persistent state mount. The authorized appliance cutover completed and the public issuer returned the exact revision, OIDC discovery returned 200, anonymous account-file access returned 401, and the live candidate reported zero restarts. Nginx configuration validation passed. The sample hosts continue using their existing service on port 18944; mail listeners and unrelated services were not changed. The older unrouted duplicate on port 18950 was removed, leaving one live issuer and one running issuer rollback. Preserve the pairwise-subject key and relying-party domain. Earlier dated sections below are historical evidence, not the current deployment description.
 
 The preexisting private account service still uses its own database and hostname. Browser credentials created there are scoped to its relying-party domain. Re-enrollment or a verified account migration is needed for those users on the public origin.
 
@@ -431,3 +431,32 @@ Remaining limitations:
   deferred by user request.
 - Appliance root storage remains critically low.
 - Automatic backup timer scheduling requires attention.
+
+## Protected CI readiness
+
+The manually dispatched **Verify a production release candidate** workflow checks a completed `main` installer matrix by run ID, source revision, attempt, asset size and SHA-256. The optional appliance step is read-only. It checks the configured production data mount, backup disk headroom, timer and most recent backup result, verified snapshot freshness, and the live issuer and anonymous files boundary. It reports the live revision and backup timestamp.
+
+To connect the appliance, a GitHub repository administrator can create the `production-appliance` environment, restrict it to `main` and configure reviewers. Set `XID_APPLIANCE_HOST` and `XID_APPLIANCE_USER` as environment variables. An appliance administrator can install `deploy/xcenter/production-readiness.sh` as a fixed, root-owned authorized-key command on a dedicated account. Use the SSH `restrict` key option, deny interactive shells and grant read-only access to the hosts and resources used by the command. No general sudo or Docker access is needed. Store only this connection's private key as `XID_APPLIANCE_PREFLIGHT_KEY`. Supply the independently verified server host key as `XID_APPLIANCE_KNOWN_HOSTS` in OpenSSH known-hosts format. Keep credentials in the protected GitHub environment.
+
+The first live run requires the authorized appliance route and a verified installer candidate. The existing operational cutover and rollback procedure still applies. Before enabling automatic activation, verify isolated database snapshots and rollback, candidate health, Nginx validation, signed desktop and mobile activation, and the web-only path on the appliance.
+
+Preflight compares the live web revision with the tested candidate's API source, data layer and appliance runtime definition. A changed runtime calls for web and API staging together. A matching runtime is a candidate for web-only staging after confirming the running API revision on the appliance. The exact 1.9.14 candidate changes API runtime files.
+
+## Operator-staged cutover
+
+After GitHub verifies the candidate, stage the exact signed web export and compatible API in the existing versioned deployment layout. Use isolated SQLite snapshots for API staging and probe the candidate on a free loopback port. Keep the prior web/API service available. Review database migration compatibility before approving a cutover. Use a forward fix or explicit operator recovery for a migration that cannot roll back safely.
+
+Install the root-owned `production-cutover.sh` and `production-readiness.sh` together in an appliance-managed directory. In `/srv/xcenter/data/.xcenter-id-releases/<revision>/approved-cutover`, write four lines in this order.
+
+```text
+run=<verified main production run ID>
+attempt=<verified run attempt>
+previous=<current 40-character web revision>
+port=<staged loopback port>
+```
+
+The versioned directory, its parent and the approval file must be root-owned and protected against non-root writes. The local operator can invoke the fixed command as `production-cutover.sh "deploy <run> <attempt> <revision>"`. The optional GitHub dispatch uses the separate `production-cutover` environment after the existing candidate verification job. Restrict that environment to `main`, require approval and use a separate `XID_APPLIANCE_CUTOVER_KEY` bound to this command only. Reuse the pinned host identity. Keep the preflight connection read-only.
+
+When a dispatch requests both appliance preflight and cutover, the cutover waits for the read-only appliance check to pass. A dispatch without the optional preflight still requires candidate verification and the cutover command's own appliance checks.
+
+The cutover takes an appliance lock, verifies the candidate and a fresh checked online backup, then replaces the single issuer upstream and reloads validated Nginx. Use the existing manual procedure if the live issuer configuration has multiple upstreams or a different site layout. A failed public check restores the prior issuer configuration and verifies the previous revision. The script retains both the prior service and the backup receipt alongside the cutover result. It leaves sample-site routing, mail listeners and SQLite state under the existing operator policies.

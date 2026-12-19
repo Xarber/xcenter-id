@@ -1,0 +1,162 @@
+name: Verify a production release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Completed production workflow run ID
+        required: true
+        type: string
+      target:
+        description: Verify the full installer matrix or the signed dashboard export
+        type: choice
+        options: [installers, dashboard]
+        default: installers
+      appliance:
+        description: Check production readiness through the restricted appliance connection
+        type: boolean
+        default: false
+      deploy:
+        description: Cut over to an operator-staged candidate after protected environment approval
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      revision: ${{ steps.candidate.outputs.revision }}
+      attempt: ${{ steps.candidate.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch and verify the completed production candidate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.run }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > "$RUNNER_TEMP/production-run.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg run "$CANDIDATE_RUN" '
+            (.id|tostring) == $run and
+            .head_repository.full_name == $repo and
+            .head_branch == "main" and
+            .path == ".github/workflows/production-release.yml" and
+            .status == "completed" and
+            .conclusion == "success" and
+            (.event == "push" or .event == "workflow_dispatch")
+          ' "$RUNNER_TEMP/production-run.json" >/dev/null
+          revision="$(jq -er .head_sha "$RUNNER_TEMP/production-run.json")"
+          attempt="$(jq -er .run_attempt "$RUNNER_TEMP/production-run.json")"
+          [[ "$revision" =~ ^[0-9a-f]{40}$ && "$attempt" =~ ^[1-9][0-9]*$ ]]
+          matrix=()
+          if [[ "$TARGET" == installers ]]; then
+            gh run download "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" \
+              --name "X-Center-ID-release-candidate-$revision-$attempt" \
+              --dir "$RUNNER_TEMP/release-candidate"
+            python3 scripts/collect-release-candidate.py --verify "$RUNNER_TEMP/release-candidate" \
+              "$RUNNER_TEMP/production-run.json" "$GITHUB_REPOSITORY"
+            matrix=("$RUNNER_TEMP/release-candidate/candidate.json")
+          fi
+          gh run download "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "X-Center-ID-canonical-production-$revision" --dir "$RUNNER_TEMP/release-dashboard"
+          node scripts/verify-production-dashboard.mjs "$RUNNER_TEMP/release-dashboard" \
+            "$RUNNER_TEMP/production-run.json" "${matrix[@]}"
+          printf 'revision=%s\nattempt=%s\n' "$revision" "$attempt" >> "$GITHUB_OUTPUT"
+      - name: Compare web and API deployment requirements
+        env:
+          CANDIDATE_REVISION: ${{ steps.candidate.outputs.revision }}
+        run: |
+          set -euo pipefail
+          live="$(curl --fail --silent --show-error --max-time 15 --max-filesize 128 https://id.xcenter.it/revision.txt)"
+          bash scripts/plan-production-deployment.sh "$live" "$CANDIDATE_REVISION" >> "$GITHUB_STEP_SUMMARY"
+
+  appliance:
+    needs: verify
+    if: inputs.appliance
+    runs-on: ubuntu-24.04
+    environment: production-appliance
+    steps:
+      - name: Check backup health and live issuer without changing routing
+        env:
+          XID_HOST: ${{ vars.XID_APPLIANCE_HOST }}
+          XID_USER: ${{ vars.XID_APPLIANCE_USER }}
+          XID_KEY: ${{ secrets.XID_APPLIANCE_PREFLIGHT_KEY }}
+          XID_KNOWN_HOSTS: ${{ secrets.XID_APPLIANCE_KNOWN_HOSTS }}
+          CANDIDATE_RUN: ${{ inputs.run }}
+          CANDIDATE_ATTEMPT: ${{ needs.verify.outputs.attempt }}
+          CANDIDATE_REVISION: ${{ needs.verify.outputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$XID_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$XID_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ -n "$XID_KEY" && -n "$XID_KNOWN_HOSTS" ]]
+          [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ && "$CANDIDATE_ATTEMPT" =~ ^[1-9][0-9]*$ &&
+             "$CANDIDATE_REVISION" =~ ^[a-f0-9]{40}$ ]]
+          umask 077
+          ssh_dir="$(mktemp -d "$RUNNER_TEMP/appliance-ssh.XXXXXX")"
+          trap 'rm -r -- "$ssh_dir"' EXIT
+          printf '%s\n' "$XID_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$XID_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          ssh -T -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            -o UpdateHostKeys=no -o ConnectTimeout=15 -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null -i "$ssh_dir/key" -l "$XID_USER" "$XID_HOST" \
+            preflight "$CANDIDATE_RUN" "$CANDIDATE_ATTEMPT" "$CANDIDATE_REVISION" > "$RUNNER_TEMP/appliance-preflight.txt"
+          grep -qx 'preflight=passed' "$RUNNER_TEMP/appliance-preflight.txt"
+          grep -qx "candidate=$CANDIDATE_REVISION" "$RUNNER_TEMP/appliance-preflight.txt"
+          sed -n -E '/^(preflight|live_revision|backup_created_utc)=[a-zA-Z0-9:-]+$/p' "$RUNNER_TEMP/appliance-preflight.txt" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+  cutover:
+    needs: [verify, appliance]
+    if: >-
+      !cancelled() && inputs.deploy && github.ref == 'refs/heads/main' &&
+      needs.verify.result == 'success' &&
+      (needs.appliance.result == 'success' || (!inputs.appliance && needs.appliance.result == 'skipped'))
+    runs-on: ubuntu-24.04
+    environment: production-cutover
+    concurrency:
+      group: xcenter-id-production-appliance
+      cancel-in-progress: false
+    steps:
+      - name: Activate the approved staged revision
+        env:
+          XID_HOST: ${{ vars.XID_APPLIANCE_HOST }}
+          XID_USER: ${{ vars.XID_APPLIANCE_USER }}
+          XID_KEY: ${{ secrets.XID_APPLIANCE_CUTOVER_KEY }}
+          XID_KNOWN_HOSTS: ${{ secrets.XID_APPLIANCE_KNOWN_HOSTS }}
+          CANDIDATE_RUN: ${{ inputs.run }}
+          CANDIDATE_ATTEMPT: ${{ needs.verify.outputs.attempt }}
+          CANDIDATE_REVISION: ${{ needs.verify.outputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$XID_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$XID_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ -n "$XID_KEY" && -n "$XID_KNOWN_HOSTS" ]]
+          [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ && "$CANDIDATE_ATTEMPT" =~ ^[1-9][0-9]*$ &&
+             "$CANDIDATE_REVISION" =~ ^[a-f0-9]{40}$ ]]
+          umask 077
+          ssh_dir="$(mktemp -d "$RUNNER_TEMP/appliance-ssh.XXXXXX")"
+          trap 'rm -r -- "$ssh_dir"' EXIT
+          printf '%s\n' "$XID_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$XID_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          ssh -T -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            -o UpdateHostKeys=no -o ConnectTimeout=15 -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null -i "$ssh_dir/key" -l "$XID_USER" "$XID_HOST" \
+            deploy "$CANDIDATE_RUN" "$CANDIDATE_ATTEMPT" "$CANDIDATE_REVISION" > "$RUNNER_TEMP/appliance-cutover.txt"
+          grep -qx 'cutover=passed' "$RUNNER_TEMP/appliance-cutover.txt"
+          grep -qx "revision=$CANDIDATE_REVISION" "$RUNNER_TEMP/appliance-cutover.txt"
+          live="$(curl --fail --silent --show-error --max-time 15 --max-filesize 128 https://id.xcenter.it/revision.txt)"
+          [[ "$live" == "$CANDIDATE_REVISION" ]]
+          sed -n -E '/^(cutover|revision|previous)=[a-z0-9]+$/p' "$RUNNER_TEMP/appliance-cutover.txt" >> "$GITHUB_STEP_SUMMARY"

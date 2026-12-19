@@ -124,6 +124,18 @@ case "$release" in
     ;;
   "/srv/xcenter/apps/xcenter-id/releases/$short/api")
     ;;
+  "/srv/xcenter/data/.xcenter-id-releases/$revision"/stage.??????/services/api)
+    staging="${release%/services/api}"
+    [[ "${staging##*/}" =~ ^stage\.[a-zA-Z0-9]{6}$ ]] ||
+      fail "Unexpected staging directory name."
+    for component in "${staging%/*}" "$staging" "$staging/services" "$release"; do
+      test ! -L "$component" && test "$(stat -c '%u' "$component")" = 0 ||
+        fail "Staged application code must be root-owned."
+      mode="$(stat -c '%a' "$component")"
+      (( (8#$mode & 8#022) == 0 )) ||
+        fail "Staged application code is writable by other users."
+    done
+    ;;
   *)
     fail "Unexpected active release directory."
     ;;

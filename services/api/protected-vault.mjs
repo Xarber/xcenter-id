@@ -1,5 +1,6 @@
 // The pilot stores only ciphertext. The account credential cannot decrypt or approve device keys.
 import {createHash,createPublicKey,randomBytes,verify} from 'node:crypto';
+import {stagedRotation} from './staged-rotation.mjs';
 import {DatabaseSync} from 'node:sqlite';
 
 const identifier=/^[A-Za-z0-9_-]{1,100}$/;
@@ -39,6 +40,10 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
   const db=new DatabaseSync(database);
   db.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;
     CREATE TABLE IF NOT EXISTS protected_vaults(owner TEXT PRIMARY KEY,vault TEXT NOT NULL UNIQUE,recovery TEXT NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS protected_recovery(owner TEXT PRIMARY KEY REFERENCES protected_vaults(owner) ON DELETE CASCADE,
+      authority TEXT NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS protected_recovery_requests(owner TEXT PRIMARY KEY REFERENCES protected_vaults(owner) ON DELETE CASCADE,
+      session TEXT NOT NULL, device TEXT NOT NULL, nonce TEXT NOT NULL, expires INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS protected_devices(owner TEXT NOT NULL REFERENCES protected_vaults(owner) ON DELETE CASCADE,
       signer TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(owner,signer)) STRICT;
     CREATE TABLE IF NOT EXISTS protected_revocations(owner TEXT PRIMARY KEY REFERENCES protected_vaults(owner) ON DELETE CASCADE,
@@ -75,19 +80,62 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
       return {id,expires,target,scope:scoped(owner,{namespace,targetSigner})};
     });
   }
+  const currentAuthority=owner=>JSON.parse(query('SELECT authority FROM protected_recovery WHERE owner=?').get(owner)?.authority??'null');
+  const validAuthority=value=>value&&Object.keys(value).length===2&&!!publicKey(value.signer)&&
+    validEnvelope(value.wrapped,512)&&bytes(value.wrapped.data,512).length>=96;
+  function setAuthority(owner,authority){
+    if(authority)query('INSERT OR REPLACE INTO protected_recovery VALUES(?,?)').run(owner,JSON.stringify(authority));
+  }
+  function activate(owner,newId,recovery,newDevice,authority){
+    if(!authority&&currentAuthority(owner))throw Error('Recovery authority required.');
+    setAuthority(owner,authority);
+    query('DELETE FROM protected_recovery_requests WHERE owner=?').run(owner);
+    query('DELETE FROM protected_stages WHERE owner=?').run(owner);
+    query('UPDATE protected_vaults SET vault=?, recovery=? WHERE owner=?').run(newId,JSON.stringify(recovery),owner);
+    query('DELETE FROM protected_requests WHERE owner=?').run(owner);
+    query('DELETE FROM protected_revocations WHERE owner=?').run(owner);
+    query('DELETE FROM protected_devices WHERE owner=?').run(owner);
+    query('INSERT INTO protected_devices VALUES(?,?,?)').run(owner,newDevice,now());
+  }
+  const staged=stagedRotation({db,query,now,issuer,transaction,activate,signer,vault,usage,namespaceAllowed,validAuthority,
+    publicKey,validEnvelope,bytes,matchesSignature,requestId,envelopeSize});
   return {
-    create(owner,id,recovery,device){
+    staged,
+    prepareRecovery(owner,session,{id,device}){
+      if(!session||!publicKey(device)||vault(owner)?.vault!==id||!currentAuthority(owner)||signer(owner,device))return null;
+      const nonce=requestId(),expires=now()+lifetime;
+      query('INSERT OR REPLACE INTO protected_recovery_requests VALUES(?,?,?,?,?)').run(owner,session,device,nonce,expires);
+      return {id,device,nonce,expires};
+    },
+    recoverDevice(owner,session,{id,device,nonce,signature,proof}){
+      if(!session||!publicKey(device)||bytes(nonce,32)?.length!==32)return false;
+      return transaction(()=>{
+        const request=query('SELECT * FROM protected_recovery_requests WHERE owner=? AND session=? AND device=? AND nonce=? AND expires>?')
+          .get(owner,session,device,nonce,now());
+        const authority=currentAuthority(owner);
+        if(!request||vault(owner)?.vault!==id||!authority||signer(owner,device))return false;
+        const statement=['xcenter-protected-v1','restore device',issuer,id,'device-root',authority.signer,device,nonce,String(request.expires)];
+        if(!matchesSignature(publicKey(authority.signer),signature,statement)||!matchesSignature(publicKey(device),proof,statement))return false;
+        activate(owner,id,JSON.parse(vault(owner).recovery),device,authority);
+        return true;
+      });
+    },
+    create(owner,id,recovery,device,authority){
+      if(authority!==undefined&&!validAuthority(authority))return false;
       if(bytes(id,32)?.length!==32||!validEnvelope(recovery,48)||bytes(recovery.data,48)?.length!==48||!publicKey(device))return false;
       return transaction(()=>{
         const created=query('INSERT OR IGNORE INTO protected_vaults VALUES(?,?,?)').run(owner,id,JSON.stringify(recovery));
         if(!created.changes)return false;
+        setAuthority(owner,authority);
         query('INSERT INTO protected_devices VALUES(?,?,?)').run(owner,device,now());
         return true;
       });
     },
     info(owner){
       const row=vault(owner);
-      return row?{id:row.vault,recovery:JSON.parse(row.recovery)}:null;
+      if(!row)return null;
+      const authority=currentAuthority(owner);
+      return {id:row.vault,recovery:JSON.parse(row.recovery),...(authority?{authority}:{})};
     },
     requestWeb:(owner,namespace,session,target)=>request(owner,namespace,session,target),
     requestDevice:(owner,session,target,targetSigner)=>targetSigner&&request(owner,'device-root',session,target,targetSigner),
@@ -130,6 +178,39 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
         return approval;
       });
     },
+    rotationSource(owner,{id,device}){
+      if(typeof device!=='string'||!signer(owner,device)||vault(owner)?.vault!==id||
+        usage.get(owner).bytes>2*1024*1024)return null;
+      const rows=query('SELECT namespace,id,revision,envelope FROM protected_objects WHERE owner=? ORDER BY namespace,id LIMIT 2049').all(owner);
+      if(rows.length>2048||rows.some(row=>!namespaceAllowed(owner,row.namespace)))return null;
+      return {id,objects:rows.map(row=>({...row,envelope:JSON.parse(row.envelope)}))};
+    },
+    rotate(owner,input){
+      const {id,device,replacement,objects,signature}=input;
+      if(!replacement||!Array.isArray(objects))return false;
+      const {id:newId,recovery,device:newDevice,authority}=replacement;
+      if(authority!==undefined&&!validAuthority(authority)||!authority&&currentAuthority(owner))return false;
+      if(newId===id||bytes(newId,32)?.length!==32||!publicKey(newDevice)||
+        !validEnvelope(recovery,48)||bytes(recovery.data,48)?.length!==48)return false;
+      return transaction(()=>{
+        const source=this.rotationSource(owner,{id,device});
+        if(!source||source.objects.length!==objects.length||signer(owner,newDevice))return false;
+        const entries=[];
+        for(const [index,row] of source.objects.entries()){
+          const next=objects[index];
+          if(!next||row.namespace!==next.namespace||row.id!==next.id||row.revision!==next.revision||
+            !validEnvelope(next.envelope,envelopeSize)||next.envelope.data.length!==row.envelope.data.length||
+            next.envelope.data===row.envelope.data)return false;
+          entries.push([row.namespace,row.id,row.revision,next.envelope.iv,next.envelope.data]);
+        }
+        if(!matchesSignature(signer(owner,device),signature,['xcenter-protected-v1','rotate',issuer,id,device,
+          newId,newDevice,recovery.iv,recovery.data,...(authority?[authority.signer,authority.wrapped.iv,authority.wrapped.data]:[]),entries]))return false;
+        const update=query('UPDATE protected_objects SET envelope=? WHERE owner=? AND namespace=? AND id=?');
+        for(const row of objects)update.run(JSON.stringify(row.envelope),owner,row.namespace,row.id);
+        activate(owner,newId,recovery,newDevice,authority);
+        return true;
+      });
+    },
     devices(owner){
       return query('SELECT signer,created FROM protected_devices WHERE owner=? ORDER BY created,signer').all(owner);
     },
@@ -159,6 +240,7 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
         !matchesSignature(key,signature,['xcenter-protected-v1','object write',issuer,current.vault,namespace,id,
           String(revision),envelope.iv,envelope.data]))return false;
       return transaction(()=>{
+        if(vault(owner)?.vault!==current.vault||!signer(owner,device))return false;
         const previous=query('SELECT revision,length(envelope)+512 AS bytes FROM protected_objects WHERE owner=? AND namespace=? AND id=?').get(owner,namespace,id);
         const sealed=JSON.stringify(envelope);
         const increase=sealed.length+512-(previous?.bytes??0);

@@ -1,3 +1,4 @@
+import {openTracking} from './tracked-items.mjs';
 import {openStorageDefaults,standardStorage,validDefaultScope,validStorageCapacity} from './storage-defaults.mjs';
 import {normalizeSnapshotSelection,openAppSnapshots} from './app-snapshots.mjs';
 import {appFileRoute, openApplicationFiles, serviceOwner} from './application-files.mjs';
@@ -21,7 +22,7 @@ const responseHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosn
   'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Authorization, Content-Type, If-Match',
   'Access-Control-Allow-Methods':'GET, POST, PUT, PATCH, DELETE, OPTIONS'};
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
-export function openApplicationData({path,key,registry,accounts,authenticate,otherUsage=()=>0,notify=()=>{}}){
+export function openApplicationData({path,key,registry,accounts,authenticate,friends,trackingAccess,otherUsage=()=>0,notify=()=>{}}){
   if(key?.length!==32)throw new Error('Application data requires a 256-bit storage key');
   const db=new DatabaseSync(path);
   db.exec(`PRAGMA busy_timeout=3000;
@@ -66,7 +67,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
     const records=serviceUsage.get(client);
     return {...records,used:records.used+binary.bytes(serviceOwner,client)};
   };
-  const accountBytes=owner=>accountUsage.get(owner).used+binary.bytes(owner)+snapshots.bytes(owner);
+  const accountBytes=owner=>accountUsage.get(owner).used+tracking.totals(owner).reduce((n,r)=>n+r.bytes,0)+binary.bytes(owner)+snapshots.bytes(owner);
   const hasDiskRoom=()=>{
     if(path===':memory:')return true;
     const space=statfsSync(dirname(path));
@@ -75,7 +76,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
   const binary=openApplicationFiles({db,key,hasDiskRoom,remaining:(owner,client)=>owner===serviceOwner
     ?capacity(client)-usage(client).used
     :(accounts.storageCapacity?.(owner)??10485760)-accountBytes(owner)-otherUsage(owner)});
-  const snapshots=openAppSnapshots(db,{editable:binary.editable});
+  const snapshots=openAppSnapshots(db,{editable:binary.editable,restoredFileMetadata:binary.restoredFileMetadata});
   const remainingBackup=owner=>(accounts.storageCapacity?.(owner)??10485760)-accountBytes(owner)-otherUsage(owner);
   function restoreRecords(snapshot){
     const {id,owner,client}=snapshot;
@@ -148,6 +149,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
   });
   const requested=client=>JSON.parse(setting(client)?.requests??'[]').filter(item=>verified(item.source)&&registry.crossReadAllowed(item.source,client)&&JSON.parse(setting(item.source)?.shared??'[]').includes(item.collection));
   const sourceLinked=(owner,client)=>!!accounts.linkedGrant(owner,client)&&registry.access(owner,client).allowed;
+  const tracking=openTracking({db,key,accounts,friends,access:trackingAccess,linked:sourceLinked,registry,body,remaining:remainingBackup,hasDiskRoom});
   const requestsForOwner=(owner,client)=>requested(client).map(item=>({...item,linked:sourceLinked(owner,item.source)}));
   const aad=r=>Buffer.from(JSON.stringify(['xcenter.appdata.v1',r.client,r.owner,r.collection,r.id,r.revision,r.public,r.readers]));
   function decode(row){
@@ -167,6 +169,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
     removeAccount(owner){
       db.exec('BEGIN IMMEDIATE');
       try{
+        tracking.remove(owner);
         db.prepare('DELETE FROM account_container_preferences WHERE owner=?').run(owner);
         db.prepare('DELETE FROM app_data_grants WHERE owner=?').run(owner);
         db.prepare('DELETE FROM app_readers WHERE owner=? OR reader=?').run(owner,owner);
@@ -187,28 +190,43 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
       return registry.published().filter(app=>app.client!==client&&verified(app.client)&&registry.access(owner,app.client).allowed&&registry.crossReadAllowed(app.client,client))
         .map(app=>({client:app.client,name:app.name,collections:sharing(app.client).shared})).filter(app=>app.collections.length);
     },
+    notifyAccount:tracking.notify,
+    trackingTargets(owner,reader){
+      return db.prepare('SELECT target,mode FROM tracked_targets WHERE owner=? AND reader=?').all(owner,reader)
+        .filter(row=>row.target==='@dashboard'||sourceLinked(owner,row.target))
+        .map(row=>({...row,label:row.target==='@dashboard'?'X-Center ID':registry.brand(row.target)?.name??row.target}));
+    },
     requestsForOwner,
     accountUsage:accountBytes,
     containers:owner=>{
       const rows=new Map(containers.all(owner).map(row=>[row.client,row]));
+      for(const {client,bytes} of tracking.totals(owner)){
+        const row=rows.get(client)??{client,bytes:0,records:0};
+        rows.set(client,{...row,bytes:row.bytes+bytes,trackingBytes:bytes});
+      }
       const fileTotals=new Map(binary.totals(owner).map(row=>[row.client,row]));
-      for(const client of fileTotals.keys()){
-        if(!rows.has(client))rows.set(client,{client,bytes:0,records:0});
+      const folderClients=new Set(binary.visibleFolders(owner).map(row=>row.client));
+      const rootClients=new Set(binary.writableRoots(owner).map(row=>row.client));
+      for(const client of [...fileTotals.keys(),...folderClients,...rootClients]){
+        if(!rows.has(client)&&(fileTotals.has(client)||sourceLinked(owner,client)&&registered(client)))rows.set(client,{client,bytes:0,records:0});
       }
       return [...rows.values()].map(row=>{
         const brand=registry.brand(row.client);
         const files=fileTotals.get(row.client);
         const canManage=!!developerContainer(owner,row.client);
-        const hasData=row.records>0||(files?.files??0)>0;
-        const browseFiles=!!(sourceLinked(owner,row.client)&&registered(row.client)&&files?.browseable);
-        return {...row,bytes:row.bytes+(files?.bytes??0),name:brand?.name??'App storage',
-          showInFiles:hasData&&(containerPrefs(owner).showAll||canManage||browseFiles),canManage,canBrowse:hasData&&(canManage||browseFiles),visibleBytes:canManage?row.bytes+(files?.bytes??0):files?.visibleBytes??0,
+        const linked=sourceLinked(owner,row.client)&&registered(row.client);
+        const rootWritable=!!linked&&rootClients.has(row.client);
+        const browseFiles=!!linked&&(!!files?.browseable||folderClients.has(row.client)||rootWritable);
+        const hasData=row.trackingBytes>0||row.records>0||(files?.files??0)>0||browseFiles;
+        return {...row,bytes:row.bytes+(files?.bytes??0),name:row.client==='@dashboard'?'X-Center ID':brand?.name??'App storage',
+          showInFiles:hasData&&(containerPrefs(owner).showAll||canManage||browseFiles),canManage,canBrowse:hasData&&(canManage||browseFiles),rootWritable,visibleBytes:canManage?row.bytes+(files?.bytes??0):files?.visibleBytes??0,
           icon:brand?.iconUrl??brand?.icon??null};
       });
     },
     revokeApp(owner,client){
       db.exec('BEGIN IMMEDIATE');
       try{
+        tracking.remove(owner,client);
         db.prepare('DELETE FROM app_data_grants WHERE owner=? AND (source=? OR destination=?)').run(owner,client,client);
         db.prepare('DELETE FROM app_readers WHERE client=? AND (owner=? OR reader=?)').run(client,owner,owner);
         db.prepare('DELETE FROM app_records WHERE client=? AND owner=?').run(client,owner);
@@ -239,6 +257,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,oth
       const answer=(code,data)=>res.writeHead(code,{...responseHeaders,'Content-Type':'application/json'}).end(JSON.stringify(data));
       try{
         if(req.method==='OPTIONS')return answer(204,{});
+        if(['/account/tracked-items','/v1/tracked-items'].includes(url.pathname))return await tracking.handle(req,url,answer);
         if(url.pathname==='/account/admin/service-storage-defaults'){
           if(accounts.adminStatus(req,req.method!=='GET')!==200)fail(403,'Confirm administrator access.');
           if(req.method==='GET')return answer(200,{capacity:storageDefaults.current()});

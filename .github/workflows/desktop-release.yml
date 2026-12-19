@@ -1,6 +1,12 @@
 name: Desktop release builds
 
 on:
+  workflow_call:
+    inputs:
+      dashboard_only:
+        description: Sign dashboard OTA without rebuilding native desktop installers
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       dashboard_only:
@@ -8,10 +14,19 @@ on:
         required: false
         default: false
         type: boolean
-  push:
-    branches: [testing]
-    paths:
-      - apps/dashboard/src/release-history.json
+      mobile_signing:
+        description: Sign a verified native OTA candidate only
+        required: false
+        default: false
+        type: boolean
+      native_run:
+        description: Approved native build workflow run
+        required: false
+        type: string
+      source_revision:
+        description: Exact native build source revision
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -21,8 +36,109 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  mobile-signing:
+    if: github.ref == 'refs/heads/testing' && github.event_name == 'workflow_dispatch' && inputs.mobile_signing == true
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+
+    environment: mobile-update-signing
+
+    concurrency:
+      group: mobile-update-signing
+      cancel-in-progress: false
+
+    env:
+      XID_NATIVE_SOURCE_REVISION: ${{ inputs.source_revision }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Validate source workflow provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.native_run }}
+        run: |
+          set -euo pipefail
+
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$XID_NATIVE_SOURCE_REVISION" =~ ^[a-f0-9]{40}$ ]]
+
+          python3 apps/dashboard/scripts/verify-mobile-signing-revision.py
+
+          gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" \
+            > "$RUNNER_TEMP/native-run.json"
+
+          jq -e \
+            --arg sha "$XID_NATIVE_SOURCE_REVISION" \
+            --arg repo "$GITHUB_REPOSITORY" \
+            '
+              .head_sha == $sha and
+              .head_branch == "testing" and
+              .head_repository.full_name == $repo and
+              .event == "workflow_dispatch" and
+              .path == ".github/workflows/native-preview.yml" and
+              .status == "completed" and
+              .conclusion == "success"
+            ' \
+            "$RUNNER_TEMP/native-run.json"
+
+          attempt=$(jq -er \
+            '.run_attempt' \
+            "$RUNNER_TEMP/native-run.json")
+
+          gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/attempts/$attempt/jobs?per_page=100" \
+            > "$RUNNER_TEMP/native-jobs.json"
+
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.native_run }}
+          pattern: authnjs-*-${{ inputs.source_revision }}
+          path: ${{ runner.temp }}/native-inputs
+
+      - name: Independently verify native artifacts and exports
+        run: |
+          python3 apps/dashboard/scripts/verify-mobile-signing-inputs.py \
+            "$RUNNER_TEMP/native-inputs" \
+            "$RUNNER_TEMP/native-run.json" \
+            "$RUNNER_TEMP/native-jobs.json" \
+            "$RUNNER_TEMP/verified-mobile-inputs.json"
+
+      - name: Run publication regressions
+        run: |
+          node --test services/api/mobile-updates.test.mjs
+
+      - name: Sign verified mobile candidates
+        env:
+          XID_MOBILE_SIGNING_KEY: ${{ secrets.AUTHNJS_MOBILE_UPDATE_SIGNING_KEY }}
+        run: |
+          node apps/dashboard/scripts/sign-ci-mobile.mjs \
+            "$RUNNER_TEMP/native-inputs" \
+            "$RUNNER_TEMP/verified-mobile-inputs.json" \
+            "$RUNNER_TEMP/signed-mobile-candidates"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X-Center-ID-signed-mobile-${{ inputs.source_revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signed-mobile-candidates
+          if-no-files-found: error
+          retention-days: 30
+
   export-dashboard:
-    if: github.ref == 'refs/heads/testing'
+    if: >-
+      (github.ref == 'refs/heads/main' && endsWith(github.workflow_ref, '/.github/workflows/production-release.yml@refs/heads/main')) ||
+      (github.ref == 'refs/heads/testing' && github.event_name == 'workflow_dispatch' && inputs.mobile_signing != true)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -62,7 +178,7 @@ jobs:
 
   canonical-dashboard:
     needs: export-dashboard
-    if: github.ref == 'refs/heads/testing'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testing'
     runs-on: ubuntu-24.04
 
     environment: dashboard-signing
@@ -123,6 +239,7 @@ jobs:
             apps/desktop
             apps/dashboard/public
             config
+            scripts
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -130,6 +247,9 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci
       - run: npm test
+      - name: Require OTA trust in distributable installers
+        run: |
+          node --input-type=module -e "import {desktopBundleTrust as trust} from './web-bundle-trust.mjs'; if (trust.enabled !== true || trust.updatesEnabled !== true || !trust.publicKey) throw new Error('Distributable desktop builds require a pinned OTA signing key');"
       - name: Compile native macOS mount helper
         if: runner.os == 'macOS'
         env:
@@ -139,6 +259,7 @@ jobs:
           if [[ "$BUILD_ARGS" == *--x64* ]]; then arch=x86_64; fi
           clang -arch "$arch" -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount
           clang -arch "$arch" -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon
+          clang -arch "$arch" -fobjc-arc -framework AppKit -framework AVKit -framework AVFoundation -framework CoreMedia macos/airplay.m -o macos/xid-airplay
           bash macos/file-provider/compile.sh "$RUNNER_TEMP/xid-file-provider-$arch" "$arch"
       - uses: actions/download-artifact@v4
         with:
@@ -167,6 +288,9 @@ jobs:
             "$PWD/dashboard-bundle" \
             "$XID_DASHBOARD_DIGEST" \
             "$XID_DASHBOARD_PUBLIC_KEY_FILE"
+
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node -e 'const revision=process.env.GITHUB_SHA;if(!/^[a-f0-9]{40}$/.test(revision))throw Error("Invalid revision");require("node:fs").writeFileSync("desktop-build-revision.json",JSON.stringify({revision}))'
 
           npm run package -- $BUILD_ARGS
 

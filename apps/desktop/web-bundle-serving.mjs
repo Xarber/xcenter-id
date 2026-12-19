@@ -13,6 +13,7 @@ import {
 // Authentication entry points deliberately remain
 // hosted during this initial integration.
 const dashboardPages=new Set([
+  '/offline-downloads',
   '/',
   '/index.html',
   '/dashboard',
@@ -28,7 +29,9 @@ const dashboardPages=new Set([
   '/devices',
   '/storage',
   '/files',
-  '/friends',
+  '/items','/friends',
+  '/calendar',
+  '/contacts',
   '/mail',
   '/mail-clients',
   '/admin',

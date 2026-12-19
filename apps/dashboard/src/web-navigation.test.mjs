@@ -23,3 +23,13 @@ test('canceling an additional account returns only to the original dashboard or 
   assert.equal(cancelAddAccount('/native-session?challenge=fixture&state=fixture','/settings',origin),'/native-session?challenge=fixture&state=fixture');
   for(const value of ['//attacker.test/settings','/signin','/dashboard?addAccount=1','https://attacker.test/settings','/dashboard#token'])assert.equal(cancelAddAccount(null,value,origin),'/dashboard');
 });
+
+test('cached navigation accepts reader pages and rejects management and authorization flows',async()=>{
+  const {cachedDashboardRoute}=await import('./web-navigation.ts');
+  const origin='https://identity.example.test';
+  const allowed=path=>cachedDashboardRoute(new URL(path,origin),origin);
+  for(const path of ['/','/mail','/permissions/app','/settings','/changelog','/storage','/calendar','/contacts','/files?folder=00000000-0000-4000-8000-000000000001'])
+    assert.ok(allowed(path),path);
+  for(const path of ['/admin','/developer','/support','/files?request=x','/profile#token=secret','/files?folder=abc','/files?app=app','/mail?continue=/signin','/device'])
+    assert.equal(allowed(path),false,path);
+});

@@ -1,9 +1,9 @@
-import {useEffect, useRef, useState,type ReactNode} from 'react';
-import {Alert, BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Platform, useWindowDimensions} from 'react-native';
+import {accountMessage} from './account-locale';
+import {useEffect, useRef, useState,type ComponentRef,type ReactNode} from 'react';
+import {Alert, BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Keyboard, Platform, useWindowDimensions} from 'react-native';
 import {
   SafeAreaProvider,
-  SafeAreaView,
-  useSafeAreaInsets
+  SafeAreaView
 } from 'react-native-safe-area-context';
 import {Ionicons} from '@expo/vector-icons';
 import {destinationFile,type FolderDestination} from './file-destinations';
@@ -15,11 +15,13 @@ import AppFileContainer from './AppFileContainer';
 import LibraryViewer, {type LibraryPreviewArgs,type NativeLibraryEntry} from './LibraryViewer';
 import type {AppFileContainer as Container} from './account-file-containers';
 import {useFileTransfers} from './file-transfers';
+import {FileViewMemory} from './file-view-memory';
 import {
   pushFileScreen,
   retainOrdinaryFileRoutes
 } from './native-navigation';
-import {nativeRequest} from './native-account';
+import {AccountRequestError,nativeRequest} from './native-account';
+import {resetFileScope,resetUnavailable} from './reset-file-scope';
 import {shareDownload} from './native-files';
 import {
   readMusicLibrary,
@@ -40,6 +42,7 @@ const root:Route = {key:'files',title:'Your files',folder:null};
 
 export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'|'fileNavigation'>&{
   refreshSignal?:number;
+  onConnectionLost:()=>Promise<void>;
   onDepthChange?:(depth:number)=>void;
   onPreviewChange?:(visible:boolean)=>void;
   music?:PersistentMusicController;
@@ -47,6 +50,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
   onMusicReturnHandled?:(nonce:number)=>void;
 }){
   const [screens,setScreens]=useState([root]);
+  const [fileViews]=useState(()=>new FileViewMemory());
 
   const tabActive=props.active!==false;
 
@@ -141,9 +145,10 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
     }
 
     const reset=async()=>{
-      await nativeRequest(
-        'files/secure/reset',token,{}
-      );
+      if(props.offline)return;
+      await resetFileScope(signal=>nativeRequest(
+        'files/secure/reset',token,{},'POST',signal
+      ));
     };
 
     const task=scopeWork.current.catch(()=>{}).then(
@@ -215,10 +220,14 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
       ()=>{},()=>{}
     );
 
-    void task.catch(()=>{
+    void task.catch(error=>{
+      if(!live||!tabActive)return;
+      if(error instanceof AccountRequestError&&error.status===401)props.expired();
+      if(!props.offline&&resetUnavailable(error))
+        void props.onConnectionLost().catch(()=>{});
       if(live&&tabActive)
         setScopeError(
-          'Could not reset secure folder access.'
+          accountMessage('resetAccess','Reconnect to reset secure folder access.')
         );
     });
 
@@ -231,7 +240,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
         ()=>{}
       ).then(reset).catch(()=>{});
     };
-  },[props.token,attempt,tabActive]);
+  },[props.token,attempt,tabActive,props.offline]);
 
   useEffect(()=>{
     if(!tabActive||screens.length<2)return;
@@ -405,11 +414,12 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
   if(!tabActive)return <View style={{flex:1}}/>;
 
   if(!scopeReady)return <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:12}}>
-    {scopeError?<><Text style={{color:props.colors.ink}}>{scopeError}</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)}><Text style={{color:props.colors.accent}}>Try again</Text></Pressable></>:<ActivityIndicator accessibilityLabel="Opening files"/>}
+    {scopeError?<><Text style={{color:props.colors.ink}}>{scopeError}</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)}><Text style={{color:props.colors.accent}}>{accountMessage('tryAgain','Try again')}</Text></Pressable></>:<ActivityIndicator accessibilityLabel={accountMessage('openingFiles','Opening files')}/>}
   </View>;
   return <ScreenStack style={{flex:1}}>{screens.map((screen,index)=>
     <ScreenStackItem key={screen.key} screenId={screen.key} stackPresentation="push"
-      gestureEnabled={index>0} fullScreenSwipeEnabled={index>0&&screen.preview?.kind!=='pdfs'}
+      gestureEnabled={index>0&&screen.preview?.kind!=='notes'&&screen.preview?.kind!=='code'}
+      fullScreenSwipeEnabled={index>0&&!screen.preview}
       onDismissed={({nativeEvent})=>pop(screen.key,nativeEvent.dismissCount)}
       headerConfig={{
         title:screen.title,
@@ -427,15 +437,20 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
         boundedText={screen.preview?.kind==='notes'||screen.preview?.kind==='code'}
         preview={!!screen.preview}
         backgroundColor={props.colors.panel}
+        fileView={!screen.preview&&!screen.app&&(!screen.folder||screen.ordinary)?fileViews:undefined}
+        folder={screen.folder}
+        active={current.key===screen.key}
       >
-        {screen.preview?<LibraryViewer mode="preview"
+        {screen.preview?<LibraryViewer mode="preview" standalone={screen.preview.standalone}
+          draftFolder={screen.app?undefined:screen.preview.draftFolder}
+          draftMemory={fileViews}
           music={props.music}
           musicLibraryId={screen.preview.musicLibraryId}
           resumeExistingMusic={screen.preview.resumeExistingMusic}
           queueFavoritesOnly={screen.preview.queueFavoritesOnly}
           onBack={()=>pop(screen.key)} initialFileId={screen.preview.item.id} kind={screen.preview.kind} items={screen.preview.items}
           token={screen.preview.token} mediaPathPrefix={screen.preview.mediaPathPrefix} apiPathPrefix={screen.preview.apiPathPrefix}
-          request={screen.preview.request} canEdit={screen.preview.canEdit} onDownload={screen.preview.onDownload}
+          request={screen.preview.request} previewDownloads={screen.preview.previewDownloads} canEdit={screen.preview.canEdit} onDownload={screen.preview.onDownload}
           onRename={screen.preview.onRename?async(item,name)=>{
             await screen.preview!.onRename!(item,name);
             setScreens(routes=>routes.map(route=>{
@@ -450,13 +465,17 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
             }));
           }:undefined}
           onShare={screen.preview.onShare||screen.preview.musicLibraryId?item=>setPreviewAction({key:screen.key,kind:'share',item}):undefined}
-          onMove={screen.preview.onMove||screen.preview.musicLibraryId?item=>setPreviewAction({key:screen.key,kind:'move',item}):undefined}
-          onDelete={screen.preview.onDelete} onRefresh={screen.preview.onRefresh} colors={props.colors}/> :
+          onMove={screen.app&&screen.preview.onMove?item=>{
+            screen.preview?.onMove?.(item);
+            pop(screen.key);
+          }:screen.preview.onMove||screen.preview.musicLibraryId?item=>setPreviewAction({key:screen.key,kind:'move',item}):undefined}
+          onDelete={screen.preview.onDelete} onReplace={screen.preview.onReplace} onRefresh={screen.preview.onRefresh} colors={props.colors}/> :
         screen.app?<AppFileContainer app={screen.app} token={props.token} colors={props.colors} initialCollection={screen.collection}
           openCollection={collection=>setScreens(items=>pushFileScreen(items,{...screen,key:JSON.stringify(['collection',screen.app!.client,collection]),title:collection,collection}))}
           openPreview={preview=>setScreens(items=>pushFileScreen(items,{key:'preview:'+preview.item.id,title:preview.item.name,folder:screen.folder,app:screen.app,preview:{...preview,token:props.token}}))}/> :
           <NativeSections {...props} section="files" fileNavigation={{
             folder:screen.folder,transfers,
+            viewMemory:!screen.folder||screen.ordinary?fileViews:undefined,
             active:tabActive&&current.key===screen.key,
             refreshRevision,
             onVideoSessionStart:()=>controllerRef.current?.stop(),
@@ -684,92 +703,91 @@ function FullscreenPreviewViewport({
   backgroundColor:string;
   children:ReactNode;
 }){
-  const insets=useSafeAreaInsets();
+  const avoidKeyboard=
+    boundedText&&Platform.OS==='ios';
 
-  const viewportRef=useRef<
-    import('react').ComponentRef<typeof View>
-  >(null);
-
-  const [keyboardOffset,setKeyboardOffset]=useState(
-    insets.top
-  );
+  const [keyboardOpen,setKeyboardOpen]=useState(false);
 
   useEffect(()=>{
-    // Anonymous geometry diagnostics. Never include a
-    // file name, document contents or account identifier.
-    console.info('Fullscreen preview safe area',{
-      top:insets.top,
-      bottom:insets.bottom,
-      left:insets.left,
-      right:insets.right
-    });
-  },[
-    insets.top,
-    insets.bottom,
-    insets.left,
-    insets.right
-  ]);
+    if(!avoidKeyboard){
+      setKeyboardOpen(false);
+      return;
+    }
 
-  const layoutStyle={
-    flex:1,
-    minHeight:0,
-    minWidth:0,
-    backgroundColor
-  };
+    setKeyboardOpen(Keyboard.isVisible());
 
-  return <SafeAreaView
-    edges={['top','bottom','left','right']}
-    mode="padding"
-    style={layoutStyle}
+    const show=Keyboard.addListener(
+      'keyboardWillShow',
+      ()=>setKeyboardOpen(true)
+    );
+
+    const hide=Keyboard.addListener(
+      'keyboardWillHide',
+      ()=>setKeyboardOpen(false)
+    );
+
+    return ()=>{
+      show.remove();
+      hide.remove();
+    };
+  },[avoidKeyboard]);
+
+  // Exactly one keyboard avoidance mechanism.
+  // Never apply calculated keyboard-height padding
+  // to a viewport that may already have resized.
+  //
+  // Height avoidance belongs at the outer viewport,
+  // with safe-area handling inside it.
+
+  return <KeyboardAvoidingView
+    enabled={avoidKeyboard}
+    behavior={avoidKeyboard?'height':undefined}
+    keyboardVerticalOffset={0}
+    style={{
+      flex:1,
+      minHeight:0,
+      minWidth:0,
+      backgroundColor
+    }}
   >
-    <View
-      ref={viewportRef}
-      collapsable={false}
-      style={{flex:1,minHeight:0,minWidth:0}}
-      onLayout={({nativeEvent})=>{
-        const {width,height}=nativeEvent.layout;
-
-        if(boundedText&&Platform.OS==='ios'){
-          viewportRef.current?.measureInWindow((_x,y)=>{
-            if(Number.isFinite(y)){
-              setKeyboardOffset(Math.max(0,y));
-            }
-          });
-        }
-
-        console.info('Fullscreen preview viewport',{
-          width:Math.round(width),
-          height:Math.round(height)
-        });
+    <SafeAreaView
+      edges={
+        avoidKeyboard&&keyboardOpen
+          ?['top','left','right']
+          :['top','bottom','left','right']
+      }
+      style={{
+        flex:1,
+        minHeight:0,
+        minWidth:0,
+        backgroundColor
       }}
     >
-      {boundedText?
-        <KeyboardAvoidingView
-          behavior={Platform.OS==='ios'?'padding':undefined}
-          keyboardVerticalOffset={
-            Platform.OS==='ios'?keyboardOffset:0
-          }
-          style={{flex:1,minHeight:0,minWidth:0}}>
-          {children}
-        </KeyboardAvoidingView>:
-        <View style={{flex:1,minHeight:0,minWidth:0}}>
-          {children}
-        </View>}
-    </View>
-  </SafeAreaView>;
+      {children}
+    </SafeAreaView>
+  </KeyboardAvoidingView>;
 }
 
 function FileScreenSurface({
   boundedText,
   preview,
   backgroundColor,
+  fileView,
+  folder,
+  active,
   children
 }:{
   boundedText:boolean;
   preview:boolean;
   backgroundColor:string;
+  fileView?:FileViewMemory;
+  folder:string|null;
+  active:boolean;
   children:ReactNode;
 }){
+  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
+  const pendingScroll=useRef(fileView?.get(folder)?.scroll??0);
+  const viewport=useRef(0);
   if(preview){
     return <SafeAreaProvider
       style={{
@@ -790,10 +808,22 @@ function FileScreenSurface({
 
   // Ordinary folder browsing retains its original scrolling.
   return <ScrollView
+    ref={scroll}
     style={{flex:1,minHeight:0}}
     contentInsetAdjustmentBehavior="automatic"
     keyboardShouldPersistTaps="handled"
     keyboardDismissMode={Platform.OS==='ios'?'interactive':'on-drag'}
+    scrollEventThrottle={32}
+    onLayout={event=>{viewport.current=event.nativeEvent.layout.height;}}
+    onContentSizeChange={(_width,height)=>{
+      if(!pendingScroll.current||height-viewport.current<pendingScroll.current)return;
+      scroll.current?.scrollTo({y:pendingScroll.current,animated:false});
+      pendingScroll.current=0;
+    }}
+    onScroll={event=>{
+      if(active&&!pendingScroll.current)fileView?.update(folder,{scroll:Math.max(0,event.nativeEvent.contentOffset.y)});
+    }}
+    onScrollBeginDrag={()=>{pendingScroll.current=0;}}
     contentContainerStyle={{
       padding:18,
       gap:12

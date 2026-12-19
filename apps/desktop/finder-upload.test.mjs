@@ -306,6 +306,11 @@ test(
     assert.equal(duplicate.status,200);
     assert.equal(duplicate.text,read.text);
 
+    const archive='/Regular/Test.library';
+    const archiveLock=await provisionalSequence(archive);
+    assert.equal((await call(archive,'PUT',{If:'('+archiveLock+')'},Buffer.from('fixture'))).status,204);
+    assert.equal(committed,5);
+
     console.log(
       'Verified provisional writes, chunked upload, '+
       'library rejection, metadata isolation and duplication.'

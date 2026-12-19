@@ -5,7 +5,7 @@ import TrustBadges from './TrustBadges.web';
 import HostedDataPermissions from './HostedDataPermissions.web';
 import {ArrowLeft,ChevronRight} from 'lucide-react';
 import {useEffect,useState} from 'react';
-import {api} from './web-account';
+import {api,previewDashboardReads} from './web-account';
 
 type App={client:string;label:string;icon?:string|null;verified?:boolean;description?:string};
 type Grant={source:string;destination:string;dataset:string};
@@ -14,12 +14,16 @@ export default function PermissionsPage({client}:{client?:string}){
   const [legacy,setLegacy]=useState<Grant[]>([]);
   const [error,setError]=useState('');
   function load(){
-    void api('connected-apps').then(({apps})=>{setApps(apps);setError('');}).catch(error=>setError(error.message));
-    if(client)void api('data-grants').then(({grants})=>setLegacy(grants.filter((grant:Grant)=>grant.source===client||grant.destination===client))).catch(()=>{});
+    return api('connected-apps').then(({apps})=>{setApps(apps);setError('');}).catch(error=>setError(error.message));
+  }
+  function loadLegacy(){
+    if(client)return api('data-grants').then(({grants})=>setLegacy(grants.filter((grant:Grant)=>grant.source===client||grant.destination===client))).catch(()=>{});
   }
   useEffect(()=>{
-    load();window.addEventListener('focus',load);
-    return ()=>window.removeEventListener('focus',load);
+    const cancel=previewDashboardReads(['connected-apps'],([data])=>setApps(data.apps));
+    const refresh=()=>{void load().finally(cancel);void loadLegacy();};
+    refresh();window.addEventListener('focus',refresh);
+    return ()=>{cancel();window.removeEventListener('focus',refresh);};
   },[client]);
   if(!apps)return error?<section className="xc-card xc-pad"><p role="alert">{error}</p></section>:<Skeleton label="Loading linked apps"/>;
   if(!client)return <section className="xc-permission-directory" aria-label="Linked apps">

@@ -1,3 +1,14 @@
+import {identityOrigin} from './service-domains.ts';
+import {messageCacheQueue,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {offlineFilesPage} from './offline-file-index';
+
+let accountCache:{token:string;owner:string;expires:number}|undefined;
+let offlineMode=false;
+export function setNativeOfflineSession(session:typeof accountCache,offline=false){
+  accountCache=session;
+  offlineMode=offline;
+}
+export function nativeOffline(){return offlineMode;}
 import {
   nativeCallbackURL,
   parseNativeCallback,
@@ -10,26 +21,67 @@ import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { openAuthSessionAsync } from 'expo-web-browser';
 
-export const accountHost = 'https://id.xcenter.it';
+export const accountHost = identityOrigin;
 const sessionKey = 'authnjs.dashboard.nativeSession';
 
 export class AccountRequestError extends Error {
   constructor(readonly status:number,message:string) { super(message); }
 }
 
-export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal) {
+const messages=messageCacheQueue();
+export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal,onlineOnly=false) {
+  const revision=messages.revision();
+  const cacheRead=method==='GET'&&canCacheDashboardRead(path)||
+    method==='POST'&&path==='file-container-preferences';
+  const scoped=accountCache?.token===token?accountCache:undefined;
+  if(offlineMode&&!onlineOnly){
+    if(method!=='GET')throw new Error(requiresConnection);
+    if(scoped&&token&&scoped.expires>Date.now()){
+      const cache=await import('./native-offline-music');
+      const stillValid=()=>scoped===accountCache&&offlineMode&&scoped.expires>Date.now()&&!signal?.aborted;
+      const files=/^files(?:\?folder=([a-f0-9-]{36}))?$/.exec(path);
+      if(files){
+        const index=await cache.readNativeFileIndex(scoped.owner,token,files[1]??null).catch(()=>null);
+        if(!stillValid())throw new Error(unavailableOffline);
+        if(index)return offlineFilesPage(index);
+        if(!files[1])return offlineFilesPage({folder:null,name:'Your files',folders:[],files:[]});
+      }else if(canCacheDashboardRead(path)){
+        const result=await cache.readNativeDashboardRead(scoped.owner,token,path).catch(()=>null);
+        if(stillValid()&&result!==null)return result;
+      }
+    }
+    throw new Error(unavailableOffline);
+  }
   const response=await fetch(accountHost+'/account/'+path,{
     method, signal, credentials:'omit',
     headers:{
       'X-AuthNJS-Native':'account-manager','X-AuthNJS-Request':'account-consent',
       'X-AuthNJS-Device-Platform':Platform.OS,
+      ...(path==='me'?{'X-XID-Avatar':'inline'}:{}),
       ...(token?{Authorization:'Bearer '+token}:{}),
       ...(data?{'Content-Type':'application/json'}:{}),
     },
     ...(data?{body:JSON.stringify(data)}:{}),
   });
   const result=await response.json().catch(()=>null);
+  const removed=deletedMessageViews(path,method,data,response.status);
+  if(removed.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted)&&scoped&&token)
+    await messages.remove(()=>import('./native-offline-music').then(cache=>cache.forgetNativeMessages(scoped.owner,token,removed)));
   if(!response.ok)throw new AccountRequestError(response.status,result?.error??'X-Center ID could not complete this request.');
+  if(path==='files/secure/configure'&&token&&scoped&&data&&'folder' in data&&typeof data.folder==='string'){
+    const folder=data.folder;
+    await import('./native-offline-music').then(cache=>cache.forgetProtectedNativeFolder(scoped.owner,token,folder)).catch(()=>{});
+  }
+  if(cacheRead&&scoped&&token&&scoped===accountCache){
+    const value=sanitizeDashboardRead(path,result);
+    const save=async()=>{
+      const cache=await import('./native-offline-music');
+      if(scoped===accountCache&&scoped.expires>Date.now()&&!signal?.aborted)
+        await cache.saveNativeDashboardRead(scoped.owner,token,path,value);
+    };
+    if(value&&path.endsWith('/view'))void messages.save(revision,save);
+    else if(value)void save().catch(()=>{});
+  }
   return result;
 }
 
@@ -113,7 +165,7 @@ export async function nativeReauthenticate(
   return true;
 }
 
-export type StoredAccount = {token:string;id:string;username:string;name:string;hasPicture:boolean};
+export type StoredAccount = {token:string;id:string;username:string;name:string;hasPicture:boolean;sessionExpiresAt?:number};
 const switcherKey='authnjs.dashboard.accounts.v1';
 type StoredAccounts={active:string|null;entries:StoredAccount[]};
 

@@ -19,6 +19,8 @@ export const activityTitle:Record<ActivityEvent['kind'],string>={
 const permissions:Record<string,string>={
   openid:'Account ID',profile:'Profile',email:'Email address',age_range:'Age range',
   friends:'Friends list',offline_access:'Stay signed in',app_data:'App storage',
+  tracked_own:'Manage this app’s tracked items',tracked_read:'Read selected apps’ tracked items',
+  tracked_write:'Update selected apps’ tracked items',tracked_read_all:'Read all tracked items',tracked_write_all:'Update all tracked items',
   files_read:'Read files',files_write:'Read and write files',shared_files_read:'Read shared files',
   account_overview:'Account overview',account_manage:'Account settings',
 };

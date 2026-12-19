@@ -1,14 +1,15 @@
+import {identityOrigin} from './service-domains.ts';
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export const desktopScheme='xcenter-id';
-export const desktopOrigin='https://id.xcenter.it';
+export const desktopOrigin=identityOrigin;
 
 const maxLinkLength=16384;
 
 const dashboardPaths=new Set([
   '/','/dashboard','/profile','/devices','/apps',
   '/permissions','/security','/storage','/files',
-  '/friends','/mail','/mail-clients','/settings',
+  '/items','/friends','/mail','/mail-clients','/settings',
   '/developer','/support','/admin','/changelog','/docs'
 ]);
 

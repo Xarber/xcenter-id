@@ -1,6 +1,7 @@
+import {identityDomain} from './service-domains.mjs';
 import {localAccountMessage} from './account-mail.mjs';
 
-const message=(subject,text)=>localAccountMessage({from:'X-Center Support <support@id.xcenter.it>',subject,text,paragraphs:[text]});
+const message=(subject,text)=>localAccountMessage({from:'X-Center Support <support@'+identityDomain+'>',subject,text,paragraphs:[text]});
 const paths = /^\/account\/(support|admin\/support)(?:\/([0-9a-f-]{36}))?$/;
 const answer = (res,code,value) => res.writeHead(code,{'Cache-Control':'no-store',
   'Content-Type':'application/json','X-Content-Type-Options':'nosniff'}).end(JSON.stringify(value));

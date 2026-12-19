@@ -12,7 +12,7 @@ export function normalizeSnapshotSelection(value=defaultSelection){
   return {records:records===null?null:[...new Set(records)].sort(),files:value.files};
 }
 
-export function openAppSnapshots(db,{editable}) {
+export function openAppSnapshots(db,{editable,restoredFileMetadata}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS app_snapshot_policies(
       client TEXT PRIMARY KEY, version INTEGER NOT NULL, restore INTEGER NOT NULL, selection TEXT NOT NULL
@@ -105,8 +105,8 @@ export function openAppSnapshots(db,{editable}) {
     AND NOT EXISTS(SELECT 1 FROM app_snapshot_files WHERE id=file_transfers.id OR content=file_transfers.id)`);
   const restoreFiles=db.prepare(`INSERT INTO app_files(id,client,owner,size,created,browseable,content_id)
     SELECT id,?,?,size,created,browseable,nullif(content,id) FROM app_snapshot_files WHERE snapshot=?`);
-  const restoreMetadata=db.prepare(`UPDATE file_transfers SET metadata=(SELECT metadata FROM app_snapshot_files WHERE snapshot=? AND content=file_transfers.id)
-    WHERE owner=? AND client=? AND id IN (SELECT content FROM app_snapshot_files WHERE snapshot=?)`);
+  const restoreMetadata=db.prepare('UPDATE file_transfers SET metadata=? WHERE owner=? AND client=? AND id=?');
+  const restoreBrowseable=db.prepare('UPDATE app_files SET browseable=? WHERE owner=? AND client=? AND id=? AND browseable<>?');
   function transaction(fn) {
     db.exec('BEGIN IMMEDIATE');
     try{const value=fn();db.exec('COMMIT');return value;}
@@ -212,6 +212,7 @@ export function openAppSnapshots(db,{editable}) {
             }
           }
         }
+        const restored=fingerprintFiles.all(id).map(entry=>restoredFileMetadata(owner,client,entry,fail));
         capture(owner,client,settings,remaining,fail,false,true);
         if(selection.files==='all'){
           db.prepare('DELETE FROM app_files WHERE owner=? AND client=?').run(owner,client);
@@ -220,8 +221,9 @@ export function openAppSnapshots(db,{editable}) {
           db.prepare('DELETE FROM app_files WHERE owner=? AND client=? AND id IN (SELECT id FROM app_snapshot_files WHERE snapshot=?)').run(owner,client,id);
           db.prepare('DELETE FROM file_transfers WHERE owner=? AND client=? AND committed=0 AND folder IN (SELECT id FROM app_snapshot_files WHERE snapshot=?)').run(owner,client,id);
         }
-        restoreMetadata.run(id,owner,client,id);
+        for(const row of restored)restoreMetadata.run(row.metadata,owner,client,row.content);
         restoreFiles.run(client,owner,id);
+        for(const row of restored)restoreBrowseable.run(row.browseable,owner,client,row.id,row.browseable);
         restoreRecords(snapshot);
         db.prepare('DELETE FROM app_snapshot_requests WHERE snapshot=?').run(id);
         discardUnreferenced.run(owner,client,client);

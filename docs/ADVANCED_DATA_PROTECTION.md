@@ -56,3 +56,61 @@ The pilot gives direct testing of the cryptographic and API boundaries. An accou
 The pilot supports signed device revocation. Another enrolled device confirms with a short-lived challenge, and the server removes outstanding requests tied to the revoked signer. This stops new approvals and protected writes by that signer. Key rotation and re-encryption are still required to deny access to new versions after a revoked device has retained a key. The sandbox is paused and no ADP mode is active in production.
 
 Pilot object responses include a SHA-256 fingerprint of the stored encrypted envelope. Plaintext fingerprints remain inside client-controlled protected data.
+
+## Trusted client pilot
+
+`packages/protected-storage/client.mjs` wraps Web Crypto operations for isolated tests. Call `prepareVault(issuer, confirmRecovery)` in a trusted context. Have the user save the generated recovery key and independently enter it in the confirmation callback. Upload only `registration` once the client successfully unwraps the recovery envelope. Keep `local` on that device, with its nonextractable signing and storage keys. Do not send it to the API or another app. Recovery restores read access. Replacing all writers is a separate, explicitly confirmed recovery operation for new pilot vaults.
+
+`protectedCollection(local, clientId)` derives one namespace key. Pass a stable opaque object ID and the next revision to write. Check the latest known revision when reading to detect rollback. Each envelope binds issuer, vault, collection, ID and revision. Writes remain subject to the live app declaration, account link, registered signer, quota and sequential revision checks. Do not delete the original during migration. Verify a separate recovered read before retiring any source data.
+
+`temporaryReader` requires an independently trusted approver public key, the expected vault, issuer and namespace. Use its target in a web request. Confirm the request on the trusted device before invoking approve. Pass the original request ID and signed claim to accept. The reader keeps the scoped key in memory, checks expiry before and after decrypting, and must be closed on logout or revocation. Already copied plaintext cannot be recalled.
+
+Trusted managers pair with newDevice and approveDevice in client.mjs. Compare the entire fingerprint on both screens before approval. The recipient checks the trusted signer, expiry and signed handoff, then consumes the handoff once. recoveryReader unwraps a read-only collection from an independently saved recovery key and must be closed after use.
+
+device-store.mjs stores nonextractable WebCrypto keys and a wrapped root in IndexedDB by issuer, account and vault. It verifies key functionality on reopen, refuses duplicate enrollment and supports forgetting the device locally. Server revocation remains a separate operation. Use only in an isolated trusted manager. Never import it into temporary web sessions. Chrome exercised reopening storage, cross-account isolation and removal with synthetic data. This does not establish hardware-backed protection or native key persistence.
+
+This library has no production enrollment UI or native keystore adapter yet. Nonextractable keys do not defend against malicious scripts executing in the same context. The API still sees routing metadata, revisions, sizes and access patterns. Server encryption of file and app payloads, mail, hosted DAV and tracked payloads is distinct from full database encryption. Account and authorization indexes, relationships, and tracking alert settings still require a storage and migration review. No production data was migrated.
+
+## Copy and restore rehearsal
+
+Use migration.mjs in an isolated manager with an immutable Blob, a fresh random UUID per snapshot, a trusted collection writer and an independent recovery reader for the same scope. The transport must reject failed requests and return null only for missing records. The copy retries with the same UUID, checks each recovered block byte for byte and publishes the encrypted length and ordered digest last. Each object must remain at revision one. Retain the source and UUID. An interrupted copy can consume quota and requires the same source to resume. No source deletion or automatic production migration runs.
+
+Restores require a bounded temporary destination whose write copies bytes before resolving. Only commit makes the result visible. On error abort discards staged output. Recovery tests use an in-memory service, not a production account. Rotation after revocation, durable migration tracking and physical key-store validation remain open.
+
+## Server encryption coverage
+
+accounts.mjs encrypts profile payloads when configured with the server profile key. account-metadata.mjs derives a separate key for new passkey and session labels and activity subjects and details. Encryption binds labels to their kind, owner and identifier, and activity to owner, event kind and time. Old plaintext stays readable. Encrypted label overhead counts toward stored bytes. An older reader may display unreadable labels or omit event detail. Keep a compatible reader when rolling back.
+
+This protects payloads against a database copy without the server key. It does not conceal event type, time, identity indexes, account names, addresses, authorization relationships, credential identifiers, storage sizes or all other database columns. It does not protect against a running compromised server. No existing production rows have been rewritten.
+
+### Rehearsing a server metadata migration
+
+On a protected offline host, point AUTHNJS_OIDC_CONFIG at the existing private configuration. Run `node services/api/stage-account-metadata.mjs /path/to/offline-snapshot.sqlite /new/private/directory`. This requires Node 24, an encrypted reference profile, an isolated database snapshot and a trusted parent directory. The tool opens the input read-only, checks the configured key against the profile and creates a separate copy. It rewrites legacy passkey labels, session labels and activity in a transaction, validates the round trips and checks database integrity. A repeat exercise on a migrated copy should report zero changes.
+
+Treat the entire output as sensitive including any partial result on failure. Never deploy a failed or stale copy. This command does not switch the live database. Before any production migration, preserve a verified restore point, quiesce writes, verify the fresh copy and rehearse rollback with the compatible reader. Do not copy test fixtures into production.
+
+### Replacing a compromised key in the pilot
+
+An installed trusted manager can run `rotateVault` in packages/protected-storage/rotation.mjs with a confirmed recovery-key callback, the bound local store and an authenticated POST transport for the pilot routes. This is separate from revoking a device. All other devices must pair again. Keep the existing key until the active vault ID is confirmed, including when a response is lost. Preserve the prior recovery code for earlier offline backups.
+
+The manager reopens the replacement binding and decrypts, reseals and checks each record locally. Only ciphertext crosses the network. A signature from the current device binds the issuer, both vault and signing identities, recovery envelope and every replacement in canonical order. The server requires recent account confirmation and rejects missing objects, changed revisions or withdrawn app permissions. A single SQLite transaction replaces the objects and clears pending grants, revocations and old signers. A competing write aborts the replacement. Never use an ordinary shared browser origin for this operation.
+
+This pilot handles up to 2,048 objects and 2 MiB of accounted vault space. For larger vaults use the staged path below. It cannot revoke plaintext or earlier ciphertext already copied by a device. Legacy vaults without a recovery signer retain read-only recovery until a trusted device rotates them. The pilot has no production enrollment or automatic activation.
+
+Use `protectedTransport(issuer).collection(namespace)` as the transport for copySnapshot and restoreSnapshot inside the isolated pilot manager. It refuses redirects, sends only the signed envelope fields and returns null only for an explicit object miss. A failed or unavailable vault endpoint is an error. The caller must pin the trusted issuer, bind the active account and supply the correct session. Never use a user-supplied issuer or attach credentials in URLs. A loopback HTTP test using synthetic sessions copied 112,000 random bytes, rotated the vault and restored them byte for byte. This test does not exercise production login, a physical keystore or TLS.
+
+### Staged rotation in the isolated manager
+
+For larger pilot vaults call `rotateVaultInPages` from packages/protected-storage/rotation.mjs with the same account, local binding, store and recovery confirmation. Supply `protectedTransport(issuer).rotation` as send. Optional signal cancellation applies between requests and onProgress reports staged and total objects. Only the commit response or a subsequent active ID check confirms promotion. Preserve both bindings after an ambiguous result.
+
+The service stores one temporary encrypted copy per owner, limited to 65,536 objects and 256 MiB of accounted source storage. The temporary copy needs additional free disk. A signed start freezes identifiers and revisions. Each eight-object page binds the vault, replacement, stage, offset, session and signer. Each record is decrypted and checked on the client before upload. The server rechecks current revisions, permissions, count and signer before replacing the entire vault in one transaction. Each request requires recent confirmation. Staging expires after 30 minutes and is cleaned on another staged operation, account deletion or successful rotation. Interrupted clients can start again from the active binding. A failed stage cannot update the active objects.
+
+This protects against partial writes, concurrent revisions, stale device access and replayed pages in the pilot. It does not provide an independent audit of a compromised issuer, prevent resource exhaustion across many accounts, or establish production readiness. No live vault was changed.
+
+### Lost-device write recovery in the isolated manager
+
+New registrations and rotations include an independent public recovery signer and its encrypted private key. The high-entropy recovery code unlocks the root and this signer locally using separate authenticated contexts. Never send the code, decrypted root or signing key. An older vault lacking this authority still works with recoveryReader. Read-only recovery never changes enrolled devices.
+
+Only after independent account confirmation, call `recoverWriter({issuer,account,info,code,store,send:transport.recovery,confirmReplacement})` with freshly loaded vault information. Explain that **all previous devices lose write access**. The callback must return true. A five-minute request binds the session, vault, issuer and new signer. Both recovery and replacement keys sign the exact challenge. The manager stores and reopens its binding and checks decryption before submitting the proof. The transaction removes all other writers, pending grants and unfinished rotations. This action preserves data and its encryption key. Rotate promptly to protect new writes from anyone who still has an old key. Recovery does not revoke earlier copies.
+
+After a disconnect, retain the local binding. Reload info and check the same vault ID and the signer list from `transport.devices()`. If the new signer is already the sole device, reopen the saved binding directly. If the commit did not reach the server and the original vault is unchanged, retry with `resume:true` and explicit confirmation. Stop on a changed vault or unexpected signers. Do not silently overwrite an existing local key. A synthetic loopback test covers both an interrupted submission and a lost acknowledgment. Native key custody and production enrollment remain unverified.

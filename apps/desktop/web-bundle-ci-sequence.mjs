@@ -2,9 +2,10 @@ import {
   validateReleaseSequence
 } from './web-bundle.mjs';
 
-// Allocate non-overlapping sequence ranges to workflow
-// runs. Reruns receive distinct sequence numbers.
-export function ciReleaseSequence(runNumber,attempt){
+// Testing keeps its existing range. The production workflow has its own run counter.
+const productionSequenceBase=100_000_000;
+
+export function ciReleaseSequence(runNumber,attempt,production=false){
   if(typeof runNumber!=='string'||
      !/^[1-9]\d*$/.test(runNumber)||
      typeof attempt!=='string'||
@@ -19,5 +20,8 @@ export function ciReleaseSequence(runNumber,attempt){
      retry>999)
     throw new Error('Invalid CI release sequence inputs');
 
-  return validateReleaseSequence(run*1000+retry);
+  const sequence=run*1000+retry;
+  if(!production&&sequence>=productionSequenceBase)
+    throw new Error('Testing sequence overlaps the production range');
+  return validateReleaseSequence(sequence+(production?productionSequenceBase:0));
 }

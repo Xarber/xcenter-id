@@ -12,3 +12,26 @@ test('uses regional language catalogs and falls back to English', () => {
   assert.equal(accountMessage('files','Files','ja-JP'),'Files');
   assert.equal(accountMessage('untranslated','Fallback','fr-FR'),'Fallback');
 });
+
+test('tracking access and update diagnostics use the selected language',()=>{
+  for(const locale of ['it','es','fr','de','pt']){
+    assert.notEqual(accountMessage('readUpdate','',locale),'Read and update');
+    assert.notEqual(accountMessage('updateDiagnostics','',locale),'Update diagnostics');
+    assert.notEqual(accountMessage('lowBattery','',locale),'Low battery (20%)');
+  }
+});
+
+test('tracked item, friend and contact link messages are translated',()=>{
+  const keys=['markHere','useLocationTitle','useLocationDetail','useLocation','clearLocation','locationFailed','showMap','itemLocation','openMaps',
+    'batteryValue','sharedBy','invalidItem','itemSaveFailed','itemsRefreshFailed','alertsUnavailable','backgroundAlerts','alertFriend','alertApps','alertLowBattery','alertUpdated','yourItems','sharedWithYou','newItem','editItem',
+    'frActionFailed','frInviteHelp','frCreateInvite','frEnterCode','frRequestSent','frUsername','frSendRequest','frLoading','frAccept','frDecline','frShareInvite','frAcceptInvite','frCopyCode','frCopyLink','frCreating','frInviteFrom','frAcceptInvitation','frConfirmRemove','frRemove','frNoShared','frDownload','frYouShared','frShareHint','frRevoke','frChooseApp','frMorePlaces','frPlaceShared','frSharePlace','frFromUser','frToUser','clClose','clLink','clLinked','clUnlink','clUnlinkDav','clExplain','clLoading','clEmpty','clTruncated','clDuplicate','clFailed','clBook','clOtherBooks','dcReadFailed','dcUpdateFailed','dcLinked','dcChange','dcLink','itemsSummary','friendsSummary'];
+  for(const key of keys){
+    const english=accountMessage(key,'missing','en-US');
+    assert.notEqual(english,'missing',key);
+    for(const locale of ['it-IT','es-ES','fr-FR','de-DE','pt-BR']){
+      const translated=accountMessage(key,'missing',locale);
+      assert.notEqual(translated,english,key+' '+locale);
+      for(const slot of english.match(/\{\w+\}/g)??[])assert.ok(translated.includes(slot),key+' '+locale+' keeps '+slot);
+    }
+  }
+});

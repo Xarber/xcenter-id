@@ -1,9 +1,9 @@
-import { SdkReferenceLink } from './SdkReference.web';
-
 export default function DeveloperDocumentation(){
- return <main className="xc-main xc-docs" style={{maxWidth:1000}}><a className="xc-brand" href="/">X-Center ID</a><h1>Build with X-Center ID</h1>
+ return <section id="guides" className="xc-docs">
+ <h2>Integration guide</h2>
+ <p>The <a href="https://github.com/Xarber/xcenter-id-sdk/tree/testing/skills/integrate-xcenter-id">Integrate X-Center ID skill</a> guides coding agents through registration, callback verification, SDK setup and testing. It requires the official SDK and Account Overview with name, surname, username, photo and sync settings. It prefers system browser sign-in, requests Stay signed in through the hosted consent screen, and keeps secrets on the server. Provide an app icon and request only the permissions your app needs.</p>
  <p>One registered identity integration, reusable sign-in and an optional hosted application database.</p>
- <nav className="xc-actions"><SdkReferenceLink/><a href="#register">Register an app</a><a href="#manual">Use OpenID Connect</a><a href="#install">Install the SDK</a><a href="#authentication">Secure sign-in</a><a href="#hosted-data">Hosted data</a><a href="#backups">Backups</a><a href="/docs/encryption">Encryption &amp; ADP</a><a href="/developer">Developer portal</a></nav>
+ <nav className="xc-actions"><a href="#register">Register an app</a><a href="#manual">Use OpenID Connect</a><a href="#install">Install the SDK</a><a href="#authentication">Secure sign-in</a><a href="#hosted-data">Hosted data</a><a href="#backups">Backups</a><a href="/docs/encryption">Encryption &amp; ADP</a><a href="/developer">Developer portal</a></nav>
  <section className="xc-card xc-pad xc-stack" id="register"><h2>1. Register and activate</h2><p>Open Apps → Developer portal. Create a distinct registration for each product. Choose Native for a public mobile client or Website for a confidential backend. Enter exact HTTPS callbacks on a domain you control, a name, icon and permission description.</p><p>Publish the DNS TXT challenge supplied by the portal, then verify ownership. Administrators can approve a callback directly when needed. Pending, restricted and revoked registrations cannot sign users in. A verification badge is separate from callback activation.</p></section>
  <section className="xc-card xc-pad xc-stack" id="manual"><h2>Connect from any platform</h2>
  <p>Install an OpenID Connect client library for your language, or use the standard HTTPS endpoints. Configure the issuer as <code>https://id.xcenter.it</code>, using the client ID and exact callback from the portal.</p>
@@ -27,7 +27,7 @@ grant_type=authorization_code&client_id=CLIENT_ID&code=CODE
  </section>
  <section className="xc-card xc-pad xc-stack" id="install">
    <h2>2. Add an account component</h2>
-   <SdkReferenceLink/>
+
    <p>Use AccountOverview at the top of Settings. It shows the sign-in banner or the current profile and includes account management, linked-app permissions and sign-out.</p>
    <a className="xc-button xc-secondary xc-self-start" href="https://github.com/Xarber/xcenter-id-sdk">X-Center ID SDK and setup guides</a>
    <p>Choose Expo, SwiftUI, Kotlin/Compose, Flutter, or the HTML Web Component. The SDK also includes Next.js routes for Vercel and the Integrate X-Center ID skill. Other stacks can use the OpenID Connect guide below.</p>
@@ -80,5 +80,5 @@ If-Match: "0"
   <p>Open a registered app and select App configuration to copy or paste its version 1 JSON. It covers branding, callbacks, profile requirements, privacy and reader trust, and hosted sharing. The editor checks for conflicting updates before applying changes.</p>
   <p>Start from the exported JSON. Keep credentials out of it. The active callback origin is fixed, and changing an app’s profile marks it for renewed verification. Users still decide which permissions to grant.</p>
  </section>
- <section className="xc-card xc-pad xc-stack"><h2>Before shipping</h2><p>Test wrong client, callback and verifier; replay; cancellation; process restart; pending and revoked apps; cross-user reads; private/public flags; quota failures; and unlinking. Verify real iOS and Android sign-in separately. Keep recovery and account linking explicit.</p><a href="https://github.com/Xarber/xcenter-id">Source and documentation repository</a><p>The SDK uses the AGPL-3.0-only license. Review the applicable obligations for your application.</p></section></main>;
+ <section className="xc-card xc-pad xc-stack"><h2>Before shipping</h2><p>Test wrong client, callback and verifier; replay; cancellation; process restart; pending and revoked apps; cross-user reads; private/public flags; quota failures; and unlinking. Verify real iOS and Android sign-in separately. Keep recovery and account linking explicit.</p><a href="https://github.com/Xarber/xcenter-id">Source and documentation repository</a><p>The SDK uses the AGPL-3.0-only license. Review the applicable obligations for your application.</p></section></section>;
 }

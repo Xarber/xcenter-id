@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, BookOpen, Code2, Copy, Database, FolderOpen, Globe2, KeyRound, Search, Settings2, UserRound, Workflow } from 'lucide-react';
 import { groups, reference, sdkSource, type Reference } from './sdk-reference';
 import { exampleFor, languages, parseLanguage, type Language } from './sdk-reference-languages';
+import DeveloperDocumentation from './DeveloperDocumentation.web';
+import dates from './sdk-dates.json';
 import './sdk-docs.css';
 
 const root = '/docs/sdk';
@@ -69,6 +71,7 @@ function ReferenceArticle({entry,language}:{entry:Reference;language:Language}){
     <div className="xid-crumb"><a href={index}>SDK reference</a><span aria-hidden="true">/</span><a href={referenceUrl(language,undefined,entry.group)}>{groups[entry.group]}</a></div>
     <header className="xc-page-title">
       <h1 id="sdk-heading">{entry.title}</h1>
+      <small>Added on {dates[entry.id as keyof typeof dates]?.added} · Last updated {dates[entry.id as keyof typeof dates]?.updated}</small>
       {'signature' in example&&<code className="xid-signature">{example.signature}</code>}
       <p>{entry.description}</p>
     </header>
@@ -119,7 +122,7 @@ export default function SdkReference({slug}:{slug?:string}){
   return <div className="xid-doc-shell">
     <header className="xid-doc-header">
       <a className="xc-brand" href="/"><img src="/authnjs-icon.svg" alt=""/>X-Center <b>ID</b></a>
-      <div><a href="/docs">Developer guides</a><a href="/developer">Developer portal <ArrowRight size={15} aria-hidden="true"/></a></div>
+      <div><a href="/docs/sdk#guides">Developer guides</a><a href="/developer">Developer portal <ArrowRight size={15} aria-hidden="true"/></a></div>
     </header>
     <div className="xid-doc-grid">
       <aside className="xid-doc-sidebar">
@@ -146,7 +149,7 @@ export default function SdkReference({slug}:{slug?:string}){
           <h1>Guide unavailable</h1><a className="xc-button xc-secondary" href={index}><ArrowLeft size={17} aria-hidden="true"/> SDK reference</a>
         </div>:<>
           <div className="xid-doc-hero">
-            <div className="xc-page-title"><h1>X-Center ID SDK</h1><p>Install the SDK, sign users in, and work with their consented data. Every operation includes a flow diagram, arguments, an example, and sample output.</p></div>
+            <div className="xc-page-title"><h1>X-Center ID SDK</h1><small>Last updated {Object.values(dates).map(d=>d.updated).sort().at(-1)}</small><p>Install the SDK, sign users in, and work with their consented data. Every operation includes a flow diagram, arguments, an example, and sample output.</p></div>
             <Code2 className="xid-doc-hero-icon" size={68} strokeWidth={1.15} aria-hidden="true"/>
           </div>
           <label className="xid-doc-search"><Search size={20} aria-hidden="true"/><span className="xc-sr">Search SDK guides</span>
@@ -175,7 +178,8 @@ export default function SdkReference({slug}:{slug?:string}){
             })}
           </div>
         </>}
-        <footer className="xid-doc-footer"><a href={sdkSource}>SDK source</a><a href="/docs#manual">Manual OpenID Connect guide</a></footer>
+        {!slug&&!query&&<DeveloperDocumentation/>}
+        <footer className="xid-doc-footer"><a href={sdkSource}>SDK source</a><a href="/docs/sdk#manual">Manual OpenID Connect guide</a></footer>
       </main>
     </div>
   </div>;

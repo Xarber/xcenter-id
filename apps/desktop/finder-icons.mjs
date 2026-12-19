@@ -79,8 +79,8 @@ export function createFinderIconMetadata(request,{volumeIcon=defaultVolumeIcon,b
       }
       return cache.get('volume');
     }
-    const library=entry.kind&&['library','photos','music','recordings','notes','pdfs','code','zip'].includes(entry.kind)?entry.kind:null;
-    const fallback=entry.hidden?'hidden':entry.secure?'secure':entry.appContainer?'app':library?'library'+(library==='library'?'':'-'+library):null;
+    const library=entry.kind&&['library','photos','music','recordings','notes','pdfs','code','zip','apps','vector','spreadsheets','presentations','models'].includes(entry.kind)?entry.kind:null;
+    const fallback=entry.hidden?'hidden':entry.secure?'secure':entry.appContainer?'app':library?'library'+(['library','apps','vector','spreadsheets','presentations','models'].includes(library)?'':'-'+library):null;
     if(!fallback)return null;
     const key=entry.appContainer&&entry.icon?entry.icon:fallback;
     if(!cache.has(key)){

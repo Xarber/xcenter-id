@@ -166,3 +166,35 @@ export async function signDeviceRevocation(privateKey, {scope,nonce,target,expir
   return encode(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},privateKey,
     context('revoke device',...scope,nonce,target,String(expires))));
 }
+
+// The recovery signing key is separate from all device keys. Only its wrapped
+// form is persisted. The recovery reader never invokes this authority.
+export async function makeRecoveryAuthority(code,scope){
+  checkScope(scope);
+  const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+  const signer=encode(await crypto.subtle.exportKey('raw',pair.publicKey));
+  const secret=decode(code.trim());
+  const raw=new Uint8Array(await crypto.subtle.exportKey('pkcs8',pair.privateKey));
+  try{
+    const wrapped=await seal(await aes(secret),raw,context('recovery signer',...scope,signer));
+    return {signer,wrapped};
+  }finally{secret.fill(0);raw.fill(0);}
+}
+
+export async function proveRecovery(code,scope,{signer,wrapped},challenge,signing){
+  const device=signing.publicKey;
+  checkScope([...scope,signer,device,challenge.nonce]);
+  const secret=decode(code.trim());
+  try{
+    const raw=await open(await aes(secret),wrapped,context('recovery signer',...scope,signer));
+    try{
+      const algorithm={name:'ECDSA',hash:'SHA-256'};
+      const key=await crypto.subtle.importKey('pkcs8',raw,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
+      const payload=context('restore device',...scope,signer,device,challenge.nonce,String(challenge.expires));
+      const signature=await crypto.subtle.sign(algorithm,key,payload);
+      const verifier=await crypto.subtle.importKey('raw',decode(signer),{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+      if(!await crypto.subtle.verify(algorithm,verifier,signature,payload))throw Error('Recovery authority mismatch.');
+      return {signature:encode(signature),proof:encode(await crypto.subtle.sign(algorithm,signing.privateKey,payload))};
+    }finally{raw.fill(0);}
+  }finally{secret.fill(0);}
+}

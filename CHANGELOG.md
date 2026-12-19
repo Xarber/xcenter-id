@@ -3,6 +3,97 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.11.0 · 2026-12-12
+
+Development
+
+### Internet Accounts and offline dashboard
+
+- **Internet Accounts**. Set up mail, calendars and contacts using one revocable app password.
+- **Open your dashboard offline**. Browse saved account sections and see which files are available on this device.
+- **Read a summary of your updates**. See what changed across skipped releases, directly in What’s New.
+
+### Fixes & Improvements
+
+- Improve iOS sharing for batches of photos, mixed files and app packages.
+- Prepare square first-frame artwork for videos in iOS media controls.
+
+## 1.10.2 · 2026-12-12
+
+Development
+
+### Progressive video playback
+
+
+### Fixes & Improvements
+
+- Show a buffering indicator after pressing Play and start as soon as the video has enough data. Pause also cancels playback while it buffers.
+
+## 1.10.1 · 2026-12-12
+
+Development
+
+### Offline Files and multi-file sharing
+
+- **Files offline**. See cached folder listings and keep or remove a local copy from each file’s menu.
+- **Share several files from iOS**. Choose a single destination for photos, videos or documents and see distinct icons for library types.
+- **Summaries across updates**. See what changed on mobile, desktop and web, including releases you skipped.
+
+### Fixes & Improvements
+
+- Restore the action menu on native library rows.
+- Honor Play while a video prepares and restart completed clips.
+- Keep music controls at the bottom with Shuffle on the left and Repeat on the right.
+- Give app and Applications labels more room in the macOS installer.
+
+## 1.10.0 · 2026-12-12
+
+Development
+
+### More library previews and update diagnostics
+
+- **Animated model previews**. Play bounded GLB node animation and see material colors on supported models.
+- **Spreadsheet and presentation tools**. Edit CSV and TSV cells, preview SpreadsheetML workbooks, and edit text slide decks.
+- **Update diagnostics**. Open mobile and desktop update diagnostics directly from Settings and check the web build revision.
+
+### Fixes & Improvements
+
+- Add an optional on-device changelog summary on supported browsers.
+- Show a drag guide with white icon tiles in the macOS installer.
+- Separate the OpenSSL fixture tools from the production runtime image.
+
+## 1.9.15 · 2026-12-12
+
+Development
+
+### Library archives, expanded previews and offline reopening
+
+- **Library archives**. Export an ordinary library and import it through Files with original items and favorites intact.
+- **Expanded document tools**. Preview embedded GLB models and OpenDocument files, browse slide thumbnails, and edit SVG, CSV and TSV source.
+- **Offline reopening**. Set a passphrase in Settings to reopen downloaded files and Music after closing the browser.
+
+### Fixes & Improvements
+
+- Restore unsaved ordinary-file drafts after checking their current contents and reject stale edits.
+- Allow consent-based lyric lookup when a licensed catalog is configured.
+- Add an approved cutover command that verifies the staged release and automatically restores prior routing on failure.
+
+## 1.9.14 · 2026-12-12
+
+Development
+
+### Offline Music, new library previews and calendar and contact access
+
+- **Offline Music and synchronized lyrics**. Keep ordinary account files and Music available offline. Follow imported or embedded lyrics during playback.
+- **Five new library kinds**. Preview supported apps, 3D models, vector images, spreadsheets and presentations while keeping the original files available.
+- **Calendar and contact connections**. Connect CalDAV and CardDAV accounts, select which collections an app can use and privately link a friend to a contact you choose.
+
+### Fixes & Improvements
+
+- Extend app-granted file creation and moves to destinations with explicit Writable permissions.
+- Carry shuffle and repeat settings into protected and app-managed Music previews.
+- Add a layered iOS home screen icon and prepare verified installer release candidates.
+
 ## 1.9.13 · 2026-12-10
 
 Development
