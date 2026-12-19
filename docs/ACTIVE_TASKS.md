@@ -66,3 +66,11 @@ Next start the dashboard Expo web development server on localhost port 8137 and 
 - dd3c702 adds GLB joint animation and approximate embedded texture colors. All 12 focused viewer tests passed. API suite at this step passed 159 with a skipped HEVC fixture. Legacy binary editing, high-detail rendering and real-device tests remain.
 - 7b7f126 and 3910b61 cover signed staged rotation and confirmed lost-device writer recovery. All 12 focused vault tests passed including concurrent mutation, permission loss, expiry, retry and lost acknowledgment. GitHub source quality passed for 3910b61 (50466399514). No production enrollment or migration.
 - ba3c803 adds read-only OTA verification. 361 update tests and the isolated domain change check passed. **Live feed comparison failed.** Public web e5f302b, signed desktop b9bb02d (37 assets verified), both installed e5f302b mobile runtimes returned 204. No new builds, OTA activation, production change or promotion. See RELEASES.md.
+
+### 19 December 2026 · AUTHN-348 / 353 · Partially completed
+
+UADS §0 five-hour checkpoint at 9% remaining, reset 19 December 11:20:17 UTC (12:20:17 Rome). Weekly 26% remaining, reset 23 December 19:05:55 UTC. Weekly threshold waived by user for this assignment. No reset used.
+
+Unsigned testing b0482a2 updates the web model cache when the full notes change and bounds long skipped-version input. Dashboard typecheck and four focused summary tests passed. Actual local model generation remains unverified. No new builds or deployment.
+
+Next run the isolated dashboard exercise for the /items page and single-address-book contact linking with synthetic fixtures. Cover the unavailable-model and skipped-release summary paths in the mounted dashboard and real model availability where supported. Continue the open viewer, translation, offline, native protection, queue audit and device work above. Recheck the appliance feed inventory after the SSH timeouts. Do not mix the old native runtime with new native modules. Synchronize version, changelog, SDK and skill before paired builds and deployment.
