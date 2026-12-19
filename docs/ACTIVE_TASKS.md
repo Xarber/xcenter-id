@@ -372,3 +372,11 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/share-sheet-libra
 - Dashboard typecheck passed and 121 tests passed (2 new tests for the destination rules).
 
 Not verified: the share sheet on iOS and Android devices.
+
+### 19 December 2026 · Integration review of PRs #5–18
+
+All 14 ready PRs merged into testing at `2fff235`. Resolved overlapping queue and viewer changes, corrected the locale import, aligned share destinations with supported formats and limited media cleanup to generated directory names.
+
+[Source quality](https://github.com/Xarber/xcenter-id/actions/runs/50543618860) passed on the merged revision. Dashboard type checking and 145 tests passed. API passed 194 tests with the runtime HEVC decoder test skipped. Chrome checks covered offline spreadsheet previews, CSV edit replay, photo paging, bulk downloads and navigation after reconnect.
+
+Next, reconcile any independent offline and vault work before promotion. Native share sheets, device previews and HEVC decoding still need runtime evidence. The ADP inventory does not establish production encryption coverage. Draft release PR #1 remains separate.
