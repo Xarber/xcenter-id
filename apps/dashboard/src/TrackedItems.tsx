@@ -12,7 +12,7 @@ function updatedAgo(time:number,now=Date.now()){
 }
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useRef,useState} from 'react';
-import {View,Text,Pressable,TextInput,Linking,Platform,PermissionsAndroid} from 'react-native';
+import {Switch,View,Text,Pressable,TextInput,Linking,Platform,PermissionsAndroid} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {requireNativeView} from 'expo';
 import {requireOptionalNativeModule} from 'expo-modules-core';
@@ -23,7 +23,7 @@ type Item={id:string;client:string;revision:number;updated:number;actor:string;f
   alerts?:{mode:string;low:number;until_ms:number;left_count:number;seen:number}};
 type App={client:string;name:string};
 type Listing={events:{kind:string;pending:number}[];pushKey:string;items:Item[];apps:App[];friends:{id:string;name:string}[];grants:{reader:string;target:string;mode:string}[]};
-type Props={compact?:boolean;openItems?:()=>void;offline:boolean;accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string;danger?:string}};
+type Props={settings?:boolean;compact?:boolean;openItems?:()=>void;offline:boolean;accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string;danger?:string}};
 const icons=['cube','bicycle','car','headset','key','bag','phone-portrait','watch','location','speedometer','thermometer','battery-half','information-circle'] as const;
 const glyph=(name:string)=>icons.find(x=>x===name)??'cube';
 
@@ -49,11 +49,6 @@ async function alertUser(message:string){
   return !!await native?.postItemAlert?.(message);
 }
 function LocationMap({latitude:lat,longitude:lon}:{latitude:number;longitude:number}){
-  const [shown,show]=useState(false);
-  if(Platform.OS!=='ios'&&!shown)return <Pressable accessibilityRole="button" onPress={()=>show(true)}
-    style={{padding:14,alignItems:'center',borderRadius:12,backgroundColor:'#3564cb'}}>
-    <Text style={{color:'white',textAlign:'center'}}>{accountMessage('showMap','Show this location on OpenStreetMap')}</Text>
-  </Pressable>;
   if(ItemMap)return <ItemMap point={[lat,lon]} style={{height:230}}/>;
   if(Platform.OS!=='web')return null;
   const bbox=[lon-.008,lat-.005,lon+.008,lat+.005].join(',');
@@ -75,20 +70,22 @@ async function locate(){
   if(!module?.locate)throw Error('Location unavailable');
   return await module.locate() as number[];
 }
-export default function TrackedItems({compact,openItems,offline,accountHost,request,colors:c}:Props){
+export default function TrackedItems({settings,compact,openItems,offline,accountHost,request,colors:c}:Props){
   const [list,setList]=useState<Listing>(),[selected,select]=useState(''),[edit,setEdit]=useState<Item>(),
     [history,setHistory]=useState<Item[]>([]),[reader,setReader]=useState(''),[error,report]=useState(''),
-    [busy,setBusy]=useState(false),[lat,setLat]=useState(''),[lon,setLon]=useState(''),[battery,setBattery]=useState('');
+    [busy,setBusy]=useState(false),[lat,setLat]=useState(''),[lon,setLon]=useState('');
+  const [mark,setMark]=useState('');
   const [confirmHere,setConfirmHere]=useState(false);
   const positionRequest=useRef(0);
   useEffect(()=>()=>{positionRequest.current++;},[offline,edit?.id]);
-  async function markHere(){
+  async function markHere(target?:Item){
     const attempt=++positionRequest.current;
     setConfirmHere(false);setBusy(true);report('');
     try{
       const [latitude,longitude]=await locate();
       if(attempt!==positionRequest.current)return;
       if(!Number.isFinite(latitude)||!Number.isFinite(longitude))throw Error();
+      if(target){setMark('');await change({action:'save',id:target.id,revision:target.revision,data:{location:{latitude,longitude}}});return;}
       setLat(String(latitude));setLon(String(longitude));
     }catch{if(positionRequest.current===attempt)report(accountMessage('locationFailed','Could not get your location. Check location access and try again.'));}
     finally{setBusy(false);}
@@ -103,7 +100,7 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
     const result:Listing=await request(endpoint);
     if(version!==epoch.current)return;
     setList(result);
-    if(offline)return;
+    if(offline||settings)return;
     for(const event of result.events){
       if(!event.pending||version!==epoch.current)continue;
       if(await alertUser(event.kind==='friends'?accountMessage('alertFriend','New friend request.'):accountMessage('alertApps','Connected app access changed.')).catch(()=>false))
@@ -172,7 +169,7 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
   function start(item?:Item){
     setConfirmHere(false);
     setEdit(item??{id:'',client:'',revision:0,updated:0,actor:'',data:{name:'',icon:'cube',fields:[]}});
-    setLat(String(item?.data.location?.latitude??''));setLon(String(item?.data.location?.longitude??''));setBattery(String(item?.data.battery??''));report('');
+    setLat(String(item?.data.location?.latitude??''));setLon(String(item?.data.location?.longitude??''));report('');
   }
   const row={flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8} as const;
   const title={fontSize:17,fontWeight:'600',color:c.ink} as const;
@@ -188,7 +185,7 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
     <View style={{...row,justifyContent:'space-between',minHeight:action?44:undefined}}><Text accessibilityRole="header" style={heading}>{label}</Text>{action}</View>
     {body}</View>;
   const batteryBadge=(value:number)=>{
-    const low=value<=20,color=low?danger:c.accent;
+    const low=value<=20,color='#e4ab26';
     return <View accessible accessibilityLabel={accountMessage('batteryValue','Battery · {value}%').replace('{value}',String(value))}
       style={{flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:8,paddingVertical:4,borderRadius:999,backgroundColor:tint(color)}}>
       <Ionicons name={low?'battery-dead':value<=60?'battery-half':'battery-full'} size={15} color={color}/>
@@ -210,14 +207,26 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
       {fields.map((f,i)=><View key={i} style={row}><Ionicons name={glyph(f.icon)} size={18} color={c.accent}/><Text style={text}>{f.label} · {String(f.value)}</Text></View>)}
       {!offline&&location&&item.revision===list?.items.find(i=>i.id===item.id)?.revision&&<LocationMap latitude={location.latitude} longitude={location.longitude}/>}
       {offline&&coords&&<Text selectable style={text}>{coords}</Text>}
-      {!offline&&coords&&<View style={row}>{button(accountMessage('openMaps','Open in Maps'),()=>void Linking.openURL(Platform.OS==='ios'?'https://maps.apple.com/?ll='+coords+'&q='+encodeURIComponent(item.data.name):
-        'https://www.openstreetmap.org/?mlat='+location.latitude+'&mlon='+location.longitude),false,'location')}</View>}
+      {!offline&&coords&&<Pressable style={{alignSelf:'flex-end',padding:6}} accessibilityRole="link" onPress={()=>void Linking.openURL(Platform.OS==='ios'?'https://maps.apple.com/?ll='+coords+'&q='+encodeURIComponent(item.data.name):
+        'https://www.openstreetmap.org/?mlat='+location.latitude+'&mlon='+location.longitude)}><Text style={{color:c.accent,fontSize:13}}>{accountMessage('openMaps','Open in Maps')} ↗</Text></Pressable>}
     </View>;
   }
   const data=edit?.data;
   const patch=(changes:Partial<Data>)=>edit&&setEdit({...edit,data:{...edit.data,...changes}});
   const picker=(value:string,set:(v:string)=>void)=><View style={row}>{icons.map(icon=><Pressable accessibilityRole="button" accessibilityLabel={icon} accessibilityState={{selected:value===icon}} key={icon} onPress={()=>set(icon)} style={{width:44,height:44,alignItems:"center",justifyContent:"center",borderRadius:12,borderWidth:1,borderColor:value===icon?c.accent:c.line,backgroundColor:value===icon?tint(c.accent):'transparent'}}>
     <Ionicons name={icon} size={22} color={value===icon?c.accent:c.muted}/></Pressable>)}</View>;
+  if(settings)return <View style={{gap:8}}>
+    {error&&<Text accessibilityRole="alert" style={{color:danger}}>{error}</Text>}
+    {list&&section(accountMessage('accountAlerts','Account notifications'),<View>
+      {([['friends','people-outline',accountMessage('friendRequestsLabel','Friend requests')],['apps','apps-outline',accountMessage('appChanges','Connected app changes')]] as const).map(([kind,icon,label])=>{
+        const enabled=list.events.some(e=>e.kind===kind);
+        return <View key={kind} style={{...row,minHeight:52,borderTopWidth:1,borderColor:c.line}}>
+          <Ionicons name={icon} color={c.accent} size={20}/><Text style={{flex:1,color:c.ink}}>{label}</Text>
+          <Switch accessibilityLabel={label} disabled={busy||offline} value={enabled} onValueChange={value=>void configureAlerts(value,{action:'account-alert',kind,enabled:value})}/>
+        </View>;
+      })}
+    </View>)}
+  </View>;
   if(compact)return <Pressable accessibilityRole="button" onPress={openItems}
     style={{flexDirection:'row',gap:12,alignItems:'center',padding:16,borderWidth:1,borderColor:c.line,borderRadius:18}}>
     {tile('location')}
@@ -228,7 +237,7 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
   function itemRow(item:Item,index:number){
     const open=selected===item.id;
     return <View key={item.id} style={{gap:12,borderTopWidth:index?1:0,borderColor:c.line,paddingTop:index?12:0}}>
-      <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>{++historyEpoch.current;select(open?'':item.id);setHistory([]);}}
+      <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>{++historyEpoch.current;select(open?'':item.id);setMark('');setHistory([]);}}
         style={{flexDirection:'row',alignItems:'center',gap:12,minHeight:52}}>
         {tile(item.data.icon)}
         <View style={{flex:1,gap:2}}><Text numberOfLines={1} style={title}>{item.data.name}</Text>
@@ -236,9 +245,19 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
         {item.data.battery!=null&&batteryBadge(item.data.battery)}
         <Ionicons name={open?'chevron-up':'chevron-down'} size={18} color={c.muted}/>
       </Pressable>
-      {open&&<View style={{gap:14,paddingLeft:52}}>{details(item)}{!offline&&!item.from&&<>
-        <View style={row}>{button(accountMessage('itemUpdate','Update'),()=>start(item))}{button(history.length?accountMessage('earlierUpdates','Earlier updates'):accountMessage('itemHistory','History'),()=>void showHistory(item.id))}</View>
-        {history.map(h=><View key={h.revision} style={{gap:4}}><Text style={heading}>{h.data.name}</Text>{details(h)}</View>)}
+      {open&&<View style={{gap:14,paddingLeft:0}}>{details(item)}{!offline&&!item.from&&<>
+        {mark===item.id&&<View style={{gap:8}}>
+          <Text style={title}>{accountMessage('useLocationTitle','Use your current location?')}</Text>
+          <Text style={text}>{accountMessage('useLocationDetail','Saving adds this location to item history. Friends and apps with access can see your update.')}</Text>
+          <View style={row}>{button(accountMessage('cancel','Cancel'),()=>setMark(''))}{button(accountMessage('useLocation','Use current location'),()=>void markHere(item),true)}</View>
+        </View>}
+        <View style={row}>{!mark&&button(accountMessage('markHere','Mark as here'),()=>setMark(item.id),true,'location')}{button(accountMessage('editItem','Edit item'),()=>start(item))}{button(history.length?accountMessage('earlierUpdates','Earlier updates'):accountMessage('itemHistory','History'),()=>void showHistory(item.id))}</View>
+        {history.filter(h=>h.revision!==item.revision).map(h=><View key={h.revision} style={{...row,paddingVertical:6,borderTopWidth:1,borderColor:c.line}}>
+          <Ionicons name="time-outline" color={c.muted} size={16}/>
+          <View style={{flex:1}}><Text style={{color:c.ink,fontSize:13}}>{new Date(h.updated).toLocaleString()} · {name(h.actor)}</Text>
+            <Text style={text}>{[h.data.name,h.data.battery!=null?h.data.battery+'%':'',h.data.location&&[h.data.location.latitude,h.data.location.longitude].join(', '),...h.data.fields.map(f=>f.label+' '+f.value)].filter(Boolean).join(' · ')}</Text>
+          </View>
+        </View>)}
         {!!list?.friends.length&&<View style={{gap:8}}><Text style={heading}>{accountMessage('itemSharing','Share latest details with friends')}</Text><View style={row}>{list.friends.map(p=>{
           const enabled=item.sharedWith?.includes(p.id);
           return button('@'+p.name,()=>void change({action:'share',id:item.id,friend:p.id,enabled:!enabled}),enabled);
@@ -261,7 +280,7 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
     {error&&<Text accessibilityRole="alert" style={{...text,color:danger}}>{error}</Text>}
     {!offline&&edit&&data?section(edit.id?accountMessage('editItem','Edit item'):accountMessage('newItem','New item'),<View style={{gap:10}}>
       {field(accountMessage('itemName','Item name'),data.name,name=>patch({name}))}{picker(data.icon,icon=>patch({icon}))}
-      {field(accountMessage('batteryLabel','Battery (%)'),battery,setBattery)}
+
       {!!lat&&!!lon&&<LocationMap latitude={Number(lat)} longitude={Number(lon)}/>}
       {confirmHere?<View style={{gap:10,padding:14,borderRadius:12,borderWidth:1,borderColor:c.line}}>
         <Text style={title}>{accountMessage('useLocationTitle','Use your current location?')}</Text>
@@ -276,26 +295,36 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
       })}
       <View style={row}>{button(accountMessage('addField','Add field'),()=>patch({fields:[...data.fields,{label:'',value:'',icon:'information-circle'}]}))}
       {button(accountMessage('cancel','Cancel'),()=>setEdit(undefined))}{button(accountMessage('itemSave','Save'),()=>{
-        if(!!lat.trim()!==!!lon.trim()||![lat,lon,battery].every(v=>Number.isFinite(Number(v))))return report(accountMessage('invalidItem','Enter valid coordinates and battery level.'));
-        void change({action:'save',id:edit.id||undefined,revision:edit.revision,data:{...data,battery:battery.trim()?Number(battery):null,location:lat.trim()?{latitude:Number(lat),longitude:Number(lon)}:null}});
+        if(!!lat.trim()!==!!lon.trim()||![lat,lon].every(v=>Number.isFinite(Number(v))))return report(accountMessage('invalidItem','Enter valid coordinates and battery level.'));
+        void change({action:'save',id:edit.id||undefined,revision:edit.revision,data:{...data,location:lat.trim()?{latitude:Number(lat),longitude:Number(lon)}:null}});
       },true)}</View>
     </View>):list&&<>
       {section(accountMessage('yourItems','Your items'),own.length?<View style={{gap:0}}>{own.map(itemRow)}</View>:
         <Text style={text}>{accountMessage('itemEmpty','Add an item or connect an app to see its latest location and battery.')}</Text>,
         !offline&&button(accountMessage('addItem','Add item'),()=>start(),false,'location'))}
       {shared.length>0&&section(accountMessage('sharedWithYou','Shared with you'),<View>{shared.map(itemRow)}</View>)}
-      {!offline&&section(accountMessage('accountAlerts','Account notifications'),
-        <View style={row}>{[['friends',accountMessage('friendRequestsLabel','Friend requests')],['apps',accountMessage('appChanges','Connected app changes')]].map(([kind,label])=>{
-          const enabled=list.events.some(e=>e.kind===kind);
-          return button(label,()=>void configureAlerts(!enabled,{action:'account-alert',kind,enabled:!enabled}),enabled);
-        })}</View>)}
-      {!offline&&!!list.apps.length&&section(accountMessage('crossAccess','Access across apps'),<View style={{gap:10}}>
-        <Text style={text}>{accountMessage('accessChoice','Choose the app receiving access. Its sign-in permissions also apply.')}</Text>
-        <View style={row}>{list.apps.map(a=>button(a.name,()=>setReader(reader===a.client?'':a.client),reader===a.client))}</View>
-        {reader&&[{client:'@dashboard',name:'X-Center ID'},...list.apps].filter(a=>a.client!==reader).map(a=>{
-          const mode=list.grants.find(g=>g.reader===reader&&g.target===a.client)?.mode??'off';
-          return <View key={a.client} style={{gap:6}}><Text style={text}>{a.name}</Text><View style={row}>{['off','read','write'].map((m,i)=>button([accountMessage('modeOff','Off'),accountMessage('readOnlyLabel','Read'),accountMessage('readUpdate','Read and update')][i],()=>void change({action:'grant',reader,target:a.client,mode:m}),mode===m))}</View></View>;
-        })}</View>)}
+      {!offline&&!!list.apps.length&&section(accountMessage('crossAccess','Access across apps'),<View>
+        <Text style={{...text,marginBottom:10}}>{accountMessage('accessChoice','Choose the app receiving access. Its sign-in permissions also apply.')}</Text>
+        {list.apps.map(app=><View key={app.client} style={{borderTopWidth:1,borderColor:c.line}}>
+          <Pressable accessibilityRole="button" accessibilityState={{expanded:app.client===reader}} onPress={()=>setReader(reader===app.client?'':app.client)} style={{...row,minHeight:54}}>
+            <Ionicons name="apps-outline" color={c.accent} size={20}/><Text style={{...title,flex:1}}>{app.name}</Text>
+            <Ionicons name={reader===app.client?'chevron-up':'chevron-down'} size={17} color={c.muted}/>
+          </Pressable>
+          {reader===app.client&&[{client:'@dashboard',name:'X-Center ID'},...list.apps].filter(a=>a.client!==reader).map(a=>{
+            const mode=list.grants.find(g=>g.reader===reader&&g.target===a.client)?.mode??'off';
+            return <View key={a.client} style={{gap:6,padding:10,marginBottom:8,backgroundColor:tint(c.accent),borderRadius:12}}>
+              <Text style={title}>{a.name}</Text>
+              {['read','write'].map((m,i)=>{
+                const label=i?accountMessage('readUpdate','Read and update'):accountMessage('readOnlyLabel','Read');
+                return <View key={m} style={{...row,minHeight:42}}><Text style={{...text,flex:1}}>{label}</Text>
+                  <Switch accessibilityLabel={app.name+' · '+a.name+' · '+label} disabled={busy} value={mode===m||mode==='write'}
+                    onValueChange={enabled=>void change({action:'grant',reader,target:a.client,mode:enabled?m:i?'read':'off'})}/>
+                </View>;
+              })}
+            </View>;
+          })}
+        </View>)}
+      </View>)}
     </>}
   </View>;
 }

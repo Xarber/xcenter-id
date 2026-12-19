@@ -238,3 +238,18 @@ test('SpreadsheetML preserves sparse cells and text decks validate before saving
   assert.equal(acceptsLibraryText('presentations','demo.slides.md',slides),true);
   assert.equal(acceptsLibraryText('presentations','demo.slides.md',Buffer.from('---\n'.repeat(200))),false);
 });
+
+test('PowerPoint places text from an inherited template and preserves the slide background', async()=>{
+  const slides=zipPackage({
+    'ppt/presentation.xml':'<presentation><sldId r:id="a"/><sldSz cx="100" cy="50"/></presentation>',
+    'ppt/_rels/presentation.xml.rels':'<Relationships><Relationship Id="a" Target="slides/slide1.xml"/></Relationships>',
+    'ppt/slides/slide1.xml':'<sld><spTree><sp><ph type="title"/><p><t>Hello</t></p></sp></spTree></sld>',
+    'ppt/slides/_rels/slide1.xml.rels':'<Relationships><Relationship Id="layout" Target="../slideLayouts/layout.xml"/></Relationships>',
+    'ppt/slideLayouts/layout.xml':'<layout><bgPr><solidFill><srgbClr val="ddeeff"/></solidFill></bgPr><sp><ph type="title"/><xfrm><off x="10" y="5"/><ext cx="80" cy="20"/></xfrm></sp></layout>'
+  });
+  const result=await presentationPreview(slides,0);
+  assert.equal(result.background,'#ddeeff');
+  assert.equal(result.rectangles[0].x,.1);
+  assert.equal(result.rectangles[0].text,'Hello');
+  assert.equal(result.rectangles[0].bold,true);
+});

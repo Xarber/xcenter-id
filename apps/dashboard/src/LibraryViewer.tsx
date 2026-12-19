@@ -1,3 +1,5 @@
+import PackageCard from './PackageCard';
+import VectorSurface from './VectorSurface';
 import DownloadMark from './DownloadMark';
 import SlideEditor from './SlideEditor';
 import SpreadsheetGrid from './SpreadsheetGrid';
@@ -350,8 +352,8 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
   },[audio,active?.id,kind,apiPathPrefix,token,managed]);
 
   const coverSize=Math.min(
-    280,
-    screenWidth*.56,
+    212,
+    screenWidth*.52,
     screenHeight*.33
   );
 
@@ -465,12 +467,12 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
   const [renamingBusy,setRenamingBusy]=useState(false);
   const [expandedZip,setExpandedZip]=useState<Set<string>>(()=>new Set());
   const [vector,setVector]=useState<{id:string;data?:VectorPreview;error?:string}>();
-  const [zoom,setZoom]=useState(1);
+
   useEffect(()=>{
     if(kind!=='vector'||!active)return;
     const controller=new AbortController();
     const id=active.id;
-    setZoom(1);
+
     void requestRef.current(apiPathPrefix+'/'+active.id+'?vector=1&raster=1',undefined,'GET',controller.signal).then(data=>{
       if(!controller.signal.aborted)setVector({id,data});
     }).catch(error=>{
@@ -827,7 +829,7 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
         }}
         style={{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingVertical:12,minHeight:48,borderTopWidth:idx?1:0,borderTopColor:colors.line}}>
         {selection?<View style={{width:20,height:20,borderRadius:6,borderWidth:1.5,borderColor:selection.has(item.id)?colors.accent:colors.muted,backgroundColor:selection.has(item.id)?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{selection.has(item.id)&&<Ionicons name="checkmark" size={13} color="#fff"/>}</View>
-          :<LibraryThumbnail path={!standalone?apiPathPrefix+'/'+item.id:''} request={request}><Ionicons name={kind==='music'?'musical-notes-outline':kind==='recordings'?'mic-outline':kind==='pdfs'?'book-outline':kind==='code'?'code-slash-outline':kind==='zip'?'archive-outline':'document-text-outline'} size={20} color={colors.accent}/></LibraryThumbnail>}
+          :<LibraryThumbnail path={!standalone?apiPathPrefix+'/'+item.id:''} request={request}><Ionicons name={kind==='music'?'musical-notes-outline':kind==='recordings'?'mic-outline':kind==='pdfs'?'book-outline':kind==='code'?'code-slash-outline':kind==='zip'?'archive-outline':kind==='apps'?'apps-outline':kind==='models'?'cube-outline':kind==='vector'?'color-palette-outline':kind==='spreadsheets'?'grid-outline':kind==='presentations'?'easel-outline':'document-text-outline'} size={20} color={colors.accent}/></LibraryThumbnail>}
         <View style={{flex:1,minWidth:0}}>
           <Text numberOfLines={1} style={{color:colors.ink,fontWeight:'600'}}>{item.name}</Text>{downloads&&<DownloadMark saved={downloads.available(item)} color={colors.accent} progress={downloads.progress?.id===item.id?downloads.progress:undefined}/>}
           <Text style={{color:colors.muted,fontSize:12}}>{formatBytes(item.size)}</Text>
@@ -914,7 +916,7 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
           gap:10,
           padding:8
         }}>
-          {kind==='music'&&apiPathPrefix==='files'&&<Pressable accessibilityRole="button" accessibilityState={{selected:lyricsOpen}}
+          {kind==='music'&&apiPathPrefix==='files'&&<Pressable accessibilityRole="button" accessibilityState={{selected:lyricsOpen}} style={{alignSelf:"center"}}
             onPress={()=>setLyricsOpen(value=>!value)}><Text style={{color:colors.accent,padding:8}}>
               {lyricsOpen?accountMessage('lvShowArtwork','Show artwork'):accountMessage('lvShowLyrics','Show lyrics')}
             </Text></Pressable>}
@@ -1208,32 +1210,12 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
 
         {kind==='vector'&&<View style={{gap:10}}>
           {vector?.id!==active.id?<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{accountMessage('lvLoadingVector','Loading vector preview…')}</Text>:
-            vector.data?<><View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>
-              {([[accountMessage('lvZoomOut','Zoom out'),Math.max(1,zoom/1.5)],[accountMessage('lvResetZoom','Reset zoom'),1],[accountMessage('lvZoomIn','Zoom in'),Math.min(4,zoom*1.5)]] as const).map(([label,value])=>
-                <Pressable key={label} accessibilityRole="button" disabled={value===zoom} onPress={()=>setZoom(value)}>
-                  <Text style={{padding:8,color:value===zoom?colors.muted:colors.accent}}>{label}</Text>
-                </Pressable>)}
-            </View><ScrollView style={{maxHeight:420}}><ScrollView horizontal>
-              <Image accessibilityLabel={active.name} source={{uri:'data:image/png;base64,'+vector.data.data}}
-                style={{width:Math.min(screenWidth-48,512)*zoom,height:Math.min(screenWidth-48,512)*zoom*vector.data.height/vector.data.width,maxHeight:4096}}
-                resizeMode="contain"/>
-            </ScrollView></ScrollView></>:<Text accessibilityRole="alert" style={{color:colors.danger}}>{vector.error}</Text>}
+            vector.data?<VectorSurface key={active.id} data={vector.data} name={active.name} accent={colors.accent}/>:<Text accessibilityRole="alert" style={{color:colors.danger}}>{vector.error}</Text>}
         </View>}
 
         {kind==='apps'&&<View style={{gap:10,padding:16,backgroundColor:colors.panel}}>
-          <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18,color:colors.ink}}>{appInfo?.id===active.id&&appInfo.data?.title||active.name}</Text>
-          {appInfo?.id===active.id&&appInfo.data?.icon&&
-            <Image source={{uri:'data:image/png;base64,'+appInfo.data.icon}} style={{width:96,height:96}} resizeMode="contain"/>}
           {appInfo?.id!==active.id?<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{accountMessage('lvReadingApp','Reading application details…')}</Text>:
-            appInfo.data?<View style={{gap:8}}>
-              <Text style={{color:colors.ink}}>{appInfo.data.platform}</Text>
-              <Text style={{color:colors.ink}}>{appInfo.data.format}</Text>
-              {appInfo.data.architecture&&<Text style={{color:colors.ink}}>{appInfo.data.architecture}</Text>}
-              {appInfo.data.version&&<Text style={{color:colors.ink}}>{appInfo.data.version}</Text>}
-              {appInfo.data.identifier&&<Text style={{color:colors.ink}}>{appInfo.data.identifier}</Text>}
-              {appInfo.data.developer&&<Text style={{color:colors.ink}}>{appInfo.data.developer}</Text>}
-              {appInfo.data.description&&<Text style={{color:colors.ink}}>{appInfo.data.description}</Text>}
-            </View>:<Text style={{color:colors.muted}}>{accountMessage('lvAppUnavailable','Application details are unavailable for this package.')}</Text>}
+            appInfo.data?<PackageCard info={appInfo.data} name={active.name} {...colors}/>:<Text style={{color:colors.muted}}>{accountMessage('lvAppUnavailable','Application details are unavailable for this package.')}</Text>}
         </View>}
 
         {kind==='zip'&&<View style={{

@@ -57,6 +57,24 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   assert.equal((await call('/dav/contacts/default/card.vcf','PUT',a,'alice',card,{'Content-Type':'text/vcard'})).status,201);
   assert.equal(dav.dashboard('a','calendar')[0].title,'Lunch');
   assert.equal(dav.dashboard('a','contacts')[0].title,'Alice');
+  for(const kind of ['calendar','contacts']){
+    const create={action:'create',title:'Preview',...(kind==='calendar'?{start:'20261009T090000Z',end:'20261009T100000Z'}:{phone:'1234'})};
+    const save=(data,allow=true)=>dav.saveDashboard('a',kind,data,()=>allow);
+    assert.equal(await save(create,false),403);
+    assert.equal(await save({...create,title:'Bad\nUID:another'}),422);
+    assert.equal(await save(create),201);
+    const entry=dav.dashboard('a',kind).find(row=>row.title==='Preview');
+    const update={action:'update',id:entry.id,tag:entry.tag,title:'Changed'};
+    assert.equal(await dav.saveDashboard('b',kind,update,()=>true),412);
+    assert.equal(await save(update),204);
+    assert.equal(await save(update),412);
+    const changed=dav.dashboard('a',kind).find(row=>row.id===entry.id);
+    const raw=await dav.transport({owner:'a',kind:kind==='calendar'?'caldav':'carddav'},{...read,name:entry.id});
+    assert.match(raw.body.toString(),/Changed/);
+    assert.equal(changed.phone??changed.start,create.phone??create.start);
+    assert.equal(await save({action:'delete',id:entry.id,tag:changed.tag}),204);
+    assert.ok(!dav.dashboard('a',kind).some(row=>row.id===entry.id));
+  }
   assert.deepEqual(dav.dashboard('b','contacts'),[]);
   const {parseAddressBook}=await import('./dav-friend-links.mjs');
   const book={owner:'a',kind:'carddav',endpoint:'https://example.test/dav/contacts/default/'};
@@ -69,4 +87,16 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   assert.ok(credentials.revoke('a',a.id));
   assert.equal((await call(eventPath,'GET')).status,401);
   assert.equal((await call('/dav/contacts/default/card.vcf','GET')).status,401);
+});
+
+test('dashboard edits preserve unexposed contact and event data',async()=>{
+  const {editDirectoryBody}=await import('./directory-edit.mjs');
+  const contact='BEGIN:VCARD\r\nVERSION:3.0\r\nUID:abc\r\nFN:Pat\r\nN:Pat;;;;\r\nTEL:1\r\nTEL;TYPE=HOME:2\r\nPHOTO;ENCODING=b:YX\r\n Jj\r\nEND:VCARD\r\n';
+  const next=editDirectoryBody('contacts',{title:'Sam',phone:'3'},contact);
+  for(const field of ['UID:abc','FN:Sam','N:Sam;;;;','TEL:3','TEL;TYPE=HOME:2','PHOTO;ENCODING=b:YXJj'])assert.ok(next.includes(field));
+  assert.throws(()=>editDirectoryBody('contacts',{phone:'1\r\nTEL:3'},contact));
+  const alarm='BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Recall\r\nEND:VALARM';
+  const event=editDirectoryBody('calendar',{title:'Call',start:'20261201T131500Z',end:'20261201T141500Z'}).replace('END:VEVENT',alarm+'\r\nEND:VEVENT');
+  assert.ok(editDirectoryBody('calendar',{title:'Talk'},event).includes(alarm));
+  assert.throws(()=>editDirectoryBody('calendar',{start:'20261201T141500Z',end:'20261201T131500Z'},event));
 });

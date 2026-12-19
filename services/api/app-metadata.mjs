@@ -191,6 +191,7 @@ export function appleBundleFields(plist){
   const fields={
     title:short(plist.CFBundleDisplayName)??short(plist.CFBundleName),
     version:short(plist.CFBundleShortVersionString)??short(plist.CFBundleVersion),
+    build:short(plist.CFBundleVersion),
     identifier:short(plist.CFBundleIdentifier),
     description:short(plist.CFBundleGetInfoString),
     developer:short(plist.NSHumanReadableCopyright),
@@ -518,6 +519,7 @@ function packageFields(elements,table,readXml){
   const fields={
     title:resolveString(attribute(application,'label'),table),
     identifier:short(packageName,200),
+    ...(versionCode?.type==='number'?{build:String(versionCode.value)}:{}),
     version:versionName??(versionCode?.type==='number'?String(versionCode.value):undefined),
   };
   const icon={};

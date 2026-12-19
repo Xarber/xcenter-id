@@ -1,3 +1,5 @@
+import VectorSurface from './VectorSurface';
+import PackageCard from './PackageCard';
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useCallback} from 'react';
 import {Image,ScrollView,Text,View} from 'react-native';
@@ -15,10 +17,9 @@ export default function SavedPreviewView({preview,colors,name}:{
     return page;
   },[preview]);
   if(preview.type==='document')return <ScrollView><LibraryDocument path="saved" request={request} colors={colors}/></ScrollView>;
-  if(preview.type==='vector')return <Image accessibilityLabel={name} resizeMode="contain"
-    style={{flex:1,minHeight:280}} source={{uri:'data:image/png;base64,'+preview.image.data}}/>;
-  const rows=preview.type==='zip'?preview.entries.map(entry=>[entry.name,entry.directory?'—':entry.size.toLocaleString()+' B']):
-    Object.entries(preview.info).filter(([key,value])=>key!=='icon'&&typeof value==='string');
+  if(preview.type==='vector')return <VectorSurface name={name} data={preview.image} accent={colors.accent}/>;
+  if(preview.type==='apps')return <ScrollView><PackageCard name={name} info={preview.info} {...colors}/></ScrollView>;
+  const rows=preview.entries.map(entry=>[entry.name,entry.directory?'—':entry.size.toLocaleString()+' B']);
   return <ScrollView>{rows.map(([label,value],i)=><View key={i} style={{flexDirection:'row',gap:12,
     paddingVertical:12,borderBottomWidth:1,borderColor:colors.line}}>
     <Text selectable style={{color:colors.ink,flex:1}}>{label}</Text>

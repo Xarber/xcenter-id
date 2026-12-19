@@ -5,7 +5,7 @@ import {useDavContactLink} from './dav-contact-link';
 export default function DavContactLink({friend}:{friend:string}){
   const link=useDavContactLink(friend,api);
   return <div className="xc-stack">
-    <button type="button" className="xc-button xc-secondary xc-self-start" disabled={link.busy}
+    <button type="button" className="xc-button xc-secondary" style={{textAlign:"center",justifyContent:"center"}} disabled={link.busy}
       aria-expanded={!!link.info} onClick={()=>void link.toggle()}>{link.info?accountMessage('clClose','Close contacts'):accountMessage('clLink','Link to X-Center contact')}</button>
     {link.info&&<>
       {link.info.link&&<div className="xc-actions">

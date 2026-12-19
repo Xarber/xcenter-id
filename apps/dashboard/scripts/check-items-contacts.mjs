@@ -121,20 +121,20 @@ async function exercise(){
   await wait('item list',()=>text().includes('Keys'));
   expect('own and shared items listed',text().includes('Keys')&&text().includes('Shared by @alice'));
   const cards=()=>[...main().querySelectorAll('[role="heading"],h2,h3')].map(el=>el.textContent.trim());
-  expect('items page uses separate sections',['Your items','Shared with you','Account notifications'].every(name=>cards().includes(name))&&
+  expect('items page uses separate sections',!cards().includes('Account notifications')&&['Your items','Shared with you'].every(name=>cards().includes(name))&&
     cards().filter(name=>name==='Tracked items').length<=1,cards().join(' | '));
   const yours=[...main().querySelectorAll('[role="heading"],h2,h3')].find(el=>el.textContent.trim()==='Shared with you');
   expect('friend items sit under Shared with you',yours?.parentElement?.parentElement?.innerText.includes('Alice umbrella')&&!yours.parentElement.parentElement.innerText.includes('Keys'));
   expect('battery shows as a labelled badge',!!main().querySelector('[aria-label="Battery · 80%"]'));
   const shared=controls().find(el=>el.textContent.includes('Alice umbrella'));
   shared?.click();await settle();
-  expect('shared item has no edit controls',!findControl('Update'));
+  expect('shared item has no edit controls',!findControl('Edit item'));
   shared?.click();await settle();
 
   await press('Add item');
   await type('Item name','Bike');
   await press('bicycle');
-  await type('Battery (%)','62');
+  expect('battery is reported by apps',!main().querySelector('input[aria-label="Battery (%)"]'));
   await press('Mark as here');
   await wait('location prompt',()=>text().includes('Use your current location?'));
   expect('Mark as here asks before locating',geo===0);
@@ -144,18 +144,17 @@ async function exercise(){
   await press('Use current location');
   await wait('point after locating',()=>located());
   expect('one foreground location request',geo===1,'calls '+geo);
-  expect('web map waits for an explicit request',!map());
-  await press('Show this location on OpenStreetMap');
+  expect('map appears immediately',!!map());
   expect('map shows located point',map().src.includes('marker='+here.join(',')),map().src);
   await press('Save');
   await wait('bike saved',()=>!findControl('Save')&&text().includes('Bike'));
   const created=log.find(r=>r.method==='POST'&&r.body?.action==='save');
-  expect('save publishes name, icon, battery and point',created&&!created.body.id&&created.body.data.name==='Bike'&&created.body.data.icon==='bicycle'&&
-    created.body.data.battery===62&&created.body.data.location?.latitude===here[0]&&created.body.data.location?.longitude===here[1],JSON.stringify(created?.body));
+  expect('save publishes name, icon and point without a manual battery',created&&!created.body.id&&created.body.data.name==='Bike'&&created.body.data.icon==='bicycle'&&
+    created.body.data.battery==null&&created.body.data.location?.latitude===here[0]&&created.body.data.location?.longitude===here[1],JSON.stringify(created?.body));
 
   // Update: denied location keeps the old point, then clear it.
-  await wait('bike expanded',()=>findControl('Update'));
-  await press('Update');
+  await wait('bike expanded',()=>findControl('Edit item'));
+  await press('Edit item');
   geoMode='deny';
   await press('Mark as here');
   await press('Use current location');
@@ -180,7 +179,7 @@ async function exercise(){
   expect('offline hides Add item',!findControl('Add item'));
   expect('offline omits shared friend item',!text().includes('Alice umbrella'));
   controls().find(el=>el.textContent.includes('Keys'))?.click();await settle();
-  expect('offline shows coordinates as text only',text().includes('41.9,12.5')&&!located()&&!findControl('Open in Maps')&&!findControl('Update'));
+  expect('offline shows coordinates as text only',text().includes('41.9,12.5')&&!located()&&!findControl('Open in Maps')&&!findControl('Edit item'));
   expect('offline made no account requests',blocked===0&&log.length===before,'blocked '+blocked);
   online=true;
   window.dispatchEvent(new Event('online'));

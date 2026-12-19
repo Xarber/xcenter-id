@@ -27,7 +27,7 @@ export default function MailClients({token,colors,username}:{username?:string;to
  <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>Calendar and contacts</Text>
  {hostedDavClientSettings.map(([label,value])=><View key={label} style={{padding:10,borderRadius:8,backgroundColor:colors.soft}}>
    <Text style={{color:colors.muted}}>{label}</Text>
-   <View style={{flexDirection:'row',alignItems:'center'}}><Text selectable style={{color:colors.ink,flex:1}}>{value}</Text>
+   <View style={{flexDirection:'row',alignItems:'center',width:'100%',gap:8}}><Text selectable style={{color:colors.ink,flex:1}}>{value}</Text>
    <CopyButton value={value} label={'Copy '+label} color={colors.accent}/></View>
  </View>)}
  <Text style={{color:colors.muted}}>Add CalDAV and CardDAV separately using your full mailbox address and this app password.</Text>

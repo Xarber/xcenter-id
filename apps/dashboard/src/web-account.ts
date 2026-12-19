@@ -18,7 +18,7 @@ const messages=messageCacheQueue();
 export async function api(path:string, payload?:object, method = payload ? 'POST' : 'GET', signal?:AbortSignal,probe=false) {
   const revision=messages.revision();
   const cacheRead=method==='GET'&&canCacheDashboardRead(path)||
-    method==='POST'&&path==='file-container-preferences';
+    method==='POST'&&['file-container-preferences','calendar','contacts'].includes(path);
   if(probe&&(path!=='me'||method!=='GET'||payload))throw new Error(requiresConnection());
   if(webOffline()&&!probe){
     if(method!=='GET')throw new Error(requiresConnection());

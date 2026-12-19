@@ -1165,7 +1165,7 @@ function AccountWebApp(){
     {sampleMode&&<div className="xc-sample"><span className="xc-pill">Sample data</span><h2>Sample dashboard</h2>
       {Object.entries(sample).map(([section,items])=><div key={section}><h3>{section}</h3>{items.map(item=><p key={item.id}>{item.title} · {item.detail}</p>)}</div>)}</div>}
   </section>;
-  else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/>{account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings key={account.id??account.profile?.username}/><section className="xc-card xc-pad">
+  else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><TrackedItems settings key={account.id} offline={!!offline} request={api} colors={{ink:'var(--ink)',muted:'var(--muted)',line:'var(--line)',accent:'#4167c4'}}/>{account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings key={account.id??account.profile?.username}/><section className="xc-card xc-pad">
     <div className="xc-list-row xc-first-setting"><span>{accountMessage('shInternetAccounts','Internet Accounts')}</span><a className="xc-button xc-secondary" href="/mail-clients">{accountMessage('shManageInternet','Manage Internet Accounts')}</a></div>
     {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>{accountMessage('shDesktopSettings','Desktop settings')}</strong><p>{accountMessage('shDesktopHelp','Finder access, background operation and launch at login.')}</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">{accountMessage('shOpenDesktop','Open desktop settings')}</a></div>}
     {!isDesktopDashboard&&<div className="xc-list-row">

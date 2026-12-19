@@ -75,7 +75,7 @@ export default function FriendsPage() {
     </form>}<button type="button" className="xc-button xc-secondary" onClick={closeInvite}>{accountMessage('closeViewer','Close')}</button>{status&&<p role="status">{status}</p>}</dialog>}
     {friends.map(friend=><div className="xc-list-row xc-friend-row" key={friend.id}>
       <div className="xc-row-head"><span className="xc-avatar">{friend.avatar?<img src={friend.avatar} alt=""/>:<UserRound size={20}/>}</span><span className="xc-identity-label"><strong>@{friend.username}</strong><TrustBadges compact verified={friend.verified} admin={friend.admin}/></span></div>
-      <div className="xc-actions" style={{marginInlineStart:"auto",alignItems:"flex-start"}}><DavContactLink friend={friend.id}/>
+      <div className="xc-actions" style={{marginInlineStart:"auto",alignItems:"center"}}><DavContactLink friend={friend.id}/>
       <button className="xc-button xc-secondary" disabled={busy} onClick={()=>{
         if(confirm!==friend.id){setConfirm(friend.id);return;}
         void action(async()=>{await api('friends/'+friend.id,{},'DELETE');setConfirm('');await load();});

@@ -344,15 +344,53 @@ export async function presentationPreview(bytes,selected,name=''){
   const rectangles=[];
   const shapes=descendants(document,'spTree')[0]?.children.slice(0,100)??[];
   const linked=relationships(location.slice(4));
+  // Slide placeholders inherit coordinates from the slide layout and master.
+  function inherited(links,folder){
+    const path=[...links.values()].find(p=>p.startsWith('ppt/'+folder+'/')&&p.endsWith('.xml'));
+    if(!path)return {};
+    try{return {doc:parseXml(member(path)),links:relationships(path.slice(4))};}catch{return {};}
+  }
+  const layout=inherited(linked,'slideLayouts');
+  const master=inherited(layout.links??new Map(),'slideMasters');
+  const theme=inherited(master.links??new Map(),'theme');
+  const palette=new Map();
+  for(const entry of descendants(theme.doc,'clrScheme')[0]?.children??[]){
+    const attrs=entry.children[0]?.attributes;
+    const hex=attrs?.lastClr??attrs?.val;
+    if(/^[a-f0-9]{6}$/i.test(hex))palette.set(entry.name,'#'+hex);
+  }
+  function color(node){
+    const token=children(children(node,'solidFill')[0],'schemeClr')[0]?.attributes.val;
+    return slideColor(node)??palette.get(({tx1:'dk1',bg1:'lt1',tx2:'dk2',bg2:'lt2'})[token]??token);
+  }
+  const background=[document,layout.doc,master.doc].map(doc=>color(descendants(doc,'bgPr')[0])).find(Boolean);
+  const placeholder=s=>descendants(s,'ph')[0]?.attributes;
+  const templates=[layout.doc,master.doc].map(doc=>descendants(doc,'sp').slice(0,100).map(s=>({ph:placeholder(s),bounds:slideLayout(s,width,height)})).filter(s=>s.ph&&s.bounds));
+  function boundsFor(shape){
+    const explicit=slideLayout(shape,width,height);
+    const ph=placeholder(shape);
+    if(explicit||!ph)return explicit;
+    for(const entries of templates){
+      const match=entries.find(x=>(ph.idx??'0')===(x.ph.idx??'0'))??entries.find(x=>x.ph.type===ph.type);
+      if(match)return match.bounds;
+    }
+    const title=/title/i.test(ph.type??'');
+    return {x:.06,w:.88,y:title ? .06 : .26,h:title ? .18 : .65};
+  }
   let images=0;
   for(const shape of shapes){
-    const bounds=slideLayout(shape,width,height);
+    const bounds=boundsFor(shape);
     if(!bounds)continue;
     if(shape.name==='sp'){
       const text=slideParagraphs(shape,25).join('\n');
-      const fill=slideColor(children(shape,'spPr')[0]);
-      const ink=slideColor(descendants(shape,'rPr')[0]);
-      if(text||fill)rectangles.push({...bounds,text,...(fill?{fill}:{}),...(ink?{ink}:{})});
+      const fill=color(children(shape,'spPr')[0]);
+      const run=descendants(shape,'rPr')[0]??descendants(shape,'defRPr')[0];
+      const ph=placeholder(shape);
+      const title=/title/i.test(ph?.type??'');
+      const ink=color(run)??(background&&palette.get('dk1'));
+      const font=Math.min(.35,Math.max(.012,Number(run?.attributes.sz)*127/height||(title ? .085 : .05)));
+      const align=({ctr:'center',r:'right',l:'left'})[descendants(shape,'pPr')[0]?.attributes.algn]??(ph?.type==='ctrTitle'?'center':'left');
+      if(text||fill)rectangles.push({...bounds,text,font,align,bold:title||run?.attributes.b==='1',...(fill?{fill}:{}),...(ink?{ink}:{})});
     }else if(shape.name==='pic'&&images<4){
       const blip=descendants(shape,'blip')[0];
       const resource=linked.get(blip?.attributes['r:embed']);
@@ -378,6 +416,6 @@ export async function presentationPreview(bytes,selected,name=''){
       speakerNotes=bodies.flatMap(shape=>slideParagraphs(shape,25)).slice(0,50);
     }catch{}
   }
-  return {slide,count:ordered.length,paragraphs:slideParagraphs(document),aspect,rectangles,
+  return {slide,count:ordered.length,...(background?{background}:{}),paragraphs:slideParagraphs(document),aspect,rectangles,
     ...(speakerNotes.length?{speakerNotes}:{})};
 }
