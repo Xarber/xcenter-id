@@ -201,7 +201,7 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-sync-poli
   - an offline edit has synced;
   - a folder listing shows a newer version of the file (after an online save, or a change made on another device).
 
-  Before, the next offline visit showed the old text, and editing it produced an "(offline copy)". The logic is in `offline-copy-refresh.ts` and is shared by web and phone. A download that fails is retried on the next sync. Only plain file downloads are compared, because music can be stored as a rendered copy whose checksum never matches the listing.
+  Before, the next offline visit showed the old text, and editing it produced an "(offline copy)". The logic is in `offline-copy-refresh.ts` and is shared by web and phone. Download lists on both platforms reload after a refresh. Without that, the phone would refuse to open a refreshed copy offline, because its stored checksum would no longer match. A download that fails is retried on the next two syncs and then given up until the file changes again, so a copy that no longer fits in offline storage isn't downloaded every minute. On phones, the refresh waits while the user's own download is running. Only file downloads are compared, because music can be stored as a transcoded copy.
 - **SVG previews.** After an offline edit, an SVG shows "This preview updates after your offline edit syncs." instead of the old drawing. The saved preview is a raster image made before the edit, and offline viewing still never renders saved markup.
 - **Translations.** "This action needs an internet connection.", "Open this page while connected…" and "Download this file while connected…" are now in all six account catalogs, along with the new SVG message.
 - **Checks:**

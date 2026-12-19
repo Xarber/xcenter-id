@@ -259,6 +259,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
 }
 
 export function cancelNativeDownload(owner:string){active.get(owner)?.abort();}
+export const nativeDownloadRunning=(owner:string)=>active.has(owner);
 
 export async function getNativeOfflineSource(track:DeviceOfflineTrack,token:string){
   if(track.storage||track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;

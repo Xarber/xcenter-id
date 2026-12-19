@@ -640,7 +640,7 @@ function NativeAccount() {
       const device=await import('./native-offline-music');
       await refreshStaleCopies(owner,()=>device.nativeOfflineTracks(owner,token),
         copy=>device.downloadNativeTrack(owner,token,copy.folder,copy.id,false,()=>{},!!copy.favorite,copy.storage??'music'),
-        ()=>live&&activeRef.current===token);
+        ()=>live&&activeRef.current===token,()=>device.nativeDownloadRunning(owner));
     }
     const run=()=>void replay().catch(()=>{});
     run();const timer=setInterval(run,60000);
