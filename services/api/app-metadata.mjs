@@ -6,7 +6,7 @@
 // value) on malformed data instead of throwing.
 import {inflateRawSync,deflateSync,crc32} from 'node:zlib';
 
-const plistLimits={objects:50_000,depth:32,string:64*1024};
+const plistLimits={objects:50_000,depth:32,string:64*1024,decoded:2*1024*1024};
 
 /** Parse an XML or binary property list. Returns a plain JS value or null. */
 export function readPlist(bytes){
@@ -34,9 +34,18 @@ function binaryPlist(bytes){
     return value;
   };
   const offsets=Array.from({length:count},(_,k)=>uint(tableStart+k*offsetSize,offsetSize));
-  let visited=0;
+  let visited=0,decoded=0;
+  // Shared references reuse the decoded value; the budget bounds total output.
+  const memo=new Map();
+  const spend=bytes=>{decoded+=bytes;if(decoded>plistLimits.decoded)throw new Error('size');};
   const read=(ref,depth,trail)=>{
     if(ref>=count||depth>plistLimits.depth||trail.has(ref)||++visited>plistLimits.objects)throw new Error('structure');
+    if(memo.has(ref)){spend(8);return memo.get(ref);}
+    const value=decode(ref,depth,trail);
+    memo.set(ref,value);
+    return value;
+  };
+  const decode=(ref,depth,trail)=>{
     const at=offsets[ref];
     if(at<8||at>=tableStart)throw new Error('range');
     const marker=bytes[at],kind=marker>>4,info=marker&15;
@@ -57,11 +66,12 @@ function binaryPlist(bytes){
       }
       case 2:return info===2?bytes.readFloatBE(at+1):info===3?bytes.readDoubleBE(at+1):null;
       case 3:return new Date(978307200000+bytes.readDoubleBE(at+1)*1000).toISOString();
-      case 4:{const {length:n,start}=length();if(start+n>tableStart||n>plistLimits.string)throw new Error('data');return bytes.subarray(start,start+n);}
-      case 5:{const {length:n,start}=length();if(start+n>tableStart||n>plistLimits.string)throw new Error('string');return bytes.subarray(start,start+n).toString('latin1');}
+      case 4:{const {length:n,start}=length();if(start+n>tableStart||n>plistLimits.string)throw new Error('data');spend(n);return bytes.subarray(start,start+n);}
+      case 5:{const {length:n,start}=length();if(start+n>tableStart||n>plistLimits.string)throw new Error('string');spend(n);return bytes.subarray(start,start+n).toString('latin1');}
       case 6:{
         const {length:n,start}=length();
         if(start+2*n>tableStart||n>plistLimits.string)throw new Error('string');
+        spend(2*n);
         const copy=Buffer.from(bytes.subarray(start,start+2*n));
         return copy.swap16().toString('utf16le');
       }
@@ -99,9 +109,26 @@ const decodeXml=text=>text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi,(whole,nam
   return entities[name.toLowerCase()]??whole;
 });
 
+// Remove comments, processing instructions and the doctype in one linear pass
+// (regular expressions here can be quadratic on unclosed markers).
+function stripXmlDeclarations(text){
+  let out='',at=0;
+  for(;;){
+    const open=text.indexOf('<',at);
+    if(open<0)return out+text.slice(at);
+    out+=text.slice(at,open);
+    const close=text.startsWith('<!--',open)?['-->',3]:text.startsWith('<?',open)?['?>',2]:
+      text.slice(open,open+9).toUpperCase()==='<!DOCTYPE'?['>',1]:null;
+    if(!close){out+='<';at=open+1;continue;}
+    const end=text.indexOf(close[0],open+2);
+    if(end<0)return null;
+    at=end+close[1];
+  }
+}
+
 function xmlPlist(text){
-  const tokens=text.replace(/<!--[\s\S]*?-->/g,'').replace(/<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>/gi,'')
-    .match(/<\/?[A-Za-z]+\s*\/?>|[^<]+/g)??[];
+  const tokens=stripXmlDeclarations(text)?.match(/<\/?[A-Za-z]+\s*\/?>|[^<]+/g);
+  if(!tokens)return null;
   if(tokens.length>plistLimits.objects*4)return null;
   let index=0,objects=0;
   const tag=()=>{
@@ -380,7 +407,7 @@ export function readResourceTable(bytes){
     const total=Math.min(bytes.readUInt32LE(4),bytes.length);
     let at=bytes.readUInt16LE(2),globals=null;
     const values=new Map();
-    let stored=0;
+    let stored=0,visits=0;
     while(at+8<=total){
       const type=bytes.readUInt16LE(at),size=bytes.readUInt32LE(at+4);
       if(size<8||at+size>total)return null;
@@ -399,7 +426,9 @@ export function readResourceTable(bytes){
             const density=configSize>=16?bytes.readUInt16LE(config+14):0;
             const sparse=!!(flags&1),offset16=!!(flags&2);
             const offsets=inner+innerHeader,entries=inner+entriesStart;
-            if(entryCount>100_000||entries>inner+innerSize)return null;
+            // The offset table must sit inside this chunk, before the entries.
+            if(entryCount>100_000||entries>inner+innerSize||offsets+entryCount*(offset16?2:4)>entries)return null;
+            if((visits+=entryCount)>1_000_000)return null;
             for(let k=0;k<entryCount;k++){
               let index=k,offset;
               if(sparse){index=bytes.readUInt16LE(offsets+k*4);offset=bytes.readUInt16LE(offsets+k*4+2)*4;}
@@ -577,6 +606,12 @@ function protoItem(bytes,budget){
     if(value.field===8)return {type:'boolean',value:value.value!==0};
     if(value.field===9)return {type:'color',value:value.value>>>0};
     if(value.field===10)return {type:'color',value:(0xff000000|value.value)>>>0};
+    if(value.field===11||value.field===12){
+      // #argb / #rgb: widen each 4-bit channel to 8 bits.
+      const v=value.value,nibble=shift=>((v>>>shift)&15)*17;
+      const alpha=value.field===11?nibble(12):255;
+      return {type:'color',value:((alpha<<24)|(nibble(8)<<16)|(nibble(4)<<8)|nibble(0))>>>0};
+    }
   }
   return null;
 }

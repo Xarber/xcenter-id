@@ -342,3 +342,41 @@ test('App bundle previews read the proto manifest, resources and adaptive icon',
     }
   }
 });
+
+test('Crafted property lists and resource tables stay fast and small',()=>{
+  // One 64 KB string referenced 49,000 times from a single array.
+  const count=2,refs=49_000;
+  const big=Buffer.concat([Buffer.from([0x5f,0x12]),Buffer.alloc(4),Buffer.alloc(65_536,0x61)]);
+  big.writeUInt32BE(65_536,2);
+  const arrayHeader=Buffer.concat([Buffer.from([0xaf,0x12]),Buffer.alloc(4)]);arrayHeader.writeUInt32BE(refs,2);
+  const array=Buffer.concat([arrayHeader,Buffer.alloc(refs*2)]);
+  for(let k=0;k<refs;k++)array.writeUInt16BE(1,arrayHeader.length+k*2);
+  const objects=Buffer.concat([Buffer.from('bplist00'),array,big]);
+  const table=Buffer.alloc(count*4);table.writeUInt32BE(8,0);table.writeUInt32BE(8+array.length,4);
+  const trailer=Buffer.alloc(32);trailer[6]=4;trailer[7]=2;
+  trailer.writeBigUInt64BE(BigInt(count),8);trailer.writeBigUInt64BE(0n,16);trailer.writeBigUInt64BE(BigInt(objects.length),24);
+  let started=Date.now();
+  const shared=readPlist(Buffer.concat([objects,table,trailer]));
+  // Shared references reuse one decoded string instead of copying it each time.
+  assert.ok(Array.isArray(shared)&&shared.length===refs&&shared.every(item=>item===shared[0]));
+  assert.ok(Date.now()-started<1000);
+
+  for(const marker of ['<!--','<?','<!DOCTYPE']){
+    started=Date.now();
+    readPlist(Buffer.from('<plist>'+marker.repeat(256*1024/marker.length)));
+    assert.ok(Date.now()-started<1000,marker);
+  }
+
+  // Many tiny type chunks, each claiming 100,000 entries.
+  const typeChunk=Buffer.alloc(84);
+  typeChunk.writeUInt16LE(0x0201,0);typeChunk.writeUInt16LE(84,2);typeChunk.writeUInt32LE(84,4);
+  typeChunk[8]=1;typeChunk.writeUInt32LE(100_000,12);typeChunk.writeUInt32LE(84,16);typeChunk.writeUInt32LE(64,20);
+  const chunks=Buffer.concat(Array.from({length:12_000},()=>typeChunk));
+  const packageHeader=Buffer.alloc(288);
+  packageHeader.writeUInt16LE(0x0200,0);packageHeader.writeUInt16LE(288,2);packageHeader.writeUInt32LE(288+chunks.length,4);packageHeader.writeUInt32LE(0x7f,8);
+  const tableHeader=Buffer.alloc(12);
+  tableHeader.writeUInt16LE(2,0);tableHeader.writeUInt16LE(12,2);tableHeader.writeUInt32LE(12+288+chunks.length,4);tableHeader.writeUInt32LE(1,8);
+  started=Date.now();
+  readResourceTable(Buffer.concat([tableHeader,packageHeader,chunks]));
+  assert.ok(Date.now()-started<1000);
+});

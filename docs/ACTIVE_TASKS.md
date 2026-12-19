@@ -130,3 +130,10 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/app-package-metad
 - API suite: 169 pass, 1 skipped (HEVC). 8 new tests cover binary plists, plist cycles, CgBI colour conversion, IPA and macOS icons, APK and AAB resource resolution, adaptive icon layers, and randomised malformed input.
 
 Not verified: a real IPA or AAB (synthetic fixtures only; the AAB field numbers follow aapt2's `Resources.proto`), and the dashboard viewer with these fields on devices.
+
+Review fixes (same branch):
+- Binary plists decode each shared object once and have a 2 MB decoded budget. A 115 KB plist that referenced one 64 KB string 49,000 times used to take about 3 GB of memory.
+- XML plists strip comments, processing instructions and the doctype in one linear pass. Unclosed markers used to take up to 11 s on a 256 KB `Info.plist`.
+- `resources.arsc` type chunks must hold their own offset table, and the table has a total entry budget. Thousands of tiny chunks used to take seconds to minutes.
+- Short `#rgb`/`#argb` colours in app bundles are read.
+- API suite: 170 pass, 1 skipped (HEVC). A new test replays the three crafted inputs with a 1-second limit. The two F-Droid APKs still show the right name, version and icon.
