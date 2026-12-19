@@ -119,3 +119,14 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/items-page-and-qu
 - Dashboard typecheck passed, 119 tests passed, `validate-uads.py` passed, and `check-items-contacts`, `check-release-summary` and `check-dashboard-reconnect` pass. Desktop and 375 px web screenshots were reviewed.
 
 Not verified: the native tracked-items layout on devices, and native translations on devices. Translations were written without review by native speakers.
+
+### 19 December 2026 · AUTHN-335 · Real app package details · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/app-package-metadata`. No builds, deployment or promotion.
+
+- **iOS and macOS.** Most real IPAs use a binary `Info.plist` and Apple-optimized (CgBI) PNG icons, which the Apps preview could not read. `app-metadata.mjs` adds bounded readers for binary and XML property lists, CgBI PNGs, `CFBundleIcons` and macOS ICNS icons.
+- **Android.** APK and AAB previews showed only the CPU architectures. They now read the manifest and resource table (binary XML for APKs, aapt2 protocol buffers for app bundles) for the app name, package name and version, and show the launcher icon, including adaptive icons.
+- Checked on two real open-source APKs from F-Droid (Binary Eye and Bubble): correct name, package, version and icon. These APKs are not committed.
+- API suite: 169 pass, 1 skipped (HEVC). 8 new tests cover binary plists, plist cycles, CgBI colour conversion, IPA and macOS icons, APK and AAB resource resolution, adaptive icon layers, and randomised malformed input.
+
+Not verified: a real IPA or AAB (synthetic fixtures only; the AAB field numbers follow aapt2's `Resources.proto`), and the dashboard viewer with these fields on devices.
