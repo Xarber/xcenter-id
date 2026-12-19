@@ -60,8 +60,10 @@ export function queueEdit(owner:string,store:Store,edit:Omit<PendingEdit,'queued
 }
 
 export function conflictName(name:string){
-  const match=/^(.*?)((?:\.slides)?\.[^.]+)?$/.exec(name);
-  return (match?.[1]||name)+' (offline copy)'+(match?.[2]??'');
+  const match=/^(.+?)((?:\.slides)?\.[^.]+)?$/.exec(name);
+  // A name that is only an extension (".env") keeps it at the front.
+  if(!match||!match[1]||match[1].startsWith('.')&&!match[2])return name+' (offline copy)';
+  return match[1]+' (offline copy)'+(match[2]??'');
 }
 
 const base64=(text:string)=>{
@@ -81,11 +83,19 @@ export function flushEdits(owner:string,store:Store,request:Request){
           // 409: the file changed since the edit started. 404: it was removed.
           // A lost reply to an applied update also ends here, which costs a
           // duplicate copy rather than an overwrite.
+          // 422: the text no longer suits the file (for example a malformed CSV),
+          // so it can never be applied; keep it as a copy instead of retrying forever.
           const status=(error as {status?:number})?.status;
-          if(status!==409&&status!==404)throw error;
+          if(status!==409&&status!==404&&status!==422)throw error;
           // An emptied file has no bytes to keep, and the API rejects empty files.
           if(edit.text){
-            await request('files',{name:conflictName(edit.name),folder:edit.folder,content:base64(edit.text)},'POST');
+            const copy=(folder:string|null)=>request('files',{name:conflictName(edit.name),folder,content:base64(edit.text)},'POST');
+            // When the folder went away with the file, keep the copy at the top level.
+            try{await copy(edit.folder);}
+            catch(copyError){
+              if(edit.folder===null||(copyError as {status?:number})?.status!==404)throw copyError;
+              await copy(null);
+            }
             copies++;
           }
         }

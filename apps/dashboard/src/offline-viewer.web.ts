@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useMemo,useRef} from 'react';
 import {offlineFileSource,offlineMusicSource,readWebDashboardRead,webUploadStore} from './offline-music.web';
-import {offlineViewerAnswer,offlineViewerMiss,parseViewerRead,parseViewerWrite,type OfflineViewerCopy} from './offline-viewer-reads';
+import {offlineViewerAnswer,offlineViewerMiss,parseViewerRead,parseViewerWrite,queuesTextEdits,type OfflineViewerCopy} from './offline-viewer-reads';
 import {pendingEdits,queueEdit} from './pending-edits';
 import {requiresConnection} from './offline-dashboard-data';
 import {hasLibraryTextEditor,type LibraryKind} from './media-library';
@@ -9,16 +9,18 @@ import {hasLibraryTextEditor,type LibraryKind} from './media-library';
 export type OfflineViewerSource={
   request:(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<any>;
   media:(id:string)=>Promise<string>;
-  // Text saves are kept on the device and sync when the connection returns.
-  queuesEdits:true;
+  // Text saves are kept on the device and sync when the connection returns,
+  // only in folders whose library kind the account API edits as text.
+  queuesEdits:boolean;
 };
+
 type Loaded={url:string;copy:OfflineViewerCopy;dispose:()=>void};
 const textLimit=2*1024*1024;
 
 // Decrypts each downloaded file at most once while the viewer is open and
 // releases every object URL when the folder or account changes.
 export function useOfflineViewerSource(owner:string|undefined,folder:string|null,storage:'music'|'file',
-  files:ReadonlyMap<string,{name:string;kind?:LibraryKind}>):OfflineViewerSource|undefined{
+  files:ReadonlyMap<string,{name:string;kind?:LibraryKind;sha256?:string}>,folderKind?:string|null):OfflineViewerSource|undefined{
   const entries=useRef(files);
   entries.current=files;
   const source=useMemo(()=>{
@@ -34,9 +36,9 @@ export function useOfflineViewerSource(owner:string|undefined,folder:string|null
           if(!saved)throw new Error(offlineViewerMiss);
           if(closed){saved.dispose();throw new Error(offlineViewerMiss);}
           const {name='',kind}=entries.current.get(id)??{};
-          const editable=!!kind&&hasLibraryTextEditor(kind,name)&&saved.blob.size<=textLimit;
-          const pending=editable?(await pendingEdits(owner,store).catch(()=>[])).find(edit=>edit.file===id):undefined;
-          const text=editable?pending?.text??await saved.blob.text():undefined;
+          const readable=!!kind&&hasLibraryTextEditor(kind,name)&&saved.blob.size<=textLimit;
+          const pending=readable?(await pendingEdits(owner,store).catch(()=>[])).find(edit=>edit.file===id):undefined;
+          const text=readable?pending?.text??await saved.blob.text():undefined;
           const thumbnail=await readWebDashboardRead(owner,owner+'/thumbnail/'+id).catch(()=>null) as {jpeg?:string;checksum?:string}|null;
           return {url:saved.url,dispose:saved.dispose,copy:{name,sha256:saved.sha256,text,preview:saved.preview,
             thumbnail:thumbnail?.checksum===saved.sha256?thumbnail.jpeg:undefined}};
@@ -47,12 +49,12 @@ export function useOfflineViewerSource(owner:string|undefined,folder:string|null
       return task;
     };
     return {
-      queuesEdits:true as const,
+      queuesEdits:queuesTextEdits(folderKind),
       request:async(path:string,data?:object,method='GET',signal?:AbortSignal)=>{
         const write=parseViewerWrite(path,data,method);
         if(write){
           const {copy}=await load(write.id);
-          if(copy.text===undefined)throw new Error(requiresConnection);
+          if(copy.text===undefined||!queuesTextEdits(folderKind,copy.name))throw new Error(requiresConnection);
           const queued=await queueEdit(owner,store,{file:write.id,name:copy.name,folder,
             baseSha256:write.baseSha256||copy.sha256,text:write.text});
           copy.text=write.text;
@@ -61,6 +63,13 @@ export function useOfflineViewerSource(owner:string|undefined,folder:string|null
         if(data||method!=='GET')throw new Error(requiresConnection);
         const read=parseViewerRead(path);
         if(!read)throw new Error(offlineViewerMiss);
+        if(read.query==='thumbnail=1'){
+          // List thumbnails come from the saved JPEG; never decrypt the file for them.
+          const expected=entries.current.get(read.id)?.sha256;
+          const thumbnail=await readWebDashboardRead(owner,owner+'/thumbnail/'+read.id).catch(()=>null) as {jpeg?:string;checksum?:string}|null;
+          if(expected&&thumbnail?.jpeg&&thumbnail.checksum===expected)return {preview:thumbnail.jpeg};
+          throw new Error(offlineViewerMiss);
+        }
         const {copy}=await load(read.id);
         signal?.throwIfAborted();
         return offlineViewerAnswer(read.query,copy);
@@ -73,7 +82,7 @@ export function useOfflineViewerSource(owner:string|undefined,folder:string|null
       },
     };
     // Names are read when a file is first opened; a rename keeps the copy.
-  },[owner,folder,storage]);
+  },[owner,folder,storage,folderKind]);
   useEffect(()=>()=>source?.close(),[source]);
   return source;
 }
