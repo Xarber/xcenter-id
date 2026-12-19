@@ -28,7 +28,7 @@ import MediaPlayer from './MediaPlayer';
 import MediaEditor from './MediaEditor';
 import LibraryViewer from './LibraryViewer';
 import {Image as AnimatedMediaImage} from 'expo-image';
-import {isVideo,isGif,durationLabel,isLibraryKind,libraryLabel,type LibraryKind,type MediaEdit} from './media-library';
+import {isVideo,isGif,durationLabel,isLibraryKind,libraryLabel,libraryLabelInline,type LibraryKind,type MediaEdit} from './media-library';
 import {useFileSelection,selectionPath,type SelectionItem} from './file-selection';
 import NativeActionButton from './NativeActionButton';
 import NativeFileDrop from './NativeFileDrop';
@@ -769,23 +769,23 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const saveEmailPreference=(enabled:boolean,address?:string,method:'code'|'incoming'='code')=>run(async()=>{
         if(!(await api('session/access')).confirmed&&!await nativeReauthenticate(token))return;
         await mutate('security/email-codes',{enabled,address,method});
-      },'Sign-in preference saved.');
-      const pickSignInEmail=(method:'code'|'incoming')=>showDialog('Choose your sign-in email','Both email sign-in methods use the same verified address.',[
-        ...(account.emailCodeAddresses??[]).map(address=>({text:address,onPress:()=>saveEmailPreference(true,address,method)})),{text:'Cancel',style:'cancel'},
+      },accountMessage('pkPrefSaved','Sign-in preference saved.'));
+      const pickSignInEmail=(method:'code'|'incoming')=>showDialog(accountMessage('pkChooseSignInEmail','Choose your sign-in email'),accountMessage('pkSameAddress','Both email sign-in methods use the same verified address.'),[
+        ...(account.emailCodeAddresses??[]).map(address=>({text:address,onPress:()=>saveEmailPreference(true,address,method)})),{text:accountMessage('cancel','Cancel'),style:'cancel'},
       ]);
-      content=<>{([{method:'code',title:'Email sign-in codes',description:'Receive a six-digit code.',enabled:account.emailCodeEnabled},{method:'incoming',title:'Send email to sign in',description:'Authorize by sending a prepared message.',enabled:account.emailIncomingEnabled}] as const).map(option=><View key={option.method} style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={{flex:1,gap:6}}><Text style={{color:colors.ink,fontWeight:'700'}}>{option.title}</Text>{paragraph(option.description+' Off by default.')}</View>
+      content=<>{([{method:'code',title:accountMessage('pkEmailCodes','Email sign-in codes'),description:accountMessage('pkEmailCodesHelp','Receive a six-digit code.'),enabled:account.emailCodeEnabled},{method:'incoming',title:accountMessage('pkEmailSend','Send email to sign in'),description:accountMessage('pkEmailSendHelpShort','Authorize by sending a prepared message.'),enabled:account.emailIncomingEnabled}] as const).map(option=><View key={option.method} style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={{flex:1,gap:6}}><Text style={{color:colors.ink,fontWeight:'700'}}>{option.title}</Text>{paragraph(option.description+' '+accountMessage('pkOffDefault','Off by default.'))}</View>
         <Switch accessibilityLabel={option.title} disabled={busy||!account.emailCodeAddresses?.length} value={!!option.enabled} onValueChange={enabled=>enabled&&!account.emailCodeAddress?pickSignInEmail(option.method):saveEmailPreference(enabled,account.emailCodeAddress??undefined,option.method)}/></View>)}
-        {!account.emailCodeAddresses?.length&&paragraph('Add and verify an eligible email address in your profile first.')}
-        {(account.emailCodeEnabled||account.emailIncomingEnabled)&&<View style={[styles.row,{borderColor:colors.line}]}>{paragraph('Sign-in email: '+account.emailCodeAddress)}{button('Change email',()=>pickSignInEmail(account.emailCodeEnabled?'code':'incoming'))}</View>}
-        {account.passkeys.map(key=>row(key.id,key.label,'Added '+date(key.created),<View style={styles.actions}>
-        {button('Rename',()=>{setSelectedKey(key.id);setKeyName(key.label);})}
-        {account.passkeys.length>1&&button('Remove',()=>confirm('Remove this passkey?','It will no longer unlock your X-Center ID. Your password manager will be asked to remove its saved copy.',
-          ()=>run(()=>mutate('passkey/remove',{id:key.id}),'Passkey removed.')))}
+        {!account.emailCodeAddresses?.length&&paragraph(accountMessage('pkNeedEmailShort','Add and verify an eligible email address in your profile first.'))}
+        {(account.emailCodeEnabled||account.emailIncomingEnabled)&&<View style={[styles.row,{borderColor:colors.line}]}>{paragraph(accountMessage('pkSignInEmailValue','Sign-in email: {address}').replace('{address}',account.emailCodeAddress??''))}{button(accountMessage('pkChangeEmail','Change email'),()=>pickSignInEmail(account.emailCodeEnabled?'code':'incoming'))}</View>}
+        {account.passkeys.map(key=>row(key.id,key.label,accountMessage('pkAddedOn','Added {date}').replace('{date}',date(key.created)),<View style={styles.actions}>
+        {button(accountMessage('pkRename','Rename'),()=>{setSelectedKey(key.id);setKeyName(key.label);})}
+        {account.passkeys.length>1&&button(accountMessage('pkRemove','Remove'),()=>confirm(accountMessage('pkRemoveTitle','Remove this passkey?'),accountMessage('pkRemoveBody','It will no longer unlock your X-Center ID. Your password manager will be asked to remove its saved copy.'),
+          ()=>run(()=>mutate('passkey/remove',{id:key.id}),accountMessage('pkRemoved','Passkey removed.'))))}
       </View>))}
-        {selectedKey&&<>{field('Passkey name',keyName,setKeyName,{maxLength:64})}{button('Save name',()=>run(async()=>{
+        {selectedKey&&<>{field(accountMessage('pkName','Passkey name'),keyName,setKeyName,{maxLength:64})}{button(accountMessage('pkSaveName','Save name'),()=>run(async()=>{
           await mutate('passkey/rename',{id:selectedKey,name:keyName});setSelectedKey(null);
-        },'Passkey renamed.'))}</>}
-        {button('Add a passkey in secure browser',passkeys)}<AccountActivity key={token} token={token} colors={colors}/></>;
+        },accountMessage('pkRenamed','Passkey renamed.')))}</>}
+        {button(accountMessage('pkAddSecure','Add a passkey in secure browser'),passkeys)}<AccountActivity key={token} token={token} colors={colors}/></>;
       break;}
     case 'apps':
       content=<>{apps.length===0&&paragraph('No linked apps yet.')}
@@ -1097,7 +1097,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           icon('Download library archive','archive-outline',()=>void shareDownload(
             'files/folders/'+folder+'?libraryArchive=1',(files.breadcrumbs.at(-1)?.name??'Library')+'.library',token
           ).catch(report))}
-        {icon(photoLibrary?'Add photos':anyLibrary?'Add to '+libraryLabel(folderKind).toLowerCase():'Upload files',photoLibrary?'images-outline':'cloud-upload-outline',()=>{setStatus('');void (photoLibrary?pickPhotosAsync():pickDocumentsAsync()).then(selected=>{
+        {icon(photoLibrary?'Add photos':anyLibrary?accountMessage('libAddTo','Add to {library}').replace('{library}',libraryLabelInline(folderKind)):'Upload files',photoLibrary?'images-outline':'cloud-upload-outline',()=>{setStatus('');void (photoLibrary?pickPhotosAsync():pickDocumentsAsync()).then(selected=>{
           acceptSources(selected);
         }).catch(report);})}
         </View>

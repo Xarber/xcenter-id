@@ -16,7 +16,7 @@ import MediaEditor from './MediaEditor.web';
 import LibraryViewer from './LibraryViewer.web';
 import {useOfflineViewerSource} from './offline-viewer.web';
 import {useOfflineLibrary} from './offline-library.web';
-import {isVideo,isGif,durationLabel,isLibraryKind,libraryAccept,libraryLabel,type LibraryKind,type MediaEdit} from './media-library';
+import {isVideo,isGif,durationLabel,isLibraryKind,libraryAccept,libraryLabelInline,type LibraryKind,type MediaEdit} from './media-library';
 import {useFileSelection,selectionPath} from './file-selection';
 import type {FileViewMemory} from './file-view-memory';
 import {
@@ -756,7 +756,7 @@ export function FilesPage({
           onClick={()=>manageFolder(secureHere)}><Settings2 size={18}/></button>}
         {folder&&anyLibrary&&!protectedLocation.current&&<a className="xc-file-icon" download
           href={'/account/files/folders/'+folder+'?libraryArchive=1'} title="Download library archive" aria-label="Download library archive"><Archive size={19}/></a>}
-        <label className="xc-file-icon" title={photoLibrary?"Add photos":anyLibrary?"Add to "+libraryLabel(folderKind).toLowerCase():"Upload files"}><FileUp size={19} aria-hidden="true"/>
+        <label className="xc-file-icon" title={photoLibrary?"Add photos":anyLibrary?accountMessage('libAddTo','Add to {library}').replace('{library}',libraryLabelInline(folderKind)):"Upload files"}><FileUp size={19} aria-hidden="true"/>
           <input className="xc-sr" type="file" multiple accept={libraryAccept(folderKind)} aria-label={photoLibrary?"Add photos":anyLibrary?"Add files":"Upload files"} disabled={busy||!state} onChange={upload}/>
         </label>
         </div>

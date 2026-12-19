@@ -154,3 +154,16 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/ui-polish` (stack
 - Dashboard typecheck passed, 131 tests passed, `check-items-contacts` and `check-offline-viewers` pass. Checked by screenshot at 1400 px and 375 px.
 
 Not verified: native screens on devices (tracked items change is shared, typechecked only).
+
+### 19 December 2026 · AUTHN-346 · Translation batch 3 · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-viewers-passkeys` (stacked on `claude/ui-polish`). No builds, deployment or promotion.
+
+- **Passkey management (web and phone):** the passkey list, rename and remove (with the password manager messages), Add passkey, and the email sign-in code and send-email options with their sign-in address picker. The passkey cleanup page (`/passkey-cleanup`) is translated too.
+- **Introduction slides (web and phone):** slide titles and text (now getters in `introduction.ts`, so they follow a language change), "Step 1 of 4", Skip and Open app.
+- **File viewers:** `LibraryViewer.web.tsx` and `LibraryViewer.tsx`, covering the toolbar, player controls, empty and loading states, notes and recordings, archive, vector and app package views, and error messages. Library type names from `libraryLabel` are translated as well, so file lists and upload buttons that show them change too. Inside a sentence, German keeps the noun's capital letter.
+- 197 new keys in all six languages. The translation test covers 189 of them. The other 8 legitimately match English in one language (for example "Passkeys" in German and "Volume" in Italian).
+- Audit: 2035 → 1822 strings, 98 → 96 screens. Details are in `docs/reports/TRANSLATION_AUDIT.md`.
+- Dashboard typecheck passed and 132 tests passed. `check-items-contacts` and `check-offline-viewers` pass in Chrome against a local Expo web server.
+
+Not verified: translated screens were not reviewed by screenshot, and the phone app was not run on devices (typechecked only). Translations were not reviewed by native speakers.

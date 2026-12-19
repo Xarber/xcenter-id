@@ -813,16 +813,16 @@ function NativeAccount() {
       <Image source={require('../public/authnjs-192.png')} accessibilityLabel="X-Center ID" style={styles.tourLogo}/>
       <Animated.View style={{gap:12}} key={introStep} entering={FadeIn.duration(180).easing(Easing.bezier(.23,1,.32,1)).reduceMotion(ReduceMotion.System)}>
         <Ionicons name={(['person-circle-outline','apps-outline','shield-checkmark-outline','code-slash-outline'] as const)[introStep]} size={35} color={colors.accent}/>
-        <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>Step {introStep+1} of {introduction.length}</Text>
+        <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{accountMessage('inStep','Step {current} of {total}').replace('{current}',String(introStep+1)).replace('{total}',String(introduction.length))}</Text>
         <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{introduction[introStep].title}</Text>
         <Text style={{color:colors.muted,fontSize:17,lineHeight:25}}>{introduction[introStep].description}</Text>
       </Animated.View>
       <View aria-hidden style={{flexDirection:'row',gap:6}}>{introduction.map((step,index)=><View key={step.title}
         style={{flex:1,height:4,borderRadius:6,backgroundColor:index<=introStep?colors.accent:colors.line}}/>)}</View>
       <View style={styles.preferenceChoices}>
-        {action('Skip','close-outline',dismissIntro)}
-        {introStep>0&&action('Back','arrow-back-outline',()=>setIntroStep(introStep-1))}
-        {action(introStep===introduction.length-1?'Open app':'Continue','arrow-forward-outline',()=>introStep===introduction.length-1?dismissIntro():setIntroStep(introStep+1))}
+        {action(accountMessage('inSkip','Skip'),'close-outline',dismissIntro)}
+        {introStep>0&&action(accountMessage('shBack','Back'),'arrow-back-outline',()=>setIntroStep(introStep-1))}
+        {action(introStep===introduction.length-1?accountMessage('inOpenApp','Open app'):accountMessage('shContinue','Continue'),'arrow-forward-outline',()=>introStep===introduction.length-1?dismissIntro():setIntroStep(introStep+1))}
       </View>
     </ScrollView>
   </SafeAreaView>;
