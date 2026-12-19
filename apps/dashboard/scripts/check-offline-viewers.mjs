@@ -34,6 +34,7 @@ async function exercise(){
   const account={id:owner,profile:{username:'synthetic',givenName:'Sample',surname:'Account',hasPicture:false},passkeys:[],emails:[]};
   const library={id:folder,name:'Sheets',size:fixtures.reduce((sum,f)=>sum+f.size,0),kind:'spreadsheets'};
   let online=true,blocked=0;
+  const patches=[];
   Object.defineProperty(navigator,'onLine',{get:()=>online});
   const transport=window.fetch.bind(window);
   window.fetch=async (url,options)=>{
@@ -49,6 +50,10 @@ async function exercise(){
         categories:{},total:2,limit:100000,used:library.size,secureFolders:true});
     }
     const file=fixtures.find(f=>path==='files/'+f.id);
+    if(file&&options?.method==='PATCH'){
+      patches.push(JSON.parse(options.body));
+      return Response.json({sha256:'f'.repeat(64)});
+    }
     if(file){
       const query=target.searchParams;
       if(query.has('offlineDescriptor'))return Response.json({...files.find(f=>f.id===file.id),owner,folder,previewKind:'spreadsheets',leaseExpiresAt:expires});
@@ -106,9 +111,26 @@ async function exercise(){
     const after=await capture(name,sheet);
     if(after!==before[index])throw Error('offline view differs for '+name+' '+sheet+': '+after+' vs '+before[index]);
   }
-  for(const label of ['Edit file','Full screen editor','Select'])
-    if([...document.querySelectorAll('.xc-library-viewer button')].some(el=>el.textContent.trim()===label))throw Error('write control offline: '+label);
+  if([...document.querySelectorAll('.xc-library-viewer button')].some(el=>/^(Move|Delete|Rename|Share)\b/.test(el.getAttribute('aria-label')??'')))
+    throw Error('account write controls offline');
+  // Offline text edits are saved on the device and sync after reconnecting.
+  (await row('people.csv')).click();
+  (await button('Edit file')).click();
+  const editor=await wait('csv editor',()=>get('.xc-library-viewer textarea[aria-label="people.csv editor"]'));
+  const edited=csv+'Cleo,new\n';
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(editor,edited);
+  editor.dispatchEvent(new Event('input',{bubbles:true}));
+  (await button('Save')).click();
+  await wait('queued status',()=>get('.xc-library-viewer [role="status"]')?.textContent.includes('Saved on this device'));
+  await wait('edited table',()=>[...(table()?.querySelectorAll('td')??[])].some(cell=>cell.textContent==='Cleo'));
   if(blocked)throw Error('Offline viewer made '+blocked+' account requests');
+  online=true;
+  window.dispatchEvent(new Event('online'));
+  await wait('edit synced',()=>patches.length===1);
+  const csvFile=files.find(f=>f.name==='people.csv');
+  if(patches[0].text!==edited||patches[0].baseSha256!==csvFile.sha256)throw Error('unexpected sync '+JSON.stringify(patches[0]));
+  await new Promise(resolve=>setTimeout(resolve,1500));
+  if(patches.length!==1)throw Error('edit synced more than once');
 }
 
 const result=Promise.withResolvers();
@@ -140,7 +162,7 @@ chrome.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),55000);
 try{
   await result.promise;
-  console.log('Chrome passed offline viewers: downloaded worksheets and CSV render the same tables offline, with no requests and no write controls.');
+  console.log('Chrome passed offline viewers: worksheets and CSV render the same tables offline without requests, and an offline CSV edit syncs once with its base checksum after reconnecting.');
 }finally{
   clearTimeout(timer);
   chrome.kill();

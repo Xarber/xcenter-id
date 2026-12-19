@@ -87,3 +87,13 @@ export function parseViewerRead(path:string){
   const match=/^files\/([a-f0-9-]{36})\?(.+)$/.exec(path);
   return match?{id:match[1],query:match[2]}:null;
 }
+
+// The text save the viewers send (`PATCH files/<id>` with text and the
+// checksum it started from). Offline, it is queued instead of sent.
+export function parseViewerWrite(path:string,data:object|undefined,method:string|undefined){
+  const match=/^files\/([a-f0-9-]{36})$/.exec(path);
+  if(!match||method!=='PATCH'||!data)return null;
+  const {text,baseSha256,...rest}=data as {text?:unknown;baseSha256?:unknown};
+  if(typeof text!=='string'||Object.keys(rest).length||baseSha256!==undefined&&typeof baseSha256!=='string')return null;
+  return {id:match[1],text,baseSha256:baseSha256 as string|undefined};
+}

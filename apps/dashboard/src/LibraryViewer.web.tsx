@@ -10,6 +10,7 @@ import {Airplay,Archive,BookOpen,Check,ChevronDown,ChevronLeft,ChevronRight,Code
 import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,hasLibraryTextEditor,libraryLabel,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
+import {accountMessage} from './account-locale';
 import {useWebAudio,useWebAudioState} from './web-audio-context.web';
 
 import {offlineDownloadState} from './offline-download-state';
@@ -44,6 +45,8 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
 
   const audio=kind==='music'||kind==='recordings';
   const viewerRead=offline?.request??api;
+  // Offline, text saves are kept on the device and sync later.
+  const textEditable=!!active&&(offline?offline.queuesEdits:canEdit||!!active.writable);
   const [offlineMedia,setOfflineMedia]=useState<{id:string;url?:string;error?:string}>();
   useEffect(()=>{
     setOfflineMedia(undefined);
@@ -475,13 +478,14 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
   }
 
   async function saveNote(){
-    if(!active||saving||textDigest===undefined||(!canEdit&&!active.writable))return;
+    if(!active||saving||textDigest===undefined||!textEditable)return;
     setSaving(true);setStatus('');
     try{
-      const result=await api(apiPrefix+'/'+active.id,{text:draft,...(textDigest?{baseSha256:textDigest}:{})},'PATCH');
+      const result=await viewerRead(apiPrefix+'/'+active.id,{text:draft,...(textDigest?{baseSha256:textDigest}:{})},'PATCH');
       if(draftFolder)draftMemory?.forgetDraft(draftFolder,active.id);
       setText(draft);setTextDigest(result.sha256??'');setEditing(false);
       setPreviewVersion(value=>value+1);
+      if(result.queued)setStatus(accountMessage('offlineEditQueued','Saved on this device. It will sync when you’re back online.'));
       await onRefresh();
     }catch(e){setStatus(e instanceof Error?e.message:'Could not save changes.');}
     finally{setSaving(false);}
@@ -962,7 +966,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
         </div>:<div className="xc-stack">
           {kind==='code'?<pre className={'xc-code-view '+(wrapCode?'xc-code-wrap':'xc-code-scroll')}><code>{text.split('\n').map((line,idx)=><span key={idx} className="xc-code-line"><span className="xc-code-num">{idx+1}</span><span>{highlightCodeLine(line,active.name).map((tok,tIdx)=>tok.type==='plain'?tok.text:<span key={tIdx} className={'xc-tok-'+tok.type}>{tok.text}</span>)}</span></span>)}</code></pre>:
             kind==='notes'?<pre className="xc-note-view">{text}</pre>:null}
-          {textDigest!==undefined&&!offline&&(canEdit||active.writable)&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
+          {textDigest!==undefined&&textEditable&&<div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);}}>Edit {kind==='notes'?'note':'file'}</button>{!fullscreen&&<button type="button" className="xc-button xc-secondary" onClick={()=>{setDraft(text);setEditing(true);setFullscreen(true);}}>Full screen editor</button>}</div>}
         </div>)}
         {!!status&&<p role="status">{status}</p>}
       </div>}

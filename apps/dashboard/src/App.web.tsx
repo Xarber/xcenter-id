@@ -1,6 +1,7 @@
 import {identityDomain} from './service-domains.ts';
 import TrackedItems from './TrackedItems';
 import {flush} from './pending-uploads';
+import {flushEdits} from './pending-edits';
 import DirectoryPage from './DirectoryPage';
 import {MapPin as ItemPin,CalendarDays,ContactRound} from 'lucide-react';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
@@ -547,6 +548,13 @@ function AccountWebApp(){
       });
       if(live&&result.completed)window.dispatchEvent(new Event('xid-upload-complete'));
       if(live&&result.failed)setNotice(accountMessage('outboxFailed','Some uploads are pending. Check storage and destination access.'));
+      const edits=await flushEdits(owner,webUploadStore(owner),(...args)=>{
+        if(!live||offlineVaultOwner()!==owner)throw new Error('Account changed.');
+        return api(...args);
+      });
+      if(live&&edits.completed)window.dispatchEvent(new Event('xid-upload-complete'));
+      if(live&&edits.copies)setNotice(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
+      else if(live&&edits.failed)setNotice(accountMessage('offlineEditsPending','Some offline edits are still waiting to sync.'));
     }
     const run=()=>void replay().catch(()=>{});
     run();const timer=setInterval(run,60000);

@@ -15,6 +15,7 @@ import NativePdfPreview from './NativePdfPreview';
 import type {PersistentMusicController} from './native-music';
 import {buildZipTree,durationLabel,highlightCodeLine,hasLibraryTextEditor,libraryLabel,type CodeTokenType,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {formatBytes} from './storage-summary';
+import {accountMessage} from './account-locale';
 import type {DashboardTheme} from './native-surfaces';
 import type {FileViewMemory} from './file-view-memory';
 
@@ -38,7 +39,7 @@ export type LibraryPreviewArgs={
   queueFavoritesOnly?:boolean;
   token:string;mediaPathPrefix:string;apiPathPrefix:string;
   request:(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<any>;canEdit:boolean;
-  offlineMedia?:(id:string)=>Promise<string>;
+  offlineMedia?:(id:string)=>Promise<string>;offlineEdits?:boolean;
   onDownload:(item:NativeLibraryEntry)=>void;onDelete?:(item:NativeLibraryEntry)=>void;onReplace?:(item:NativeLibraryEntry)=>void;
   onRename?:(item:NativeLibraryEntry,name:string)=>Promise<unknown>;onShare?:(item:NativeLibraryEntry)=>void;onMove?:(item:NativeLibraryEntry)=>void;
   onRefresh:()=>Promise<unknown>;
@@ -60,9 +61,11 @@ function PreviewDownloadButton({source,item,color}:{
   </Pressable>;
 }
 
-export default function LibraryViewer({downloads,previewDownloads,standalone=false,kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory,offlineMedia}:{
+export default function LibraryViewer({downloads,previewDownloads,standalone=false,kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory,offlineMedia,offlineEdits=false}:{
   // Plays and opens verified downloads while the device is offline.
   offlineMedia?:(id:string)=>Promise<string>;
+  // Offline text saves are kept on the device and sync later.
+  offlineEdits?:boolean;
   previewDownloads?:import('./use-native-file-downloads').PreviewDownloads;
   downloads?:ReturnType<typeof import('./use-native-file-downloads').useNativeFileDownloads>;
   standalone?:boolean;
@@ -566,7 +569,7 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
   const repeat=managed?managedState?.status.loop??'none':localRepeat;
 
   async function saveNote(){
-    if(!active||savingRef.current||!editing||textDigest===undefined||(!canEdit&&!active.writable))return;
+    if(!active||savingRef.current||!editing||textDigest===undefined||!(offlineMedia?offlineEdits:canEdit||active.writable))return;
 
     const id=active.id;
     const content=draft;
@@ -591,6 +594,7 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
       setPreviewVersion(value=>value+1);
       setDraft(content);
       setEditing(false);
+      if(result.queued)setStatus(accountMessage('offlineEditQueued','Saved on this device. It will sync when you’re back online.'));
 
       // The write is committed. A subsequent listing
       // refresh must not keep the editor controls locked.
@@ -705,7 +709,7 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
   }
 
   function editButton(){
-    return textDigest!==undefined&&!offlineMedia&&(canEdit||active?.writable)&&<Pressable
+    return textDigest!==undefined&&(offlineMedia?offlineEdits:canEdit||active?.writable)&&<Pressable
       accessibilityRole="button"
       hitSlop={6}
       onPress={()=>{

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useMemo,useRef} from 'react';
-import {localPreviewFile,readNativeDashboardRead,type DeviceOfflineTrack} from './native-offline-music';
-import {offlineViewerAnswer,offlineViewerMiss,parseViewerRead,type OfflineViewerCopy} from './offline-viewer-reads';
+import {localPreviewFile,nativeUploadStore,readNativeDashboardRead,type DeviceOfflineTrack} from './native-offline-music';
+import {offlineViewerAnswer,offlineViewerMiss,parseViewerRead,parseViewerWrite,type OfflineViewerCopy} from './offline-viewer-reads';
+import {pendingEdits,queueEdit} from './pending-edits';
 import {requiresConnection} from './offline-dashboard-data';
 import {hasLibraryTextEditor,type LibraryKind} from './media-library';
 import type {SavedPreview} from './saved-preview';
@@ -9,6 +10,8 @@ import type {SavedPreview} from './saved-preview';
 export type NativeOfflineViewer={
   request:(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<any>;
   media:(id:string)=>Promise<string>;
+  // Text saves are kept on the device and sync when the connection returns.
+  queuesEdits:true;
 };
 const textLimit=2*1024*1024;
 
@@ -20,7 +23,8 @@ export function useNativeOfflineViewer(token:string,owner:string|undefined,
   lookup.current={track,files};
   const source=useMemo(()=>{
     if(!owner)return;
-    const loads=new Map<string,Promise<{uri:string;copy:OfflineViewerCopy}>>();
+    const loads=new Map<string,Promise<{uri:string;folder:string|null;copy:OfflineViewerCopy}>>();
+    const store=nativeUploadStore(owner,token);
     const load=(id:string)=>{
       let task=loads.get(id);
       if(!task){
@@ -29,12 +33,14 @@ export function useNativeOfflineViewer(token:string,owner:string|undefined,
           if(!saved||saved.owner!==owner)throw new Error(offlineViewerMiss);
           const file=await localPreviewFile(saved,token);
           const {name=saved.name,kind}=lookup.current.files.get(id)??{};
-          const text=kind&&hasLibraryTextEditor(kind,name)&&saved.size<=textLimit?await file.text():undefined;
+          const editable=!!kind&&hasLibraryTextEditor(kind,name)&&saved.size<=textLimit;
+          const pending=editable?(await pendingEdits(owner,store).catch(()=>[])).find(edit=>edit.file===id):undefined;
+          const text=editable?pending?.text??await file.text():undefined;
           const [cached,thumb]=await Promise.all([
             saved.rendered?readNativeDashboardRead(owner,token,'preview/'+id).catch(()=>null):null,
             readNativeDashboardRead(owner,token,'preview/thumb-'+id).catch(()=>null),
           ]) as [{checksum?:string;rendered?:SavedPreview}|null,{checksum?:string;jpeg?:string}|null];
-          return {uri:file.uri,copy:{name,sha256:saved.sha256,text,
+          return {uri:file.uri,folder:saved.folder,copy:{name,sha256:saved.sha256,text,
             preview:cached?.checksum===saved.sha256?cached.rendered:undefined,
             thumbnail:thumb?.checksum===saved.sha256?thumb.jpeg:undefined}};
         })();
@@ -44,7 +50,17 @@ export function useNativeOfflineViewer(token:string,owner:string|undefined,
       return task;
     };
     return {
+      queuesEdits:true as const,
       request:async(path:string,data?:object,method='GET',signal?:AbortSignal)=>{
+        const write=parseViewerWrite(path,data,method);
+        if(write){
+          const {copy,folder}=await load(write.id);
+          if(copy.text===undefined)throw new Error(requiresConnection);
+          const queued=await queueEdit(owner,store,{file:write.id,name:copy.name,folder,
+            baseSha256:write.baseSha256||copy.sha256,text:write.text});
+          copy.text=write.text;
+          return {sha256:queued.baseSha256,queued:true};
+        }
         if(data||method!=='GET')throw new Error(requiresConnection);
         const read=parseViewerRead(path);
         if(!read)throw new Error(offlineViewerMiss);
