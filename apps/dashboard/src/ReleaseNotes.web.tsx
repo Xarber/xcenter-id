@@ -1,7 +1,7 @@
 import ReleaseSummary from './ReleaseSummary.web';
 import { Compass, EyeOff, Monitor, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import {currentRelease,releaseHistory,releaseId,releaseOverview,releaseStatus,releasesSince,type Release} from './release-info';
+import {announcementCoverage,currentRelease,releaseHistory,releaseId,releaseOverview,releaseStatus,releasesSince,type Release} from './release-info';
 import technicalNotes from './release-commits.json';
 
 const icons={desktop:Monitor,navigation:Compass,mail:Mail,people:Users,history:BookOpen,shield:ShieldCheck,key:KeyRound,storage:HardDrive,lock:LockKeyhole,hidden:EyeOff};
@@ -65,18 +65,23 @@ export function DeveloperRelease({version}:{version:string}){
 export default function ReleaseNotes({rows,previous,close,openFull}:{rows:string[][];previous:string|null;close:()=>void;openFull:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{dialog.current?.showModal();},[]);
+  const coverage=announcementCoverage(previous,rows);
   return <dialog ref={dialog} className="xc-intro xc-release-dialog" aria-labelledby="release-heading" onCancel={event=>{event.preventDefault();close();}}>
     <button type="button" className="xc-close" aria-label="Close release notes" onClick={close}><X size={20}/></button>
     <img className="xc-intro-logo" src="/authnjs-icon.svg" alt="X-Center ID"/>
     <h2 id="release-heading">What’s new in {currentRelease.version}</h2>
     <div className="xc-whats-new-layout">
-      <div className="xc-whats-new-highlights"><Rows rows={rows}/></div>
-      <aside className="xc-whats-new-summary" aria-label="Changelog summary">
-        <h3><Sparkles size={17} aria-hidden="true"/> Changelog summary</h3>
+      <section className="xc-whats-new-highlights" aria-labelledby="release-full-heading">
+        <h3 id="release-full-heading">{coverage.complete?'Full changelog':'Highlights'}</h3>
+        <Rows rows={rows}/>
+        {!coverage.complete&&<p className="xc-release-more">{coverage.remaining===1?'1 more change is':coverage.remaining+' more changes are'} in the full changelog.</p>}
+      </section>
+      <aside className="xc-whats-new-summary" aria-label="Summary changelog">
+        <h3><Sparkles size={17} aria-hidden="true"/> Summary changelog</h3>
         <ReleaseSummary compact previous={previous} releases={releasesSince(previous)}/>
       </aside>
     </div>
-    <div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={openFull}>Full changelog</button>
+    <div className="xc-actions"><button type="button" className="xc-button xc-secondary" onClick={openFull}>Read all changes</button>
       <button type="button" className="xc-button xc-primary" onClick={close}>Done</button></div>
   </dialog>;
 }

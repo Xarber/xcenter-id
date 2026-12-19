@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const source=await readFile(new URL('./release-info.ts',import.meta.url),'utf8');
 const releases=JSON.parse(await readFile(new URL('./release-history.json',import.meta.url),'utf8'));
 const moduleSource=stripTypeScriptTypes(source.replace(/^import .*?;\n/gm,'').replace(/^export /gm,''));
-const releaseModel=OS=>runInNewContext(moduleSource+'\n({currentRelease,releaseByVersion,releaseId,releaseOverview,releaseAnnouncement,releasesSince,savedReleaseBaseline,releaseBaselineSnapshot})',{releases,Platform:{OS}});
+const releaseModel=OS=>runInNewContext(moduleSource+'\n({currentRelease,releaseByVersion,releaseId,releaseOverview,releaseAnnouncement,announcementCoverage,releasesSince,savedReleaseBaseline,releaseBaselineSnapshot})',{releases,Platform:{OS}});
 const model=releaseModel('web');
 
 const json=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
@@ -69,4 +69,19 @@ test('upgrade details include every applicable release after the saved baseline'
   const platformBaseline='1.3.0';
   assert.ok(model.releasesSince(platformBaseline).length>1);
   assert.ok(native.releasesSince(platformBaseline).every(release=>!release.webOnly));
+});
+
+test('What’s new says whether its highlights are the full changelog',()=>{
+  const latest=model.currentRelease.version;
+  const previous=releases.find(release=>release.version!==latest&&!release.legacy&&!release.nativeOnly).version;
+  const single=model.announcementCoverage(previous,model.releaseAnnouncement(previous));
+  const singleTotal=model.releasesSince(previous).reduce((sum,release)=>sum+release.features.length,0);
+  assert.equal(single.complete,singleTotal<=3);
+  const skipped='1.10.0';
+  const rows=model.releaseAnnouncement(skipped);
+  const total=model.releasesSince(skipped).reduce((sum,release)=>sum+release.features.length,0);
+  const coverage=model.announcementCoverage(skipped,rows);
+  assert.ok(total>rows.length);
+  assert.deepEqual({...coverage},{complete:false,remaining:total-rows.length});
+  assert.equal(model.announcementCoverage(latest,[]).complete,true);
 });

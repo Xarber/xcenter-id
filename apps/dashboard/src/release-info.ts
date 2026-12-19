@@ -52,6 +52,14 @@ export function releasesSince(previous:string|null){
   return releases.slice(current,baseline).filter(release=>releaseHistory.includes(release));
 }
 
+// What's new lists at most three highlights. Report whether they are every
+// feature in the skipped releases, so the dialog can say so truthfully.
+export function announcementCoverage(previous:string|null,rows:readonly (readonly string[])[]){
+  const total=releasesSince(previous).reduce((sum,release)=>sum+release.features.length,0);
+  const shown=rows.filter(([,title])=>title!=='Fixes & Improvements').length;
+  return {complete:shown>=total,remaining:Math.max(0,total-shown)};
+}
+
 export function releaseAnnouncement(previous:string|null){
   const unseen=releasesSince(previous);
   if(unseen.length<=1)return unseen.flatMap(releaseOverview);
