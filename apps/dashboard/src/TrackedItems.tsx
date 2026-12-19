@@ -41,12 +41,12 @@ function LocationMap({latitude:lat,longitude:lon}:{latitude:number;longitude:num
   const [shown,show]=useState(false);
   if(Platform.OS!=='ios'&&!shown)return <Pressable accessibilityRole="button" onPress={()=>show(true)}
     style={{padding:14,alignItems:'center',borderRadius:12,backgroundColor:'#3564cb'}}>
-    <Text style={{color:'white',textAlign:'center'}}>Show this location on OpenStreetMap</Text>
+    <Text style={{color:'white',textAlign:'center'}}>{accountMessage('showMap','Show this location on OpenStreetMap')}</Text>
   </Pressable>;
   if(ItemMap)return <ItemMap point={[lat,lon]} style={{height:230}}/>;
   if(Platform.OS!=='web')return null;
   const bbox=[lon-.008,lat-.005,lon+.008,lat+.005].join(',');
-  return <iframe title="Item location" sandbox="allow-scripts allow-same-origin" referrerPolicy="origin"
+  return <iframe title={accountMessage('itemLocation','Item location')} sandbox="allow-scripts allow-same-origin" referrerPolicy="origin"
     style={{width:'100%',height:250,border:0,borderRadius:14}}
     src={'https://www.openstreetmap.org/export/embed.html?bbox='+bbox+'&layer=mapnik&marker='+lat+','+lon}/>;
 }
@@ -79,7 +79,7 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
       if(attempt!==positionRequest.current)return;
       if(!Number.isFinite(latitude)||!Number.isFinite(longitude))throw Error();
       setLat(String(latitude));setLon(String(longitude));
-    }catch{if(positionRequest.current===attempt)report('Could not get your location. Check location access and try again.');}
+    }catch{if(positionRequest.current===attempt)report(accountMessage('locationFailed','Could not get your location. Check location access and try again.'));}
     finally{setBusy(false);}
   }
   const modes=[['off',accountMessage('modeOff','Off')],['once',accountMessage('modeOnce','Once')],['three',accountMessage('modeThree','Next 3')],['hour',accountMessage('modeHour','1 hour')],['hours3',accountMessage('modeHours','3 hours')],['day',accountMessage('modeDay','1 day')],['always',accountMessage('modeAlways','Always')]];
@@ -95,7 +95,7 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
     if(offline)return;
     for(const event of result.events){
       if(!event.pending||version!==epoch.current)continue;
-      if(await alertUser(event.kind==='friends'?'New friend request.':'Connected app access changed.').catch(()=>false))
+      if(await alertUser(event.kind==='friends'?accountMessage('alertFriend','New friend request.'):accountMessage('alertApps','Connected app access changed.')).catch(()=>false))
         await request(endpoint,{action:'account-alert',...event});
     }
     for(const item of result.items){
@@ -105,14 +105,14 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
       const updates=a.mode!=='off';
       if(!low&&!updates)continue;
       if(version!==epoch.current)return;
-      if(await alertUser(low?'A tracked item has low battery.':'A tracked item was updated.').catch(()=>false)){
+      if(await alertUser(low?accountMessage('alertLowBattery','A tracked item has low battery.'):accountMessage('alertUpdated','A tracked item was updated.')).catch(()=>false)){
         notified.current.add(key);
         await request(endpoint,{action:'ack',id:item.id,revision:item.revision});
       }
     }
   }
   useEffect(()=>{
-    const run=()=>void refresh().catch(()=>report('Could not refresh tracked items.'));
+    const run=()=>void refresh().catch(()=>report(accountMessage('itemsRefreshFailed','Could not refresh tracked items.')));
     setList(undefined);report('');
     run();const timer=offline?undefined:setInterval(run,60000);
     return ()=>{++epoch.current;++historyEpoch.current;clearInterval(timer);};
@@ -133,11 +133,11 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
       const response=await request(endpoint,input);
       if(response.id){++historyEpoch.current;select(response.id);setEdit(undefined);setHistory([]);}
       await refresh();
-    }catch(e){report(e instanceof Error?e.message:'Could not save changes.');}
+    }catch(e){report(e instanceof Error?e.message:accountMessage('itemSaveFailed','Could not save changes.'));}
     finally{setBusy(false);}
   }
   async function configureAlerts(enabled:boolean,payload:object){
-    if(enabled&&!await enableAlerts().catch(()=>false))return report('Notifications are unavailable or disabled on this device.');
+    if(enabled&&!await enableAlerts().catch(()=>false))return report(accountMessage('alertsUnavailable','Notifications are unavailable or disabled on this device.'));
     let pushError=false;
     if(Platform.OS==='web'&&enabled){
       try{
@@ -156,7 +156,7 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
       }catch{pushError=true;}
     }
     await change(payload);
-    if(pushError)report('Background alerts unavailable. Keep the dashboard open.');
+    if(pushError)report(accountMessage('backgroundAlerts','Background alerts unavailable. Keep the dashboard open.'));
   }
   function start(item?:Item){
     setConfirmHere(false);
@@ -177,11 +177,11 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
     const coords=location&&[location.latitude,location.longitude].join(',');
     return <View style={{gap:6}}>
       <Text style={text}>{new Date(item.updated).toLocaleString()} · {item.from?'@'+item.from:name(item.actor)}</Text>
-      {battery!=null&&<Text style={text}>Battery · {battery}%</Text>}
+      {battery!=null&&<Text style={text}>{accountMessage('batteryValue','Battery · {value}%').replace('{value}',String(battery))}</Text>}
       {fields.map((f,i)=><View key={i} style={row}><Ionicons name={glyph(f.icon)} size={18} color={c.accent}/><Text style={text}>{f.label} · {String(f.value)}</Text></View>)}
       {!offline&&location&&item.revision===list?.items.find(i=>i.id===item.id)?.revision&&<LocationMap latitude={location.latitude} longitude={location.longitude}/>}
       {offline&&coords&&<Text selectable style={text}>{coords}</Text>}
-      {!offline&&coords&&button('Open in Maps',()=>void Linking.openURL(Platform.OS==='ios'?'https://maps.apple.com/?ll='+coords+'&q='+encodeURIComponent(item.data.name):
+      {!offline&&coords&&button(accountMessage('openMaps','Open in Maps'),()=>void Linking.openURL(Platform.OS==='ios'?'https://maps.apple.com/?ll='+coords+'&q='+encodeURIComponent(item.data.name):
         'https://www.openstreetmap.org/?mlat='+location.latitude+'&mlon='+location.longitude),false,'location')}
     </View>;
   }
@@ -204,11 +204,11 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
       {field(accountMessage('batteryLabel','Battery (%)'),battery,setBattery)}
       {!!lat&&!!lon&&<LocationMap latitude={Number(lat)} longitude={Number(lon)}/>}
       {confirmHere?<View style={{gap:10,padding:14,borderRadius:12,borderWidth:1,borderColor:c.line}}>
-        <Text style={title}>Use your current location?</Text>
-        <Text style={text}>Saving adds this location to item history. Friends and apps with access can see your update.</Text>
-        <View style={row}>{button('Cancel',()=>setConfirmHere(false))}{button('Use current location',()=>void markHere(),true,'location')}</View>
-      </View>:<View style={row}>{button('Mark as here',()=>setConfirmHere(true),false,'location')}
-        {!!lat&&button('Clear location',()=>{setLat('');setLon('');})}</View>}
+        <Text style={title}>{accountMessage('useLocationTitle','Use your current location?')}</Text>
+        <Text style={text}>{accountMessage('useLocationDetail','Saving adds this location to item history. Friends and apps with access can see your update.')}</Text>
+        <View style={row}>{button(accountMessage('cancel','Cancel'),()=>setConfirmHere(false))}{button(accountMessage('useLocation','Use current location'),()=>void markHere(),true,'location')}</View>
+      </View>:<View style={row}>{button(accountMessage('markHere','Mark as here'),()=>setConfirmHere(true),false,'location')}
+        {!!lat&&button(accountMessage('clearLocation','Clear location'),()=>{setLat('');setLon('');})}</View>}
       {data.fields.map((f,i)=>{
         const update=(changes:Partial<Field>)=>patch({fields:data.fields.map((v,j)=>j===i?{...v,...changes}:v)});
         return <View key={i} style={{gap:8}}>{field(accountMessage('fieldLabel','Label'),f.label,label=>update({label}))}{field(accountMessage('fieldValue','Value'),String(f.value),value=>update({value}))}
@@ -216,14 +216,14 @@ export default function TrackedItems({compact,openItems,offline,accountHost,requ
       })}
       <View style={row}>{button(accountMessage('addField','Add field'),()=>patch({fields:[...data.fields,{label:'',value:'',icon:'information-circle'}]}))}
       {button(accountMessage('cancel','Cancel'),()=>setEdit(undefined))}{button(accountMessage('itemSave','Save'),()=>{
-        if(!!lat.trim()!==!!lon.trim()||![lat,lon,battery].every(v=>Number.isFinite(Number(v))))return report('Enter valid coordinates and battery level.');
+        if(!!lat.trim()!==!!lon.trim()||![lat,lon,battery].every(v=>Number.isFinite(Number(v))))return report(accountMessage('invalidItem','Enter valid coordinates and battery level.'));
         void change({action:'save',id:edit.id||undefined,revision:edit.revision,data:{...data,battery:battery.trim()?Number(battery):null,location:lat.trim()?{latitude:Number(lat),longitude:Number(lon)}:null}});
       },true)}</View>
     </View>:list&&<>
       {!list.items.length&&<Text style={text}>{accountMessage('itemEmpty','Add an item or connect an app to see its latest location and battery.')}</Text>}
       {list.items.map(item=><View key={item.id} style={{gap:10,borderTopWidth:1,borderColor:c.line,paddingTop:10}}>
         <Pressable accessibilityRole="button" accessibilityState={{expanded:selected===item.id}} onPress={()=>{++historyEpoch.current;select(selected===item.id?'':item.id);setHistory([]);}} style={{...row,minHeight:44}}>
-          <Ionicons name={glyph(item.data.icon)} size={23} color={c.accent}/><View style={{flex:1}}><Text style={title}>{item.data.name}</Text><Text style={text}>{item.from?'Shared by @'+item.from:name(item.client)}{item.data.battery!=null?' · '+item.data.battery+'%':''}</Text></View>
+          <Ionicons name={glyph(item.data.icon)} size={23} color={c.accent}/><View style={{flex:1}}><Text style={title}>{item.data.name}</Text><Text style={text}>{item.from?accountMessage('sharedBy','Shared by @{name}').replace('{name}',item.from):name(item.client)}{item.data.battery!=null?' · '+item.data.battery+'%':''}</Text></View>
           <Ionicons name={selected===item.id?'chevron-up':'chevron-down'} size={18} color={c.muted}/>
         </Pressable>
         {selected===item.id&&<>{details(item)}{!offline&&!item.from&&<>
