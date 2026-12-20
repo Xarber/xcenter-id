@@ -855,6 +855,7 @@ const en = {
   devicesDescription:'Review active sign-ins',enrolledOne:'{count} passkey enrolled',
   enrolledOther:'{count} passkeys enrolled',verifiedOne:'{count} verified email',
   verifiedOther:'{count} verified emails',
+  dirFailed:'Request failed.',dirNeedTitle:'Enter an event title.',dirNeedName:'Enter a name.',dirEndAfter:'Choose an end after the start.',dirToday:'Today',dirEventTitle:'Event title',dirFullName:'Full name',dirLocation:'Location',dirStarts:'Starts',dirEnds:'Ends',dirAllDay:'Edit all-day or zoned times in your calendar client.',dirEmail:'Email',dirPhone:'Phone',dirLinkedFriend:'Linked to friend @{name}',dirUnlink:'Unlink',dirLinkFriend:'Link to friend',dirPickFriend:'Choose the friend this contact belongs to.',dirNoFriends:'No friends yet',dirTaken:'linked elsewhere',dirNoBook:'No address book available.',dirNoUid:'This contact has no unique identifier.',dirLinkedTo:'Already linked to @{name}.',dirNowLinked:'Linked to @{name}.',dirUnlinked:'Unlinked from @{name}.',dirDeleteEvent:'Delete this event from all synced devices?',dirDeleteContact:'Delete this contact from all synced devices?',dirDelete:'Delete',dirSave:'Save',dirAddEvent:'+ Event',dirAddContact:'+ Contact',dirNoEvents:'No events on this day',dirNoContacts:'No contacts yet',dirFriendTaken:'@{name} is linked to another contact. Unlink it there first.',
 };
 
 type Message = keyof typeof en;
@@ -1714,7 +1715,8 @@ const catalogs:Record<string,Record<Message,string>> = {
     securityDescription:'Gestisci le passkey del tuo account',permissionsDescription:'Controlla a cosa può accedere ogni app',
     devicesDescription:'Controlla gli accessi attivi',enrolledOne:'{count} passkey registrata',
     enrolledOther:'{count} passkey registrate',verifiedOne:'{count} email verificata',
-    verifiedOther:'{count} email verificate'},
+    verifiedOther:'{count} email verificate',
+    dirFailed:'Richiesta non riuscita.',dirNeedTitle:'Inserisci un titolo per l’evento.',dirNeedName:'Inserisci un nome.',dirEndAfter:'Scegli una fine successiva all’inizio.',dirToday:'Oggi',dirEventTitle:'Titolo dell’evento',dirFullName:'Nome completo',dirLocation:'Luogo',dirStarts:'Inizio',dirEnds:'Fine',dirAllDay:'Modifica gli orari di tutto il giorno o con fuso orario nella tua app calendario.',dirEmail:'Email',dirPhone:'Telefono',dirLinkedFriend:'Collegato all’amico @{name}',dirUnlink:'Scollega',dirLinkFriend:'Collega a un amico',dirPickFriend:'Scegli l’amico a cui appartiene questo contatto.',dirNoFriends:'Ancora nessun amico',dirTaken:'collegato altrove',dirNoBook:'Nessuna rubrica disponibile.',dirNoUid:'Questo contatto non ha un identificatore univoco.',dirLinkedTo:'Già collegato a @{name}.',dirNowLinked:'Collegato a @{name}.',dirUnlinked:'Scollegato da @{name}.',dirDeleteEvent:'Eliminare questo evento da tutti i dispositivi sincronizzati?',dirDeleteContact:'Eliminare questo contatto da tutti i dispositivi sincronizzati?',dirDelete:'Elimina',dirSave:'Salva',dirAddEvent:'+ Evento',dirAddContact:'+ Contatto',dirNoEvents:'Nessun evento in questo giorno',dirNoContacts:'Ancora nessun contatto',dirFriendTaken:'@{name} è collegato a un altro contatto. Scollegalo prima da lì.'},
   es:{
     trackedItems:"Objetos rastreados",
     addItem:"Añadir objeto",
@@ -2570,7 +2572,8 @@ const catalogs:Record<string,Record<Message,string>> = {
     securityDescription:'Gestiona las llaves de acceso de tu cuenta',permissionsDescription:'Controla a qué puede acceder cada aplicación',
     devicesDescription:'Revisa las sesiones activas',enrolledOne:'{count} llave de acceso registrada',
     enrolledOther:'{count} llaves de acceso registradas',verifiedOne:'{count} correo verificado',
-    verifiedOther:'{count} correos verificados'},
+    verifiedOther:'{count} correos verificados',
+    dirFailed:'No se pudo completar la solicitud.',dirNeedTitle:'Escribe un título para el evento.',dirNeedName:'Escribe un nombre.',dirEndAfter:'Elige un final posterior al inicio.',dirToday:'Hoy',dirEventTitle:'Título del evento',dirFullName:'Nombre completo',dirLocation:'Ubicación',dirStarts:'Empieza',dirEnds:'Termina',dirAllDay:'Edita los horarios de todo el día o con zona horaria en tu app de calendario.',dirEmail:'Correo',dirPhone:'Teléfono',dirLinkedFriend:'Vinculado al amigo @{name}',dirUnlink:'Desvincular',dirLinkFriend:'Vincular a un amigo',dirPickFriend:'Elige el amigo al que pertenece este contacto.',dirNoFriends:'Aún no tienes amigos',dirTaken:'vinculado a otro',dirNoBook:'No hay ninguna libreta de direcciones disponible.',dirNoUid:'Este contacto no tiene un identificador único.',dirLinkedTo:'Ya está vinculado a @{name}.',dirNowLinked:'Vinculado a @{name}.',dirUnlinked:'Desvinculado de @{name}.',dirDeleteEvent:'¿Eliminar este evento de todos los dispositivos sincronizados?',dirDeleteContact:'¿Eliminar este contacto de todos los dispositivos sincronizados?',dirDelete:'Eliminar',dirSave:'Guardar',dirAddEvent:'+ Evento',dirAddContact:'+ Contacto',dirNoEvents:'No hay eventos este día',dirNoContacts:'Aún no hay contactos',dirFriendTaken:'@{name} está vinculado a otro contacto. Desvincúlalo primero allí.'},
   fr:{
     trackedItems:"Objets suivis",
     addItem:"Ajouter un objet",
@@ -3426,7 +3429,8 @@ const catalogs:Record<string,Record<Message,string>> = {
     securityDescription:'Gérez les clés d’accès de votre compte',permissionsDescription:'Contrôlez les accès de chaque application',
     devicesDescription:'Vérifiez les connexions actives',enrolledOne:'{count} clé d’accès enregistrée',
     enrolledOther:'{count} clés d’accès enregistrées',verifiedOne:'{count} adresse e-mail vérifiée',
-    verifiedOther:'{count} adresses e-mail vérifiées'},
+    verifiedOther:'{count} adresses e-mail vérifiées',
+    dirFailed:'La demande a échoué.',dirNeedTitle:'Saisissez un titre pour l’événement.',dirNeedName:'Saisissez un nom.',dirEndAfter:'Choisissez une fin après le début.',dirToday:'Aujourd’hui',dirEventTitle:'Titre de l’événement',dirFullName:'Nom complet',dirLocation:'Lieu',dirStarts:'Début',dirEnds:'Fin',dirAllDay:'Modifiez les horaires sur la journée ou avec fuseau horaire dans votre app de calendrier.',dirEmail:'E-mail',dirPhone:'Téléphone',dirLinkedFriend:'Lié à l’ami @{name}',dirUnlink:'Délier',dirLinkFriend:'Lier à un ami',dirPickFriend:'Choisissez l’ami auquel appartient ce contact.',dirNoFriends:'Pas encore d’amis',dirTaken:'lié ailleurs',dirNoBook:'Aucun carnet d’adresses disponible.',dirNoUid:'Ce contact n’a pas d’identifiant unique.',dirLinkedTo:'Déjà lié à @{name}.',dirNowLinked:'Lié à @{name}.',dirUnlinked:'Délié de @{name}.',dirDeleteEvent:'Supprimer cet événement de tous les appareils synchronisés ?',dirDeleteContact:'Supprimer ce contact de tous les appareils synchronisés ?',dirDelete:'Supprimer',dirSave:'Enregistrer',dirAddEvent:'+ Événement',dirAddContact:'+ Contact',dirNoEvents:'Aucun événement ce jour-là',dirNoContacts:'Pas encore de contacts',dirFriendTaken:'@{name} est lié à un autre contact. Déliez-le d’abord depuis celui-ci.'},
   de:{
     trackedItems:"Verfolgte Objekte",
     addItem:"Objekt hinzufügen",
@@ -4282,7 +4286,8 @@ const catalogs:Record<string,Record<Message,string>> = {
     securityDescription:'Verwalte die Passkeys für dein Konto',permissionsDescription:'Lege den Zugriff für jede App fest',
     devicesDescription:'Überprüfe aktive Anmeldungen',enrolledOne:'{count} registrierter Passkey',
     enrolledOther:'{count} registrierte Passkeys',verifiedOne:'{count} bestätigte E-Mail-Adresse',
-    verifiedOther:'{count} bestätigte E-Mail-Adressen'},
+    verifiedOther:'{count} bestätigte E-Mail-Adressen',
+    dirFailed:'Anfrage fehlgeschlagen.',dirNeedTitle:'Gib einen Titel für den Termin ein.',dirNeedName:'Gib einen Namen ein.',dirEndAfter:'Wähle ein Ende nach dem Beginn.',dirToday:'Heute',dirEventTitle:'Titel des Termins',dirFullName:'Vollständiger Name',dirLocation:'Ort',dirStarts:'Beginn',dirEnds:'Ende',dirAllDay:'Bearbeite ganztägige Termine oder Zeiten mit Zeitzone in deiner Kalender-App.',dirEmail:'E-Mail',dirPhone:'Telefon',dirLinkedFriend:'Mit Freund @{name} verknüpft',dirUnlink:'Verknüpfung lösen',dirLinkFriend:'Mit Freund verknüpfen',dirPickFriend:'Wähle den Freund, zu dem dieser Kontakt gehört.',dirNoFriends:'Noch keine Freunde',dirTaken:'anderswo verknüpft',dirNoBook:'Kein Adressbuch verfügbar.',dirNoUid:'Dieser Kontakt hat keine eindeutige Kennung.',dirLinkedTo:'Bereits mit @{name} verknüpft.',dirNowLinked:'Mit @{name} verknüpft.',dirUnlinked:'Verknüpfung mit @{name} gelöst.',dirDeleteEvent:'Diesen Termin von allen synchronisierten Geräten löschen?',dirDeleteContact:'Diesen Kontakt von allen synchronisierten Geräten löschen?',dirDelete:'Löschen',dirSave:'Speichern',dirAddEvent:'+ Termin',dirAddContact:'+ Kontakt',dirNoEvents:'Keine Termine an diesem Tag',dirNoContacts:'Noch keine Kontakte',dirFriendTaken:'@{name} ist mit einem anderen Kontakt verknüpft. Löse die Verknüpfung zuerst dort.'},
   pt:{
     trackedItems:"Itens rastreados",
     addItem:"Adicionar item",
@@ -5138,7 +5143,8 @@ const catalogs:Record<string,Record<Message,string>> = {
     securityDescription:'Gerencie as chaves de acesso da sua conta',permissionsDescription:'Controle o que cada app pode acessar',
     devicesDescription:'Veja os acessos ativos',enrolledOne:'{count} chave de acesso cadastrada',
     enrolledOther:'{count} chaves de acesso cadastradas',verifiedOne:'{count} e-mail verificado',
-    verifiedOther:'{count} e-mails verificados'},
+    verifiedOther:'{count} e-mails verificados',
+    dirFailed:'Não foi possível concluir a solicitação.',dirNeedTitle:'Digite um título para o evento.',dirNeedName:'Digite um nome.',dirEndAfter:'Escolha um término depois do início.',dirToday:'Hoje',dirEventTitle:'Título do evento',dirFullName:'Nome completo',dirLocation:'Local',dirStarts:'Começa',dirEnds:'Termina',dirAllDay:'Edite horários de dia inteiro ou com fuso horário no seu app de calendário.',dirEmail:'E-mail',dirPhone:'Telefone',dirLinkedFriend:'Vinculado ao amigo @{name}',dirUnlink:'Desvincular',dirLinkFriend:'Vincular a um amigo',dirPickFriend:'Escolha o amigo a quem este contato pertence.',dirNoFriends:'Nenhum amigo ainda',dirTaken:'vinculado a outro',dirNoBook:'Nenhum catálogo de endereços disponível.',dirNoUid:'Este contato não tem um identificador único.',dirLinkedTo:'Já vinculado a @{name}.',dirNowLinked:'Vinculado a @{name}.',dirUnlinked:'Desvinculado de @{name}.',dirDeleteEvent:'Excluir este evento de todos os dispositivos sincronizados?',dirDeleteContact:'Excluir este contato de todos os dispositivos sincronizados?',dirDelete:'Excluir',dirSave:'Salvar',dirAddEvent:'+ Evento',dirAddContact:'+ Contato',dirNoEvents:'Nenhum evento neste dia',dirNoContacts:'Nenhum contato ainda',dirFriendTaken:'@{name} está vinculado a outro contato. Desvincule-o lá primeiro.'},
 };
 
 let selectedLanguage:string|undefined;

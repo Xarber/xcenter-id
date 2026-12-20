@@ -79,16 +79,25 @@ export function openDavFriendLinks(database,key){
   const purge=db.prepare('DELETE FROM dav_friend_links WHERE owner=? OR friend=?');
   const removeCollection=db.prepare('DELETE FROM dav_friend_links WHERE owner=? AND collection=?');
   const relationshipRemoved=db.prepare('DELETE FROM dav_friend_links WHERE relationship=?');
+  const inCollection=db.prepare('SELECT friend,relationship FROM dav_friend_links WHERE owner=? AND collection=?');
   const context=(owner,friend,relationship,collection)=>Buffer.from(JSON.stringify(['dav-contact-v1',owner,friend,relationship,collection]));
+  function read(owner,friend,relationship){
+    const row=select.get(owner,friend,relationship);
+    if(!row)return null;
+    const envelope=Buffer.from(row.envelope);
+    const decipher=createDecipheriv('aes-256-gcm',key,envelope.subarray(0,12));
+    decipher.setAAD(context(owner,friend,relationship,row.collection));
+    decipher.setAuthTag(envelope.subarray(12,28));
+    return {collection:row.collection,...JSON.parse(Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString('utf8'))};
+  }
   return {
-    read(owner,friend,relationship){
-      const row=select.get(owner,friend,relationship);
-      if(!row)return null;
-      const envelope=Buffer.from(row.envelope);
-      const decipher=createDecipheriv('aes-256-gcm',key,envelope.subarray(0,12));
-      decipher.setAAD(context(owner,friend,relationship,row.collection));
-      decipher.setAuthTag(envelope.subarray(12,28));
-      return {collection:row.collection,...JSON.parse(Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString('utf8'))};
+    read,
+    // The friendship (if any) other than `friend` whose link points at this contact.
+    linkedElsewhere(owner,friend,collection,uid){
+      for(const row of inCollection.all(owner,collection)){
+        if(row.friend!==friend&&read(owner,row.friend,row.relationship)?.uid===uid)return row.relationship;
+      }
+      return null;
     },
     write(owner,friend,relationship,collection,uid,source){
       const nonce=randomBytes(12);
@@ -155,6 +164,8 @@ export function createDavFriendRoutes({accounts,friends,collections,links,transp
       if(req.method==='GET')return reply(200,data);
       const selected=data.contacts.find(entry=>entry.uid===selection.uid&&entry.name===selection.name&&!entry.ambiguous);
       if(!selected)return reply(409,{error:'Choose an unambiguous contact from the current address book.'});
+      const other=links.linkedElsewhere?.(owner,friend,collection,selected.uid);
+      if(other)return reply(409,{error:'This contact is already linked to another friend.',friend:other});
       links.write(owner,friend,relationship,collection,selected.uid,sourceKey(account));
       return reply(200,{ok:true});
     }catch{return reply(502,{error:'Could not read the address book.'});}

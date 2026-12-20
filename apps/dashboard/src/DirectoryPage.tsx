@@ -4,6 +4,7 @@ import {useEffect,useState} from 'react';
 import {ActivityIndicator,Pressable,Text,TextInput,View} from 'react-native';
 import {accountLocale,accountMessage} from './account-locale';
 
+type Friend={id:string;username:string};
 type Entry={id:string;tag?:string;end?:string;title:string;start?:string;email?:string;phone?:string;location?:string};
 function dateLabel(value:string){
   const match=/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)(Z)?)?$/.exec(value);
@@ -41,7 +42,8 @@ export default function DirectoryPage({kind,colors,request,cached,offline}:{
   const [day,pick]=useState(()=>new Date());
   const [draft,setDraft]=useState<Entry>();
   const [confirm,ask]=useState(false),[busy,lock]=useState(false);
-  const [friends,setFriends]=useState<{id:string;username:string}[]>();
+  const [links,setLinks]=useState<{book?:string;friends:Friend[];owner?:Friend;taken:Set<string>}>();
+  const [choosing,setChoosing]=useState(false),[notice,setNotice]=useState('');
   const ink=colors.ink,line=colors.line,muted=colors.muted;
   const row={flexDirection:'row',alignItems:'center',gap:8} as const;
   const accent='#436bce';
@@ -51,7 +53,10 @@ export default function DirectoryPage({kind,colors,request,cached,offline}:{
       <Text style={{color:danger?'#df5555':primary?'white':ink,fontWeight:'600'}}>{label}</Text>
     </Pressable>;
   }
-  function edit(entry?:Entry){setDraft(entry);ask(false);setFriends(undefined);setError('');}
+  function edit(entry?:Entry){
+    setDraft(entry);ask(false);setLinks(undefined);setChoosing(false);setNotice('');setError('');
+    if(entry?.id&&!calendar&&!offline)void loadLinks(entry.id).catch(()=>{});
+  }
   const pad=(n:number)=>String(n).padStart(2,'0');
   function parse(raw?:string){
     const value=raw?.replace(/^(....)(..)(..)T(..)(..)(..)(Z?)$/,'$1-$2-$3T$4:$5:$6$7');
@@ -75,14 +80,14 @@ export default function DirectoryPage({kind,colors,request,cached,offline}:{
     edit({id:'',title:'',...(calendar?{start:stamp(start),end:stamp(new Date(+start+3600000))}:{})});
   }
   async function run(task:()=>Promise<void>){
-    lock(true);setError('');
-    try{await task();}catch(e){setError(e instanceof Error?e.message:'Request failed');}finally{lock(false);}
+    lock(true);setError('');setNotice('');
+    try{await task();}catch(e){setError(e instanceof Error?e.message:accountMessage('dirFailed','Request failed.'));}finally{lock(false);}
   }
   function save(remove=false){
     if(!draft||offline||busy)return;
     void run(async()=>{
-      if(!remove&&!draft.title.trim())throw Error(calendar?'Enter an event title.':'Enter a name.');
-      if(!remove&&calendar&&draft.start?.endsWith('Z')&&draft.end&&draft.end<=draft.start)throw Error('Choose an end after the start.');
+      if(!remove&&!draft.title.trim())throw Error(calendar?accountMessage('dirNeedTitle','Enter an event title.'):accountMessage('dirNeedName','Enter a name.'));
+      if(!remove&&calendar&&draft.start?.endsWith('Z')&&draft.end&&draft.end<=draft.start)throw Error(accountMessage('dirEndAfter','Choose an end after the start.'));
       const previous=items?.find(i=>i.id===draft.id);
       const data:Record<string,string|undefined>={action:remove?'delete':draft.id?'update':'create',id:draft.id||undefined,tag:draft.tag};
       for(const field of ['title','location','email','phone'] as const)if(draft[field]!==previous?.[field])data[field]=draft[field];
@@ -91,19 +96,45 @@ export default function DirectoryPage({kind,colors,request,cached,offline}:{
       setItems(result.items);edit();
     });
   }
-  function link(id:string){
+  const linkPath=(friend:string)=>'friends/'+encodeURIComponent(friend)+'/contact-link';
+  // Reads every friendship's link so the editor agrees with Friends: who this contact belongs to,
+  // and which friends already point at a different contact.
+  async function loadLinks(name:string){
+    const list:Friend[]=(await request('friends')).friends??[];
+    const infos=await Promise.all(list.map(async friend=>({friend,info:await request(linkPath(friend.id))})));
+    const book:string|undefined=infos.find(entry=>entry.info.collections?.[0])?.info.collections[0].id;
+    if(!book){setLinks({friends:list,taken:new Set()});return;}
+    const linked=infos.filter(entry=>entry.info.link?.collection===book);
+    const uid:string|undefined=linked.length?(await request(linkPath(list[0].id)+'/'+encodeURIComponent(book)))
+      .contacts.find((c:{name:string})=>c.name===name)?.uid:undefined;
+    setLinks({book,friends:list,owner:linked.find(entry=>uid&&entry.info.link.uid===uid)?.friend,
+      taken:new Set(linked.filter(entry=>entry.info.link.uid!==uid).map(entry=>entry.friend.id))});
+  }
+  function link(friend:Friend){
+    if(!draft||!links)return;
     void run(async()=>{
-      const path='friends/'+encodeURIComponent(id)+'/contact-link';
-      const info=await request(path);
-      const book=info.collections[0]?.id;
-      if(!book)throw Error('No address book available.');
-      const target=path+'/'+encodeURIComponent(book);
-      const result=await request(target);
-      const contact=result.contacts.find((c:{name:string})=>c.name===draft?.id);
-      if(!contact||contact.ambiguous)throw Error('This contact has no unique identifier.');
-      if(info.link&&info.link.uid!==contact.uid)throw Error('Unlink the previous contact from Friends first.');
-      await request(target,{name:contact.name,uid:contact.uid},'PUT');
-      setFriends(undefined);setError('Friend linked.');
+      if(!links.book)throw Error(accountMessage('dirNoBook','No address book available.'));
+      if(links.taken.has(friend.id))throw Error(accountMessage('dirFriendTaken','@{name} is linked to another contact. Unlink it there first.').replace('{name}',friend.username));
+      const target=linkPath(friend.id)+'/'+encodeURIComponent(links.book);
+      const contact=(await request(target)).contacts.find((c:{name:string})=>c.name===draft.id);
+      if(!contact||contact.ambiguous)throw Error(accountMessage('dirNoUid','This contact has no unique identifier.'));
+      try{await request(target,{name:contact.name,uid:contact.uid},'PUT');}
+      catch(reason:any){
+        const holder=links.friends.find(f=>f.id===reason?.body?.friend);
+        if(reason?.status===409&&holder)throw Error(accountMessage('dirLinkedTo','Already linked to @{name}.').replace('{name}',holder.username));
+        throw reason;
+      }
+      setChoosing(false);
+      await loadLinks(draft.id);
+      setNotice(accountMessage('dirNowLinked','Linked to @{name}.').replace('{name}',friend.username));
+    });
+  }
+  function unlink(friend:Friend){
+    if(!draft)return;
+    void run(async()=>{
+      await request(linkPath(friend.id),{},'DELETE');
+      await loadLinks(draft.id);
+      setNotice(accountMessage('dirUnlinked','Unlinked from @{name}.').replace('{name}',friend.username));
     });
   }
   function field(key:'title'|'email'|'phone'|'location',label:string){
@@ -134,12 +165,12 @@ export default function DirectoryPage({kind,colors,request,cached,offline}:{
     {calendar&&<View style={{gap:8}}>
       <View style={row}>{button('‹',()=>pick(new Date(year,month-1,1)))}
         <Text accessibilityRole="header" style={{flex:1,color:ink,fontWeight:'700',fontSize:18,textAlign:'center'}}>{day.toLocaleDateString(accountLocale(),{month:'long',year:'numeric'})}</Text>
-        {button('›',()=>pick(new Date(year,month+1,1)))}{button('Today',()=>choose(new Date()))}</View>
+        {button('›',()=>pick(new Date(year,month+1,1)))}{button(accountMessage('dirToday','Today'),()=>choose(new Date()))}</View>
       <View style={{flexDirection:'row'}}>{Array.from({length:7},(_,i)=><Text key={i} style={{flex:1,color:muted,textAlign:'center'}}>{new Date(2026,0,5+i).toLocaleDateString(accountLocale(),{weekday:'short'})}</Text>)}</View>
       {Array.from({length:Math.ceil((days+first)/7)},(_,week)=><View key={week} style={{flexDirection:'row'}}>
         {Array.from({length:7},(_,i)=>{
           const n=week*7+i-first+1,date=new Date(year,month,n),selected=n===day.getDate();
-          return n<1||n>days?<View key={i} style={{flex:1}}/>:<Pressable key={i} accessibilityRole="button" accessibilityState={{selected}} accessibilityLabel={date.toLocaleDateString(accountLocale(),{dateStyle:'full'})}
+          return n<1||n>days?<View key={i} style={{flex:1}}/>:<Pressable key={i} accessibilityRole="button" accessibilityState={{selected}} {...{'aria-pressed':selected}} accessibilityLabel={date.toLocaleDateString(accountLocale(),{dateStyle:'full'})}
             onPress={()=>choose(date)} style={{flex:1,alignItems:'center',justifyContent:'center',height:40,borderRadius:13,backgroundColor:selected?accent:'transparent'}}>
             <Text style={{fontWeight:'600',color:selected?'white':ink}}>{n}</Text>
             {marked.has(localDay(date))&&<View style={{position:'absolute',bottom:3,width:5,height:5,borderRadius:3,backgroundColor:selected?'white':accent}}/>}
@@ -147,24 +178,32 @@ export default function DirectoryPage({kind,colors,request,cached,offline}:{
         })}
       </View>)}
     </View>}
-    {!!error&&<Text accessibilityLiveRegion="polite" style={{color:ink}}>{error}</Text>}
+    {!!error&&<Text accessibilityLiveRegion="polite" style={{color:'#df5555'}}>{error}</Text>}
+    {!!notice&&<Text accessibilityLiveRegion="polite" style={{color:ink}}>{notice}</Text>}
     {draft&&!offline?<View style={{gap:12,padding:14,borderWidth:1,borderColor:line,borderRadius:16}}>
-      {field('title',calendar?'Event title':'Full name')}
-      {calendar?<>{field('location','Location')}
-        {draft.start?.endsWith('Z')&&draft.end?.endsWith('Z')?<>{time('start','Starts')}{time('end','Ends')}</>:<Text style={{color:muted}}>Edit all-day or zoned times in your calendar client.</Text>}</>:
-        <>{field('email','Email')}{field('phone','Phone')}
-          {!!draft.id&&button('Link to friend',()=>void run(async()=>setFriends((await request('friends')).friends)))}
-          {friends?.length===0&&<Text style={{color:muted}}>No friends yet</Text>}
-          {friends?.map(f=><View key={f.id}>{button('@'+f.username,()=>link(f.id))}</View>)}</>}
-      {confirm?<><Text style={{color:ink}}>Delete this {calendar?'event':'contact'} from all synced devices?</Text>
-        <View style={row}>{button('Cancel',()=>ask(false))}{button('Delete',()=>save(true),false,true)}</View></>:
-        <View style={{...row,flexWrap:'wrap'}}>{!!draft.id&&button('Delete',()=>ask(true),false,true)}<View style={{flex:1}}/>{button('Cancel',()=>edit())}{button('Save',()=>save(),true)}</View>}
+      {field('title',calendar?accountMessage('dirEventTitle','Event title'):accountMessage('dirFullName','Full name'))}
+      {calendar?<>{field('location',accountMessage('dirLocation','Location'))}
+        {draft.start?.endsWith('Z')&&draft.end?.endsWith('Z')?<>{time('start',accountMessage('dirStarts','Starts'))}{time('end',accountMessage('dirEnds','Ends'))}</>:<Text style={{color:muted}}>{accountMessage('dirAllDay','Edit all-day or zoned times in your calendar client.')}</Text>}</>:
+        <>{field('email',accountMessage('dirEmail','Email'))}{field('phone',accountMessage('dirPhone','Phone'))}
+          {!!draft.id&&!links&&<ActivityIndicator/>}
+          {!!draft.id&&links?.owner&&<View style={{...row,flexWrap:'wrap'}}>
+            <Text style={{flex:1,minWidth:160,color:ink}}>{accountMessage('dirLinkedFriend','Linked to friend @{name}').replace('{name}',links.owner.username)}</Text>
+            {button(accountMessage('dirUnlink','Unlink'),()=>unlink(links.owner!))}</View>}
+          {!!draft.id&&links&&!links.owner&&!choosing&&<View style={{alignSelf:'flex-start'}}>{button(accountMessage('dirLinkFriend','Link to friend'),()=>setChoosing(true))}</View>}
+          {choosing&&links&&<View style={{gap:8}}>
+            <Text style={{color:muted}}>{links.friends.length?accountMessage('dirPickFriend','Choose the friend this contact belongs to.'):accountMessage('dirNoFriends','No friends yet')}</Text>
+            <View style={{...row,flexWrap:'wrap'}}>{links.friends.map(f=><View key={f.id}>{button('@'+f.username+(links.taken.has(f.id)?' · '+accountMessage('dirTaken','linked elsewhere'):''),()=>link(f))}</View>)}
+              {button(accountMessage('cancel','Cancel'),()=>setChoosing(false))}</View>
+          </View>}</>}
+      {confirm?<><Text style={{color:ink}}>{calendar?accountMessage('dirDeleteEvent','Delete this event from all synced devices?'):accountMessage('dirDeleteContact','Delete this contact from all synced devices?')}</Text>
+        <View style={row}>{button(accountMessage('cancel','Cancel'),()=>ask(false))}{button(accountMessage('dirDelete','Delete'),()=>save(true),false,true)}</View></>:
+        <View style={{...row,flexWrap:'wrap'}}>{!!draft.id&&button(accountMessage('dirDelete','Delete'),()=>ask(true),false,true)}<View style={{flex:1}}/>{button(accountMessage('cancel','Cancel'),()=>edit())}{button(accountMessage('dirSave','Save'),()=>save(),true)}</View>}
     </View>:<>
       <View style={row}><TextInput value={query} onChangeText={setQuery} accessibilityLabel={search} placeholder={search}
         placeholderTextColor={muted} style={{flex:1,minWidth:0,padding:12,borderWidth:1,borderRadius:12,borderColor:line,color:ink}}/>
-        {!offline&&!pending&&button(calendar?'+ Event':'+ Contact',add,true)}</View>
+        {!offline&&!pending&&button(calendar?accountMessage('dirAddEvent','+ Event'):accountMessage('dirAddContact','+ Contact'),add,true)}</View>
       {pending&&<ActivityIndicator/>}
-      {visible?.length===0&&<Text style={{color:muted}}>{query?'No results':calendar?'No events on this day':'No contacts yet'}</Text>}
+      {visible?.length===0&&<Text style={{color:muted}}>{query?accountMessage('noMatches','No results'):calendar?accountMessage('dirNoEvents','No events on this day'):accountMessage('dirNoContacts','No contacts yet')}</Text>}
       {visible?.map(item=><Pressable key={item.id} disabled={offline||pending} accessibilityRole="button" onPress={()=>{
         if(calendar&&eventDay(item))pick(new Date(eventDay(item)!.replace(/^(....)(..)(..)$/,'$1-$2-$3T12:00:00')));
         setQuery('');edit({...item});
