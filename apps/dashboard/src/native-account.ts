@@ -32,7 +32,7 @@ const messages=messageCacheQueue();
 export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal,onlineOnly=false) {
   const revision=messages.revision();
   const cacheRead=method==='GET'&&canCacheDashboardRead(path)||
-    method==='POST'&&path==='file-container-preferences';
+    method==='POST'&&['file-container-preferences','calendar','contacts'].includes(path);
   const scoped=accountCache?.token===token?accountCache:undefined;
   if(offlineMode&&!onlineOnly){
     if(method!=='GET')throw new Error(requiresConnection());

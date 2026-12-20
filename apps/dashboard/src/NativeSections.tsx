@@ -859,7 +859,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const specializedLibrary=isLibraryKind(folderKind)&&folderKind!=='photos';
       const anyLibrary=isLibraryKind(folderKind);
       const folderIconName=(item:Entry):React.ComponentProps<typeof Ionicons>['name']=>
-        item.hidden?'eye-off-outline':item.secure?'lock-closed-outline':item.kind==='photos'?'images-outline':item.kind==='music'?'musical-notes-outline':item.kind==='recordings'?'mic-outline':item.kind==='notes'?'document-text-outline':item.kind==='pdfs'?'book-outline':item.kind==='code'?'code-slash-outline':item.kind==='zip'?'archive-outline':item.kind==='library'?'library-outline':'folder-outline';
+        item.hidden?'eye-off-outline':item.secure?'lock-closed-outline':item.kind==='photos'?'images-outline':item.kind==='music'?'musical-notes-outline':item.kind==='recordings'?'mic-outline':item.kind==='notes'?'document-text-outline':item.kind==='pdfs'?'book-outline':item.kind==='code'?'code-slash-outline':item.kind==='zip'?'archive-outline':item.kind==='apps'?'apps-outline':item.kind==='models'?'cube-outline':item.kind==='vector'?'color-palette-outline':item.kind==='spreadsheets'?'grid-outline':item.kind==='presentations'?'easel-outline':item.kind==='library'?'library-outline':'folder-outline';
       const photoItems=visibleFiles(files?.files??[],photoLibrary,favoritesOnly);
       const slides=viewerQueue(photoItems,photoLibrary,selectedPhoto,!!offline,
         file=>!!file.sha256&&downloads.available(file));
@@ -1293,7 +1293,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             <View style={{flexShrink:1,gap:4}}>{paragraph('@'+friend.username)}<TrustBadges verified={friend.verified} admin={friend.admin} color={colors.ink}/></View>
           </View>
           {friend.contactLinkKey&&<FriendContactLink linkKey={friend.contactLinkKey} colors={colors}/>}
-          <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'flex-start',gap:10}}>
+          <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:10}}>
           <DavContactLink friend={friend.id} token={token} colors={colors}/>
           {button(accountMessage('frRemove','Remove friend'),()=>confirm(accountMessage('nfRemoveFriendTitle','Remove friend?'),accountMessage('nfRemoveFriendBody','Both accounts will lose access to files shared through this friendship.'),
             ()=>run(()=>mutate('friends/'+friend.id,{},'DELETE'),accountMessage('nfFriendRemoved','Friend removed.'))))}</View>

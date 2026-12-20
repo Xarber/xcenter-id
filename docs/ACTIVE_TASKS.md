@@ -227,6 +227,187 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-sync-poli
 - Dashboard typecheck passed. 141 tests pass, with both the default and the `de_DE` locale.
 
 Not verified: native screens on devices (typechecked only). Translations were not reviewed by native speakers.
+### 19 December 2026 · AUTHN-348 / 336–339 · Legacy Office and Keynote previews · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/legacy-office-viewers` (based on `testing`). No builds, deployment or promotion.
+
+- **Excel 97–2003 (`.xls`).** New `services/api/legacy-office.mjs` reads the Compound File container and BIFF8 worksheets: shared strings (including UTF-16 runs split across CONTINUE records), numbers, RK and MULRK values, cached formula results, booleans and errors. Hidden sheets are skipped and the 200 × 40 limit matches XLSX. Encrypted and Excel 5.0 files are refused.
+- **PowerPoint 97–2003 (`.ppt`, `.pps`).** Slide text in slide order, from both the outline list and text drawn in slide shapes, plus the slide aspect ratio.
+- **Keynote (`.key`).** Shown as a one-slide preview of the image Keynote saves inside each document. Keynote's slide data format is undocumented, so other slides are not shown.
+- Container chains are bounded and checked for loops. `.ppt` and `.pps` are now accepted by presentation libraries.
+- API suite: 166 passed, 1 skipped (the usual HEVC fixture). Dashboard typecheck and 119 tests passed. New `legacy-office.test.mjs` uses a LibreOffice-made `.xls` fixture plus generated `.ppt`, `.xls` and Keynote packages.
+
+Not verified: files saved by Microsoft Office itself (fixtures came from LibreOffice and a generator), and the previews in the installed apps.
+
+Review fixes (same branch):
+- Negative decimal numbers stored as RK or MULRK (for example -1.5) no longer stop a whole `.xls` from previewing.
+- Compound files must use the standard 64-byte mini sectors and 4096-byte cutoff. Sector chains stop at the stream's declared size and refuse revisited sectors, so a crafted file can no longer expand into gigabytes.
+- Workbook records are read lazily with a record budget. A 6 MB stream of empty records now takes 65 MB of memory instead of 367 MB.
+- Short cell records are skipped instead of failing the sheet.
+- PowerPoint slide text is de-duplicated with a set and stops at 100 paragraphs. Before, de-duplication grew quadratically with the number of text atoms.
+- The dashboard file picker for presentation libraries now offers `.key`.
+- API suite passes, with 6 legacy Office tests.
+- Not addressed: presentations saved with PowerPoint's "fast save" may list a slide twice.
+### 19 December 2026 · Advanced Data Protection · Data inventory (step 1) · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/adp-inventory`. Documentation only: no code, keys, data, builds or deployment changed.
+
+- `docs/reports/ADP_DATA_INVENTORY.md` lists every table the API stores across 9 SQLite files, which columns are encrypted and with which key, and what each means for ADP.
+- Main gaps found:
+  - Secure folders use the same files key as other files, so the PIN or passkey only gates access.
+  - Email addresses are stored in plaintext.
+  - Imported lyrics and hosted DAV objects keep unkeyed SHA-256 hashes of their content.
+  - Server keys are plain config values with no key ids or rotation.
+  - Profiles are written in plaintext when `profileKey` is missing.
+- Spot-checked against the code: secure folder keys, lyrics digests and DAV ETags.
+
+Not reviewed: production config file locations, whether the mail and identity `storageKey` values match, how many legacy plaintext rows exist, logs and the temporary-file mount.
+### 19 December 2026 · AUTHN-335 · Real app package details · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/app-package-metadata`. No builds, deployment or promotion.
+
+- **iOS and macOS.** Most real IPAs use a binary `Info.plist` and Apple-optimized (CgBI) PNG icons, which the Apps preview could not read. `app-metadata.mjs` adds bounded readers for binary and XML property lists, CgBI PNGs, `CFBundleIcons` and macOS ICNS icons.
+- **Android.** APK and AAB previews showed only the CPU architectures. They now read the manifest and resource table (binary XML for APKs, aapt2 protocol buffers for app bundles) for the app name, package name and version, and show the launcher icon, including adaptive icons.
+- Checked on two real open-source APKs from F-Droid (Binary Eye and Bubble): correct name, package, version and icon. These APKs are not committed.
+- API suite: 169 pass, 1 skipped (HEVC). 8 new tests cover binary plists, plist cycles, CgBI colour conversion, IPA and macOS icons, APK and AAB resource resolution, adaptive icon layers, and randomised malformed input.
+
+Not verified: a real IPA or AAB (synthetic fixtures only; the AAB field numbers follow aapt2's `Resources.proto`), and the dashboard viewer with these fields on devices.
+
+Review fixes (same branch):
+- Binary plists decode each shared object once and have a 2 MB decoded budget. A 115 KB plist that referenced one 64 KB string 49,000 times used to take about 3 GB of memory.
+- XML plists strip comments, processing instructions and the doctype in one linear pass. Unclosed markers used to take up to 11 s on a 256 KB `Info.plist`.
+- `resources.arsc` type chunks must hold their own offset table, and the table has a total entry budget. Thousands of tiny chunks used to take seconds to minutes.
+- Short `#rgb`/`#argb` colours in app bundles are read.
+- API suite: 170 pass, 1 skipped (HEVC). A new test replays the three crafted inputs with a 1-second limit. The two F-Droid APKs still show the right name, version and icon.
+
+### 19 December 2026 · AUTHN-335 · Installer metadata · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/installer-metadata` (stacked on `claude/app-package-metadata`). No builds, deployment or promotion.
+
+Before, the Apps library showed only the platform, format and architecture for installers that are not ZIP archives. It now shows name, version, developer, description and icon where the format stores them (`services/api/installer-metadata.mjs`):
+- **Windows programs (`.exe`).**
+  - Name, version, company and description come from the version resource. Files with no version strings fall back to the numeric version.
+  - The largest icon is shown. Both PNG icons and classic bitmap icons (1/4/8/24/32-bit, with the transparency mask) are supported.
+- **Debian packages (`.deb`).**
+  - Package, version, maintainer (name only), summary and architecture come from the control file.
+  - The control archive can be compressed with gzip, zstd or xz, or not compressed. Node has no xz decoder, so a small LZMA2 decoder was added (`xz-decode.mjs`). Its output is capped at 4 MB.
+- **RPM packages (`.rpm`).** Name, version-release, vendor or packager, summary and architecture come from the package header.
+- **macOS installer packages (`.pkg`).**
+  - Product archives use the Distribution file: title, identifier, version and host architectures. When packages only declare a placeholder version of 0, the version is taken from the app bundle the package installs.
+  - Component packages use PackageInfo.
+- **Large files.** Files over the 32 MB preview limit are read from their first 8 MB. A `.pkg` keeps its Distribution file at the end, so the transfer store can now return just a byte range (`readRange`), decrypting only the 512 KB chunks that hold it.
+
+Checked against real files:
+- **Windows (`.exe`):** a launcher from Python's packaging tools, and 7-Zip, NuGet, Squirrel, rcedit and signtool from the npm package `electron-winstaller`. Two of these carry icons (8-bit palette and 32-bit alpha), and both rendered correctly.
+- **Debian (`.deb`):** Ubuntu's `hello` (zstd), and test packages built with `dpkg-deb` using xz, gzip and no compression.
+- **RPM:** Fedora 43's `hello`.
+- **macOS (`.pkg`):** the Node.js 22.12 and Python 3.13.1 installers. Only the start of each file and its Distribution file were downloaded, as byte ranges, which exercises the large-file path.
+- **xz:** output matches Python's `lzma` byte for byte, including raw (uncompressed) chunks and unusual LZMA settings. 3000 corrupted streams all fail with an ordinary error within 60 ms.
+
+Tests:
+- The new tests build synthetic EXE, RPM, DEB and xar files in code, so no third-party binaries are added to the repository. The fixtures are two small xz files and a demo `.deb`.
+- They also check that a self-referencing resource directory ends quickly, and that byte-range reads work across chunk boundaries.
+- An independent review found three crafted inputs that blocked the server for seconds to minutes. All three are fixed, and the attacks are now in the tests with a time limit:
+  - RPM headers that repeat one tag 65,536 times over a store with no string terminator;
+  - unclosed tags that made the `.pkg` regexes rescan the document;
+  - xz streams made of thousands of one-byte chunks.
+
+  The fixes:
+  - each RPM tag is read once, from at most 4 KB;
+  - `.pkg` tags are found with `indexOf`, and each block is capped;
+  - xz streams are limited to 4096 chunks.
+
+  Icon decoding is capped at 16 attempts per file, and a file replaced during the read only loses its details. All the attacks now finish within 140 ms in total.
+- API suite: 179 pass, 1 skipped.
+
+Not covered:
+- MSI (the Property table needs the compound file reader from #7).
+- AppImage (needs a squashfs reader).
+- Signatures are not checked. Windows programs whose resources sit beyond the first 8 MB of a file over 32 MB show only the format.
+### 19 December 2026 · AUTHN-178 · Leftover decrypted media cleanup · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/media-temp-cleanup`. No builds, deployment or promotion.
+
+- The ADP inventory (PR #9) found that HEIC, video and audio processing writes decrypted originals to `mkdtemp` directories that are removed only in `finally`, so a crash can leave plaintext in tmp. The repository does not define a private tmp mount for the service.
+- New `temp-sweep.mjs` runs at account server startup and every hour. It removes `xid-media-`, `xid-heic-` and `xid-audio-metadata-` directories older than 15 minutes. It only touches real directories owned by the server's user and never follows links. The longest media job times out after 2 minutes.
+- API suite: 162 pass, 1 skipped (HEVC), including a new sweep test (age, prefixes, links, plain files, other owners).
+
+Not verified: the production tmp mount. A private or tmpfs mount for the service would still be the stronger fix.
+### 19 December 2026 · AUTHN-338 · XLSX number formats · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/xlsx-number-formats`. No builds, deployment or promotion.
+
+- XLSX previews ignored number formats, so dates showed as serial numbers (46375), percentages as fractions (0.255) and floating-point noise was visible (0.30000000000000004).
+- New `number-format.mjs` applies each cell's format from `xl/styles.xml`. It covers dates and times, elapsed times, percentages, decimals, thousands separators, scientific notation, currency, literal text, and negative and zero sections. It honours `date1904`. Formats it cannot show faithfully (conditions, fractions) keep the plain value.
+- API suite: 166 pass, 1 skipped (HEVC). New tests cover formatter edge cases, 3000 random format codes, and a LibreOffice-made fixture (`fixtures/number-formats.xlsx`) whose preview matches LibreOffice's own display.
+
+Not verified: workbooks saved by Microsoft Excel. Legacy `.xls` (PR #7) and ODS number formats are not applied yet.
+
+Review fixes (same branch):
+- Fixed decimals round from 15 significant digits, half away from zero, so `1.005` with `0.00` shows `1.01` the way spreadsheets show it. Numbers of 1e21 and above show all their digits instead of exponent form.
+- Exponent formats with more than one integer placeholder now behave like spreadsheets. With 12345, `##0.0E+0` shows `12.3E+3` (engineering style) and `00.00E+00` shows `12.35E+03`. When rounding carries into another digit, the exponent moves up.
+- An empty section hides the value: `0;;` shows nothing for negatives and zero, and `;;;` hides everything. The XLSX preview keeps that empty text instead of falling back to the raw number.
+- A trailing scaling comma after the decimal point (`0.0,`) divides by 1000.
+- Text around `General` is kept, so `General" kg"` shows `5 kg`.
+- Serial 60, the fictional 29 February 1900, keeps its raw value instead of showing the same date as serial 61.
+- East Asian built-in IDs are handled. Those that are dates in every locale (27–31, 36, 50, 51, 54, 57, 58) show as ISO dates, and 32 and 33 show as times. 34, 35, 52, 53, 55 and 56 mean a date in some locales and a time in others, so they keep the raw value.
+- API suite: 167 pass, 1 skipped.
+### 19 December 2026 · AUTHN-336 · glTF models · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/gltf-models`. No builds, deployment or promotion.
+
+- AUTHN-336 asked to evaluate glTF. Self-contained `.gltf` files (base64 buffers and images) now preview in 3D libraries. `gltf-library.mjs` repacks them into an in-memory GLB, so they use the same bounded GLB reader, textures, colours and animation. Files that point at separate `.bin` files are refused with a clear message and are never fetched. Separate textures are skipped.
+- The dashboard's 3D library upload picker listed only `.stl,.obj,.ply`. It now also offers `.glb` and `.gltf`.
+- API suite: 163 pass, 1 skipped (HEVC). New tests show a `.gltf` with two embedded buffers and a data-URI texture renders identical triangles, colours and animation to the same GLB, and cover external buffers, bad sizes, wrong versions, invalid JSON and non-image data URIs. Dashboard typecheck passed and 119 tests passed.
+
+- Checked against the official Khronos glTF sample assets (not committed): the embedded Box, BoxTextured and Duck preview with textures (Duck: 4212 faces), and the separate-file BoxTextured gets the refusal message.
+
+Not verified: other exporters' output (such as Blender), and the phone and desktop viewers with a `.gltf`.
+### 19 December 2026 · AUTHN-335–339 · Share sheet reaches the newer libraries · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/share-sheet-library-kinds`. No builds, deployment or promotion.
+
+- On iOS and Android, files shared into X-Center ID from another app were classified by a short extension list that predates the Apps, 3D model, Vector, Spreadsheet and Presentation libraries. A shared `.xlsx`, `.pptx`, `.stl`, `.apk` or `.svg` could only be saved into ordinary folders, not its matching library.
+- `sharedFileKinds()` in `file-destinations.ts` mirrors the server's detection and lists every library a file can go into (for example `.csv` → Spreadsheets or Notes, `.svg` → Vector or Code, `.xlsx` → Spreadsheets or ZIP). The destination picker accepts a typed library when it matches any of them. Generic libraries keep their one-kind rule, secure and hidden folders stay excluded from incoming shares, and the server still checks the bytes on upload.
+- Dashboard typecheck passed and 121 tests passed (2 new tests for the destination rules).
+
+Not verified: the share sheet on iOS and Android devices.
+
+### 19 December 2026 · Integration review of PRs #5–18
+
+All 14 ready PRs merged into testing at `2fff235`. Resolved overlapping queue and viewer changes, corrected the locale import, aligned share destinations with supported formats and limited media cleanup to generated directory names.
+
+[Source quality](https://github.com/Xarber/xcenter-id/actions/runs/50543618860) passed on the merged revision. Dashboard type checking and 145 tests passed. API passed 194 tests with the runtime HEVC decoder test skipped. Chrome checks covered offline spreadsheet previews, CSV edit replay, photo paging, bulk downloads and navigation after reconnect.
+
+Next, reconcile any independent offline and vault work before promotion. Native share sheets, device previews and HEVC decoding still need runtime evidence. The ADP inventory does not establish production encryption coverage. Draft release PR #1 remains separate.
+
+### 19 December 2026 · 1.11.0 production promotion
+
+PR #1 merged at 6861a0c. After workflow startup failure, e24b069 granted the reusable desktop workflow read access to Actions metadata. [Release build 50545400351](https://github.com/Xarber/xcenter-id/actions/runs/50545400351) passed source quality and dashboard signing. Verified signed sequence 100002001, staged matching API and deployed e24b069 with e5f302b as rollback. Public revision, OpenID issuer and unauthenticated file rejection passed. The backup service now accepts the fixed stage directory alongside randomized staging names with the same ownership and write protection. Fresh verified backups passed before and after cutover.
+
+Pending verification of all eight installer jobs, mobile signing, candidate collection and device tests. Publication and OTA activation remain separate.
+
+### 19 December 2026 · Dashboard follow-up after 1.11.0
+
+All entries below are **Queued** in request order for web, desktop and native. Verify narrow and wide layouts and native interactions before closing.
+
+- **AUTHN-354 · Internet Accounts.** Right-align the CalDAV and CardDAV server copy buttons consistently with each other and the mail settings.
+- **AUTHN-355 · Calendar.** Keep an actual calendar visible throughout the Calendar page. Build a full calendar mini-app around the hosted CalDAV data, including date navigation and creating, viewing, editing and deleting events. Verify changes in a connected client.
+- **AUTHN-356 · Contacts.** Make Contacts a full mini-app for the single hosted address book with search, details, create, edit and delete. Verify CardDAV synchronization.
+- **AUTHN-357 · Tracked items and alerts.** Redesign cross-app access as grouped permission controls with clear app identities and read/write scope. Move account notifications to a proper preferences section in main Settings. Always display known locations inline on an interactive map, with a small Open in Maps action. Remove the OpenStreetMap reveal button. Replace Update with Mark as here, requesting confirmation before using current location. Keep battery app/plugin-managed and mark stale readings in yellow. Show history as compact timestamped reading rows instead of duplicate item cards. Preserve sharing and item-specific alerts.
+- **AUTHN-358 · Friend links.** Align and vertically center Link to X-Center contact beside the other friend actions. Add Link to friend to the contact editor in AUTHN-356. Reuse the same relationship from both directions and test linking, unlinking and duplicate prevention.
+
+### 19 December 2026 · Viewer batch
+
+- **AUTHN-359 · In Progress.** Add mouse orbit, wheel and pinch zoom and touch pan to models and vector previews, a package card with description above icon-led fields, rendered PowerPoint layouts with swipe carousel, uniform picker and floating navigation, icons for all library types and bounded fullscreen audio sizing. Check web, desktop and native with samples. Complete this active batch alongside AUTHN-354 through 358 per user request.
+
+### 19 December 2026 · User-requested checkpoint · 48f35e6
+
+AUTHN-354 through 359 are **Implemented**, pending verification. This supersedes the queued statuses above. Stopped at user request with reported usage at 10%, window and reset time unavailable. User reported a newly failed run. **Next action** identify its workflow, revision and failing step before retrying. No build, promotion or deployment requested at this checkpoint.
+
+- 354–358. Aligned DAV and friend actions, month grid and event editing, contacts CRUD and friend linking, item maps, Mark as here, grouped permissions, reading history and notification settings. Chrome exercised item and friend flows and synthetic create forms. Hosted DAV tests covered writes, stale tags, ownership and field preservation. Still check a connected calendar/address book client, reverse friend links, narrow layouts and native interactions.
+- 359. Shared gesture surfaces, package cards, slide layouts and carousel, kind icons and audio sizing. Chrome exercised sample GLB orbit, wheel and simulated pinch, SVG zoom, IPA and PPTX navigation including drag. Check native and desktop gestures, fullscreen music, complex decks and offline layouts. Legacy presentation fidelity remains limited.
+- TypeScript clean, dashboard 145 passed, API 196 passed with HEVC decoder test skipped. Chrome offline worksheet check passed. UADS validator blocked by missing Python jsonschema. No device or production validation. Preserve unrelated work in the other checkout.
 
 ### 20 December 2026 · AUTHN-346 · Translation batch 6 · Contributor checkpoint
 

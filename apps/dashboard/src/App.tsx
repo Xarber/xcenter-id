@@ -4,6 +4,7 @@ import {flush} from './pending-uploads';
 import {flushEdits} from './pending-edits';
 import {offlineEditsSynced} from './offline-edit-events';
 import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
+import TrackedItems from './TrackedItems';
 import DirectoryPage from './DirectoryPage';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import OfflineMusicHome from './OfflineMusicHome';
@@ -887,7 +888,7 @@ function NativeAccount() {
           </Modal>
           {action(accountMessage('naTheme','Theme')+' · '+(({system:accountMessage('naSystemTheme','System theme'),light:accountMessage('naLight','Light'),dark:accountMessage('naDark','Dark')} as Record<string,string>)[preferences.theme]??preferences.theme),'contrast-outline',()=>setPicker('theme'))}
           {action(accountMessage('naLanguage','Language')+' · '+(preferences.language==='system'?accountMessage('naSystemLanguage','System language'):languages.find(([id])=>id===preferences.language)?.[1]??accountMessage('naSystemLanguage','System language')),'language-outline',()=>setPicker('language'))}
-          {token&&<><ContainerPreferences token={token} colors={colors}/><DavSettings key={token} token={token} colors={colors}/></>}
+          {token&&<><TrackedItems key={token+":alerts"} settings offline={!!offline} accountHost={accountHost} request={(path,data)=>nativeRequest(path,token,data)} colors={colors}/><ContainerPreferences token={token} colors={colors}/><DavSettings key={token} token={token} colors={colors}/></>}
           {action(accountMessage('shInternetAccounts','Internet Accounts'),'mail-open-outline',()=>pushTab(pages.find(page=>page[0]==='mail-clients')!))}
           {action(accountMessage('shSupport','Support'),'help-circle-outline',()=>pushTab(pages.find(page=>page[0]==='support')!))}
           {action('Developer documentation','book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}
@@ -930,7 +931,7 @@ function NativeAccount() {
               {text:accountMessage('cancel','Cancel'),style:'cancel'},{text:accountMessage('naDelete','Delete'),style:'destructive',onPress:()=>void deleteAccount()},
             ]))}
           </View>}
-        </View>:tab[0]==='calendar'||tab[0]==='contacts'?<DirectoryPage key={account.id+tab[0]} kind={tab[0]} colors={colors} offline={!!offline} cached={path=>readNativeDashboardRead(account.id!,token,path)} request={path=>nativeRequest(path,token)}/>:screenRoute.backupClient?<AppBackups offline={!!offline} client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
+        </View>:tab[0]==='calendar'||tab[0]==='contacts'?<DirectoryPage key={account.id+tab[0]} kind={tab[0]} colors={colors} offline={!!offline} cached={path=>readNativeDashboardRead(account.id!,token,path)} request={(path,data,method)=>nativeRequest(path,token,data,method)}/>:screenRoute.backupClient?<AppBackups offline={!!offline} client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
           expired={()=>void load(token).catch(()=>setError(accountMessage('naCheckFailed','Could not check your account.')))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
           permissionClient={screenRoute.permissionClient} detail={screenRoute.detail}
           active={screenActive} offline={!!offline}

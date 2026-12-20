@@ -9348,3 +9348,39 @@ Branch `claude/items-page-and-queue`. Tracked items split into card sections wit
 ### 19 December 2026 · AUTHN-346 · App shell translations (contributor)
 
 Branch `claude/translate-app-shell`. Sign-in, errors, page titles, navigation, Settings and the language and theme pickers translated on web and phone (six languages); sign-in header overlap fixed at phone width. Untranslated strings 2188 → 2035. Typecheck, 119 tests, UADS validation and three Chrome exercises passed. Phone app on devices not verified.
+
+### 19 December 2026 · Integration review of PRs #5–18
+
+All 14 ready PRs merged into testing at `2fff235`. Resolved overlapping queue and viewer changes, corrected the locale import, aligned share destinations with supported formats and limited media cleanup to generated directory names.
+
+[Source quality](https://github.com/Xarber/xcenter-id/actions/runs/50543618860) passed on the merged revision. Dashboard type checking and 145 tests passed. API passed 194 tests with the runtime HEVC decoder test skipped. Chrome checks covered offline spreadsheet previews, CSV edit replay, photo paging, bulk downloads and navigation after reconnect.
+
+Next, reconcile any independent offline and vault work before promotion. Native share sheets, device previews and HEVC decoding still need runtime evidence. The ADP inventory does not establish production encryption coverage. Draft release PR #1 remains separate.
+
+### 19 December 2026 · 1.11.0 production promotion
+
+PR #1 merged at 6861a0c. After workflow startup failure, e24b069 granted the reusable desktop workflow read access to Actions metadata. [Release build 50545400351](https://github.com/Xarber/xcenter-id/actions/runs/50545400351) passed source quality and dashboard signing. Verified signed sequence 100002001, staged matching API and deployed e24b069 with e5f302b as rollback. Public revision, OpenID issuer and unauthenticated file rejection passed. The backup service now accepts the fixed stage directory alongside randomized staging names with the same ownership and write protection. Fresh verified backups passed before and after cutover.
+
+Pending verification of all eight installer jobs, mobile signing, candidate collection and device tests. Publication and OTA activation remain separate.
+
+### 19 December 2026 · Dashboard follow-up after 1.11.0
+
+All entries below are **Queued** in request order for web, desktop and native. Verify narrow and wide layouts and native interactions before closing.
+
+- **AUTHN-354 · Internet Accounts.** Right-align the CalDAV and CardDAV server copy buttons consistently with each other and the mail settings.
+- **AUTHN-355 · Calendar.** Keep an actual calendar visible throughout the Calendar page. Build a full calendar mini-app around the hosted CalDAV data, including date navigation and creating, viewing, editing and deleting events. Verify changes in a connected client.
+- **AUTHN-356 · Contacts.** Make Contacts a full mini-app for the single hosted address book with search, details, create, edit and delete. Verify CardDAV synchronization.
+- **AUTHN-357 · Tracked items and alerts.** Redesign cross-app access as grouped permission controls with clear app identities and read/write scope. Move account notifications to a proper preferences section in main Settings. Always display known locations inline on an interactive map, with a small Open in Maps action. Remove the OpenStreetMap reveal button. Replace Update with Mark as here, requesting confirmation before using current location. Keep battery app/plugin-managed and mark stale readings in yellow. Show history as compact timestamped reading rows instead of duplicate item cards. Preserve sharing and item-specific alerts.
+- **AUTHN-358 · Friend links.** Align and vertically center Link to X-Center contact beside the other friend actions. Add Link to friend to the contact editor in AUTHN-356. Reuse the same relationship from both directions and test linking, unlinking and duplicate prevention.
+
+### 19 December 2026 · Viewer batch
+
+- **AUTHN-359 · In Progress.** Add mouse orbit, wheel and pinch zoom and touch pan to models and vector previews, a package card with description above icon-led fields, rendered PowerPoint layouts with swipe carousel, uniform picker and floating navigation, icons for all library types and bounded fullscreen audio sizing. Check web, desktop and native with samples. Complete this active batch alongside AUTHN-354 through 358 per user request.
+
+### 19 December 2026 · User-requested checkpoint · 48f35e6
+
+AUTHN-354 through 359 are **Implemented**, pending verification. This supersedes the queued statuses above. Stopped at user request with reported usage at 10%, window and reset time unavailable. User reported a newly failed run. **Next action** identify its workflow, revision and failing step before retrying. No build, promotion or deployment requested at this checkpoint.
+
+- 354–358. Aligned DAV and friend actions, month grid and event editing, contacts CRUD and friend linking, item maps, Mark as here, grouped permissions, reading history and notification settings. Chrome exercised item and friend flows and synthetic create forms. Hosted DAV tests covered writes, stale tags, ownership and field preservation. Still check a connected calendar/address book client, reverse friend links, narrow layouts and native interactions.
+- 359. Shared gesture surfaces, package cards, slide layouts and carousel, kind icons and audio sizing. Chrome exercised sample GLB orbit, wheel and simulated pinch, SVG zoom, IPA and PPTX navigation including drag. Check native and desktop gestures, fullscreen music, complex decks and offline layouts. Legacy presentation fidelity remains limited.
+- TypeScript clean, dashboard 145 passed, API 196 passed with HEVC decoder test skipped. Chrome offline worksheet check passed. UADS validator blocked by missing Python jsonschema. No device or production validation. Preserve unrelated work in the other checkout.

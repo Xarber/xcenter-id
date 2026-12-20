@@ -841,7 +841,7 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 }
 
 .xc-library-stage.xc-fullscreen > .xc-audio-card {
-  grid-template-rows: minmax(160px, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   align-content: stretch;
   min-height: 0;
   overflow: auto;
@@ -854,7 +854,7 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 }
 
 .xc-library-stage.xc-fullscreen .xc-audio-artwork {
-  width: min(320px, 55vw, 40vh);
+  width: min(220px, 52vw, 31vh);
 }
 
 /* ZIP previews: natural top alignment, one real table grid. */
@@ -1102,7 +1102,7 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 }
 
 .xc-library-stage.xc-fullscreen .xc-audio-title {
-  font-size: clamp(1.1rem, 3vw, 1.65rem);
+  font-size: 1.1rem;
 }
 
 .xc-library-stage.xc-fullscreen .xc-audio-controls {
@@ -1329,3 +1329,9 @@ button.xc-now-playing:focus-visible {
 .xc-friend-row{flex-wrap:wrap}
 .xc-friend-row>.xc-row-head{flex:1 1 180px}
 .xc-friend-row>.xc-actions{margin-inline-start:auto}
+
+.xc-library-stage.xc-fullscreen > .xc-audio-card:has(> button[aria-pressed]) {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+.xc-audio-card > button[aria-pressed] { justify-self: center; width: auto; min-height: 36px; padding: 6px 14px; font-size: .9rem; }
+.xc-library-stage.xc-fullscreen .xc-audio-presentation { gap: 8px; padding: 6px; }

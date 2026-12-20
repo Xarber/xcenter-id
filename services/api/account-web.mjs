@@ -52,6 +52,7 @@ import { createApiHandler, readJson } from './server.mjs';
 import { openRegistry } from './registry.mjs';
 import { openStore } from './store.mjs';
 import { createIdentityProvider } from './oidc.mjs';
+import { sweepMediaTemp } from './temp-sweep.mjs';
 
 const root = resolve(process.env.AUTHNJS_WEB_ROOT ?? '/web');
 const desktopBundleRoutes=createDesktopBundleRoutes({
@@ -329,6 +330,9 @@ const consentTest=consentTestConfig&&createConsentTest({issuer:origin,...consent
 
 accounts.retryDeletions();
 setInterval(()=>accounts.retryDeletions(),5*60_000).unref();
+// Remove decrypted media left in tmp by a crashed or killed processing run.
+void sweepMediaTemp();
+setInterval(()=>void sweepMediaTemp(),60*60_000).unref();
 
 const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, (req, res) => {
   const target = new URL(req.url, 'http://localhost');
@@ -537,6 +541,22 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
       if(!res.headersSent) res.writeHead(500,{'Cache-Control':'no-store'});
       res.end();
     });
+    return;
+  }
+  if(hostedDav&&req.method==='POST'&&(path==='/account/calendar'||path==='/account/contacts')){
+    const answer=(status,result)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(result));
+    const session=accounts.current(req);
+    if(!session)return answer(401,{error:'Sign in again.'});
+    if(!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent')return answer(403,{error:'Invalid origin.'});
+    void (async()=>{
+      const input=await readJson(req,8192);
+      const kind=path.slice('/account/'.length);
+      const allowed=()=>accounts.current(req)?.owner===session.owner;
+      if(!allowed())return answer(401,{error:'Sign in again.'});
+      const status=await hostedDav.saveDashboard(session.owner,kind,input,allowed);
+      if(status>=400)return answer(status,{error:status===412?'Changed elsewhere. Refresh before editing.':'Unable to save. Check the fields or use a DAV client for complex entries.'});
+      return answer(200,{items:hostedDav.dashboard(session.owner,kind)});
+    })().catch(()=>answer(422,{error:'Could not save this entry.'}));
     return;
   }
   if(hostedDav&&req.method==='GET'&&(path==='/account/calendar'||path==='/account/contacts')){

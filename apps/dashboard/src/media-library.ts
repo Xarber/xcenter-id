@@ -46,8 +46,8 @@ export function libraryAccept(kind?:string|null){
     case 'apps':return '.exe,.msi,.appimage,.deb,.rpm,.apk,.aab,.ipa,.app,.pkg';
     case 'vector':return '.svg,.svgz,.eps,.dxf';
     case 'spreadsheets':return '.csv,.tsv,.xlsx,.ods,.xls,.xml';
-    case 'presentations':return '.pptx,.odp,.slides.md';
-    case 'models':return '.stl,.obj,.ply';
+    case 'presentations':return '.pptx,.odp,.ppt,.pps,.key,.slides.md';
+    case 'models':return '.stl,.obj,.ply,.glb,.gltf';
     default:return undefined;
   }
 }
@@ -90,7 +90,7 @@ export type MediaEdit={kind:'crop';crop:Crop}|{kind:'trim';start:number;end:numb
 
 export type VectorPreview={data:string;mime:'image/svg+xml'|'image/png';width:number;height:number};
 
-export type ApplicationPackageInfo={platform:string;format:string;architecture?:string;title?:string;version?:string;identifier?:string;description?:string;developer?:string;icon?:string};
+export type ApplicationPackageInfo={platform:string;format:string;build?:string;architecture?:string;title?:string;version?:string;identifier?:string;description?:string;developer?:string;icon?:string};
 
 export type ZipEntry={name:string;size:number;compressedSize:number;method:string;encrypted:boolean;directory:boolean;modified:string|null};
 export type ZipTreeRow={key:string;name:string;path:string;depth:number;directory:boolean;hasChildren:boolean;expanded:boolean;size:number;compressedSize:number;method:string;encrypted:boolean;modified:string|null};

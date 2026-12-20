@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {randomUUID} from "node:crypto";
+import {editDirectoryBody} from "./directory-edit.mjs";
 import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {DatabaseSync} from 'node:sqlite';
@@ -218,10 +220,10 @@ export function createHostedDav({database,key}){
     for(const row of list.all(owner,kind)){
       const body=decrypt(item.get(owner,kind,row.name)).replace(/\r?\n[ \t]/g,'');
       if(kind==='contacts'){
-        cards.push({id:row.name,title:field(body,'FN')||field(body,'N'),email:field(body,'EMAIL'),phone:field(body,'TEL')});
+        cards.push({id:row.name,tag:row.tag,title:field(body,'FN')||field(body,'N'),email:field(body,'EMAIL'),phone:field(body,'TEL')});
       }else{
         const event=body.match(/^BEGIN:VEVENT\r?\n([\s\S]*?)^END:VEVENT/im)?.[1];
-        if(event)cards.push({id:row.name,title:field(event,'SUMMARY'),start:field(event,'DTSTART'),location:field(event,'LOCATION')});
+        if(event)cards.push({id:row.name,tag:row.tag,title:field(event,'SUMMARY'),start:field(event,'DTSTART'),end:field(event,'DTEND'),location:field(event,'LOCATION')});
       }
     }
     return cards.sort((a,b)=>(a.start??a.title).localeCompare(b.start??b.title));
@@ -240,5 +242,23 @@ export function createHostedDav({database,key}){
     }};
     return handle(req,res,path,{owner:account.owner,stillAllowed});
   }
-  return {handle:(req,res,path)=>handle(req,res,path),transport,dashboard,removeOwner:owner=>purge.run(owner),close(){credentials.close();db.close();}};
+  async function saveDashboard(owner,kind,input,stillAllowed){
+    const format=formats[kind];
+    const id=input.id??randomUUID()+'.'+format.suffix;
+    if(typeof id!=='string'||!['create','update','delete'].includes(input.action))return 422;
+    const create=input.action==='create';
+    if(create&&input.id!=null)return 422;
+    const previous=create?null:item.get(owner,kind,id);
+    if(!create&&(!previous||previous.tag!==input.tag))return 412;
+    const remove=input.action==='delete';
+    let body;
+    try{if(!remove)body=editDirectoryBody(kind,input,previous?decrypt(previous):'');}
+    catch{return 422;}
+    const result=await transport({owner,kind:kind==='contacts'?'carddav':'caldav'},{
+      name:id,method:remove?'DELETE':'PUT',body,stillAllowed,limit:objectLimit,
+      headers:{'content-type':format.media,...(create?{'if-none-match':'*'}:{'if-match':previous.tag})}
+    });
+    return result.status;
+  }
+  return {saveDashboard,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,removeOwner:owner=>purge.run(owner),close(){credentials.close();db.close();}};
 }

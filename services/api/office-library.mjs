@@ -3,6 +3,8 @@ import {posix} from 'node:path';
 import {SaxesParser} from 'saxes';
 import sharp from 'sharp';
 import {readZipDirectory,readZipMember} from './libraries.mjs';
+import {isCompoundFile,previewLegacyPresentation,previewLegacyWorkbook} from './legacy-office.mjs';
+import {builtinFormats,formatSpreadsheetNumber} from './number-format.mjs';
 
 export const officePreviewLimit=32*1024*1024;
 const xmlLimit=1024*1024;
@@ -197,7 +199,21 @@ function previewSpreadsheetXml(bytes,selected){
     rows,truncated,...(Object.keys(formulas).length?{formulas}:{})};
 }
 
+// Number format code for each cell style index (cellXfs order), when the
+// workbook has a readable styles part.
+function workbookFormats(member){
+  let styles;
+  try{styles=parseXml(member('xl/styles.xml'));}catch{return [];}
+  const custom=new Map(descendants(children(styles,'numFmts')[0],'numFmt')
+    .map(node=>[Number(node.attributes.numFmtId),node.attributes.formatCode]));
+  return children(children(styles,'cellXfs')[0],'xf').slice(0,10_000).map(node=>{
+    const id=Number(node.attributes.numFmtId??0);
+    return custom.get(id)??builtinFormats.get(id);
+  });
+}
+
 export function workbookPreview(bytes,name,selected){
+  if(isCompoundFile(bytes))return previewLegacyWorkbook(bytes,selected);
   if(/\.(?:xls|xml)$/i.test(name))return previewSpreadsheetXml(bytes,selected);
   if(/\.ods$/i.test(name))return previewOds(bytes,selected);
   if(/\.(csv|tsv)$/i.test(name)){
@@ -215,6 +231,8 @@ export function workbookPreview(bytes,name,selected){
   const location=rel.get(sheets[sheet].attributes['r:id']);
   if(!location?.startsWith('xl/worksheets/'))throw new Error('Worksheet data is unavailable.');
   const sheetData=parseXml(member(location));
+  const date1904=descendants(workbook,'workbookPr').some(node=>['1','true'].includes(node.attributes.date1904));
+  const cellFormats=workbookFormats(member);
   const shared=member('xl/sharedStrings.xml');
   const strings=shared?children(parseXml(shared),'si').map(node=>descendants(node,'t').map(string).join('')):[];
   const formulas={};
@@ -234,6 +252,10 @@ export function workbookPreview(bytes,name,selected){
       if(cell.attributes.t==='s')value=strings[Number(raw)];
       else if(cell.attributes.t==='inlineStr')value=descendants(cell,'t').map(string).join('');
       else if(cell.attributes.t==='b')value=raw==='1'?'TRUE':'FALSE';
+      else if(raw!==undefined&&(!cell.attributes.t||cell.attributes.t==='n')&&raw.trim()!==''&&Number.isFinite(Number(raw))){
+        const code=cellFormats[Number(cell.attributes.s??0)];
+        value=(code&&formatSpreadsheetNumber(Number(raw),code,{date1904}))??raw;
+      }
       else value=raw??(formula?'='+formula:'');
       if(value?.length>2000)truncated=true;
       cells[index]=(value??'').slice(0,2000);
@@ -289,7 +311,22 @@ export function previewTextPresentation(bytes,selected){
   return {slide,count:slides.length,paragraphs,aspect:16/9,rectangles:[]};
 }
 
+// Keynote's slide data is in an undocumented binary format. Each document
+// also carries a rendered image of its first slide, which is shown instead.
+export async function previewKeynote(bytes,selected){
+  const {member}=openOffice(bytes,'');
+  indexWithin(selected,1);
+  const image=member('preview.jpg',8*1024*1024)??member('preview-web.jpg',8*1024*1024);
+  if(!image)throw new Error('This Keynote document has no preview image.');
+  const {data,info}=await sharp(image,{limitInputPixels:40_000_000}).rotate()
+    .resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).png().toBuffer({resolveWithObject:true});
+  const aspect=Math.min(4,Math.max(.5,info.width/info.height));
+  return {slide:0,count:1,paragraphs:[],aspect,rectangles:[{x:0,y:0,w:1,h:1,preview:data.toString('base64')}]};
+}
+
 export async function presentationPreview(bytes,selected,name=''){
+  if(isCompoundFile(bytes))return previewLegacyPresentation(bytes,selected);
+  if(/\.key$/i.test(name))return previewKeynote(bytes,selected);
   if(/\.slides\.md$/i.test(name))return previewTextPresentation(bytes,selected);
   if(/\.odp$/i.test(name))return previewOdp(bytes,selected);
   const {member,relationships}=openOffice(bytes,'ppt');
@@ -307,15 +344,53 @@ export async function presentationPreview(bytes,selected,name=''){
   const rectangles=[];
   const shapes=descendants(document,'spTree')[0]?.children.slice(0,100)??[];
   const linked=relationships(location.slice(4));
+  // Slide placeholders inherit coordinates from the slide layout and master.
+  function inherited(links,folder){
+    const path=[...links.values()].find(p=>p.startsWith('ppt/'+folder+'/')&&p.endsWith('.xml'));
+    if(!path)return {};
+    try{return {doc:parseXml(member(path)),links:relationships(path.slice(4))};}catch{return {};}
+  }
+  const layout=inherited(linked,'slideLayouts');
+  const master=inherited(layout.links??new Map(),'slideMasters');
+  const theme=inherited(master.links??new Map(),'theme');
+  const palette=new Map();
+  for(const entry of descendants(theme.doc,'clrScheme')[0]?.children??[]){
+    const attrs=entry.children[0]?.attributes;
+    const hex=attrs?.lastClr??attrs?.val;
+    if(/^[a-f0-9]{6}$/i.test(hex))palette.set(entry.name,'#'+hex);
+  }
+  function color(node){
+    const token=children(children(node,'solidFill')[0],'schemeClr')[0]?.attributes.val;
+    return slideColor(node)??palette.get(({tx1:'dk1',bg1:'lt1',tx2:'dk2',bg2:'lt2'})[token]??token);
+  }
+  const background=[document,layout.doc,master.doc].map(doc=>color(descendants(doc,'bgPr')[0])).find(Boolean);
+  const placeholder=s=>descendants(s,'ph')[0]?.attributes;
+  const templates=[layout.doc,master.doc].map(doc=>descendants(doc,'sp').slice(0,100).map(s=>({ph:placeholder(s),bounds:slideLayout(s,width,height)})).filter(s=>s.ph&&s.bounds));
+  function boundsFor(shape){
+    const explicit=slideLayout(shape,width,height);
+    const ph=placeholder(shape);
+    if(explicit||!ph)return explicit;
+    for(const entries of templates){
+      const match=entries.find(x=>(ph.idx??'0')===(x.ph.idx??'0'))??entries.find(x=>x.ph.type===ph.type);
+      if(match)return match.bounds;
+    }
+    const title=/title/i.test(ph.type??'');
+    return {x:.06,w:.88,y:title ? .06 : .26,h:title ? .18 : .65};
+  }
   let images=0;
   for(const shape of shapes){
-    const bounds=slideLayout(shape,width,height);
+    const bounds=boundsFor(shape);
     if(!bounds)continue;
     if(shape.name==='sp'){
       const text=slideParagraphs(shape,25).join('\n');
-      const fill=slideColor(children(shape,'spPr')[0]);
-      const ink=slideColor(descendants(shape,'rPr')[0]);
-      if(text||fill)rectangles.push({...bounds,text,...(fill?{fill}:{}),...(ink?{ink}:{})});
+      const fill=color(children(shape,'spPr')[0]);
+      const run=descendants(shape,'rPr')[0]??descendants(shape,'defRPr')[0];
+      const ph=placeholder(shape);
+      const title=/title/i.test(ph?.type??'');
+      const ink=color(run)??(background&&palette.get('dk1'));
+      const font=Math.min(.35,Math.max(.012,Number(run?.attributes.sz)*127/height||(title ? .085 : .05)));
+      const align=({ctr:'center',r:'right',l:'left'})[descendants(shape,'pPr')[0]?.attributes.algn]??(ph?.type==='ctrTitle'?'center':'left');
+      if(text||fill)rectangles.push({...bounds,text,font,align,bold:title||run?.attributes.b==='1',...(fill?{fill}:{}),...(ink?{ink}:{})});
     }else if(shape.name==='pic'&&images<4){
       const blip=descendants(shape,'blip')[0];
       const resource=linked.get(blip?.attributes['r:embed']);
@@ -341,6 +416,6 @@ export async function presentationPreview(bytes,selected,name=''){
       speakerNotes=bodies.flatMap(shape=>slideParagraphs(shape,25)).slice(0,50);
     }catch{}
   }
-  return {slide,count:ordered.length,paragraphs:slideParagraphs(document),aspect,rectangles,
+  return {slide,count:ordered.length,...(background?{background}:{}),paragraphs:slideParagraphs(document),aspect,rectangles,
     ...(speakerNotes.length?{speakerNotes}:{})};
 }

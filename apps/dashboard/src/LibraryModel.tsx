@@ -1,7 +1,8 @@
+import InteractiveSurface from './InteractiveSurface';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {shadeMaterial,type Surface} from './model-material';
 import {Image} from 'expo-image';
-import {AppState,PanResponder,Pressable,Text,View} from 'react-native';
+import {AppState,Pressable,Text,View} from 'react-native';
 
 export type ModelDocument={format:string;textured?:boolean;dimensions:number[];faces:number;triangles:number[][][];colors?:(number[]|null)[];surfaces?:(Surface|null)[];animation?:{duration:number;frames:number[][][][]}};
 
@@ -59,21 +60,10 @@ export default function LibraryModel({model,ink='#26384b',accent='#176c97'}:{
     const subscription=AppState.addEventListener('change',state=>{if(state!=='active')setPlaying(false);});
     return ()=>{clearInterval(timer);subscription.remove();};
   },[animation,playing]);
-  const current=useRef(camera);
-  current.current=camera;
-  const pan=useRef(panning);
-  pan.current=panning;
-  const responder=useMemo(()=>{
-    let start=initial;
-    return PanResponder.create({
-      onMoveShouldSetPanResponder:(_event,gesture)=>Math.hypot(gesture.dx,gesture.dy)>4,
-      onPanResponderGrant:()=>{start=current.current;},
-      onPanResponderMove:(_event,gesture)=>{
-        if(pan.current)setCamera({...start,x:start.x+gesture.dx,y:start.y+gesture.dy});
-        else setCamera({...start,yaw:start.yaw+gesture.dx*.015,pitch:start.pitch+gesture.dy*.015});
-      },
-    });
-  },[]);
+  function move(dx:number,dy:number,ratio:number,pan:boolean){
+    setCamera(c=>({...c,zoom:Math.min(5,Math.max(.25,c.zoom*ratio)),
+      ...(pan||panning?{x:c.x+dx,y:c.y+dy}:{yaw:c.yaw+dx*.012,pitch:c.pitch+dy*.012})}));
+  }
   const image=useMemo(()=>modelImage(model,camera,frame),[model,camera,frame]);
   function action(label:string,press:()=>void,selected?:boolean){
     return <Pressable key={label} accessibilityRole="button" accessibilityState={{selected}} onPress={press}>
@@ -81,9 +71,9 @@ export default function LibraryModel({model,ink='#26384b',accent='#176c97'}:{
     </Pressable>;
   }
   return <View style={{gap:8}}>
-    <View {...responder.panHandlers} style={{width:'100%',aspectRatio:4/3,maxHeight:440,backgroundColor:'#eef4f7',borderRadius:8}}>
+    <InteractiveSurface label="3D model" move={move} style={{width:'100%',aspectRatio:4/3,maxHeight:440,backgroundColor:'#eef4f7',borderRadius:8}}>
       <Image source={{uri:image}} contentFit="contain" accessibilityLabel="3D model preview" style={{width:'100%',height:'100%'}}/>
-    </View>
+    </InteractiveSurface>
     <View style={{flexDirection:'row',flexWrap:'wrap'}}>
       {animation&&action(playing?'Pause animation':'Play animation',()=>setPlaying(!playing))}
       {action('Orbit',()=>setPanning(false),!panning)}

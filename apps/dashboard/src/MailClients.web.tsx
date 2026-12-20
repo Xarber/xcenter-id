@@ -22,6 +22,6 @@ export default function MailClients({username}:{username?:string}){
  {profile&&<div className="xc-row-head">{profile.hasPicture&&<img className="xc-avatar" src="/account/avatar" alt=""/>}<strong>{profile.name}</strong></div>}
  <dl className="xc-mail-connection">{mailClientSettings(profile?.username??username).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
  <h3>Calendar and contacts</h3>
- <dl className="xc-mail-connection">{hostedDavClientSettings.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}<CopyButton value={value} label={'Copy '+label}/></dd></div>)}</dl>
+ <dl className="xc-mail-connection">{hostedDavClientSettings.map(([label,value])=><div key={label}><dt>{label}</dt><dd style={{display:"flex",alignItems:"center",gap:8}}><span style={{flex:1,minWidth:0}}>{value}</span><CopyButton value={value} label={'Copy '+label}/></dd></div>)}</dl>
  <p>Use your full X-Center ID mailbox address and the same app password. Add CalDAV and CardDAV separately in your device’s Internet Accounts settings.</p></section>{status&&<p role="status">{status}</p>}</section>;
 }

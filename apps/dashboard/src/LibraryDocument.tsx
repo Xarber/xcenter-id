@@ -1,3 +1,4 @@
+import SlideDeck from './SlideDeck';
 import LibraryModel from './LibraryModel';
 import {Image,Pressable,ScrollView,Text,View} from 'react-native';
 import type {DashboardTheme} from './native-surfaces';
@@ -10,7 +11,7 @@ export default function LibraryDocument({path,request,colors}:{
   request:Parameters<typeof useLibraryDocument>[1];
   colors:Pick<DashboardTheme,'ink'|'muted'|'accent'|'panel'|'line'|'danger'>;
 }){
-  const {page,setPage,result,error,loading,thumbnails}=useLibraryDocument(path,request);
+  const {page,setPage,result,error,loading,thumbnails,showFrom}=useLibraryDocument(path,request);
   const [formulas,setFormulas]=useState(false);
   const [showNotes,setShowNotes]=useState(false);
   function button(label:string,destination:number,disabled:boolean){
@@ -38,38 +39,7 @@ export default function LibraryDocument({path,request,colors}:{
       </ScrollView></ScrollView>
     </>}
     {result&&'paragraphs' in result&&<>
-      <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap'}}>
-        {button(accountMessage('ldPrevSlide','Previous slide'),page-1,page<1)}
-        <Text accessibilityLiveRegion="polite" style={{color:colors.ink}}>{accountMessage('ldSlideOf','Slide {current} of {total}').replace('{current}',String(result.slide+1)).replace('{total}',String(result.count))}</Text>
-        {button(accountMessage('ldNextSlide','Next slide'),page+1,page+1>=result.count)}
-      </View>
-      {thumbnails.length>1&&<ScrollView horizontal accessibilityLabel={accountMessage('ldThumbnails','Slide thumbnails')}>
-        {thumbnails.map(item=><Pressable key={item.slide} accessibilityRole="button"
-          accessibilityLabel={accountMessage('ldSlide','Slide {number}').replace('{number}',String(item.slide+1))} accessibilityState={{selected:item.slide===result.slide}}
-          disabled={loading} onPress={()=>setPage(item.slide)} style={{width:116,padding:5}}>
-          <View importantForAccessibility="no-hide-descendants" style={{aspectRatio:item.aspect,overflow:'hidden',backgroundColor:'#fff'}}>
-            {item.rectangles.length?item.rectangles.map((rect,index)=><View key={index} style={{position:'absolute',overflow:'hidden',
-              left:`${rect.x*100}%`,top:`${rect.y*100}%`,width:`${rect.w*100}%`,height:`${rect.h*100}%`}}>
-              {rect.preview?<Image source={{uri:'data:image/png;base64,'+rect.preview}} style={{width:'100%',height:'100%'}} resizeMode="contain"/>:
-                <Text style={{fontSize:7,color:rect.ink??'#223044'}}>{rect.text}</Text>}
-            </View>):<Text style={{fontSize:7,color:'#223044'}}>{item.paragraphs[0]}</Text>}
-          </View>
-          <Text style={{textAlign:'center',color:item.slide===result.slide?colors.accent:colors.ink}}>{item.slide+1}</Text>
-        </Pressable>)}
-      </ScrollView>}
-      {!!result.rectangles.length&&<View accessibilityLabel={accountMessage('ldLayout','Slide layout preview')} style={{
-        aspectRatio:result.aspect,overflow:'hidden',backgroundColor:'#fff',borderWidth:1,borderColor:colors.line
-      }}>{result.rectangles.map((rect,index)=><View key={index} style={{
-        position:'absolute',overflow:'hidden',backgroundColor:rect.fill,left:`${rect.x*100}%`,top:`${rect.y*100}%`,
-        width:`${rect.w*100}%`,height:`${rect.h*100}%`
-      }}>
-        {rect.preview?<Image source={{uri:'data:image/png;base64,'+rect.preview}} style={{width:'100%',height:'100%'}} resizeMode="contain"/>:
-          <Text style={{color:rect.ink??'#223044'}}>{rect.text}</Text>}
-      </View>)}</View>}
-      <View accessibilityLabel={accountMessage('ldText','Slide text')} style={{gap:10,padding:16,minHeight:180,backgroundColor:colors.panel}}>
-        {result.paragraphs.length?result.paragraphs.map((text,index)=><Text key={index} style={{color:colors.ink}}>{text}</Text>):
-          <Text style={{color:colors.muted}}>{accountMessage('ldNoText','This slide has no text to preview.')}</Text>}
-      </View>
+      <SlideDeck slide={result} neighbors={thumbnails} go={setPage} showFrom={showFrom} failed={!!error}/>
       {!!result.speakerNotes?.length&&<>
         <Pressable accessibilityRole="button" accessibilityState={{expanded:showNotes}} onPress={()=>setShowNotes(!showNotes)}>
           <Text style={{color:colors.accent}}>{showNotes?accountMessage('ldHideNotes','Hide speaker notes'):accountMessage('ldNotes','Speaker notes')}</Text>

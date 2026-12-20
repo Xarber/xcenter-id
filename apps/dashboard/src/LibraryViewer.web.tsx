@@ -1,3 +1,6 @@
+import {AppWindow as KindAppWindow,Box as KindBox,PenTool as KindPenTool,Sheet as KindSheet,Presentation as KindPresentation} from 'lucide-react';
+import PackageCard from './PackageCard';
+import VectorSurface from './VectorSurface';
 import DownloadMark from './DownloadMark.web';
 import SlideEditor from './SlideEditor';
 import SpreadsheetGrid from './SpreadsheetGrid';
@@ -363,12 +366,12 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
   const [renamingBusy,setRenamingBusy]=useState(false);
   const [expandedZip,setExpandedZip]=useState<Set<string>>(()=>new Set());
   const [vector,setVector]=useState<{id:string;data?:VectorPreview;error?:string}>();
-  const [zoom,setZoom]=useState(1);
+
   useEffect(()=>{
     if(kind!=='vector'||!active)return;
     const controller=new AbortController();
     const id=active.id;
-    setZoom(1);
+
     void viewerRead(apiPrefix+'/'+active.id+'?vector=1',undefined,'GET',controller.signal).then(data=>{
       if(!controller.signal.aborted)setVector({id,data});
     }).catch(error=>{
@@ -618,7 +621,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
 
   return <section className="xc-library-viewer" aria-label={libraryLabel(kind)}>
     <div className="xc-library-bar">
-      <span>{kind==='music'?<Music size={17}/>:kind==='recordings'?<Mic size={17}/>:kind==='pdfs'?<BookOpen size={17}/>:kind==='code'?<Code2 size={17}/>:kind==='zip'?<Archive size={17}/>:<FileText size={17}/>} {libraryLabel(kind)} · {(items.length===1?accountMessage('lvItemsOne','{count} item'):accountMessage('lvItemsOther','{count} items')).replace('{count}',String(items.length))}</span>
+      <span>{kind==='music'?<Music size={17}/>:kind==='recordings'?<Mic size={17}/>:kind==='pdfs'?<BookOpen size={17}/>:kind==='code'?<Code2 size={17}/>:kind==='zip'?<Archive size={17}/>:kind==='apps'?<KindAppWindow size={17}/>:kind==='models'?<KindBox size={17}/>:kind==='vector'?<KindPenTool size={17}/>:kind==='spreadsheets'?<KindSheet size={17}/>:kind==='presentations'?<KindPresentation size={17}/>:<FileText size={17}/>} {libraryLabel(kind)} · {(items.length===1?accountMessage('lvItemsOne','{count} item'):accountMessage('lvItemsOther','{count} items')).replace('{count}',String(items.length))}</span>
       <div className="xc-actions">
         {libraryFavorites&&<button
           type="button"
@@ -676,7 +679,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
                  kind==='recordings'?<Mic size={20}/>:
                  kind==='pdfs'?<BookOpen size={20}/>:
                  kind==='code'?<Code2 size={20}/>:
-                 kind==='zip'?<Archive size={20}/>:
+                 kind==='zip'?<Archive size={20}/>:kind==='apps'?<KindAppWindow size={20}/>:kind==='models'?<KindBox size={20}/>:kind==='vector'?<KindPenTool size={20}/>:kind==='spreadsheets'?<KindSheet size={20}/>:kind==='presentations'?<KindPresentation size={20}/>:
                  <FileText size={20}/>}
               </span></LibraryThumbnail>
 
@@ -907,30 +910,12 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
 
         {kind==='vector'&&<section aria-label={accountMessage('lvVectorPreview','Vector preview')} className="xc-stack">
           {vector?.id!==active.id?<p role="status">{accountMessage('lvLoadingVector','Loading vector preview…')}</p>:
-            vector.data?<><div className="xc-actions">
-              <button type="button" className="xc-button xc-secondary" disabled={zoom<=1} onClick={()=>setZoom(value=>Math.max(1,value/1.5))}>{accountMessage('lvZoomOut','Zoom out')}</button>
-              <button type="button" className="xc-button xc-secondary" disabled={zoom===1} onClick={()=>setZoom(1)}>{accountMessage('lvResetZoom','Reset zoom')}</button>
-              <button type="button" className="xc-button xc-secondary" disabled={zoom>=4} onClick={()=>setZoom(value=>Math.min(4,value*1.5))}>{accountMessage('lvZoomIn','Zoom in')}</button>
-            </div><div style={{overflow:'auto',maxHeight:'65vh'}}>
-              <img src={'data:'+vector.data.mime+';base64,'+vector.data.data} alt={active.name} draggable={false}
-                style={{width:zoom*100+'%',height:'auto',maxWidth:'none',display:'block'}}/>
-            </div></>:<p role="alert">{vector.error}</p>}
+            vector.data?<VectorSurface key={active.id} data={vector.data} name={active.name} accent="#567bdb"/>:<p role="alert">{vector.error}</p>}
         </section>}
 
         {kind==='apps'&&<section aria-label={accountMessage('lvAppDetails','Application details')} className="xc-card xc-pad xc-stack">
-          <h3>{appInfo?.id===active.id&&appInfo.data?.title||active.name}</h3>
-          {appInfo?.id===active.id&&appInfo.data?.icon&&
-            <img src={'data:image/png;base64,'+appInfo.data.icon} alt="" width={96} height={96}/>}
           {appInfo?.id!==active.id?<p role="status">{accountMessage('lvReadingApp','Reading application details…')}</p>:
-            appInfo.data?<dl>
-              <dt>{accountMessage('lvPlatform','Platform')}</dt><dd>{appInfo.data.platform}</dd>
-              <dt>{accountMessage('lvPackageFormat','Package format')}</dt><dd>{appInfo.data.format}</dd>
-              {appInfo.data.architecture&&<><dt>{accountMessage('lvArchitecture','Architecture')}</dt><dd>{appInfo.data.architecture}</dd></>}
-              {appInfo.data.version&&<><dt>{accountMessage('lvVersion','Version')}</dt><dd>{appInfo.data.version}</dd></>}
-              {appInfo.data.identifier&&<><dt>{accountMessage('lvBundleId','Bundle identifier')}</dt><dd>{appInfo.data.identifier}</dd></>}
-              {appInfo.data.developer&&<><dt>{accountMessage('lvPublisher','Publisher')}</dt><dd>{appInfo.data.developer}</dd></>}
-              {appInfo.data.description&&<><dt>{accountMessage('lvDescription','Description')}</dt><dd>{appInfo.data.description}</dd></>}
-            </dl>:<p>{accountMessage('lvAppUnavailable','Application details are unavailable for this package.')}</p>}
+            appInfo.data?<PackageCard info={appInfo.data} name={active.name} ink="var(--ink)" muted="var(--muted)" line="var(--line)" accent="#567bdb"/>:<p>{accountMessage('lvAppUnavailable','Application details are unavailable for this package.')}</p>}
         </section>}
 
         {kind==='zip'&&<div className="xc-zip-viewer">

@@ -31,6 +31,9 @@ jobs:
     secrets: inherit
 
   desktop:
+    permissions:
+      contents: read
+      actions: read
     needs: quality
     uses: ./.github/workflows/desktop-release.yml
     with:

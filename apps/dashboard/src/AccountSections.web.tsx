@@ -1,3 +1,4 @@
+import {AppWindow as KindAppWindow,Box as KindBox,PenTool as KindPenTool,Sheet as KindSheet,Presentation as KindPresentation} from 'lucide-react';
 import SavedPhoto from './SavedPhoto.web';
 import {visibleFiles,viewerQueue} from './photo-queue';
 import DownloadMark from './DownloadMark.web';
@@ -629,6 +630,11 @@ export function FilesPage({
       case 'pdfs':return <BookOpen size={18} aria-label={accountMessage('libPdfs','PDF library')}/>;
       case 'code':return <Code2 size={18} aria-label={accountMessage('libCode','Code library')}/>;
       case 'zip':return <Archive size={18} aria-label={accountMessage('libZip','ZIP library')}/>;
+      case 'apps':return <KindAppWindow size={18} aria-label={libraryLabelInline(item.kind)}/>;
+      case 'models':return <KindBox size={18} aria-label={libraryLabelInline(item.kind)}/>;
+      case 'vector':return <KindPenTool size={18} aria-label={libraryLabelInline(item.kind)}/>;
+      case 'spreadsheets':return <KindSheet size={18} aria-label={libraryLabelInline(item.kind)}/>;
+      case 'presentations':return <KindPresentation size={18} aria-label={libraryLabelInline(item.kind)}/>;
       case 'library':return <Library size={18} aria-label={accountMessage('libLibrary','Library')}/>;
       default:return <Folder size={18}/>;
     }

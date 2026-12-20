@@ -48,3 +48,9 @@ The dashboard displays hosted Calendar and Contacts in the sidebar. Its signed-i
 ## Friend links in the dashboard
 
 Friends → Link to X-Center contact opens the account’s single hosted Contacts collection. The link stores the selected vCard UID privately against this friendship. It grants no contact access to the friend. A device contact link is independent. The picker distinguishes a loading list, an empty address book and a failed request. Duplicate UIDs cannot be selected.
+
+## Dashboard editing on testing
+
+Calendar keeps the month and day markers visible while editing. Select a day or search across dates. Use the date and time controls to schedule a timed event. Use a DAV client for recurring, all-day or zoned times. Contacts edits the primary name, phone and email. Open a saved contact and choose **Link to friend** to use the same private link as Friends.
+
+DirectoryPage submits changes to the signed-in account routes. The hosted service uses the same DAV writes and quota checks as external clients. Updates and deletes require the current resource tag. On a conflict, reload before editing. The editor preserves secondary numbers, photos and alarms. Offline browsing remains read-only.

@@ -10,7 +10,7 @@ export default function DavContactLink({friend,token,colors}:{
   const link=useDavContactLink(friend,(path,data,method)=>nativeRequest(path,token,data,method));
   function button(label:string,press:()=>void,disabled=false,selected?:boolean){
     return <Pressable key={label} accessibilityRole="button" accessibilityState={{selected}} disabled={link.busy||disabled} onPress={press}>
-      <Text style={{padding:8,color:disabled?colors.muted:colors.accent,fontWeight:selected?'700':'400'}}>{label}</Text>
+      <Text style={{padding:8,textAlign:"center",color:disabled?colors.muted:colors.accent,fontWeight:selected?'700':'400'}}>{label}</Text>
     </Pressable>;
   }
   return <View style={{gap:4}}>
