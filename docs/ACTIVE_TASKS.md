@@ -227,3 +227,17 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/offline-sync-poli
 - Dashboard typecheck passed. 141 tests pass, with both the default and the `de_DE` locale.
 
 Not verified: native screens on devices (typechecked only). Translations were not reviewed by native speakers.
+
+### 20 December 2026 · AUTHN-346 · Translation batch 6 · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-developer-admin` (stacked on `claude/offline-sync-polish`). No builds, deployment or promotion.
+
+- **Screens:** the web developer portal (`DeveloperPortal.web.tsx`), the developer documentation page (`DeveloperDocumentation.web.tsx`), web account administration (`AdminUsers.web.tsx`) and the phone developer portal (`DeveloperPortal.tsx`).
+- 253 new keys in all six languages: 134 `dp*`, 67 `dd*` and 52 `au*`. The phone portal reuses 23 of the `dp*` keys from the web portal; the admin and documentation pages reuse 6 more. 7 existing keys are reused (`nfRefreshRequests`, `fiActionFailed`, `lvDescription`, `permissions`, `cancel`, `shDeleteAccount` and `caBackups`).
+- Documentation paragraphs with inline links, `<code>` or `<strong>` are translated as whole sentences with `{name}` slots, filled by a small helper in the page. Code samples, API paths, HTTP methods, field and header names, scope identifiers and SDK names stay in English.
+- The translation test covers 248 of the new keys. The other 5 legitimately match English: "Callback {number}" and "Web" in every language, "Website" and "Name: {name}" in German, and "Native" in French.
+- Left in English on purpose: the code blocks, the "Stay signed in" and "Browseable" labels (the consent screen and storage settings they name are not translated), IMAP folder names, app status identifiers, storage unit names, and thrown error messages.
+- Audit: 1414 → 1133 strings, 89 → 86 screens. The two portals and the admin page now report 0; the documentation page reports 6 (the items above).
+- Dashboard typecheck passed. 143 tests pass, with both the default and the `de_DE` locale.
+
+Not verified: native developer portal on devices (typechecked only); translations not reviewed by native speakers.
