@@ -241,3 +241,13 @@ Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-develop
 - Dashboard typecheck passed. 143 tests pass, with both the default and the `de_DE` locale.
 
 Not verified: native developer portal on devices (typechecked only); translations not reviewed by native speakers.
+
+Phone file menu follow-up (same branch):
+- **Long-press menu actions.** Select, Rename, Keep downloaded / Remove local download, Share, Move and Delete were left in English in batch 5, because the code compared their labels. Each action now has a stable `id` for the code, and its label is translated. Accessibility actions use the id as their name and the translated label as their label.
+- **Photo viewer buttons.** "Delete photo" and "Favorite / Unfavorite" take their red colour and strike-through from flags, not from the English text, so they're translated too.
+- **Row download button.** It used to render with an undefined icon. It now shows a cloud download icon, or a cloud check once the file is kept.
+- No new keys were needed.
+- Checks:
+  - `tsc` is clean.
+  - 143 tests pass, with both the default and the `de_DE` locale.
+  - Chrome rendered `/docs` in English and Italian without errors, keeping all 7 inline code elements.
