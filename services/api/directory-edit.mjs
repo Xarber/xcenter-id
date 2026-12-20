@@ -2,6 +2,21 @@
 import {randomUUID} from 'node:crypto';
 
 const escapeText=value=>value.replace(/[\\,;]/g,c=>'\\'+c);
+// Fold at 75 octets without splitting a UTF-8 sequence (RFC 5545 §3.1, RFC 6350 §3.2).
+function fold(line){
+  const bytes=Buffer.from(line);
+  if(bytes.length<=75)return line;
+  const parts=[];
+  let at=0,limit=75;
+  while(bytes.length-at>limit){
+    let cut=at+limit;
+    while((bytes[cut]&0xc0)===0x80)cut--;
+    parts.push(bytes.subarray(at,cut).toString());
+    at=cut;limit=74;
+  }
+  parts.push(bytes.subarray(at).toString());
+  return parts.join('\r\n ');
+}
 const stamp=date=>date.toISOString().replace(/[-:]|\.\d{3}/g,'');
 function validTime(value){
   if(typeof value!=='string'||!/^\d{8}T\d{6}Z$/.test(value))return false;
@@ -22,12 +37,21 @@ export function editDirectoryBody(kind,input,original=''){
   const fields=lines.slice(start+1,end);
   const oldName=fields.find(line=>/^FN:/i.test(line))?.slice(3);
   function put(key,value,replaceParams=false){
-    const index=fields.findIndex(line=>new RegExp('^'+key+'(?:;|:)','i').test(line));
+    // vCard groups ("item1.EMAIL", as Apple Contacts writes) name the same property.
+    const index=fields.findIndex(line=>new RegExp('^(?:[A-Za-z0-9-]+\\.)?'+key+'(?:;|:)','i').test(line));
     const nested=fields.findIndex(line=>/^BEGIN:/i.test(line));
     if(index>=0&&(nested<0||index<nested)){
       const prefix=replaceParams?key:fields[index].split(':')[0];
       if(value)fields[index]=prefix+':'+value;
-      else fields.splice(index,1);
+      else{
+        const group=/^([A-Za-z0-9-]+)\./.exec(fields[index])?.[1];
+        fields.splice(index,1);
+        // Drop the removed property's label too; other members of the group stay.
+        if(group){
+          const label=fields.findIndex(line=>line.toUpperCase().startsWith(group.toUpperCase()+'.X-ABLABEL'));
+          if(label>=0&&!fields.some((line,i)=>i!==label&&line.toUpperCase().startsWith(group.toUpperCase()+'.')))fields.splice(label,1);
+        }
+      }
     }else if(value)fields.splice(nested<0?fields.length:nested,0,key+':'+value);
   }
   for(const [name,key] of Object.entries(contact?{title:'FN',email:'EMAIL',phone:'TEL'}:{title:'SUMMARY',location:'LOCATION'})){
@@ -46,5 +70,5 @@ export function editDirectoryBody(kind,input,original=''){
     }
     put('DTSTAMP',now);
   }
-  return [...lines.slice(0,start+1),...fields,...lines.slice(end)].join('\r\n')+'\r\n';
+  return [...lines.slice(0,start+1),...fields,...lines.slice(end)].map(fold).join('\r\n')+'\r\n';
 }

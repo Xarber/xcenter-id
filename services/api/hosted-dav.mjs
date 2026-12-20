@@ -6,6 +6,7 @@ import {Readable} from 'node:stream';
 import {DatabaseSync} from 'node:sqlite';
 import {SaxesParser} from 'saxes';
 import {openMailCredentials} from './mail-credentials.mjs';
+import {matchesFilter,UnsupportedFilter} from './dav-query.mjs';
 
 const formats={
   calendar:{root:'VCALENDAR',media:'text/calendar',namespace:'urn:ietf:params:xml:ns:caldav',
@@ -33,17 +34,28 @@ function requestXML(source){
   const parser=new SaxesParser({xmlns:true});
   const tags=[];
   const hrefs=[];
+  const open=[];
   let root,depth=0,href;
   parser.on('doctype',()=>{throw Error('DTD is unsupported');});
   parser.on('opentag',tag=>{
     if(++depth>16||tags.length>=512)throw Error('XML request exceeds limits');
-    root??=tag;
-    tags.push(tag);
+    // Unprefixed attributes only: filters use name, start, end, collation and similar.
+    const node={uri:tag.uri,local:tag.local,attributes:{},children:[],text:''};
+    for(const value of Object.values(tag.attributes))if(!value.prefix)node.attributes[value.local]=value.value;
+    open.at(-1)?.children.push(node);
+    open.push(node);
+    root??=node;
+    tags.push(node);
     if(tag.uri==='DAV:'&&tag.local==='href')href='';
   });
-  parser.on('text',text=>{if(href!==undefined)href+=text;});
+  parser.on('text',text=>{
+    if(href!==undefined)href+=text;
+    const node=open.at(-1);
+    if(node&&node.text.length<4096)node.text+=text;
+  });
   parser.on('closetag',tag=>{
     if(tag.uri==='DAV:'&&tag.local==='href'){hrefs.push(href.trim());href=undefined;}
+    open.pop();
     depth--;
   });
   parser.write(source).close();
@@ -202,8 +214,15 @@ export function createHostedDav({database,key}){
       if(xml.root.local.endsWith('-multiget')){
         const wanted=new Set(xml.hrefs);
         rows=rows.filter(row=>wanted.has(collection+encodeURIComponent(row.name)));
-      }else if(xml.tags.some(tag=>['time-range','prop-filter','param-filter','text-match','expand','limit-recurrence-set'].includes(tag.local))){
-        return send(403,{'Content-Type':'application/xml; charset=utf-8'},'<d:error xmlns:d="DAV:" xmlns:x="'+format.namespace+'"><x:supported-filter/></d:error>');
+      }else{
+        // expand and limit-recurrence-set are not applied: objects are returned whole,
+        // which clients that ask for expansion handle by expanding locally.
+        const filter=xml.root.children.find(child=>child.uri===format.namespace&&child.local==='filter');
+        try{rows=rows.filter(row=>matchesFilter(kind,filter,decrypt(item.get(owner,kind,row.name))));}
+        catch(error){
+          if(!(error instanceof UnsupportedFilter))throw error;
+          return send(403,{'Content-Type':'application/xml; charset=utf-8'},'<d:error xmlns:d="DAV:" xmlns:x="'+format.namespace+'"><x:supported-filter/></d:error>');
+        }
       }
       if(rows.reduce((size,row)=>size+row.size,0)>8*1024*1024)return send(507);
       for(const row of rows)output+=response(collection+encodeURIComponent(row.name),'item',row);
@@ -214,12 +233,15 @@ export function createHostedDav({database,key}){
   function dashboard(owner,kind){
     const cards=[];
     const field=(body,name)=>{
-      const match=body.match(new RegExp('^'+name+'(?:;[^:\\r\\n]*)?:(.*)$','mi'));
+      // Optional vCard group, such as Apple Contacts' "item1.EMAIL".
+      const match=body.match(new RegExp('^(?:[A-Za-z0-9-]+\\.)?'+name+'(?:;[^:\\r\\n]*)?:(.*)$','mi'));
       return match?.[1].replace(/\\n/gi,' ').replace(/\\([,;\\])/g,'$1').trim().slice(0,256)??'';
     };
     for(const row of list.all(owner,kind)){
       const body=decrypt(item.get(owner,kind,row.name)).replace(/\r?\n[ \t]/g,'');
       if(kind==='contacts'){
+        // Contact groups (vCard 4 KIND, Apple's X-ADDRESSBOOKSERVER-KIND) are not people.
+        if(/^(?:KIND|X-ADDRESSBOOKSERVER-KIND):group\s*$/mi.test(body))continue;
         cards.push({id:row.name,tag:row.tag,title:field(body,'FN')||field(body,'N'),email:field(body,'EMAIL'),phone:field(body,'TEL')});
       }else{
         const event=body.match(/^BEGIN:VEVENT\r?\n([\s\S]*?)^END:VEVENT/im)?.[1];
