@@ -107,18 +107,33 @@ export function createHostedDav({database,key}){
     if(path==='/.well-known/caldav'||path==='/.well-known/carddav'){
       return send(308,{Location:path.endsWith('/caldav')?'/dav/calendar/':'/dav/contacts/'});
     }
+    if(path==='/'&&req.method==='PROPFIND')return send(308,{Location:'/dav/'});
+    const principal=path==='/dav/';
     const route=/^\/dav\/(calendar|contacts)(?:\/(.*))?$/.exec(path);
-    if(!route)return send(404);
-    const [,kind,tail='']=route;
-    const format=formats[kind];
-    const base='/dav/'+kind+'/';
-    const collection=base+'default/';
+    if(!route&&!principal)return send(404);
+    const [,kind,tail='']=route??[];
     const methods='OPTIONS, PROPFIND, REPORT, GET, HEAD, PUT, DELETE';
+    if(principal&&req.method==='OPTIONS')return send(204,{Allow:'OPTIONS, PROPFIND',DAV:'1, calendar-access, addressbook'});
+    if(principal&&req.method!=='PROPFIND')return send(405,{Allow:'OPTIONS, PROPFIND'});
     if(req.method==='OPTIONS')return send(204,{Allow:methods,DAV:'1, '+(kind==='calendar'?'calendar-access':'addressbook')});
     const [username,password]=basic(req.headers.authorization);
     const identity=internal??(username&&await credentials.authenticateDav(username,password,req.headers['x-forwarded-for']??req.socket.remoteAddress));
     if(!identity)return send(401,{'WWW-Authenticate':'Basic realm="X-Center ID Internet Accounts", charset="UTF-8"'});
     const {owner,id}=identity;
+    if(principal){
+      try{requestXML(await readBounded(req,64*1024));}catch{return send(400);}
+      if(!credentials.valid(owner,id)||!['0','1'].includes(req.headers.depth??'0'))return send(403);
+      return send(207,{'Content-Type':'application/xml; charset=utf-8'},
+        '<d:multistatus xmlns:d="DAV:" xmlns:c="'+formats.calendar.namespace+'" xmlns:a="'+formats.contacts.namespace+'">'+
+        '<d:response><d:href>/dav/</d:href><d:propstat><d:prop><d:resourcetype><d:principal/></d:resourcetype>'+
+        '<d:current-user-principal><d:href>/dav/</d:href></d:current-user-principal>'+
+        '<c:calendar-home-set><d:href>/dav/calendar/</d:href></c:calendar-home-set>'+
+        '<a:addressbook-home-set><d:href>/dav/contacts/</d:href></a:addressbook-home-set>'+
+        '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>');
+    }
+    const format=formats[kind];
+    const base='/dav/'+kind+'/';
+    const collection=base+'default/';
     const isHome=tail==='';
     const isCollection=tail==='default/';
     let name;
@@ -183,6 +198,9 @@ export function createHostedDav({database,key}){
     if(req.method==='PROPFIND'&&depth!=='0'&&depth!=='1')return send(403);
     if(name&&!existing())return send(404);
 
+    let rowsForRequest;
+    const inventory=()=>rowsForRequest??=list.all(owner,kind);
+    const collectionTag=()=>createHash('sha256').update(JSON.stringify(inventory().map(row=>[row.name,row.tag]))).digest('hex');
     const properties=(type,row)=>{
       if(type==='item'){
         const data=req.method==='REPORT'&&xml.tags.some(tag=>tag.uri===format.namespace&&tag.local===format.data);
@@ -193,6 +211,7 @@ export function createHostedDav({database,key}){
       }
       return '<d:displayname>'+format.name+'</d:displayname><d:resourcetype><d:collection/>'+
         (type==='collection'?'<x:'+format.resource+'/>':'<d:principal/>')+'</d:resourcetype>'+
+        (type==='collection'?'<cs:getctag xmlns:cs="http://calendarserver.org/ns/">'+collectionTag()+'</cs:getctag>':'')+
         '<d:current-user-principal><d:href>'+base+'</d:href></d:current-user-principal>'+
         '<x:'+format.home+'><d:href>'+base+'</d:href></x:'+format.home+'>'+
         (kind==='calendar'?'<x:supported-calendar-component-set><x:comp name="VEVENT"/></x:supported-calendar-component-set>':
@@ -201,7 +220,6 @@ export function createHostedDav({database,key}){
     };
     const response=(target,type,row)=>'<d:response><d:href>'+escape(target)+'</d:href><d:propstat><d:prop>'+
       properties(type,row)+'</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
-    const inventory=()=>list.all(owner,kind);
     let output='';
     if(req.method==='PROPFIND'){
       output=response(href,name?'item':isHome?'home':'collection',existing());
