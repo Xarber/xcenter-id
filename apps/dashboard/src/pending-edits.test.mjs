@@ -92,3 +92,17 @@ test('two viewers of the same offline file cannot silently replace a newer draft
   await assert.rejects(queueEdit('o',store,edit('four'),3,{previous:'one'}),/Another window/);
   assert.equal((await pendingEdits('o',store))[0].text,'three');
 });
+
+test('a protected destination never spills an offline conflict into root',async()=>{
+  for(const firstStatus of [403,409]){
+    const store=memory(),calls=[];
+    await queueEdit('o',store,{...edit('keep me'),folder:other});
+    const result=await flushEdits('o',store,async(path,data,method)=>{
+      calls.push([method,data.folder]);
+      throw Object.assign(new Error('protected'),{status:method==='PATCH'?firstStatus:403});
+    });
+    assert.equal(result.failed,1);
+    assert.deepEqual(calls,firstStatus===403?[['PATCH',undefined]]:[['PATCH',undefined],['POST',other]]);
+    assert.equal((await pendingEdits('o',store))[0].text,'keep me');
+  }
+});
