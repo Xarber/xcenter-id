@@ -199,10 +199,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const profileBytes=q(`SELECT length(CAST(username AS BLOB))+length(CAST(given_name AS BLOB))+
     length(CAST(surname AS BLOB))+length(CAST(age_range AS BLOB)) AS bytes FROM identity_profiles WHERE owner=?`);
   function writeProfile(owner,{username,givenName,surname,ageRange,birthday,picture}) {
-    if (!profileKey) {
-      insertProfile.run(owner,username,givenName,surname,ageRange);
-      return;
-    }
+    requireCondition(profileKey,503,'Profile writing requires encrypted account storage.');
     const nonce = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm',profileKey,nonce);
     cipher.setAAD(profileContext(owner,username));

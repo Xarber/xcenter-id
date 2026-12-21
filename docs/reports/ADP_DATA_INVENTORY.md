@@ -31,7 +31,7 @@ Key custody observations:
 - Only the sandbox checks that the config sits outside the state directory (sandbox-config.mjs:29). Production code does not check where `AUTHNJS_OIDC_CONFIG` or `AUTHNJS_MAIL_CONFIG` live (unverified in deployment).
 - `backup.mjs:9` copies only files matching `^[a-z][a-z-]*\.sqlite$` from the state directory. Backups therefore contain no keys unless the operator stores config in that directory (unverified).
 - Some keys are used for two jobs: raw `profileKey` is both an AES-GCM key and an HMAC key; raw `storageKey` is both an AES-GCM key and an HMAC key; the files and app-data keys are each both an AES-GCM key and an HMAC key. No known break comes from this, but it is poor separation. Derive per-purpose subkeys.
-- If `AUTHNJS_OIDC_CONFIG` is missing, profiles are written in plaintext (accounts.mjs:202–205). Files, app data, DAV and friends are turned off instead (account-web.mjs:115–200).
+- Without a profile key the shared profile writer refuses writes. Existing edit and rename callers also check the key. Files, app data, DAV and friends are turned off instead (account-web.mjs:115–200).
 
 ## Database files
 
@@ -53,7 +53,7 @@ All databases are in `AUTHNJS_DATA_DIR`:
 
 | Table | Holds | Encrypted at rest | Plaintext that remains | Notes |
 |---|---|---|---|---|
-| `identity_profiles` (accounts.mjs:119) | Name, birthday, age range, photo | given/surname, age range, birthday and JPEG photo sealed into `given_name` as `profile-v1:` (accounts.mjs:201–212). AAD `['authnjs.profile.v1', owner, username]` | `username` (unique index) | Legacy rows without the prefix are read as plaintext (accounts.mjs:190). Without profileKey everything is plaintext |
+| `identity_profiles` (accounts.mjs:119) | Name, birthday, age range, photo | given/surname, age range, birthday and JPEG photo sealed into `given_name` as `profile-v1:` (accounts.mjs:201–212). AAD `['authnjs.profile.v1', owner, username]` | `username` (unique index) | Legacy rows without the prefix are read as plaintext (accounts.mjs:190). New profile writes require the key |
 | `accounts` (:91) | Account id, created | — | id, `name` (constant "X-Center ID" / "Deleted account", accounts.mjs:1139, :373) | Not user content |
 | `passkeys` (:92) | WebAuthn credentials | `label` via metadata key, AAD `[prefix,'passkey',owner,id]` (accounts.mjs:1145, :991) | credential id, publicKey, counter, transports, created | Legacy labels stay plaintext until staged migration |
 | `account_sessions` (:95) | Sessions | — | hash (SHA-256 of token), owner, times | Hashed token |
@@ -177,7 +177,7 @@ These are user content and identifying data that remain plaintext, highest prior
 9. **Developer identity.** [encrypt or minimize] `developer_profiles.name` and `developer_github_profiles.url` (registry.mjs:38–39).
 10. **Admin audit and activity metadata.** [keep] Plaintext: `account_admin_events` (actor, target, action) and `account_activity.kind/created`.
 11. **Traffic metadata everywhere.** [keep under server encryption] Owner ids, sizes, timestamps, revision counters, folder tree shape (`user_folders.parent`), mail folder and flags, received time.
-12. **Config-dependent plaintext.** Without `profileKey`, identity profiles are written in plaintext (accounts.mjs:202–205). Nothing in the code refuses this in production.
+12. **Config-dependent plaintext.** The unused plaintext fallback in writeProfile was removed on 21 December. Without a key, account-metadata.mjs still supports unencrypted labels and activity in unconfigured environments. Audit configuration and historical records before migration.
 13. **Key hygiene, not plaintext.** Several keys are used both raw and for HMAC (see Keys). Envelopes have no key id. Server keys cannot be rotated without a full rewrite.
 
 ## ADP implications
