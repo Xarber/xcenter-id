@@ -6,6 +6,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from release_attempts import attempts
 
 
 def digest(path):
@@ -38,7 +39,7 @@ def checksums(directory):
     return entries
 
 
-def collect(source, target, revision, version, run, attempt):
+def collect(source, target, revision, version, run, attempt, jobs=None):
     if not re.fullmatch(r"[a-f0-9]{40}", revision):
         raise ValueError("Expected a complete source revision")
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
@@ -46,18 +47,20 @@ def collect(source, target, revision, version, run, attempt):
     if not all(re.fullmatch(r"[1-9][0-9]*", value) for value in (run, attempt)):
         raise ValueError("Expected a workflow run and attempt")
 
+    producers = attempts(jobs, run, revision, attempt, "matrix") if jobs is not None else {}
+    signing = producers.get("signing", attempt)
     dashboard_dir = source / f"X-Center-ID-canonical-production-{revision}"
     dashboard = read(dashboard_dir / "receipt.json")
     require_fields(dashboard, {
         "revision": revision, "version": version,
-        "workflowRun": run, "workflowAttempt": attempt,
+        "workflowRun": run, "workflowAttempt": producers.get("dashboard", attempt),
     })
-    mobile_dir = source / f"X-Center-ID-signed-mobile-{revision}-{run}-{attempt}"
+    mobile_dir = source / f"X-Center-ID-signed-mobile-{revision}-{run}-{signing}"
     mobile = read(mobile_dir / "signing-receipt.json")
     require_fields(mobile, {
         "revision": revision, "version": version,
-        "sourceRun": run, "sourceAttempt": attempt,
-        "signingRevision": revision, "signingRun": run, "signingAttempt": attempt,
+        "sourceRun": run, "sourceAttempt": signing,
+        "signingRevision": revision, "signingRun": run, "signingAttempt": signing,
     })
     if set(mobile["platforms"]) != {"ios", "android"}:
         raise ValueError("The OTA candidate must contain both mobile platforms")
@@ -76,6 +79,8 @@ def collect(source, target, revision, version, run, attempt):
         ]
         if len(published_runtimes) != len(required_runtimes) or set(published_runtimes) != required_runtimes:
             raise ValueError("The OTA candidate must cover every compiled mobile runtime")
+    elif producers:
+        raise ValueError("Missing compiled runtime coverage in the signed receipt")
     elif len(mobile["releases"]) != 2:
         raise ValueError("The legacy OTA candidate must contain both mobile platforms")
 
@@ -103,6 +108,12 @@ def collect(source, target, revision, version, run, attempt):
         name = f"AuthNJS-v{version}-{suffix}"
         receipt = read(directory / "mobile-runtime-receipt.json")
         require_fields(receipt, {"revision": revision, "version": version, "artifact": name})
+        if producers:
+            require_fields(receipt, {"workflowRun": run, "workflowAttempt": producers[variant]})
+            require_fields(targets[variant], {
+                "workflowAttempt": producers[variant], "artifactSha256": receipt["artifactSha256"],
+                "runtimeVersion": receipt["runtimeVersion"], "managedRuntimeVersion": receipt["managedRuntimeVersion"],
+            })
         if receipt.get("runtimeVerified") is not True:
             raise ValueError(f"Missing compiled runtime verification for {variant}")
         add(directory, [name], {name: receipt["artifactSha256"]})
@@ -134,6 +145,7 @@ def collect(source, target, revision, version, run, attempt):
     (target / "candidate.json").write_text(json.dumps({
         "state": "Built", "version": version, "revision": revision,
         "workflowRun": run, "workflowAttempt": attempt,
+        "producerAttempts": producers,
         "dashboardDigest": dashboard["digest"],
         "dashboardSequence": dashboard["sequence"], "assets": assets,
     }, indent=2) + "\n")
@@ -201,5 +213,5 @@ if __name__ == "__main__":
         verified = verify(Path(directory), read(Path(run_metadata)), repository)
         print(f"Verified installer candidate {verified['version']} at {verified['revision']}.")
     else:
-        source, target, revision, version, run, attempt = sys.argv[1:]
-        collect(Path(source), Path(target), revision, version, run, attempt)
+        source, target, revision, version, run, attempt, jobs = sys.argv[1:]
+        collect(Path(source), Path(target), revision, version, run, attempt, read(Path(jobs))["jobs"])

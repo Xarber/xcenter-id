@@ -108,6 +108,17 @@ SIGNING_ATTEMPT="$(jq -er \
   '.run_attempt|tostring' \
   "$WORK/signing-run.json")"
 
+# A partial production retry may rebuild only the desktop or candidate.
+# Resolve successful producers from the same authenticated workflow run.
+if [[ "$BRANCH" == main ]]; then
+  gh api --paginate --slurp "repos/$REPO/actions/runs/$SIGNING_RUN/jobs?filter=all&per_page=100" \
+    | jq '{jobs: [.[].jobs[]]}' > "$WORK/producer-jobs.json"
+  python3 "$ROOT/scripts/release_attempts.py" "$WORK/producer-jobs.json" \
+    "$SIGNING_RUN" "$SIGNING_SHA" "$SIGNING_ATTEMPT" signing > "$WORK/attempts.json"
+  SIGNING_ATTEMPT="$(jq -er .signing "$WORK/attempts.json")"
+  NATIVE_ATTEMPT="$SIGNING_ATTEMPT"
+fi
+
 gh api \
   "repos/$REPO/actions/runs/$SIGNING_RUN/attempts/$SIGNING_ATTEMPT/jobs?per_page=100" \
   > "$WORK/signing-jobs.json"
@@ -189,6 +200,14 @@ echo "GitHub artifact archive digest verified."
 python3 "$ROOT/deploy/xcenter/unpack-mobile-candidate.py" \
   "$WORK/candidate.zip" \
   "$WORK/candidate"
+
+if [[ "$BRANCH" == main ]]; then
+  jq -e --slurpfile producers "$WORK/attempts.json" --arg attempt "$SIGNING_ATTEMPT" '
+    .nativeRuntimeTargets as $targets |
+    all($producers[0] | to_entries[] | select(.key != "signing");
+      ($targets[.key].workflowAttempt // $attempt) == .value)
+  ' "$WORK/candidate/signing-receipt.json" >/dev/null
+fi
 
 if [[ "$RELEASE_SHA" != "$NATIVE_SHA" ]]; then
   jq -e --arg baseline "$NATIVE_SHA" --arg revision "$RELEASE_SHA" '

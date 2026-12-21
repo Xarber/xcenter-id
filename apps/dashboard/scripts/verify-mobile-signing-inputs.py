@@ -13,6 +13,8 @@ from verify_android_ota import (
 )
 
 Path = pathlib.Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from release_attempts import NATIVE_JOBS, latest_jobs
 
 incoming = Path(sys.argv[1]).resolve()
 
@@ -54,10 +56,10 @@ if os.environ.get("XID_PRODUCTION_RELEASE_RUN") == "1":
     assert str(run["id"]) == os.environ["GITHUB_RUN_ID"]
     assert str(run["run_attempt"]) == os.environ["GITHUB_RUN_ATTEMPT"]
     assert revision == signing_revision
-    expected_jobs = {f"native / {name}" for name in expected_jobs}
-    native_jobs = [
-        job for job in jobs["jobs"] if job["name"] in expected_jobs
-    ]
+    expected_jobs = set(NATIVE_JOBS.values())
+    native_jobs = list(latest_jobs(
+        jobs["jobs"], expected_jobs, run["id"], revision, run["run_attempt"]
+    ).values())
 else:
     assert run["head_branch"] == "testing"
     assert run["event"] == "workflow_dispatch"
@@ -157,8 +159,11 @@ def verify_build(platform, target, artifact_name):
 
     assert str(receipt["workflowRun"]) == str(run["id"])
 
-    assert str(receipt["workflowAttempt"]) == \
-        str(run["run_attempt"])
+    build_attempt = str(run["run_attempt"])
+    if os.environ.get("XID_PRODUCTION_RELEASE_RUN") == "1":
+        producer = NATIVE_JOBS[f"{platform}-{target}"]
+        build_attempt = str(next(job for job in native_jobs if job["name"] == producer)["run_attempt"])
+    assert str(receipt["workflowAttempt"]) == build_attempt
 
     assert receipt["certificateSha256"] == certificate_hash
 
@@ -178,7 +183,7 @@ def verify_build(platform, target, artifact_name):
         **os.environ,
         "GITHUB_SHA": revision,
         "GITHUB_RUN_ID": str(run["id"]),
-        "GITHUB_RUN_ATTEMPT": str(run["run_attempt"])
+        "GITHUB_RUN_ATTEMPT": build_attempt
     }
 
     with tempfile.TemporaryDirectory() as temporary:
@@ -237,6 +242,7 @@ assert aab["managedRuntimeVersion"] == android["managedRuntimeVersion"]
 
 native_runtime_targets = {
     target: {
+        "workflowAttempt": str(receipt["workflowAttempt"]),
         "runtimeVersion": receipt["runtimeVersion"],
         "managedRuntimeVersion": receipt["managedRuntimeVersion"],
         "artifactSha256": receipt["artifactSha256"],

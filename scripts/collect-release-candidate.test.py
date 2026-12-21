@@ -2,6 +2,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+from release_attempts import attempts, NATIVE_JOBS, DASHBOARD, SIGNING
 from pathlib import Path
 
 
@@ -13,6 +14,32 @@ spec.loader.exec_module(candidate)
 
 
 class CandidateTest(unittest.TestCase):
+    def test_retry_rejects_missing_failed_or_ambiguous_producers(self):
+        def job(name, number=1):
+            return dict(name=name, run_attempt=number, head_sha="b"*40,
+                        run_id=11, status="completed", conclusion="success")
+
+        def select(jobs):
+            return attempts(jobs, 11, "b"*40, 3, "matrix")
+
+        good = [job(name) for name in [*NATIVE_JOBS.values(), DASHBOARD, SIGNING]]
+        self.assertEqual(select(good)["signing"], "1")
+        retry = job(NATIVE_JOBS["ios-device"], 2)
+        for jobs in [
+            good[1:], good + [good[0]], good + [retry],
+            good + [dict(retry, conclusion="failure")],
+            good + [dict(retry, status="queued")],
+            good + [dict(retry, run_id=22)], good + [dict(retry, run_attempt=4)],
+            good + [dict(retry, head_sha="a"*40)],
+            good + [dict(job(SIGNING, 3), conclusion="skipped")],
+        ]:
+            with self.assertRaises(ValueError):
+                select(jobs)
+        # API order can differ between pages. Only the latest result counts.
+        jobs = [job(SIGNING, 2), retry, dict(good[0], conclusion="failure"), *good[1:]]
+        self.assertEqual(select(jobs)["ios-device"], "2")
+        self.assertEqual(select(jobs)["android-aab"], "1")
+
     def test_complete_matrix_and_tampered_asset(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -83,6 +110,43 @@ class CandidateTest(unittest.TestCase):
                 candidate.verify(target, {**metadata,"head_branch":"testing"}, "Xarber/xcenter-id")
             with self.assertRaisesRegex(ValueError, "workflowAttempt"):
                 candidate.verify(target, {**metadata,"run_attempt":2}, "Xarber/xcenter-id")
+            # The iOS device job alone needed a second attempt. A later
+            # collection-only retry still uses that exact signing attempt.
+            jobs = []
+            runtime_targets = {}
+            for variant, name in NATIVE_JOBS.items():
+                number = 2 if variant == "ios-device" else 1
+                jobs.append(dict(name=name, head_sha=sha, run_id=int(run), run_attempt=number,
+                                 status="completed", conclusion="success"))
+                path = root / f"authnjs-{variant}-{sha}" / "mobile-runtime-receipt.json"
+                device = candidate.read(path)
+                runtime = ("c" if variant.startswith("ios") else "d") * 40
+                runtime_targets[variant] = dict(workflowAttempt=str(number), runtimeVersion=runtime,
+                                                managedRuntimeVersion=runtime, artifactSha256=device["artifactSha256"])
+                path.write_text(json.dumps({**device, "workflowRun": run, **runtime_targets[variant]}))
+            jobs.extend([dict(jobs[0], name=DASHBOARD, run_attempt=1), dict(jobs[0], name=SIGNING, run_attempt=2)])
+            signed = f"X-Center-ID-signed-mobile-{sha}-{run}-2"
+            mobile = {
+                "revision": sha, "version": version, "sourceRun": run, "sourceAttempt": "2",
+                "signingRevision": sha, "signingRun": run, "signingAttempt": "2",
+                "platforms": {"ios": {}, "android": {}}, "allNativeRuntimes": True,
+                "nativeRuntimeTargets": runtime_targets,
+                "releases": [{"platform":"ios","runtimeVersion":"c"*40},
+                             {"platform":"android","runtimeVersion":"d"*40}],
+            }
+            receipt(signed, "signing-receipt.json", mobile)
+            retried = root / "retried"
+            candidate.collect(root, retried, sha, version, run, "3", jobs)
+            result = candidate.verify(retried, {**metadata, "run_attempt": 3}, "Xarber/xcenter-id")
+            self.assertEqual(result["producerAttempts"]["ios-device"], "2")
+            self.assertEqual(result["producerAttempts"]["dashboard"], "1")
+            for key, wrong in [("artifactSha256", "0"*64), ("workflowAttempt", "1"), ("runtimeVersion", "e"*40)]:
+                real = runtime_targets["ios-device"][key]
+                runtime_targets["ios-device"][key] = wrong
+                receipt(signed, "signing-receipt.json", mobile)
+                with self.assertRaises(ValueError):
+                    candidate.collect(root, root / "invalid", sha, version, run, "3", jobs)
+                runtime_targets["ios-device"][key] = real
             installer = next(target.glob("*.ipa"))
             installer.write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "integrity"):

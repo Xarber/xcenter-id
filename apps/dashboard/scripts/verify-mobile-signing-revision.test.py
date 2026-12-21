@@ -14,6 +14,7 @@ class NativeReuseTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
         self.git("init", "-q")
+        self.git("config", "commit.gpgsign", "false")  # Disposable fixture only.
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.test")
         self.git("commit", "--allow-empty", "-qm", "compiled baseline")

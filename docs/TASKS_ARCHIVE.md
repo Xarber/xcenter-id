@@ -9479,3 +9479,9 @@ Still not covered:
 Resolve the four reported dependency alerts before further queue work. Both lockfiles still select affected semver releases and the desktop builder also selects two affected minimatch versions. Verify clean installs, dependency resolution, existing tests and the release packager imports. Keep testing separate from release promotion.
 
 **AUTHN-360 · Verified on testing lockfiles.** Reanimated resolves semver 7.8.6. Desktop overrides target only the affected semver and minimatch ranges and select 7.8.6 and 11.0.10. Alerts 64, 65 and 67 were open on main. Alert 68 was auto-dismissed but its affected desktop dependency remained and is also patched here. No alerts were manually dismissed. All three npm audits returned zero findings. Node 24 clean installs without scripts, dependency resolution, dashboard typecheck, 149 dashboard tests and 421 desktop tests passed, including packaging matcher compatibility. Recheck Dependabot after the normal default-branch promotion.
+
+### 21 December 2026 · AUTHN-340 / 346 / 353
+
+d79ced1 preserves native Music checksums and loads saved recordings, artwork and lyrics without requiring the account API. See reports/AUTHN-346.md for Chrome and source checks. Native lock screen and device codecs remain open.
+
+The live check on 21 December read production e24b069. All 37 assets of the signed 1.9.13 desktop feed at b9bb02d verified, but the revision differs. Both device runtime receipts from 50170856377 got HTTP 204. Neither mobile update is available. The failed production run 50545400351 was correctly rejected by the new producer checks. Do not use the historical retry-only suggestion. Its original workflow enforces one attempt across the whole matrix. The new implementation verifies partial retries for subsequent runs. Synthetic release collection, signing-revision and distribution checks passed. macOS lacks flock for the Linux cutover exercise. No deployment, publication or build started.

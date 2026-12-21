@@ -67,7 +67,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/native-run.json"
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
             | jq '{jobs: [.[].jobs[]]}' > "$RUNNER_TEMP/native-jobs.json"
           python3 apps/dashboard/scripts/verify-mobile-signing-inputs.py \
             "$RUNNER_TEMP/native-inputs" "$RUNNER_TEMP/native-run.json" \
@@ -87,6 +87,9 @@ jobs:
           retention-days: 30
 
   candidate:
+    permissions:
+      contents: read
+      actions: read
     needs: [native, desktop, sign-mobile]
     runs-on: ubuntu-24.04
     steps:
@@ -98,12 +101,16 @@ jobs:
           pattern: '{authnjs-ios-*,authnjs-android-*,X-Center-ID-*}'
           path: ${{ runner.temp }}/release-inputs
       - name: Verify the complete release candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="$(jq -er .expo.version apps/dashboard/app.json)"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
+            | jq '{jobs: [.[].jobs[]]}' > "$RUNNER_TEMP/producer-jobs.json"
           python3 scripts/collect-release-candidate.py \
             "$RUNNER_TEMP/release-inputs" "$RUNNER_TEMP/release-candidate" \
-            "$GITHUB_SHA" "$version" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            "$GITHUB_SHA" "$version" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$RUNNER_TEMP/producer-jobs.json"
       - uses: actions/upload-artifact@v4
         with:
           name: X-Center-ID-release-candidate-${{ github.sha }}-${{ github.run_attempt }}
