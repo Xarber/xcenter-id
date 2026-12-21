@@ -60,7 +60,7 @@ export function useNativeOfflineViewer(token:string,owner:string|undefined,
           const {copy,folder}=await load(write.id);
           if(copy.text===undefined||!queuesTextEdits(folderKind,copy.name))throw new Error(requiresConnection());
           const queued=await queueEdit(owner,store,{file:write.id,name:copy.name,folder,
-            baseSha256:write.baseSha256||copy.sha256,text:write.text});
+            baseSha256:write.baseSha256||copy.sha256,text:write.text},Date.now(),{previous:copy.edited?copy.text:undefined});
           copy.text=write.text;copy.edited=true;
           return {sha256:queued.baseSha256,queued:true};
         }

@@ -1917,12 +1917,19 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       });
     }
     if(rename&&!folderItem&&Object.hasOwn(input??{},'text')){
-      if(mount||typeof input.text!=='string'||Object.keys(input).some(k=>!['text','name','baseSha256'].includes(k))||
+      const queued=Object.hasOwn(input,'queuedOwner')||Object.hasOwn(input,'queuedFolder');
+      if(queued&&(delegated||mount||input.queuedOwner!==owner||!Object.hasOwn(input,'queuedFolder')||
+        typeof input.baseSha256!=='string'||Object.hasOwn(input,'name')))
+        return json(res,403,{error:'Offline edit account or destination changed.'});
+      if(mount||typeof input.text!=='string'||Object.keys(input).some(k=>!['text','name','baseSha256','queuedOwner','queuedFolder'].includes(k))||
         input.baseSha256!==undefined&&!/^[a-f0-9]{64}$/.test(input.baseSha256))return json(res,422,{error:'Invalid text update.'});
       const content=Buffer.from(input.text,'utf8');
       if(content.length>fileLimit)return json(res,413,{error:'Note exceeds 2 MB limit.'});
       return transaction(()=>{
         const row=select.get(owner,id),parent=folderForFile.get(id)?.folder;
+        if(queued&&row&&protectedFile(owner,id))return json(res,403,{error:'Offline access unavailable.'});
+        if(queued&&row&&(parent??null)!==input.queuedFolder)
+          return json(res,409,{error:'The original library is unavailable.'});
         const pKind=folderKindOf(owner,parent);
         if(!row||guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
         const currentName=unpack(row,false).name;
@@ -1936,7 +1943,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           if(row.size>editableLibraryTextLimit)return json(res,409,{error:'The file changed. Reopen it before editing.'});
           const transfer=transfers.byId.get(owner,id);
           const current=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
-          if(libraryTextDigest(current)!==input.baseSha256)return json(res,409,{error:'The file changed. Reopen it before editing.'});
+          const sha256=libraryTextDigest(current);
+          if(queued&&current.equals(content))return json(res,200,{ok:true,sha256});
+          if(sha256!==input.baseSha256)return json(res,409,{error:'The file changed. Reopen it before editing.'});
         }
         if(content.length-row.size>remaining(owner))return json(res,409,{error:'Account storage is full.'});
         if(transfers.byId.get(owner,id)?.committed)transfers.remove.run(owner,id);
@@ -2079,6 +2088,12 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       });
     }
     const folder=input?.folder??null;
+    if(input?.queuedOwner!==undefined){
+      if(delegated||mount||foldersRoute||owner!==input.queuedOwner)return json(res,403,{error:'Offline account changed.'});
+      const chain=destination(owner,folder);
+      if(!chain)return json(res,404,{error:'Offline destination unavailable.'});
+      if(chain.some(id=>secure.lock(owner,id)))return json(res,403,{error:'Offline destination unavailable.'});
+    }
     if(foldersRoute&&input.kind!==undefined&&input.kind!=='regular'&&!isLibraryKind(input.kind))return json(res,422,{error:'Invalid folder type.'});
     let createName=name;
     let folderCreateKind=foldersRoute&&isLibraryKind(input.kind)?input.kind:null;

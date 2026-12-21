@@ -165,7 +165,7 @@ export async function saveWebFileIndex(owner:string,listing:OfflineDirectory){
   return saveWebDashboardRead(owner,listingKey(owner,listing.folder),listing);
 }
 
-export async function saveWebDashboardRead(owner:string,id:string,value:unknown){
+export async function saveWebDashboardRead(owner:string,id:string,value:unknown,expected?:string){
   if(selectedOwner!==owner||!offlineSessionExpiry(owner))return;
   const serialized=JSON.stringify(value);
   if(!serialized||serialized.length>1024*1024)return;
@@ -178,7 +178,16 @@ export async function saveWebDashboardRead(owner:string,id:string,value:unknown)
   if(selectedOwner!==owner||!offlineSessionExpiry(owner))return;
   const tx=db.transaction('listings','readwrite');
   const done=finished(tx);
-  tx.objectStore('listings').put({owner,encrypted,iv,epoch:key.epoch},id);
+  const table=tx.objectStore('listings');
+  // Compare inside the same transaction, including in browsers without Web Locks.
+  if(expected!==undefined){
+    const current=await result(table.get(id));
+    if(expected!==listingVersion(current)){
+      await done;
+      throw new Error('Another window changed the offline draft. Reopen the file before saving.');
+    }
+  }
+  table.put({owner,encrypted,iv,epoch:key.epoch},id);
   await done;
 }
 
@@ -187,14 +196,22 @@ export async function readWebFileIndex(owner:string,folder:string|null){
   return listing?.folder===folder?listing:null;
 }
 
-export async function readWebDashboardRead(owner:string,id:string){
+function listingVersion(record?:{epoch:string;iv:Uint8Array}){
+  return record?record.epoch+':'+record.iv.join('.'):'';
+}
+export async function readWebDashboardRead(owner:string,id:string,observe?:(version:string)=>void){
   if(!offlineSessionExpiry(owner))return null;
   const db=await open();
   const [record,stored]=await Promise.all([
     result(db.transaction('listings').objectStore('listings').get(id)),storedKey(owner)
   ]);
   const key=usableKey(owner,stored);
-  if(!key||record?.epoch!==key.epoch)return null;
+  if(!record){observe?.('');return null;}
+  if(!key||record.epoch!==key.epoch){
+    if(observe)throw Error('Offline drafts are locked.');
+    return null;
+  }
+  observe?.(listingVersion(record));
   const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:record.iv,additionalData:listingAAD(id)},key.key,record.encrypted);
   if(!offlineSessionExpiry(owner))return null;
   return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
@@ -365,10 +382,15 @@ export async function offlineMusicQueue(owner:string,folder:string){
 
 export function webUploadStore(owner:string){
   const key=(id:string)=>owner+'/outbox/'+id;
+  let revision:string|undefined;
+  const edits='pending-edits-v1';
   return {
     id:()=>crypto.randomUUID(),
-    get:(id:string)=>readWebDashboardRead(owner,key(id)),
-    put:(id:string,value:unknown)=>saveWebDashboardRead(owner,key(id),value),
+    get:(id:string)=>readWebDashboardRead(owner,key(id),id===edits?v=>{revision=v;}:undefined),
+    put:(id:string,value:unknown)=>{
+      if(id===edits&&revision===undefined)throw Error('Open the offline drafts first.');
+      return saveWebDashboardRead(owner,key(id),value,id===edits?revision:undefined);
+    },
     async remove(id:string){
       const db=await open();
       const tx=db.transaction('listings','readwrite');

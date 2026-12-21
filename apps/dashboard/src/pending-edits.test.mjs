@@ -24,7 +24,7 @@ test('syncs with the base checksum and clears the queue',async()=>{
   await queueEdit('o',store,edit('hello'));
   const result=await flushEdits('o',store,async(...args)=>{calls.push(args);return {sha256:b};});
   assert.deepEqual(result,{completed:1,copies:0,failed:0,applied:[file]});
-  assert.deepEqual(calls,[['files/'+file,{text:'hello',baseSha256:a},'PATCH']]);
+  assert.deepEqual(calls,[['files/'+file,{text:'hello',baseSha256:a,queuedOwner:'o',queuedFolder:null},'PATCH']]);
   assert.deepEqual(await pendingEdits('o',store),[]);
 });
 
@@ -37,7 +37,7 @@ test('keeps a conflicting edit as a separate copy',async()=>{
     return {};
   });
   assert.deepEqual(result,{completed:1,copies:1,failed:0,applied:[]});
-  assert.deepEqual(calls[1],['files',{name:'Plan (offline copy).md',folder:other,content:Buffer.from('héllo').toString('base64')},'POST']);
+  assert.deepEqual(calls[1],['files',{name:'Plan (offline copy).md',folder:other,queuedOwner:'o',content:Buffer.from('héllo').toString('base64')},'POST']);
   assert.deepEqual(await pendingEdits('o',store),[]);
 });
 
@@ -82,4 +82,13 @@ test('edits whose folder is gone or whose text no longer fits are kept as copies
   assert.deepEqual(result,{completed:2,copies:2,failed:0,applied:[]});
   assert.deepEqual(calls.filter(call=>call[2]==='POST').map(call=>call[1]),[other,null,null]);
   assert.deepEqual(await pendingEdits('o',store),[]);
+});
+
+test('two viewers of the same offline file cannot silently replace a newer draft',async()=>{
+  const store=memory();
+  await queueEdit('o',store,edit('one'),1,{});
+  await assert.rejects(queueEdit('o',store,edit('two'),1,{}),/Another window/);
+  await queueEdit('o',store,edit('three'),2,{previous:'one'});
+  await assert.rejects(queueEdit('o',store,edit('four'),3,{previous:'one'}),/Another window/);
+  assert.equal((await pendingEdits('o',store))[0].text,'three');
 });

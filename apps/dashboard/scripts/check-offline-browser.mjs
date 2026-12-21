@@ -49,6 +49,13 @@ async function exercise(){
   check(thumb.checksum===sha256&&thumb.jpeg.startsWith('/9j/'),'thumbnail');
   const {enqueue,flush}=await import('/pending-uploads');
   const pending=storage.webUploadStore(owner);
+  const other=storage.webUploadStore(owner),edits='pending-edits-v1';
+  await Promise.all([pending.get(edits),other.get(edits)]);
+  await pending.put(edits,['draft']);
+  let staleRejected=false;
+  try{await other.put(edits,['stale']);}catch{staleRejected=true;}
+  check(staleRejected&&(await other.get(edits))[0]==='draft','stale browser draft refused');
+  await other.put(edits,[]);
   check(await enqueue(owner,pending,folder,[{name:'example.txt',size:9,read:async()=>btoa('synthetic')}])===1,'local enqueue');
   check(calls===count,'network while offline');
   storage.selectOfflineVaultOwner(crypto.randomUUID(),expires);
@@ -132,11 +139,11 @@ async function coldStart(){
   if((await api('me',undefined,'GET',undefined,true)).account.name!=='Refreshed')throw Error('Probe failed');
 }
 
-const allowed=['pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
+const allowed=['offline-copy-refresh','account-locale.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
 const shell=await mkdtemp(join(tmpdir(),'xid-worker-'));
 await mkdir(join(shell,'assets'));
 for(const name of allowed){
-  const source=await readFile(new URL('../src/'+name+'.ts',import.meta.url),'utf8');
+  const source=await readFile(new URL('../src/'+name.replace(/\.ts$/,'')+'.ts',import.meta.url),'utf8');
   await writeFile(join(shell,'assets',name),ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText);
 }
 const fixture='<html><head></head><body><script type="module">const send=window.fetch.bind(window);const run=location.pathname==="/files"?('+coldStart+'):('+exercise+');run().then(()=>{if(location.pathname==="/files")return send("/ok")},error=>send("/error",{method:"POST",body:String(error.stack||error)}))</script></body></html>';
@@ -168,7 +175,7 @@ const server=createServer(async(req,res)=>{
     return res.end(await readFile(new URL('../../../packages/protected-storage/'+name,import.meta.url)));
   }
   if(!allowed.includes(name))return res.writeHead(204).end();
-  const source=await readFile(new URL('../src/'+name+'.ts',import.meta.url),'utf8');
+  const source=await readFile(new URL('../src/'+name.replace(/\.ts$/,'')+'.ts',import.meta.url),'utf8');
   res.setHeader('content-type','text/javascript');
   res.end(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText);
 });

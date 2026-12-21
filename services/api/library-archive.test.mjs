@@ -48,7 +48,13 @@ test('library archive round trips original bytes and favorites under fresh accou
   const file=listing.files[0].id;
   const text=await (await request('first','/'+file+'?text=1')).json();
   assert.equal(text.content,bytes.toString());
-  const edited=await request('first','/'+file,'PATCH',{text:'Edited by the first session',baseSha256:text.sha256});
+  const patch={text:'Edited by the first session',baseSha256:text.sha256,queuedOwner:'first',queuedFolder:imported.id};
+  const replay=changes=>request('first','/'+file,'PATCH',{...patch,...changes});
+  assert.equal((await replay({queuedOwner:'second'})).status,403);
+  assert.equal((await replay({queuedFolder:'other'})).status,409);
+  const edited=await replay({});
+  assert.equal((await replay({})).status,200);
+  assert.equal((await replay({text:'stale'})).status,409);
   assert.equal(edited.status,200);
   assert.equal((await request('first','/'+file,'PATCH',{text:'Stale overwrite',baseSha256:text.sha256})).status,409);
   assert.equal((await request('second','/'+file+'?text=1')).status,404);

@@ -46,11 +46,12 @@ export function pendingEdits(owner:string,store:Store){
 
 // A later offline save of the same file replaces the text but keeps the
 // checksum of the version the first offline edit started from.
-export function queueEdit(owner:string,store:Store,edit:Omit<PendingEdit,'queued'>,now=Date.now()){
+export function queueEdit(owner:string,store:Store,edit:Omit<PendingEdit,'queued'>,now=Date.now(),expected?:{previous?:string}){
   return serialize(owner,async()=>{
     if(new TextEncoder().encode(edit.text).length>maximumText)throw new Error('This file is too large to edit offline.');
     const rows=await read(store);
     const existing=rows.find(row=>row.file===edit.file);
+    if(expected&&existing?.text!==expected.previous)throw new Error('Another window changed the offline draft. Reopen the file before saving.');
     const next={...edit,baseSha256:existing?.baseSha256??edit.baseSha256,queued:now};
     if(!valid(next))throw new Error('Could not save this edit on the device.');
     if(!existing&&rows.length>=maximumEdits)throw new Error('Reconnect to sync earlier offline edits first.');
@@ -80,18 +81,17 @@ export function flushEdits(owner:string,store:Store,request:Request){
     const applied:string[]=[];
     for(const edit of await read(store)){
       try{
-        try{await request('files/'+edit.file,{text:edit.text,baseSha256:edit.baseSha256},'PATCH');applied.push(edit.file);}
+        try{await request('files/'+edit.file,{text:edit.text,baseSha256:edit.baseSha256,queuedOwner:owner,queuedFolder:edit.folder},'PATCH');applied.push(edit.file);}
         catch(error){
           // 409: the file changed since the edit started. 404: it was removed.
-          // A lost reply to an applied update also ends here, which costs a
-          // duplicate copy rather than an overwrite.
+          // Replaying identical bytes is acknowledged without a second write.
           // 422: the text no longer suits the file (for example a malformed CSV),
           // so it can never be applied; keep it as a copy instead of retrying forever.
           const status=(error as {status?:number})?.status;
           if(status!==409&&status!==404&&status!==422)throw error;
           // An emptied file has no bytes to keep, and the API rejects empty files.
           if(edit.text){
-            const copy=(folder:string|null)=>request('files',{name:conflictName(edit.name),folder,content:base64(edit.text)},'POST');
+            const copy=(folder:string|null)=>request('files',{name:conflictName(edit.name),folder,queuedOwner:owner,content:base64(edit.text)},'POST');
             // When the folder went away with the file, keep the copy at the top level.
             try{await copy(edit.folder);}
             catch(copyError){
@@ -101,7 +101,7 @@ export function flushEdits(owner:string,store:Store,request:Request){
             copies++;
           }
         }
-        await save(store,(await read(store)).filter(row=>!(row.file===edit.file&&row.queued===edit.queued)));
+        await save(store,(await read(store)).filter(row=>!(row.file===edit.file&&row.queued===edit.queued&&row.text===edit.text&&row.baseSha256===edit.baseSha256&&row.folder===edit.folder)));
         completed++;
       }catch{failed++;}
     }

@@ -48,3 +48,7 @@ Select ordinary files and choose Keep downloaded to queue a batch. Files are sav
 Offline media uses the dashboard playback controls with a local URI and no receiver grant. Public versioned app icons use browser Cache Storage or the native cache directory. Private previews and file content stay in the existing account cache. The upload outbox validates base64 length and padding when staging and replaying each block. A short source read stops publication. A damaged queued block leaves the item pending.
 
 Native preview controls observe the originating folder's transfer state. Leaving another folder cannot cancel a download. An account, session or folder change detaches that preview action. Profile displays cached email addresses offline without checking delivery. The two app container display preferences can also be read offline. These flags confer no permission to read app records.
+
+### Concurrent offline edits
+
+Web and native viewers check the draft they opened before saving. Browser tabs also compare the stored encrypted revision inside the IndexedDB write transaction. Reopen the file if another window saved first. Replay includes the original account, folder and checksum. A retry of an already applied edit succeeds without rewriting the file. A protected destination or changed account blocks replay and never triggers a fallback copy in the root directory.
