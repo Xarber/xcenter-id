@@ -23,3 +23,20 @@ test('desktop package allowlist works with the patched glob and version parsers'
   assert.equal(minimatch('Contents/Resources/test.node','*.node',{matchBase:true}),true);
   assert.equal(minimatch('Contents/Resources/test.node.bak','*.node',{matchBase:true}),false);
 });
+
+test('electron-builder and its Apple tools round-trip plist metadata under the CI Node runtime',async t=>{
+  const {mkdtemp,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const dir=await mkdtemp(path.join(tmpdir(),'xid-packaging-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=path.join(dir,'Info.plist');
+  const app={CFBundleDisplayName:'Sample & Test',LSUIElement:true,CFBundleURLTypes:[{CFBundleURLSchemes:['demo']}],Count:3};
+  const {savePlistFile,parsePlistFile}=require('app-builder-lib/out/util/plist');
+  await savePlistFile(file,app);
+  assert.deepEqual(await parsePlistFile(file),app);
+  for(const importer of [universal,createRequire(builder.resolve('@electron/osx-sign'))]){
+    const plist=importer('plist');
+    assert.deepEqual(plist.parse(plist.build(app)),app);
+    assert.deepEqual(plist.parse(plist.buildBinary(app)),app);
+  }
+});

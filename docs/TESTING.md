@@ -50,3 +50,7 @@ On 26 November, the local Node suite checked that untrusted apps cannot request 
 A local Chrome test opened two real WebRTC connections, exchanged an offer and answer through the signaling handler, delivered a message on a data channel, and closed both peer sessions. The handler used synthetic app and account identities. This exercises local WebRTC signaling without testing public-network NAT traversal, TURN, or an installed mobile app.
 
 For desktop source checks run `npm ci --ignore-scripts` in `apps/desktop` before `npm test`. This avoids downloading the Electron binary and still exercises the packager's file allowlist and universal binary matcher. Keep the desktop overrides constrained to affected major versions. Older tools use the legacy callable minimatch interface. The quality jobs run `npm audit --audit-level=moderate` against all three dependency trees, including build tools.
+
+### Apple packaging dependencies
+
+The dashboard constrains the property-list reader under simple-plist. Desktop constrains the copy used by electron-builder, osx-sign and universal. Version 5.0.1 addresses [GHSA-rwwr-mcmf-whxp](https://github.com/advisories/GHSA-rwwr-mcmf-whxp). The packaging tests run with Node 24, as in the workflows. They exercise XML, binary data and the actual build helpers without packaging an app. Keep both tests when updating this dependency, since older Node versions may not load the module through the same CommonJS entry points.
