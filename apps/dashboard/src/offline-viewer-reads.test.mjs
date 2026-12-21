@@ -28,6 +28,7 @@ test('serves saved document pages, vectors, archives and app details',()=>{
   assert.equal(offlineViewerAnswer('vector=1',{name:'a.svg',sha256:'x',preview:{type:'vector',image}}),image);
   const entries=[{name:'a',size:1,compressedSize:1,method:'store',encrypted:false,directory:false,modified:null}];
   assert.deepEqual(offlineViewerAnswer('zip=1',{name:'a.zip',sha256:'x',preview:{type:'zip',entries,total:1}}),{entries,total:1});
+  assert.equal(offlineViewerAnswer('zip=1',{name:'draft.docx',sha256:'x',preview:{type:'zip',entries,total:1,documentText:'hello'}}).documentText,'hello');
   const info={platform:'iOS',format:'IPA'};
   assert.equal(offlineViewerAnswer('appInfo=1',{name:'a.ipa',sha256:'x',preview:{type:'apps',info}}),info);
   assert.deepEqual(offlineViewerAnswer('thumbnail=1',{name:'a',sha256:'x',thumbnail:'/9j/AA'}),{preview:'/9j/AA'});
