@@ -2,6 +2,15 @@
 
 [Full ledger and original requests](TASKS_ARCHIVE.md). Append dated progress to the archive when updating this list. All IDs 001–353 occur in the archive. This is a working consolidation. Historical reconciliation is still in progress. Absence here does not establish verification.
 
+## 21 December 2026 · Testing integration
+
+[Review, tests and remaining verification](reports/testing-2026-12-21.md). PRs #19 and #20 merged in 2eb9fad and 06663d7. The failed production run was diagnosed as a lost iOS runner. No release retry, build, OTA or deployment in this batch.
+
+- **354–358 · Verified in Chrome.** Directory operations, copy alignment, friend linking and tracked item flows passed with synthetic fixtures. 8728e5f and 1f0c642 add asynchronous DAV authentication, revocation checks, root discovery and collection tags. Next verify these with installed clients, including device keyboards, VoiceOver and TalkBack. Calendar recurrence expansion and incremental DAV sync remain open.
+- **346 / 353 · In Progress.** 41e51c7 prevents stale drafts overwriting each other, binds replay to account and folder, and acknowledges identical retries. Chrome passed offline viewer and reconnect exercises. Next check installed native replay and audit remaining untranslated surfaces.
+- **335–339 / 348 / 359 · In Progress.** 2556a80 and c5d92ef add DOCX/ODT text to live and saved previews. Verify device gestures and fullscreen playback, then finish the remaining format and editing gaps.
+- **178 · In Progress.** 8b27ac5 verifies restored snapshot bytes before marking migration progress. The profile writer now requires an encryption key. Production ADP remains gated on trusted-device key custody, enrollment, recovery and migration tests. No production data was migrated.
+
 ## December 18 checkpoint
 
 **AUTHN-352 · Verified preview artifacts.** All eight jobs succeeded on e5f302b. Four mobile and five desktop packages matched their SHA-256 receipts and source revision. See the [archive](TASKS_ARCHIVE.md) for workflow IDs. Device installation and OTA acceptance are separate.
@@ -11,7 +20,7 @@
 - **AUTHN-346 / 317 / 343–345 · In Progress.** [Current evidence](reports/AUTHN-346.md). 0e3cc23, bcbce5a, 300c1d9 and 04b7cbb add message invalidation, ordinary folder indexing, saved renditions and read-only sections. Repeat the mounted Chrome exercise on installed clients. Never cache secure contents. Finish offline read coverage, refresh indicators, queued upload recovery, avatar caching, translation audit and offline viewer support. User confirmed multi-file sharing and Notes keyboard.
 - **AUTHN-348 / 335–339 · In Progress.** c4a08fb covers a static EPS and DXF subset. Audit all viewer types against the original format requirements, including rendered thumbnails, legacy Office editing, vectors, 3D materials and animation. Verify playback, video artwork and landscape on devices. Reconcile earlier IDs individually against source and later reports, especially 004–005, 071, 100, 155–168, 221 and 230. Keep sandbox disabled.
 - **AUTHN-178 / 348 · In Progress.** 017e5bc and 7e239fa cover pairing, recovery and resumable copies in isolation. 2f7ef94 and 15d3b72 cover server metadata and a staging tool. Finish the [encryption inventory and production work](ADVANCED_DATA_PROTECTION.md), including native key storage, trusted enrollment, recovery UI, migration and broker integration. Preserve existing ciphertext.
-- **AUTHN-348 / 340 · In Progress.** Check mobile and desktop publication, runtime compatibility, promotion, downgrade prevention and real rollback. Local Electron rollback passed with an earlier export. GitHub has signing environments but lacks production-cutover configuration. Live probes recorded in the archive. Activation and rollback still unverified. Validate [domain migration](SERVICE_DOMAINS.md) on isolated fixtures only. Finish local model fallback coverage.
+- **AUTHN-348 / 340 · In Progress.** Check mobile and desktop publication, runtime compatibility, promotion, downgrade prevention and real rollback. Local Electron rollback passed with an earlier export. Recheck the current production cutover configuration before promotion. Live probes recorded in the archive. Activation and rollback still unverified. Validate [domain migration](SERVICE_DOMAINS.md) on isolated fixtures only. Finish local model fallback coverage.
 
 ## Implementation awaiting acceptance
 

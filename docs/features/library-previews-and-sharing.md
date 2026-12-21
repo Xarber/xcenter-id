@@ -85,3 +85,7 @@ Regression coverage in services/api/glb-library.test.mjs includes parent transfo
 Drag to orbit a model, use Shift-drag or Pan to move it, and pinch or scroll to zoom. Vector previews support zoom, pan and reset. The shared viewer projects triangles from the bounded model preview. Package cards show the supplied icon, name, author and description before available build and platform fields.
 
 SlideDeck uses a swipeable stage, fixed-size thumbnails and a floating page counter. The PPTX reader resolves positions from layouts and masters, theme colors and supported embedded images. Complex effects and legacy slides may still fall back to simpler layouts. The viewer does not run presentation scripts. Library type icons now cover models, presentations, spreadsheets, packages and vectors. Fullscreen music limits artwork and title sizes independently of the lyrics toggle.
+
+### DOCX and ODT reading
+
+Document previews extract paragraph text, tabs and line breaks through the existing bounded Office package readers. The account and app file routes use the same reader. Keep downloaded saves the preview for offline use. Older saved files may need to be downloaded again to include it. Unsupported packages fall back to archive inspection. This is read-only text, without page layout, embedded objects or document editing. The reader stops at 5,000 paragraphs.
