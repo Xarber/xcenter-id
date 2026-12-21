@@ -1,4 +1,4 @@
-# Translation audit · 19 December 2026
+# Translation audit · 20 December 2026
 
 AUTHN-346 called for a translation audit. The six account catalogs (`apps/dashboard/src/account-locale.ts`) must already contain every English key at typecheck time. This audit counts the user-facing English that bypasses the catalogs entirely.
 
@@ -27,7 +27,12 @@ Anything inside `accountMessage(...)` is skipped. Text built by string concatena
 - **Third batch** (passkeys, introduction, file viewers): passkey management and email sign-in options on web (`App.web.tsx`) and phone (`NativeSections.tsx`), the passkey cleanup page, the introduction slides (web and phone), both library viewers (`LibraryViewer.web.tsx` 107 → 2, `LibraryViewer.tsx` 66 → 0), and library type names (`libraryLabel`), which other file screens also show. The two strings left in `LibraryViewer.web.tsx` are CSS class names the scanner mistakes for text.
 - After the third batch: 1822 strings in 96 of 125 screens.
 - **Fourth batch** (web Files page): the file browser and storage summary in `AccountSections.web.tsx` (toolbar, Select and the selection bar, upload, new folder, folder and file actions, the context menu, rename, share and move dialogs, the photo viewer, empty states and status messages), the storage category names on the web summary, the destination picker (web and phone), spreadsheet and presentation previews (`LibraryDocument.web.tsx` and `LibraryDocument.tsx`), saved photo and download marks, partial selection results, offline download errors, and the shared confirm dialog buttons. The Devices and Authorized apps sections of the same file are translated too. `AccountSections.web.tsx` went from 165 to 25 strings: 20 are administration screens, 3 are CSS class names and 2 are `ListPages` labels, left in English because `ListPages` still adds an English word after them.
-- **Now:** 1642 strings in 90 of 125 screens.
+- After the fourth batch: 1642 strings in 90 of 125 screens.
+- **Fifth batch** (phone app screens, `NativeSections.tsx`): 195 `nf*` keys covering the phone Files, Photos, Mail, Devices, Security, Storage and Settings screens. `NativeSections.tsx` went from 228 to 0. A follow-up gave the long-press file menu and the photo viewer buttons stable ids, so their labels are translated too.
+- After the fifth batch: 1414 strings in 89 of 125 screens.
+- **Sixth batch** (developer and administration): 253 keys (`dp*`, `dd*`, `au*`) for the web and phone developer portals, the developer documentation page and web account administration. The portals and `AdminUsers.web.tsx` report 0. `DeveloperDocumentation.web.tsx` reports 6, all intentional (code blocks and labels naming untranslated settings).
+- After the sixth batch: 1133 strings in 86 of 125 screens.
+- **Now:** 1151 strings in 87 of 131 screens. The rise from 1133 is all in `DirectoryPage.tsx` (18), the new calendar and contacts editor, which arrived untranslated; PR #20 translates it. No translated screen regressed.
 
 Every new key has all six languages and is covered by `account-locale.test.mjs`, which requires a real translation and preserved `{placeholders}`. Keys where one language legitimately keeps the English word (such as "Passkey" in German) are left out of that check.
 
@@ -35,11 +40,6 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 
 | Screen | Strings |
 | --- | ---: |
-| `NativeSections.tsx` | 228 |
-| `DeveloperDocumentation.web.tsx` | 85 |
-| `DeveloperPortal.web.tsx` | 81 |
-| `AdminUsers.web.tsx` | 63 |
-| `DeveloperPortal.tsx` | 58 |
 | `MailPage.web.tsx` | 58 |
 | `MailboxList.web.tsx` | 45 |
 | `AppFileContainer.web.tsx` | 41 |
@@ -62,6 +62,7 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 | `DeveloperAppAccess.web.tsx` | 20 |
 | `MediaEditor.web.tsx` | 19 |
 | `SignInQr.web.tsx` | 19 |
+| `DirectoryPage.tsx` | 18 |
 | `EncryptionDocumentation.web.tsx` | 18 |
 | `AppFileContainer.tsx` | 17 |
 | `ReleaseNotes.tsx` | 17 |
@@ -98,6 +99,7 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 | `AdminSearch.tsx` | 6 |
 | `ContainerPreferences.tsx` | 6 |
 | `DavSettings.tsx` | 6 |
+| `DeveloperDocumentation.web.tsx` | 6 |
 | `SharingEditor.tsx` | 6 |
 | `AccountActivity.tsx` | 5 |
 | `LinkedAppPermissions.tsx` | 5 |
@@ -131,7 +133,7 @@ Every new key has all six languages and is covered by `account-locale.test.mjs`,
 1. ~~Sign-in, navigation and account chrome in `App.web.tsx` and `App.tsx`.~~ Done, except developer tools in those files. Passkey management and the introduction slides followed in the third batch.
 2. Files: ~~library viewers (`LibraryViewer*`)~~ and ~~the web file browser (`AccountSections.web.tsx`, `DestinationPicker*`, `LibraryDocument*`)~~ done; still `AppFileContainer*`, `SecureFolderDialog.web.tsx`, `MediaPlayer*`, `MediaEditor*`, `SharingEditor*` and `ListPages*`.
 3. Mail (`MailPage.web.tsx`, `MailboxList.web.tsx`, `IncomingEmail*`).
-4. Native sections (`NativeSections.tsx`), screen by screen to keep reviews small.
-5. Administration and developer documentation last. They have a smaller, English-comfortable audience.
+4. ~~Native sections (`NativeSections.tsx`)~~ done in the fifth batch.
+5. Administration and developer documentation: ~~developer portals, developer documentation and web account administration~~ done in the sixth batch; still `SdkReference.web.tsx`, `EncryptionDocumentation.web.tsx`, `NativeAdminUsers.tsx` and the admin storage and search screens.
 
 Server error messages shown verbatim by the dashboard are a separate localization task.

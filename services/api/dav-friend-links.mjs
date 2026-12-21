@@ -22,7 +22,9 @@ function cardProperties(card){
     const value=matches[0].replace(prefix,'').trim();
     return value&&value.length<=512&&!/[\x00-\x1f\x7f]/.test(value)?value:null;
   };
-  return {uid:property('UID'),label:property('FN')?.replace(/\\([\\,;])/g,'$1')};
+  // Contact groups (vCard 4 KIND, Apple's X-ADDRESSBOOKSERVER-KIND) cannot be a friend.
+  const group=lines.some(line=>/^(?:KIND|X-ADDRESSBOOKSERVER-KIND)(?:;[^:]*)?:\s*group\s*$/i.test(line));
+  return {uid:group?null:property('UID'),label:property('FN')?.replace(/\\([\\,;])/g,'$1')};
 }
 
 export function parseAddressBook(account,bytes){

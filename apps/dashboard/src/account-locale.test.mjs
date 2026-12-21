@@ -140,3 +140,50 @@ test('phone profile, files, friends, admin and mail messages are translated',()=
     }
   }
 });
+
+test('developer portal, developer documentation and admin user messages are translated',()=>{
+  // Left out because a translation legitimately matches English: dpCallbackNumber and dpWeb (all languages),
+  // dpWebsite and dpDnsName (German), dpNative (French).
+  const keys=[
+    'dpPeerTitle','dpPeerHelp','dpPeerEnable','dpPeerDiscovery','dpPeerDiscoveryHelp','dpPeerReference','dpPeerSaveFailed','dpTestRequests',
+    'dpShowRequests','dpNoTestRequests','dpRegistered','dpProfileSaved','dpRegisteredApps','dpRegisterApp','dpManageProfile','dpLocalApp',
+    'dpNativeApp','dpNoApps','dpLoadingApps','dpBackToApps','dpManageStorage','dpManageSharing','dpAppConfiguration','dpChooseIcon',
+    'dpRemoveIcon','dpRemoveAppIcon','dpAppName','dpRepository','dpAppType','dpWebBackend','dpNativeHttps','dpLocalHosted','dpCallbacks',
+    'dpLoopbackHelp','dpExactHttps','dpRemoveCallback','dpAddCallback','dpSaveProfile','dpRegisterSubmit','dpPermissionsSaved',
+    'dpPermissionsHelp','dpRequireEmail','dpEmailRestricted','dpEmailOptional','dpRequireAge','dpEligibility','dpEligibilityShort',
+    'dpEligibilityHelp','dpSavePermissions','dpCallbackApproved','dpActivateLocal','dpVerifyDomain','dpCanActivate','dpCopyDnsName',
+    'dpCopyDnsCode','dpActivated','dpGetClientId','dpGetClientSecret','dpActivateLocalReg','dpVerifyActivate','dpSaveCredentials',
+    'dpCopyClientId','dpCopyClientSecret','dpHideCredentials','dpClientId','dpChangeSecretTitle','dpGenerateSecret','dpRevokeSecret',
+    'dpSecretStops','dpSecretCreated','dpSecretRevoked','dpGenerateClientSecret','dpRevokeClientSecret','dpDeleteConfirm','dpDeleted',
+    'dpConfirmDelete','dpDeleteApp','dpCheckingAccess','dpSignInRequired','dpProfileLoadFailed','dpVerificationRequested',
+    'dpDeveloperSaved','dpDeveloperSaveFailed','dpPermissionsSaveFailed','dpSubmitting','dpSubmitted','dpSubmitFailed','dpActivating',
+    'dpCheckingDns','dpActivateFailed','dpDeleteFailed','dpChooseImage','dpBrandingSaved','dpBrandingFailed','dpNameFallback',
+    'dpDeveloperName','dpProfilePriority','dpSelectedIcon','dpDeveloperProfile','dpVerificationReview','dpDisplayName','dpViewGithub',
+    'dpGithubFailed','dpGithubUrl','dpBadgeWarning','dpSaveDeveloper','dpRequestVerification','dpDeveloperApps','dpPhoneIntro',
+    'dpManageDeveloperProfile','dpRegisterNew','dpApplicationName','dpHttpsCallback','dpClientNative','dpClientWeb','dpNativeHelp',
+    'dpSubmitReview','dpDeveloperLabel','dpScopesRequired','dpSaveBranding','dpCancelEditing','dpEditBranding','dpEditPermissions',
+    'dpManageDatabase','dpManageOnWeb','dpPortalFailed','dpDeleteNotice','dpSecretOnce','dpPublicClient','ddGuideTitle','ddSkillLink',
+    'ddSkillIntro','ddSummary','ddNavOidc','ddNavSdk','ddNavAuth','ddNavData','ddNavEncryption','ddNavPortal','ddRegisterTitle',
+    'ddRegisterBody','ddRegisterVerify','ddManualTitle','ddManualIntro','ddStep1','ddStep2','ddStep3','ddTokenBody','ddOfflineBody',
+    'ddUserInfoBody','ddOidcSpec','ddDeviceTitle','ddDeviceBody1','ddDeviceBody2','ddDeviceLink','ddInstallTitle','ddInstallBody',
+    'ddSdkLink','ddInstallStacks','ddAuthTitle','ddAuthBody1','ddAuthBody2','ddAuthUi','ddFilesBody','ddFilesLink','ddScopesBody',
+    'ddDataTitle','ddDataIntro','ddDataRevision','ddDataPublic','ddDataCrossApp','ddDataMessaging','ddDataProfile','ddBackupsTitle',
+    'ddBackupsBody1','ddBackupsBody2','ddBackupsLink','ddAccessTitle','ddAccessBody1','ddAccessBody2','ddPeerLink','ddMailTitle',
+    'ddMailBody','ddMailLink','ddStorageBody','ddStorageLink','ddControlsTitle','ddControlsBody1','ddControlsBody2','ddControlsLink',
+    'ddConfigBody1','ddConfigBody2','ddShipTitle','ddShipBody','ddSourceLink','ddLicense','auSaved','auAllAccounts','auLocked','auActive',
+    'auSummary','auCreated','auRemoveUserVerification','auVerifyUser','auRemoveDevVerification','auVerifyDeveloper','auRemoveAdmin',
+    'auGrantAdmin','auUnlock','auLock','auSignOutAll','auMailLimits','auSendWarning','auChangeStorage','auDisablePremium','auEnablePremium',
+    'auDeleteHelp','auConfirmUsername','auSignOutQuestion','auWarning','auMailLimitsHelp','auPerDay','auPerMonth','auRemoveAdminQuestion',
+    'auGrantAdminQuestion','auResetStorage','auCapacity','auUnit','auConfirmAction','auCancelAction','auActionsTitle','auActionsHelp',
+    'auAppStorage','auConnectedApps','auNoConnected','auNoRegistered','auRestricted','auRemoveAppVerification','auVerifyApp','auRestoreApp',
+    'auRestrictApp','auDeleteRegistered','auDeleteRegQuestion','auCancelDeletion','auAccounts','auFind','auLoading','auNoAccounts'];
+  for(const key of keys){
+    const english=accountMessage(key,'missing','en-US');
+    assert.notEqual(english,'missing',key);
+    for(const locale of ['it-IT','es-ES','fr-FR','de-DE','pt-BR']){
+      const translated=accountMessage(key,'missing',locale);
+      assert.notEqual(translated,english,key+' '+locale);
+      for(const slot of english.match(/\{\w+\}/g)??[])assert.ok(translated.includes(slot),key+' '+locale+' keeps '+slot);
+    }
+  }
+});

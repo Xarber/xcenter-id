@@ -53,6 +53,16 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   assert.equal((await call(eventPath,'PUT',a,'alice',event,{'Content-Type':'text/calendar','If-Match':'"stale"'})).status,412);
   assert.match(await (await call('/dav/calendar/default/','REPORT',a,'alice',
     '<c:calendar-multiget xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:d="DAV:"><d:prop><c:calendar-data/></d:prop><d:href>'+eventPath+'</d:href></c:calendar-multiget>')).text(),/UID:one/);
+  const query=filter=>call('/dav/calendar/default/','REPORT',a,'alice','<c:calendar-query xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:d="DAV:">'+
+    '<d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">'+filter+'</c:comp-filter></c:comp-filter></c:filter></c:calendar-query>',{Depth:'1'});
+  const january=await query('<c:time-range start="20260101T000000Z" end="20260201T000000Z"/>');
+  assert.equal(january.status,207);
+  assert.match(await january.text(),/one\.ics/);
+  assert.doesNotMatch(await (await query('<c:time-range start="20261201T000000Z" end="20270101T000000Z"/>')).text(),/one\.ics/);
+  assert.match(await (await query('<c:prop-filter name="UID"><c:text-match collation="i;octet">one</c:text-match></c:prop-filter>')).text(),/one\.ics/);
+  const unsupported=await query('<c:prop-filter name="UID"><c:text-match collation="x-unknown">one</c:text-match></c:prop-filter>');
+  assert.equal(unsupported.status,403);
+  assert.match(await unsupported.text(),/supported-filter/);
   const card='BEGIN:VCARD\r\nVERSION:3.0\r\nUID:card\r\nFN:Alice\r\nEND:VCARD\r\n';
   assert.equal((await call('/dav/contacts/default/card.vcf','PUT',a,'alice',card,{'Content-Type':'text/vcard'})).status,201);
   assert.equal(dav.dashboard('a','calendar')[0].title,'Lunch');
@@ -75,6 +85,13 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
     assert.equal(await save({action:'delete',id:entry.id,tag:changed.tag}),204);
     assert.ok(!dav.dashboard('a',kind).some(row=>row.id===entry.id));
   }
+  // Apple Contacts groups properties ("item1.EMAIL") and stores groups as cards.
+  const grouped='BEGIN:VCARD\r\nVERSION:3.0\r\nUID:grouped\r\nFN:Grouped\r\nitem1.EMAIL;type=INTERNET:g@example.com\r\nitem1.X-ABLabel:_$!<Work>!$_\r\nEND:VCARD\r\n';
+  const group='BEGIN:VCARD\r\nVERSION:3.0\r\nUID:family\r\nFN:Family\r\nX-ADDRESSBOOKSERVER-KIND:group\r\nEND:VCARD\r\n';
+  for(const [name,body] of [['grouped.vcf',grouped],['family.vcf',group]])
+    assert.equal((await call('/dav/contacts/default/'+name,'PUT',a,'alice',body,{'Content-Type':'text/vcard'})).status,201);
+  assert.equal(dav.dashboard('a','contacts').find(row=>row.id==='grouped.vcf').email,'g@example.com');
+  assert.ok(!dav.dashboard('a','contacts').some(row=>row.id==='family.vcf'));
   assert.deepEqual(dav.dashboard('b','contacts'),[]);
   const {parseAddressBook}=await import('./dav-friend-links.mjs');
   const book={owner:'a',kind:'carddav',endpoint:'https://example.test/dav/contacts/default/'};
@@ -82,7 +99,9 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
     body:'<c:addressbook-query xmlns:c="urn:ietf:params:xml:ns:carddav" xmlns:d="DAV:"><d:prop><c:address-data/></d:prop><c:filter/></c:addressbook-query>',
     stillAllowed:()=>true});
   assert.equal(cards.status,207);
-  assert.deepEqual(parseAddressBook(book,cards.body).contacts,[{name:'card.vcf',uid:'card',label:'Alice',ambiguous:false}]);
+  // The group card is not offered for friend linking.
+  assert.deepEqual(parseAddressBook(book,cards.body).contacts,[{name:'card.vcf',uid:'card',label:'Alice',ambiguous:false},
+    {name:'grouped.vcf',uid:'grouped',label:'Grouped',ambiguous:false}]);
   assert.equal((await call('/dav/contacts/default/card.vcf','DELETE',a,'alice',undefined,{Origin:'https://example.test'})).status,403);
   assert.ok(credentials.revoke('a',a.id));
   assert.equal((await call(eventPath,'GET')).status,401);
@@ -95,6 +114,14 @@ test('dashboard edits preserve unexposed contact and event data',async()=>{
   const next=editDirectoryBody('contacts',{title:'Sam',phone:'3'},contact);
   for(const field of ['UID:abc','FN:Sam','N:Sam;;;;','TEL:3','TEL;TYPE=HOME:2','PHOTO;ENCODING=b:YXJj'])assert.ok(next.includes(field));
   assert.throws(()=>editDirectoryBody('contacts',{phone:'1\r\nTEL:3'},contact));
+  const apple='BEGIN:VCARD\r\nVERSION:3.0\r\nUID:apple\r\nFN:Pat\r\nitem1.EMAIL;type=INTERNET:old@example.com\r\nitem1.X-ABLabel:Work\r\nEND:VCARD\r\n';
+  const changed=editDirectoryBody('contacts',{email:'new@example.com'},apple);
+  assert.deepEqual(changed.match(/^.*EMAIL.*$/gm),['item1.EMAIL;type=INTERNET:new@example.com']);
+  assert.doesNotMatch(editDirectoryBody('contacts',{email:''},apple),/EMAIL|X-ABLabel/);
+  const photo='BEGIN:VCARD\r\nVERSION:3.0\r\nUID:p\r\nFN:Pat\r\nPHOTO;ENCODING=b:'+'QUJD'.repeat(200)+'\r\nNOTE:'+'è'.repeat(100)+'\r\nEND:VCARD\r\n';
+  const folded=editDirectoryBody('contacts',{title:'Sam'},photo);
+  assert.ok(folded.split('\r\n').every(line=>Buffer.byteLength(line)<=75));
+  assert.equal(folded.replace(/\r\n /g,''),photo.replace('FN:Pat','FN:Sam').replace(/\r\nREV:[^\r]*/,'').replace('END:VCARD','REV:'+/REV:([^\r]*)/.exec(folded.replace(/\r\n /g,''))[1]+'\r\nEND:VCARD'));
   const alarm='BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Recall\r\nEND:VALARM';
   const event=editDirectoryBody('calendar',{title:'Call',start:'20261201T131500Z',end:'20261201T141500Z'}).replace('END:VEVENT',alarm+'\r\nEND:VEVENT');
   assert.ok(editDirectoryBody('calendar',{title:'Talk'},event).includes(alarm));

@@ -408,3 +408,66 @@ AUTHN-354 through 359 are **Implemented**, pending verification. This supersedes
 - 354–358. Aligned DAV and friend actions, month grid and event editing, contacts CRUD and friend linking, item maps, Mark as here, grouped permissions, reading history and notification settings. Chrome exercised item and friend flows and synthetic create forms. Hosted DAV tests covered writes, stale tags, ownership and field preservation. Still check a connected calendar/address book client, reverse friend links, narrow layouts and native interactions.
 - 359. Shared gesture surfaces, package cards, slide layouts and carousel, kind icons and audio sizing. Chrome exercised sample GLB orbit, wheel and simulated pinch, SVG zoom, IPA and PPTX navigation including drag. Check native and desktop gestures, fullscreen music, complex decks and offline layouts. Legacy presentation fidelity remains limited.
 - TypeScript clean, dashboard 145 passed, API 196 passed with HEVC decoder test skipped. Chrome offline worksheet check passed. UADS validator blocked by missing Python jsonschema. No device or production validation. Preserve unrelated work in the other checkout.
+
+### 20 December 2026 · AUTHN-346 · Translation batch 6 · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code, on branch `claude/translate-developer-admin` (stacked on `claude/offline-sync-polish`). No builds, deployment or promotion.
+
+- **Screens:** the web developer portal (`DeveloperPortal.web.tsx`), the developer documentation page (`DeveloperDocumentation.web.tsx`), web account administration (`AdminUsers.web.tsx`) and the phone developer portal (`DeveloperPortal.tsx`).
+- 253 new keys in all six languages: 134 `dp*`, 67 `dd*` and 52 `au*`. The phone portal reuses 23 of the `dp*` keys from the web portal; the admin and documentation pages reuse 6 more. 7 existing keys are reused (`nfRefreshRequests`, `fiActionFailed`, `lvDescription`, `permissions`, `cancel`, `shDeleteAccount` and `caBackups`).
+- Documentation paragraphs with inline links, `<code>` or `<strong>` are translated as whole sentences with `{name}` slots, filled by a small helper in the page. Code samples, API paths, HTTP methods, field and header names, scope identifiers and SDK names stay in English.
+- The translation test covers 248 of the new keys. The other 5 legitimately match English: "Callback {number}" and "Web" in every language, "Website" and "Name: {name}" in German, and "Native" in French.
+- Left in English on purpose: the code blocks, the "Stay signed in" and "Browseable" labels (the consent screen and storage settings they name are not translated), IMAP folder names, app status identifiers, storage unit names, and thrown error messages.
+- Audit: 1414 → 1133 strings, 89 → 86 screens. The two portals and the admin page now report 0; the documentation page reports 6 (the items above).
+- Dashboard typecheck passed. 143 tests pass, with both the default and the `de_DE` locale.
+
+Not verified: native developer portal on devices (typechecked only); translations not reviewed by native speakers.
+
+Phone file menu follow-up (same branch):
+- **Long-press menu actions.** Select, Rename, Keep downloaded / Remove local download, Share, Move and Delete were left in English in batch 5, because the code compared their labels. Each action now has a stable `id` for the code, and its label is translated. Accessibility actions use the id as their name and the translated label as their label.
+- **Photo viewer buttons.** "Delete photo" and "Favorite / Unfavorite" take their red colour and strike-through from flags, not from the English text, so they're translated too.
+- **Row download button.** It used to render with an undefined icon. It now shows a cloud download icon, or a cloud check once the file is kept.
+- No new keys were needed.
+- Checks:
+  - `tsc` is clean.
+  - 143 tests pass, with both the default and the `de_DE` locale.
+  - Chrome rendered `/docs` in English and Italian without errors, keeping all 7 inline code elements.
+
+### 20 December 2026 · Failed run review · Contributor checkpoint
+
+Answers the 48f35e6 next action. Read-only review; nothing was retried, built or deployed.
+
+- **Workflow:** "X-Center ID production release", run 50545400351, on `main` at e24b069 (19 December, 22:03 UTC). The earlier startup failure (run 50545339131 on 6861a0c) is the one e24b069 fixed.
+- **Failing job:** "native / ios (device)" (job 155962612740), step 12, "Build native preview and preserve entitlement requests". Steps 1–11 passed, including the OTA candidate export, prebuild and `pod install`. Step 12 started at 22:07:14 and never finished; steps 13–16 never ran.
+- **Cause:** a runner failure, not a code or signing failure. The job's only error annotation is "The hosted runner lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error." The other annotation warns of macOS arm64 capacity constraints. Job logs were no longer available (404).
+- **Knock-on:** `mobile-signing`, `sign-mobile` and `candidate` were skipped because they need the iOS device job. Every other job succeeded.
+- **Next action (owner):** decide whether to re-run the failed jobs of 50545400351. If the iOS build loses the runner again, look at the build's memory use on the hosted macOS runner before assuming a code fault.
+
+### 20 December 2026 · AUTHN-354 · Hosted DAV with real clients · Contributor checkpoint
+
+Contributed by CapyGamesXD with Claude Code on `claude/translate-developer-admin`. Answers PR #20's "Not covered: a connected CalDAV/CardDAV client … and a real address book". Loopback only, synthetic data; no production access.
+
+- **Clients:** python-caldav 3.7 and vdirsyncer 0.21 (the sync engine behind khal and khard), pointed at hosted DAV. Rerun with `services/api/scripts/check-dav-clients/check.py` (31 checks).
+- **Address book:** a synthetic one shaped like real exports, not anyone's contacts. 301 cards (about 2.9 MB) covering Apple grouped `item1.EMAIL` with `X-ABLabel`, a contact group, vCard 2.1, 3.0 and 4.0, 30 KB photos, year-less birthdays, escaped addresses and folded notes. Plus 150 events: all-day, TZID with VTIMEZONE, floating, weekly with a moved instance, yearly, alarms and attendees.
+
+Bugs found and fixed:
+1. **Filtered queries refused (403).** Any `calendar-query` or `addressbook-query` filter returned `supported-filter`. That covers date-range sync, which Apple Calendar, Thunderbird and DAVx⁵ use for their initial and windowed syncs, and lookup by UID. python-caldav couldn't edit an event it had just created. New `dav-query.mjs` evaluates RFC 4791 and RFC 6352 filters: comp, prop and param filters, `text-match` with the standard collations and match types, `is-not-defined`, and time ranges. Where an exact answer needs recurrence expansion or time zone data (recurring, floating, TZID or all-day events), it includes the event rather than risk dropping it. Unknown filter elements and collations still get `supported-filter`. `expand` is not applied; clients expand locally.
+2. **Grouped emails hidden on the dashboard.** All 60 Apple-style contacts showed no email.
+3. **Grouped emails duplicated by dashboard edits.** Editing one added a second `EMAIL` instead of replacing it. It's now replaced in place, and removing it also removes its label.
+4. **Dashboard edits didn't fold lines.** A 30 KB photo became one 40,000-character line. Edits now fold at 75 octets, as the vCard and iCalendar RFCs ask.
+5. **Contact groups treated as people.** Apple's and vCard 4's group cards were listed as contacts and offered for friend linking. Both now skip them.
+
+Results:
+- vdirsyncer: two-way sync in both directions, dashboard edits, creates and deletes reaching the client, and stale dashboard edits refused (412).
+- API: 200 passed, 1 skipped (HEVC). Dashboard: 146 passed. UADS validator passed.
+
+For the owner (not changed, as it's authentication):
+- Every DAV request runs a synchronous `scryptSync` (33 ms here) for each of the owner's app passwords.
+- A 451-item first sync therefore spends about 20 s blocking the API's event loop, which also stalls other users' requests.
+- Suggested fix: a short-lived in-memory cache of verified (credential id, HMAC of password) pairs, still gated by `credentials.valid()` so revocation is immediate, or async `scrypt`.
+
+Still not covered:
+- **On devices:** iOS and Android keyboards, VoiceOver and TalkBack, and the system date pickers in `DirectoryPage.tsx` need a device or simulator.
+- **Apple and Google clients:** Apple Calendar and Contacts, iOS account setup, and Google/DAVx⁵ weren't tested. Their discovery uses `.well-known`, which works. Pointing a client at the bare host does a `PROPFIND /`, which reaches the dashboard and gets 404.
+- **No efficient sync:** there is no `getctag` or `sync-collection`, so clients list every ETag on each poll. Correct, but slower for big books.
+- **Recurring events in the month grid:** the dashboard shows them only on their first date.
