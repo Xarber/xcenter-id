@@ -187,3 +187,14 @@ test('developer portal, developer documentation and admin user messages are tran
     }
   }
 });
+test('calendar and contacts mini-app messages are translated',()=>{
+  const keys=['dirFailed','dirNeedTitle','dirNeedName','dirEndAfter','dirToday','dirEventTitle','dirFullName','dirLocation','dirStarts','dirEnds','dirAllDay','dirPhone','dirLinkedFriend','dirUnlink','dirLinkFriend','dirPickFriend','dirNoFriends','dirTaken','dirNoBook','dirNoUid','dirLinkedTo','dirNowLinked','dirUnlinked','dirDeleteEvent','dirDeleteContact','dirDelete','dirSave','dirAddEvent','dirNoEvents','dirNoContacts','dirFriendTaken'];
+  for(const locale of ['it-IT','es-ES','fr-FR','de-DE','pt-BR']){
+    for(const key of keys){
+      const english=accountMessage(key,'missing','en-US'),translated=accountMessage(key,'missing',locale);
+      assert.notEqual(translated,'missing',key+' '+locale);
+      assert.notEqual(translated,english,key+' '+locale);
+      for(const slot of english.match(/\{\w+\}/g)??[])assert.ok(translated.includes(slot),key+' '+locale+' keeps '+slot);
+    }
+  }
+});

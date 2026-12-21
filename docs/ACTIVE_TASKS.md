@@ -471,3 +471,18 @@ Still not covered:
 - **Apple and Google clients:** Apple Calendar and Contacts, iOS account setup, and Google/DAVx⁵ weren't tested. Their discovery uses `.well-known`, which works. Pointing a client at the bare host does a `PROPFIND /`, which reaches the dashboard and gets 404.
 - **No efficient sync:** there is no `getctag` or `sync-collection`, so clients list every ETag on each poll. Correct, but slower for big books.
 - **Recurring events in the month grid:** the dashboard shows them only on their first date.
+### 20 December 2026 · Failed run after 1.11.0 · Diagnosis only
+
+Answers the 48f35e6 **Next action**. The failed run is [X-Center ID production release 50545400351](https://github.com/Xarber/xcenter-id/actions/runs/50545400351), started by the push of e24b069 to main on 19 December. Every job passed except **native / ios (device)**. That job failed at step 12, *Build native preview and preserve entitlement requests*, after about 48 minutes. Its annotation reports that the hosted runner lost communication with the server, along with a macOS arm64 capacity notice. This is a GitHub runner failure, not a source error. The sign-mobile, candidate and mobile-signing jobs were skipped as a result. The earlier run at 6861a0c was the workflow startup failure that e24b069 fixed. **Next action:** the owner re-runs only the failed jobs of 50545400351. Nothing was retried or changed here.
+
+### 20 December 2026 · AUTHN-354–358 · Calendar, Contacts and friend links verified · Contributor checkpoint
+
+Exercised the 48f35e6 batch in Chrome with synthetic data, at desktop width and at 375 px, in English and German.
+
+- **354 · Verified in Chrome.** CalDAV and CardDAV copy buttons share one right edge at both widths, with no overflow. Nit: each row's label sits slightly above its URL.
+- **355 / 356 · Verified in Chrome.** Month grid, day selection, event dots, editing (only changed fields are sent, with the current tag), all-day guidance, delete confirmation, empty-title refusal and new events at 09:00 local. Fixed: every string in the mini-apps was hard-coded English (33 `dir*` keys added in six languages, with a test), errors and confirmations used the same unstyled text, and the selected day was not exposed to screen readers on web (`aria-pressed` added).
+- **358 · Fixed, then verified.** Duplicate prevention was missing. The contact editor linked one contact to several friends, never showed the existing link, offered no unlink, and its "Friend linked." confirmation appeared as an error. Now the API refuses a contact already linked to another friend in the same address book (409, naming the friendship), with store and route tests. The editor shows *Linked to friend @name* with **Unlink**, marks friends linked elsewhere, refuses to move a friend's link silently, and names the friend when the server refuses. Linking from Friends and from Contacts uses the same relationship. Native request errors now keep the response body for this.
+- **357.** check-items-contacts passed unchanged.
+- New `apps/dashboard/scripts/check-directory-apps.mjs`: 20 steps, run at 1280 px in English and at 375 px in German.
+- Dashboard TypeScript clean, 146 tests passed. API 197 passed, 2 skipped (needs local ports). UADS validator passed (16 declarations). Chrome checks passed: directory apps, items/contacts, release summary, reconnect, offline viewers.
+- Still open: a connected CalDAV/CardDAV client, native Calendar and Contacts interactions, and a real address book with linked friends. No build or deployment.

@@ -25,7 +25,7 @@ export const accountHost = identityOrigin;
 const sessionKey = 'authnjs.dashboard.nativeSession';
 
 export class AccountRequestError extends Error {
-  constructor(readonly status:number,message:string) { super(message); }
+  constructor(readonly status:number,message:string,readonly body?:any) { super(message); }
 }
 
 const messages=messageCacheQueue();
@@ -67,7 +67,7 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
   const removed=deletedMessageViews(path,method,data,response.status);
   if(removed.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted)&&scoped&&token)
     await messages.remove(()=>import('./native-offline-music').then(cache=>cache.forgetNativeMessages(scoped.owner,token,removed)));
-  if(!response.ok)throw new AccountRequestError(response.status,result?.error??'X-Center ID could not complete this request.');
+  if(!response.ok)throw new AccountRequestError(response.status,result?.error??'X-Center ID could not complete this request.',result);
   if(path==='files/secure/configure'&&token&&scoped&&data&&'folder' in data&&typeof data.folder==='string'){
     const folder=data.folder;
     await import('./native-offline-music').then(cache=>cache.forgetProtectedNativeFolder(scoped.owner,token,folder)).catch(()=>{});
