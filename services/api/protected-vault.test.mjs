@@ -266,6 +266,16 @@ test('protected copies resume after interruption and restore only complete authe
   await restoreSnapshot(restore);
   assert.deepEqual(Buffer.concat(parts),bytes);
   assert.equal(committed,1);
+  const {migrateSnapshots}=await import('../../packages/protected-storage/migration.mjs');
+  const receipts=[];
+  const batch={sources:[{id,source},{id:crypto.randomUUID(),source:new Blob([])}],writer,reader:writer,
+    recovery:reader,transport,checkpoint:row=>receipts.push(row)};
+  await assert.rejects(migrateSnapshots({...batch,sources:[batch.sources[0],batch.sources[0]]}));
+  await assert.rejects(migrateSnapshots({...batch,recovery:{read:async()=>{throw Error('Recovery unavailable');}}}));
+  await assert.rejects(migrateSnapshots({...batch,signal:AbortSignal.abort()}));
+  assert.equal(receipts.length,0);
+  await migrateSnapshots(batch);
+  assert.deepEqual(receipts,batch.sources.map(({id,source})=>({id,size:source.size})));
   reader.close();
 });
 

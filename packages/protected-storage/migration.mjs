@@ -35,7 +35,7 @@ async function copyBlock(writer,reader,transport,id,bytes){
   try{requireMatch(equal(restored,bytes));}finally{restored.fill(0);}
 }
 
-export async function copySnapshot({id,source,writer,reader,transport}){
+export async function copySnapshot({id,source,writer,reader,transport,signal}){
   const prefix=path(id);
   requireMatch(source instanceof Blob&&Number.isSafeInteger(source.size));
   let hash=new Uint8Array(32);
@@ -46,6 +46,7 @@ export async function copySnapshot({id,source,writer,reader,transport}){
     requireMatch(saved.size===source.size);
   }
   for(let offset=0;offset<source.size;offset+=block){
+    signal?.throwIfAborted();
     const data=new Uint8Array(await source.slice(offset,offset+block).arrayBuffer());
     try{
       requireMatch(data.length===Math.min(block,source.size-offset));
@@ -53,6 +54,7 @@ export async function copySnapshot({id,source,writer,reader,transport}){
       await copyBlock(writer,reader,transport,prefix+'_'+offset/block,data);
     }finally{data.fill(0);}
   }
+  signal?.throwIfAborted();
   await copyBlock(writer,reader,transport,prefix,manifest(source.size,hash));
   return {id,size:source.size};
 }
@@ -80,4 +82,38 @@ export async function restoreSnapshot({id,reader,transport,destination,maxBytes}
     await destination.abort();
     throw error;
   }
+}
+
+// A batch checkpoint is a progress hint only. Reopening a batch revalidates
+// every copy, including those marked complete before a crash.
+export async function migrateSnapshots({sources,writer,reader,recovery,transport,checkpoint,signal}){
+  const ids=new Set();
+  for(const entry of sources){
+    path(entry.id);
+    requireMatch(!ids.has(entry.id)&&entry.source instanceof Blob);
+    ids.add(entry.id);
+  }
+  requireMatch(recovery&&reader!==recovery&&typeof checkpoint==='function');
+  const results=[];
+  for(const {id,source} of sources){
+    signal?.throwIfAborted();
+    const result=await copySnapshot({id,source,writer,reader,transport,signal});
+    let position=0;
+    const destination={
+      async write(bytes){
+        signal?.throwIfAborted();
+        const original=new Uint8Array(await source.slice(position,position+bytes.length).arrayBuffer());
+        try{requireMatch(equal(original,bytes));}
+        finally{original.fill(0);}
+        position+=bytes.length;
+      },
+      commit(){requireMatch(position===source.size);},
+      abort(){position=0;}
+    };
+    await restoreSnapshot({id,reader:recovery,transport,destination,maxBytes:source.size});
+    signal?.throwIfAborted();
+    await checkpoint(result);
+    results.push(result);
+  }
+  return results;
 }
