@@ -116,7 +116,7 @@ export function createHostedDav({database,key}){
     const methods='OPTIONS, PROPFIND, REPORT, GET, HEAD, PUT, DELETE';
     if(req.method==='OPTIONS')return send(204,{Allow:methods,DAV:'1, '+(kind==='calendar'?'calendar-access':'addressbook')});
     const [username,password]=basic(req.headers.authorization);
-    const identity=internal??(username&&credentials.authenticate(username,password,req.headers['x-forwarded-for']??req.socket.remoteAddress));
+    const identity=internal??(username&&await credentials.authenticateDav(username,password,req.headers['x-forwarded-for']??req.socket.remoteAddress));
     if(!identity)return send(401,{'WWW-Authenticate':'Basic realm="X-Center ID Internet Accounts", charset="UTF-8"'});
     const {owner,id}=identity;
     const isHome=tail==='';

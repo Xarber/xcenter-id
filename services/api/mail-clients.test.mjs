@@ -17,7 +17,12 @@ test('premium aliases reserve regular usernames and mail client credentials revo
   assert.equal(mail.setAlias('alice',address,true),true);assert.equal(mail.resolveRecipient(address),'alice');
   const credential=credentials.create('alice','Desktop mail');assert.ok(credentials.authenticate('alice@mail.xcenter.it',credential.password,'test'));
   assert.equal(credentials.authenticate('bobby',credential.password,'test'),null);assert.equal(credentials.authenticate('alice','wrong','test'),null);
-  credentials.revoke('alice',credential.id);assert.equal(credentials.authenticate('alice',credential.password,'test'),null);
+  assert.equal((await credentials.authenticateDav('alice',credential.password,'dav')).owner,'alice');
+  assert.equal(await credentials.authenticateDav('alice','wrong','dav'),null);
+  const pending=credentials.authenticateDav('alice',credential.password,'dav');
+  credentials.revoke('alice',credential.id);
+  assert.equal(await pending,null);
+  assert.equal(credentials.authenticate('alice',credential.password,'test'),null);
   const fresh=credentials.create('alice','Phone mail');db.exec("INSERT INTO account_restrictions VALUES('alice','locked')");assert.equal(credentials.authenticate('alice',fresh.password,'test'),null);db.exec("DELETE FROM account_restrictions");
   const smtp=createMailSubmission({tls:{disabledCommands:['STARTTLS'],secure:false,allowInsecureAuth:true},credentials,accounts,outbound:{send:async(owner,user,input)=>({ok:owner==='alice'&&input.from===address})}});
   // Transport-only TLS bypass is explicitly limited to this loopback fixture.
