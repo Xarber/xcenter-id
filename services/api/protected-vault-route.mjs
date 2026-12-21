@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {readJson} from './server.mjs';
 
 const stagedActions=new Set(['rotation-begin','rotation-read','rotation-write','rotation-commit']);
@@ -13,7 +14,13 @@ export function protectedVaultRoute({vault,accounts}){
     const {owner,hash}=session;
     const [, , , action,namespace,id]=url.pathname.split('/');
     try{
+      // This identifier selects a local keystore partition. Authentication
+      // always comes from the session, never from a caller-selected account.
+      const account=createHash('sha256').update(JSON.stringify(['vault-account-v1',owner])).digest('base64url');
+      const expected=req.headers['x-xid-vault-account'];
+      if(expected!==undefined&&expected!==account)return reply(409,{error:'Your account changed.'});
       if(req.method==='GET'){
+        if(action==='binding'&&namespace===undefined)return reply(200,{account});
         if(!action)return reply(200,{vault:vault.info(owner)});
         if(action==='devices'&&!namespace)return reply(200,{devices:vault.devices(owner)});
         if(action==='object'&&objectId.test(namespace??'')&&objectId.test(id??'')&&url.pathname.split('/').length===6){
@@ -29,7 +36,7 @@ export function protectedVaultRoute({vault,accounts}){
       const input=await readJson(req,action==='rotation-write'?1100*1024:action==='rotate'?2*1024*1024+8192:action==='object'?134*1024:8192);
       const active=accounts.current(req);
       if(active?.owner!==owner||active.hash!==hash)return reply(403,{error:'Your session changed.'});
-      if((stagedActions.has(action)||['prepare-recovery','recover-device','rotation-source','rotate','initialize','approve','request-device','pending','prepare-revoke','revoke-device'].includes(action))&&!accounts.recentlyConfirmed(req)){
+      if((stagedActions.has(action)||['prepare-recovery','recover-device','rotation-source','rotate','initialize','approve','request-device','receive-device','pending','prepare-revoke','revoke-device'].includes(action))&&!accounts.recentlyConfirmed(req)){
         return reply(403,{error:'Confirm your identity for this protected storage action.'});
       }
       if(stagedActions.has(action)){
@@ -65,8 +72,9 @@ export function protectedVaultRoute({vault,accounts}){
         const approved=vault.approve(owner,input.device,input.approval,input.signature);
         return approved?reply(200,{ok:true}):reply(409,{error:'This approval is invalid or unavailable.'});
       }
-      if(action==='claim'){
-        const approved=typeof input.id==='string'&&requestPattern.test(input.id)&&vault.claim(owner,input.id,hash,input);
+      if(action==='claim'||action==='receive-device'){
+        const approved=typeof input.id==='string'&&requestPattern.test(input.id)&&
+          vault.claim(owner,input.id,hash,input,action==='receive-device');
         return approved?reply(200,approved):reply(404,{error:'No approved access for this session.'});
       }
       if(action==='prepare-revoke'){

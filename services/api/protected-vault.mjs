@@ -160,11 +160,11 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
         return true;
       });
     },
-    claim(owner,id,session,{signature}={}){
+    claim(owner,id,session,{signature}={},receiveDevice=false){
       return transaction(()=>{
         const row=query('SELECT * FROM protected_requests WHERE id=? AND owner=? AND session=? AND expires>? AND approval IS NOT NULL')
           .get(id,owner,session,now());
-        if(!row||!requestAllowed(owner,row.namespace,row.targetSigner))return null;
+        if(!row||(receiveDevice&&!row.targetSigner)||!requestAllowed(owner,row.namespace,row.targetSigner))return null;
         const approval=JSON.parse(row.approval);
         if(!signer(owner,approval.device))return null;
         if(row.targetSigner){
@@ -172,6 +172,9 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
           const key=publicKey(row.targetSigner);
           if(!key||!matchesSignature(key,signature,proof))return null;
           if(!signer(owner,row.targetSigner)&&query('SELECT count(*) AS total FROM protected_devices WHERE owner=?').get(owner).total>=8)return null;
+          // A paired manager first verifies the packet and reopens its saved
+          // keys. The final claim rechecks expiry, approval and revocation.
+          if(receiveDevice)return approval;
           query('INSERT OR IGNORE INTO protected_devices VALUES(?,?,?)').run(owner,row.targetSigner,now());
         }
         query('DELETE FROM protected_requests WHERE id=?').run(id);

@@ -171,17 +171,17 @@ These are user content and identifying data that remain plaintext, highest prior
 
    Both allow someone to confirm a guessed file or event. [encrypt] Use an HMAC, or a random ETag.
 5. **Social and sharing graph.** [keep] These tables are plaintext and needed for authorization: `friendships`, `friend_requests`, `user_file_shares`, `tracked_shares`, `dav_friend_links` (owner, friend), `friend_records`, `app_readers`, `app_records.readers`, `app_access_members`.
-6. **App usage graph.** [keep, partly] Plaintext: `connected_apps` (including the app label), `app_link_grants`, `app_disconnects`, `app_data_grants`, `account_dav_grants`, `mailbox_aliases.client`, `aliases.client`. The `label` duplicates registry data. [encrypt] It could be dropped or sealed.
+6. **App usage graph.** [keep, partly] Plaintext: `connected_apps` (excluding newly encrypted app labels), `app_link_grants`, `app_disconnects`, `app_data_grants`, `account_dav_grants`, `mailbox_aliases.client`, `aliases.client`. The label duplicates registry data and is now sealed on new writes.
 7. **Usernames and username history.** [keep] Plaintext: `identity_profiles.username`, `signup_usernames`, `retired_usernames`, `mailbox_aliases.local` and mail aliases. These are needed for login and routing. `username_change_requests.previous/proposed` (accounts.mjs:139) links old and new identities until the request is deleted.
 8. **User-entered labels that are still plaintext.** [encrypt]
-   - `mail_credentials.label` (mail-credentials.mjs:12)
+   - Historical `mail_credentials.label` rows pending verified staging. New credential labels are sealed.
    - `mail_folders.name` and `mail_subscriptions.name` (mail-store.mjs:31–32)
    - `hosted_dav_objects.name`: usually a UID, but clients may choose meaningful names (unverified)
    - `app_records.collection` and `id`: chosen by the app and may hold user data (unverified)
 9. **Developer identity.** [encrypt or minimize] `developer_profiles.name` and `developer_github_profiles.url` (registry.mjs:38–39).
 10. **Admin audit and activity metadata.** [keep] Plaintext: `account_admin_events` (actor, target, action) and `account_activity.kind/created`.
 11. **Traffic metadata everywhere.** [keep under server encryption] Owner ids, sizes, timestamps, revision counters, folder tree shape (`user_folders.parent`), mail folder and flags, received time.
-12. **Config-dependent plaintext.** The unused plaintext fallback in writeProfile was removed on 21 December. Without a key, account-metadata.mjs still supports unencrypted labels and activity in unconfigured environments. Audit configuration and historical records before migration.
+12. **Config-dependent plaintext.** As of 21 December, the profile, account labels and activity writers require a configured 32-byte key. Legacy rows remain readable pending staging. Audit configuration and historical records before migration.
 13. **Key hygiene, not plaintext.** Several keys are used both raw and for HMAC (see Keys). Envelopes have no key id. Server keys cannot be rotated without a full rewrite.
 
 ## ADP implications

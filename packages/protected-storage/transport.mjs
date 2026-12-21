@@ -9,14 +9,17 @@ function envelope({version,iv,data}){
   if(version!==1||typeof iv!=='string'||typeof data!=='string')throw Error('Invalid protected envelope.');
   return {version,iv,data};
 }
-export function protectedTransport(issuer,send=globalThis.fetch.bind(globalThis)){
+export function protectedTransport(issuer,send=globalThis.fetch.bind(globalThis),account){
   if(typeof issuer!=='string'||new URL(issuer).origin!==issuer||!issuer.startsWith('https://'))
     throw Error('Expected a trusted HTTPS origin.');
+  if(account!==undefined&&(typeof account!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(account)))
+    throw Error('Invalid protected account.');
   const base=issuer+'/account/protected-vault';
   async function request(path,data,optional=false){
     const response=await send(base+path,{
       credentials:'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
-      method:data?'POST':'GET',headers:data?{'Content-Type':'application/json','X-AuthNJS-Request':'account-consent'}:{},
+      method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json','X-AuthNJS-Request':'account-consent'}:{}),
+        ...(account?{'X-XID-Vault-Account':account}:{})},
       body:data?JSON.stringify(data):undefined
     });
     const body=await response.json().catch(()=>null);
@@ -26,8 +29,30 @@ export function protectedTransport(issuer,send=globalThis.fetch.bind(globalThis)
     return body;
   }
   return Object.freeze({
+    issuer,account,
+    async bind(){
+      const {account:current}=await request('/binding');
+      if(!current||account&&account!==current)throw Error('Protected account changed.');
+      return protectedTransport(issuer,send,current);
+    },
     async info(){return (await request('')).vault;},
     async devices(){return (await request('/devices')).devices;},
+    initialize({id,device,recovery,authority}){
+      return request('/initialize',{id,device,recovery:envelope(recovery),
+        authority:{signer:authority.signer,wrapped:envelope(authority.wrapped)}});
+    },
+    requestDevice:({target,device})=>request('/request-device',{target,device}),
+    requestWeb:(namespace,target)=>request('/request-web',{namespace:identifier(namespace),target}),
+    async pending(device){return (await request('/pending',{device})).requests;},
+    approve({device,approval,signature}){
+      const {scope,requestId,target,mode,expiry,packet}=approval;
+      return request('/approve',{device,signature,approval:{scope,requestId,target,mode,expiry,
+        packet:{sender:packet.sender,envelope:envelope(packet.envelope)}}});
+    },
+    receiveDevice:({id,signature})=>request('/receive-device',{id:identifier(id),signature}),
+    claim:({id,signature})=>request('/claim',{id:identifier(id),signature}),
+    prepareRevoke:(device,target)=>request('/prepare-revoke',{device,target}),
+    revoke:({device,nonce,signature})=>request('/revoke-device',{device,nonce,signature}),
     async recovery(action,{id,device,nonce,signature,proof}){
       if(!['prepare-recovery','recover-device'].includes(action))throw Error('Unknown recovery operation.');
       return request('/'+action,{id,device,nonce,signature,proof});
