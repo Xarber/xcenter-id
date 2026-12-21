@@ -2,6 +2,10 @@
 
 Updated 21 December 2026 on `testing`. [Full ledger and original requests](TASKS_ARCHIVE.md) preserves order, acceptance criteria, history and superseded decisions. Append dated evidence to the ledger. [Current report](reports/testing-2026-12-21.md). A successful source check does not imply installed or production acceptance.
 
+## Pause requested 21 December 2026
+
+Checkpoint on `testing` for the user's 24-hour pause until **22 December 2026 at 21:09:44 UTC** (22:09:44 Europe/Rome). No release, build or production cutover. Latest code `caaff2f` follows `05be91a`. On resumption check limits and pull requests, then inspect the LibreOffice-converted PPT for missing speaker notes using the optional [round trip](features/library-previews-and-sharing.md). Rerun affected checks. Continue at-rest metadata, offline and viewer parity, translation and the remaining acceptance work below. No automatic promotion.
+
 ## Work in progress
 
 The requested dependency fixes took priority. Older data and viewer gaps precede release work. Group related requests by dependency.
@@ -10,7 +14,7 @@ The requested dependency fixes took priority. Older data and viewer gaps precede
 | --- | --- | --- |
 | AUTHN-178 / 348 | In Progress · [Encryption inventory](reports/ADP_DATA_INVENTORY.md), [protection design](ADVANCED_DATA_PROTECTION.md). 8b27ac5 verifies restored snapshot bytes. f43e537 encrypts more labels and stages old profiles. 7f0f712 passed an isolated two-process Chrome enrollment and temporary access round trip. | Finish client custody, enrollment, recovery, migration and broker integration. Reconcile remaining at-rest fields. Production ADP depends on independent review and device recovery proof. No destructive migration. |
 | AUTHN-317 / 343–346 / 353 | In Progress · [Offline evidence](reports/AUTHN-346.md). 41e51c7 binds drafts to their source and d79ced1 restores offline audio. | Large saved previews and same-owner outbox renewal passed in e90ecd1 and 9e14c92. Check navigation, account isolation and translation coverage. Verify installed reconnect, persistent download icons, progress and artwork. Exclude secure contents. |
-| AUTHN-335–339 / 348 / 359 | In Progress · Interactive previews in 48f35e6, DOCX/ODT in 2556a80 and c5d92ef. | 957f772 improved slide layouts and thumbnails. Office copy editing passed a Chrome offline test and API round trips. Improve legacy Office fidelity and model rendering. Check gestures, layouts, audio, share targets and landscape on real clients. |
+| AUTHN-335–339 / 348 / 359 | In Progress · Interactive previews in 48f35e6, DOCX/ODT in 2556a80 and c5d92ef. | 957f772 improved slide layouts and thumbnails. Office copy editing passed a Chrome offline test and API round trips. caaff2f restored slide exports, added legacy layout and number formatting. Resolve the legacy notes discrepancy and check model rendering. Check gestures, layouts, audio, share targets and landscape on real clients. |
 | AUTHN-342 / 354–356 / 358 | In Progress · [DAV](DAV.md). Chrome passed directory CRUD and friend linking. 8728e5f and 1f0c642 added asynchronous authentication, immediate revocation, discovery and collection tags. | 3926a8d added incremental sync and 18b7478 added recurring events. Repeat client interoperability and check keyboard, accessibility and linked friends on devices. |
 | AUTHN-350 / 353 / 357 | Implemented · [Tracked items](TRACKED_ITEMS.md). Chrome tested maps, consent, history and links with fixtures. | Assess consent-based device integration. Verify installed maps, granular grants, sharing, push and scheduled alerts. Never export pairing credentials. |
 | AUTHN-340 / 348 / 352 | In Progress · [Release procedure](RELEASES.md). e5f302b preview receipts verified. Production e24b069 differs from desktop feed b9bb02d. Both tested device runtimes returned 204. 80b1249 fixes provenance on future retries. | Recheck channel compatibility and staging. Validate exact live desktop and mobile activation, rejection and rollback with matching release assets. No blind partial retry of 50545400351. |
@@ -24,4 +28,4 @@ The requested dependency fixes took priority. Older data and viewer gaps precede
 - **AUTHN-318–325 / 328 / 330 / 332 / 334 / 347 · Implemented.** Check actual Finder writes, named library import with bytes and favorites, first-frame system artwork, writable grants and playback controls on installed versions. User confirmed 326, 327, 329, 331, Notes keyboard and multi-file sharing.
 - **AUTHN-351 · Deferred by user.** Future consensual location sharing with optional source, timestamps, hiding and bookmarks.
 - **AUTHN-349 · Verified by user.** Desktop height and centering.
-- **AUTHN-360 · Verified on testing.** 779464d resolved four dependency paths. Clean installs and three npm audits passed. Confirm alert status on the default branch after ordinary promotion.
+- **AUTHN-360 · Verified on testing.** 779464d resolved four dependency paths. Clean installs and three npm audits passed. 96ad6da also addressed a new plist advisory. All three source jobs passed in 50897287969. Confirm alert status on the default branch after ordinary promotion.
