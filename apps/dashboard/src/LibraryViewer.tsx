@@ -33,6 +33,7 @@ export type NativeLibraryEntry={
   writable?:boolean;
 };
 export type LibraryPreviewArgs={
+  onOfficeCopy?:import('./office-copy').SaveOfficeCopy;
   previewDownloads?:import('./use-native-file-downloads').PreviewDownloads;
   downloads?:ReturnType<typeof import('./use-native-file-downloads').useNativeFileDownloads>;
   standalone?:boolean;
@@ -65,11 +66,12 @@ function PreviewDownloadButton({source,item,color}:{
   </Pressable>;
 }
 
-export default function LibraryViewer({downloads,previewDownloads,standalone=false,kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory,offlineMedia,offlineEdits=false}:{
+export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,standalone=false,kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory,offlineMedia,offlineEdits=false}:{
   // Plays and opens verified downloads while the device is offline.
   offlineMedia?:(id:string)=>Promise<string>;
   // Offline text saves are kept on the device and sync later.
   offlineEdits?:boolean;
+  onOfficeCopy?:import('./office-copy').SaveOfficeCopy;
   previewDownloads?:import('./use-native-file-downloads').PreviewDownloads;
   downloads?:ReturnType<typeof import('./use-native-file-downloads').useNativeFileDownloads>;
   standalone?:boolean;
@@ -1207,7 +1209,7 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
           onDownload={()=>onDownload(active)}
         />}
 
-        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id+'-'+previewVersion} path={apiPathPrefix+'/'+active.id} request={request} colors={colors}/>}
+        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument copy={onOfficeCopy&&{name:active.name,save:onOfficeCopy}} key={active.id+'-'+previewVersion} path={apiPathPrefix+'/'+active.id} request={request} colors={colors}/>}
 
         {kind==='vector'&&<View style={{gap:10}}>
           {vector?.id!==active.id?<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{accountMessage('lvLoadingVector','Loading vector preview…')}</Text>:

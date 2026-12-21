@@ -1,3 +1,4 @@
+import {uploadOfficeCopy,type SaveOfficeCopy} from './office-copy';
 import {visibleFiles,viewerQueue} from './photo-queue';
 import {scheduleOfflineExpiry} from './offline-file-index';
 import {localPreviewFile,type DeviceOfflineTrack} from './native-offline-music';
@@ -908,6 +909,19 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         fileNavigation.openFolder(id,name,ordinary);
       };
       const fileLine=[styles.finderRow,{borderColor:colors.line}];
+      const saveOfficeCopy:SaveOfficeCopy|undefined=folder&&files?.breadcrumbs.at(-1)?.id===folder&&(!offline||downloadsAllowed)?async source=>{
+        if(offline){
+          const owner=account.id;
+          if(!owner||!downloadsAllowed)throw Error('offlineDestination');
+          const {nativeUploadStore}=await import('./native-offline-music');
+          await enqueue(owner,nativeUploadStore(owner,token),folder,[source]);
+          return 'queued';
+        }
+        return uploadOfficeCopy(source,(file,done,fail)=>transfers.add([file],folder,api,()=>{
+          done();
+          void refreshFiles().catch(report);
+        },fail));
+      }:undefined;
       function acceptSources(sources:readonly import('./file-transfers').Source[]){
         if(!offline){transfers.add(sources,folder,api,()=>void refreshFiles().catch(report),report);return;}
         const owner=account.id;
@@ -1110,11 +1124,11 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           setFavoritesOnly(next);
           if(!files?.breadcrumbs.some(item=>item.secure||item.hidden))fileNavigation.viewMemory?.update(folder,{favoritesOnly:next});
         })}</View>}
-        {(!offline||offlineViewer)&&specializedLibrary&&folderKind&&<LibraryViewer downloads={downloadsAllowed?downloads:undefined} kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files"
+        {(!offline||offlineViewer)&&specializedLibrary&&folderKind&&<LibraryViewer onOfficeCopy={saveOfficeCopy} downloads={downloadsAllowed?downloads:undefined} kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files"
           request={offline&&offlineViewer?offlineViewer.request:api} offlineMedia={offline?offlineViewer?.media:undefined} offlineEdits={offline&&!!offlineViewer?.queuesEdits} canEdit={!busy&&!offline}
           selection={offline?null:selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
           onItemMenu={offline?undefined:item=>menuProps(item,false).onLongPress?.()}
-          onOpenPreview={fileNavigation.openPreview?(item,queueFavoritesOnly,queueItems)=>fileNavigation.openPreview!({previewDownloads:downloadsAllowed?downloads.preview:undefined,item,kind:folderKind,items:queueItems??files?.files??[],token,queueFavoritesOnly,
+          onOpenPreview={fileNavigation.openPreview?(item,queueFavoritesOnly,queueItems)=>fileNavigation.openPreview!({onOfficeCopy:saveOfficeCopy,previewDownloads:downloadsAllowed?downloads.preview:undefined,item,kind:folderKind,items:queueItems??files?.files??[],token,queueFavoritesOnly,
             draftFolder:folder&&files?.breadcrumbs.at(-1)?.id===folder&&!privateFileView?folder:undefined,
             musicLibraryId:(folderKind==='music'||folderKind==='recordings')&&folder&&
               files?.breadcrumbs.at(-1)?.id===folder&&

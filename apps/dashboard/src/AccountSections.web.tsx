@@ -1,3 +1,4 @@
+import {uploadOfficeCopy,type SaveOfficeCopy} from './office-copy';
 import {AppWindow as KindAppWindow,Box as KindBox,PenTool as KindPenTool,Sheet as KindSheet,Presentation as KindPresentation} from 'lucide-react';
 import SavedPhoto from './SavedPhoto.web';
 import {visibleFiles,viewerQueue} from './photo-queue';
@@ -639,6 +640,18 @@ export function FilesPage({
       default:return <Folder size={18}/>;
     }
   }
+  const saveOfficeCopy:SaveOfficeCopy|undefined=folder&&authorizedView&&(!offline||downloadsAllowed)?async source=>{
+    if(offline){
+      if(!offlineOwner||!downloadsAllowed)throw Error('offlineDestination');
+      const {webUploadStore}=await import('./offline-music.web');
+      await enqueue(offlineOwner,webUploadStore(offlineOwner),folder,[source]);
+      return 'queued';
+    }
+    return uploadOfficeCopy(source,(file,done,fail)=>transfers.add([file],folder,api,()=>{
+      done();
+      void load().catch(error=>setStatus(notice(error)));
+    },fail));
+  }:undefined;
   async function createLibraryFile(name:string,bytes:Uint8Array){
     const copy=new Uint8Array(bytes.byteLength);copy.set(bytes);
     const file=new globalThis.File([copy.buffer],name);
@@ -794,7 +807,7 @@ export function FilesPage({
         <LibraryViewer standalone offline={offline?offlineViewer:undefined} offlineDownloads={downloadsAllowed?downloads:undefined} kind={standalone.libraryKind} items={[standalone]} mediaBase="/account/files"
           apiPrefix="files" canEdit={false} onDownload={item=>offline?void saveLocalCopy(item):window.location.assign('/account/files/'+item.id)} onRefresh={load}/>
       </dialog>}
-      {libraryViewer&&folderKind&&<LibraryViewer
+      {libraryViewer&&folderKind&&<LibraryViewer onOfficeCopy={saveOfficeCopy}
         key={folder??'root'}
         draftMemory={viewMemory}
         draftFolder={folder&&authorizedView&&!privateView?folder:undefined}

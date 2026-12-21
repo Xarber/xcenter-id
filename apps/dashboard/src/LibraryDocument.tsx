@@ -1,3 +1,5 @@
+import OfficeCopyEditor from './OfficeCopyEditor';
+import type {CopyOptions} from './office-copy';
 import SlideDeck from './SlideDeck';
 import LibraryModel from './LibraryModel';
 import {Image,Pressable,ScrollView,Text,View} from 'react-native';
@@ -6,12 +8,14 @@ import {useLibraryDocument} from './library-document';
 import {useState} from 'react';
 import {accountMessage} from './account-locale';
 
-export default function LibraryDocument({path,request,colors}:{
+export default function LibraryDocument({path,request,colors,copy}:{
+  copy?:CopyOptions;
   path:string;
   request:Parameters<typeof useLibraryDocument>[1];
   colors:Pick<DashboardTheme,'ink'|'muted'|'accent'|'panel'|'line'|'danger'>;
 }){
   const {page,setPage,result,error,loading,thumbnails,showFrom}=useLibraryDocument(path,request);
+  const [editing,toggle]=useState(false);
   const [formulas,setFormulas]=useState(false);
   const [showNotes,setShowNotes]=useState(false);
   function button(label:string,destination:number,disabled:boolean){
@@ -22,8 +26,11 @@ export default function LibraryDocument({path,request,colors}:{
   return <View style={{gap:10}}>
     {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
     {!result&&loading&&<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{accountMessage('ldLoading','Loading preview…')}</Text>}
+    {result&&copy&&<OfficeCopyEditor options={copy} colors={colors}
+      request={(query,signal)=>request(path+'?'+query,undefined,'GET',signal)}
+      initial={result} editing={editing} toggle={toggle}/>}
     {result&&'triangles' in result&&<LibraryModel model={result} ink={colors.ink} accent={colors.accent}/>}
-    {result&&'rows' in result&&<>
+    {(!editing||!copy)&&result&&'rows' in result&&<>
       <ScrollView horizontal>{result.sheets.map((sheet,index)=>button(sheet,index,index===page))}</ScrollView>
       {result.formulas&&<Pressable accessibilityRole="button" onPress={()=>setFormulas(!formulas)}>
         <Text style={{color:colors.accent}}>{formulas?accountMessage('ldShowValues','Show values'):accountMessage('ldShowFormulas','Show formulas')}</Text>
@@ -38,7 +45,7 @@ export default function LibraryDocument({path,request,colors}:{
         </View>)}</View>
       </ScrollView></ScrollView>
     </>}
-    {result&&'paragraphs' in result&&<>
+    {(!editing||!copy)&&result&&'paragraphs' in result&&<>
       <SlideDeck slide={result} neighbors={thumbnails} go={setPage} showFrom={showFrom} failed={!!error}/>
       {!!result.speakerNotes?.length&&<>
         <Pressable accessibilityRole="button" accessibilityState={{expanded:showNotes}} onPress={()=>setShowNotes(!showNotes)}>

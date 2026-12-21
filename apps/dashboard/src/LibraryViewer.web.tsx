@@ -25,7 +25,7 @@ import LibraryThumbnail from './LibraryThumbnail';
 import type {OfflineViewerSource} from './offline-viewer.web';
 export type LibraryEntry={id:string;name:string;size:number;sha256?:string;favorite?:boolean;writable?:boolean};
 
-export default function LibraryViewer({standalone=false,kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onEntryMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineDownloads,draftMemory,draftFolder,offline}:{
+export default function LibraryViewer({onOfficeCopy,standalone=false,kind,items,mediaBase,apiPrefix,canEdit,selection,selectionWorking,onToggleSelect,onEntryMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateFile,onRefresh,persistentLibraryId,offlineDownloads,draftMemory,draftFolder,offline}:{
   standalone?:boolean;
   // Reads saved copies instead of the network while the device is offline.
   offline?:OfflineViewerSource;
@@ -37,6 +37,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
   onEntryMenu?:(item:LibraryEntry)=>HTMLAttributes<HTMLButtonElement>;
   onDownload:(item:LibraryEntry)=>void;onDelete?:(item:LibraryEntry)=>void;onReplace?:(item:LibraryEntry)=>void;
   onRename?:(item:LibraryEntry,name:string)=>Promise<unknown>;onShare?:(item:LibraryEntry)=>void;onMove?:(item:LibraryEntry)=>void;
+  onOfficeCopy?:import('./office-copy').SaveOfficeCopy;
   onCreateFile?:(name:string,bytes:Uint8Array)=>Promise<void>;onRefresh:()=>Promise<unknown>;
 }){
   const [selected,setSelected]=useState(()=>draftFolder?draftMemory?.lastDraft(draftFolder)??'':'');
@@ -906,7 +907,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
           </div>
         </div>}
 
-        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument key={active.id+'-'+previewVersion} path={apiPrefix+'/'+active.id} request={viewerRead}/>}
+        {(kind==='spreadsheets'||kind==='presentations'||kind==='models')&&<LibraryDocument copy={onOfficeCopy&&{name:active.name,save:onOfficeCopy}} key={active.id+'-'+previewVersion} path={apiPrefix+'/'+active.id} request={viewerRead}/>}
 
         {kind==='vector'&&<section aria-label={accountMessage('lvVectorPreview','Vector preview')} className="xc-stack">
           {vector?.id!==active.id?<p role="status">{accountMessage('lvLoadingVector','Loading vector preview…')}</p>:

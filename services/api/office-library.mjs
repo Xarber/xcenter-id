@@ -87,8 +87,22 @@ function openDocument(bytes,kind){
   return {...archive,document:parseXml(archive.member('content.xml'))};
 }
 
-function odfText(node){
-  return node.content.map(part=>typeof part==='string'?part:odfText(part)).join('');
+function odfText(node,limit=2000){
+  let text='';
+  function append(item){
+    if(item.name==='tab')text+='\t';
+    else if(item.name==='line-break')text+='\n';
+    else if(item.name==='s'){
+      const count=Number(item.attributes['text:c']??1);
+      if(Number.isSafeInteger(count)&&count>0)text+=' '.repeat(Math.min(limit-text.length,count));
+    }else for(const part of item.content){
+      if(text.length>=limit)break;
+      if(typeof part==='string')text+=part.slice(0,limit-text.length);
+      else append(part);
+    }
+  }
+  append(node);
+  return text;
 }
 
 function repeatCount(value){
@@ -113,7 +127,7 @@ function previewOds(bytes,selected){
       if(cells.length===columnLimit){truncated=true;break;}
       const attributes=cell.attributes;
       const count=repeatCount(attributes['table:number-columns-repeated']);
-      const display=descendants(cell,'p').map(odfText).join('\n')||attributes['office:string-value']||
+      const display=descendants(cell,'p').map(p=>odfText(p,2001)).join('\n')||attributes['office:string-value']||
         attributes['office:value']||attributes['office:date-value']||attributes['office:boolean-value']||'';
       const formula=attributes['table:formula']?.replace(/^[A-Za-z]+:/,'');
       const available=columnLimit-cells.length;

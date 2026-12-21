@@ -34,7 +34,8 @@ async function exercise(){
   const account={id:owner,profile:{username:'synthetic',givenName:'Sample',surname:'Account',hasPicture:false},passkeys:[],emails:[]};
   const library={id:folder,name:'Sheets',size:fixtures.reduce((sum,f)=>sum+f.size,0),kind:'spreadsheets'};
   let online=true,blocked=0,downloads=0;
-  const patches=[];
+  const patches=[],copies=[];
+  let upload;
   Object.defineProperty(navigator,'onLine',{get:()=>online});
   const transport=window.fetch.bind(window);
   window.fetch=async (url,options)=>{
@@ -44,6 +45,25 @@ async function exercise(){
     const path=target.pathname.slice(9);
     if(path==='file-container-preferences')return Response.json({showAll:true,developerRecords:false});
     if(path==='me')return Response.json({account,sessionExpiresAt:expires});
+    if(path==='files/uploads'&&options?.method==='POST'){
+      const body=JSON.parse(options.body);
+      if(body.queuedOwner!==owner||body.folder!==folder||body.name!=='book copy.ods'||upload)throw Error('Incorrect upload');
+      upload={id:'copy-id',size:body.size,received:0,chunkSize:512*1024};
+      return Response.json(upload);
+    }
+    if(path==='files/uploads/copy-id'){
+      if(options?.method==='PUT'){
+        const {position,content}=JSON.parse(options.body);
+        if(position!==upload.received)throw Error('Offset');
+        const binary=atob(content);
+        upload.bytes=(upload.bytes??'')+binary;
+        upload.received+=binary.length;
+      }else if(options?.method==='POST'){
+        if(upload.size!==upload.received)throw Error('Upload incomplete');
+        copies.push(upload.bytes);
+      }
+      return Response.json(upload);
+    }
     if(path==='files'){
       const child=target.searchParams.get('folder')===folder;
       return Response.json({indexOwner:owner,files:child?files:[],folders:child?[]:[library],breadcrumbs:child?[library]:[],
@@ -120,6 +140,21 @@ async function exercise(){
   }
   if([...document.querySelectorAll('.xc-library-viewer button')].some(el=>/^(Move|Delete|Rename|Share)\b/.test(el.getAttribute('aria-label')??'')))
     throw Error('account write controls offline');
+  // The actual offline grid editor must preserve edits across sheet changes and queue a copy.
+  const tool=label=>wait(label,()=>[...document.querySelectorAll('.xc-library-viewer [role="button"]')]
+    .find(el=>el.getAttribute('aria-label')===label||el.textContent.trim()===label));
+  (await tool('Edit a copy')).click();
+  const cell=()=>get('.xc-library-viewer textarea[aria-label="B1"]');
+  const input=await wait('worksheet editor',cell);
+  if(input.value!=='4')throw Error('wrong initial sheet');
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'Updated budget');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  (await tool('Budget')).click();
+  await wait('first sheet',()=>cell()?.value==='Cost');
+  (await tool('Totals')).click();
+  await wait('return to edited sheet',()=>cell()?.value==='Updated budget');
+  (await tool('Save copy')).click();
+  await wait('saved local copy',()=>!cell()&&get('.xc-library-viewer')?.textContent.includes('Waiting for connection'));
   // Offline text edits are saved on the device and sync after reconnecting.
   (await row('people.csv')).click();
   (await button('Edit file')).click();
@@ -136,6 +171,8 @@ async function exercise(){
   const original=fixtures.find(f=>f.name==='people.csv').sha256;
   const downloadsBefore=downloads;
   await wait('edit synced',()=>patches.length===1);
+  await wait('copy uploaded',()=>copies.length===1);
+  if(!copies[0].startsWith('PK')||!copies[0].includes('Updated budget')||!copies[0].includes('Tea'))throw Error('Workbook data loss');
   if(patches[0].text!==edited||patches[0].baseSha256!==original)throw Error('unexpected sync '+JSON.stringify(patches[0]));
   // The kept download is fetched again so a later offline visit shows the synced text.
   await wait('kept copy refreshed',()=>downloads>downloadsBefore);
@@ -190,7 +227,7 @@ chrome.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),55000);
 try{
   await result.promise;
-  console.log('Chrome passed offline viewers: worksheets and CSV render the same tables offline without requests, and an offline CSV edit syncs once with its base checksum after reconnecting, the open viewer saves again from the synced version, and the kept copy is refreshed for the next offline visit.');
+  console.log('Chrome passed offline viewers: worksheets and CSV render the same tables offline without requests, and an edited workbook copy and CSV edit sync once with its base checksum after reconnecting, the open viewer saves again from the synced version, and the kept copy is refreshed for the next offline visit.');
 }finally{
   clearTimeout(timer);
   chrome.kill();

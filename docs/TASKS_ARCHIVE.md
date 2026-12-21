@@ -9797,3 +9797,7 @@ Consolidation copied every missing dated section of the 501-line working list to
 ### 21 December 2026 · AUTHN-178 / 342 / 354–356 / 358
 
 7f0f712 adds a bound isolated manager, device enrollment and temporary scoped browser reads. Recovery and activation survived interrupted acknowledgments. 3926a8d adds transactional incremental DAV changes. 18b7478 adds bounded calendar projection and series warnings, and offline read-only directory details. Evidence is in [the integration report](reports/testing-2026-12-21.md). All three changes are development work. OAuth and production account custody are unchanged. Calendar and Contacts OS clients and native browsers remain to be tested.
+
+### 21 December 2026 · AUTHN-338–339 and 346
+
+The dashboard now saves edits to a separate OpenDocument spreadsheet or slide deck, using bounded previews and the existing file upload or local queue. Sources retain unsupported document features. Reopened two-sheet and two-slide examples with the API reader and tested an offline workbook edit and upload with synthetic Chrome data. [Behavior and limits](features/library-previews-and-sharing.md) and [test report](reports/testing-2026-12-21.md). Mobile, external Office interoperability and real uploads still require verification.
