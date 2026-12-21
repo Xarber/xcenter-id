@@ -9793,3 +9793,7 @@ Not verified: the share sheet on iOS and Android devices.
 f43e537 encrypts remaining connected app names and Internet Account labels, requires a correctly configured account key and extends the staging tool to legacy profiles. Synthetic multi-owner migration, rerun and integrity checks passed. No live profile database was changed. 80b1249 supports conditional retry receipts in future workflows. Source quality passed on [run 50889907404](https://github.com/Xarber/xcenter-id/actions/runs/50889907404) before f43e537.
 
 Consolidation copied every missing dated section of the 501-line working list to this ledger and checked each block against the result. The previous request for a re-run of only the failed stage is superseded by the producer constraints above. The previous recommendation to switch to asynchronous password verification and support discovery at the root was implemented in 8728e5f and 1f0c642. The disabled developer sandbox remains disabled.
+
+### 21 December 2026 · AUTHN-178 / 342 / 354–356 / 358
+
+7f0f712 adds a bound isolated manager, device enrollment and temporary scoped browser reads. Recovery and activation survived interrupted acknowledgments. 3926a8d adds transactional incremental DAV changes. 18b7478 adds bounded calendar projection and series warnings, and offline read-only directory details. Evidence is in [the integration report](reports/testing-2026-12-21.md). All three changes are development work. OAuth and production account custody are unchanged. Calendar and Contacts OS clients and native browsers remain to be tested.
