@@ -5,6 +5,9 @@
 // for loops, so a crafted file cannot make the server loop or allocate
 // without limit. Macros, embedded objects and encrypted files are not read.
 
+import {readBinarySlide} from './legacy-slide.mjs';
+import {builtinFormats,formatSpreadsheetNumber} from './number-format.mjs';
+
 const signature=Buffer.from([0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1]);
 const endOfChain=0xfffffffe,freeSector=0xffffffff;
 const maximumStream=32*1024*1024;
@@ -189,12 +192,20 @@ export function previewLegacyWorkbook(bytes,selected){
   const file=openCompoundFile(bytes);
   const stream=file.stream('Workbook');
   if(!stream)throw new Error(file.stream('Book')?'Excel 5.0 workbooks cannot be previewed.':'This file has no Excel workbook.');
-  const sheets=[],strings=[];
+  const sheets=[],strings=[],styles=[];
+  const formats=new Map(builtinFormats);
+  let date1904=false;
+  // Format the saved result, never the formula or external references.
+  function display(value,style){
+    const code=formats.get(styles[style]);
+    if(!code||code==='General'||!Number.isFinite(value))return number(value);
+    return formatSpreadsheetNumber(value,code,{date1904})??number(value);
+  }
   let sst=null;
   const readStrings=()=>{
     const reader=new Segments(sst.parts);
     for(let n=0;n<sst.total;n++){
-      try{strings.push(reader.string().slice(0,2000));}catch{break;}
+      try{strings.push(reader.string().slice(0,2001));}catch{break;}
     }
     sst=null;
   };
@@ -204,6 +215,15 @@ export function previewLegacyWorkbook(bytes,selected){
       readStrings();
     }
     if(type===0x002f)throw new Error('Encrypted workbooks cannot be previewed.');
+    if(type===0x0022&&data.length>=2)date1904=data.readUInt16LE(0)===1;
+    if(type===0x00e0&&styles.length<65536)styles.push(data.length>=4?data.readUInt16LE(2):undefined);
+    if(type===0x041e&&data.length>=5){
+      const index=data.readUInt16LE(0);
+      if(index>=164&&data.readUInt16LE(2)<=255){
+        try{formats.set(index,new Segments([data.subarray(2)]).string());}
+        catch{/* Ignore a damaged display format and retain the saved value. */}
+      }
+    }
     if(type===0x0085&&data.length>=8){
       // Worksheets only (type 0); hidden sheets are skipped as for XLSX.
       if(data[5]===0&&data[4]===0)sheets.push({offset:data.readUInt32LE(0),name:new Segments([data.subarray(6)]).string(1).slice(0,100)});
@@ -216,13 +236,14 @@ export function previewLegacyWorkbook(bytes,selected){
   const sheet=Number.isSafeInteger(selected)&&selected>=0&&selected<Math.min(sheets.length,100)?selected:0;
   const start=sheets[sheet].offset;
   if(start+4>stream.length||stream.readUInt16LE(start)!==0x0809)throw new Error('This worksheet is damaged.');
-  const rows=[],formulas={};
-  let truncated=false;
+  const rows=[];
+  let truncated=sheets.length>100;
   const put=(row,column,value)=>{
     if(row>=rowLimit||column>=columnLimit){truncated=true;return;}
     while(rows.length<=row)rows.push([]);
     const cells=rows[row];
     while(cells.length<column)cells.push('');
+    if(String(value).length>2000)truncated=true;
     cells[column]=String(value).slice(0,2000);
   };
   let pending=null,first=true;
@@ -233,13 +254,19 @@ export function previewLegacyWorkbook(bytes,selected){
     if(type===0x000a)break;
     if(!(type in minimum)||data.length<minimum[type])continue;
     const row=type===0x0207?0:data.readUInt16LE(0),column=type===0x0207?0:data.readUInt16LE(2);
+    if(type!==0x0207&&(row>=rowLimit||column>=columnLimit)){
+      truncated=true;pending=null;continue;
+    }
+    const style=type===0x0207?0:data.readUInt16LE(4);
     try{switch(type){
       case 0x00fd:put(row,column,strings[data.readUInt32LE(6)]??'');break;
-      case 0x0203:put(row,column,number(data.readDoubleLE(6)));break;
-      case 0x027e:put(row,column,number(rkValue(data.readInt32LE(6))));break;
+      case 0x0203:put(row,column,display(data.readDoubleLE(6),style));break;
+      case 0x027e:put(row,column,display(rkValue(data.readInt32LE(6)),style));break;
       case 0x00bd:{
         const last=data.readUInt16LE(data.length-2);
-        for(let c=column,at=4;c<=last&&at+6<=data.length-2;c++,at+=6)put(row,c,number(rkValue(data.readInt32LE(at+2))));
+        if(last>=columnLimit)truncated=true;
+        for(let c=column,at=4;c<columnLimit&&c<=last&&at+6<=data.length-2;c++,at+=6)
+          put(row,c,display(rkValue(data.readInt32LE(at+2)),data.readUInt16LE(at)));
         break;
       }
       case 0x0204:put(row,column,new Segments([data.subarray(6)]).string());break;
@@ -247,7 +274,7 @@ export function previewLegacyWorkbook(bytes,selected){
       case 0x0006:{
         // Cached results: a number, or a marker followed by a STRING record.
         if(data.length<14)break;
-        if(data.readUInt16LE(12)!==0xffff)put(row,column,number(data.readDoubleLE(6)));
+        if(data.readUInt16LE(12)!==0xffff)put(row,column,display(data.readDoubleLE(6),style));
         else if(data[6]===0)pending={row,column};
         else if(data[6]===1)put(row,column,data[8]?'TRUE':'FALSE');
         else if(data[6]===2)put(row,column,'#ERROR');
@@ -262,75 +289,10 @@ export function previewLegacyWorkbook(bytes,selected){
   return {sheets:sheets.slice(0,100).map(item=>item.name),sheet,rows,truncated};
 }
 
-function* pptRecords(data,offset=0,end=data.length,depth=0){
-  if(depth>16)throw new Error('This presentation is damaged.');
-  while(offset+8<=end){
-    const header=data.readUInt16LE(offset),type=data.readUInt16LE(offset+2),length=data.readUInt32LE(offset+4);
-    const body=offset+8;
-    if(body+length>end)throw new Error('This presentation is damaged.');
-    yield {version:header&0x0f,instance:header>>4,type,body,length,depth};
-    if((header&0x0f)===0x0f)yield* pptRecords(data,body,body+length,depth+1);
-    offset=body+length;
-  }
-}
-
-function textAtom(stream,record){
-  if(record.type===0x0fa0)return stream.subarray(record.body,record.body+record.length).toString('utf16le');
-  if(record.type===0x0fa8)return stream.subarray(record.body,record.body+record.length).toString('latin1');
-  return null;
-}
-const lines=text=>text.split(/[\r\v\n]/).map(line=>line.trim()).filter(Boolean);
-
 export function previewLegacyPresentation(bytes,selected){
   const file=openCompoundFile(bytes);
   const stream=file.stream('PowerPoint Document');
   if(!stream)throw new Error('This file has no PowerPoint presentation.');
   if(file.stream('EncryptedSummary'))throw new Error('Encrypted presentations cannot be previewed.');
-  let aspect=4/3;
-  const slides=[];
-  const persist=new Map();
-  let inSlides=false,listDepth=-1,current=null,count=0;
-  for(const record of pptRecords(stream)){
-    if(++count>500_000)throw new Error('This presentation is too large to preview.');
-    if(inSlides&&record.depth<=listDepth)inSlides=false;
-    if(record.type===0x03e9&&record.length>=8){
-      const width=stream.readInt32LE(record.body),height=stream.readInt32LE(record.body+4);
-      if(width>0&&height>0)aspect=Math.min(4,Math.max(.5,width/height));
-    }
-    // Later persist directories (incremental saves) replace earlier offsets.
-    if(record.type===0x1772){
-      for(let at=record.body,end=record.body+record.length;at+4<=end;){
-        const entry=stream.readUInt32LE(at),first=entry&0xfffff,total=entry>>>20;
-        at+=4;
-        for(let n=0;n<total&&at+4<=end;n++,at+=4)persist.set(first+n,stream.readUInt32LE(at));
-      }
-    }
-    // SlideListWithText (instance 0) lists slides in order with outline text.
-    if(record.type===0x0ff0&&record.instance===0){inSlides=true;listDepth=record.depth;continue;}
-    if(!inSlides)continue;
-    if(record.type===0x03f3&&record.length>=4){
-      current={reference:stream.readUInt32LE(record.body),text:[]};
-      slides.push(current);
-      continue;
-    }
-    const text=current&&current.text.length<100&&textAtom(stream,record);
-    if(text)current.text.push(...lines(text));
-  }
-  if(!slides.length)throw new Error('This presentation has no slides.');
-  const capped=slides.slice(0,200);
-  const slide=Number.isSafeInteger(selected)&&selected>=0&&selected<capped.length?selected:0;
-  const paragraphs=capped[slide].text.slice(0,100);
-  const seen=new Set(paragraphs);
-  // Text drawn in shapes is stored in the slide itself rather than the list.
-  const offset=persist.get(capped[slide].reference);
-  if(offset!==undefined&&offset+8<=stream.length&&stream.readUInt16LE(offset+2)===0x03ee){
-    const end=offset+8+stream.readUInt32LE(offset+4);
-    if(end>stream.length)throw new Error('This presentation is damaged.');
-    for(const record of pptRecords(stream,offset+8,end,1)){
-      if(paragraphs.length>=100)break;
-      const text=textAtom(stream,record);
-      if(text)for(const line of lines(text))if(!seen.has(line)){seen.add(line);paragraphs.push(line);}
-    }
-  }
-  return {slide,count:capped.length,paragraphs:paragraphs.slice(0,100).map(line=>line.slice(0,2000)),aspect,rectangles:[]};
+  return readBinarySlide(stream,selected);
 }

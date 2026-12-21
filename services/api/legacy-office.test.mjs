@@ -191,3 +191,75 @@ test('rejects odd mini-sector settings and reads negative RK values',()=>{
   const {rows}=previewLegacyWorkbook(compound([['Workbook',stream]]).bytes,0);
   assert.deepEqual(rows,[['-1.5'],['-0.25','-7']]);
 });
+
+test('BIFF8 applies stored display formats to doubles, formulas and individual RK cells, including the 1904 date system',()=>{
+  const globals=index=>Buffer.concat([
+    record(0x0809,Buffer.alloc(16)),record(0x0022,u16(1)),
+    ...[14,10,164,1].map(code=>record(0x00e0,Buffer.concat([u16(0),u16(code),Buffer.alloc(16)]))),
+    record(0x041e,Buffer.concat([u16(164),wide('"EUR "0.00')])),
+    record(0x0085,Buffer.concat([u32(index),Buffer.from([0,0,1,0,65])])),
+    record(0x000a),
+  ]);
+  const sheet=Buffer.concat([
+    record(0x0809,Buffer.alloc(16)),
+    record(0x0203,Buffer.concat([u16(0),u16(0),u16(0),f64(1)])),
+    record(0x0006,Buffer.concat([u16(0),u16(1),u16(1),f64(.125),Buffer.alloc(6)])),
+    record(0x027e,Buffer.concat([u16(1),u16(0),u16(2),u32((375<<2)|3)])),
+    record(0x00bd,Buffer.concat([u16(2),u16(0),u16(1),u32((56<<2)|3),u16(2),u32((75<<2)|3),u16(1)])),
+    record(0x0203,Buffer.concat([u16(3),u16(0),u16(230),f64(4.5)])),
+    record(0x0204,Buffer.concat([cell(4,0),wide('x'.repeat(2001))])),
+    record(0x000a),
+  ]);
+  const {bytes}=compound([['Workbook',Buffer.concat([globals(globals(0).length),sheet])]]);
+  const page=workbookPreview(bytes,'Sheet.xls',0);
+  assert.deepEqual(page.rows.slice(0,4),[['1904-01-02','12.50%'],['EUR 3.75'],['56.00%','EUR 0.75'],['4.5']]);
+  assert.equal(page.truncated,true);
+  assert.equal(page.rows[4][0].length,2000);
+});
+
+function legacySlide({unplaced=false,otherOwner=false}={}){
+  const slideReference=(reference,id)=>atom(0x03f3,Buffer.concat([u32(reference),Buffer.alloc(8),u32(id),u32(0)]));
+  const rect=(top,left,right,bottom)=>atom(0xf010,Buffer.concat([top,left,right,bottom].map(u16)));
+  const header=kind=>atom(0x0f9f,u32(kind));
+  const text=value=>atom(0x0fa0,Buffer.from(value,'utf16le'));
+  const box=(...records)=>atom(0xf00d,Buffer.concat(records));
+  const old=container(0x03e8,[container(0x0ff0,[slideReference(9,330),text('Deleted slide')])]);
+  const before=container(0x03e8,[atom(0x03e9,Buffer.concat([u32(8000),u32(4000),Buffer.alloc(32)])),
+    container(0x0ff0,[slideReference(1,270),header(0),text('Outline title')]),
+    container(0x0ff0,[slideReference(2,310)],2),
+  ]);
+  const slide=container(0x03ee,[
+    atom(0x03ef,Buffer.concat([Buffer.alloc(16),u32(310),Buffer.alloc(4)])),
+    container(0xf002,[container(0xf004,[
+      rect(400,2000,6000,1200),box(atom(0x0f9e,u32(0))),
+    ]),container(0xf004,[
+      atom(0xf00a,Buffer.alloc(8),3,2),atom(0xf00b,Buffer.concat([u16(0x0181),u32(0x886633)]),1,3),
+      rect(1600,800,4000,3000),box(header(1),text('Hello\rWorld')),
+    ]),...(unplaced?[container(0xf004,[box(text('Cannot be lost'))])]:[])]),
+  ]);
+  const notes=container(0x03f0,[
+    atom(0x03f1,u32(otherOwner?271:270)),
+    container(0xf004,[box(header(2),text('Speak clearly'))]),
+    container(0xf004,[box(header(4),text('Footer'))]),
+  ]);
+  const offset=old.length+before.length;
+  const persist=atom(0x1772,Buffer.concat([u32((2<<20)|1),u32(offset),u32(offset+slide.length)]));
+  return compound([['PowerPoint Document',Buffer.concat([old,before,slide,notes,persist])]]).bytes;
+}
+test('legacy slides use latest outline order, anchored text, direct RGB, ellipses and associated notes',async()=>{
+  const page=await presentationPreview(legacySlide(),0,'deck.ppt');
+  assert.equal(page.count,1);
+  assert.equal(page.aspect,2);
+  assert.deepEqual(page.paragraphs,['Outline title','Hello','World']);
+  assert.deepEqual(page.speakerNotes,['Speak clearly']);
+  assert.deepEqual(page.rectangles,[
+    {x:.25,y:.1,w:.5,h:.2,text:'Outline title',font:.075,bold:true},
+    {x:.1,y:.4,w:.4,h:.35,text:'Hello\nWorld',font:.045,bold:false,fill:'#336688',ellipse:true},
+  ]);
+});
+test('unpositioned legacy text keeps a readable fallback and other slides’ notes stay private',()=>{
+  const page=previewLegacyPresentation(legacySlide({unplaced:true,otherOwner:true}),0);
+  assert.deepEqual(page.rectangles,[]);
+  assert.deepEqual(page.paragraphs,['Outline title','Hello','World','Cannot be lost']);
+  assert.equal(page.speakerNotes,undefined);
+});

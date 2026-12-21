@@ -13,7 +13,7 @@ const utf8=new TextEncoder();
 const xmlHeader='<?xml version="1.0" encoding="UTF-8"?>';
 const schema='urn:oasis:names:tc:opendocument:xmlns:';
 const ns=['office','draw','presentation','style','table','text','svg','fo','manifest'].map(prefix=>{
-  const qualifier=prefix==='fo'?'xsl-fo-compatible':prefix==='svg'?'svg-compatible':prefix;
+  const qualifier=prefix==='draw'?'drawing':prefix==='fo'?'xsl-fo-compatible':prefix==='svg'?'svg-compatible':prefix;
   return ' xmlns:'+prefix+'="'+schema+qualifier+':1.0"';
 }).join('')+' xmlns:xlink="http://www.w3.org/1999/xlink"';
 function escape(value:string){

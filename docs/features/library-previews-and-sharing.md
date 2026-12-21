@@ -105,3 +105,9 @@ The dashboard generates a new OpenDocument file with a different name. The ODS c
 The writer in `apps/dashboard/src/office-copy.ts` creates a fresh package using fflate. It never unpacks input or reads another origin. It checks page counts, coordinates, image sources, XML and total payload limits before upload. The editor uses the library's existing quota-checked transfer. A saved ordinary library can queue an encrypted upload offline. Protected contents are unavailable offline. App containers and single-file previews do not route writes through this editor. Only a completed upload or a successful local queue write clears the editor on Save.
 
 In a full checkout, run `node apps/dashboard/scripts/check-office-roundtrip.mjs` to reopen synthetic ODS and ODP copies with the API reader. The dashboard's offline viewer browser check also edits a workbook across sheets with the network disconnected and verifies one copy on reconnect.
+
+### Legacy Office compatibility
+
+The Excel 97–2003 reader applies supported number formats to saved numeric cells and formula results, including the workbook date system. It never evaluates a formula. Oversized values make the preview incomplete and prevent an incomplete spreadsheet copy. Binary PowerPoint reads the newest outline, anchored text boxes, simple solid fills and ellipses. If there is text it cannot position, the reader retains the text view. Notes must refer to the current slide. Master placeholders, grouped shapes and embedded objects can still differ from the original.
+
+When LibreOffice and pdftotext are already available, run `node apps/dashboard/scripts/check-office-roundtrip.mjs --libreoffice` to check the rendered copies and the converted XLS and PPT using a temporary profile and synthetic fixtures.

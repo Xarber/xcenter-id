@@ -32,6 +32,7 @@ test('retains the heading and notes, restricts image sources and style attribute
   deck.pages[0].speakerNotes=['A & B'];
   const bytes=officeCopyBytes(deck);
   const xml=parse(bytes);
+  assert.ok(xml.includes('xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"'));
   assert.match(xml,/<presentation:notes>.*A &amp; B/);
   assert.doesNotMatch(xml,/bad=/);
   deck.pages[0].rectangles[0].preview='file:///not-allowed';

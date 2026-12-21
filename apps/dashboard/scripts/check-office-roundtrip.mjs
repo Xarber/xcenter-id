@@ -34,3 +34,40 @@ for(const expected of slides){
   assert.ok(image.preview?.startsWith('iVBORw0KGgo'));
 }
 console.log('Reopened both sheets and both slides, including displayed values, line breaks, positions, color, images and notes.');
+
+// Opt in with --libreoffice when an existing system installation is available.
+// The files below contain only the synthetic fixtures in this script.
+if(process.argv.includes('--libreoffice')){
+  const {mkdtempSync,writeFileSync,readFileSync,rmSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {pathToFileURL}=await import('node:url');
+  const {execFileSync}=await import('node:child_process');
+  const dir=mkdtempSync(join(tmpdir(),'xid-office-test-'));
+  try{
+    writeFileSync(join(dir,'Book.ods'),book);
+    writeFileSync(join(dir,'Slides.odp'),deck);
+    const convert=(ext,...sources)=>execFileSync('soffice',[
+      '-env:UserInstallation='+pathToFileURL(join(dir,'lo')).href,'--headless','--convert-to',ext,...sources
+    ],{cwd:dir,timeout:30000});
+    convert('pdf','Book.ods','Slides.odp');
+    const text=file=>execFileSync('pdftotext',['-layout',join(dir,file),'-'],{encoding:'utf8'}).split('\f');
+    const pages=text('Slides.pdf');
+    assert.match(pages[0],/Slide 1/);
+    assert.match(pages[1],/Slide 2/);
+    const tables=text('Book.pdf');
+    assert.match(tables[0],/=1\+1/);
+    assert.match(tables[1],/<Totals>/);
+    convert('ppt','Slides.odp');
+    convert('xls','Book.ods');
+    const replay=await presentationPreview(readFileSync(join(dir,'Slides.ppt')),1,'Slides.ppt');
+    assert.equal(replay.count,2);
+    // PPT stores the page size in whole master units.
+    assert.ok(Math.abs(replay.aspect-4/3) < .001);
+    if(process.env.DEBUG_OFFICE)console.log(JSON.stringify(replay).slice(0,800));
+    assert.ok(replay.paragraphs.includes('Slide 2'));
+    assert.ok(replay.rectangles.some(r=>r.text?.includes('Slide 2')));
+    assert.equal(workbookPreview(readFileSync(join(dir,'Book.xls')),'Book.xls',1).rows[0][3],rows[0][3]);
+    console.log('LibreOffice rendered both pages of each copy and the API read the converted XLS and PPT.');
+  }finally{rmSync(dir,{recursive:true,force:true});}
+}
