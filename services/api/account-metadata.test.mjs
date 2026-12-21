@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
-import {accountMetadata} from './account-metadata.mjs';
+import {accountMetadata,configuredProfileKey,readProfileEnvelope} from './account-metadata.mjs';
 
 test('account metadata keeps old labels readable and binds ciphertext to each record',()=>{
   const m=accountMetadata(randomBytes(32));
@@ -45,6 +45,10 @@ test('offline metadata staging requires a proven key, preserves input and skips 
   c.setAAD(Buffer.from(JSON.stringify(['authnjs.profile.v1','a','alice'])));
   const data=Buffer.concat([c.update('{}'),c.final()]);
   db.exec(`INSERT INTO accounts VALUES('a','fixture',0);
+    INSERT INTO accounts VALUES('b','fixture',0);
+    INSERT INTO identity_profiles VALUES('b','bob','Legacy','Last','adult');
+    INSERT INTO mail_credentials VALUES('first','a','Office',x'00',x'00',0,NULL);
+    INSERT INTO connected_apps VALUES('a','common','One',1),('b','common','Two',1);
     INSERT INTO account_sessions VALUES('session','a',0,1);
     INSERT INTO account_devices VALUES('one','session','Phone');
     INSERT INTO passkeys VALUES('p','a','Backup',x'00',0,'[]',0);
@@ -52,14 +56,71 @@ test('offline metadata staging requires a proven key, preserves input and skips 
   db.prepare("INSERT INTO identity_profiles VALUES('a','alice',?,'','')").run('profile-v1:'+Buffer.concat([nonce,c.getAuthTag(),data]).toString('base64url'));
   const directory=join(dir,'new');
   await assert.rejects(stageMetadata(database,directory,randomBytes(32)));
-  assert.deepEqual(await stageMetadata(database,directory,key),{passkeys:1,devices:1,events:1});
+  assert.deepEqual(await stageMetadata(database,directory,key),{profiles:1,passkeys:1,devices:1,clients:1,apps:2,events:1});
   await assert.rejects(stageMetadata(database,directory,key));
   assert.equal(db.prepare('SELECT label FROM passkeys').get().label,'Backup');
   const result=join(directory,'accounts.sqlite');
-  assert.deepEqual(await stageMetadata(result,join(dir,'again'),key),{passkeys:0,devices:0,events:0});
+  assert.deepEqual(await stageMetadata(result,join(dir,'again'),key),{profiles:0,passkeys:0,devices:0,clients:0,apps:0,events:0});
   const migrated=new DatabaseSync(result,{readOnly:true});
   const m=accountMetadata(key);
   assert.equal(m.readLabel('device','a','session',migrated.prepare('SELECT label FROM account_devices').get().label),'Phone');
   assert.equal(m.readActivity('a',migrated.prepare('SELECT * FROM account_activity').get()).subject,'An app');
+  assert.equal(m.readLabel('internet-account','a','first',migrated.prepare('SELECT label FROM mail_credentials').get().label),'Office');
+  for(const [owner,title] of [['a','One'],['b','Two']]){
+    const {label}=migrated.prepare('SELECT label FROM connected_apps WHERE owner=?').get(owner);
+    assert.notEqual(label,title);
+    assert.equal(m.readLabel('connected-app',owner,'common',label),title);
+  }
+  const profile=migrated.prepare("SELECT * FROM identity_profiles WHERE owner='b'").get();
+  assert.equal(profile.surname+profile.age_range,'');
+  assert.deepEqual(readProfileEnvelope(key,'b','bob',profile.given_name),{givenName:'Legacy',surname:'Last',ageRange:'adult'});
+  assert.throws(()=>readProfileEnvelope(key,'a','bob',profile.given_name));
+  assert.equal(db.prepare("SELECT given_name FROM identity_profiles WHERE owner='b'").get().given_name,'Legacy');
   migrated.close();
+  db.exec("UPDATE identity_profiles SET given_name='profile-v1:invalid' WHERE owner='b'");
+  const bad=join(dir,'incomplete');
+  await assert.rejects(stageMetadata(database,bad,key));
+  const {existsSync}=await import('node:fs');
+  assert.equal(existsSync(join(bad,'accounts.sqlite')),false);
+});
+
+test('account service refuses missing keys and stores app and Internet Account names only in sealed form',async t=>{
+  const {mkdtempSync,rmSync,existsSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {DatabaseSync}=await import('node:sqlite');
+  const {createAccounts}=await import('./accounts.mjs');
+  const {openMailCredentials}=await import('./mail-credentials.mjs');
+  const dir=mkdtempSync(join(tmpdir(),'xid-label-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const database=join(dir,'testing.sqlite'),origin='https://fixture.test';
+  for(const profileKey of [null,randomBytes(31),'a'.repeat(32)]){
+    assert.throws(()=>createAccounts({database,origin,profileKey}),/encryption key/);
+    assert.equal(existsSync(database),false);
+  }
+  const key=randomBytes(32);
+  const service=createAccounts({database,origin,profileKey:key});
+  const db=new DatabaseSync(database);
+  t.after(()=>db.close());
+  db.exec("INSERT INTO accounts VALUES('a','test',1)");
+  service.rememberApp('a','example','Demo app','grant');
+  assert.equal(service.linkedAppLabel('a','example'),'Demo app');
+  assert.equal(service.accountApps('a')[0].label,'Demo app');
+  assert.doesNotMatch(db.prepare('SELECT label FROM connected_apps').get().label,/Demo app/);
+  const clients=openMailCredentials(database,accountMetadata(key));
+  t.after(()=>clients.close());
+  const client=clients.create('a','Home tablet');
+  assert.doesNotMatch(db.prepare('SELECT label FROM mail_credentials').get().label,/Home tablet/);
+  assert.equal(clients.list('a')[0].label,'Home tablet');
+  const authOnly=openMailCredentials(database);
+  t.after(()=>authOnly.close());
+  assert.throws(()=>authOnly.create('a','Other device'),/encrypted storage/);
+  assert.equal(clients.revoke('a',client.id),true);
+});
+
+test('private configuration rejects a truncated or partially decoded profile key',()=>{
+  const profileKey=randomBytes(32).toString('hex');
+  for(const key of [null,undefined,'',profileKey.slice(2),profileKey+'zz',profileKey+'aa',Buffer.alloc(32)])
+    assert.throws(()=>configuredProfileKey({profileKey:key}),/private identity configuration/);
+  assert.equal(configuredProfileKey({profileKey}).toString('hex'),profileKey);
 });

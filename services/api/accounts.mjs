@@ -12,9 +12,9 @@ import { openEmailSignIn } from './email-signin.mjs';
 import {matchAdminQuery} from './admin-search.mjs';
 import {deviceCodePattern,deviceCookie,openNativeDeviceHandoff} from './native-device.mjs';
 import { openNativeSession } from './native-session.mjs';
-import {accountMetadata} from './account-metadata.mjs';
+import {accountMetadata,profileEnvelope,readProfileEnvelope} from './account-metadata.mjs';
 import { createPasskeyLabelResolver, passkeyLabel } from './passkey-label.mjs';
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { openEmailVerification } from './email-verification.mjs';
 import sharp from 'sharp';
 import {isUsername, ageRangeFromBirthday, validateProfile, validateUsername } from './identity-profile.mjs';
@@ -71,6 +71,7 @@ async function body(req, limit=65536) {
 }
 
 export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false,folderCredentialIds=()=>[] }) {
+  const metadata=accountMetadata(profileKey);
   const url = new URL(origin);
   const cleanupReceipts=new Map();
   function credentialCleanup(ids=[]){
@@ -144,7 +145,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     CREATE TABLE IF NOT EXISTS native_confirmations(code TEXT PRIMARY KEY, hash TEXT NOT NULL REFERENCES account_sessions(hash) ON DELETE CASCADE,
       expires INTEGER NOT NULL) STRICT;
   `);
-  const mailCredentials=openMailCredentials(database);
+  const mailCredentials=openMailCredentials(database,metadata);
   const inbound=openInboundVerification(database,{enabled:inboundVerification});
   const native = openNativeSession(db);
 
@@ -155,7 +156,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       CHECK(scheme IN ('authnjs-dashboard','xcenter-id'))
   ) STRICT;`);
   db.exec('CREATE TABLE IF NOT EXISTS email_signin_disabled(owner TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE) STRICT');
-  const emailSignIn=openEmailSignIn(db,{send:sendVerification,incoming:inboundVerification,secret:profileKey??randomBytes(32),
+  const emailSignIn=openEmailSignIn(db,{send:sendVerification,incoming:inboundVerification,secret:profileKey,
     eligible:(owner,address,method)=>available(owner)&&eligibleCodeAddress(owner,address)&&emailSignIn.selected(owner)===address&&emailSignIn.methodEnabled(owner,method),
     onLock:owner=>{
       q("INSERT OR IGNORE INTO account_restrictions VALUES(?,'locked')").run(owner);
@@ -171,9 +172,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const restriction=q('SELECT status FROM account_restrictions WHERE owner=?');
   const available=owner=>!!account.get(owner)&&!restriction.get(owner);
   const badges=owner=>({verified:q('SELECT verified FROM account_flags WHERE owner=?').get(owner)?.verified===1,admin:isAdmin({owner})});
-  const linkedAppBrand=app=>{
+  const linkedAppBrand=owner=>app=>{
     const brand=appBrand(app.client);
-    return {...app,label:brand?.name??app.label,icon:brand?.iconUrl??brand?.icon??null,verified:!!brand?.verified,description:brand?.description??''};
+    return {...app,label:brand?.name??metadata.readLabel('connected-app',owner,app.client,app.label),icon:brand?.iconUrl??brand?.icon??null,verified:!!brand?.verified,description:brand?.description??''};
   };
   db.exec('CREATE TABLE IF NOT EXISTS account_storage_resets(owner TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,since INTEGER NOT NULL) STRICT');
   const storageDefaults=openStorageDefaults(db);
@@ -181,31 +182,19 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const storageCapacity=owner=>storageOverride(owner)?.bytes??storageDefaults.at(q('SELECT since FROM account_storage_resets WHERE owner=?').get(owner)?.since??account.get(owner)?.created);
   const account = q('SELECT name,created FROM accounts WHERE id=?');
   const readProfile = q('SELECT username,given_name AS givenName,surname,age_range AS ageRange FROM identity_profiles WHERE owner=?');
-  if (profileKey && profileKey.length !== 32) throw new Error('Invalid profile encryption key');
-  const metadata=accountMetadata(profileKey);
-  const profileContext = (owner, username) => Buffer.from(JSON.stringify(['authnjs.profile.v1',owner,username]));
   function profile(owner) {
-    const row = readProfile.get(owner);
-    const prefix = 'profile-v1:';
-    if (!row) return undefined;
-    if (!row.givenName.startsWith(prefix)) return row;
-    const packed = Buffer.from(row.givenName.slice(prefix.length),'base64url');
-    const cipher = createDecipheriv('aes-256-gcm',profileKey,packed.subarray(0,12));
-    cipher.setAAD(profileContext(owner,row.username));
-    cipher.setAuthTag(packed.subarray(12,28));
-    const value = JSON.parse(Buffer.concat([cipher.update(packed.subarray(28)),cipher.final()]).toString());
+    const row=readProfile.get(owner);
+    if(!row)return undefined;
+    const value=readProfileEnvelope(profileKey,owner,row.username,row.givenName);
+    if(!value)return row;
     return { username:row.username, ...value, ageRange:ageRangeFromBirthday(value.birthday) ?? value.ageRange };
   }
   const profileBytes=q(`SELECT length(CAST(username AS BLOB))+length(CAST(given_name AS BLOB))+
     length(CAST(surname AS BLOB))+length(CAST(age_range AS BLOB)) AS bytes FROM identity_profiles WHERE owner=?`);
   function writeProfile(owner,{username,givenName,surname,ageRange,birthday,picture}) {
     requireCondition(profileKey,503,'Profile writing requires encrypted account storage.');
-    const nonce = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm',profileKey,nonce);
-    cipher.setAAD(profileContext(owner,username));
-    const data = Buffer.concat([cipher.update(JSON.stringify({givenName,surname,ageRange,birthday,picture})),cipher.final()]);
-    const envelope = Buffer.concat([nonce,cipher.getAuthTag(),data]).toString('base64url');
-    insertProfile.run(owner,username,'profile-v1:'+envelope,'','');
+    const sealed=profileEnvelope(profileKey,owner,username,{givenName,surname,ageRange,birthday,picture});
+    insertProfile.run(owner,username,sealed,'','');
   }
   const insertProfile = q(`INSERT INTO identity_profiles VALUES (?,?,?,?,?) ON CONFLICT(owner)
     DO UPDATE SET username=excluded.username,given_name=excluded.given_name,surname=excluded.surname,age_range=excluded.age_range`);
@@ -557,7 +546,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     }
     if (req.method === 'GET' && pathname === '/account/connected-apps') {
       requireCondition(active,401,'Sign in first.');
-      return {apps:q('SELECT client,label,updated FROM connected_apps WHERE owner=? ORDER BY updated DESC LIMIT 100').all(active.owner).map(linkedAppBrand)};
+      return {apps:q('SELECT client,label,updated FROM connected_apps WHERE owner=? ORDER BY updated DESC LIMIT 100').all(active.owner).map(linkedAppBrand(active.owner))};
     }
     if (req.method === 'GET' && pathname === '/account/devices') {
       requireCondition(active,401,'Sign in first.');
@@ -1204,7 +1193,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         created:q('SELECT created FROM accounts WHERE id=?').get(owner).created,
         devices:q('SELECT count(*) AS count FROM account_sessions WHERE owner=? AND expires>?').get(owner,now()).count,
         passkeys:keys.all(owner).length,
-        apps:q('SELECT client,label,updated FROM connected_apps WHERE owner=? ORDER BY updated DESC').all(owner).map(linkedAppBrand)};
+        apps:q('SELECT client,label,updated FROM connected_apps WHERE owner=? ORDER BY updated DESC').all(owner).map(linkedAppBrand(owner))};
     },
     createMailboxAlias(owner,candidate,client=null){
       requireCondition(available(owner)&&profile(owner),403,'Account unavailable.');
@@ -1227,7 +1216,12 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       return q('UPDATE mailbox_aliases SET active=? WHERE owner=? AND local=?').run(Number(enabled),owner,local).changes===1;
     },
     recordActivity,
-    linkedAppLabel:(owner,client)=>appBrand(client)?.name??q('SELECT label FROM connected_apps WHERE owner=? AND client=?').get(owner,client)?.label,
+    linkedAppLabel(owner,client){
+      const name=appBrand(client)?.name;
+      if(name!=null)return name;
+      const row=q('SELECT label FROM connected_apps WHERE owner=? AND client=?').get(owner,client);
+      return row&&metadata.readLabel('connected-app',owner,client,row.label);
+    },
     isAdministrator:req=>isAdmin(session(req)),
     deleteMailboxAlias(owner,local){
       db.exec('BEGIN IMMEDIATE');
@@ -1331,7 +1325,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     updateVisibility,
     accountApps(owner){
       return q('SELECT client,label,updated FROM connected_apps WHERE owner=? ORDER BY updated DESC,client')
-        .all(owner).map(linkedAppBrand).map(({client,label,verified})=>({client,label,verified}));
+        .all(owner).map(linkedAppBrand(owner)).map(({client,label,verified})=>({client,label,verified}));
     },
     overview(owner){
       if(!available(owner))return null;
@@ -1372,7 +1366,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         const prior=replacing?q('SELECT grant_id AS id FROM app_link_grants WHERE owner=? AND client=? ORDER BY rowid DESC').all(owner,client):[];
         requireCondition(!replacing||prior[0]?.id===replacing,409,'App authorization changed. Start again.');
         q(`INSERT INTO connected_apps VALUES(?,?,?,?) ON CONFLICT(owner,client)
-          DO UPDATE SET label=excluded.label,updated=excluded.updated`).run(owner,client,label,Date.now());
+          DO UPDATE SET label=excluded.label,updated=excluded.updated`).run(owner,client,metadata.label('connected-app',owner,client,label),Date.now());
         if(replacing){
           q('DELETE FROM app_link_grants WHERE owner=? AND client=?').run(owner,client);
           q('INSERT OR IGNORE INTO app_disconnects VALUES(?,?)').run(owner,client);

@@ -1,3 +1,4 @@
+import {accountMetadata} from './account-metadata.mjs';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
@@ -19,7 +20,7 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
     CREATE TABLE account_restrictions(owner);
     INSERT INTO accounts VALUES ('a'),('b');
     INSERT INTO identity_profiles VALUES ('alice','a'),('bob','b');`);
-  const credentials=openMailCredentials(database);
+  const credentials=openMailCredentials(database,accountMetadata(randomBytes(32)));
   const a=credentials.create('a','Phone');
   const b=credentials.create('b','Laptop');
   const dav=createHostedDav({database,key:randomBytes(32)});

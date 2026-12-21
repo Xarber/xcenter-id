@@ -20,7 +20,7 @@ test('punctuated usernames resolve through mailbox delivery and cannot use unsaf
   }
   const dir=mkdtempSync(join(tmpdir(),'xcenter-names-'));
   const database=join(dir,'accounts.sqlite');
-  createAccounts({database,origin:'https://id.example.test'});
+  createAccounts({profileKey:Buffer.alloc(32,71),database,origin:'https://id.example.test'});
   const db=new DatabaseSync(database);
   try{
     db.exec("INSERT INTO accounts VALUES('member','Fixture Member',0);");

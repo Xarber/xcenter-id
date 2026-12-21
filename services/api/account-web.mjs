@@ -1,3 +1,4 @@
+import {configuredProfileKey} from './account-metadata.mjs';
 import {mailboxHost,identityDomain} from './service-domains.mjs';
 import {createHostedDav} from './hosted-dav.mjs';
 import {createNativeApproval} from './native-approval.mjs';
@@ -65,6 +66,7 @@ const mobileUpdateRoutes=createMobileUpdateRoutes({
     :null
 });
 const configuration = process.env.AUTHNJS_OIDC_CONFIG ? JSON.parse(readFileSync(process.env.AUTHNJS_OIDC_CONFIG, 'utf8')) : null;
+const profileKey=configuredProfileKey(configuration);
 const sandbox=validateSandbox(configuration,process.env);
 const mailConfig = process.env.AUTHNJS_MAIL_CONFIG
   ? JSON.parse(readFileSync(process.env.AUTHNJS_MAIL_CONFIG,'utf8')) : null;
@@ -104,7 +106,7 @@ const accounts = createAccounts({
   canReceiveMail:!!mailConfig?.inboundDomains?.length,
   externalMail:!!mailConfig?.publicDelivery,
   inboundVerification:!!mailConfig?.inboundVerification,
-  profileKey: configuration ? Buffer.from(configuration.profileKey,'hex') : null,
+  profileKey,
   sendVerification: createVerificationMailer(mailConfig?.submission,mailLimits),
   origin: process.env.AUTHNJS_ACCOUNT_ORIGIN,
   database: join(process.env.AUTHNJS_DATA_DIR, 'accounts.sqlite'),
@@ -115,17 +117,17 @@ let nativeApproval;
 const state = process.env.AUTHNJS_DATA_DIR;
 const hostedDav=configuration&&!sandbox?createHostedDav({
   database:join(state,'accounts.sqlite'),
-  key:Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.hosted-dav.v1',32)),
+  key:Buffer.from(hkdfSync('sha256',profileKey,'','xcenter.hosted-dav.v1',32)),
 }):null;
 const storageVolumes=parseStorageVolumes(process.env.AUTHNJS_STORAGE_VOLUMES);
 const friends = configuration ? openFriends(join(state,'accounts.sqlite'),accounts.available) : null;
-const contactLinkKey=configuration?Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.friend-contact.v1',32)):null;
+const contactLinkKey=configuration?Buffer.from(hkdfSync('sha256',profileKey,'','xcenter.friend-contact.v1',32)):null;
 const friendRoutes = friends && createFriendRoutes({accounts,friends,onRequest:owner=>applicationData?.notifyAccount(owner,'friends'),onRemove:id=>davFriendLinks?.removeRelationship(id),
   contactReference:(owner,friend,relationship)=>createHmac('sha256',contactLinkKey)
     .update(JSON.stringify([owner,friend,relationship])).digest('hex'),
 });
 const davAccounts=hostedDav?openDavAccounts(join(state,'accounts.sqlite'),
-  Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.dav.v1',32)),origin):null;
+  Buffer.from(hkdfSync('sha256',profileKey,'','xcenter.dav.v1',32)),origin):null;
 async function davAppPermissions(owner,client,kind){
   const permissions=await provider?.connectedPermissions(owner,client);
   return permissions&&{
@@ -135,7 +137,7 @@ async function davAppPermissions(owner,client,kind){
   };
 }
 const davFriendLinks=configuration?openDavFriendLinks(join(state,'accounts.sqlite'),
-  Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.dav-friends.v1',32))):null;
+  Buffer.from(hkdfSync('sha256',profileKey,'','xcenter.dav-friends.v1',32))):null;
 const davFriendRoutes=davFriendLinks&&davAccounts&&friends&&createDavFriendRoutes({accounts,friends,
   collections:davAccounts,transport:hostedDav.transport,links:davFriendLinks,
 });
@@ -162,7 +164,7 @@ const accountFiles = configuration ? createAccountFiles({
   secureFoldersEnabled:()=>existsSync(join(state,'.secure-folders-enabled')),
   fileAccess:(token,scopes)=>provider?.fileAccess(token,scopes),
   database:join(state,'user-files.sqlite'),accounts,origin,
-  key:Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','authnjs.files.v1',32)),
+  key:Buffer.from(hkdfSync('sha256',profileKey,'','authnjs.files.v1',32)),
 }) : null;
 const registry = openRegistry(join(state, 'apps.sqlite'));
 const reviewApps=createAdminAppRoutes({accounts,registry});
@@ -198,7 +200,7 @@ const adminSearch=createAdminSearch({accounts,registry,mail,volumes:()=>storageV
 const adminUsers=createAdminUsers({accounts,registry,mail,containers:owner=>applicationData?.containers(owner)??[]});
 let provider;
 const applicationData=configuration?openApplicationData({path:join(state,'app-data.sqlite'),registry,accounts,
-  key:Buffer.from(hkdfSync('sha256',Buffer.from(configuration.profileKey,'hex'),'','xcenter.appdata.v1',32)),
+  key:Buffer.from(hkdfSync('sha256',profileKey,'','xcenter.appdata.v1',32)),
   friends,trackingAccess:(token,scopes)=>provider?.fileAccess(token,scopes),
   authenticate:token=>provider?.dataAccess(token,{native:true}),
   otherUsage:owner=>accountFiles.fileBytes(owner)+Object.values(otherStorage(owner,false)).reduce((sum,value)=>sum+value,0),

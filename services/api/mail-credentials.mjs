@@ -3,7 +3,7 @@ import {createHash,randomBytes,scrypt,scryptSync,timingSafeEqual,randomUUID} fro
 import {promisify} from 'node:util';
 import {DatabaseSync} from 'node:sqlite';
 const derive=promisify(scrypt);
-export function openMailCredentials(path){
+export function openMailCredentials(path,metadata){
  const db=new DatabaseSync(path);db.exec(`PRAGMA busy_timeout=3000;CREATE TABLE IF NOT EXISTS mail_credentials(id TEXT PRIMARY KEY,owner TEXT NOT NULL,label TEXT NOT NULL,salt BLOB NOT NULL,hash BLOB NOT NULL,created INTEGER NOT NULL,last_used INTEGER) STRICT;`);
  const rates=new Map();
  function begin(username,password,ip='unknown'){
@@ -34,11 +34,13 @@ export function openMailCredentials(path){
    }};
  }
  return {
-  list:owner=>db.prepare('SELECT id,label,created,last_used AS lastUsed FROM mail_credentials WHERE owner=? ORDER BY created DESC').all(owner),
+  list:owner=>db.prepare('SELECT id,label,created,last_used AS lastUsed FROM mail_credentials WHERE owner=? ORDER BY created DESC').all(owner)
+    .map(row=>({...row,label:metadata.readLabel('internet-account',owner,row.id,row.label)})),
   create(owner,label){if(typeof label!=='string'||!label.trim()||label.length>64||/[\p{Cc}\p{Cf}]/u.test(label))throw new Error('Name this app password.');
    if(db.prepare('SELECT count(*) AS n FROM mail_credentials WHERE owner=?').get(owner).n>=10)throw new Error('Revoke an old app password first.');
+   if(!metadata)throw Error('Internet Account management requires encrypted storage.');
    const password=randomBytes(32).toString('base64url'),salt=randomBytes(16),id=randomUUID();
-   db.prepare('INSERT INTO mail_credentials VALUES(?,?,?,?,?,?,NULL)').run(id,owner,label.trim(),salt,scryptSync(password,salt,32),Date.now());return {id,password};
+   db.prepare('INSERT INTO mail_credentials VALUES(?,?,?,?,?,?,NULL)').run(id,owner,metadata.label('internet-account',owner,id,label.trim()),salt,scryptSync(password,salt,32),Date.now());return {id,password};
   },
   revoke:(owner,id)=>db.prepare('DELETE FROM mail_credentials WHERE owner=? AND id=?').run(owner,id).changes===1,
   valid:(owner,id)=>!!db.prepare('SELECT 1 FROM mail_credentials c JOIN accounts a ON a.id=c.owner WHERE c.owner=? AND c.id=? AND NOT EXISTS(SELECT 1 FROM account_restrictions r WHERE r.owner=c.owner)').get(owner,id),

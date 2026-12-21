@@ -1,49 +1,63 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Run against an offline snapshot. Never replace or write to the source file.
-import {createDecipheriv} from 'node:crypto';
 import {DatabaseSync,backup} from 'node:sqlite';
-import {mkdirSync,readFileSync} from 'node:fs';
+import {mkdirSync,readFileSync,renameSync,chmodSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {accountMetadata} from './account-metadata.mjs';
+import {accountMetadata,configuredProfileKey,profileEnvelope,readProfileEnvelope} from './account-metadata.mjs';
 
 function verifyKey(db,key){
   const row=db.prepare("SELECT owner,username,given_name FROM identity_profiles WHERE given_name LIKE 'profile-v1:%' LIMIT 1").get();
-  if(!row)throw Error('An encrypted profile is required to verify the configured key.');
-  const packed=Buffer.from(row.given_name.slice(11),'base64url');
-  const cipher=createDecipheriv('aes-256-gcm',key,packed.subarray(0,12));
-  cipher.setAAD(Buffer.from(JSON.stringify(['authnjs.profile.v1',row.owner,row.username])));
-  cipher.setAuthTag(packed.subarray(12,28));
-  cipher.update(packed.subarray(28));
-  cipher.final();
+  if(!row||!readProfileEnvelope(key,row.owner,row.username,row.given_name))
+    throw Error('An encrypted profile is required to verify the configured key.');
 }
 
 export async function stageMetadata(source,directory,key){
+  const m=accountMetadata(key);
   const original=new DatabaseSync(source,{readOnly:true});
-  const target=join(directory,'accounts.sqlite');
+  // A failed migration must never appear under the name used by the API.
+  const target=join(directory,'.unverified.sqlite');
   try{
     verifyKey(original,key);
     mkdirSync(directory,{mode:0o700});
     await backup(original,target);
   }finally{original.close();}
+  chmodSync(target,0o600);
   const db=new DatabaseSync(target);
-  const counts={passkeys:0,devices:0,events:0};
+  const counts={profiles:0,passkeys:0,devices:0,clients:0,apps:0,events:0};
   try{
     verifyKey(db,key);
-    const m=accountMetadata(key);
-    db.exec('PRAGMA secure_delete=ON; BEGIN IMMEDIATE');
+    db.exec('PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; BEGIN IMMEDIATE');
+    const saveProfile=db.prepare("UPDATE identity_profiles SET given_name=?,surname='',age_range='' WHERE owner=?");
+    for(const row of db.prepare('SELECT * FROM identity_profiles').iterate()){
+      const {owner,username,given_name:givenName,surname,age_range:ageRange}=row;
+      if(readProfileEnvelope(key,owner,username,givenName)){
+        if(surname||ageRange)throw Error('Ambiguous encrypted profile. Review the offline copy.');
+        continue;
+      }
+      const fields={givenName,surname,ageRange};
+      const sealed=profileEnvelope(key,owner,username,fields);
+      if(JSON.stringify(readProfileEnvelope(key,owner,username,sealed))!==JSON.stringify(fields))
+        throw Error('Profile validation failed.');
+      saveProfile.run(sealed,owner);
+      counts.profiles++;
+    }
     for(const [kind,table,column,field,sql] of [
       ['passkey','passkeys','id','passkeys','SELECT id,owner,label FROM passkeys'],
-      ['device','account_devices','hash','devices','SELECT hash AS id,owner,label FROM account_devices JOIN account_sessions USING(hash)']
+      ['device','account_devices','hash','devices','SELECT hash AS id,owner,label FROM account_devices JOIN account_sessions USING(hash)'],
+      ['internet-account','mail_credentials','id','clients','SELECT id,owner,label FROM mail_credentials'],
+      ['connected-app','connected_apps','client','apps','SELECT client AS id,owner,label FROM connected_apps']
     ]){
-      const update=db.prepare('UPDATE '+table+' SET label=? WHERE '+column+'=?');
+      if(!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))continue;
+      const owned=table==='connected_apps';
+      const update=db.prepare('UPDATE '+table+' SET label=? WHERE '+column+'=?'+(owned?' AND owner=?':''));
       for(const row of db.prepare(sql).iterate()){
         const binding=[kind,row.owner,row.id];
         const plain=m.readLabel(...binding,row.label);
         if(plain!==row.label)continue;
         const sealed=m.label(...binding,plain);
         if(m.readLabel(...binding,sealed)!==plain)throw Error('Label validation failed.');
-        update.run(sealed,row.id);
+        if(update.run(sealed,row.id,...(owned?[row.owner]:[])).changes!==1)throw Error('Unexpected label count.');
         counts[field]++;
       }
     }
@@ -61,14 +75,15 @@ export async function stageMetadata(source,directory,key){
     if(db.prepare('PRAGMA foreign_key_check').get())throw Error('Inconsistent account references.');
     db.exec('COMMIT; VACUUM');
     if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok')throw Error('Integrity check failed.');
-    return counts;
   }finally{db.close();}
+  renameSync(target,join(directory,'accounts.sqlite'));
+  return counts;
 }
 
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
   process.umask(0o077);
   const [source,directory]=process.argv.slice(2);
   if(!source||!directory)throw Error('Provide an offline database snapshot and a new private directory.');
-  const {profileKey}=JSON.parse(readFileSync(process.env.AUTHNJS_OIDC_CONFIG,'utf8'));
-  console.log(await stageMetadata(source,directory,Buffer.from(profileKey,'hex')));
+  const configuration=JSON.parse(readFileSync(process.env.AUTHNJS_OIDC_CONFIG,'utf8'));
+  console.log(await stageMetadata(source,directory,configuredProfileKey(configuration)));
 }

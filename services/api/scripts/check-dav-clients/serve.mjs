@@ -16,7 +16,8 @@ const database=join(dir,'accounts.sqlite');
 const db=new DatabaseSync(database);
 db.exec(`CREATE TABLE accounts(id); CREATE TABLE identity_profiles(username,owner); CREATE TABLE account_restrictions(owner);
   INSERT INTO accounts VALUES ('a'); INSERT INTO identity_profiles VALUES ('alice','a');`);
-const credentials=openMailCredentials(database);
+const {accountMetadata}=await import(join(api,'account-metadata.mjs'));
+const credentials=openMailCredentials(database,accountMetadata(randomBytes(32)));
 const cred=credentials.create('a','DAV client test');
 const dav=createHostedDav({database,key:randomBytes(32)});
 const server=createServer((req,res)=>{

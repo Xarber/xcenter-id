@@ -16,7 +16,7 @@ test('only a recently authenticated administrator can change a quota',async()=>{
   const origin='https://id.example.test';
   const previous=process.env.AUTHNJS_ADMIN_ACCOUNT_IDS;
   process.env.AUTHNJS_ADMIN_ACCOUNT_IDS='admin-account';
-  const service=createAccounts({database,origin});
+  const service=createAccounts({profileKey:Buffer.alloc(32,71),database,origin});
   if(previous===undefined)delete process.env.AUTHNJS_ADMIN_ACCOUNT_IDS;
   else process.env.AUTHNJS_ADMIN_ACCOUNT_IDS=previous;
   const db=new DatabaseSync(database);
@@ -68,7 +68,7 @@ test('administrator account lists can page and filter beyond the legacy cap',asy
   const database=join(dir,'accounts.sqlite');
   const previous=process.env.AUTHNJS_ADMIN_ACCOUNT_IDS;
   process.env.AUTHNJS_ADMIN_ACCOUNT_IDS='list-owner';
-  const service=createAccounts({database,origin:'https://id.example.test'});
+  const service=createAccounts({profileKey:Buffer.alloc(32,71),database,origin:'https://id.example.test'});
   if(previous===undefined)delete process.env.AUTHNJS_ADMIN_ACCOUNT_IDS;
   else process.env.AUTHNJS_ADMIN_ACCOUNT_IDS=previous;
   const db=new DatabaseSync(database);
@@ -127,7 +127,7 @@ test('signup checks username availability before creating WebAuthn options', asy
   const dir=mkdtempSync(join(tmpdir(),'authnjs-signup-'));
   const database=join(dir,'accounts.sqlite');
   const origin='https://id.example.test';
-  const service=createAccounts({database,origin});
+  const service=createAccounts({profileKey:Buffer.alloc(32,71),database,origin});
   const db=new DatabaseSync(database);
   db.exec("INSERT INTO accounts VALUES ('owner','Synthetic owner',0); INSERT INTO identity_profiles VALUES ('owner','taken','Ada','Rossi','adult');");
   const server=createServer((req,res)=>void service.handle(req,res,req.url)).listen(0,'127.0.0.1');
@@ -253,7 +253,7 @@ test('live admin delegation, user verification and public profile flags enforce 
  const {createAdminUsers}=await import('./admin-users.mjs');
  const dir=mkdtempSync(join(tmpdir(),'xcenter-roles-')),database=join(dir,'accounts.sqlite'),origin='https://id.example.test';
  const previous=process.env.AUTHNJS_ADMIN_ACCOUNT_IDS;process.env.AUTHNJS_ADMIN_ACCOUNT_IDS='root';
- const accounts=createAccounts({database,origin});if(previous===undefined)delete process.env.AUTHNJS_ADMIN_ACCOUNT_IDS;else process.env.AUTHNJS_ADMIN_ACCOUNT_IDS=previous;
+ const accounts=createAccounts({profileKey:Buffer.alloc(32,71),database,origin});if(previous===undefined)delete process.env.AUTHNJS_ADMIN_ACCOUNT_IDS;else process.env.AUTHNJS_ADMIN_ACCOUNT_IDS=previous;
  const db=new DatabaseSync(database);db.exec("INSERT INTO accounts VALUES('root','Root',0),('member','Member',0);INSERT INTO identity_profiles VALUES('root','rootuser','Root','User','adult'),('member','fixture','Test','Member','adult')");
  for(const token of ['root','member'])db.prepare('INSERT INTO account_sessions VALUES(?,?,?,?)').run(createHash('sha256').update(token).digest('hex'),token,Date.now(),Date.now()+600000);
  const users=createAdminUsers({accounts,registry:{managed:()=>[],hasDeveloper:()=>false},mail:null});
@@ -337,7 +337,7 @@ test('explicit add-account intent permits passkey and email login while preservi
   const database=join(dir,'accounts.sqlite');
   const origin='https://id.example.test';
   const codes=[],destinations=[];
-  const service=createAccounts({database,origin,inboundVerification:true,sendVerification:async({address,code})=>{destinations.push(address);codes.push(code);}});
+  const service=createAccounts({profileKey:Buffer.alloc(32,71),database,origin,inboundVerification:true,sendVerification:async({address,code})=>{destinations.push(address);codes.push(code);}});
   const db=new DatabaseSync(database);
   db.exec("INSERT INTO accounts VALUES ('one','First',0),('two','Second',0); INSERT INTO identity_profiles VALUES ('one','firstuser','First','User','adult'),('two','seconduser','Second','User','adult'); INSERT INTO verified_emails VALUES ('two','seconduser@mail.xcenter.it',0),('two','second@example.test',1),('two','chosen@example.test',2); INSERT INTO passkeys VALUES ('c2Vjb25k','two','Test key',X'00',0,'[]',0);");
   const now=Date.now(),first='x'.repeat(43),otherBrowser='y'.repeat(43),second='z'.repeat(43);
@@ -403,7 +403,7 @@ test('native confirmation verifies the app account passkey independently of the 
   const dir=mkdtempSync(join(tmpdir(),'authnjs-native-admin-'));
   const database=join(dir,'accounts.sqlite');
   const origin='https://id.example.test';
-  const service=createAccounts({database,origin});
+  const service=createAccounts({profileKey:Buffer.alloc(32,71),database,origin});
   const db=new DatabaseSync(database);
   const now=Date.now();
   const digest=value=>createHash('sha256').update(value).digest();
@@ -553,7 +553,7 @@ test('email lock is account-wide and only verified passkeys or administrator rec
   const database=join(dir,'accounts.sqlite');
   const origin='https://id.example.test';
   const codes=[];
-  const service=createAccounts({database,origin,sendVerification:async item=>codes.push(item.code)});
+  const service=createAccounts({profileKey:Buffer.alloc(32,71),database,origin,sendVerification:async item=>codes.push(item.code)});
   const db=new DatabaseSync(database);
   const timestamp=Date.now();
   const digest=value=>createHash('sha256').update(value).digest();
@@ -613,7 +613,7 @@ test('revoked account and folder credentials produce one-use browser cleanup rec
   const dir=mkdtempSync(join(tmpdir(),'xid-credential-cleanup-'));
   const database=join(dir,'accounts.sqlite');
   const origin='https://id.example.test';
-  const service=createAccounts({database,origin,folderCredentialIds:owner=>owner==='member'?['fixture-folder']:[],folderCredentialUsed:id=>id==='fixture-folder'});
+  const service=createAccounts({profileKey:Buffer.alloc(32,71),database,origin,folderCredentialIds:owner=>owner==='member'?['fixture-folder']:[],folderCredentialUsed:id=>id==='fixture-folder'});
   const db=new DatabaseSync(database);
   const now=Date.now(),sessionToken='N'.repeat(43);
   const hash=createHash('sha256').update(sessionToken).digest('hex');

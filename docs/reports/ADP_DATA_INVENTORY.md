@@ -4,6 +4,10 @@ This inventory is step 1 of the Advanced Data Protection design in `docs/ADVANCE
 
 "Encrypted" below always means AES-256-GCM with a random 12-byte nonce, stored as `nonce ‖ tag ‖ ciphertext`. The AAD binds the row to the listed values. An attacker who swaps ciphertext between rows cannot get it accepted. The server holds every key except the protected vault's, so all "encrypted" data is readable by a running server and by anyone who has both a database copy and the config files.
 
+### 21 December follow-up
+
+The table below records the earlier audit. The account service now refuses missing or malformed profile keys before opening account storage. New connected-app and Internet Account labels use the existing metadata envelope with separate authenticated record kinds. Identifier lookups, grant checks, credential verification and revocation do not depend on reading names. Legacy profile, app and credential labels can now be migrated on a copy along with passkey, device and activity rows. See [the staging procedure](../ADVANCED_DATA_PROTECTION.md#rehearsing-a-server-metadata-migration). Production row counts and migration remain unverified. These changes address parts of gaps 3, 6, 8 and 12. They do not change who holds the server keys.
+
 ## Keys
 
 | Key | Loaded from | Derivation | Protects |

@@ -18,7 +18,7 @@ import {randomBytes} from 'node:crypto';
 test('inbound verification authenticates signed sender, code, full body and single use',async()=>{
   const directory=mkdtempSync(join(tmpdir(),'xcenter-inbound-'));
   const path=join(directory,'accounts.sqlite');
-  createAccounts({database:path,origin:'https://id.example.test'});
+  createAccounts({profileKey:Buffer.alloc(32,71),database:path,origin:'https://id.example.test'});
   const db=new DatabaseSync(path);
   db.exec("INSERT INTO accounts VALUES('owner','Fixture',0),('other','Other',0),('third','Third',0)");
   const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -126,7 +126,7 @@ test('authenticated local mail approval verifies the sender mailbox and the sele
   const directory=mkdtempSync(join(tmpdir(),'xcenter-local-login-'));
   const path=join(directory,'accounts.sqlite');
   const origin='https://id.example.test';
-  const accounts=createAccounts({database:path,origin,inboundVerification:true});
+  const accounts=createAccounts({profileKey:Buffer.alloc(32,71),database:path,origin,inboundVerification:true});
   const db=new DatabaseSync(path);
   try{
     db.exec("INSERT INTO accounts VALUES('target','Target',0),('sender','Sender',0),('other','Other',0); INSERT INTO identity_profiles VALUES('target','target','Target','User','adult'),('sender','sender','Sender','User','adult'),('other','other','Other','User','adult'); INSERT INTO verified_emails VALUES('target','sender@mail.xcenter.it',1);");
