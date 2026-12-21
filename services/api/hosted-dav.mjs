@@ -7,6 +7,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {SaxesParser} from 'saxes';
 import {openMailCredentials} from './mail-credentials.mjs';
 import {matchesFilter,UnsupportedFilter} from './dav-query.mjs';
+import {calendarSummary} from './calendar-summary.mjs';
 import {createDavSync} from './dav-sync.mjs';
 
 const formats={
@@ -303,8 +304,8 @@ export function createHostedDav({database,key}){
         if(/^(?:KIND|X-ADDRESSBOOKSERVER-KIND):group\s*$/mi.test(body))continue;
         cards.push({id:row.name,tag:row.tag,title:field(body,'FN')||field(body,'N'),email:field(body,'EMAIL'),phone:field(body,'TEL')});
       }else{
-        const event=body.match(/^BEGIN:VEVENT\r?\n([\s\S]*?)^END:VEVENT/im)?.[1];
-        if(event)cards.push({id:row.name,tag:row.tag,title:field(event,'SUMMARY'),start:field(event,'DTSTART'),end:field(event,'DTEND'),location:field(event,'LOCATION')});
+        const event=calendarSummary(body);
+        if(event)cards.push({id:row.name,tag:row.tag,...event});
       }
     }
     return cards.sort((a,b)=>(a.start??a.title).localeCompare(b.start??b.title));

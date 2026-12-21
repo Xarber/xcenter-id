@@ -1,4 +1,8 @@
 const en = {
+    dirRepeatPartial:"Open your calendar app to see all occurrences of complex events.",
+    dirRepeatEdit:"Edit events with exceptions in your calendar app.",
+    dirSeries:"Changes apply to the entire series. Edit dates in your calendar app.",
+    dirDeleteSeries:"Delete every occurrence of this event on all synced devices?",
     trackedItems:"Tracked items",
     addItem:"Add item",
     itemName:"Item name",
@@ -1114,6 +1118,10 @@ const en = {
 type Message = keyof typeof en;
 const catalogs:Record<string,Record<Message,string>> = {
   it:{
+    dirRepeatPartial:"Apri l’app Calendario per vedere tutte le ricorrenze degli eventi complessi.",
+    dirRepeatEdit:"Modifica gli eventi con eccezioni nell’app Calendario.",
+    dirSeries:"Le modifiche si applicano a tutta la serie. Modifica le date nell’app Calendario.",
+    dirDeleteSeries:"Eliminare tutte le ricorrenze da tutti i dispositivi sincronizzati?",
     trackedItems:"Oggetti monitorati",
     addItem:"Aggiungi oggetto",
     itemName:"Nome oggetto",
@@ -2224,6 +2232,10 @@ const catalogs:Record<string,Record<Message,string>> = {
     verifiedOther:'{count} email verificate',
     dirFailed:'Richiesta non riuscita.',dirNeedTitle:'Inserisci un titolo per l’evento.',dirNeedName:'Inserisci un nome.',dirEndAfter:'Scegli una fine successiva all’inizio.',dirToday:'Oggi',dirEventTitle:'Titolo dell’evento',dirFullName:'Nome completo',dirLocation:'Luogo',dirStarts:'Inizio',dirEnds:'Fine',dirAllDay:'Modifica gli orari di tutto il giorno o con fuso orario nella tua app calendario.',dirEmail:'Email',dirPhone:'Telefono',dirLinkedFriend:'Collegato all’amico @{name}',dirUnlink:'Scollega',dirLinkFriend:'Collega a un amico',dirPickFriend:'Scegli l’amico a cui appartiene questo contatto.',dirNoFriends:'Ancora nessun amico',dirTaken:'collegato altrove',dirNoBook:'Nessuna rubrica disponibile.',dirNoUid:'Questo contatto non ha un identificatore univoco.',dirLinkedTo:'Già collegato a @{name}.',dirNowLinked:'Collegato a @{name}.',dirUnlinked:'Scollegato da @{name}.',dirDeleteEvent:'Eliminare questo evento da tutti i dispositivi sincronizzati?',dirDeleteContact:'Eliminare questo contatto da tutti i dispositivi sincronizzati?',dirDelete:'Elimina',dirSave:'Salva',dirAddEvent:'+ Evento',dirAddContact:'+ Contatto',dirNoEvents:'Nessun evento in questo giorno',dirNoContacts:'Ancora nessun contatto',dirFriendTaken:'@{name} è collegato a un altro contatto. Scollegalo prima da lì.'},
   es:{
+    dirRepeatPartial:"Abre tu calendario para ver todas las repeticiones de eventos complejos.",
+    dirRepeatEdit:"Edita los eventos con excepciones en tu calendario.",
+    dirSeries:"Los cambios se aplican a toda la serie. Edita las fechas en tu calendario.",
+    dirDeleteSeries:"¿Eliminar todas las repeticiones en todos los dispositivos sincronizados?",
     trackedItems:"Objetos rastreados",
     addItem:"Añadir objeto",
     itemName:"Nombre del objeto",
@@ -3334,6 +3346,10 @@ const catalogs:Record<string,Record<Message,string>> = {
     verifiedOther:'{count} correos verificados',
     dirFailed:'No se pudo completar la solicitud.',dirNeedTitle:'Escribe un título para el evento.',dirNeedName:'Escribe un nombre.',dirEndAfter:'Elige un final posterior al inicio.',dirToday:'Hoy',dirEventTitle:'Título del evento',dirFullName:'Nombre completo',dirLocation:'Ubicación',dirStarts:'Empieza',dirEnds:'Termina',dirAllDay:'Edita los horarios de todo el día o con zona horaria en tu app de calendario.',dirEmail:'Correo',dirPhone:'Teléfono',dirLinkedFriend:'Vinculado al amigo @{name}',dirUnlink:'Desvincular',dirLinkFriend:'Vincular a un amigo',dirPickFriend:'Elige el amigo al que pertenece este contacto.',dirNoFriends:'Aún no tienes amigos',dirTaken:'vinculado a otro',dirNoBook:'No hay ninguna libreta de direcciones disponible.',dirNoUid:'Este contacto no tiene un identificador único.',dirLinkedTo:'Ya está vinculado a @{name}.',dirNowLinked:'Vinculado a @{name}.',dirUnlinked:'Desvinculado de @{name}.',dirDeleteEvent:'¿Eliminar este evento de todos los dispositivos sincronizados?',dirDeleteContact:'¿Eliminar este contacto de todos los dispositivos sincronizados?',dirDelete:'Eliminar',dirSave:'Guardar',dirAddEvent:'+ Evento',dirAddContact:'+ Contacto',dirNoEvents:'No hay eventos este día',dirNoContacts:'Aún no hay contactos',dirFriendTaken:'@{name} está vinculado a otro contacto. Desvincúlalo primero allí.'},
   fr:{
+    dirRepeatPartial:"Ouvrez votre calendrier pour voir toutes les occurrences des événements complexes.",
+    dirRepeatEdit:"Modifiez les événements avec exceptions dans votre calendrier.",
+    dirSeries:"Les modifications concernent toute la série. Modifiez les dates dans votre calendrier.",
+    dirDeleteSeries:"Supprimer toutes les occurrences sur tous les appareils synchronisés ?",
     trackedItems:"Objets suivis",
     addItem:"Ajouter un objet",
     itemName:"Nom de l’objet",
@@ -4444,6 +4460,10 @@ const catalogs:Record<string,Record<Message,string>> = {
     verifiedOther:'{count} adresses e-mail vérifiées',
     dirFailed:'La demande a échoué.',dirNeedTitle:'Saisissez un titre pour l’événement.',dirNeedName:'Saisissez un nom.',dirEndAfter:'Choisissez une fin après le début.',dirToday:'Aujourd’hui',dirEventTitle:'Titre de l’événement',dirFullName:'Nom complet',dirLocation:'Lieu',dirStarts:'Début',dirEnds:'Fin',dirAllDay:'Modifiez les horaires sur la journée ou avec fuseau horaire dans votre app de calendrier.',dirEmail:'E-mail',dirPhone:'Téléphone',dirLinkedFriend:'Lié à l’ami @{name}',dirUnlink:'Délier',dirLinkFriend:'Lier à un ami',dirPickFriend:'Choisissez l’ami auquel appartient ce contact.',dirNoFriends:'Pas encore d’amis',dirTaken:'lié ailleurs',dirNoBook:'Aucun carnet d’adresses disponible.',dirNoUid:'Ce contact n’a pas d’identifiant unique.',dirLinkedTo:'Déjà lié à @{name}.',dirNowLinked:'Lié à @{name}.',dirUnlinked:'Délié de @{name}.',dirDeleteEvent:'Supprimer cet événement de tous les appareils synchronisés ?',dirDeleteContact:'Supprimer ce contact de tous les appareils synchronisés ?',dirDelete:'Supprimer',dirSave:'Enregistrer',dirAddEvent:'+ Événement',dirAddContact:'+ Contact',dirNoEvents:'Aucun événement ce jour-là',dirNoContacts:'Pas encore de contacts',dirFriendTaken:'@{name} est lié à un autre contact. Déliez-le d’abord depuis celui-ci.'},
   de:{
+    dirRepeatPartial:"Öffne deine Kalender-App, um alle Wiederholungen komplexer Termine zu sehen.",
+    dirRepeatEdit:"Bearbeite Termine mit Ausnahmen in deiner Kalender-App.",
+    dirSeries:"Änderungen gelten für die gesamte Serie. Ändere die Daten in deiner Kalender-App.",
+    dirDeleteSeries:"Alle Wiederholungen auf allen synchronisierten Geräten löschen?",
     trackedItems:"Verfolgte Objekte",
     addItem:"Objekt hinzufügen",
     itemName:"Objektname",
@@ -5554,6 +5574,10 @@ const catalogs:Record<string,Record<Message,string>> = {
     verifiedOther:'{count} bestätigte E-Mail-Adressen',
     dirFailed:'Anfrage fehlgeschlagen.',dirNeedTitle:'Gib einen Titel für den Termin ein.',dirNeedName:'Gib einen Namen ein.',dirEndAfter:'Wähle ein Ende nach dem Beginn.',dirToday:'Heute',dirEventTitle:'Titel des Termins',dirFullName:'Vollständiger Name',dirLocation:'Ort',dirStarts:'Beginn',dirEnds:'Ende',dirAllDay:'Bearbeite ganztägige Termine oder Zeiten mit Zeitzone in deiner Kalender-App.',dirEmail:'E-Mail',dirPhone:'Telefon',dirLinkedFriend:'Mit Freund @{name} verknüpft',dirUnlink:'Verknüpfung lösen',dirLinkFriend:'Mit Freund verknüpfen',dirPickFriend:'Wähle den Freund, zu dem dieser Kontakt gehört.',dirNoFriends:'Noch keine Freunde',dirTaken:'anderswo verknüpft',dirNoBook:'Kein Adressbuch verfügbar.',dirNoUid:'Dieser Kontakt hat keine eindeutige Kennung.',dirLinkedTo:'Bereits mit @{name} verknüpft.',dirNowLinked:'Mit @{name} verknüpft.',dirUnlinked:'Verknüpfung mit @{name} gelöst.',dirDeleteEvent:'Diesen Termin von allen synchronisierten Geräten löschen?',dirDeleteContact:'Diesen Kontakt von allen synchronisierten Geräten löschen?',dirDelete:'Löschen',dirSave:'Speichern',dirAddEvent:'+ Termin',dirAddContact:'+ Kontakt',dirNoEvents:'Keine Termine an diesem Tag',dirNoContacts:'Noch keine Kontakte',dirFriendTaken:'@{name} ist mit einem anderen Kontakt verknüpft. Löse die Verknüpfung zuerst dort.'},
   pt:{
+    dirRepeatPartial:"Abra o calendário para ver todas as ocorrências de eventos complexos.",
+    dirRepeatEdit:"Edite eventos com exceções no calendário.",
+    dirSeries:"As alterações aplicam-se a toda a série. Edite as datas no calendário.",
+    dirDeleteSeries:"Excluir todas as ocorrências em todos os dispositivos sincronizados?",
     trackedItems:"Itens rastreados",
     addItem:"Adicionar item",
     itemName:"Nome do item",

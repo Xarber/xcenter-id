@@ -27,6 +27,8 @@ async function exercise(language){
   const shift=new Date().getDate()>25?-3:2;
   const state={
     calendar:[{id:'standup.ics',tag:'"1"',title:'Team standup',start:utc(at(0,9)),end:utc(at(0,10)),location:'Room 4'},
+      {id:'recurring.ics',title:'Design review',start:utc(at(-35,12)),end:utc(at(-35,13)),
+        repeat:{rule:'FREQ=WEEKLY;INTERVAL=5;COUNT=2',added:[],excluded:[],overrides:[],incomplete:false}},
       {id:'trip.ics',tag:'"1"',title:'Trip to Rome',start:ymd(at(shift,0))}],
     contacts:[{id:'ada.vcf',tag:'"1"',title:'Ada Lovelace',email:'ada@example.test'},
       {id:'grace.vcf',tag:'"1"',title:'Grace Hopper',phone:'+1 000 0000'}],
@@ -113,6 +115,12 @@ async function exercise(language){
     expect('the month grid selects today and dots event days',day(today)?.getAttribute('aria-pressed')==='true'&&day(plain)?.getAttribute('aria-pressed')==='false'&&dot(day(today))&&dot(day(trip))&&!dot(day(plain)));
     expect('calendar strings follow the language',!!findControl(t('Today','Heute'))&&!!findControl(t('+ Event','+ Termin')));
     fits('calendar');
+    await open('Design review');
+    expect('a later occurrence opens the series, with a scope warning',text().includes(t('Changes apply to the entire series.', 'Änderungen gelten für die gesamte Serie.')));
+    await press(t('Delete','Löschen'));
+    expect('delete identifies a whole series',text().includes(t('Delete every occurrence','Alle Wiederholungen')));
+    await press(t('Cancel','Abbrechen'));
+    await press(t('Cancel','Abbrechen'));
     await open('Team standup');
     await type(t('Event title','Titel des Termins'),'Team standup (moved)');
     await press(t('Save','Speichern'));

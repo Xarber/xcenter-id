@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import EventTime from './EventTime';
-import {useEffect,useState} from 'react';
+import {calendarMonth,localDay,type CalendarEntry} from './calendar-month';
+import {useEffect,useMemo,useState} from 'react';
 import {ActivityIndicator,Pressable,Text,TextInput,View} from 'react-native';
 import {accountLocale,accountMessage} from './account-locale';
 
 type Friend={id:string;username:string};
-type Entry={id:string;tag?:string;end?:string;title:string;start?:string;email?:string;phone?:string;location?:string};
+type Entry=CalendarEntry&{tag?:string;email?:string;phone?:string};
 function dateLabel(value:string){
   const match=/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)(Z)?)?$/.exec(value);
   if(!match)return value;
@@ -57,17 +58,15 @@ export default function DirectoryPage({kind,colors,request,cached,offline}:{
     setDraft(entry);ask(false);setLinks(undefined);setChoosing(false);setNotice('');setError('');
     if(entry?.id&&!calendar&&!offline)void loadLinks(entry.id).catch(()=>{});
   }
-  const pad=(n:number)=>String(n).padStart(2,'0');
   function parse(raw?:string){
     const value=raw?.replace(/^(....)(..)(..)T(..)(..)(..)(Z?)$/,'$1-$2-$3T$4:$5:$6$7');
     return value?new Date(value):new Date(NaN);
   }
   const stamp=(date:Date)=>date.toISOString().replace(/[-:]|\.\d{3}/g,'');
-  function localDay(date:Date){return date.getFullYear()+pad(date.getMonth()+1)+pad(date.getDate());}
   function eventDay(entry:Entry){return entry.start?.endsWith('Z')?localDay(parse(entry.start)):entry.start?.slice(0,8);}
   function choose(date:Date){
     pick(date);
-    if(calendar&&draft&&draft.start?.endsWith('Z')&&draft.end?.endsWith('Z')){
+    if(calendar&&draft&&!draft.repeat&&draft.start?.endsWith('Z')&&draft.end?.endsWith('Z')){
       const start=parse(draft.start),end=parse(draft.end);
       if(!Number.isFinite(+start))return;
       const duration=+end-+start;
@@ -159,8 +158,10 @@ export default function DirectoryPage({kind,colors,request,cached,offline}:{
   const year=day.getFullYear(),month=day.getMonth();
   const first=(new Date(year,month,1).getDay()+6)%7;
   const days=new Date(year,month+1,0).getDate();
-  const marked=new Set(items?.map(eventDay));
-  const visible=matches?.filter(entry=>!calendar||query.trim()||eventDay(entry)===localDay(day));
+  const view=useMemo(()=>calendarMonth(calendar&&items?items:[],year,month),[calendar,items,year,month]);
+  const visible=!calendar||query.trim()?matches:items&&(view.days.get(localDay(day))??[]);
+  const readOnly=offline||!!draft?.repeat?.readOnly;
+  const partialMessage=accountMessage('dirRepeatPartial','Open your calendar app to see all occurrences of complex events.');
   return <View style={{gap:12}}>
     {calendar&&<View style={{gap:8}}>
       <View style={row}>{button('‹',()=>pick(new Date(year,month-1,1)))}
@@ -173,17 +174,24 @@ export default function DirectoryPage({kind,colors,request,cached,offline}:{
           return n<1||n>days?<View key={i} style={{flex:1}}/>:<Pressable key={i} accessibilityRole="button" accessibilityState={{selected}} {...{'aria-pressed':selected}} accessibilityLabel={date.toLocaleDateString(accountLocale(),{dateStyle:'full'})}
             onPress={()=>choose(date)} style={{flex:1,alignItems:'center',justifyContent:'center',height:40,borderRadius:13,backgroundColor:selected?accent:'transparent'}}>
             <Text style={{fontWeight:'600',color:selected?'white':ink}}>{n}</Text>
-            {marked.has(localDay(date))&&<View style={{position:'absolute',bottom:3,width:5,height:5,borderRadius:3,backgroundColor:selected?'white':accent}}/>}
+            {view.days.has(localDay(date))&&<View style={{position:'absolute',bottom:3,width:5,height:5,borderRadius:3,backgroundColor:selected?'white':accent}}/>}
           </Pressable>;
         })}
       </View>)}
     </View>}
+    {!!view.partial.size&&<Text style={{color:muted}}>{partialMessage}</Text>}
     {!!error&&<Text accessibilityLiveRegion="polite" style={{color:'#df5555'}}>{error}</Text>}
     {!!notice&&<Text accessibilityLiveRegion="polite" style={{color:ink}}>{notice}</Text>}
-    {draft&&!offline?<View style={{gap:12,padding:14,borderWidth:1,borderColor:line,borderRadius:16}}>
+    {draft&&readOnly?<View style={{gap:10,padding:14,borderWidth:1,borderColor:line,borderRadius:16}}>
+      <Text accessibilityRole="header" selectable style={{color:ink,fontSize:18,fontWeight:'700'}}>{draft.title}</Text>
+      {!!draft.start&&<Text selectable style={{color:muted}}>{dateLabel(draft.start)}{draft.end?' – '+dateLabel(draft.end):''}</Text>}
+      {[draft.location,draft.email,draft.phone].map((value,index)=>value?<Text key={index} selectable style={{color:ink}}>{value}</Text>:null)}
+      {!!draft.repeat?.readOnly&&<Text style={{color:muted}}>{accountMessage('dirRepeatEdit','Edit events with exceptions in your calendar app.')}</Text>}
+      {button(accountMessage('back','Back'),()=>edit())}
+    </View>:draft?<View style={{gap:12,padding:14,borderWidth:1,borderColor:line,borderRadius:16}}>
       {field('title',calendar?accountMessage('dirEventTitle','Event title'):accountMessage('dirFullName','Full name'))}
       {calendar?<>{field('location',accountMessage('dirLocation','Location'))}
-        {draft.start?.endsWith('Z')&&draft.end?.endsWith('Z')?<>{time('start',accountMessage('dirStarts','Starts'))}{time('end',accountMessage('dirEnds','Ends'))}</>:<Text style={{color:muted}}>{accountMessage('dirAllDay','Edit all-day or zoned times in your calendar client.')}</Text>}</>:
+        {draft.repeat?<Text style={{color:muted}}>{accountMessage('dirSeries','Changes apply to the entire series. Edit dates in your calendar app.')}</Text>:draft.start?.endsWith('Z')&&draft.end?.endsWith('Z')?<>{time('start',accountMessage('dirStarts','Starts'))}{time('end',accountMessage('dirEnds','Ends'))}</>:<Text style={{color:muted}}>{accountMessage('dirAllDay','Edit all-day or zoned times in your calendar client.')}</Text>}</>:
         <>{field('email',accountMessage('dirEmail','Email'))}{field('phone',accountMessage('dirPhone','Phone'))}
           {!!draft.id&&!links&&<ActivityIndicator/>}
           {!!draft.id&&links?.owner&&<View style={{...row,flexWrap:'wrap'}}>
@@ -195,7 +203,7 @@ export default function DirectoryPage({kind,colors,request,cached,offline}:{
             <View style={{...row,flexWrap:'wrap'}}>{links.friends.map(f=><View key={f.id}>{button('@'+f.username+(links.taken.has(f.id)?' · '+accountMessage('dirTaken','linked elsewhere'):''),()=>link(f))}</View>)}
               {button(accountMessage('cancel','Cancel'),()=>setChoosing(false))}</View>
           </View>}</>}
-      {confirm?<><Text style={{color:ink}}>{calendar?accountMessage('dirDeleteEvent','Delete this event from all synced devices?'):accountMessage('dirDeleteContact','Delete this contact from all synced devices?')}</Text>
+      {confirm?<><Text style={{color:ink}}>{draft.repeat?accountMessage('dirDeleteSeries','Delete every occurrence of this event on all synced devices?'):calendar?accountMessage('dirDeleteEvent','Delete this event from all synced devices?'):accountMessage('dirDeleteContact','Delete this contact from all synced devices?')}</Text>
         <View style={row}>{button(accountMessage('cancel','Cancel'),()=>ask(false))}{button(accountMessage('dirDelete','Delete'),()=>save(true),false,true)}</View></>:
         <View style={{...row,flexWrap:'wrap'}}>{!!draft.id&&button(accountMessage('dirDelete','Delete'),()=>ask(true),false,true)}<View style={{flex:1}}/>{button(accountMessage('cancel','Cancel'),()=>edit())}{button(accountMessage('dirSave','Save'),()=>save(),true)}</View>}
     </View>:<>
@@ -204,16 +212,17 @@ export default function DirectoryPage({kind,colors,request,cached,offline}:{
         {!offline&&!pending&&button(calendar?accountMessage('dirAddEvent','+ Event'):accountMessage('dirAddContact','+ Contact'),add,true)}</View>
       {pending&&<ActivityIndicator/>}
       {visible?.length===0&&<Text style={{color:muted}}>{query?accountMessage('noMatches','No results'):calendar?accountMessage('dirNoEvents','No events on this day'):accountMessage('dirNoContacts','No contacts yet')}</Text>}
-      {visible?.map(item=><Pressable key={item.id} disabled={offline||pending} accessibilityRole="button" onPress={()=>{
-        if(calendar&&eventDay(item))pick(new Date(eventDay(item)!.replace(/^(....)(..)(..)$/,'$1-$2-$3T12:00:00')));
-        setQuery('');edit({...item});
+      {visible?.map(item=><Pressable key={item.id+'-'+item.start} disabled={pending&&!offline} accessibilityRole="button" onPress={()=>{
+        if(calendar&&query.trim()&&eventDay(item))pick(new Date(eventDay(item)!.replace(/^(....)(..)(..)$/,'$1-$2-$3T12:00:00')));
+        const source=items?.find(entry=>entry.id===item.id);
+        setQuery('');edit({...(!offline&&!item.repeat?.readOnly&&source?source:item)});
       }} style={{...row,paddingVertical:10,borderBottomWidth:1,borderColor:line}}>
         <View style={{width:38,height:38,backgroundColor:'#657fd629',borderRadius:19,alignItems:'center',justifyContent:'center'}}><Text style={{color:ink,fontWeight:'700'}}>{calendar?eventDay(item)?.slice(-2):item.title[0]?.toUpperCase()}</Text></View>
         <View style={{gap:4,flex:1}}>
           {item.start&&<Text style={{color:muted}}>{dateLabel(item.start)}</Text>}
           <Text selectable style={{color:ink,fontWeight:'600',fontSize:17}}>{item.title||item.email||item.id}</Text>
           <Text selectable style={{color:muted}}>{[item.location,item.email,item.phone].filter(Boolean).join(' · ')}</Text>
-        </View>{!offline&&<Text style={{color:muted,fontSize:21}}>›</Text>}
+        </View><Text style={{color:muted,fontSize:21}}>›</Text>
       </Pressable>)}
     </>}
   </View>;
