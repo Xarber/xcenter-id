@@ -4,7 +4,7 @@ import {lyricsLimit,openLyrics,parseLyrics} from './music-lyrics.mjs';
 import {exportLibraryArchive,importLibraryArchive,libraryArchiveEntries,libraryArchiveLimit} from './library-archive.mjs';
 import {renderModel} from './textured-model.mjs';
 import {modelPreviewLimit} from './model-library.mjs';
-import {officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
+import {wordPreview,officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
 import {vectorLimit,vectorPreview} from './vector-library.mjs';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { statfsSync } from 'node:fs';
@@ -531,7 +531,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(!await authorized()||guard())return json(res,404,{error:'File unavailable.'});
     const directory=readZipDirectory(content);
     if(directory.error)return json(res,422,{error:directory.error});
-    return json(res,200,{...directory,name:unpack(row,false).name});
+    return json(res,200,{...directory,name:unpack(row,false).name,documentText:wordPreview(content,unpack(row,false).name)});
   }
 
   // Ephemeral, video-only receiver capabilities.

@@ -1,3 +1,4 @@
+import ArchiveContents from './ArchiveContents';
 import VectorSurface from './VectorSurface';
 import PackageCard from './PackageCard';
 // SPDX-License-Identifier: AGPL-3.0-only
@@ -19,10 +20,5 @@ export default function SavedPreviewView({preview,colors,name}:{
   if(preview.type==='document')return <ScrollView><LibraryDocument path="saved" request={request} colors={colors}/></ScrollView>;
   if(preview.type==='vector')return <VectorSurface name={name} data={preview.image} accent={colors.accent}/>;
   if(preview.type==='apps')return <ScrollView><PackageCard name={name} info={preview.info} {...colors}/></ScrollView>;
-  const rows=preview.entries.map(entry=>[entry.name,entry.directory?'—':entry.size.toLocaleString()+' B']);
-  return <ScrollView>{rows.map(([label,value],i)=><View key={i} style={{flexDirection:'row',gap:12,
-    paddingVertical:12,borderBottomWidth:1,borderColor:colors.line}}>
-    <Text selectable style={{color:colors.ink,flex:1}}>{label}</Text>
-    <Text selectable style={{color:colors.muted,maxWidth:'60%'}}>{value}</Text>
-  </View>)}</ScrollView>;
+  return <ArchiveContents key={name} zip={preview} colors={colors}/>;
 }

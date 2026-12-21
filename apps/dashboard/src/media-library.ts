@@ -42,7 +42,7 @@ export function libraryAccept(kind?:string|null){
     case 'recordings':return 'audio/wav,audio/x-caf,audio/amr,audio/ogg,audio/webm,.wav,.caf,.amr,.opus,.weba';
     case 'notes':return 'text/plain,text/markdown,application/rtf,.txt,.md,.markdown,.rtf,.csv,.tsv,.log,.org';
     case 'pdfs':return 'application/pdf,.pdf';
-    case 'zip':return 'application/zip,application/x-zip-compressed,.zip';
+    case 'zip':return 'application/zip,application/x-zip-compressed,.zip,.docx,.odt';
     case 'apps':return '.exe,.msi,.appimage,.deb,.rpm,.apk,.aab,.ipa,.app,.pkg';
     case 'vector':return '.svg,.svgz,.eps,.dxf';
     case 'spreadsheets':return '.csv,.tsv,.xlsx,.ods,.xls,.xml';

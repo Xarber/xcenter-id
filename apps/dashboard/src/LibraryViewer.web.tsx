@@ -393,7 +393,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     return ()=>controller.abort();
   },[active?.id,kind,apiPrefix]);
 
-  const [zip,setZip]=useState<{entries:ZipEntry[];total:number}|null>(null);
+  const [zip,setZip]=useState<{entries:ZipEntry[];total:number;documentText?:string}|null>(null);
   const [zipError,setZipError]=useState('');
   useEffect(()=>{
     setCopied(false);
@@ -413,9 +413,9 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     setZip(null);setZipError('');
     const controller=new AbortController();
     void viewerRead(apiPrefix+'/'+active.id+'?zip=1',undefined,'GET',controller.signal)
-      .then((res:{entries?:ZipEntry[];total?:number;error?:string})=>{
+      .then((res:{entries?:ZipEntry[];total?:number;documentText?:string;error?:string})=>{
         if(controller.signal.aborted)return;
-        if(res.error)setZipError(res.error);else setZip({entries:res.entries??[],total:res.total??0});
+        if(res.error)setZipError(res.error);else setZip({documentText:res.documentText,entries:res.entries??[],total:res.total??0});
       })
       .catch(error=>{if(!controller.signal.aborted)setZipError(error instanceof Error?error.message:accountMessage('lvArchiveFailed','Could not read this archive.'));});
     return ()=>controller.abort();
@@ -919,7 +919,8 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
         </section>}
 
         {kind==='zip'&&<div className="xc-zip-viewer">
-          {zipError?<p role="alert">{zipError}</p>:!zip?<p>{accountMessage('lvReadingArchive','Reading archive…')}</p>:<>
+          {zipError?<p role="alert">{zipError}</p>:!zip?<p>{accountMessage('lvReadingArchive','Reading archive…')}</p>:zip.documentText?
+            <article className="xc-zip-scroll" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',lineHeight:1.6}}>{zip.documentText}</article>:<>
             <p className="xc-muted">{(zip.total===1?accountMessage('lvEntriesOne','{count} entry · archives are listed without being extracted.'):accountMessage('lvEntriesOther','{count} entries · archives are listed without being extracted.')).replace('{count}',String(zip.total))}</p>
             <div className="xc-zip-scroll">
               <table className="xc-zip-table">

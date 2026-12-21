@@ -83,7 +83,7 @@ export function offlineViewerAnswer(query:string,copy:OfflineViewerCopy):unknown
     return preview.image;
   }
   if(params.has('appInfo')&&preview?.type==='apps')return preview.info;
-  if(params.has('zip')&&preview?.type==='zip')return {entries:preview.entries,total:preview.total};
+  if(params.has('zip')&&preview?.type==='zip')return {entries:preview.entries,total:preview.total,...(preview.documentText?{documentText:preview.documentText}:{})};
   if((params.has('thumbnail')||params.has('preview'))&&copy.thumbnail)return {preview:copy.thumbnail};
   throw offlineMiss();
 }

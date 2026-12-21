@@ -1,3 +1,4 @@
+import ArchiveContents from './ArchiveContents';
 import PackageCard from './PackageCard';
 import VectorSurface from './VectorSurface';
 import DownloadMark from './DownloadMark';
@@ -16,7 +17,7 @@ import {accountHost} from './native-account';
 import NativePdfPreview from './NativePdfPreview';
 import type {PersistentMusicController} from './native-music';
 import {onOfflineEditsSynced} from './offline-edit-events';
-import {buildZipTree,durationLabel,highlightCodeLine,hasLibraryTextEditor,libraryLabel,libraryLabelInline,type CodeTokenType,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
+import {durationLabel,highlightCodeLine,hasLibraryTextEditor,libraryLabel,libraryLabelInline,type CodeTokenType,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {formatBytes} from './storage-summary';
 import {accountMessage} from './account-locale';
 import type {DashboardTheme} from './native-surfaces';
@@ -465,7 +466,7 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
   const [renamingInline,setRenamingInline]=useState(false);
   const [renameDraft,setRenameDraft]=useState('');
   const [renamingBusy,setRenamingBusy]=useState(false);
-  const [expandedZip,setExpandedZip]=useState<Set<string>>(()=>new Set());
+
   const [vector,setVector]=useState<{id:string;data?:VectorPreview;error?:string}>();
 
   useEffect(()=>{
@@ -494,13 +495,13 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
     return ()=>controller.abort();
   },[active?.id,kind,apiPathPrefix]);
 
-  const [zip,setZip]=useState<{entries:ZipEntry[];total:number}|null>(null);
+  const [zip,setZip]=useState<{entries:ZipEntry[];total:number;documentText?:string}|null>(null);
   const [zipError,setZipError]=useState('');
 
   useEffect(()=>{
     setCopied(false);
     if(copyTimer.current){clearTimeout(copyTimer.current);copyTimer.current=null;}
-    setExpandedZip(new Set());
+
     setRenamingInline(false);
   },[active?.id]);
   useEffect(()=>()=>{if(copyTimer.current)clearTimeout(copyTimer.current);},[]);
@@ -509,9 +510,9 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
     if(kind!=='zip'||!active){setZip(null);setZipError('');return;}
     setZip(null);setZipError('');
     let cancelled=false;
-    void request(apiPathPrefix+'/'+active.id+'?zip=1').then((res:{entries?:ZipEntry[];total?:number;error?:string})=>{
+    void request(apiPathPrefix+'/'+active.id+'?zip=1').then((res:{entries?:ZipEntry[];total?:number;documentText?:string;error?:string})=>{
       if(cancelled)return;
-      if(res.error)setZipError(res.error);else setZip({entries:res.entries??[],total:res.total??0});
+      if(res.error)setZipError(res.error);else setZip({documentText:res.documentText,entries:res.entries??[],total:res.total??0});
     }).catch(e=>{if(!cancelled)setZipError(e instanceof Error?e.message:accountMessage('lvArchiveFailed','Could not read this archive.'));});
     return ()=>{cancelled=true;};
   },[active?.id,kind,apiPathPrefix]);
@@ -1227,32 +1228,7 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
           minHeight:0,
           minWidth:0
         }}>
-          {zipError?<Text style={{color:colors.danger}}>{zipError}</Text>:!zip?<Text style={{color:colors.muted}}>{accountMessage('lvReadingArchive','Reading archive…')}</Text>:<>
-            <Text style={{color:colors.muted}}>{(zip.total===1?accountMessage('lvEntriesOne','{count} entry · archives are listed without being extracted.'):accountMessage('lvEntriesOther','{count} entries · archives are listed without being extracted.')).replace('{count}',String(zip.total))}</Text>
-            <ScrollView
-              style={mode==='preview'
-                ?{flex:1,minHeight:0,minWidth:0}
-                :{maxHeight:300}}
-              contentContainerStyle={{paddingBottom:8}}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator
-            >
-              {buildZipTree(zip.entries,expandedZip).map(row=>row.directory?<Pressable key={row.key} accessibilityRole="button" accessibilityState={{expanded:row.expanded}} onPress={()=>setExpandedZip(prev=>{const next=new Set(prev);if(next.has(row.path))next.delete(row.path);else next.add(row.path);return next;})} style={{flexDirection:'row',alignItems:'center',gap:6,paddingVertical:6,paddingLeft:row.depth*16,borderBottomWidth:1,borderBottomColor:colors.line}}>
-                <Ionicons name={row.hasChildren?(row.expanded?'chevron-down':'chevron-forward'):'remove-outline'} size={14} color={colors.muted}/>
-                <Ionicons name="folder-outline" size={16} color={colors.accent}/>
-                <View style={{flex:1}}>
-                  <Text numberOfLines={1} style={{color:colors.ink,fontFamily:'monospace',fontSize:12,fontWeight:'700'}}>{row.name}</Text>
-                  {row.modified&&<Text style={{color:colors.muted,fontSize:11}}>{row.modified.replace('T',' ')}</Text>}
-                </View>
-              </Pressable>:<View key={row.key} style={{flexDirection:'row',alignItems:'center',gap:6,paddingVertical:6,paddingLeft:row.depth*16+20,borderBottomWidth:1,borderBottomColor:colors.line}}>
-                <Ionicons name="document-outline" size={16} color={colors.accent}/>
-                <View style={{flex:1}}>
-                  <Text selectable numberOfLines={2} style={{color:colors.ink,fontFamily:'monospace',fontSize:12}}>{row.name}</Text>
-                  <Text style={{color:colors.muted,fontSize:11}}>{formatBytes(row.size)+' · '+formatBytes(row.compressedSize)+' compressed · '+row.method}{row.encrypted?' · encrypted':''}{row.modified?' · '+row.modified.replace('T',' '):''}</Text>
-                </View>
-              </View>)}
-            </ScrollView>
-          </>}
+          {zipError?<Text style={{color:colors.danger}}>{zipError}</Text>:!zip?<Text style={{color:colors.muted}}>{accountMessage('lvReadingArchive','Reading archive…')}</Text>:<ArchiveContents key={active.id} zip={zip} colors={colors} fullscreen={mode==='preview'}/>}
         </View>}
 
         {hasLibraryTextEditor(kind,active.name)&&(editing?<View style={{

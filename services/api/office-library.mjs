@@ -419,3 +419,31 @@ export async function presentationPreview(bytes,selected,name=''){
   return {slide,count:ordered.length,...(background?{background}:{}),paragraphs:slideParagraphs(document),aspect,rectangles,
     ...(speakerNotes.length?{speakerNotes}:{})};
 }
+// Read only the bounded main text part. Never follow package links or render markup.
+export function wordPreview(bytes,name){
+  if(!/\.(docx|odt)$/i.test(name)||bytes.length>officePreviewLimit)return;
+  try{
+    const odt=/\.odt$/i.test(name);
+    const root=odt?openDocument(bytes,'text').document:parseXml(openOffice(bytes,'word').member('word/document.xml'));
+    const body=children(root,'body')[0];
+    if(!body)return;
+    const paragraphs=[];
+    function append(node){
+      if(node.name==='p'||odt&&node.name==='h'){
+        if(paragraphs.length>=5000)throw Error('Too many paragraphs.');
+        paragraphs.push(inline(node));
+        return;
+      }
+      for(const child of node.children)append(child);
+    }
+    function inline(node){
+      if(node.name==='tab')return '\t';
+      if(['br','cr','line-break'].includes(node.name))return '\n';
+      if(odt&&node.name==='s')return ' ';
+      if(!odt&&node.name==='t')return node.text;
+      return node.content.map(part=>typeof part==='string'?(odt?part:''):inline(part)).join('');
+    }
+    append(body);
+    if(paragraphs.length)return paragraphs.join('\n\n');
+  }catch{/* Other packages retain the directory viewer. */}
+}

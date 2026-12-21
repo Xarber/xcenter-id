@@ -6,7 +6,7 @@ export type SavedPreview=
   |{type:'document';pages:DocumentPage[]}
   |{type:'vector';image:VectorPreview}
   |{type:'apps';info:ApplicationPackageInfo}
-  |{type:'zip';entries:ZipEntry[];total:number};
+  |{type:'zip';entries:ZipEntry[];total:number;documentText?:string};
 
 export const renderedMime='application/x-xid-rendered';
 export async function collectPreview(kind:string,name:string,request:(query:string)=>Promise<any>):Promise<SavedPreview|undefined>{
@@ -22,9 +22,9 @@ export async function collectPreview(kind:string,name:string,request:(query:stri
       if(image.mime!=='image/png')return;
       preview={type:'vector',image};
     }else if(kind==='zip'){
-      const {entries,total}=await request('zip=1');
+      const {entries,total,documentText}=await request('zip=1');
       if(!Array.isArray(entries))return;
-      preview={type:'zip',entries,total};
+      preview={type:'zip',entries,total,documentText};
     }else if(['presentations','spreadsheets','models'].includes(kind)){
       const pages:DocumentPage[]=[];
       let remaining=max;

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
 import sharp from 'sharp';
-import {workbookPreview,presentationPreview} from './office-library.mjs';
+import {wordPreview,workbookPreview,presentationPreview} from './office-library.mjs';
 import {acceptsLibraryText} from './library-text.mjs';
 import {previewModel} from './model-library.mjs';
 import {appPackageDetails,detectLibraryFile,readZipDirectory,readZipMember} from './libraries.mjs';
@@ -252,4 +252,13 @@ test('PowerPoint places text from an inherited template and preserves the slide 
   assert.equal(result.rectangles[0].x,.1);
   assert.equal(result.rectangles[0].text,'Hello');
   assert.equal(result.rectangles[0].bold,true);
+});
+
+test('word processor previews preserve paragraphs and ignore links and field instructions',()=>{
+  const doc=zipPackage({'word/document.xml':'<w:document><w:body><w:p><w:r><w:t>First</w:t><w:tab/><w:t>line</w:t></w:r></w:p><w:p><w:instrText>hidden</w:instrText><w:t>Second</w:t></w:p></w:body></w:document>'});
+  assert.equal(wordPreview(doc,'file.docx'),'First\tline\n\nSecond');
+  assert.equal(wordPreview(doc,'file.zip'),undefined);
+  const odt=zipPackage({mimetype:'application/vnd.oasis.opendocument.text','content.xml':'<document><body><text><h>Title</h><p>Hello <span>world</span></p></text></body></document>'});
+  assert.equal(wordPreview(odt,'file.odt'),'Title\n\nHello world');
+  assert.equal(wordPreview(zipPackage({'word/document.xml':'<!DOCTYPE bad><document/>'}),'invalid.docx'),undefined);
 });

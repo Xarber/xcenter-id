@@ -2,7 +2,7 @@ import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
 import {renderModel} from './textured-model.mjs';
 import {modelPreviewLimit} from './model-library.mjs';
-import {officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
+import {wordPreview,officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
 import {vectorLimit,vectorPreview} from './vector-library.mjs';
 import {createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID} from 'node:crypto';
 import {Readable} from 'node:stream';
@@ -462,7 +462,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           if(!await live())return respond(403,{error:'File authorization changed.'});
           const directory=readZipDirectory(content);
           if(directory.error)return respond(422,{error:directory.error});
-          return respond(200,{...directory,name:metadata.name});
+          return respond(200,{...directory,name:metadata.name,documentText:wordPreview(content,metadata.name)});
         }
         if(dashboard&&url.searchParams.get('media')==='1'&&isLibraryKind(parentKind)){
           const {transfer,metadata}=committed(row);
