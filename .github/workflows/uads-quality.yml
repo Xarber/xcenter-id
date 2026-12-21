@@ -44,7 +44,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npx expo install --check
-      - run: npm audit --audit-level=high
+      - run: npm audit --audit-level=moderate
   api:
     runs-on: ubuntu-latest
     defaults:
@@ -66,7 +66,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: node --test ../../packages/protected-storage/crypto.test.mjs
-      - run: npm audit --audit-level=high
+      - run: npm audit --audit-level=moderate
   desktop:
     runs-on: ubuntu-latest
     defaults:
@@ -98,4 +98,4 @@ jobs:
           bash -n scripts/plan-production-deployment.sh
           bash -n deploy/xcenter/production-readiness.sh
           node --check scripts/verify-production-dashboard.mjs
-      - run: npm audit --audit-level=high
+      - run: npm audit --audit-level=moderate

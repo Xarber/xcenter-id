@@ -495,3 +495,9 @@ Exercised the 48f35e6 batch in Chrome with synthetic data, at desktop width and 
 - New `apps/dashboard/scripts/check-directory-apps.mjs`: 20 steps, run at 1280 px in English and at 375 px in German.
 - Dashboard TypeScript clean, 146 tests passed. API 197 passed, 2 skipped (needs local ports). UADS validator passed (16 declarations). Chrome checks passed: directory apps, items/contacts, release summary, reconnect, offline viewers.
 - Still open: a connected CalDAV/CardDAV client, native Calendar and Contacts interactions, and a real address book with linked friends. No build or deployment.
+
+### 21 December 2026 · AUTHN-360 · In Progress
+
+Resolve the four reported dependency alerts before further queue work. Both lockfiles still select affected semver releases and the desktop builder also selects two affected minimatch versions. Verify clean installs, dependency resolution, existing tests and the release packager imports. Keep testing separate from release promotion.
+
+**AUTHN-360 · Verified on testing lockfiles.** Reanimated resolves semver 7.8.6. Desktop overrides target only the affected semver and minimatch ranges and select 7.8.6 and 11.0.10. Alerts 64, 65 and 67 were open on main. Alert 68 was auto-dismissed but its affected desktop dependency remained and is also patched here. No alerts were manually dismissed. All three npm audits returned zero findings. Node 24 clean installs without scripts, dependency resolution, dashboard typecheck, 149 dashboard tests and 421 desktop tests passed, including packaging matcher compatibility. Recheck Dependabot after the normal default-branch promotion.

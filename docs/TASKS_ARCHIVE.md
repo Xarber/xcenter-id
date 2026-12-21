@@ -9473,3 +9473,9 @@ Still not covered:
 - **346 / 353 · In Progress.** 41e51c7 prevents stale drafts overwriting each other, binds replay to account and folder, and acknowledges identical retries. Chrome passed offline viewer and reconnect exercises. Next check installed native replay and audit remaining untranslated surfaces.
 - **335–339 / 348 / 359 · In Progress.** 2556a80 and c5d92ef add DOCX/ODT text to live and saved previews. Verify device gestures and fullscreen playback, then finish the remaining format and editing gaps.
 - **178 · In Progress.** 8b27ac5 verifies restored snapshot bytes before marking migration progress. The profile writer now requires an encryption key. Production ADP remains gated on trusted-device key custody, enrollment, recovery and migration tests. No production data was migrated.
+
+### 21 December 2026 · AUTHN-360 · In Progress
+
+Resolve the four reported dependency alerts before further queue work. Both lockfiles still select affected semver releases and the desktop builder also selects two affected minimatch versions. Verify clean installs, dependency resolution, existing tests and the release packager imports. Keep testing separate from release promotion.
+
+**AUTHN-360 · Verified on testing lockfiles.** Reanimated resolves semver 7.8.6. Desktop overrides target only the affected semver and minimatch ranges and select 7.8.6 and 11.0.10. Alerts 64, 65 and 67 were open on main. Alert 68 was auto-dismissed but its affected desktop dependency remained and is also patched here. No alerts were manually dismissed. All three npm audits returned zero findings. Node 24 clean installs without scripts, dependency resolution, dashboard typecheck, 149 dashboard tests and 421 desktop tests passed, including packaging matcher compatibility. Recheck Dependabot after the normal default-branch promotion.
