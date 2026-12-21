@@ -57,4 +57,12 @@ DirectoryPage submits changes to the signed-in account routes. The hosted servic
 
 External DAV requests verify app passwords asynchronously. The same per-user and peer limits apply before the worker starts. Only a successful attempt releases its own rate-limit slot. The database checks the account, username, restriction and credential again as it records successful use, so revocation during verification takes effect immediately. No passwords or successful authentication results are cached.
 
-For automatic discovery, a PROPFIND on the HTTPS root redirects to the authenticated principal at `/dav/`. It advertises both home sets. Clients that do not follow redirects can use the explicit URLs above. Collections expose CalendarServer `getctag` based on their ordered names and ETags. Clients can skip an unchanged collection. A changed collection still needs an ETag comparison. Incremental `sync-collection` is not advertised.
+For automatic discovery, a PROPFIND on the HTTPS root redirects to the authenticated principal at `/dav/`. It advertises both home sets. Clients that do not follow redirects can use the explicit URLs above.
+
+## Incremental refresh
+
+The default address book and calendar advertise `DAV:sync-collection` and an opaque `DAV:sync-token` in collection properties. The CalendarServer collection tag is derived from that token. [RFC 6578](https://www.rfc-editor.org/rfc/rfc6578.html) clients can submit a depth-zero REPORT to either default collection. Use an empty token initially and the returned token on subsequent requests. Request `getetag` and optionally `address-data` or `calendar-data`. The two collections are flat, so both level 1 and infinite cover their immediate resources.
+
+A 207 response contains changed resources once, a 404 for each removed path and the next token. A 507 response **inside** the multistatus on the collection means to continue from that token. Pages respect positive client result limits and an 8 MiB data budget. A full listing retains its initial checkpoint so concurrent writes are replayed by the next delta. A 403 with `valid-sync-token` means to restart synchronization. Discard tokens when changing accounts or collections.
+
+All writes, including dashboard and delegated writes, update the journal in the same SQLite transaction. No-op uploads and failed preconditions do not advance it. The journal keeps 4,096 changes per owner and collection plus the starting token. It seals names under a separate associated-data context, retains no deleted bodies and is purged on account deletion. Changed objects use random ETags. Earlier content-derived tags remain valid until the object changes. Existing clients can continue using collection tags, PROPFIND and multiget.

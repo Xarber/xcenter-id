@@ -7,6 +7,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {SaxesParser} from 'saxes';
 import {openMailCredentials} from './mail-credentials.mjs';
 import {matchesFilter,UnsupportedFilter} from './dav-query.mjs';
+import {createDavSync} from './dav-sync.mjs';
 
 const formats={
   calendar:{root:'VCALENDAR',media:'text/calendar',namespace:'urn:ietf:params:xml:ns:caldav',
@@ -16,7 +17,7 @@ const formats={
 };
 const objectLimit=512*1024;
 const escape=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[char]));
-const etag=body=>'"'+createHash('sha256').update(body).digest('hex')+'"';
+const etag=()=>'"'+randomBytes(32).toString('hex')+'"';
 
 async function readBounded(req,max){
   const parts=[];
@@ -48,11 +49,13 @@ function requestXML(source){
     tags.push(node);
     if(tag.uri==='DAV:'&&tag.local==='href')href='';
   });
-  parser.on('text',text=>{
+  const append=text=>{
     if(href!==undefined)href+=text;
     const node=open.at(-1);
     if(node&&node.text.length<4096)node.text+=text;
-  });
+  };
+  parser.on('text',append);
+  parser.on('cdata',append);
   parser.on('closetag',tag=>{
     if(tag.uri==='DAV:'&&tag.local==='href'){hrefs.push(href.trim());href=undefined;}
     open.pop();
@@ -80,6 +83,7 @@ export function createHostedDav({database,key}){
       modified INTEGER NOT NULL, PRIMARY KEY(owner,kind,name)
     ) STRICT;`);
   const item=db.prepare('SELECT * FROM hosted_dav_objects WHERE owner=? AND kind=? AND name=?');
+  const metadata=db.prepare('SELECT name,tag,size,modified FROM hosted_dav_objects WHERE owner=? AND kind=? AND name=?');
   const list=db.prepare('SELECT name,tag,size,modified FROM hosted_dav_objects WHERE owner=? AND kind=? ORDER BY name');
   const quota=db.prepare('SELECT count(*) AS count,coalesce(sum(size),0) AS bytes FROM hosted_dav_objects WHERE owner=?');
   const put=db.prepare(`INSERT INTO hosted_dav_objects VALUES(?,?,?,?,?,?,?)
@@ -102,6 +106,7 @@ export function createHostedDav({database,key}){
     return Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]).toString('utf8');
   }
 
+  const sync=createDavSync({db,encrypt,decrypt});
   async function handle(req,res,path,internal){
     const send=(status,headers={},body)=>res.writeHead(status,{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}).end(body);
     if(path==='/.well-known/caldav'||path==='/.well-known/carddav'){
@@ -175,7 +180,10 @@ export function createHostedDav({database,key}){
           db.exec('ROLLBACK');return send(412);
         }
         if(req.method==='DELETE'){
-          if(row)remove.run(owner,kind,name);
+          if(row){
+            remove.run(owner,kind,name);
+            sync.record(owner,kind,name);
+          }
           db.exec('COMMIT');
           return send(row?204:404);
         }
@@ -184,8 +192,13 @@ export function createHostedDav({database,key}){
         if((!row&&usage.count>=2000)||usage.bytes-(row?.size??0)+size>64*1024*1024){
           db.exec('ROLLBACK');return send(507);
         }
-        const tag=etag(body);
+        if(row&&decrypt(row)===body){
+          db.exec('COMMIT');
+          return send(204,{ETag:row.tag});
+        }
+        const tag=etag();
         put.run(owner,kind,name,encrypt(owner,kind,name,body),tag,size,Date.now());
+        sync.record(owner,kind,name);
         db.exec('COMMIT');
         return send(row?204:201,{ETag:tag});
       }catch(error){db.exec('ROLLBACK');throw error;}
@@ -200,7 +213,14 @@ export function createHostedDav({database,key}){
 
     let rowsForRequest;
     const inventory=()=>rowsForRequest??=list.all(owner,kind);
-    const collectionTag=()=>createHash('sha256').update(JSON.stringify(inventory().map(row=>[row.name,row.tag]))).digest('hex');
+    const collectionProperties=()=>{
+      const token=sync.latest(owner,kind);
+      return '<cs:getctag xmlns:cs="http://calendarserver.org/ns/">'+createHash('sha256').update(token).digest('hex')+'</cs:getctag>'+
+        '<d:sync-token>'+token+'</d:sync-token><d:supported-report-set>'+
+        ['<d:sync-collection/>','<x:'+format.resource+'-query/>','<x:'+format.resource+'-multiget/>']
+          .map(report=>'<d:supported-report><d:report>'+report+'</d:report></d:supported-report>').join('')+
+        '</d:supported-report-set>';
+    };
     const properties=(type,row)=>{
       if(type==='item'){
         const data=req.method==='REPORT'&&xml.tags.some(tag=>tag.uri===format.namespace&&tag.local===format.data);
@@ -211,7 +231,7 @@ export function createHostedDav({database,key}){
       }
       return '<d:displayname>'+format.name+'</d:displayname><d:resourcetype><d:collection/>'+
         (type==='collection'?'<x:'+format.resource+'/>':'<d:principal/>')+'</d:resourcetype>'+
-        (type==='collection'?'<cs:getctag xmlns:cs="http://calendarserver.org/ns/">'+collectionTag()+'</cs:getctag>':'')+
+        (type==='collection'?collectionProperties():'')+
         '<d:current-user-principal><d:href>'+base+'</d:href></d:current-user-principal>'+
         '<x:'+format.home+'><d:href>'+base+'</d:href></x:'+format.home+'>'+
         (kind==='calendar'?'<x:supported-calendar-component-set><x:comp name="VEVENT"/></x:supported-calendar-component-set>':
@@ -225,6 +245,27 @@ export function createHostedDav({database,key}){
       output=response(href,name?'item':isHome?'home':'collection',existing());
       if(depth==='1'&&isHome)output+=response(collection,'collection');
       if(depth==='1'&&isCollection)for(const row of inventory())output+=response(collection+encodeURIComponent(row.name),'item',row);
+    }else if(isCollection&&xml.root?.uri==='DAV:'&&xml.root.local==='sync-collection'){
+      // Read changes and rendered resource versions from one snapshot.
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        const page=sync.report({owner,kind,root:xml.root,depth,inventory,data:format,
+          item:resource=>metadata.get(owner,kind,resource)});
+        if(page.status){
+          db.exec('ROLLBACK');
+          return send(page.status,{'Content-Type':'application/xml; charset=utf-8'},
+            page.error?'<d:error xmlns:d="DAV:"><d:'+page.error+'/></d:error>':undefined);
+        }
+        for(const row of page.rows){
+          const target=collection+encodeURIComponent(row.name);
+          output+=row.removed?'<d:response><d:href>'+escape(target)+'</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>':
+            response(target,'item',row);
+        }
+        if(page.more)output+='<d:response><d:href>'+collection+'</d:href><d:status>HTTP/1.1 507 Insufficient Storage</d:status>'+
+          '<d:error><d:number-of-matches-within-limits/></d:error></d:response>';
+        output+='<d:sync-token>'+page.token+'</d:sync-token>';
+        db.exec('COMMIT');
+      }catch(error){db.exec('ROLLBACK');throw error;}
     }else{
       if(!isCollection||xml.root?.uri!==format.namespace||
         ![format.resource+'-multiget',format.resource+'-query'].includes(xml.root.local))return send(403);
@@ -300,5 +341,10 @@ export function createHostedDav({database,key}){
     });
     return result.status;
   }
-  return {saveDashboard,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,removeOwner:owner=>purge.run(owner),close(){credentials.close();db.close();}};
+  function removeOwner(owner){
+    db.exec('BEGIN IMMEDIATE');
+    try{purge.run(owner);sync.purge(owner);db.exec('COMMIT');}
+    catch(error){db.exec('ROLLBACK');throw error;}
+  }
+  return {saveDashboard,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,removeOwner,close(){credentials.close();db.close();}};
 }
