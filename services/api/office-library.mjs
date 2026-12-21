@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {posix} from 'node:path';
-import {SaxesParser} from 'saxes';
+import {children,descendants,parseXml} from './office-xml.mjs';
+import {odpLayout,slideShapes,slideTable,slideImageReader} from './office-slide-layout.mjs';
 import sharp from 'sharp';
 import {readZipDirectory,readZipMember} from './libraries.mjs';
 import {isCompoundFile,previewLegacyPresentation,previewLegacyWorkbook} from './legacy-office.mjs';
@@ -10,40 +11,6 @@ export const officePreviewLimit=32*1024*1024;
 const xmlLimit=1024*1024;
 const rowLimit=200,columnLimit=40;
 const string=node=>node?.text??'';
-const children=(node,name)=>node?.children.filter(child=>child.name===name)??[];
-
-function parseXml(bytes){
-  if(!bytes||bytes.length>xmlLimit)throw new Error('Document metadata is missing or exceeds the preview limit.');
-  const document={children:[],text:'',content:[]};
-  const stack=[document];
-  let count=0;
-  const parser=new SaxesParser({xmlns:false});
-  parser.on('doctype',()=>{throw new Error('Document types are unsupported.');});
-  parser.on('opentag',tag=>{
-    if(++count>50000||stack.length>48)throw new Error('Document XML exceeds the preview limit.');
-    const node={name:tag.name.split(':').at(-1),attributes:tag.attributes,text:'',children:[],content:[]};
-    stack.at(-1).children.push(node);
-    stack.at(-1).content.push(node);
-    stack.push(node);
-  });
-  const add=content=>{stack.at(-1).text+=content;stack.at(-1).content.push(content);};
-  parser.on('text',add);
-  parser.on('cdata',add);
-  parser.on('closetag',()=>stack.pop());
-  parser.write(new TextDecoder('utf-8',{fatal:true}).decode(bytes)).close();
-  return document.children[0];
-}
-
-function descendants(node,name){
-  const found=[];
-  function walk(item){
-    if(item.name===name)found.push(item);
-    for(const child of item.children)walk(child);
-  }
-  if(node)walk(node);
-  return found;
-}
-
 function openOffice(bytes,root){
   if(bytes.length>officePreviewLimit)throw new Error('This document exceeds the 32 MB preview limit.');
   const {entries,error}=readZipDirectory(bytes,{includeLocations:true});
@@ -272,7 +239,8 @@ function slideLayout(shape,width,height){
   const offset=children(transform,'off')[0]?.attributes;
   const size=children(transform,'ext')[0]?.attributes;
   const values=[Number(offset?.x)/width,Number(offset?.y)/height,Number(size?.cx)/width,Number(size?.cy)/height];
-  if(values.some(value=>!Number.isFinite(value)||Math.abs(value)>4)||values[2]<=0||values[3]<=0)return null;
+  // Group coordinates can exceed page dimensions. Bound them after projection.
+  if(values.some(value=>!Number.isFinite(value))||values[2]<=0||values[3]<=0)return null;
   const [x,y,w,h]=values;
   return {x,y,w,h};
 }
@@ -282,8 +250,8 @@ function slideParagraphs(node,limit=100){
     .map(item=>descendants(item,'t').map(string).join('').slice(0,2000)).filter(Boolean);
 }
 
-function previewOdp(bytes,selected){
-  const {document}=openDocument(bytes,'presentation');
+async function previewOdp(bytes,selected){
+  const {document,member}=openDocument(bytes,'presentation');
   const pages=children(descendants(document,'presentation')[0],'page').slice(0,200);
   const slide=indexWithin(selected,pages.length);
   const page=pages[slide];
@@ -291,7 +259,7 @@ function previewOdp(bytes,selected){
   const paragraphs=page.children.filter(node=>node!==notes)
     .flatMap(node=>descendants(node,'p')).slice(0,100).map(node=>odfText(node).slice(0,2000)).filter(Boolean);
   const speakerNotes=descendants(notes,'p').slice(0,50).map(node=>odfText(node).slice(0,2000)).filter(Boolean);
-  return {slide,count:pages.length,paragraphs,aspect:16/9,rectangles:[],
+  return {slide,count:pages.length,paragraphs,...await odpLayout(document,page,member,odfText),
     ...(speakerNotes.length?{speakerNotes}:{})};
 }
 
@@ -342,7 +310,7 @@ export async function presentationPreview(bytes,selected,name=''){
   const width=positive(size?.cx,12192000),height=positive(size?.cy,6858000);
   const aspect=Math.min(4,Math.max(.5,width/height));
   const rectangles=[];
-  const shapes=descendants(document,'spTree')[0]?.children.slice(0,100)??[];
+  const shapes=slideShapes(descendants(document,'spTree')[0],width,height);
   const linked=relationships(location.slice(4));
   // Slide placeholders inherit coordinates from the slide layout and master.
   function inherited(links,folder){
@@ -377,9 +345,10 @@ export async function presentationPreview(bytes,selected,name=''){
     const title=/title/i.test(ph.type??'');
     return {x:.06,w:.88,y:title ? .06 : .26,h:title ? .18 : .65};
   }
-  let images=0;
-  for(const shape of shapes){
-    const bounds=boundsFor(shape);
+  const image=slideImageReader(member);
+  for(const {shape,project} of shapes){
+    if(rectangles.length>=240)break;
+    const bounds=project(boundsFor(shape));
     if(!bounds)continue;
     if(shape.name==='sp'){
       const text=slideParagraphs(shape,25).join('\n');
@@ -389,22 +358,16 @@ export async function presentationPreview(bytes,selected,name=''){
       const title=/title/i.test(ph?.type??'');
       const ink=color(run)??(background&&palette.get('dk1'));
       const font=Math.min(.35,Math.max(.012,Number(run?.attributes.sz)*127/height||(title ? .085 : .05)));
-      const align=({ctr:'center',r:'right',l:'left'})[descendants(shape,'pPr')[0]?.attributes.algn]??(ph?.type==='ctrTitle'?'center':'left');
+      const alignment=descendants(shape,'pPr')[0]?.attributes.algn;
+      const align=alignment==='ctr'||(!alignment&&ph?.type==='ctrTitle')?'center':alignment==='r'?'right':'left';
       if(text||fill)rectangles.push({...bounds,text,font,align,bold:title||run?.attributes.b==='1',...(fill?{fill}:{}),...(ink?{ink}:{})});
-    }else if(shape.name==='pic'&&images<4){
-      const blip=descendants(shape,'blip')[0];
-      const resource=linked.get(blip?.attributes['r:embed']);
-      if(!resource?.startsWith('ppt/media/')||!/\.(png|jpe?g)$/i.test(resource))continue;
-      const image=member(resource,1024*1024);
-      const png=image?.subarray(0,8).toString('hex')==='89504e470d0a1a0a';
-      const jpeg=image?.[0]===0xff&&image?.[1]===0xd8&&image?.[2]===0xff;
-      if(!image||(!png&&!jpeg))continue;
-      try{
-        const safe=await sharp(image,{limitInputPixels:16000000})
-          .resize({width:512,height:512,fit:'inside',withoutEnlargement:true}).png().toBuffer();
-        rectangles.push({...bounds,preview:safe.toString('base64')});
-        images++;
-      }catch{continue;}
+    }else if(shape.name==='pic'){
+      const resource=linked.get(descendants(shape,'blip')[0]?.attributes['r:embed']);
+      const preview=resource?.startsWith('ppt/media/')?await image(resource):null;
+      if(preview)rectangles.push({...bounds,preview});
+    }else if(shape.name==='graphicFrame'){
+      const table=descendants(shape,'tbl')[0];
+      if(table)rectangles.push(...slideTable(table,bounds,color,slideParagraphs,240-rectangles.length));
     }
   }
   let speakerNotes=[];

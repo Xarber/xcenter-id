@@ -368,7 +368,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         if(!row||(browseableOnly&&!visibleFolderPath(row)))return respond(404,hidden);
         const parentKind=folderKindOf(owner,client,folderForFile.get(fileId)?.folder);
         if(url.searchParams.get('thumbnail')==='1'){
-          if(!dashboard||!isLibraryKind(parentKind)||['library','photos','apps'].includes(parentKind)||row.size>16*1024*1024)
+          if(!dashboard||!isLibraryKind(parentKind)||['library','photos'].includes(parentKind)||row.size>16*1024*1024)
             return respond(404,hidden);
           if(previewCount>=2)return respond(429,{error:'Preview busy.'});
           previewCount++;

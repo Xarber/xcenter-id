@@ -11,7 +11,9 @@ function Page({page,width}:{page:Presentation;width:number}){
  return <View style={{width,height,overflow:'hidden',backgroundColor:page.background??'#fff'}}>
  {page.rectangles.length?page.rectangles.map((r,i)=>{
    const size=Math.min(height*(r.font??.052),height*r.h/Math.max(1,(r.text??'').split('\n').length)/1.2);
-   return <View key={i} style={{position:'absolute',left:r.x*width,top:r.y*height,width:r.w*width,height:r.h*height,overflow:'hidden',backgroundColor:r.fill,justifyContent:'center'}}>
+   return <View key={i} style={{position:'absolute',left:r.x*width,top:r.y*height,width:r.w*width,height:r.h*height,overflow:'hidden',backgroundColor:r.fill,justifyContent:'center',
+     borderRadius:r.ellipse?Math.min(r.w*width,r.h*height)/2:0,
+     ...(r.cell?{borderWidth:.5,borderColor:'#9baac0',paddingHorizontal:r.w*width*.04}:{})}}>
      {r.preview?<Image source={{uri:'data:image/png;base64,'+r.preview}} style={{width:'100%',height:'100%'}} resizeMode="contain"/>:
      <Text allowFontScaling={false} style={{fontWeight:r.bold?'700':'400',textAlign:r.align??'left',fontSize:size,color:r.ink??'#162338'}}>{r.text}</Text>}
    </View>;

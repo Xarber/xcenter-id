@@ -89,3 +89,9 @@ SlideDeck uses a swipeable stage, fixed-size thumbnails and a floating page coun
 ### DOCX and ODT reading
 
 Document previews extract paragraph text, tabs and line breaks through the existing bounded Office package readers. The account and app file routes use the same reader. Keep downloaded saves the preview for offline use. Older saved files may need to be downloaded again to include it. Unsupported packages fall back to archive inspection. This is read-only text, without page layout, embedded objects or document editing. The reader stops at 5,000 paragraphs.
+
+### Slide layout and list artwork
+
+Account and app library views share the bounded Office reader. PowerPoint group transforms include the child origin and extent. Tables use their declared column widths, row heights and supported merges. OpenDocument pages use available master dimensions, positioned text, fills and safe embedded images. See the [OpenDocument 1.3 schema](https://docs.oasis-open.org/office/OpenDocument/v1.3/os/part3-schema/OpenDocument-v1.3-os-part3-schema.html) and [DrawingML group transforms](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.drawing.transformgroup). Rotation, transitions, charts, font substitution and exact typography are outside this renderer. Unpositioned documents retain the text fallback.
+
+List artwork uses the rendered first page where available. Application packages use the same icon reader as the detail card, with available labels as a fallback. Thumbnails keep the 16 MiB source cap, the account and folder visibility checks, the two-request service limit and a 128-pixel JPEG output. Each slide may request four local PNG or JPEG assets of at most 1 MiB and 16 million input pixels each. The server regenerates each raster and never follows external links. Speaker notes remain separate.

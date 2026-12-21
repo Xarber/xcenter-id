@@ -3,7 +3,7 @@ import {accountMessage} from './account-locale';
 import type {ModelDocument} from './LibraryModel';
 
 type Workbook={sheets:string[];sheet:number;rows:string[][];truncated:boolean;formulas?:Record<string,string>};
-type Rect={font?:number;bold?:boolean;align?:'left'|'center'|'right';x:number;y:number;w:number;h:number;text?:string;preview?:string;fill?:string;ink?:string};
+type Rect={cell?:boolean;ellipse?:boolean;font?:number;bold?:boolean;align?:'left'|'center'|'right';x:number;y:number;w:number;h:number;text?:string;preview?:string;fill?:string;ink?:string};
 export type Presentation={background?:string;slide:number;count:number;paragraphs:string[];aspect:number;rectangles:Rect[];speakerNotes?:string[]};
 export type DocumentPage=Workbook|Presentation|ModelDocument;
 

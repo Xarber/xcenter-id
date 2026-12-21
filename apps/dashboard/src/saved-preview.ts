@@ -85,7 +85,7 @@ export async function collectPreview(kind:string,name:string,request:(query:stri
 
 // Store only a bounded JPEG. Camera location and other preview metadata stay out.
 export async function collectThumbnail(kind:string,request:(query:string)=>Promise<any>){
-  if(!['photos','pdfs','music','recordings','code','notes','models','zip','vector','presentations','spreadsheets'].includes(kind))return;
+  if(!['photos','pdfs','music','recordings','code','notes','models','zip','vector','presentations','spreadsheets','apps'].includes(kind))return;
   try{
     const {preview}=await request(kind==='photos'?'preview=1':'thumbnail=1');
     if(typeof preview==='string'&&preview.length<=256*1024&&/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(preview))return preview;

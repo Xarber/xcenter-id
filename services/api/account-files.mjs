@@ -1635,7 +1635,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(query.get('thumbnail')==='1'){
         const kind=folderKindOf(owner,folderForFile.get(id)?.folder);
         if(delegated||mount||finderView||!isLibraryKind(kind)||kind==='library'||row.size>16*1024*1024||
-          !['pdfs','music','recordings','code','notes','models','zip','vector','presentations','spreadsheets'].includes(kind))
+          !['pdfs','music','recordings','code','notes','models','zip','vector','presentations','spreadsheets','apps'].includes(kind))
           return json(res,404,{error:'No thumbnail.'});
         if(previewCount>=2)return json(res,429,{error:'Preview busy.'});
         previewCount++;

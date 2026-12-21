@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
+import {thumbnail} from './library-thumbnail.mjs';
 import sharp from 'sharp';
 import {wordPreview,workbookPreview,presentationPreview} from './office-library.mjs';
 import {acceptsLibraryText} from './library-text.mjs';
@@ -69,6 +70,9 @@ test('Apps previews read bounded Apple metadata and icons and keep ZIP library c
   assert.equal(detectLibraryFile(bytes,'example.ipa').kind,'apps');
   assert.equal(detectLibraryFile(bytes,'example.ipa','zip').kind,'zip');
   const app=await appPackageDetails(bytes,'example.ipa',()=>bytes);
+  const thumb=await thumbnail(bytes,'example.ipa','apps');
+  const icon=await sharp(thumb).metadata();
+  assert.deepEqual([icon.format,icon.width,icon.height],['jpeg',128,128]);
   assert.equal(app.version,'2.3');
   assert.equal(app.identifier,'it.example.test');
   assert.equal((await sharp(Buffer.from(app.icon,'base64')).metadata()).width,128);
@@ -261,4 +265,53 @@ test('word processor previews preserve paragraphs and ignore links and field ins
   const odt=zipPackage({mimetype:'application/vnd.oasis.opendocument.text','content.xml':'<document><body><text><h>Title</h><p>Hello <span>world</span></p></text></body></document>'});
   assert.equal(wordPreview(odt,'file.odt'),'Title\n\nHello world');
   assert.equal(wordPreview(zipPackage({'word/document.xml':'<!DOCTYPE bad><document/>'}),'invalid.docx'),undefined);
+});
+
+test('OpenDocument slides use master sizes, frame text, fills and safe embedded images',async()=>{
+  const picture=await sharp({create:{width:8,height:8,channels:3,background:'#b22222'}}).png().toBuffer();
+  const deck=zipPackage({
+    mimetype:'application/vnd.oasis.opendocument.presentation',
+    'styles.xml':'<document-styles><page-layout style:name="Page"><page-layout-properties fo:page-width="20cm" fo:page-height="150mm"/></page-layout>'+
+      '<master-page style:name="Default" style:page-layout-name="Page"/><style style:name="Heading"><text-properties fo:font-weight="bold" fo:color="#112233"/></style></document-styles>',
+    'content.xml':'<document-content><style style:name="Card" style:parent-style-name="Heading"><graphic-properties draw:fill-color="#f0f3ff"/></style>'+
+      '<presentation><page draw:master-page-name="Default"><g><frame svg:x="2cm" svg:y="30mm" svg:width="10cm" svg:height="3cm" draw:style-name="Card">'+
+      '<text-box><p>North <span>Bay</span></p></text-box></frame></g>'+
+      '<frame svg:width="20cm" svg:height="15cm"><image xlink:href="Pictures/photo.png"/></frame>'+
+      '<frame svg:width="20cm" svg:height="15cm"><image xlink:href="https://invalid.example/photo.png"/></frame>'+
+      '<frame svg:width="20cm" svg:height="15cm"><image xlink:href="Pictures/../photo.png"/></frame>'+
+      '<notes><frame svg:width="5in" svg:height="1in"><p>Private note</p></frame></notes></page></presentation></document-content>',
+    'Pictures/photo.png':picture,
+  });
+  const result=await presentationPreview(deck,0,'deck.odp');
+  assert.equal(result.aspect,4/3);
+  assert.equal(result.rectangles.length,2);
+  const [text,image]=result.rectangles;
+  assert.deepEqual([text.x,text.y,text.w,text.h],[.1,.2,.5,.2]);
+  assert.deepEqual([text.text,text.fill,text.ink,text.bold],['North Bay','#f0f3ff','#112233',true]);
+  assert.equal((await sharp(Buffer.from(image.preview,'base64')).metadata()).width,8);
+  assert.deepEqual(result.speakerNotes,['Private note']);
+  assert.doesNotMatch(JSON.stringify(result),/Pictures|invalid\.example/);
+  const imageBytes=await thumbnail(deck,'deck.odp','presentations');
+  const pixel=await sharp(imageBytes).extract({left:60,top:60,width:1,height:1}).raw().toBuffer();
+  assert.ok(pixel[0]>130&&pixel[1]<70&&pixel[2]<70,'slide thumbnail includes the positioned image');
+});
+
+test('PowerPoint nested groups project local coordinates and tables preserve cell sizes and reading order',async()=>{
+  const xfrm=(x,y,w,h,extra='')=>'<xfrm><off x="'+x+'" y="'+y+'"/><ext cx="'+w+'" cy="'+h+'"/>'+extra+'</xfrm>';
+  const cell=text=>'<tc><txBody><p><t>'+text+'</t></p></txBody></tc>';
+  const deck=zipPackage({
+    'ppt/presentation.xml':'<presentation><sldId r:id="a"/><sldSz cx="400" cy="200"/></presentation>',
+    'ppt/_rels/presentation.xml.rels':'<Relationships><Relationship Id="a" Target="slides/slide1.xml"/></Relationships>',
+    'ppt/slides/slide1.xml':'<sld><spTree><grpSp><grpSpPr>'+xfrm(100,50,200,100,'<chOff x="20" y="10"/><chExt cx="100" cy="50"/>')+
+      '</grpSpPr><grpSp><sp>'+xfrm(20,10,50,20)+'<p><t>Header</t></p></sp></grpSp></grpSp>'+
+      '<graphicFrame>'+xfrm(0,100,400,100)+'<tbl><tblGrid><gridCol w="1"/><gridCol w="3"/></tblGrid><tr h="20">'+cell('First')+cell('Second')+
+      '</tr><tr h="80"><tc gridSpan="2"><p><t>Both</t></p><tcPr><solidFill><srgbClr val="00aa66"/></solidFill></tcPr></tc>'+
+      '<tc hMerge="1"/></tr></tbl></graphicFrame></spTree></sld>'
+  });
+  const {rectangles}=await presentationPreview(deck,0,'deck.pptx');
+  assert.deepEqual(rectangles.map(r=>r.text),['Header','First','Second','Both']);
+  assert.deepEqual(rectangles.map(r=>[r.x,r.y,r.w,r.h]),[
+    [.25,.25,.25,.2],[0,.5,.25,.1],[.25,.5,.75,.1],[0,.6,1,.4]
+  ]);
+  assert.equal(rectangles.at(-1).fill,'#00aa66');
 });
