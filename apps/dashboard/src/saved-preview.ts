@@ -13,11 +13,31 @@ export type SavedPreview=
   |{type:'zip';entries:ZipEntry[];total:number;documentText?:string};
 
 export const renderedMime='application/x-xid-rendered';
+// The file download has a separate quota. Pages either fit as a complete
+// rendition or are omitted, so navigation never leads into a partial deck.
+export const maxPreviewBytes=8*1024*1024;
+const maxOwnerPreviews=128*1024*1024;
+const encodedSize=(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)).byteLength;
+type Cost={id:string;rendered?:boolean;previewBytes?:number};
+export function fitsSavedPreview(tracks:Cost[],id:string,bytes:number){
+  if(!Number.isSafeInteger(bytes)||bytes<=0||bytes>maxPreviewBytes)return false;
+  let total=bytes;
+  for(const entry of tracks){
+    if(entry.id===id||!entry.rendered)continue;
+    const cost=entry.previewBytes;
+    // Older versions limited JSON by UTF-16 length. Budget up to three
+    // UTF-8 bytes per code unit until the download is refreshed.
+    total+=cost===undefined?3*1024*1024:
+      Number.isSafeInteger(cost)&&cost>0&&cost<=maxPreviewBytes?cost:maxPreviewBytes;
+    if(total>maxOwnerPreviews)return false;
+  }
+  return true;
+}
 export async function collectPreview(kind:string,name:string,request:(query:string)=>Promise<any>):Promise<SavedPreview|undefined>{
   // Keep the original downloadable even when the preview service cannot
   // interpret a file. Never extract archives or run markup on the client.
   if(/\.(csv|tsv|slides\.md)$/i.test(name))return;
-  const max=1024*1024-256;
+  const max=maxPreviewBytes-256;
   try{
     let preview:SavedPreview;
     if(kind==='music'){
@@ -41,21 +61,25 @@ export async function collectPreview(kind:string,name:string,request:(query:stri
       const pages:DocumentPage[]=[];
       let remaining=max;
       let count=1;
+      let sheetNames:string|undefined;
       for(let page=0;page<count;page++){
         const data=await request('document=1&page='+page);
         if(page===0){
           count=kind==='presentations'?data.count:kind==='spreadsheets'?data.sheets?.length:1;
-          if(!Number.isSafeInteger(count)||count<1||count>64)return;
+          const limit=kind==='presentations'?200:kind==='spreadsheets'?100:1;
+          if(!Number.isSafeInteger(count)||count<1||count>limit)return;
+          if(kind==='spreadsheets')sheetNames=JSON.stringify(data.sheets);
         }
-        if(kind==='presentations'&&data.slide!==page||kind==='spreadsheets'&&data.sheet!==page||
+        if(kind==='presentations'&&(data.slide!==page||data.count!==count)||
+          kind==='spreadsheets'&&(data.sheet!==page||!Array.isArray(data.sheets)||JSON.stringify(data.sheets)!==sheetNames)||
           kind==='models'&&!Array.isArray(data.triangles))return;
-        remaining-=JSON.stringify(data).length;
+        remaining-=encodedSize(data);
         if(remaining<0)return;
         pages.push(data);
       }
       preview={type:'document',pages};
     }else return;
-    if(JSON.stringify(preview).length<=max)return preview;
+    if(encodedSize(preview)<=max)return preview;
   }catch{return;}
 }
 

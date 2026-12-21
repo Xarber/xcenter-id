@@ -36,7 +36,7 @@ async function exercise(){
       if(url.endsWith('lyrics=1'))return Response.json({lyrics:{lines:[{text:'First line',start:null}]}});
     }
     if(url.endsWith('offlineDescriptor=2'))return Response.json({...object,owner,folder,previewKind:'spreadsheets',leaseExpiresAt:expires});
-    if(url.includes('document=1'))return Response.json({sheets:['one','two'],sheet:Number(url.at(-1)),rows:[['example']]});
+    if(url.includes('document=1'))return Response.json({sheets:Array.from({length:100},(_,i)=>'Tab '+i),sheet:Number(new URL(url,location.href).searchParams.get('page')),rows:[['example']]});
     if(url.endsWith(id))return new Response(content);
     throw Error('unexpected network request');
   };
@@ -56,7 +56,7 @@ async function exercise(){
   check((await api('files?folder='+folder)).files[0].id===id,'child');
   const source=await storage.offlineFileSource(owner,folder,id);
   check(await source.blob.text()==='synthetic','bytes');
-  check(source.preview.pages[1].sheet===1,'sheet');
+  check(source.preview.pages[99].sheet===99&&source.preview.pages[99].sheets[99]==='Tab 99','last worksheet');
   source.dispose();
   const thumb=await storage.readWebDashboardRead(owner,owner+'/thumbnail/'+id);
   check(thumb.checksum===sha256&&thumb.jpeg.startsWith('/9j/'),'thumbnail');

@@ -1,10 +1,10 @@
-import {collectThumbnail,collectPreview,type SavedPreview} from './saved-preview';
+import {collectThumbnail,collectPreview,fitsSavedPreview,type SavedPreview} from './saved-preview';
 import {purgeDirectoryIndex,type OfflineDirectory} from './offline-file-index';
 import {api,webOffline} from './web-account';
 
 export type OfflineTrack={
   id:string;owner:string;folder:string|null;name:string;size:number;sha256:string;leaseExpiresAt:number;mime:string;
-  storage?:'file';rendered?:boolean;
+  storage?:'file';rendered?:boolean;previewBytes?:number;
 };
 const maximumFile=32*1024*1024;
 const maximumAccount=256*1024*1024;
@@ -311,9 +311,10 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
   signal.throwIfAborted();
 
   const previewIv=crypto.getRandomValues(new Uint8Array(12));
-  const preview=rendered?{iv:previewIv,encrypted:await crypto.subtle.encrypt({
+  const previewData=rendered?new TextEncoder().encode(JSON.stringify(rendered)):undefined;
+  let preview=previewData?{iv:previewIv,encrypted:await crypto.subtle.encrypt({
     name:'AES-GCM',iv:previewIv,additionalData:listingAAD(owner+'/preview/'+id+'/'+digest)
-  },key.key,new TextEncoder().encode(JSON.stringify(rendered)))}:undefined;
+  },key.key,previewData)}:undefined;
   const db=await open();
   const thumbnailId=owner+'/thumbnail/'+id;
   const thumbnailIv=crypto.getRandomValues(new Uint8Array(12));
@@ -334,6 +335,8 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
       if(tracks.length>=maximumTracks){rejection='Remove downloads to stay within the 128-file offline limit.';tx.abort();return;}
       if(usage+received>maximumAccount){rejection='Remove downloads to stay within the 256 MB offline limit.';tx.abort();return;}
       if(signal.aborted){tx.abort();return;}
+      if(previewData&&fitsSavedPreview(tracks,id,previewData.byteLength))track.previewBytes=previewData.byteLength;
+      else{preview=undefined;track.rendered=false;}
       if(thumbnail)tx.objectStore('listings').put(thumbnail,thumbnailId);
       else tx.objectStore('listings').delete(thumbnailId);
       records.put(track,index(owner,id));

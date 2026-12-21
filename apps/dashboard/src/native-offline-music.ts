@@ -1,4 +1,4 @@
-import {collectPreview,collectThumbnail} from './saved-preview';
+import {collectPreview,collectThumbnail,fitsSavedPreview,maxPreviewBytes} from './saved-preview';
 import {purgeDirectoryIndex,type OfflineDirectory} from './offline-file-index';
 import {requireOptionalNativeModule} from 'expo-modules-core';
 import {Directory,File,Paths} from 'expo-file-system';
@@ -26,7 +26,7 @@ const formats:Record<string,string>={
 };
 const active=new Map<string,AbortController>();
 export type DeviceOfflineTrack={id:string;owner:string;folder:string|null;name:string;size:number;sha256:string;
-  leaseExpiresAt:number;file:string;storage?:'file';rendered?:boolean;favorite?:boolean;title?:string;artist?:string;album?:string;
+  leaseExpiresAt:number;file:string;storage?:'file';rendered?:boolean;previewBytes?:number;favorite?:boolean;title?:string;artist?:string;album?:string;
   lyrics?:LyricDocument;artwork?:string};
 const credentialHash=(token:string)=>digestStringAsync(CryptoDigestAlgorithm.SHA256,token);
 
@@ -50,13 +50,19 @@ async function snapshotKey(owner:string,token:string,path:string){
 
 export async function saveNativeDashboardRead(owner:string,token:string,path:string,value:unknown){
   const serialized=JSON.stringify(value);
-  if(!serialized||serialized.length>1024*1024)return;
+  const rendition=path.startsWith('preview/')&&!path.startsWith('preview/thumb-');
+  if(!rendition&&(!serialized||serialized.length>1024*1024)){
+    if(path.startsWith('outbox/'))throw new Error('Offline draft exceeds storage limit.');
+    return;
+  }
+  const bytes=new TextEncoder().encode(serialized);
+  if(rendition&&(!bytes.length||bytes.length>maxPreviewBytes))throw new Error('Offline rendition exceeds storage limit.');
   const root=await directory(owner);
   const target=await nativeCacheKey(token,path);
   const temporary=new File(root,'pending-'+randomUUID());
   try{
     temporary.create();
-    const sealed=await aesEncryptAsync(new TextEncoder().encode(serialized),await snapshotKey(owner,token,path));
+    const sealed=await aesEncryptAsync(bytes,await snapshotKey(owner,token,path));
     await temporary.write('xid1:'+await sealed.combined('base64'));
     await bridge()!.commitOfflineFile!(owner,temporary.name,target);
   }finally{if(temporary.exists)temporary.delete();}
@@ -228,8 +234,11 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     }
     if(rendered){
       signal.throwIfAborted();
-      await saveNativeDashboardRead(owner,token,'preview/'+id,{checksum,rendered})
-        .then(()=>{track.rendered=true;}).catch(()=>{});
+      const previewBytes=new TextEncoder().encode(JSON.stringify(rendered)).byteLength;
+      if(fitsSavedPreview(tracks,id,previewBytes)){
+        await saveNativeDashboardRead(owner,token,'preview/'+id,{checksum,rendered})
+          .then(()=>{track.rendered=true;track.previewBytes=previewBytes;}).catch(()=>{});
+      }
     }
     descriptor=new File(root,'pending-'+randomUUID());
     descriptor.create();
@@ -243,6 +252,10 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     if(art&&track.artwork)await commit(owner,art.name,track.artwork);
     signal.throwIfAborted();
     await commit(owner,descriptor.name,id+'.json');
+    if(previous?.rendered&&!track.rendered){
+      const stale=new File(root,await nativeCacheKey(token,'preview/'+id));
+      if(stale.exists)stale.delete();
+    }
     if(previous&&previous.file!==file){
       const old=new File(root,previous.file);
       if(old.exists)old.delete();

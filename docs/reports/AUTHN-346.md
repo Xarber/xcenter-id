@@ -107,3 +107,7 @@ Dashboard type checking and 115 tests passed, including preview subscriptions, s
 ### 21 December · Music and Recordings
 
 Fixed dropped checksums during native queue construction, saved recording selection, local metadata and lyrics reads, and expired thumbnail checks. Dashboard type checking and 152 tests passed, including stale downloads, recording playback and bounded metadata. The isolated Chrome storage and service-worker exercise read the synthetic song tags and lyrics with no network calls. The focused API run passed 23 account files and lyrics tests. These exercises do not certify system media controls, playback codecs or native lifecycle handling.
+
+### 21 December · saved viewer pagination
+
+Both clients use the live document page limits, UTF-8 byte accounting and a separate per-account preview budget. Dashboard type checking and all seven saved-preview tests passed including access to the 200th slide, drift refusal and replacement cost. A fresh Chrome profile exercised an encrypted 100-sheet copy through the final sheet without network reads, account isolation, expiry, outbox recovery, CSV editing and reconnect. Installed mobile persistence and memory pressure still need device checks.

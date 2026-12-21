@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {collectPreview} from './saved-preview.ts';
+import {collectPreview,fitsSavedPreview,maxPreviewBytes} from './saved-preview.ts';
 
 test('downloads every sheet and slide using existing document page routes',async()=>{
   for(const kind of ['spreadsheets','presentations']){
@@ -19,7 +19,7 @@ test('offline preview uses raster vectors and structured metadata only',async()=
   assert.equal((await collectPreview('models','a.obj',async()=>({triangles:[]}))).type,'document');
 });
 test('never silently save a partial or oversized rendition',async()=>{
-  for(const response of [{count:2,slide:0},{count:65,slide:0},{count:1,slide:0,text:'a'.repeat(1048576)}])
+  for(const response of [{count:2,slide:0},{count:201,slide:0},{count:1,slide:0,text:'紙'.repeat(3*1024*1024)}])
     assert.equal(await collectPreview('presentations','file',async()=>response),undefined);
   assert.equal(await collectPreview('models','file',async()=>{throw new Error('unsupported');}),undefined);
   let calls=0;
@@ -55,4 +55,29 @@ test('saved audio retains bounded tags, artwork and lyrics without unrelated met
   const bad=await collectPreview('music','test.mp3',async()=>({lyrics:{lines:['x'.repeat(262145)]},artwork:'<svg/>'}));
   assert.equal(bad.lyrics,undefined);
   assert.equal(bad.details.artwork,undefined);
+});
+
+
+test('saved pages follow the live renderer limits, reject drifting indexes and count UTF-8 bytes',async()=>{
+  const {offlineViewerAnswer}=await import('./offline-viewer-reads.ts');
+  const deck=await collectPreview('presentations','deck.pptx',async query=>({
+    count:200,slide:Number(new URLSearchParams(query).get('page')),paragraphs:['a'.repeat(6000)]}));
+  assert.equal(offlineViewerAnswer('document=1&page=199',{preview:deck}).slide,199);
+  let page=0;
+  assert.equal(await collectPreview('presentations','file',async()=>({count:2+page,slide:page++})),undefined);
+  page=0;
+  assert.equal(await collectPreview('spreadsheets','file',async()=>({sheets:['first',String(page)],sheet:page++})),undefined);
+  assert.equal(await collectPreview('spreadsheets','file',async()=>({sheets:Array(101).fill('a'),sheet:0})),undefined);
+});
+
+test('preview budget is per account and replacing one copy does not count it twice',()=>{
+  const full=Array.from({length:16},(_,i)=>({id:String(i),previewBytes:maxPreviewBytes,rendered:true}));
+  assert.equal(fitsSavedPreview(full,'extra',1),false);
+  assert.equal(fitsSavedPreview(full,'0',maxPreviewBytes),true);
+  assert.equal(fitsSavedPreview(full,'0',maxPreviewBytes+1),false);
+  const old=full.slice(1).concat([{id:'legacy',rendered:true}]);
+  assert.equal(fitsSavedPreview(old,'extra',maxPreviewBytes),false);
+  assert.equal(fitsSavedPreview(old,'extra',1),true);
+  assert.equal(fitsSavedPreview(old,'extra',NaN),false);
+  assert.equal(fitsSavedPreview([{id:'bad',rendered:true,previewBytes:-1},...full.slice(1)],'new',1),false);
 });
