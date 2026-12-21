@@ -2,10 +2,11 @@ import {useEffect,useRef} from 'react';
 import {api} from './web-account';
 import {lyricFormat,lyricSegments,supplementalActive,useLyrics} from './lyrics-player';
 
-export default function LyricsPanel({path,time,onSeek}:{
+export default function LyricsPanel({path,time,onSeek,offlineRead}:{
+  offlineRead?:Parameters<typeof useLyrics>[2];
   path:string;time:number;onSeek:(seconds:number)=>void;
 }){
-  const player=useLyrics(path,time,api);
+  const player=useLyrics(path,time,offlineRead??api);
   const scroll=useRef<HTMLDivElement>(null);
   const rows=useRef(new Map<number,HTMLDivElement>());
   useEffect(()=>{
@@ -18,7 +19,7 @@ export default function LyricsPanel({path,time,onSeek}:{
   const button=(label:string,action:()=>void)=><button type="button" className="xc-button xc-secondary" onClick={action}>{label}</button>;
   return <section aria-label="Lyrics" className="xc-stack" style={{width:'100%'}} aria-busy={player.loading}>
     <div className="xc-actions">
-      <label className="xc-button xc-secondary">Import lyrics<input type="file" hidden accept=".lrc,.ttml,.dfxp,.txt"
+      {!offlineRead&&<><label className="xc-button xc-secondary">Import lyrics<input type="file" hidden accept=".lrc,.ttml,.dfxp,.txt"
         disabled={player.loading} onChange={event=>{
           const file=event.currentTarget.files?.[0];
           event.currentTarget.value='';
@@ -30,7 +31,7 @@ export default function LyricsPanel({path,time,onSeek}:{
         }}/></label>
       {player.document?.source==='imported'&&button('Remove imported lyrics',()=>void player.removeImport())}
       {player.catalog&&<button type="button" className="xc-button xc-secondary" disabled={player.loading}
-        onClick={()=>{if(window.confirm('Share this track title and artist with '+player.catalog+' to search for lyrics?'))void player.searchCatalog();}}>Search lyrics catalog</button>}
+        onClick={()=>{if(window.confirm('Share this track title and artist with '+player.catalog+' to search for lyrics?'))void player.searchCatalog();}}>Search lyrics catalog</button>}</>}
       {!player.following&&button('Follow playback',()=>player.setFollowing(true))}
     </div>
     {!player.loading&&!player.document&&<p>No embedded or imported lyrics are available.</p>}

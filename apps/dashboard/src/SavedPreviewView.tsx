@@ -17,6 +17,7 @@ export default function SavedPreviewView({preview,colors,name}:{
     if(!page)throw new Error('Page unavailable offline.');
     return page;
   },[preview]);
+  if(preview.type==='music')return null; // The audio player owns playback and artwork.
   if(preview.type==='document')return <ScrollView><LibraryDocument path="saved" request={request} colors={colors}/></ScrollView>;
   if(preview.type==='vector')return <VectorSurface name={name} data={preview.image} accent={colors.accent}/>;
   if(preview.type==='apps')return <ScrollView><PackageCard name={name} info={preview.info} {...colors}/></ScrollView>;

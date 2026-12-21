@@ -922,7 +922,7 @@ export default function LibraryViewer({downloads,previewDownloads,standalone=fal
               {lyricsOpen?accountMessage('lvShowArtwork','Show artwork'):accountMessage('lvShowLyrics','Show lyrics')}
             </Text></Pressable>}
           {lyricsOpen&&kind==='music'&&apiPathPrefix==='files'?<View style={{flex:mode==='preview'?1:undefined,minHeight:mode==='preview'?0:180}}>
-            <LyricsPanel key={active.id} path={apiPathPrefix+'/'+active.id}
+            <LyricsPanel key={active.id} offline={!!offlineMedia} path={apiPathPrefix+'/'+active.id}
               time={currentTime} request={request} colors={colors} onSeek={seekPlayback}/>
           </View>:
           <View style={{

@@ -9,8 +9,8 @@ import {
   emptyWebAudioState
 } from './web-audio-session';
 
-import {offlineMusicQueue,offlineMusicSource} from './offline-music.web';
-import {api} from './web-account';
+import {offlineMusicQueue,offlineMusicSource,offlineFileSource} from './offline-music.web';
+import {api,webOffline} from './web-account';
 
 export const WebAudioContext=
   createContext<WebAudioSession|null>(null);
@@ -18,8 +18,8 @@ export const WebAudioContext=
 export function createWebAudioSession(){
   return new WebAudioSession({
     request:api,
-    online:()=>navigator.onLine,
-    offlineSource:offlineMusicSource,
+    online:()=>!webOffline(),
+    offlineSource:(owner,folder,id,kind)=>kind==='recordings'?offlineFileSource(owner,folder,id):offlineMusicSource(owner,folder,id),
     offlineQueue:offlineMusicQueue,
 
     createAudio:()=>{

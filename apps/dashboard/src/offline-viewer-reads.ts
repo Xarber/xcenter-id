@@ -57,6 +57,10 @@ export function markdownSlide(text:string,page:number):DocumentPage|null{
 export function offlineViewerAnswer(query:string,copy:OfflineViewerCopy):unknown{
   const params=new URLSearchParams(query);
   const preview=copy.preview;
+  if(preview?.type==='music'){
+    if(params.has('audioMetadata'))return preview.details;
+    if(params.has('lyrics'))return {lyrics:preview.lyrics??null};
+  }
   if(params.has('text')){
     if(copy.text===undefined)throw offlineMiss();
     return {content:copy.text,sha256:copy.sha256};

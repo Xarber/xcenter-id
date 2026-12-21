@@ -39,9 +39,9 @@ export function useOfflineViewerSource(owner:string|undefined,folder:string|null
           const readable=!!kind&&hasLibraryTextEditor(kind,name)&&saved.blob.size<=textLimit;
           const pending=readable?(await pendingEdits(owner,store).catch(()=>[])).find(edit=>edit.file===id):undefined;
           const text=readable?pending?.text??await saved.blob.text():undefined;
-          const thumbnail=await readWebDashboardRead(owner,owner+'/thumbnail/'+id).catch(()=>null) as {jpeg?:string;checksum?:string}|null;
+          const thumbnail=await readWebDashboardRead(owner,owner+'/thumbnail/'+id).catch(()=>null) as {jpeg?:string;checksum?:string;expires?:number}|null;
           return {url:saved.url,dispose:saved.dispose,copy:{name,sha256:saved.sha256,text,edited:!!pending,preview:saved.preview,
-            thumbnail:thumbnail?.checksum===saved.sha256?thumbnail.jpeg:undefined}};
+            thumbnail:thumbnail?.checksum===saved.sha256&&(thumbnail.expires??0)>Date.now()?thumbnail.jpeg:undefined}};
         })();
         task.catch(()=>loads.delete(id));
         loads.set(id,task);
@@ -66,8 +66,8 @@ export function useOfflineViewerSource(owner:string|undefined,folder:string|null
         if(read.query==='thumbnail=1'){
           // List thumbnails come from the saved JPEG; never decrypt the file for them.
           const expected=entries.current.get(read.id)?.sha256;
-          const thumbnail=await readWebDashboardRead(owner,owner+'/thumbnail/'+read.id).catch(()=>null) as {jpeg?:string;checksum?:string}|null;
-          if(expected&&thumbnail?.jpeg&&thumbnail.checksum===expected)return {preview:thumbnail.jpeg};
+          const thumbnail=await readWebDashboardRead(owner,owner+'/thumbnail/'+read.id).catch(()=>null) as {jpeg?:string;checksum?:string;expires?:number}|null;
+          if(expected&&thumbnail?.jpeg&&(thumbnail.expires??0)>Date.now()&&thumbnail.checksum===expected)return {preview:thumbnail.jpeg};
           throw offlineMiss();
         }
         const {copy}=await load(read.id);

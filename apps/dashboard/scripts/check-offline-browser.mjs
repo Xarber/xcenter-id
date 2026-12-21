@@ -19,6 +19,7 @@ async function exercise(){
     n=>n.toString(16).padStart(2,'0')).join('');
   const expires=Date.now()+60000;
   storage.selectOfflineVaultOwner(owner,expires);
+  const song=crypto.randomUUID();
   const object={name:'Sheet.xlsx',id,sha256,size:content.length};
   const directory={name:'Folder',id:folder,size:content.length};
   const page={indexOwner:owner,files:[],folders:[directory],breadcrumbs:[]};
@@ -28,6 +29,12 @@ async function exercise(){
   window.fetch=async url=>{
     calls++;
     if(url.endsWith('thumbnail=1'))return Response.json({preview:document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]});
+    if(url.includes(song)){
+      if(url.endsWith('offlineDescriptor=2'))return Response.json({...object,id:song,name:'Test.mp3',owner,folder,kind:'music',previewKind:'music',leaseExpiresAt:expires});
+      if(url.endsWith('media=1'))return new Response(content,{headers:{'Content-Type':'audio/mpeg'}});
+      if(url.endsWith('audioMetadata=1'))return Response.json({title:'Synthetic song'});
+      if(url.endsWith('lyrics=1'))return Response.json({lyrics:{lines:[{text:'First line',start:null}]}});
+    }
     if(url.endsWith('offlineDescriptor=2'))return Response.json({...object,owner,folder,previewKind:'spreadsheets',leaseExpiresAt:expires});
     if(url.includes('document=1'))return Response.json({sheets:['one','two'],sheet:Number(url.at(-1)),rows:[['example']]});
     if(url.endsWith(id))return new Response(content);
@@ -37,8 +44,14 @@ async function exercise(){
     {...page,breadcrumbs:[directory],files:[object],folders:[]}:page,
     listing=>storage.saveWebFileIndex(owner,listing),()=>true,async()=>{});
   await storage.downloadOfflineTrack(owner,folder,id,new AbortController().signal,()=>{},'file');
+  await storage.downloadOfflineTrack(owner,folder,song,new AbortController().signal,()=>{},'music');
   const count=calls;
   setServiceUnavailable(true);
+  const music=await storage.offlineMusicSource(owner,folder,song);
+  check(music.preview.details.title==='Synthetic song'&&music.preview.lyrics.lines[0].text==='First line','saved audio');
+  music.dispose();
+  await storage.removeOfflineTrack(owner,song);
+  check(calls===count,'unexpected offline audio request');
   check((await api('files')).folders[0].id===folder,'root');
   check((await api('files?folder='+folder)).files[0].id===id,'child');
   const source=await storage.offlineFileSource(owner,folder,id);

@@ -55,3 +55,14 @@ export function reconcilePlaybackOrder<T extends {id:string}>(
 export function nextPlaybackRepeat(repeat:PlaybackRepeat):PlaybackRepeat{
   return repeat==='none'?'all':repeat==='all'?'single':'none';
 }
+
+// A list snapshot alone is not playable. Match the downloaded bytes to the
+// listing and keep the original order, including a favorites-only restriction.
+export function playableCopies<T extends {id:string;sha256?:string;size:number}>(
+  listing:readonly T[], saved:ReadonlyMap<string,{sha256:string;size:number;leaseExpiresAt:number}>, now=Date.now()
+){
+  return listing.filter(item=>{
+    const copy=saved.get(item.id);
+    return copy&&copy.leaseExpiresAt>now&&item.size===copy.size&&item.sha256===copy.sha256;
+  });
+}

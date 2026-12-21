@@ -222,7 +222,7 @@ test('offline playback uses authorized local audio and releases it on account sw
     },
     offlineSource:async (owner,folder,id)=>{
       assert.deepEqual([owner,folder,id],['owner',libraryId,tracks[0].id]);
-      return {url:'blob:downloaded-track',expires:Date.now()+60_000,sha256:'verified',dispose:()=>{releases++;}};
+      return {url:'blob:downloaded-track',preview:{type:'music',details:{title:'Saved title'}},expires:Date.now()+60_000,sha256:'verified',dispose:()=>{releases++;}};
     }
   });
   t.after(()=>controller.setScope(null));
@@ -230,6 +230,7 @@ test('offline playback uses authorized local audio and releases it on account sw
   controller.open({libraryId,kind:'music',tracks},tracks[0].id,true);
   assert.equal(await controller.verify(),true);
   assert.equal(audio.src,'blob:downloaded-track');
+  assert.equal(controller.getSnapshot().details.title,'Saved title');
   assert.deepEqual(requests,[]);
 
   controller.setScope('another-owner');
@@ -538,4 +539,28 @@ test('video authorization checks account, library and file',async t=>{
   protectedFolder=false;
   owner='another-owner';
   assert.equal(await verify(),false);
+});
+
+test('recordings never stream when offline and changed downloads are discarded',async t=>{
+  for(const stale of [false,true]){
+    const audio=new FakeAudio();
+    let calls=0,releases=0;
+    const track={...tracks[0],sha256:'current'};
+    const controller=new WebAudioSession({
+      createAudio:()=>audio,mediaSession:()=>null,createMetadata:value=>value,online:()=>false,
+      request:async()=>{calls++;throw Error('offline');},
+      offlineQueue:async()=>[track],
+      offlineSource:async (owner,folder,id,kind)=>{
+        assert.equal(kind,'recordings');
+        return {url:'blob:recording',expires:Date.now()+60_000,sha256:stale?'old':'current',dispose:()=>releases++};
+      }
+    });
+    t.after(()=>controller.setScope(null));
+    controller.setScope('owner');
+    controller.open({libraryId,kind:'recordings',tracks:[track]},track.id,true);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(audio.src,stale?'':'blob:recording');
+    assert.equal(calls,0);
+    if(stale)assert.equal(releases,1);
+  }
 });

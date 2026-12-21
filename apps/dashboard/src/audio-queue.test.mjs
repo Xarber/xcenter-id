@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nextPlaybackRepeat, playbackStep, reconcilePlaybackOrder, shufflePlaybackQueue } from './audio-queue.ts';
+import { playableCopies, nextPlaybackRepeat, playbackStep, reconcilePlaybackOrder, shufflePlaybackQueue } from './audio-queue.ts';
 
 test('shuffle preserves the current track and every authorized queue entry', () => {
   const tracks = ['a', 'b', 'c', 'd'].map(id => ({ id }));
@@ -23,4 +23,11 @@ test('shuffled preview order drops revoked entries and keeps remaining authorize
   assert.deepEqual(reconcilePlaybackOrder(available, ['b', 'a', 'c']).map(track => track.id), ['a', 'c', 'd']);
   assert.deepEqual(reconcilePlaybackOrder(available, []), available);
   assert.equal(nextPlaybackRepeat(nextPlaybackRepeat(nextPlaybackRepeat('none'))), 'none');
+});
+
+test('a saved queue contains only unexpired exact copies in listing order',()=>{
+  const listing=['first','missing','old','size','expired','last'].map(id=>({id,size:1,sha256:'current'}));
+  const saved=new Map(listing.slice().reverse().filter(t=>t.id!=='missing').map(t=>[t.id,
+    {size:t.id==='size'?2:1,sha256:t.id==='old'?'old':'current',leaseExpiresAt:t.id==='expired'?100:101}]));
+  assert.deepEqual(playableCopies(listing,saved,100).map(t=>t.id),['first','last']);
 });

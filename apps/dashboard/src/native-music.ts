@@ -1,5 +1,5 @@
 import {getNetworkStateAsync} from 'expo-network';
-import {activeOfflineOwner,getNativeOfflineSource,nativeOfflineTracks,type DeviceOfflineTrack} from './native-offline-music';
+import {activeOfflineOwner,getNativeOfflineSource,readNativeAudioDetails,nativeOfflineTracks,type DeviceOfflineTrack} from './native-offline-music';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {AppState,Platform} from 'react-native';
 import {Directory,File,Paths} from 'expo-file-system';
@@ -11,8 +11,8 @@ import {
   type AudioPlaylistStatus,
   type AudioMetadata
 } from 'expo-audio';
-import {accountHost,nativeRequest} from './native-account';
-import {authorizedPlaybackQueue,shufflePlaybackQueue} from './audio-queue';
+import {accountHost,nativeOffline,nativeRequest} from './native-account';
+import {authorizedPlaybackQueue,playableCopies,shufflePlaybackQueue} from './audio-queue';
 
 export type MusicTrack={
   id:string;
@@ -145,6 +145,7 @@ export async function readMusicLibrary(
       id:item.id,
       name:item.name,
       size:item.size,
+      sha256:item.sha256,
       favorite:!!item.favorite
     }))
   };
@@ -531,13 +532,17 @@ export function usePersistentMusic(token:string|null){
 
     current.metadataRequest=request;
 
-    void nativeRequest(
+    const saved=current.offline.get(track.id);
+    const metadata=nativeOffline()
+      ?saved?readNativeAudioDetails(saved,credential):Promise.resolve(null)
+      :nativeRequest(
       'files/'+track.id+'?audioMetadata=1',
       credential,
       undefined,
       'GET',
       request.signal
-    ).then(result=>{
+    );
+    void metadata.then(result=>{
       if(
         request.signal.aborted||
         session.current!==current||
@@ -713,7 +718,16 @@ export function usePersistentMusic(token:string|null){
       ?existing:null;
 
     if(shuffleChange&&sameQueue!==shuffleChange)return;
-    const authorized=authorizedPlaybackQueue(listing.files,queueFavoritesOnly);
+    const candidates=await activeOfflineOwner(credential).then(owner=>
+      owner?nativeOfflineTracks(owner,credential):[]
+    ).catch(()=>[]);
+    if(scope.current!==credential||generation.current!==requestGeneration||signal?.aborted)return;
+    const localOnly=nativeOffline();
+    const downloads=new Map(candidates.filter(track=>track.folder===libraryId&&
+      (kind==='music'?!track.storage:track.storage==='file')).map(track=>[track.id,track]));
+    const authorized=authorizedPlaybackQueue(
+      localOnly?playableCopies(listing.files,downloads):listing.files,queueFavoritesOnly
+    );
     if(
       authorized.some(item=>!uuid.test(item.id))||
       new Set(authorized.map(item=>item.id)).size!==authorized.length
@@ -754,7 +768,9 @@ export function usePersistentMusic(token:string|null){
       existing.queueFavoritesOnly===queueFavoritesOnly&&
       existing.tracks.length===tracks.length&&
       existing.tracks.every(
-        (item,i)=>item.id===tracks[i].id
+        (item,i)=>item.id===tracks[i].id&&item.sha256===tracks[i].sha256&&
+          (!localOnly||existing.offline.has(item.id)&&
+            existing.offline.get(item.id)?.leaseExpiresAt===downloads.get(item.id)?.leaseExpiresAt)
       )
     ){
       existing.tracks=tracks;
@@ -804,18 +820,14 @@ export function usePersistentMusic(token:string|null){
     const position=shuffleChange?.playlist.currentTime??0;
     const wasPlaying=shuffleChange?shuffleChange.playlist.playing:autoplay;
     const loop=sameQueue?.playlist.loop??'none';
-    const candidates=kind==='music'?await activeOfflineOwner(credential).then(owner=>
-      owner?nativeOfflineTracks(owner,credential):[]
-    ).catch(()=>[]):[];
-    if(scope.current!==credential||generation.current!==requestGeneration||signal?.aborted)return;
-    const downloads=new Map(candidates.filter(track=>track.folder===libraryId).map(track=>[track.id,track]));
     const offline=new Map<string,DeviceOfflineTrack>();
     const sources=await Promise.all(tracks.map(async track=>{
       const stored=downloads.get(track.id);
-      if(stored&&track.sha256===stored.sha256){
-        const uri=await getNativeOfflineSource(stored,credential).catch(()=>null);
+      if(stored&&track.sha256===stored.sha256&&track.size===stored.size){
+        const uri=await getNativeOfflineSource(stored,credential,kind).catch(()=>null);
         if(uri){offline.set(track.id,stored);return {uri,name:fallbackTitle(track)};}
       }
+      if(localOnly||nativeOffline())throw new Error('Refresh this download while connected.');
       return {uri:accountHost+'/account/files/'+track.id+'?media=1',name:fallbackTitle(track),
         headers:{Authorization:'Bearer '+credential,'X-AuthNJS-Native':'account-manager'}};
     }));
@@ -933,7 +945,7 @@ export function usePersistentMusic(token:string|null){
       if(current.tracks.some(item=>{
         const latest=byId.get(item.id);
         const stored=current.offline.get(item.id);
-        return !latest||!!stored&&(stored.leaseExpiresAt<=Date.now()||stored.sha256!==latest.sha256);
+        return !latest||nativeOffline()&&!stored||!!stored&&(stored.leaseExpiresAt<=Date.now()||stored.sha256!==latest.sha256);
       })){
         dispose();
         return;

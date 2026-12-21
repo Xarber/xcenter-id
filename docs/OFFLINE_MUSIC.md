@@ -52,3 +52,9 @@ Native preview controls observe the originating folder's transfer state. Leaving
 ### Concurrent offline edits
 
 Web and native viewers check the draft they opened before saving. Browser tabs also compare the stored encrypted revision inside the IndexedDB write transaction. Reopen the file if another window saved first. Replay includes the original account, folder and checksum. A retry of an already applied edit succeeds without rewriting the file. A protected destination or changed account blocks replay and never triggers a fallback copy in the root directory.
+
+### Saved audio in the dashboard
+
+The regular Music and Recordings players use saved audio when offline. An authorized list, a matching folder and file digest, and an unexpired download are required. The player keeps the current filter and order. The media source owns its lifetime and closes on account changes. During a service outage the web player treats saved audio as local even when the browser still reports a network connection. Uploading or changing lyrics requires connectivity.
+
+New web downloads can include bounded music tags, JPEG artwork and lyrics alongside the encrypted bytes. Native Music uses the existing private artwork and lyrics copy. Earlier downloads without this information can be refreshed by removing the local download and saving again. The local copy never includes the external lyrics catalog. A saved recording uses the ordinary Files download instead of the Music storage format. Device codec support still determines playback.

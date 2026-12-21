@@ -1654,7 +1654,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         }catch{return json(res,422,{error:'Thumbnail unavailable.'});}
         finally{previewCount--;}
       }
-      const previewRequested=['preview','text','document','vector','appInfo','zip','audioMetadata','media'].some(key=>query.has(key));
+      const previewRequested=['preview','text','document','vector','appInfo','zip','audioMetadata','lyrics','media'].some(key=>query.has(key));
       const parentKind=folderKindOf(owner,folderForFile.get(id)?.folder)??
         (!delegated&&!mount&&!finderView&&previewRequested?detectLibraryFile(firstBytes(row),unpack(row,false).name)?.kind:null);
       const offlineDescriptor=query.get('offlineDescriptor');

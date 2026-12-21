@@ -261,8 +261,9 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
 export function cancelNativeDownload(owner:string){active.get(owner)?.abort();}
 export const nativeDownloadRunning=(owner:string)=>active.has(owner);
 
-export async function getNativeOfflineSource(track:DeviceOfflineTrack,token:string){
-  if(track.storage||track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;
+export async function getNativeOfflineSource(track:DeviceOfflineTrack,token:string,kind:'music'|'recordings'='music'){
+  if(kind==='recordings'?track.storage!=='file':!!track.storage)return null;
+  if(track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;
   const file=new File(await directory(track.owner),track.file);
   return file.exists&&file.size===track.size?file.uri:null;
 }
@@ -297,6 +298,13 @@ export async function getNativeOfflineArtwork(track:DeviceOfflineTrack,token:str
   if(track.artwork!==filename||track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;
   const file=new File(await directory(track.owner),filename);
   return file.exists&&file.size>0&&file.size<=264000?file.uri:null;
+}
+
+export async function readNativeAudioDetails(track:DeviceOfflineTrack,token:string){
+  const uri=await getNativeOfflineArtwork(track,token);
+  const artwork=uri?await new File(uri).base64().catch(()=>undefined):undefined;
+  if(track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;
+  return {title:track.title,artist:track.artist,album:track.album,artwork};
 }
 
 export async function removeNativeTrack(owner:string,token:string,id:string){

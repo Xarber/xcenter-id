@@ -1,3 +1,5 @@
+import type {SavedPreview} from './saved-preview';
+import {scheduleOfflineExpiry} from './offline-file-index.ts';
 import {playbackStep,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue.ts';
 
 export type WebAudioTrack={
@@ -53,8 +55,8 @@ type Dependencies={
   mediaSession:()=>MediaSession|undefined;
   createMetadata:(details:MediaMetadataInit)=>MediaMetadata;
   online?:()=>boolean;
-  offlineSource?:(owner:string,folder:string,file:string)=>Promise<{url:string;expires:number;sha256:string;dispose:()=>void}|null>;
-  offlineQueue?:(owner:string,folder:string)=>Promise<readonly WebAudioTrack[]>;
+  offlineSource?:(owner:string,folder:string,file:string,kind:'music'|'recordings')=>Promise<{url:string;preview?:SavedPreview;expires:number;sha256:string;dispose:()=>void}|null>;
+  offlineQueue?:(owner:string,folder:string,kind:'music'|'recordings')=>Promise<readonly WebAudioTrack[]>;
 
 };
 
@@ -108,7 +110,7 @@ export class WebAudioSession{
   private queue:WebAudioTrack[]=[];
   private offlineIds=new Set<string>();
   private localSource:Awaited<ReturnType<NonNullable<Dependencies['offlineSource']>>>=null;
-  private leaseTimer:ReturnType<typeof setTimeout>|null=null;
+  private cancelExpiry:(()=>void)|null=null;
 
   private originalQueue:WebAudioTrack[]=[];
   private audio:HTMLAudioElement|null=null;
@@ -670,30 +672,34 @@ export class WebAudioSession{
     const streaming=()=>start('/account/files/'+track.id+'?media=1');
     const offline=this.dependencies.online?.()===false;
     const scope=this.scope,folder=this.state.libraryId;
-    if(this.state.kind==='music'&&scope&&folder&&this.dependencies.offlineSource&&(offline||this.offlineIds.has(track.id))){
+    const kind=this.state.kind;
+    if(kind&&scope&&folder&&this.dependencies.offlineSource&&(offline||this.offlineIds.has(track.id))){
       audio.removeAttribute('src');
       audio.load();
-      void this.dependencies.offlineSource(scope,folder,track.id).catch(()=>null).then(source=>{
+      void this.dependencies.offlineSource(scope,folder,track.id,kind).catch(()=>null).then(source=>{
         if(this.epoch!==epoch||this.audio!==audio){source?.dispose();return;}
-        if(!source){
+        if(!source||source.expires<=Date.now()||track.sha256&&source.sha256!==track.sha256){
+          source?.dispose();
           if(!offline)streaming();
           else this.stop('This track is not available offline.');
           return;
         }
         this.localSource=source;
-        this.leaseTimer=setTimeout(()=>{
+        if(source.preview?.type==='music')this.publish({details:{...source.preview.details,id:track.id}});
+        this.cancelExpiry=scheduleOfflineExpiry(source.expires,()=>{
           if(this.localSource===source)this.stop('The offline download expired. Refresh it while connected.');
-        },Math.max(0,source.expires-Date.now()));
+        });
         start(source.url);
       });
-    }else streaming();
+    }else if(offline)this.stop('This track is not available offline.');
+    else streaming();
   }
 
   private releaseLocalSource(){
     this.localSource?.dispose();
     this.localSource=null;
-    if(this.leaseTimer!==null)clearTimeout(this.leaseTimer);
-    this.leaseTimer=null;
+    this.cancelExpiry?.();
+    this.cancelExpiry=null;
   }
 
   open(
@@ -733,7 +739,8 @@ export class WebAudioSession{
       this.state.kind===selection.kind;
 
     const sameTrack=
-      sameLibrary&&this.state.track?.id===id;
+      sameLibrary&&this.state.track?.id===id&&this.state.track.sha256===track.sha256&&
+      (this.dependencies.online?.()!==false||!!this.localSource&&this.localSource.expires>Date.now());
 
     if(!sameLibrary)this.stop();
 
@@ -906,10 +913,17 @@ export class WebAudioSession{
       this.state.libraryId===libraryId;
 
     try{
-      if(kind==='music'&&this.dependencies.online?.()===false&&this.dependencies.offlineQueue){
-        const tracks=await this.dependencies.offlineQueue(scope,libraryId);
+      if(kind&&this.dependencies.online?.()===false&&this.dependencies.offlineQueue){
+        const tracks=await this.dependencies.offlineQueue(scope,libraryId,kind);
         if(!stillCurrent())return false;
-        this.syncLibrary(libraryId,tracks);
+        const saved=new Map(tracks.map(track=>[track.id,track]));
+        // A download can only narrow the authorized playlist. It must not
+        // override a newer filename, favorite, or checksum from the listing.
+        const available=this.queue.filter(track=>{
+          const copy=saved.get(track.id);
+          return copy&&track.size===copy.size&&(!track.sha256||track.sha256===copy.sha256);
+        });
+        this.syncLibrary(libraryId,available);
         return stillCurrent()&&!!this.state.track;
       }
       const identity=await this.dependencies.request('me');

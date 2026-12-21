@@ -298,8 +298,8 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
     byte=>byte.toString(16).padStart(2,'0')).join('');
   if(digest!==descriptor.sha256)throw new Error('The downloaded bytes did not match the file.');
-  const rendered=storage==='file'?await collectPreview(descriptor.previewKind,descriptor.name,
-    query=>api('files/'+id+'?'+query,undefined,'GET',signal)):undefined;
+  const rendered=await collectPreview(descriptor.previewKind,descriptor.name,
+    query=>api('files/'+id+'?'+query,undefined,'GET',signal));
   const jpeg=folder?await collectThumbnail(descriptor.previewKind,
     query=>api('files/'+id+'?'+query,undefined,'GET',signal)):undefined;
   const fresh=safeDescriptor(await api('files/'+id+'?offlineDescriptor=2',undefined,'GET',signal),owner,folder,id,storage);
@@ -376,8 +376,8 @@ async function offlineSource(owner:string,folder:string|null,id:string,storage:'
 export const offlineMusicSource=(owner:string,folder:string,id:string)=>offlineSource(owner,folder,id,'music');
 export const offlineFileSource=(owner:string,folder:string|null,id:string)=>offlineSource(owner,folder,id,'file');
 
-export async function offlineMusicQueue(owner:string,folder:string){
-  return (await listOfflineTracks(owner)).filter(item=>item.folder===folder&&!item.storage&&item.leaseExpiresAt>Date.now());
+export async function offlineMusicQueue(owner:string,folder:string,kind:'music'|'recordings'='music'){
+  return (await listOfflineTracks(owner)).filter(item=>item.folder===folder&&(kind==='music'?!item.storage:item.storage==='file')&&item.leaseExpiresAt>Date.now());
 }
 
 export function webUploadStore(owner:string){

@@ -2,7 +2,11 @@
 import type {ApplicationPackageInfo,VectorPreview,ZipEntry} from './media-library';
 import type {DocumentPage} from './library-document';
 
+import type {LyricDocument} from './lyrics-player';
+
+export type SavedAudio={type:'music';details:{title?:string;artist?:string;album?:string;artwork?:string};lyrics?:LyricDocument};
 export type SavedPreview=
+  |SavedAudio
   |{type:'document';pages:DocumentPage[]}
   |{type:'vector';image:VectorPreview}
   |{type:'apps';info:ApplicationPackageInfo}
@@ -16,7 +20,15 @@ export async function collectPreview(kind:string,name:string,request:(query:stri
   const max=1024*1024-256;
   try{
     let preview:SavedPreview;
-    if(kind==='apps')preview={type:'apps',info:await request('appInfo=1')};
+    if(kind==='music'){
+      const [tags,document]=await Promise.all(['audioMetadata=1','lyrics=1'].map(async part=>{
+        try{return await request(part);}catch{return null;}
+      }));
+      const label=(value:unknown)=>typeof value==='string'?value.slice(0,300):undefined;
+      const artwork=typeof tags?.artwork==='string'&&tags.artwork.length<=352000&&/^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(tags.artwork)?tags.artwork:undefined;
+      const lyrics=Array.isArray(document?.lyrics?.lines)&&JSON.stringify(document.lyrics).length<=256*1024?document.lyrics:undefined;
+      preview={type:'music',details:{title:label(tags?.title),artist:label(tags?.artist),album:label(tags?.album),artwork},lyrics};
+    }else if(kind==='apps')preview={type:'apps',info:await request('appInfo=1')};
     else if(kind==='vector'){
       const image=await request('vector=1&raster=1');
       if(image.mime!=='image/png')return;

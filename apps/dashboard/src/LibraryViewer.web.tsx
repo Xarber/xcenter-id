@@ -174,7 +174,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
     }).catch(()=>{});
 
     return ()=>controller.abort();
-  },[active?.id,kind,apiPrefix,ownedTrack]);
+  },[active?.id,kind,apiPrefix,ownedTrack,viewerRead]);
 
   useEffect(()=>{
     if(audioRef.current)audioRef.current.volume=volume;
@@ -788,7 +788,7 @@ export default function LibraryViewer({standalone=false,kind,items,mediaBase,api
         {audio&&<div className="xc-audio-card">
           {kind==='music'&&apiPrefix==='files'&&<button type="button" className="xc-button xc-secondary"
             aria-pressed={lyricsOpen} onClick={()=>setLyricsOpen(value=>!value)}>{lyricsOpen?accountMessage('lvShowArtwork','Show artwork'):accountMessage('lvShowLyrics','Show lyrics')}</button>}
-          {lyricsOpen&&kind==='music'&&apiPrefix==='files'?<div className="xc-audio-lyrics-stage"><LyricsPanel key={active.id} path={apiPrefix+'/'+active.id} time={time}
+          {lyricsOpen&&kind==='music'&&apiPrefix==='files'?<div className="xc-audio-lyrics-stage"><LyricsPanel key={active.id} offlineRead={offline?.request} path={apiPrefix+'/'+active.id} time={time}
             onSeek={seconds=>{if(managed){if(ownedTrack)webAudio?.seek(seconds);}
               else if(audioRef.current)audioRef.current.currentTime=seconds;}}/></div>:
           <div className="xc-audio-presentation">

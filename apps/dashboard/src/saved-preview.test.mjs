@@ -42,3 +42,17 @@ test('saved thumbnails retain only bounded JPEG bytes and omit location data',as
   }
   assert.equal(await collectThumbnail('photos',async()=>{throw Error('offline');}),undefined);
 });
+
+test('saved audio retains bounded tags, artwork and lyrics without unrelated metadata',async()=>{
+  const {offlineViewerAnswer}=await import('./offline-viewer-reads.ts');
+  const lyrics={timing:'plain',source:'embedded',lines:[{text:'A test line',start:null}]};
+  const preview=await collectPreview('music','demo.mp3',async query=>query==='lyrics=1'?{lyrics}:
+    {artist:'Example',title:'Title',artwork:'/9j/AAAA',location:'private'});
+  const copy={name:'demo.mp3',sha256:'saved',preview};
+  assert.deepEqual(offlineViewerAnswer('lyrics=1',copy),{lyrics});
+  assert.deepEqual(offlineViewerAnswer('audioMetadata=1',copy),
+    {artist:'Example',title:'Title',artwork:'/9j/AAAA',album:undefined});
+  const bad=await collectPreview('music','test.mp3',async()=>({lyrics:{lines:['x'.repeat(262145)]},artwork:'<svg/>'}));
+  assert.equal(bad.lyrics,undefined);
+  assert.equal(bad.details.artwork,undefined);
+});
