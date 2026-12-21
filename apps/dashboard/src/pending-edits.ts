@@ -108,3 +108,15 @@ export function flushEdits(owner:string,store:Store,request:Request){
     return {completed,copies,failed,applied};
   });
 }
+
+export function rekeyPendingEdits(owner:string,source:Store,target:Store,publish:()=>Promise<void>){
+  return serialize(owner,async()=>{
+    const rows=await read(source);
+    if(!rows.length)return publish();
+    const previous=await read(target);
+    if(previous.length&&JSON.stringify(previous)!==JSON.stringify(rows))throw Error('Different offline edits exist.');
+    await save(target,rows);
+    await publish();
+    await source.remove(index).catch(()=>{});
+  });
+}

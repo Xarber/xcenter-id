@@ -140,3 +140,31 @@ export function flush(owner:string,store:Store,request:Request){
     return {completed,failed};
   });
 }
+
+// Hold the same lock as enqueue/flush until the new session is durably saved.
+// This is a copy, never a move. A crash before publication leaves the source
+// authoritative. Preserve in-flight reservation and uncertain commit state.
+export function rekeyPendingUploads(owner:string,source:Store,target:Store,publish:()=>Promise<void>){
+  return serialize(owner,async()=>{
+    const rows=await reconcile(source);
+    if(!rows.length)return publish();
+    const previous=await reconcile(target);
+    if(previous.length&&JSON.stringify(previous)!==JSON.stringify(rows))throw Error('Different pending uploads exist.');
+    for(const row of rows){
+      if(!/^queued-[a-zA-Z0-9-]+$/.test(row.key)||!Number.isSafeInteger(row.size)||row.size<0)throw Error('Unreadable pending upload.');
+      for(let offset=0;offset<row.size;offset+=step){
+        const part=row.key+'-'+offset;
+        const bytes=await source.get(part);
+        checkBlock(bytes,Math.min(row.size-offset,step));
+        await write(target,part,bytes);
+      }
+    }
+    await write(target,index,rows);
+    await publish();
+    // Only the new session can replay after publication. An interrupted cleanup
+    // must not roll the active session back or cause another commit attempt.
+    await source.remove(index).catch(()=>{});
+    for(const row of rows)for(let offset=0;offset<row.size;offset+=step)
+      await source.remove(row.key+'-'+offset).catch(()=>{});
+  });
+}

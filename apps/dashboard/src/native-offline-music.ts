@@ -51,12 +51,13 @@ async function snapshotKey(owner:string,token:string,path:string){
 export async function saveNativeDashboardRead(owner:string,token:string,path:string,value:unknown){
   const serialized=JSON.stringify(value);
   const rendition=path.startsWith('preview/')&&!path.startsWith('preview/thumb-');
-  if(!rendition&&(!serialized||serialized.length>1024*1024)){
+  const edits=path==='outbox/pending-edits-v1';
+  if(!rendition&&!edits&&(!serialized||serialized.length>1024*1024)){
     if(path.startsWith('outbox/'))throw new Error('Offline draft exceeds storage limit.');
     return;
   }
   const bytes=new TextEncoder().encode(serialized);
-  if(rendition&&(!bytes.length||bytes.length>maxPreviewBytes))throw new Error('Offline rendition exceeds storage limit.');
+  if((rendition||edits)&&(!bytes.length||bytes.length>maxPreviewBytes))throw new Error('Offline rendition exceeds storage limit.');
   const root=await directory(owner);
   const target=await nativeCacheKey(token,path);
   const temporary=new File(root,'pending-'+randomUUID());
@@ -340,6 +341,11 @@ export async function clearNativeDownloads(owner:string,token:string){
   if(await activeOfflineOwner(token)===owner)await SecureStore.deleteItemAsync(bindingPrefix+await credentialHash(token));
   const root=await directory(owner);
   if(root.exists)root.delete();
+}
+
+export function hasNativeOfflineStore(){
+  const module=bridge();
+  return !!(module?.offlineDirectory&&module.commitOfflineFile);
 }
 
 export function nativeUploadStore(owner:string,token:string){

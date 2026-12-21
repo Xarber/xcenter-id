@@ -1,4 +1,5 @@
 import {sessionProbe} from './session-probe';
+import {recoverSessionOutbox} from './session-outbox';
 import {validOfflineSession} from './reset-file-scope';
 import {flush} from './pending-uploads';
 import {flushEdits} from './pending-edits';
@@ -538,10 +539,12 @@ function NativeAccount() {
     closeSidebar();setSidebarOpen(false);setSwitching(false);setAccount(null);setToken(null);setLocked(false);resetNavigation();developerPanel.hide();setSampleMode(false);
   }
   async function load(value:string,select=false,signal?:AbortSignal){
-    const result=await sessionProbe(
-      attempt=>nativeRequest('me',value,undefined,'GET',attempt,true),
-      async()=>{
-        if(activeRef.current!==value)return;
+    const expire=async()=>{
+        const inactive=storedRef.current.map(item=>item.token===value?{...item,sessionExpiresAt:0}:item);
+        if(activeRef.current!==value){
+          if(select&&inactive.some(item=>item.token===value))await remember(activeRef.current,inactive);
+          return;
+        }
         cacheGeneration.current++;
         setNativeOfflineSession(undefined);
         invalidateShareUploadSession();
@@ -549,10 +552,11 @@ function NativeAccount() {
         // An intermediate access denial must not erase unsent uploads.
         // Leave this entry inactive until an online check succeeds.
         activeRef.current=null;
-        await remember(null,storedRef.current.map(item=>
-          item.token===value?{...item,sessionExpiresAt:0}:item));
+        await remember(null,inactive);
         resetNavigation();
-      },signal);
+    };
+    const result=await sessionProbe(
+      attempt=>nativeRequest('me',value,undefined,'GET',attempt,true),expire,signal);
     if(signal?.aborted)return;
     if(!select&&activeRef.current!==value)return;
     cacheGeneration.current++;
@@ -569,11 +573,8 @@ function NativeAccount() {
       setToken(value);setAccount(null);setLocked(true);setEmailLock(!!result.emailLocked);return;
     }
     if(!result.account){
-      if(select&&activeRef.current!==value){
-        await remember(activeRef.current,storedRef.current.filter(entry=>entry.token!==value));
-        throw new Error('This sign-in expired. Sign in again.');
-      }
-      await forget(value);return;
+      await expire();
+      throw new Error(accountMessage('naExpiredSignIn','This sign-in expired. Sign in again.'));
     }
     const person=result.account.profile;
     const id=result.account.id??person?.username??value;
@@ -585,8 +586,22 @@ function NativeAccount() {
       throw new Error('Sign out of one account before adding another.');
     }
     const next=existing?storedRef.current.map(item=>item===existing?entry:item):[...storedRef.current,entry];
-    if(select||JSON.stringify(next)!==JSON.stringify(storedRef.current))await remember(value,next);
-    if(existing&&existing.token!==value)void nativeRequest('logout',existing.token,{}).catch(()=>{});
+    if(existing&&existing.id!==id)throw new Error(accountMessage('naSwitchFailed','Could not switch accounts.'));
+    if(existing&&existing.token!==value){
+      const {nativeUploadStore,hasNativeOfflineStore}=await import('./native-offline-music');
+      const current=storedRef.current;
+      const publish=async()=>{
+        if(current!==storedRef.current||signal?.aborted)throw Error('Account changed.');
+        await remember(value,next);
+      };
+      try{
+        if(hasNativeOfflineStore())await recoverSessionOutbox(existing,{id:result.account.id,token:value},nativeUploadStore,publish);
+        else await publish();
+      }catch{
+        throw new Error(accountMessage('outboxRecoveryFailed','Could not transfer offline changes. Check free space and sign in again.'));
+      }
+      void nativeRequest('logout',existing.token,{},'POST',undefined,true).catch(()=>{});
+    }else if(select||JSON.stringify(next)!==JSON.stringify(storedRef.current))await remember(value,next);
     const session=result.sessionExpiresAt?{token:value,owner:id,expires:result.sessionExpiresAt}:undefined;
     setNativeOfflineSession(session);
     if(session)void saveNativeDashboardRead(id,value,'me',{account:result.account,sessionExpiresAt:session.expires}).catch(()=>{});
@@ -751,13 +766,16 @@ function NativeAccount() {
   }
   async function selectAccount(value:string){
     if(pending)return;
+    const saved=storedRef.current.find(item=>item.token===value);
+    if(saved?.username&&saved.sessionExpiresAt!==undefined&&saved.sessionExpiresAt<=Date.now())
+      return signIn(false,true,false,saved.username);
     setPending(true);setError('');
     try{await useSession(value);}
     catch(error){setError(error instanceof Error?error.message:accountMessage('naSwitchFailed','Could not switch accounts.'));}
     finally{setPending(false);}
   }
   async function signIn(signUp=false,adding=false,qr=false,username?:string){
-    if(pending||storedRef.current.length>=3&&!locked)return;
+    if(pending||storedRef.current.length>=3&&!locked&&!username)return;
     setPending(true);setError('');
     try {
       const value=await nativePasskeySession(signUp,adding,qr,username);

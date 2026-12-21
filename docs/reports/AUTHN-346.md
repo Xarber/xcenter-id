@@ -111,3 +111,7 @@ Fixed dropped checksums during native queue construction, saved recording select
 ### 21 December · saved viewer pagination
 
 Both clients use the live document page limits, UTF-8 byte accounting and a separate per-account preview budget. Dashboard type checking and all seven saved-preview tests passed including access to the 200th slide, drift refusal and replacement cost. A fresh Chrome profile exercised an encrypted 100-sheet copy through the final sheet without network reads, account isolation, expiry, outbox recovery, CSV editing and reconnect. Installed mobile persistence and memory pressure still need device checks.
+
+### 21 December · replacement session
+
+The earlier token replacement gap is addressed in source. Tests exercise full copy, interrupted publication and retry, disk failure, damaged chunks, concurrent enqueue, identity rejection and unknown commit outcomes. The full dashboard suite passed 164 tests and the dashboard type check and isolated browser storage test passed. Mobile OS secure storage interruption, account recovery on a physical device and transfer of a large real queue still require installed clients. The migration copies pending data only after authenticated identity equality. It never uses matching profile names as authorization.

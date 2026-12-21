@@ -120,7 +120,7 @@ export async function nativePasskeySession(
      !/^[A-Za-z0-9_-]{43}$/.test(code)){
     throw new Error('Could not validate the X-Center ID return.');
   }
-  const exchanged=await nativeRequest('native/exchange',undefined,{code,state,verifier});
+  const exchanged=await nativeRequest('native/exchange',undefined,{code,state,verifier},'POST',undefined,true);
   return exchanged.token as string;
 }
 

@@ -168,12 +168,15 @@ export async function saveWebFileIndex(owner:string,listing:OfflineDirectory){
 export async function saveWebDashboardRead(owner:string,id:string,value:unknown,expected?:string){
   if(selectedOwner!==owner||!offlineSessionExpiry(owner))return;
   const serialized=JSON.stringify(value);
-  if(!serialized||serialized.length>1024*1024)return;
+  const edits=id===owner+'/outbox/pending-edits-v1';
+  if(!serialized||!edits&&serialized.length>1024*1024)return;
+  const bytes=new TextEncoder().encode(serialized);
+  if(edits&&bytes.byteLength>8*1024*1024)throw Error('Offline draft storage is full.');
   const key=await keyFor(owner,true);
   if(!key)return;
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:listingAAD(id)},
-    key.key,new TextEncoder().encode(serialized));
+    key.key,bytes);
   const db=await open();
   if(selectedOwner!==owner||!offlineSessionExpiry(owner))return;
   const tx=db.transaction('listings','readwrite');

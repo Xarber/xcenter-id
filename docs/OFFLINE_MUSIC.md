@@ -62,3 +62,9 @@ New web downloads can include bounded music tags, JPEG artwork and lyrics alongs
 ### Saved viewer limits
 
 Keep downloaded requests all supported presentation pages (up to 200 slides) or workbook pages (up to 100 sheets) with the same page index as the live viewer. A changed page count, changed workbook index, missing page, invalid order or digest mismatch prevents a partial copy from appearing as a complete preview. Rendered data has its own budget of 8 MiB per file including wrapper allowance and 128 MiB of payloads per account. Original downloads and list thumbnails have separate budgets. The original can still be saved when its rendering does not fit. Use the existing connected viewer to reopen a file whose rendering could not be saved. Saving it again after freeing space replaces its old rendition.
+
+### Pending changes when a native session expires
+
+A rejected sign-in marks the saved account inactive. Selecting its expired row starts browser sign-in again, even when all three account slots are occupied. After an online identity check returns the same account UUID, the dashboard locks both queues and re-encrypts pending file chunks and text edits with the replacement session. It reads them back before publishing the new session to secure storage. File reservations, uncertain commit flags, original edit checksums and folder IDs survive the transfer. Existing downloads, old browser grants and private screen caches are outside this handoff. Folder permissions are checked again by the service on replay.
+
+An interrupted copy may require enough free space for both sets of pending data. On failure the original queue remains intact. Sign out or account removal still clears local data. The mobile app cannot reconstruct an old queue if an earlier app version discarded its only key. The encrypted edit index on mobile and web accepts up to 8 MiB of serialized drafts, subject to the 2 MiB limit per edit.
