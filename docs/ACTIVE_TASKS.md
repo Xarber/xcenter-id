@@ -20,6 +20,8 @@ The requested dependency fixes took priority. Older data and viewer gaps precede
 | AUTHN-340 / 348 / 352 | In Progress · [Release procedure](RELEASES.md). e5f302b preview receipts verified. Production e24b069 differs from desktop feed b9bb02d. Both tested device runtimes returned 204. 80b1249 fixes provenance on future retries. | Recheck channel compatibility and staging. Validate exact live desktop and mobile activation, rejection and rollback with matching release assets. No blind partial retry of 50545400351. |
 | AUTHN-348 / 353 | Implemented · [Domains](SERVICE_DOMAINS.md), one-line release summaries e8f63e0. | Exercise isolated origin migration, existing mail aliases and installed local model fallback. Keep current domains and sandbox policy. |
 
+**AUTHN-357 follow-up · Queued 22 December 2026.** Add a discoverable Remove action for tracked items with confirmation. Compact the item list and detail views on web, desktop and mobile. Keep primary actions visible and group secondary actions in one menu to reduce scattered buttons and clutter.
+
 ## Other acceptance dependencies
 
 - **AUTHN-004–005 / 311–316 / 333 / 341 · In Progress.** Portal, distribution, SDK, signing and deployment checks depend on verified artifacts and release readiness. Check matching source, supported installation paths, icon modes, screenshots, handshakes and rollback. Pair every desktop or mobile build with same-revision production. No release from testing.

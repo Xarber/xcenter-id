@@ -9809,3 +9809,7 @@ Paused at the user's request until 22 December 2026, 21:09:44 UTC. Office edits 
 ### 21 December 2026 · AUTHN-342 / 354–356 / 358 · Next run
 
 Review the existing Calendar and Contacts mini-apps against the built-in Mail client and complete any missing workflows on all platforms. Queued for 22 December. No implementation requested during this checkpoint.
+
+### 22 December 2026 · Tracked items
+
+**AUTHN-357 follow-up · Queued 22 December 2026.** Add a discoverable Remove action for tracked items with confirmation. Compact the item list and detail views on web, desktop and mobile. Keep primary actions visible and group secondary actions in one menu to reduce scattered buttons and clutter.
