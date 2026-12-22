@@ -20,7 +20,12 @@ The requested dependency fixes took priority. Older data and viewer gaps precede
 | AUTHN-340 / 348 / 352 | In Progress · [Release procedure](RELEASES.md). e5f302b preview receipts verified. Production e24b069 differs from desktop feed b9bb02d. Both tested device runtimes returned 204. 80b1249 fixes provenance on future retries. | Recheck channel compatibility and staging. Validate exact live desktop and mobile activation, rejection and rollback with matching release assets. No blind partial retry of 50545400351. |
 | AUTHN-348 / 353 | Implemented · [Domains](SERVICE_DOMAINS.md), one-line release summaries e8f63e0. | Exercise isolated origin migration, existing mail aliases and installed local model fallback. Keep current domains and sandbox policy. |
 
-**AUTHN-357 follow-up · Queued 22 December 2026.** Add a discoverable Remove action for tracked items with confirmation. Compact the item list and detail views on web, desktop and mobile. Keep primary actions visible and group secondary actions in one menu to reduce scattered buttons and clutter.
+**AUTHN-357 follow-up · Queued 22 December 2026.** Redesign tracked items on web, desktop and mobile around Apple Find My’s map and selection pattern.
+
+- Show one large interactive map shared by all items. Support actual item photos as well as icons on pins. Consider a small badge identifying the app that added each item. Keep items without a known location selectable in the list.
+- Selecting a pin or an item in the compact list opens the same detail panel with all its information. Give Sharing its own section alongside the other item sections.
+- Keep notifications collapsed to a single switch when off. When enabled, reveal a picker for the existing frequency and duration options instead of a row of buttons.
+- Keep primary actions visible and group secondary actions in one menu. Include a discoverable Remove action with confirmation.
 
 ## Other acceptance dependencies
 
