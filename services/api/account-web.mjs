@@ -546,13 +546,24 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     });
     return;
   }
+  if(hostedDav&&req.method==='GET'&&/^\/account\/contacts\/photo\/[A-Za-z0-9][A-Za-z0-9_.-]{0,180}$/.test(path)){
+    const session=accounts.current(req);
+    res.setHeader('Cache-Control','no-store');
+    if(!session)return res.writeHead(401).end();
+    void hostedDav.portrait(session.owner,path.split('/').pop()).then(result=>{
+      if(accounts.current(req)?.owner!==session.owner)return res.writeHead(401).end();
+      if(!result)return res.writeHead(404).end();
+      res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(result));
+    }).catch(()=>res.writeHead(422).end());
+    return;
+  }
   if(hostedDav&&req.method==='POST'&&(path==='/account/calendar'||path==='/account/contacts')){
     const answer=(status,result)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(result));
     const session=accounts.current(req);
     if(!session)return answer(401,{error:'Sign in again.'});
     if(!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent')return answer(403,{error:'Invalid origin.'});
     void (async()=>{
-      const input=await readJson(req,16384);
+      const input=await readJson(req,path==='/account/contacts'?192*1024:48*1024);
       const kind=path.slice('/account/'.length);
       const allowed=()=>accounts.current(req)?.owner===session.owner;
       if(!allowed())return answer(401,{error:'Sign in again.'});

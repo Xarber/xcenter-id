@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {patchLabeledFields,patchContactFields,patchEventFields,propertyColon} from './directory-attributes.mjs';
 import {randomUUID} from 'node:crypto';
 
 const escapeText=value=>value.replace(/[\\,;]/g,c=>'\\'+c);
@@ -28,7 +29,7 @@ function validTime(value){
 }
 
 // Only patch exposed properties. Preserve UIDs, extra numbers, photos and alarms.
-export function editDirectoryBody(kind,input,original=''){
+export function editDirectoryBody(kind,input,original='',photo){
   const contact=kind==='contacts',section=contact?'VCARD':'VEVENT';
   const uid=randomUUID(),now=stamp(new Date());
   const source=original||(contact?'BEGIN:VCARD\r\nVERSION:3.0\r\nUID:'+uid+'\r\nEND:VCARD\r\n':
@@ -38,6 +39,7 @@ export function editDirectoryBody(kind,input,original=''){
   const end=lines.findIndex(line=>line.toUpperCase()==='END:'+section);
   if(start<0||end<=start||lines.filter(line=>line.toUpperCase()==='BEGIN:'+section).length!==1)throw Error('Edit this collection in a DAV client.');
   const fields=lines.slice(start+1,end);
+  patchLabeledFields(fields,input,contact);
   const oldName=fields.find(line=>/^FN:/i.test(line))?.slice(3);
   function put(key,value,replaceParams=false,newKey=key){
     // vCard groups ("item1.EMAIL", as Apple Contacts writes) name the same property.
@@ -50,7 +52,7 @@ export function editDirectoryBody(kind,input,original=''){
     });
     const nested=fields.findIndex(line=>/^BEGIN:/i.test(line));
     if(index>=0){
-      const prefix=replaceParams?newKey:fields[index].split(':')[0];
+      const prefix=replaceParams?newKey:fields[index].slice(0,propertyColon(fields[index]));
       if(value)fields[index]=prefix+':'+value;
       else{
         const group=/^([A-Za-z0-9-]+)\./.exec(fields[index])?.[1];
@@ -63,7 +65,7 @@ export function editDirectoryBody(kind,input,original=''){
       }
     }else if(value)fields.splice(nested<0?fields.length:nested,0,newKey+':'+value);
   }
-  for(const [name,key] of Object.entries(contact?{title:'FN',email:'EMAIL',phone:'TEL'}:{title:'SUMMARY',location:'LOCATION'})){
+  for(const [name,key] of Object.entries(contact?{title:'FN'}:{title:'SUMMARY',location:'LOCATION'})){
     if(original&&input[name]===undefined)continue;
     const value=input[name]??'';
     if(typeof value!=='string'||value.length>256||/[\x00-\x1f\x7f]/.test(value)||name==='title'&&!value.trim())throw Error('Invalid field');
@@ -75,14 +77,8 @@ export function editDirectoryBody(kind,input,original=''){
     put(contact?'NOTE':'DESCRIPTION',escapeText(value).replace(/\n/g,'\\n'));
   }
   if(contact){
-    if(input.company!==undefined){
-      if(typeof input.company!=='string'||input.company.length>256||/[\x00-\x1f\x7f]/.test(input.company))throw Error('Invalid organization');
-      // Keep any department hierarchy written by an address book client.
-      const org=fields.find(line=>/^(?:[\w-]+\.)?ORG[;:]/i.test(line));
-      const units=org?.slice(org.indexOf(':')+1).replace(/^(?:\\.|[^;\\])*/,'')??'';
-      put('ORG',escapeText(input.company.trim())+units);
-    }
-    if(!original||(input.title&&oldName&&fields.includes('N:'+oldName+';;;;')))put('N',escapeText(input.title.trim())+';;;;');
+    const defaultName=!original||(input.title&&oldName&&fields.includes('N:'+oldName+';;;;'))?escapeText(input.title.trim()):undefined;
+    patchContactFields(fields,input,put,fields.some(line=>/^VERSION:4\.0$/i.test(line)),photo,defaultName);
     put('REV',now);
   }else{
     const editTime=!original||input.start!==undefined||input.end!==undefined;
@@ -105,6 +101,7 @@ export function editDirectoryBody(kind,input,original=''){
       if(!['','DAILY','WEEKLY','MONTHLY','YEARLY'].includes(input.frequency))throw Error('Invalid frequency');
       put('RRULE',input.frequency?'FREQ='+input.frequency:'',true);
     }
+    patchEventFields(fields,input,put);
     put('DTSTAMP',now);
   }
   return [...lines.slice(0,start+1),...fields,...lines.slice(end)].map(fold).join('\r\n')+'\r\n';

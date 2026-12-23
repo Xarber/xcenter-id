@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Project only fields used by the dashboard. Never pass attendees, alarm
 // payloads, attachments or an arbitrary ICS property bag to the offline cache.
+import {eventAttributes,propertyColon} from './directory-attributes.mjs';
 const stamp=/^\d{8}(?:T\d{6}Z?)?$/;
 function parseEvent(source){
   const values=new Map();
@@ -9,8 +10,8 @@ function parseEvent(source){
     if(/^BEGIN:/i.test(line)){nested++;continue;}
     if(/^END:/i.test(line)){nested--;continue;}
     if(nested)continue;
-    const colon=line.indexOf(':');
-    if(colon<1)continue;
+    const colon=propertyColon(line);
+    if(colon<1||colon===line.length)continue;
     const [key,...params]=line.slice(0,colon).split(';');
     const name=key.toUpperCase();
     if(!['DTSTART','DTEND','SUMMARY','LOCATION','DESCRIPTION','DURATION','RRULE','RDATE','EXDATE','RECURRENCE-ID','STATUS','UID','EXRULE'].includes(name))continue;
@@ -23,7 +24,7 @@ function parseEvent(source){
   const text=key=>get(key).replace(/\\n/gi,' ').replace(/\\([,;\\])/g,'$1').slice(0,256);
   const zone=key=>values.get(key)?.[0].params.find(p=>/^TZID=/i.test(p))?.slice(5).replace(/^"|"$/g,'')??'';
   const start=date('DTSTART'),timeZone=zone('DTSTART');
-  const event={title:text('SUMMARY'),location:text('LOCATION'),start,end:date('DTEND')};
+  const event={...eventAttributes(source.split(/\r?\n/)),title:text('SUMMARY'),location:text('LOCATION'),start,end:date('DTEND')};
   if(get('DESCRIPTION')){
     const note=get('DESCRIPTION').replace(/\\([nN,;\\])/g,(_,v)=>v.toLowerCase()==='n'?'\n':v);
     event.notes=note.slice(0,2048);

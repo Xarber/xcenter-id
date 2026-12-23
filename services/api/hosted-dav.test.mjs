@@ -178,3 +178,38 @@ test('dashboard edits round-trip all-day dates, simple recurrences and multiline
   assert.ok(other.includes('ORG:Fruit;HQ'));
   assert.throws(()=>editDirectoryBody('contacts',{company:'New\nTEL:3'},vcard));
 });
+
+test('dashboard portraits and labelled methods round-trip through the owner’s hosted address book',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'xid-photo-dav-'));
+  const dav=createHostedDav({database:join(dir,'test.sqlite'),key:randomBytes(32)});
+  t.after(()=>{dav.close();rmSync(dir,{recursive:true});});
+  const sharp=(await import('sharp')).default;
+  const photo=(await sharp({create:{width:220,height:200,channels:3,background:'blue'}}).jpeg().toBuffer()).toString('base64');
+  const save=(data,allowed=true)=>dav.saveDashboard('a','contacts',data,async()=>allowed);
+  assert.equal(await save({action:'create',title:'Alex',phone:'1234',phoneLabel:'Lab',photo,attributeChanges:[
+    {kind:'email',label:'Studio',value:'studio@example.test'},{kind:'phone',label:'Home',value:'0987'}]}),201);
+  const [entry]=dav.dashboard('a','contacts');
+  const {id,tag}=entry;
+  assert.equal(entry.additionalMethods,1);
+  assert.equal(entry.hasPhoto,true);
+  assert.equal(entry.emailLabel,'Studio');
+  assert.equal(await dav.portrait('b',id),undefined);
+  const avatar=await dav.portrait('a',id);
+  assert.equal(avatar.tag,tag);
+  assert.ok(avatar.photo.startsWith('/9j/'));
+  const read=()=>dav.transport({owner:'a',kind:'carddav'},{name:id,method:'GET',limit:512*1024,stillAllowed:async()=>true});
+  const doc=await read();
+  assert.equal(doc.status,200);
+  assert.match(doc.body.toString(),/PHOTO;ENCODING=b;TYPE=JPEG:/);
+  assert.equal(await save({action:'update',id,tag,photo:null},false),403);
+  assert.equal(await save({action:'update',id,tag,photo:'not-a-photo'}),422);
+  assert.equal(await save({action:'update',id,tag,jobTitle:'Researcher'}),204);
+  assert.equal(await save({action:'update',id,tag,photo:null}),412);
+  const [updated]=dav.dashboard('a','contacts');
+  assert.equal(updated.hasPhoto,true);
+  assert.equal(updated.jobTitle,'Researcher');
+  assert.equal(await save({action:'update',id,tag:updated.tag,photo:null}),204);
+  assert.doesNotMatch((await read()).body.toString(),/PHOTO/);
+  assert.equal(await dav.portrait('a',id),undefined);
+  assert.equal(dav.dashboard('a','contacts')[0].additionalMethods,1);
+});
