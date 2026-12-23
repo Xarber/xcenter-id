@@ -26,7 +26,8 @@ export function sanitizeDashboardRead(path:string,result:unknown){
     if(!Array.isArray(listing?.items)||!Array.isArray(listing.apps))return null;
     // Do not retain friends' locations, notification state or grants.
     const items=listing.items.filter(item=>!('from' in item)&&typeof item.client==='string'&&typeof item.actor==='string')
-      .map(({id,client,revision,updated,actor,data})=>({id,client,revision,updated,actor,data}));
+      .map(({id,client,revision,updated,actor,data,photo})=>({id,client,revision,updated,actor,data,
+        ...typeof photo==='string'&&photo.length<=45000?{photo}:{}}));
     return {items,apps:listing.apps,events:[],pushKey:'',friends:[],grants:[]};
   }
   if(path!=='me')return result;

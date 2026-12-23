@@ -34,6 +34,17 @@ function validate(data){
   });
   return data;
 }
+// The dashboard accepts a small, already cropped JPEG. Decode a single bounded
+// frame and re-encode it without EXIF, GPS or other untrusted metadata.
+async function thumbnail(value){
+  if(value===null)return null;
+  check(typeof value==='string'&&value.length<=45000&&value.startsWith('/9j/')&&/^[A-Za-z0-9+/]+={0,2}$/.test(value));
+  const {default:sharp}=await import('sharp');
+  try{
+    return await sharp(Buffer.from(value,'base64'),{limitInputPixels:512*512,failOn:'warning'})
+      .autoOrient().resize(128,128,{fit:'cover'}).jpeg({quality:76}).toBuffer();
+  }catch{check(false,422,'Choose a valid item photo.');}
+}
 export function openTracking({db,key,accounts,friends,access,linked,registry,body,remaining,hasDiskRoom}){
   db.exec(`
     CREATE TABLE IF NOT EXISTS account_alerts(owner TEXT,kind TEXT,pending INTEGER,PRIMARY KEY(owner,kind)) STRICT;
@@ -41,6 +52,8 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
     CREATE TABLE IF NOT EXISTS tracked_history(owner TEXT,client TEXT,item TEXT,revision INTEGER,payload BLOB,
       PRIMARY KEY(owner,item,revision)) STRICT;
     CREATE INDEX IF NOT EXISTS tracked_container ON tracked_history(owner,client);
+    CREATE TABLE IF NOT EXISTS tracked_photos(owner TEXT,client TEXT,item TEXT,payload BLOB,
+      PRIMARY KEY(owner,item)) STRICT;
     CREATE TABLE IF NOT EXISTS tracked_targets(owner TEXT,reader TEXT,target TEXT,mode TEXT,PRIMARY KEY(owner,reader,target)) STRICT;
     CREATE TABLE IF NOT EXISTS tracked_shares(owner TEXT,item TEXT,friend TEXT,relation TEXT,PRIMARY KEY(owner,item,friend)) STRICT;
     CREATE TABLE IF NOT EXISTS tracked_alerts(owner TEXT,item TEXT,low INTEGER,mode TEXT,until_ms INTEGER,left_count INTEGER,seen INTEGER,
@@ -56,10 +69,28 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
     cipher.setAAD(aad(row));cipher.setAuthTag(buf.subarray(12,28));
     return {id:row.item,revision:row.revision,client:row.client,...JSON.parse(Buffer.concat([cipher.update(buf.subarray(28)),cipher.final()]))};
   }
+  // The item photo changes independently of sensor readings. Never copy it
+  // into every historical snapshot or include it in delegated API results.
+  const photoKey=hkdfSync('sha256',key,'','xid.tracking.photo.v1',32);
+  function photo(row){
+    const value=q('SELECT payload FROM tracked_photos WHERE owner=? AND item=?').get(row.owner,row.item);
+    if(!value)return undefined;
+    const buf=Buffer.from(value.payload);
+    const decipher=createDecipheriv('aes-256-gcm',photoKey,buf.subarray(0,12));
+    decipher.setAAD(aad({...row,revision:0}));decipher.setAuthTag(buf.subarray(12,28));
+    return Buffer.concat([decipher.update(buf.subarray(28)),decipher.final()]).toString('base64');
+  }
+  function sealPhoto(row,bytes){
+    const iv=randomBytes(12);
+    const cipher=createCipheriv('aes-256-gcm',photoKey,iv);
+    cipher.setAAD(aad({...row,revision:0}));
+    const encrypted=Buffer.concat([cipher.update(bytes),cipher.final()]);
+    return Buffer.concat([iv,cipher.getAuthTag(),encrypted]);
+  }
   const latest=(owner,id)=>q('SELECT * FROM tracked_history WHERE owner=? AND item=? ORDER BY revision DESC LIMIT 1').get(owner,id);
   const peers=owner=>friends?.list(owner)??[];
   function drop(owner,item){
-    for(const table of ['tracked_history','tracked_shares'])q('DELETE FROM '+table+' WHERE owner=? AND item=?').run(owner,item);
+    for(const table of ['tracked_history','tracked_shares','tracked_photos'])q('DELETE FROM '+table+' WHERE owner=? AND item=?').run(owner,item);
     q('DELETE FROM tracked_alerts WHERE owner=? AND item=?').run(owner,item);
   }
   return {
@@ -70,7 +101,10 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
         if(sent)q('UPDATE account_alerts SET pending=0 WHERE owner=? AND kind=? AND pending=?').run(owner,kind,alert);
       }).catch(()=>{});
     },
-    totals:owner=>q('SELECT client,sum(length(payload)) AS bytes FROM tracked_history WHERE owner=? GROUP BY client').all(owner),
+    totals:owner=>q(`SELECT client,sum(size) AS bytes FROM (
+      SELECT client,length(payload) AS size FROM tracked_history WHERE owner=?
+      UNION ALL SELECT client,length(payload) AS size FROM tracked_photos WHERE owner=?
+    ) GROUP BY client`).all(owner,owner),
     remove(owner,client){
       for(const row of q('SELECT DISTINCT item,client FROM tracked_history WHERE owner=?').all(owner))
         if(!client||client===row.client)drop(owner,row.item);
@@ -119,8 +153,10 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
       if(!write&&!id){
         const rows=q('SELECT item,client,max(revision) AS revision FROM tracked_history WHERE owner=? GROUP BY item').all(owner);
         const items=rows.filter(r=>can(r.client)).map(r=>{
-          const item=decode(latest(owner,r.item));
+          const current=latest(owner,r.item);
+          const item=decode(current);
           if(first){
+            item.photo=photo(current);
             item.alerts=q('SELECT low,mode,until_ms,left_count,seen FROM tracked_alerts WHERE owner=? AND item=?').get(owner,r.item);
             item.sharedWith=q('SELECT relation FROM tracked_shares WHERE owner=? AND item=?').all(owner,r.item).map(v=>v.relation);
           }
@@ -133,7 +169,7 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
           const row=latest(share.owner,share.item);
           if(row){
             const {actor,client,...item}=decode(row);
-            items.push({...item,from:accounts.username(share.owner)});
+            items.push({...item,photo:photo(row),from:accounts.username(share.owner)});
           }
         }
         const clients=[...new Set(accounts.linkGrants(owner).map(r=>r.client))].filter(active);
@@ -184,6 +220,18 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
         const history=q('SELECT * FROM tracked_history WHERE owner=? AND item=? AND revision<? ORDER BY revision DESC LIMIT 50').all(owner,id,before).map(decode);
         return answer(200,{history});
       }
+      if(input.action==='remove'){
+        check(first,403,'Only the account owner can remove an item.');
+        check(row,404,'Item unavailable.');
+        db.exec('BEGIN IMMEDIATE');
+        try{
+          const current=latest(owner,id);
+          check(current&&current.revision===input.revision,409,'Item changed. Refresh and retry.');
+          drop(owner,id);
+          db.exec('COMMIT');
+        }catch(error){db.exec('ROLLBACK');throw error;}
+        return answer(200,{removed:id});
+      }
       if(first&&row&&input.action==='share'){
         const friend=peers(owner).find(p=>p.id===input.friend);
         check(friend&&typeof input.enabled==='boolean');
@@ -212,14 +260,27 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
       check(input.action==='save'&&input.data&&typeof input.data==='object'&&!Array.isArray(input.data));
       if(!row)check(first||scopes.has('tracked_own')&&active(actor),403,'Item creation requires own-item permission.');
       if(row)check(input.revision===row.revision,409,'Item changed. Refresh and retry.');
+      const changingPhoto=input.photo!==undefined;
+      if(changingPhoto)check(first,403,'Only the account owner can change the photo.');
       const data=validate({...row?decode(row).data:{icon:'cube',fields:[]},...input.data});
       const next={owner,item:id??randomUUID(),client:row?.client??actor,revision:(row?.revision??0)+1};
       const nonce=randomBytes(12),cipher=createCipheriv('aes-256-gcm',secret,nonce);
       cipher.setAAD(aad(next));
       const encrypted=Buffer.concat([cipher.update(JSON.stringify({actor,updated:now,data})),cipher.final()]);
       const payload=Buffer.concat([nonce,cipher.getAuthTag(),encrypted]);
-      check(hasDiskRoom()&&remaining(owner)>=payload.length,409,'Storage unavailable.');
-      q('INSERT INTO tracked_history VALUES(?,?,?,?,?)').run(owner,next.client,next.item,next.revision,payload);
+      const bytes=changingPhoto?await thumbnail(input.photo):null;
+      const image=bytes&&sealPhoto(next,bytes);
+      if(changingPhoto)check(accounts.current(req)?.owner===owner,401,'Sign in again.');
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        if(row)check(latest(owner,id)?.revision===row.revision,409,'Item changed. Refresh and retry.');
+        const prior=changingPhoto?q('SELECT length(payload) AS size FROM tracked_photos WHERE owner=? AND item=?').get(owner,next.item)?.size??0:0;
+        check(hasDiskRoom()&&remaining(owner)>=payload.length+(image?.length??0)-prior,409,'Storage unavailable.');
+        q('INSERT INTO tracked_history VALUES(?,?,?,?,?)').run(owner,next.client,next.item,next.revision,payload);
+        if(image)q('INSERT OR REPLACE INTO tracked_photos VALUES(?,?,?,?)').run(owner,next.client,next.item,image);
+        else if(changingPhoto)q('DELETE FROM tracked_photos WHERE owner=? AND item=?').run(owner,next.item);
+        db.exec('COMMIT');
+      }catch(error){db.exec('ROLLBACK');throw error;}
       const settings=q('SELECT * FROM tracked_alerts WHERE owner=? AND item=?').get(owner,next.item);
       if(settings){
         const low=settings.low&&data.battery!=null&&data.battery<=20&&(decode(row).data.battery??100)>20;

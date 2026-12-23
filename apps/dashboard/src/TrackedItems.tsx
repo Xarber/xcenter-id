@@ -1,3 +1,4 @@
+import {useDialog,useConfirmDialog} from './dialog-model';
 import {accountLocale,accountMessage} from './account-locale';
 
 // "2 hours ago" in the account language, or a date where Intl lacks relative times.
@@ -74,6 +75,7 @@ export default function TrackedItems({settings,compact,openItems,offline,account
   const [list,setList]=useState<Listing>(),[selected,select]=useState(''),[edit,setEdit]=useState<Item>(),
     [history,setHistory]=useState<Item[]>([]),[reader,setReader]=useState(''),[error,report]=useState(''),
     [busy,setBusy]=useState(false),[lat,setLat]=useState(''),[lon,setLon]=useState('');
+  const ask=useDialog(),confirm=useConfirmDialog();
   const [mark,setMark]=useState('');
   const [confirmHere,setConfirmHere]=useState(false);
   const positionRequest=useRef(0);
@@ -139,6 +141,12 @@ export default function TrackedItems({settings,compact,openItems,offline,account
     setBusy(true);report('');
     try{
       const response=await request(endpoint,input);
+      if(response.removed){
+        ++historyEpoch.current;
+        ++positionRequest.current;
+        select('');setHistory([]);setMark('');setEdit(undefined);
+        setList(old=>old&&{...old,items:old.items.filter(item=>item.id!==response.removed)});
+      }
       if(response.id){++historyEpoch.current;select(response.id);setEdit(undefined);setHistory([]);}
       await refresh();
     }catch(e){report(e instanceof Error?e.message:accountMessage('itemSaveFailed','Could not save changes.'));}
@@ -234,6 +242,46 @@ export default function TrackedItems({settings,compact,openItems,offline,account
       {!!list?.items.length&&<Text numberOfLines={1} style={text}>{list.items.map(item=>item.data.name).join(' · ')}</Text>}</View>
     <Ionicons name="chevron-forward" color={c.muted} size={18}/>
   </Pressable>;
+  async function removeItem(item:Item){
+    if(offline||busy||item.from)return;
+    const label=accountMessage('itemRemove','Remove item');
+    const title=accountMessage('itemRemoveTitle','Remove “{name}”?').replace('{name}',item.data.name);
+    if(await confirm(title,label,accountMessage('itemRemoveDetail','This permanently deletes its history and stops sharing and notifications for this item.'))){
+      await change({action:'remove',id:item.id,revision:item.revision});
+    }
+  }
+  function notificationSettings(item:Item){
+    const prefs=item.alerts;
+    const mode=prefs?.left_count===0||(prefs?.until_ms&&prefs.until_ms<=Date.now())?'off':prefs?.mode??'off';
+    const low=!!prefs?.low,enabled=low||mode!=='off';
+    const label=accountMessage('itemNotifications','Notifications');
+    const battery=accountMessage('lowBattery','Low battery (20%)');
+    const updates=accountMessage('itemUpdates','Item updates');
+    const save=(value:string,batteryEnabled:boolean,lowOnly=false)=>void configureAlerts(
+      !enabled&&(batteryEnabled||value!=='off'),{action:'alerts',id:item.id,mode:value,low:batteryEnabled,lowOnly});
+    return <View style={{borderTopWidth:1,borderColor:c.line,paddingTop:6}}>
+      <View style={{...row,minHeight:48,flexWrap:'nowrap'}}>
+        <Ionicons name="notifications-outline" color={c.accent} size={20}/>
+        <Text style={{...heading,flex:1}}>{label}</Text>
+        <Switch accessibilityLabel={label} disabled={busy} value={enabled} onValueChange={on=>save(on?'once':'off',false)}/>
+      </View>
+      {enabled&&<>
+        <View style={{...row,minHeight:48,flexWrap:'nowrap'}}>
+          <Text style={{...text,flex:1}}>{battery}</Text>
+          <Switch accessibilityLabel={battery} disabled={busy} value={low} onValueChange={on=>save(mode,on,true)}/>
+        </View>
+        <Pressable accessibilityRole="button" disabled={busy} style={{...row,minHeight:48}}
+          onPress={()=>ask(updates,undefined,[
+            ...modes.map(([key,text])=>({text:(key===mode?'✓  ':'')+text,onPress:()=>{if(key!==mode)save(key,low);}})),
+            {text:accountMessage('cancel','Cancel'),style:'cancel'},
+          ])}>
+          <Text style={{...text,flex:1}}>{updates}</Text>
+          <Text style={{color:c.accent}}>{modes.find(([key])=>key===mode)?.[1]}</Text>
+          <Ionicons name="chevron-expand" size={17} color={c.muted}/>
+        </Pressable>
+      </>}
+    </View>;
+  }
   function itemRow(item:Item,index:number){
     const open=selected===item.id;
     return <View key={item.id} style={{gap:12,borderTopWidth:index?1:0,borderColor:c.line,paddingTop:index?12:0}}>
@@ -258,19 +306,21 @@ export default function TrackedItems({settings,compact,openItems,offline,account
             <Text style={text}>{[h.data.name,h.data.battery!=null?h.data.battery+'%':'',h.data.location&&[h.data.location.latitude,h.data.location.longitude].join(', '),...h.data.fields.map(f=>f.label+' '+f.value)].filter(Boolean).join(' · ')}</Text>
           </View>
         </View>)}
-        {!!list?.friends.length&&<View style={{gap:8}}><Text style={heading}>{accountMessage('itemSharing','Share latest details with friends')}</Text><View style={row}>{list.friends.map(p=>{
-          const enabled=item.sharedWith?.includes(p.id);
-          return button('@'+p.name,()=>void change({action:'share',id:item.id,friend:p.id,enabled:!enabled}),enabled);
-        })}</View></View>}
-        <View style={{gap:8}}><Text style={heading}>{accountMessage('itemNotifications','Notifications')}</Text>
-          <Text style={text}>{accountMessage('alertChoice','Choose how long to receive updates. The dashboard checks while open.')}</Text>
-          <View style={row}>{[['low',accountMessage('lowBattery','Low battery (20%)')],...modes].map(([mode,label])=>{
-            const low=!!item.alerts?.low,current=item.alerts?.left_count===0||(item.alerts?.until_ms&&item.alerts.until_ms<=Date.now())?'off':item.alerts?.mode??'off';
-            return button(label,async()=>{
-              const next=mode==='low'?current:mode,warn=mode==='low'?!low:low;
-              await configureAlerts(warn||next!=='off',{action:'alerts',id:item.id,mode:next,low:warn,lowOnly:mode==='low'});
-            },mode==='low'?low:current===mode);
-          })}</View></View>
+        <View style={{borderTopWidth:1,borderColor:c.line,paddingTop:12,gap:6}}>
+          <Text style={heading}>{accountMessage('itemSharing','Share latest details with friends')}</Text>
+          {list?.friends.length?list.friends.map(p=><View key={p.id} style={{...row,minHeight:48,flexWrap:'nowrap'}}>
+            <Ionicons name="person-circle-outline" size={24} color={c.muted}/>
+            <Text style={{...text,flex:1}} numberOfLines={1}>@{p.name}</Text>
+            <Switch disabled={busy} accessibilityLabel={'@'+p.name} value={!!item.sharedWith?.includes(p.id)}
+              onValueChange={enabled=>void change({action:'share',id:item.id,friend:p.id,enabled})}/>
+          </View>):<Text style={text}>{accountMessage('itemAddFriend','Add a friend to share this item.')}</Text>}
+        </View>
+        {notificationSettings(item)}
+        <Pressable disabled={busy} accessibilityRole="button" onPress={()=>void removeItem(item)}
+          style={{...row,borderTopWidth:1,borderColor:c.line,minHeight:48}}>
+          <Ionicons name="trash-outline" size={20} color={danger}/>
+          <Text style={{color:danger,fontWeight:'600'}}>{accountMessage('itemRemove','Remove item')}</Text>
+        </Pressable>
       </>}</View>}
     </View>;
   }
