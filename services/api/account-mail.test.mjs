@@ -17,3 +17,15 @@ test('account email is multipart, escapes app names, and validates action URLs',
   assert.match(result.html,/href="https:\/\/id\.xcenter\.it\/apps"/);
   assert.throws(()=>accountMessage({title:subject,paragraphs:[body],action:{url:'javascript:void(0)',label:'Example'}}),/Invalid account message link/);
 });
+
+test('HTML-only mail still supplies a decoded plain text preview',async()=>{
+  const parsed=await simpleParser([
+    'MIME-Version: 1.0',
+    'Content-Type: text/html; charset=utf-8',
+    '',
+    '<p>Calendar &amp; Contacts</p><ul><li>Lunch at <b>12:30</b></li></ul>',
+  ].join('\r\n'));
+  assert.match(parsed.text,/Calendar & Contacts/);
+  assert.match(parsed.text,/Lunch at 12:30/);
+  assert.doesNotMatch(parsed.text,/<\/?(?:p|li|b)>/);
+});
