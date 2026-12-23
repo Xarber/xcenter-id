@@ -68,7 +68,7 @@ export default function ContactCard({entry,photo,colors,back,edit,failed}:{
     return detail(item.label||labels[item.kind],displayAttribute(item),item.kind,item.id);
   }
   const fullName=[entry.namePrefix,entry.firstName,entry.middleName,entry.lastName,entry.nameSuffix].filter(Boolean).join(' ');
-  return <View style={{width:'100%',maxWidth:720,alignSelf:'center'}}>
+  return <View nativeID={Platform.OS==='web'?'xc-contact-card':undefined} style={{width:'100%',maxWidth:720,alignSelf:'center'}}>
     <View style={{...row,justifyContent:'space-between',flexWrap:'wrap'}}>
       {Platform.OS==='web'?action(t('shBack','Back'),'chevron-back',back):<View/>}
       {edit&&action(t('dxEdit','Edit'),'pencil-outline',edit)}

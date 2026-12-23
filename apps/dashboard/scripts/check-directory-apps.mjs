@@ -200,6 +200,12 @@ async function exercise(language){
   await open('Ada Lovelace');
   expect('a read-only card appears first with labelled methods',!main().querySelector('input,textarea')&&text().includes('Field office')&&text().includes('alternate@example.test')&&text().includes('Analytical Engine'));
   fits('contact card');
+  expect('the card replaces the address book heading',!main().querySelector('.xc-page-title').getClientRects().length);
+  window.scrollTo(0,document.documentElement.scrollHeight);
+  await settle();
+  const navTop=document.querySelector('.xc-bottom')?.getBoundingClientRect().top??innerHeight;
+  expect('last contact detail clears the bottom navigation',document.getElementById('xc-contact-card').getBoundingClientRect().bottom<=navTop+1);
+  window.scrollTo(0,0);
   await editContact();
   await press(t('More details','Weitere Details'));
   await type(t('Phone label','Telefonbeschriftung'),'Laboratory');
@@ -210,6 +216,7 @@ async function exercise(language){
   expect('partial edit preserves additional fields',!('attributeChanges' in posts().at(-1).body)&&text().includes('alternate@example.test'));
   await closeCard();
   expect('Back restores the previous filtered list',text().includes('Ada Lovelace')&&!text().includes('Grace Hopper'));
+  expect('Back restores the address book heading',!!main().querySelector('.xc-page-title').getClientRects().length);
   await type(t('Search','Suchen'),'');
   await press(t('+ Contact','+ Kontakt'));
   await type(t('Full name','Vollständiger Name'),'Sofía Example');
