@@ -94,7 +94,7 @@ async function exercise(){
     return Response.json({accounts:[],entries:[],sources:[],friends:[],apps:[],events:[],items:[],ok:true,devices:[],requests:[],contacts:[],messages:[],folders:[],grants:[],collections:[],linked:[],sessions:[],outgoing:[],incoming:[],aliases:[],clients:[],total:0});
   };
   localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');
-  localStorage.setItem('authnjs.dashboard.lastRelease','1.11.0');
+  localStorage.setItem('authnjs.dashboard.lastRelease','99.0.0');
 
   const get=selector=>document.querySelector(selector);
   const main=()=>get('.xc-main');

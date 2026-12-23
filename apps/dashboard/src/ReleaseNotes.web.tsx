@@ -1,10 +1,10 @@
 import ReleaseSummary from './ReleaseSummary.web';
-import { Compass, EyeOff, Monitor, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, Sparkles, X } from 'lucide-react';
+import { CalendarDays, MapPin, Compass, EyeOff, Monitor, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import {announcementCoverage,currentRelease,releaseHistory,releaseId,releaseOverview,releaseStatus,releasesSince,type Release} from './release-info';
 import technicalNotes from './release-commits.json';
 
-const icons={desktop:Monitor,navigation:Compass,mail:Mail,people:Users,history:BookOpen,shield:ShieldCheck,key:KeyRound,storage:HardDrive,lock:LockKeyhole,hidden:EyeOff};
+const icons={calendar:CalendarDays,items:MapPin,desktop:Monitor,navigation:Compass,mail:Mail,people:Users,history:BookOpen,shield:ShieldCheck,key:KeyRound,storage:HardDrive,lock:LockKeyhole,hidden:EyeOff};
 const notes=technicalNotes as Record<string,{revision:string;commits:{id:string;title:string;detail:string}[]}>;
 
 function Rows({rows}:{rows:string[][]}){

@@ -1,4 +1,944 @@
 {
+  "1.12.0": {
+    "revision": "47a92ef44bed212cef4c2a1435e61e813d831a42",
+    "commits": [
+      {
+        "id": "8985936f009db9229cf8d4c96aca6d48d081635d",
+        "title": "chore(release): prepare version 1.11.0 and build 65",
+        "detail": "Changed areas: apps/dashboard, apps/desktop."
+      },
+      {
+        "id": "2add6392d26d87686a9a0b7c4e4095fdf89da1e3",
+        "title": "docs(release): record 1.11.0 preview and verification evidence",
+        "detail": "Changed areas: CHANGELOG.md, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "017b78fd8e42ffb552b35a1256eaf03ad21e0ce8",
+        "title": "docs(release): record 1.11.0 production cutover and build results",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "3967157a9cee87ebb375cd45c8ef3c0c0c1dfaf8",
+        "title": "feat(api): expose library favorites, hosted directory reads and guarded preview and upload routes",
+        "detail": "Changed areas: apps/dashboard, docs/API.md, docs/DAV.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "eadf0824ed481838114daf20f0862a071a976818",
+        "title": "feat(dashboard): restore cached views, queue uploads and open standalone previews",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/OFFLINE_MUSIC.md, docs/RELEASES.md."
+      },
+      {
+        "id": "ddab956590de7e409ca93bc5c3a5a96a91b45628",
+        "title": "docs(queue): record offline dashboard checkpoint and remaining acceptance work",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/reports."
+      },
+      {
+        "id": "45a7b1c0811c5e07592c3a5c1dffa31a2f2d793f",
+        "title": "docs(queue): track Finder library archive imports",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "39390335e5cf8901936c5e62663da323696b9222",
+        "title": "fix(files): import Finder library archives using the uploaded filename",
+        "detail": "Changed areas: apps/desktop, docs/ACTIVE_TASKS.md, docs/API.md, docs/APP_CONTAINER_FILES.md, services/api."
+      },
+      {
+        "id": "a0f04316fba1903932ffb95c00fd3a7c05d59bec",
+        "title": "fix(files): recover queued transfers and render local previews and library thumbnails",
+        "detail": "Changed areas: apps/dashboard, deploy/xcenter, docs/ACTIVE_TASKS.md, docs/API.md, docs/OFFLINE_MUSIC.md, docs/reports and 2 more."
+      },
+      {
+        "id": "6d49c5e395c69f908853ba93d433fb053a2a01b8",
+        "title": "fix(dashboard): bound secure reset and restore cached account views",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/OFFLINE_MUSIC.md, docs/reports."
+      },
+      {
+        "id": "89db07ed8c9da064c28171760c1589e848905deb",
+        "title": "docs(queue): record documentation privacy and portability work",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "109600bc9fb2fb1295577fb58ba077d6ed5a7081",
+        "title": "feat(tracking): add scoped item history, dashboard sharing and notification delivery",
+        "detail": "Changed areas: apps/dashboard, docs/API.md, docs/INDEX.md, docs/TRACKED_ITEMS.md, packages/expo, services/api and 1 more."
+      },
+      {
+        "id": "6bde85f644595a7b34274eb4915edc493d8afef8",
+        "title": "docs(queue): record tracking verification and preserve future requests",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "b4294280b538a62fa54c8aed22039677d2cdfd44",
+        "title": "fix(desktop): center launch window within the active work area",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "e8f63e00b175cff93b7edbcf51a4270f3946684c",
+        "title": "feat(releases): summarize skipped updates in a single headline",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "bf0d04059d819e0c75a45b5dcf7ab21bfce0cacb",
+        "title": "feat(provider): route delegated DAV locally and consolidate service integration guides",
+        "detail": "Changed areas: apps/dashboard, config/service-domains.json, docs/DAV.md, docs/SERVICE_DOMAINS.md, scripts/domain-patch.py, services/api."
+      },
+      {
+        "id": "8b632773b0e337229bae3d9a59156bf12a850421",
+        "title": "fix(files): bound secure reset even when native transport ignores cancellation",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "24211c390e4e5250a0c48262e6a2e0dcd505918e",
+        "title": "docs(queue): archive full ledger and checkpoint remaining implementation",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "e0d358e1c8f716571946faa80436660c04eea687",
+        "title": "fix(offline): guard late session reads and retry Files outages while connected",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "260cbfb9ca6e8df108d613cb9b0d59da83cfde35",
+        "title": "fix(mail): update mail authentication and its pinned XML parser",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "0e9e2c3407538c7cd722bdcb58f52074d35e4fe1",
+        "title": "feat(viewers): render saved delimited sheets and slide decks offline",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "26ac64048a493e897fc8a821f23d73c6a5760345",
+        "title": "feat(protection): verify recovery and bind temporary readers to one approved collection",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "990d6fc17f7d55f14ac0fdb82e155da643ec8c70",
+        "title": "refactor(domains): centralize account and mail hosts and test isolated migration",
+        "detail": "Changed areas: apps/dashboard, docs/SERVICE_DOMAINS.md, scripts/test-domain-patch.py, services/api."
+      },
+      {
+        "id": "72fd7caa4375127a55e964c255558ecb1c0aac6f",
+        "title": "fix(tracking): isolate history replies and preserve limited alerts on battery changes",
+        "detail": "Changed areas: apps/dashboard, docs/TRACKED_ITEMS.md, services/api."
+      },
+      {
+        "id": "9fb63dea0fc629a122d2fd553c237ffe28f04c05",
+        "title": "feat(i18n): localize tracked item controls and update diagnostics in five languages",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "e1595d1dc8f7bf89a5506b47f91f0040f9c430c9",
+        "title": "fix(web): wait for cached startup and revalidate the session before reconnecting",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "9210470a7c92603f42ddb4e20c3dff2ddb0a4f32",
+        "title": "fix(dashboard): align Expo 58 patches and worklets with compatibility checks",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "abeb0c0b11385e2f7e7938143d8546530cf11618",
+        "title": "feat(offline): seal native dashboard snapshots and reopen saved mail views",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "4f054a1cdc46d705cbe688ac918468348dd4b8f0",
+        "title": "fix(offline): evict saved views when mail is missing on reconnect",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "6fed4229fe1a11711b27bf17f6b58228f71431ea",
+        "title": "docs(queue): checkpoint offline and protection work with remaining release gates",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "0e3cc23022d78dd2af2f8ab620e51b024072e50f",
+        "title": "fix(offline): order message cache writes around permanent deletion",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "bcbce5ad7a6e1dfc72ddedda53aa06384ab1741b",
+        "title": "feat(offline): index ordinary folders without opening them or reading protected trees",
+        "detail": "Changed areas: apps/dashboard, docs/reports, services/api."
+      },
+      {
+        "id": "300c1d9f762b3b926dceeb1d7d6b5e72ab7220e4",
+        "title": "feat(viewers): keep private document and model renditions for offline use",
+        "detail": "Changed areas: apps/dashboard, docs/reports, services/api."
+      },
+      {
+        "id": "04b7cbbc67687b5182e1b591522694918ccfdb8a",
+        "title": "feat(offline): show saved activity, backup lists and owned tracking details read-only",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "c4a08fbc34d75438d87bd7cdc2705cf5b2c099a3",
+        "title": "feat(viewers): render static EPS paths and ASCII DXF geometry without execution",
+        "detail": "Changed areas: apps/dashboard, docs/reports, services/api."
+      },
+      {
+        "id": "017e5bc7334dfe0a335d2d18565063d9934f18c5",
+        "title": "feat(vault): pair trusted devices and verify local key persistence and recovery",
+        "detail": "Changed areas: apps/dashboard, docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "7e239fa798bdc6f9550040b98883b6819402088f",
+        "title": "feat(vault): verify resumable encrypted copies through independent recovery",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "2f7ef9461bdb695438f0074311c62b7425741eab",
+        "title": "feat(accounts): encrypt credential labels, device names and activity details at rest",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, services/api."
+      },
+      {
+        "id": "15d3b72e020028cbd240b30c9a2a84ba8fbc0d10",
+        "title": "feat(accounts): stage legacy label encryption on a separate validated database copy",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, services/api."
+      },
+      {
+        "id": "cd3d088c3d37d435a57dad1d097012efb30b302b",
+        "title": "docs(queue): record offline, viewer, protection and update evidence",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "b5a1073f9885d494bc43c5db02cd1d78c8a9ae5a",
+        "title": "fix(offline): preserve queued bytes when local write confirmation is interrupted",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "e79f37be41309e27f3f76f4a224c527aaa08466f",
+        "title": "docs(queue): checkpoint remaining offline work and signed feed observations",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "0a752a20c7ccb45aa2a4868b566583f9e5f3dbd5",
+        "title": "fix(offline): serve saved dashboard routes first and recover from slow session checks",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "5033bed4a826800e414a3dbd262d5564f0c414b3",
+        "title": "fix(offline): reconcile interrupted upload storage against the saved queue",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "4b8b482c1f52293248f1e85834d8ea2959428ecb",
+        "title": "feat(offline): preserve the library photo grid and encrypted thumbnails",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "13d6f8858cf4b5ec7a025b710ec5d8e935c2d3fd",
+        "title": "feat(viewers): render GLB surface properties and interpolate animated rotations",
+        "detail": "Changed areas: apps/dashboard, docs/reports, services/api."
+      },
+      {
+        "id": "664c004a1f296efca396d5dcf7226025d60b3d33",
+        "title": "feat(protection): rotate scoped vault keys and replace ciphertext atomically in the pilot",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "1c9e3aff531c6fc3129974c33b6aab99ba12d765",
+        "title": "fix(offline): invalidate rejected native sessions on reconnect and foreground",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "908746790a65148625a87f1ad441b01faf7cb1e2",
+        "title": "feat(viewers): edit and reorder Markdown slides and expand delimited grids",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "7efa47f1af0c7b17b221c383c4a3b3ecfd0234fd",
+        "title": "fix(updates): keep stable mobile manifests isolated from other channels",
+        "detail": "Changed areas: docs/RELEASES.md, services/api."
+      },
+      {
+        "id": "129129a6032bf9bfd460240c19c53f8ddd8daa55",
+        "title": "fix(offline): recognize saved recording and image formats and report decoder errors",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "9009ab618fa9c300ebb4106513654e9e568b15a4",
+        "title": "feat(protection): connect protected copies to scoped HTTP storage",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "eeb5c62302016caee437c06be4319cc1d8abea11",
+        "title": "docs(queue): record offline, viewer, protection and rollback evidence",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "784d3bcbbd150fe4108e2286a9f0a6a6cbbf894c",
+        "title": "docs(queue): checkpoint native availability and remaining offline validation",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "e5f302bd8e9c0c56fcd5ae9ee56d12e369f23be7",
+        "title": "docs(queue): record deployment gate and usage checkpoint",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "b3c1e9fdefdcb7828bd03c7cb158c17f91d44186",
+        "title": "docs(release): record testing deployment and builds",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/operations."
+      },
+      {
+        "id": "afede9cc962b7f50a2170d6299b6e2e4cf760132",
+        "title": "docs(queue): add offline items and contact fixes",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "a9cf48f4b15ec6bb1e10d9e2625d6a9a36e300df",
+        "title": "fix(offline): guard queued bytes and surface local copies in files and viewers",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md."
+      },
+      {
+        "id": "9ca44387a891d676f1df750b47595cebe13e2b97",
+        "title": "fix(contacts): open the hosted friend contact list directly",
+        "detail": "Changed areas: apps/dashboard, docs/DAV.md, services/api."
+      },
+      {
+        "id": "ae818695ca8953ee6af6deb911ca809ef14a8a52",
+        "title": "fix(releases): describe updates in a sentence when local summaries are unavailable",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "13812530e270c54ceb6bbf9dd04960634e1531bd",
+        "title": "feat(dashboard): preserve navigation across reconnects and add the tracked items map",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/TRACKED_ITEMS.md, services/api."
+      },
+      {
+        "id": "6e27de6c2b577ca1cffb10d8014d2ffdf6506c55",
+        "title": "docs(queue): record preview integrity and dashboard checkpoint",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/operations, docs/reports."
+      },
+      {
+        "id": "fe20803eb04a0a161ac39a103b5e356034a9665c",
+        "title": "fix(files): reuse the photo carousel offline and restore bulk selection",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md, docs/reports."
+      },
+      {
+        "id": "97a28e2429e8473b6042c73527805c567afc09b1",
+        "title": "docs(queue): checkpoint offline viewer and reconnect validation",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "124091e55a813b1ddc32f16e4f2618c4319c2a46",
+        "title": "fix(offline): preserve preview controls and cached settings across navigation",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md, docs/reports."
+      },
+      {
+        "id": "dd3c702de7af4596c39d0fe8f1d01d6755488eae",
+        "title": "feat(viewers): render GLB joint animation and embedded base colors",
+        "detail": "Changed areas: apps/dashboard, docs/features, services/api."
+      },
+      {
+        "id": "7b7f126f926f7b5d90c67bd076f4a2bd74eb4f36",
+        "title": "feat(protection): stage signed vault rotation in bounded pages",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "3910b61385457b5bc3df0fcde882233146ec7dcb",
+        "title": "feat(protection): restore a lost writer with confirmed recovery proof",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "ba3c8035d8f6954042c4c081d2572f8d4bfdc3fc",
+        "title": "test(updates): compare live signed feeds with deployed revision and runtime receipts",
+        "detail": "Changed areas: docs/RELEASES.md, scripts/verify-live-updates.mjs."
+      },
+      {
+        "id": "a77c5c23c672eef05a9ca4f4e19594dc4a3efa60",
+        "title": "docs(queue): record reconnect, viewer, recovery and update evidence",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "b0482a2286c7e3f056c605b7b66d5f91ac3723f6",
+        "title": "fix(changelog): bound long browser summaries and refresh changed ranges",
+        "detail": "Changed areas: apps/dashboard, docs/RELEASES.md."
+      },
+      {
+        "id": "0245337a9a7c0d72697bbfdd8af18ca890231999",
+        "title": "docs(queue): checkpoint remaining device and release verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "d9a8ee111c9ef8729d71e402e9841ae26113191d",
+        "title": "fix(items): translate location, sharing and alert messages",
+        "detail": "Mark as here, the location confirmation, map preview, battery and\n\"Shared by\" labels, validation errors and item notifications now use\nthe locale catalog in English, Italian, Spanish, French, German and\nPortuguese. A test checks every key is translated and keeps its\nplaceholders.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+      },
+      {
+        "id": "701c426167d78603aaa7b6f6842f2210db9a93e6",
+        "title": "feat(friends): name the address book used for contact links",
+        "detail": "Contact linking reads only the first CardDAV address book. Show its\nname on web and native, and say that other address books are not\nused for friend links when more than one is connected.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+      },
+      {
+        "id": "03ab89e6ff7d9f8cadf9e27521a2bb6ba622ba53",
+        "title": "test(dashboard): exercise items, contact links and skipped-release summaries",
+        "detail": "check-items-contacts.mjs covers /items location capture, history and\nthe offline read-only view, and single-address-book contact linking.\ncheck-release-summary.mjs covers skipped-release summaries without a\nmodel, with unavailable, failing and working models, and in the\nWhat's new dialog; --native reports the browser's own model.\nBoth use loopback fixtures and disposable headless Chrome profiles.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+      },
+      {
+        "id": "3e50997a24fe4480a6f8f49327ec306039a4545b",
+        "title": "docs(queue): record items, contact link and summary checks",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+      },
+      {
+        "id": "c2bdd34fb370f8b2fc226ea6b0888cfff5e6ea08",
+        "title": "feat(changelog): show the full changelog before the summary changelog",
+        "detail": "What's new on web and native now titles its list \"Full changelog\" and\nits sentence \"Summary changelog\", in that order at every width. When\nskipped releases have more than the three highlights, the list is\ntitled \"Highlights\" and says how many changes are only in the full\nchangelog. The dialog button reads \"Read all changes\".\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+      },
+      {
+        "id": "37650534c96088a17d13d0b2bc454a875feb7e00",
+        "title": "fix(changelog): stop waiting for a browser model that never answers",
+        "detail": "Headless Chrome 158 never resolves Summarizer.availability(), which\nleft the button on \"Summarizing…\". Treat no answer within ten seconds\nas unavailable and keep the release-notes sentence. The summary check\ncovers this case and the new dialog headings.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+      },
+      {
+        "id": "4f826dcacd4c1fbd54afb7ac04abd1aaf52533a5",
+        "title": "docs(queue): record changelog presentation checkpoint",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+      },
+      {
+        "id": "aa0a5b510cb75978173a39ad6597435faf902a84",
+        "title": "feat(dashboard): integrate tracked item translations and contact link checks (#2)",
+        "detail": "Items, contact link and changelog summary checks (AUTHN-353)"
+      },
+      {
+        "id": "841a65d8303579be40c85f92dc1637d4fe02d153",
+        "title": "fix(changelog): count omitted fixes in release highlights",
+        "detail": "Changed areas: apps/dashboard, docs/RELEASES.md."
+      },
+      {
+        "id": "76852db593209efe692afc9fceaab6c7e3899287",
+        "title": "feat(changelog): show release highlights before the summary and handle silent models (#3)",
+        "detail": "What's new: full changelog, then summary changelog (AUTHN-353)"
+      },
+      {
+        "id": "84069a03ea2ba07bfa69c0dec12f60188c46ed53",
+        "title": "docs(queue): record Capy PR review and changelog correction",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "ac34e5b4a0aaf01fb204f82c152bc3864fd6012f",
+        "title": "Give tracked items card sections and start the translation audit",
+        "detail": "- Split /items into Your items, Shared with you, Account notifications\n  and Access across apps cards with tinted icon tiles and battery badges\n- Add scripts/audit-untranslated.mjs and docs/reports/TRANSLATION_AUDIT.md\n- Translate the Friends page, contact linking and the items/friends page\n  titles into all six languages; fix the untranslated sidebar entry\n- Cover the new layout in check-items-contacts.mjs\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+      },
+      {
+        "id": "e46e7e4e05682eba105a4af2c8541993fe5f7da5",
+        "title": "Translate the app shell, sign-in and settings into six languages",
+        "detail": "- Sign-in screen, connection and sign-in errors, page titles, top bar,\n  sidebar, tab bar, locked and device sign-in screens and Settings (web)\n- Dialogs, errors, theme and language pickers and account deletion (phone)\n- Page titles become getters so they follow a later language change\n- Keep the sign-in header link clear of the logo at phone width\n- Update docs/reports/TRANSLATION_AUDIT.md (2188 -> 2035 strings)\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+      },
+      {
+        "id": "d43171f8d7592d8e9a3d47ae0bd713afe1b39d71",
+        "title": "feat(dashboard): refine tracked items and translate friends screens (#4)",
+        "detail": "Tracked items card layout and translation audit"
+      },
+      {
+        "id": "30828d71ce46382ab0e3c5a206b534267bcecf79",
+        "title": "feat(dashboard): use the online library viewer offline on web",
+        "detail": "Offline library folders and single library files now open the same\nLibraryViewer as when connected. A new offline source answers the\nviewer's reads (text, worksheet and slide pages, vector rasters, archive\nlistings, app details, thumbnails) from the verified encrypted download,\nand media plays from the saved copy. Text worksheets and Markdown decks\nuse a port of the account API's parser so offline pages match online\nones. Write actions stay hidden offline.\n\nscripts/check-offline-viewers.mjs downloads a spreadsheet library in\nChrome, records the online tables, disconnects and requires identical\noutput with no account requests.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "fdcb807dc3e5192e0fd1e87a7b0723cea68a19ac",
+        "title": "feat(dashboard): use the online library viewer offline on iOS and Android",
+        "detail": "Native library folders and library files in ordinary folders now open\nthe same LibraryViewer offline. useNativeOfflineViewer answers its reads\nfrom verified downloads through the shared offline-viewer-reads module,\nand audio and PDFs open from the saved file. Write actions stay hidden\noffline. Typechecked only: no device build was run.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "c5e25b5cd4147a5f35989db989ee3a83297c2960",
+        "title": "feat(dashboard): save text edits offline and sync them on reconnect",
+        "detail": "Notes, code, CSV/TSV and Markdown decks can be edited in the offline\nviewer on web, iOS and Android. Saves go to an encrypted queue in the\noffline store (pending-edits.ts) and are sent on reconnect with the\nchecksum the edit started from. If the file changed or was removed in\nthe meantime, the offline text is uploaded as \"<name> (offline copy)\"\nbeside it instead of overwriting anything. New messages are translated\ninto all six account languages.\n\nThe Chrome offline viewer check now edits a CSV offline and requires\nexactly one sync with the original checksum after reconnecting.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "476f8443353cef945cb62844b7a096027f95d9b5",
+        "title": "docs(queue): record offline viewer checkpoint",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "154eb2b5468f9df7a4c8b8735cbde7cf2cdfafef",
+        "title": "feat(api): preview Excel 97–2003, PowerPoint 97–2003 and Keynote files",
+        "detail": "Binary .xls workbooks and .ppt/.pps decks were classified as ordinary\nfiles with no viewer. legacy-office.mjs reads their Compound File\ncontainer with bounded, loop-checked chains, then BIFF8 worksheets\n(shared strings across CONTINUE records, RK/MULRK, cached formula\nresults, booleans, errors) or PowerPoint slide text from the outline\nlist and slide shapes. Keynote documents show the first-slide image\nsaved in the package. Encrypted and Excel 5.0 files are refused.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "83989094318269b829712de59d6dbea1587d27cf",
+        "title": "polish(dashboard): tidy friend rows, viewer icons, worksheet tables and tracked item times",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "8cc18f3c21acdb9d02fb6397ce45e0e60bd1a804",
+        "title": "docs(adp): inventory stored data and encryption coverage",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "246137873b9b076416a5d3ece4569af6e563c1e7",
+        "title": "feat(api): read real app names, versions and icons from IPA, macOS and APK packages",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "2989aa1cc617c0bc794ddc87b3c75f15dcf5fe52",
+        "title": "fix(api): sweep decrypted media left in tmp by interrupted processing",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "bc214d81931bef692e26ae6ff08a7209ac740fe7",
+        "title": "feat(api): read app bundle (AAB) names, versions and icons",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "212fd787f46765af6d94c18a3487418aa82f250e",
+        "title": "feat(api): show XLSX dates, percentages and currency using cell number formats",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "a66c315d9abb51453b5493d58501581fb67108a5",
+        "title": "i18n(dashboard): translate passkeys, introduction and library viewers",
+        "detail": "Translation batch 3 for AUTHN-346. Moves passkey management (web and\nphone), email sign-in options, the passkey cleanup page, the\nintroduction slides, both library viewers and library type names into\nthe six account catalogs. 197 new keys; the locale test covers the 189\nthat differ from English in every language.\n\nAudit: 2035 -> 1822 untranslated strings, 98 -> 96 screens.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "26a3533ee745cdc18f91921b2854a75c9387c372",
+        "title": "feat(models): preview self-contained glTF files in 3D libraries",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "b046f31b6a580b2670ec496b1fe43b1f5b83b80f",
+        "title": "fix(dashboard): let shared files reach spreadsheet, presentation, 3D, vector and app libraries",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "f3905a377a8994ecdc6a4860abb9bbf43e80f69d",
+        "title": "fix(dashboard): queue offline edits only where the API edits text and stop endless retries",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "3dcbdfba4481ae60f3ac1ee60ecdb58e053b0796",
+        "title": "Merge branch 'claude/offline-viewers' into claude/ui-polish",
+        "detail": "# Conflicts:\n#\tdocs/ACTIVE_TASKS.md"
+      },
+      {
+        "id": "e385eaf627c52f76b3504dfa0d99c4e5855357a5",
+        "title": "Merge branch 'claude/ui-polish' into claude/translate-viewers-passkeys",
+        "detail": ""
+      },
+      {
+        "id": "0c135ac3eea329e809cbabb48ea51a9279982ec2",
+        "title": "test(dashboard): pin the account language when checking library names",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "1587d514f4b4db24dd93c7610e2321c7b3c35f8d",
+        "title": "i18n(dashboard): translate the web Files page",
+        "detail": "Translation batch 4 for AUTHN-346. Moves the web file browser and\nstorage summary in AccountSections.web.tsx into the six account\ncatalogs: toolbar, selection bar, upload, folder and file actions, the\nlong-press menu, rename, share and move dialogs, the photo viewer,\nempty states and status messages. Also translates the destination\npicker (web and phone), spreadsheet and presentation previews, saved\nphotos, download marks, bulk action results, offline download errors,\nthe shared confirm dialog buttons, and the Devices and Authorized apps\nsections. 150 new keys; the locale test covers the 143 that differ from\nEnglish in every language.\n\nAudit: 1822 -> 1642 untranslated strings, 96 -> 90 screens.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "37b44d2adbc115ddc9b709e979a912f6e17aa6c0",
+        "title": "fix(api): harden legacy Office previews against crafted files and read negative RK numbers",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "d17a5c3a99a63126f21f2e00a6901dd91961ac6f",
+        "title": "fix(api): bound plist and resource table parsing against crafted packages",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "0e797ba7887ba9093fcb546acd934cfdd35d58c8",
+        "title": "fix(api): match spreadsheet rounding, exponents and empty format sections",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "8265eac6f2a893a9c1d596d512d62b6574fc24d9",
+        "title": "Merge remote-tracking branch 'origin/claude/translate-viewers-passkeys' into claude/translate-files-page",
+        "detail": "# Conflicts:\n#\tapps/dashboard/src/AccountSections.web.tsx"
+      },
+      {
+        "id": "d95f4285916aa8b4fda46e5fe10a4b0fd4b9c2a2",
+        "title": "fix(dashboard): keep viewers and kept downloads current after offline edits sync",
+        "detail": "Open viewers adopt the synced checksum, kept downloads are fetched again\nwhen an edit syncs or a listing shows a newer version, edited SVGs no\nlonger show the old rendering offline, and the offline error messages\nare translated.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "1d3af5937e6032e57c56101872b48d7099931f0d",
+        "title": "fix(dashboard): reload download lists after copy refresh and cap retries",
+        "detail": "Review follow-up: phone download lists reload after a background refresh\nso refreshed copies open offline, failed refreshes stop after three\nsyncs, previewed file copies are compared too, and the phone refresh\nwaits for the user's own download.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "cb43dfb35ab7b2d63056b257a15c471bbb965b7b",
+        "title": "i18n(dashboard): translate the phone Files screens",
+        "detail": "Moves the user-facing English in NativeSections.tsx (phone Files and library screens, plus the profile, devices, apps, data usage, friends, administration and Mail sections in the same file) into the account locale catalogs. Adds 195 new nf* keys in all six languages and reuses 114 existing keys; the locale test covers 192 of the new keys (3 legitimately match English in one language). Labels compared with === or used as icon keys stay in English. The untranslated-string audit drops from 1642 to 1414 strings, and NativeSections.tsx now reports 0.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "6fd7ea4f9cfe232571d9ea0cb4b81dff8b626581",
+        "title": "Merge commit 'cb43dfb' into claude/offline-sync-polish",
+        "detail": ""
+      },
+      {
+        "id": "7c365cd19fe9b02d4e205d64460d111e3d506d06",
+        "title": "feat(api): show name, version, developer and icon for installer packages",
+        "detail": "Windows version and icon resources, Debian control files (gzip, zstd\nor xz control archives, with a bounded LZMA2 decoder), RPM headers and\nmacOS installer Distribution/PackageInfo files. Large packages are read\nfrom their first 8 MB or by byte range.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "e3b5060996adbcb1cb1e08c62bb15504a3d679ec",
+        "title": "fix(api): bound installer parsing against crafted packages",
+        "detail": "Review follow-up: read each RPM tag once from a bounded window, find\nxar and Distribution tags without rescanning regular expressions, cap\nxz streams at 4096 chunks and icon decoding at 16 attempts, and keep a\nfailed range read from reaching the request handler.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "4501ca601eda1a02cdaba579e0840a967b00538e",
+        "title": "chore(integration): merge installer-metadata (#18)",
+        "detail": "Show name, version, developer and icon for installer packages"
+      },
+      {
+        "id": "217871a35a0492b97b948a664e92a2f6f1d17e0a",
+        "title": "chore(integration): merge offline-sync-polish (#17)",
+        "detail": "Offline edits stay in sync after reconnecting, and translated phone screens"
+      },
+      {
+        "id": "f11727a754e847f45a1deb56a127267bc26630e6",
+        "title": "chore(integration): merge translate-files-page (#16)",
+        "detail": "i18n(dashboard): translate the web Files page"
+      },
+      {
+        "id": "cbcd75f0b2b79c68dac0b36fedfe0043a5dddb5f",
+        "title": "chore(integration): merge translate-viewers-passkeys (#13)",
+        "detail": "Translate passkeys, introduction slides and file viewers"
+      },
+      {
+        "id": "e2c8c3488d2f39b2c64937b1b52b603601ac6722",
+        "title": "chore(integration): merge ui-polish (#8)",
+        "detail": "Polish friends, viewer toolbar, worksheets and tracked items"
+      },
+      {
+        "id": "d89aa0cf3cc11f8be9317635fb1df676d2fbc74b",
+        "title": "chore(integration): merge offline-viewers (#6)",
+        "detail": "Offline viewers match online viewers, and offline edits sync (AUTHN-353)"
+      },
+      {
+        "id": "2dab5420285a3ef9490bd5447a90a879baf6fc31",
+        "title": "chore(integration): merge translate-app-shell (#5)",
+        "detail": "Translate the app shell, sign-in and settings (AUTHN-346)"
+      },
+      {
+        "id": "3a4c7672049a1cefb3bfcf44176d4bc630be0de1",
+        "title": "chore(integration): reconcile PR #7 with testing",
+        "detail": ""
+      },
+      {
+        "id": "98949f3647280996b4df77b44ba9c642c87c3abd",
+        "title": "chore(integration): merge legacy-office-viewers (#7)",
+        "detail": "Preview Excel 97–2003, PowerPoint 97–2003 and Keynote files (AUTHN-348)"
+      },
+      {
+        "id": "c195a12793bc29c7f6457886d8296d8465b259c8",
+        "title": "chore(integration): reconcile PR #9 with testing",
+        "detail": ""
+      },
+      {
+        "id": "6218b102622a787b9765b728c641f09ae22272e0",
+        "title": "chore(integration): merge adp-inventory (#9)",
+        "detail": "ADP step 1: inventory stored data and encryption coverage"
+      },
+      {
+        "id": "86bd67acbb47c827aebbc0cb0096ad22510ebf8a",
+        "title": "chore(integration): reconcile PR #10 with testing",
+        "detail": ""
+      },
+      {
+        "id": "28a17dd62028f9c32c62ce66cc3977a8ffe11cf9",
+        "title": "chore(integration): merge app-package-metadata (#10)",
+        "detail": "Apps library: read real IPA, macOS, APK and AAB names, versions and icons"
+      },
+      {
+        "id": "31423c37fca0e2cfbcb2c7ef2d2e85f91a64b916",
+        "title": "chore(integration): reconcile PR #11 with testing",
+        "detail": ""
+      },
+      {
+        "id": "72a7550442e67e0a43fd4b6d77665b2e84561788",
+        "title": "chore(integration): merge media-temp-cleanup (#11)",
+        "detail": "Sweep decrypted media left in tmp by interrupted processing"
+      },
+      {
+        "id": "8c50d9e1b766e60ebf2a92b18b4fe9da04475c20",
+        "title": "chore(integration): reconcile PR #12 with testing",
+        "detail": ""
+      },
+      {
+        "id": "190af43738662db749bebb89cd784645abc7792f",
+        "title": "chore(integration): merge xlsx-number-formats (#12)",
+        "detail": "Spreadsheet previews: show XLSX dates, percentages and currency using number formats"
+      },
+      {
+        "id": "dab1927eef6d2a0cb91913c5cfbde0b015db502c",
+        "title": "chore(integration): reconcile PR #14 with testing",
+        "detail": ""
+      },
+      {
+        "id": "16dc660efebe706692edfb7243de21ada3a502db",
+        "title": "chore(integration): merge gltf-models (#14)",
+        "detail": "3D libraries: preview self-contained glTF files"
+      },
+      {
+        "id": "f71f9a592d6917de784b0ab145b489c9923c99f8",
+        "title": "chore(integration): reconcile PR #15 with testing",
+        "detail": ""
+      },
+      {
+        "id": "2fff235452080cc14c6adde278837e9d09b55d73",
+        "title": "chore(integration): merge share-sheet-library-kinds (#15)",
+        "detail": "Share sheet: let shared files reach the newer library kinds"
+      },
+      {
+        "id": "0dde9bfd7aea569cc1155997766047b5692c7794",
+        "title": "docs(queue): record review and integration of PRs 5 through 18",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "6861a0c0556de2b7574188e57523675ff3e967a3",
+        "title": "chore(release): promote X-Center ID 1.11.0 to main",
+        "detail": "Release X-Center ID 1.11.0 (build 65)"
+      },
+      {
+        "id": "e24b06983877e4436ac2aa1584b6773dc221e994",
+        "title": "fix(ci): permit the desktop workflow to read release run metadata",
+        "detail": "Changed areas: .github/workflows."
+      },
+      {
+        "id": "c98349d138030c5c3ba09d1303ccac74494fee6c",
+        "title": "fix(backup): validate the fixed production stage directory",
+        "detail": "Changed areas: deploy/xcenter, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "06be9508eac2c9c0383c1f4a107751f421de98ca",
+        "title": "docs(queue): track calendar, contacts, item controls and DAV layout feedback",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "35d362bb5e2beec91578deb0157e8e959cbd213a",
+        "title": "docs(queue): record interactive viewer requirements",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "48f35e6eaa78a33551b8f20a7fd45ae1bbe2510d",
+        "title": "feat(dashboard): checkpoint interactive library previews and hosted directory editors",
+        "detail": "Changed areas: apps/dashboard, docs/DAV.md, docs/TRACKED_ITEMS.md, docs/features, services/api."
+      },
+      {
+        "id": "8c95cc06de59d0efe1d1e92b5de4fec4b36484bf",
+        "title": "docs(queue): checkpoint dashboard changes and pending failed run review",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "2a04b650db88bf9d3b784b2366443c1df7703cf5",
+        "title": "i18n(dashboard): translate the developer portal, developer docs and admin users pages",
+        "detail": "Moves the user-facing English in DeveloperPortal.web.tsx, DeveloperDocumentation.web.tsx, AdminUsers.web.tsx and the phone DeveloperPortal.tsx into the account locale catalogs. Adds 253 keys in all six languages (134 dp*, 67 dd*, 52 au*), reuses 7 existing keys, and has the phone portal reuse 23 of the web portal keys. Documentation paragraphs with inline code or links are translated as whole sentences with slots; code samples, API paths and identifiers stay in English. A new locale test covers 248 of the new keys. The untranslated-string audit drops from 1414 to 1133.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "3721ca376662db07918db86785e5982ac880975e",
+        "title": "i18n(dashboard): translate the phone file menu and photo viewer buttons",
+        "detail": "Menu actions get a stable id for the code to compare, so their labels\n(and the accessibility action labels) can be translated. Photo viewer\nbuttons take their look from flags instead of English labels. The row\ndownload button gets a real icon instead of an undefined one.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "cb111c3a11238c7157bad63e4e29bc8ca3e40331",
+        "title": "docs: note the phone file menu translation follow-up",
+        "detail": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "b4bde63d898a76b04d56627c7219c96d8d9832bf",
+        "title": "Verify Calendar and Contacts; one friend per contact, translated",
+        "detail": "Exercised the AUTHN-354–358 batch in Chrome at desktop and 375 px.\n\n- API: refuse linking a contact that is already linked to another friend\n  in the same address book (409 names the friendship), with store and\n  route tests.\n- Contacts editor: show the linked friend with Unlink, mark friends linked\n  elsewhere, never move a friend's link silently, name the friend when the\n  server refuses, and show confirmations apart from errors.\n- Translate every Calendar and Contacts string (33 keys, six languages)\n  and expose the selected day to screen readers on web.\n- Add scripts/check-directory-apps.mjs (English desktop, German 375 px).\n- Record the diagnosis of production run 50545400351: the iOS device job\n  lost its hosted runner; re-run failed jobs only.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+      },
+      {
+        "id": "dfe1e807e3bec9773e51879337ade93f3b3caba3",
+        "title": "Merge remote-tracking branch 'origin/testing' into claude/translate-developer-admin",
+        "detail": "# Conflicts:\n#\tdocs/ACTIVE_TASKS.md"
+      },
+      {
+        "id": "1d6e07ddf3cf9013eb6bc7458f56870fbe7489cf",
+        "title": "docs(i18n): refresh the translation audit after batches 5 and 6",
+        "detail": "The report now covers batches 5 and 6 and lists the current per-screen\ncounts (1151 strings in 87 of 131 screens after merging testing). The 18\nnew strings are all in DirectoryPage.tsx, which PR #20 translates.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "1ce0b22e552f330abb71a451f16f627d571bc672",
+        "title": "fix(dav): answer filtered queries and handle real address books",
+        "detail": "Real clients (python-caldav, vdirsyncer) against hosted DAV found:\n- calendar-query and addressbook-query filters were refused with\n  supported-filter, breaking date-range sync and lookup by UID. New\n  dav-query.mjs evaluates RFC 4791/6352 filters, including events whose\n  exact time needs recurrence or time zone data rather than dropping them.\n- Apple grouped properties (item1.EMAIL) were hidden on the dashboard and\n  duplicated by dashboard edits.\n- Dashboard edits wrote unfolded lines (a photo became one 40 KB line).\n- Contact groups were listed as people and offered for friend linking.\n\nscripts/check-dav-clients reruns the clients against a loopback server\nwith a synthetic address book and calendar. The queue records the failed\nproduction run review and remaining DAV gaps.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014JtjUvK6kxrXZ9FVvNjPok"
+      },
+      {
+        "id": "2eb9fad813e7687fb6ada2b0175d587e3e0e412c",
+        "title": "feat(dashboard): integrate DAV filtering and developer translations (#19)",
+        "detail": ""
+      },
+      {
+        "id": "06663d7d719aabc514ab343d3871ff6e7aa5fa7f",
+        "title": "fix(contacts): integrate directory verification and friend link safeguards (#20)",
+        "detail": "# Conflicts:\n#\tapps/dashboard/src/account-locale.test.mjs\n#\tdocs/ACTIVE_TASKS.md"
+      },
+      {
+        "id": "8b27ac5c7ffa36274867ff13e52120d659ab82d0",
+        "title": "feat(vault): verify snapshot recovery before advancing migration progress",
+        "detail": "Changed areas: packages/protected-storage, services/api."
+      },
+      {
+        "id": "2556a8008c5079abbc2ef9b358b46b1dba5eab08",
+        "title": "feat(viewers): show DOCX and ODT paragraphs in online and saved previews",
+        "detail": "Changed areas: apps/dashboard, services/api."
+      },
+      {
+        "id": "c5d92ef0c3e656c7854dd66b4bb0cf664c675375",
+        "title": "test(viewers): cover offline document reading",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "41e51c7cec22f32a3114351c6560054e8033248b",
+        "title": "fix(offline): guard concurrent drafts and bind replay to its original account",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md, services/api."
+      },
+      {
+        "id": "8728e5fe849fbee345101162aebfec50d8b01367",
+        "title": "perf(dav): verify app passwords asynchronously and recheck revocation",
+        "detail": "Changed areas: docs/DAV.md, services/api."
+      },
+      {
+        "id": "1f0c642032b757bcfdd99885b260be186f12938f",
+        "title": "feat(dav): expose a shared principal and collection change tags",
+        "detail": "Changed areas: docs/DAV.md, services/api."
+      },
+      {
+        "id": "870f2abab647653d5c82fb2a2290ecc603c8361b",
+        "title": "fix(accounts): require encryption at the profile write boundary",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/reports, services/api."
+      },
+      {
+        "id": "bd0689ba3445fcdc4d4a8c51e5ecb83f54303fe0",
+        "title": "test(offline): preserve drafts when protected destinations deny access",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "d2cff1b9cb1fb4322588ae279d57d75c2cf8fcbe",
+        "title": "docs(queue): record integration evidence and remaining device checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/features, docs/reports."
+      },
+      {
+        "id": "779464d657c34151371433160b45da6af1a22269",
+        "title": "fix(deps): patch semver and minimatch across dashboard and desktop builds",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md."
+      },
+      {
+        "id": "d79ced17d8230998423ca4758ceeab8029a777a6",
+        "title": "fix(offline): use saved audio, artwork and lyrics in the regular players",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md, docs/reports, services/api."
+      },
+      {
+        "id": "80b1249c98fea61d3529de9e00bf89f439f443ad",
+        "title": "fix(release): verify installer and signing provenance across partial retries",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, deploy/xcenter, docs/RELEASES.md, docs/TASKS_ARCHIVE.md, scripts/collect-release-candidate.py and 3 more."
+      },
+      {
+        "id": "f43e53739ef5f9164652d227fe82fd6276f58959",
+        "title": "fix(storage): encrypt app and Internet Account labels and stage legacy profiles",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/DEVELOPMENT.md, docs/SECURITY.md, docs/reports, services/api."
+      },
+      {
+        "id": "91305afdf81a51f8b2e43f74d32d676eb79fa615",
+        "title": "docs(queue): consolidate outstanding acceptance and preserve contributor notes",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "7f0f712fc7dec35a7c49cd3bb8deb43d449241d1",
+        "title": "feat(protection): bind manager sessions and reopen paired keys before trust",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/reports, packages/protected-storage, services/api."
+      },
+      {
+        "id": "3926a8dac2b3545d2aa9157111857efd2d96ccf1",
+        "title": "feat(dav): synchronize changed calendar and contact resources incrementally",
+        "detail": "Changed areas: docs/DAV.md, services/api."
+      },
+      {
+        "id": "18b74783b3bae9ee4923fa447018117e5e7523bd",
+        "title": "feat(calendar): project repeating events in cached and live month views",
+        "detail": "Changed areas: apps/dashboard, docs/DAV.md, services/api."
+      },
+      {
+        "id": "b35e17f2a6bbe768dd921cdc805c7b4eba320401",
+        "title": "docs(testing): record pilot recovery and calendar acceptance",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "e90ecd19af9a794703689d18881cc3a90185bf20",
+        "title": "fix(offline): preserve all supported slides and worksheets within a byte budget",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md, docs/reports."
+      },
+      {
+        "id": "9e14c92a5cc4973cc966d11045e4f6b0192153c1",
+        "title": "fix(offline): preserve queued changes across verified native sign-in renewal",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md, docs/reports."
+      },
+      {
+        "id": "957f7720a8d838002ba4f50cca638c00f1dd35d0",
+        "title": "feat(viewers): render positioned OpenDocument slides and PowerPoint tables",
+        "detail": "Changed areas: apps/dashboard, docs/features, services/api."
+      },
+      {
+        "id": "96ad6da342e665e34aed5a5a5dfdb7d55348a335",
+        "title": "fix(deps): patch plist in Expo and Electron packaging tools",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/TESTING.md."
+      },
+      {
+        "id": "05be91abcc61d9d31314cde6a53633674efe2bf1",
+        "title": "feat(files): edit spreadsheet and slide previews as separate OpenDocument copies",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/features, docs/reports, services/api."
+      },
+      {
+        "id": "caaff2f80bb01b06da4d9ae2da5a740eef131bf9",
+        "title": "fix(viewers): preserve OpenDocument drawings and preview legacy Office layouts",
+        "detail": "Changed areas: apps/dashboard, docs/features, docs/reports, services/api."
+      },
+      {
+        "id": "5f84375850ed549f5c44bfda7ad2ec581430afc2",
+        "title": "docs(queue): checkpoint remaining work for the requested 24-hour pause",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "b45fea52ed29cf74ec89f09a2520b1d360ec7653",
+        "title": "docs(queue): schedule calendar and contacts client completion review",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "07a2903b13672b9efa182efbb800256fbfe21086",
+        "title": "docs(queue): track item removal and compact controls",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "fcde88a2e7b450b70d8c887141fad195b19439ce",
+        "title": "docs(queue): specify Find My-style tracked item map and detail panel",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "486f3bc155a65b88758186a0cbd02ae50ee18251",
+        "title": "feat(items): support confirmed removal, compact alert controls and private photos",
+        "detail": "Changed areas: apps/dashboard, docs/TRACKED_ITEMS.md, services/api."
+      },
+      {
+        "id": "bcf34e1835f1f39b32727930487ac74428560519",
+        "title": "docs(queue): checkpoint tracked items and record remaining release work",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "48bec74df86bfcc4fd1dc657c13ac1db26c6f3e1",
+        "title": "feat(items): connect a shared interactive map to photo pins and compact details",
+        "detail": "Changed areas: apps/dashboard, docs/TRACKED_ITEMS.md, services/api."
+      },
+      {
+        "id": "85a3edeafd51db5b20c7858472e82b586c6a208d",
+        "title": "feat(directory): edit all-day events, repeating schedules and contact details",
+        "detail": "Keep calendar edits within supported DAV rules. Preserve alarms, guard against concurrent contact link changes and load active friend links in one private lookup."
+      },
+      {
+        "id": "3e9da3581b5d20e75293557b42b3ec19548bb75c",
+        "title": "fix(deps): patch mail DOM traversal and Koa request handling",
+        "detail": "Keep the existing HTML parser and mail APIs while pinning patched domutils under htmlparser2. Exercise conversion of HTML-only messages to decoded plain text."
+      },
+      {
+        "id": "47a92ef44bed212cef4c2a1435e61e813d831a42",
+        "title": "fix(items): separate coincident photo pins on MapKit and tile maps",
+        "detail": "Changed areas: apps/dashboard, docs/TRACKED_ITEMS.md."
+      }
+    ]
+  },
   "1.11.0": {
     "revision": "ad4d51ca2083a8f83d477f23b01396aeeb74e567",
     "commits": [

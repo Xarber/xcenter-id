@@ -10,7 +10,7 @@ import {SafeAreaView} from 'react-native-safe-area-context';
 import {announcementCoverage,currentRelease,releaseByVersion,releaseHistory,releaseId,releaseOverview,releaseStatus,releasesSince} from './release-info';
 import technicalNotes from './release-commits.json';
 
-const icons={desktop:'desktop-outline',navigation:'compass-outline',mail:'mail-outline',people:'people-outline',history:'book-outline',shield:'shield-checkmark-outline',key:'key-outline',storage:'server-outline',lock:'lock-closed-outline',hidden:'eye-off-outline'} as const;
+const icons={calendar:'calendar-outline',items:'location-outline',desktop:'desktop-outline',navigation:'compass-outline',mail:'mail-outline',people:'people-outline',history:'book-outline',shield:'shield-checkmark-outline',key:'key-outline',storage:'server-outline',lock:'lock-closed-outline',hidden:'eye-off-outline'} as const;
 const notes=technicalNotes as Record<string,{revision:string;commits:{id:string;title:string;detail:string}[]}>;
 
 export default function ReleaseNotes({mode,rows,previous,colors,developer,close,open,back}:{

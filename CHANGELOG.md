@@ -3,6 +3,27 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.12.0 · 2026-12-23
+
+Development
+
+### Items, Calendar and Contacts
+
+- **All your items on one map**. Select a pin or an item to see its latest reading, manage sharing and choose when to get alerts.
+- **Plan your calendar**. Browse your agenda and schedule all-day or repeating events.
+- **Keep contacts together**. Find and edit contacts, add notes and link people to your X-Center friends.
+
+### Fixes & Improvements
+
+- Add photos to your item pins and remove an item you own after confirming.
+- Keep the latest changes when two people edit the same calendar event or contact, with a choice to reload instead of overwriting.
+- Sync calendar and contact changes incrementally with compatible clients.
+- Rotate models, zoom vector images and browse slides with a slide picker. View app details and identify libraries by their icons.
+- Read more Office documents and save edited spreadsheets and presentations as separate OpenDocument copies.
+- Play saved music with artwork and lyrics offline and keep pending edits when renewing your sign-in.
+- Improve translations in file menus, the photo viewer, developer pages and administration.
+- Protect account details and service labels at rest and check recovery before advancing protected storage transfers.
+
 ## 1.11.0 · 2026-12-12
 
 Development

@@ -37,3 +37,9 @@ test('large skipped release notes stay complete and respect the browser input bu
   assert.ok(chunks.every(part=>part.length<=4500&&part.isWellFormed()));
   assert.equal(chunks.join(''),text);
 });
+
+test('the 1.12 fallback combines the three mini-app highlights without truncation',()=>{
+  const releases=JSON.parse(readFileSync(new URL('./release-history.json',import.meta.url),'utf8'));
+  const entry=releases.find(r=>r.version==='1.12.0');
+  assert.equal(releaseHighlight([entry]),'You can now see your items on one map, schedule repeating events, and link contacts to friends.');
+});

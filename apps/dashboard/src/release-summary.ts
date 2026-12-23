@@ -28,6 +28,9 @@ export function releaseHighlight(releases:readonly SummaryRelease[]){
   const rows=summarizeReleaseRange(releases);
   const titles=[...new Set(rows.flatMap(r=>r.features.slice(0,1)).concat(rows.flatMap(r=>r.features.slice(1))))];
   const phrasing:Record<string,string>={
+    'All your items on one map':'see your items on one map',
+    'Plan your calendar':'schedule repeating events',
+    'Keep contacts together':'link contacts to friends',
     'Internet Accounts':'use one app password for mail, calendars and contacts',
     'Open your dashboard offline':'browse saved data offline',
     'Read a summary of your updates':'catch up on skipped updates with summaries',
