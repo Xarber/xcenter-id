@@ -895,10 +895,23 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     return provider.Grant.find(access.grantId);
   }
 
-  async function connectedPermissions(owner,client,change) {
+  async function connectedGrant(owner,client) {
     const linked=accounts.linkedGrant(owner,client);
     const grant=linked&&knownClient(client)&&canUse(owner,client)&&accounts.grantAllowed(owner,client,linked)&&await provider.Grant.find(linked);
-    if(!grant||grant.accountId!==owner||grant.clientId!==client)return null;
+    if(!grant||grant.accountId!==owner||grant.clientId!==client||accounts.linkedGrant(owner,client)!==linked)return null;
+    return {linked,grant};
+  }
+  async function trackingScopes(owner,client){
+    const link=await connectedGrant(owner,client);
+    if(!link)return [];
+    const active=new Set(link.grant.getOIDCScope().split(' '));
+    return link.grant.getOIDCScopeEncountered().split(' ').filter(scope=>Object.hasOwn(trackingPermissions,scope))
+      .map(scope=>({scope,enabled:active.has(scope)}));
+  }
+  async function connectedPermissions(owner,client,change) {
+    const link=await connectedGrant(owner,client);
+    if(!link)return null;
+    const {linked,grant}=link;
     const brand=registry?.brand(client);
     const current=new Set(grant.getOIDCScope().split(' '));
     const encountered=new Set(grant.getOIDCScopeEncountered().split(' '));
@@ -923,7 +936,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
   }
 
   return {
-    oidc: provider.callback(), interaction, nativeDeviceId, connectedPermissions, deviceCodePattern,
+    oidc: provider.callback(), interaction, nativeDeviceId, connectedPermissions, trackingScopes, deviceCodePattern,
     testEvents:client=>sandboxEvents.get(client)??[],
     async changeClientSecret(client,action) {
       const previous=await clientsStorage.find(client);

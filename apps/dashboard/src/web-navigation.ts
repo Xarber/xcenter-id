@@ -9,9 +9,10 @@ export function dashboardRoute(url:URL,origin:string){
   return true;
 }
 export function sameNestedRoute(from:URL,to:URL){
-  // Files and mailbox manage subfolders/message history locally. Never remount
+  // Contacts, Files and Mail manage subfolders/message history locally. Never remount
   // their content for their own Back/Forward events.
-  return (from.pathname==='/files'&&to.pathname==='/files')||
+  return (from.pathname==='/contacts'&&to.pathname==='/contacts')||
+    (from.pathname==='/files'&&to.pathname==='/files')||
     (/^\/mail(?:\/|$)/.test(from.pathname)&&/^\/mail(?:\/|$)/.test(to.pathname));
 }
 export function routeKey(url:URL){return url.pathname+url.search+url.hash;}

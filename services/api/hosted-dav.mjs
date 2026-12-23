@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {randomUUID} from "node:crypto";
+import {contactSummary,contactPhoto,makePortrait} from './directory-attributes.mjs';
 import {editDirectoryBody} from "./directory-edit.mjs";
 import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
 import {Readable} from 'node:stream';
@@ -292,22 +293,12 @@ export function createHostedDav({database,key}){
   }
   function dashboard(owner,kind){
     const cards=[];
-    const field=(body,name)=>{
-      // Optional vCard group, such as Apple Contacts' "item1.EMAIL".
-      const match=body.match(new RegExp('^(?:[A-Za-z0-9-]+\\.)?'+name+'(?:;[^:\\r\\n]*)?:(.*)$','mi'));
-      const raw=match?.[1]??'';
-      const text=name==='ORG'?raw.match(/^(?:\\.|[^;\\])*/)[0]:raw;
-      return text.replace(/\\([nN,;\\])/g,(_,v)=>v.toLowerCase()==='n'?(name==='NOTE'?'\n':' '):v)
-        .trim().slice(0,name==='NOTE'?2049:256);
-    };
     for(const row of list.all(owner,kind)){
       const body=decrypt(item.get(owner,kind,row.name)).replace(/\r?\n[ \t]/g,'');
       if(kind==='contacts'){
         // Contact groups (vCard 4 KIND, Apple's X-ADDRESSBOOKSERVER-KIND) are not people.
         if(/^(?:KIND|X-ADDRESSBOOKSERVER-KIND):group\s*$/mi.test(body))continue;
-        const notes=field(body,'NOTE');
-        cards.push({id:row.name,tag:row.tag,title:field(body,'FN')||field(body,'N'),email:field(body,'EMAIL'),phone:field(body,'TEL'),company:field(body,'ORG'),
-          notes:notes.slice(0,2048),...(notes.length>2048?{notesTruncated:true}:{})});
+        cards.push({id:row.name,tag:row.tag,...contactSummary(body)});
       }else{
         const event=calendarSummary(body);
         if(event)cards.push({id:row.name,tag:row.tag,...event});
@@ -329,6 +320,14 @@ export function createHostedDav({database,key}){
     }};
     return handle(req,res,path,{owner:account.owner,stillAllowed});
   }
+  async function portrait(owner,id){
+    const row=item.get(owner,'contacts',id);
+    if(!row)return;
+    const source=contactPhoto(decrypt(row));
+    if(!source)return;
+    const photo=await makePortrait(source,true);
+    if(row.tag===metadata.get(owner,'contacts',id)?.tag)return {tag:row.tag,photo};
+  }
   async function saveDashboard(owner,kind,input,stillAllowed){
     const format=formats[kind];
     const id=input.id??randomUUID()+'.'+format.suffix;
@@ -339,7 +338,12 @@ export function createHostedDav({database,key}){
     if(!create&&(!previous||previous.tag!==input.tag))return 412;
     const remove=input.action==='delete';
     let body;
-    try{if(!remove)body=editDirectoryBody(kind,input,previous?decrypt(previous):'');}
+    try{
+      if(!remove){
+        const photo=kind==='contacts'&&input.photo!=null?await makePortrait(input.photo):input.photo;
+        body=editDirectoryBody(kind,input,previous?decrypt(previous):'',photo);
+      }
+    }
     catch{return 422;}
     const result=await transport({owner,kind:kind==='contacts'?'carddav':'caldav'},{
       name:id,method:remove?'DELETE':'PUT',body,stillAllowed,limit:objectLimit,
@@ -352,5 +356,5 @@ export function createHostedDav({database,key}){
     try{purge.run(owner);sync.purge(owner);db.exec('COMMIT');}
     catch(error){db.exec('ROLLBACK');throw error;}
   }
-  return {saveDashboard,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,removeOwner,close(){credentials.close();db.close();}};
+  return {saveDashboard,portrait,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,removeOwner,close(){credentials.close();db.close();}};
 }

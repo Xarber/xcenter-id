@@ -133,6 +133,10 @@ body{overflow-y:auto}
 
 .xc-mailbox .xc-row-head>div{min-width:0}.xc-mailbox h2,.xc-mailbox .xc-list-row strong{overflow-wrap:anywhere}
 
+/* The person's name is the heading on a full-page contact card. */
+.xc-main:has(#xc-contact-card) > .xc-page-title{display:none}
+#xc-contact-card{overflow-wrap:anywhere}
+
 /* Keep selection controls in the row with a full-size label hit target. */
 label:has(> input:is([type=checkbox],[type=radio])){display:flex;flex-direction:row;align-items:center;gap:.7rem;min-height:44px;cursor:pointer}
 input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-width:1.2rem;margin:0;flex:none;accent-color:var(--blue)}
@@ -1335,3 +1339,8 @@ button.xc-now-playing:focus-visible {
 }
 .xc-audio-card > button[aria-pressed] { justify-self: center; width: auto; min-height: 36px; padding: 6px 14px; font-size: .9rem; }
 .xc-library-stage.xc-fullscreen .xc-audio-presentation { gap: 8px; padding: 6px; }
+
+.xc-web-update{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.xc-web-update>div{flex:1 1 17rem;min-width:0;overflow-wrap:anywhere}
+.xc-web-update p{font-size:.9rem;margin:.18rem 0 0;color:var(--muted)}
+.xc-web-update>button{margin-inline-start:auto}

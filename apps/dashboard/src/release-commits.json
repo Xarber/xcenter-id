@@ -1,4 +1,74 @@
 {
+  "1.13.0": {
+    "revision": "e7f1951825a37b28faa6385ba94f049bd4df90b3",
+    "commits": [
+      {
+        "id": "364b6058060c685676b9d8154908a5477d4114b3",
+        "title": "chore(release): align clients and release notes for 1.12.0 build 66",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, uads.json."
+      },
+      {
+        "id": "5edd88b48881d4a2b81c11866b441ade056f3e8c",
+        "title": "docs(testing): record map and directory acceptance and rollback rehearsal",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "04d22ecdac6fc27f3bd7df6d3111527f3af48bd0",
+        "title": "fix(build): align four Expo 58 patches with the release compatibility check",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "ad36230082c71b3d03d7297cf0fa64ac7df75017",
+        "title": "fix(deploy): isolate offline dashboard assets from account rate limits",
+        "detail": "Keep public asset requests credential-free and paced. Verify that every upstream changes together during a switch and preserve the existing account limits."
+      },
+      {
+        "id": "e2d63f8234de456802f65b3091bb8f7c683f587c",
+        "title": "docs(release): record verified 1.12.0 cutover and installer retry",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "1e34172354936d11ccd637b027eeae812eb15109",
+        "title": "fix(release): identify carried build jobs across GitHub retries",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/TASKS_ARCHIVE.md, scripts/collect-release-candidate.test.py, scripts/release_attempts.py."
+      },
+      {
+        "id": "1f90d72ff0c6d758a28cfea0b9c52ba7e4d71af6",
+        "title": "fix(web): activate complete offline updates without displacing open tabs",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "a1f30d7226b0856d368899bb2d816aec7b53c4d6",
+        "title": "feat(permissions): manage tracked item grants alongside shared app data",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TRACKED_ITEMS.md, docs/reports, packages/expo and 2 more."
+      },
+      {
+        "id": "d2689839a76309fe319823c5609f6c856bd46b79",
+        "title": "feat(dav): preserve labelled contact fields, photos and event details",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "20f99c79d765f512be9f008f87f26b12f2f8a821",
+        "title": "feat(directory): open compact contacts in a full-page card before editing",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "2feaffd85393a5f04af2f711d21a141859b7ba85",
+        "title": "docs(dav): explain extended fields and verify SDK calendar examples",
+        "detail": "Changed areas: apps/dashboard, docs/DAV.md, docs/INDEX.md, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "6efcbb7bbd9d5c35db78e672549062a4f327d11c",
+        "title": "fix(contacts): give the full-page card room above the navigation bar",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "e7f1951825a37b28faa6385ba94f049bd4df90b3",
+        "title": "docs(directory): record contact card checks and release boundaries",
+        "detail": "Changed areas: CHANGELOG.md, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      }
+    ]
+  },
   "1.12.0": {
     "revision": "47a92ef44bed212cef4c2a1435e61e813d831a42",
     "commits": [

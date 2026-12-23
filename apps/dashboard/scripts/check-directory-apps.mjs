@@ -30,7 +30,9 @@ async function exercise(language){
       {id:'recurring.ics',title:'Design review',start:utc(at(-35,12)),end:utc(at(-35,13)),
         repeat:{rule:'FREQ=WEEKLY;INTERVAL=5;COUNT=2',added:[],excluded:[],overrides:[],incomplete:false}},
       {id:'trip.ics',tag:'"1"',title:'Trip to Rome',start:ymd(at(shift,0))}],
-    contacts:[{id:'ada.vcf',tag:'"1"',title:'Ada Lovelace',email:'ada@example.test'},
+    contacts:[{id:'ada.vcf',tag:'"1"',title:'Ada Lovelace',email:'ada@example.test',phone:'+1 2345',company:'Analytical Engine',
+        attributes:[{id:7,kind:'email',label:'Studio',value:'alternate@example.test'},{id:10,kind:'phone',label:'Field office',value:'+1 3456'},
+          {id:12,kind:'custom',label:'Favourite program',value:'Bernoulli'}]},
       {id:'grace.vcf',tag:'"1"',title:'Grace Hopper',phone:'+1 000 0000'}],
     links:{},
   };
@@ -149,9 +151,19 @@ async function exercise(language){
     await press(t('Save','Speichern'));
     expect('an empty title is refused',text().includes(t('Enter an event title.','Gib einen Titel für den Termin ein.'))&&posts().at(-1)?.body.action==='delete');
     await type(t('Event title','Titel des Termins'),'Lunch');
+    await press(t('More details','Weitere Details'));
+    await type(t('Website','Website'),'https://example.test/meetings');
+    await press(t('Custom field','Eigenes Feld'));
+    await type(t('Label','Beschriftung'),'Guest pass');
+    await type(t('Value','Wert'),'South building');
+    await press(t('Alert','Erinnerung'));
+    const alert=await wait('alert option',()=>[...document.querySelectorAll('dialog button')].find(el=>el.textContent.trim()===t('15 min before','15 Min. vorher')));
+    alert.click();await settle();
+    fits('extended event editor');
     await press(t('Save','Speichern'));
     await wait('created',()=>text().includes('Lunch'));
     const created=posts().at(-1)?.body,start=new Date(created.start.replace(/^(....)(..)(..)T(..)(..)(..)Z$/,'$1-$2-$3T$4:$5:$6Z'));
+    expect('event reminder, URL and named details saved',created.url==='https://example.test/meetings'&&created.reminderMinutes===15&&created.attributeChanges[0].label==='Guest pass');
     expect('a new event starts at 09:00 local and lasts an hour',created.action==='create'&&start.getHours()===9&&created.end>created.start,JSON.stringify(created));
     await press(t('+ Event','+ Termin'));
     await type(t('Event title','Titel des Termins'),'Community day');
@@ -178,8 +190,34 @@ async function exercise(language){
     return null;
   }
 
+  const editContact=()=>press(t('Edit','Bearbeiten'));
+  const closeCard=async()=>{history.back();await wait('contacts directory',()=>!!findControl(t('+ Contact','+ Kontakt')));await settle();};
   await wait('contacts loaded',()=>text().includes('Grace Hopper'));
   fits('contacts');
+  expect('one number and email with +2 and no extended fields',text().includes('+2')&&text().includes('ada@example.test')&&text().includes('+1 2345')&&
+    !text().includes('Field office')&&!text().includes('alternate@example.test')&&!text().includes('Analytical Engine'));
+  await type(t('Search','Suchen'),'Bernoulli');
+  await open('Ada Lovelace');
+  expect('a read-only card appears first with labelled methods',!main().querySelector('input,textarea')&&text().includes('Field office')&&text().includes('alternate@example.test')&&text().includes('Analytical Engine'));
+  fits('contact card');
+  expect('the card replaces the address book heading',!main().querySelector('.xc-page-title').getClientRects().length);
+  window.scrollTo(0,document.documentElement.scrollHeight);
+  await settle();
+  const navTop=document.querySelector('.xc-bottom')?.getBoundingClientRect().top??innerHeight;
+  expect('last contact detail clears the bottom navigation',document.getElementById('xc-contact-card').getBoundingClientRect().bottom<=navTop+1);
+  window.scrollTo(0,0);
+  await editContact();
+  await press(t('More details','Weitere Details'));
+  await type(t('Phone label','Telefonbeschriftung'),'Laboratory');
+  await type(t('Job title','Berufsbezeichnung'),'Writer');
+  fits('expanded contact editor');
+  await press(t('Save','Speichern'));
+  await wait('contact preview returns',()=>text().includes('Writer')&&text().includes('Laboratory'));
+  expect('partial edit preserves additional fields',!('attributeChanges' in posts().at(-1).body)&&text().includes('alternate@example.test'));
+  await closeCard();
+  expect('Back restores the previous filtered list',text().includes('Ada Lovelace')&&!text().includes('Grace Hopper'));
+  expect('Back restores the address book heading',!!main().querySelector('.xc-page-title').getClientRects().length);
+  await type(t('Search','Suchen'),'');
   await press(t('+ Contact','+ Kontakt'));
   await type(t('Full name','Vollständiger Name'),'Sofía Example');
   await type(t('Company','Firma'),'Studio');
@@ -187,11 +225,12 @@ async function exercise(language){
   await type(t('Email','E-Mail'),'sofia@example.test');
   await press(t('Save','Speichern'));
   await wait('contact created',()=>text().includes('Sofía Example'));
-  expect('company, email and notes saved on the new card',posts().at(-1).body.notes==='Call on Monday'&&text().includes('Studio'));
+  expect('company, email and notes saved on the new card',posts().at(-1).body.notes==='Call on Monday'&&posts().at(-1).body.company==='Studio'&&!text().includes('Studio'));
   await type(t('Search','Suchen'),'sofia');
   expect('search ignores diacritics',text().includes('Sofía Example')&&!text().includes('Grace Hopper'));
   failNextLinks=true;
   await open('Sofía Example');
+  await editContact();
   await press(t('Try again','Erneut versuchen'));
   await wait('link recovery',()=>findControl(t('Link to friend','Mit Freund verknüpfen')));
   expect('link errors recover without one request per friend',log.some(r=>r.path==='friends/contact-links')&&!log.some(r=>r.path.endsWith('/contact-link')));
@@ -199,12 +238,14 @@ async function exercise(language){
   await press(t('Save','Speichern'));
   await wait('updated',()=>text().includes('New Studio'));
   expect('updates leave unedited notes untouched',posts().at(-1).body.company==='New Studio'&&!('notes' in posts().at(-1).body));
-  await open('Sofía Example');
+  await editContact();
   await press(t('Delete','Löschen'));
   expect('contact deletion requires confirmation',text().includes(t('Delete this contact from all synced devices?','Diesen Kontakt von allen synchronisierten Geräten löschen?')));
   await press(t('Delete','Löschen'));
-  await wait('deleted',()=>!text().includes('Sofía Example')&&text().includes('Grace Hopper'));
+  await wait('deleted',()=>!text().includes('Sofía Example')&&!!findControl(t('+ Contact','+ Kontakt')));
+  await type(t('Search','Suchen'),'');
   await open('Grace Hopper');
+  await editContact();
   await press(t('Link to friend','Mit Freund verknüpfen'));
   expect('the picker explains itself',text().includes(t('Choose the friend this contact belongs to.','Wähle den Freund, zu dem dieser Kontakt gehört.')));
   await press('@alice');
@@ -213,11 +254,15 @@ async function exercise(language){
   expect('link sends the contact’s uid to the address book',put?.path===`friends/${alice}/contact-link/${book}`&&put.body.uid==='u-grace.vcf'&&put.body.name==='grace.vcf',JSON.stringify(put));
   fits('linked contact');
   await press(t('Cancel','Abbrechen'));
+  await closeCard();
   await open('Grace Hopper');
+  await editContact();
   await wait('reopened shows link',()=>text().includes(t('Linked to friend @alice','Mit Freund @alice verknüpft')));
   expect('reopening the contact shows its friend',!findControl(t('Link to friend','Mit Freund verknüpfen')));
   await press(t('Cancel','Abbrechen'));
+  await closeCard();
   await open('Ada Lovelace');
+  await editContact();
   await press(t('Link to friend','Mit Freund verknüpfen'));
   const taken=await wait('taken marker',()=>controls().find(el=>el.textContent.trim().startsWith('@alice ·')));
   expect('friends linked elsewhere are marked',taken.textContent.includes(t('linked elsewhere','anderswo verknüpft')));
@@ -227,7 +272,9 @@ async function exercise(language){
   expect('a friend’s link never moves silently',log.filter(r=>r.method==='PUT').length===puts&&state.links[alice]==='u-grace.vcf');
   await press(t('Cancel','Abbrechen'));
   await press(t('Cancel','Abbrechen'));
+  await closeCard();
   await open('Grace Hopper');
+  await editContact();
   await wait('grace still linked',()=>text().includes(t('Linked to friend @alice','Mit Freund @alice verknüpft')));
   await press(t('Unlink','Verknüpfung lösen'));
   await wait('unlinked',()=>text().includes(t('Unlinked from @alice.','Verknüpfung mit @alice gelöst.')));

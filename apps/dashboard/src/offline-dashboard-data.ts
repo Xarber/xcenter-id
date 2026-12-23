@@ -4,8 +4,10 @@ const readableSections=new Set([
   'files/shared','profile/visibility','username-change','mail/clients','mail/aliases','dav-accounts'
 ]);
 
+const contactPhoto=/^contacts\/photo\/[A-Za-z0-9][A-Za-z0-9_.-]{0,180}$/;
+const permissionPage=/^(?:connected-apps\/[a-zA-Z0-9_-]{1,100}\/permissions|app-data-permissions\?client=[a-zA-Z0-9_-]{1,100})$/;
 export function canCacheDashboardRead(path:string){
-  if(readableSections.has(path)||/^app-backups\/[a-zA-Z0-9_-]{1,100}$/.test(path))return true;
+  if(contactPhoto.test(path)||permissionPage.test(path)||readableSections.has(path)||/^app-backups\/[a-zA-Z0-9_-]{1,100}$/.test(path))return true;
   if(/^inbox\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/view$/.test(path))return true;
   if(!path.startsWith('inbox?')||path.length>320)return false;
   const query=new URLSearchParams(path.slice(6));
@@ -16,6 +18,21 @@ export function canCacheDashboardRead(path:string){
 }
 
 export function sanitizeDashboardRead(path:string,result:unknown){
+  if(contactPhoto.test(path)){
+    const {tag,photo}=(result??{}) as {tag?:unknown;photo?:unknown};
+    return typeof tag==='string'&&/^"[0-9a-f]{64}"$/.test(tag)&&typeof photo==='string'&&photo.length<=45000&&
+      /^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(photo)?{tag,photo}:null;
+  }
+  if(permissionPage.test(path)){
+    const response=result as {permissions?:unknown[]};
+    if(!Array.isArray(response?.permissions))return null;
+    const allowed=new Set(path.startsWith('connected-apps/')
+      ?['scope','required','enabled','canEnable','address']
+      :['source','destination','sourceName','destinationName','sourceIcon','destinationIcon','label','collection','unsecure','tracked','enabled','blocked','global']);
+    return {permissions:response.permissions.flatMap(row=>row&&typeof row==='object'
+      ?[Object.fromEntries(Object.entries(row).filter(([key,value])=>allowed.has(key)&&
+        (typeof value==='boolean'||typeof value==='string'||value===null)))]:[])};
+  }
   if(path==='file-container-preferences'){
     const prefs=result as {showAll?:unknown;developerRecords?:unknown};
     if(typeof prefs?.showAll!=='boolean'||typeof prefs.developerRecords!=='boolean')return null;
@@ -43,6 +60,14 @@ export function sanitizeDashboardRead(path:string,result:unknown){
 export const requiresConnection=()=>accountMessage('offlineNeedsConnection','This action needs an internet connection.');
 export const unavailableOffline=()=>accountMessage('offlinePageUnsaved','Open this page while connected to see its saved information offline.');
 
+// Evict the old thumbnail only once the server has committed the change.
+export function changedPortrait(path:string,method:string,payload:unknown){
+  if(path!=='contacts'||method!=='POST'||!payload||typeof payload!=='object'||
+     !('id' in payload)||typeof payload.id!=='string'||!('action' in payload)||
+     !(payload.action==='delete'||payload.action==='update'&&'photo' in payload))return [];
+  const key='contacts/photo/'+payload.id;
+  return contactPhoto.test(key)?[key]:[];
+}
 export function deletedMessageViews(path:string,method:string,payload:unknown,status?:number){
   if(method==='GET'&&status===404&&path.endsWith('/view')&&canCacheDashboardRead(path))return [path];
   if(method!=='DELETE'||path!=='inbox'||!payload||typeof payload!=='object'||!('ids' in payload)||!Array.isArray(payload.ids))return [];

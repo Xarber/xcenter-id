@@ -69,3 +69,12 @@ test('the offline container preference snapshot contains only the two display fl
   assert.equal(sanitizeDashboardRead(path,{showAll:true}),null);
   assert.equal(canCacheDashboardRead('file-containers/records'),false);
 });
+
+test('permission pages cache display fields for the selected app without tickets or live settings state',()=>{
+  for(const path of ['connected-apps/xid-Test/permissions','app-data-permissions?client=xid-Test']){
+    assert.ok(canCacheDashboardRead(path));
+    assert.deepEqual(sanitizeDashboardRead(path,{permissions:[{enabled:true,token:'private',alerts:{}}],secret:'ignored'}),{permissions:[{enabled:true}]});
+    assert.equal(sanitizeDashboardRead(path,{error:'Unauthorized'}),null);
+    assert.equal(canCacheDashboardRead(path+'&account=anyone'),false);
+  }
+});

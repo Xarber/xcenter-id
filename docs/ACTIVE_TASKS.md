@@ -4,13 +4,15 @@ Updated 23 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 ## Production and builds · 23 December 2026
 
-**Verified web and API.** The appliance switched to 1.12.0 (`04d22ec`) at 09:31 UTC. The previous revision `e24b069` is available for rollback. The [deployment report](reports/testing-2026-12-23.md#production-switch) includes signed export, service and browser checks, including the cold-install fix in `ad36230`.
+**Production 1.12.0 remains live** at `04d22ec`; rollback `e24b069` is retained. The [deployment report](reports/testing-2026-12-23.md#production-switch) records its signed web/API verification.
 
-**Build 66 · In Progress.** All eight platform jobs passed in [attempt 3](https://github.com/Xarber/xcenter-id/actions/runs/51287292345/attempts/3). Mobile signing rejected a copied Android job. The corrected verifier passed all four actual receipts locally. Check the replacement main workflow, remote certificate verification, signed candidate and matching deployment. See [retry procedure](RELEASES.md#partial-build-retries).
+**The older 1.12.0 build candidate is incomplete.** [Run 51364722367](https://github.com/Xarber/xcenter-id/actions/runs/51364722367) at `1e34172` ended failed on attempt 3: its iOS device job was cancelled and the release candidate/signing jobs were skipped. Do not cut over from it. Its successful platform artifacts do not contain the newer `testing` changes.
+
+**AUTHN-364 · Release 1.13.0 / build 67 · In Progress.** The latest `testing` source is `4cf123f`, based on the live release. Two source-quality runs exposed an incomplete dashboard sparse checkout: the permission-label test reads `services/api/libraries.mjs`, `tracked-items.mjs`, and `dav-accounts.mjs`. Local dashboard tests (186/186) and typecheck pass. All three source files are now included; the next check must validate that complete fixture set. Release metadata and all platform version fields are aligned to 1.13.0/build 67. Next: commit and push the CI correction, pass source quality on that exact head, promote through the existing authorized main path, then verify all release jobs, the signed candidate and matching appliance cutover. Production must remain on 1.12.0 until that exact candidate passes its guarded deployment. See [partial build retry procedure](RELEASES.md#partial-build-retries).
 
 ## Work in progress
 
-The requested dependency fixes took priority. Older data and viewer gaps precede release work. Group related requests by dependency.
+The current dashboard, permission, calendar and contact changes are on testing. The existing build monitor handles the earlier main candidate. Keep the two revisions distinct until a new coordinated release. The older data and viewer work remains below.
 
 | ID | State and evidence | Next action |
 | --- | --- | --- |
@@ -21,6 +23,10 @@ The requested dependency fixes took priority. Older data and viewer gaps precede
 | AUTHN-350 / 353 / 357 | Implemented · [Tracked items](TRACKED_ITEMS.md). 486f3bc, 48bec74 and 47a92ef connect one shared map to photo pins, compact details and confirmed removal. Browser and API checks passed. | Verify installed maps, granular grants, sharing, push and scheduled alerts. Assess consent-based device integration separately. Never export pairing credentials. |
 | AUTHN-340 / 348 / 352 | In Progress · [Release procedure](RELEASES.md). e5f302b preview receipts verified. Production 04d22ec differs from desktop feed b9bb02d. Both previously tested device runtimes returned 204. 80b1249 fixes provenance on future retries. | Recheck channel compatibility and staging. Validate exact live desktop and mobile activation, rejection and rollback with matching release assets. No blind partial retry of 50545400351. |
 | AUTHN-348 / 353 | Implemented · [Domains](SERVICE_DOMAINS.md), one-line release summaries e8f63e0. | Exercise isolated origin migration, existing mail aliases and installed local model fallback. Keep current domains and sandbox policy. |
+| AUTHN-361 | Implemented · 1f90d72. Old 1.11.0 worker reproduced. The updated installer passed two-tab upgrade, draft preservation and offline navigation in Chrome. | Verify Settings, installed Safari and next matching signed web deployment. |
+| AUTHN-362 | Implemented · a1f30d7 and SDK 6f84257. Tracked-item grants moved into Permissions. Server, SDK, dashboard checks and responsive Chrome toggles passed. | Check installed native switches, offline read-only state and deployed consent. |
+| AUTHN-363 | Implemented · [Contacts and Calendar](DAV.md#contacts), d268983, 20f99c7, 6efcbb7 and SDK 4ca272b. Compact list → card → Edit, labelled fields, photos and event details. Hosted round trips and responsive Chrome checks passed. | Verify native stack gestures, photo picker, display alarms and external Apple client sync on an installed build. |
+| AUTHN-364 | In Progress · Prepare release 1.13.0/build 67 from the latest `testing` source. | Include all permission-test API fixtures, pass source quality on the release commit, then build, verify, and deploy that exact revision. |
 
 ## Other acceptance dependencies
 

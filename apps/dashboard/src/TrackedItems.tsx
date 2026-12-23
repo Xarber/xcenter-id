@@ -25,7 +25,7 @@ type Data={name:string;icon:string;battery?:number|null;location?:{latitude:numb
 type Item={id:string;client:string;revision:number;updated:number;actor:string;from?:string;photo?:string;data:Data;sharedWith?:string[];
   alerts?:{mode:string;low:number;until_ms:number;left_count:number;seen:number}};
 type App={client:string;name:string;icon?:string};
-type Listing={events:{kind:string;pending:number}[];pushKey:string;items:Item[];apps:App[];friends:{id:string;name:string}[];grants:{reader:string;target:string;mode:string}[]};
+type Listing={events:{kind:string;pending:number}[];pushKey:string;items:Item[];apps:App[];friends:{id:string;name:string}[]};
 type Props={settings?:boolean;compact?:boolean;openItems?:()=>void;offline:boolean;accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string;danger?:string}};
 const icons=['cube','bicycle','car','headset','key','bag','phone-portrait','watch','location','speedometer','thermometer','battery-half','information-circle'] as const;
 const glyph=(name:string)=>icons.find(x=>x===name)??'cube';
@@ -63,11 +63,11 @@ async function locate(){
 }
 export default function TrackedItems({settings,compact,openItems,offline,accountHost,request,colors:c}:Props){
   const [list,setList]=useState<Listing>(),[selected,select]=useState(''),[edit,setEdit]=useState<Item>(),
-    [history,setHistory]=useState<Item[]>([]),[reader,setReader]=useState(''),[error,report]=useState(''),
+    [history,setHistory]=useState<Item[]>([]),[error,report]=useState(''),
     [busy,setBusy]=useState(false),[lat,setLat]=useState(''),[lon,setLon]=useState('');
   const ask=useDialog(),confirm=useConfirmDialog();
   const [mark,setMark]=useState('');
-  const [showFriends,setShowFriends]=useState(false),[showGrants,setShowGrants]=useState(false);
+  const [showFriends,setShowFriends]=useState(false);
   const [showHistoryList,setShowHistoryList]=useState(false);
   const [photo,setPhoto]=useState<string|null>();
   const [contentWidth,measure]=useState(0);
@@ -445,31 +445,6 @@ export default function TrackedItems({settings,compact,openItems,offline,account
           </>}
         </View>
       </View>
-      {!offline&&!active&&!!list.apps.length&&<View>
-        {disclose('apps-outline',accountMessage('crossAccess','Access across apps'),showGrants,()=>setShowGrants(!showGrants))}
-        {showGrants&&<View>
-        <Text style={{...text,marginBottom:10}}>{accountMessage('accessChoice','Choose the app receiving access. Its sign-in permissions also apply.')}</Text>
-        {list.apps.map(app=><View key={app.client} style={{borderTopWidth:1,borderColor:c.line}}>
-          <Pressable accessibilityRole="button" accessibilityState={{expanded:app.client===reader}} onPress={()=>setReader(reader===app.client?'':app.client)} style={{...row,minHeight:54}}>
-            <AppIcon icon={app.icon} compact color={c.accent}/><Text style={{...title,flex:1}}>{app.name}</Text>
-            <Ionicons name={reader===app.client?'chevron-up':'chevron-down'} size={17} color={c.muted}/>
-          </Pressable>
-          {reader===app.client&&[{client:'@dashboard',name:'X-Center ID'},...list.apps].filter(a=>a.client!==reader).map(a=>{
-            const mode=list.grants.find(g=>g.reader===reader&&g.target===a.client)?.mode??'off';
-            return <View key={a.client} style={{gap:6,padding:10,marginBottom:8,backgroundColor:tint(c.accent),borderRadius:12}}>
-              <Text style={title}>{a.name}</Text>
-              {['read','write'].map((m,i)=>{
-                const label=i?accountMessage('readUpdate','Read and update'):accountMessage('readOnlyLabel','Read');
-                return <View key={m} style={{...row,minHeight:42}}><Text style={{...text,flex:1}}>{label}</Text>
-                  <Switch accessibilityLabel={app.name+' · '+a.name+' · '+label} disabled={busy} value={mode===m||mode==='write'}
-                    onValueChange={enabled=>void change({action:'grant',reader,target:a.client,mode:enabled?m:i?'read':'off'})}/>
-                </View>;
-              })}
-            </View>;
-          })}
-        </View>)}
-        </View>}
-      </View>}
     </>}
   </View>;
 }

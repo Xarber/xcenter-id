@@ -3,6 +3,21 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.13.0 · 2026-12-23
+
+Stable
+
+### Connected permissions and richer contact cards
+
+- **Control tracked item sharing**. Manage access to items from other apps in Permissions, with separate controls for reading and updating.
+- **Get a clearer view of contacts**. Scan a compact list, open one contact for all details, then choose Edit to make changes.
+- **Keep more event details**. See and edit additional calendar attributes, reminders and custom fields.
+
+### Fixes & Improvements
+
+- Keep the current page open while the web app refreshes, including when another tab still has unsaved work.
+- Show contact photos and labelled details consistently in the contact card and editor.
+
 ## 1.12.0 · 2026-12-23
 
 Development

@@ -55,7 +55,6 @@ import TrustBadges from './TrustBadges';
 import MailClients from './MailClients';
 import AppIcon from './AppIcon';
 import PublicProfile from './PublicProfile';
-import HostedDataPermissions from './HostedDataPermissions';
 import IncomingEmail from './IncomingEmail';
 import NativeAdminUsers from './NativeAdminUsers';
 import NativeSupport from './NativeSupport';
@@ -818,8 +817,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         content=<>
           <View style={styles.actions}><AppIcon icon={selected.icon} color={colors.accent}/>
             <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{selected.label}</Text></View>
-          <LinkedAppPermissions key={selected.client} client={selected.client} token={token} colors={colors}/>
-          <HostedDataPermissions token={token} colors={colors} client={selected.client}/>
+          <LinkedAppPermissions key={selected.client} client={selected.client} token={token} colors={colors} offline={offline}/>
           {grants.filter(grant=>grant.source===selected.client||grant.destination===selected.client).map(grant=>{
             const other=grant.source===selected.client?grant.destination:grant.source;
             return row(grant.source+grant.destination,apps.find(app=>app.client===other)?.label??accountMessage('nfAnotherApp','Another app'),

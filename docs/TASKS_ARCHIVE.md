@@ -9843,3 +9843,17 @@ The user asked whether production had switched. The installer workflow failed be
 ### 23 December 2026 · AUTHN-340 / 352 installer recovery
 
 Run 51287292345 attempt 3 completed all eight platform builds. Signing failed because the original Android jobs appeared as successful copies under attempts 2 and 3. The corrected verifier resolved Android and dashboard to 1 and both iOS targets to 3 against the real jobs history. All four downloaded binary receipts passed independent verification. Local verification stopped at unavailable Android apksigner. The protected runner retains the certificate check. Thirteen local release tests passed. Rebuild the same application source with the corrected verifier and pair with the signed production export.
+
+### 23 December 2026 · Returning web clients and item permissions
+
+- AUTHN-361 · High priority. Reproduced a 1.11.0 offline shell continuing to serve stale content despite a verified 1.12.0 origin. Keep drafts and existing offline data intact and verify refresh while another tab stays open. Prioritized as a live regression.
+- AUTHN-362 · Remove Access across apps from Items. Use the existing Permissions page to manage read and write separately and preserve existing grants. Check both platforms, the provider contract, SDK examples, docs and integration skill.
+
+- AUTHN-363 · 23 December 2026. Support extended contact and calendar event attributes, custom labels and contact photos. Preserve existing client fields and check Apple-compatible round trips.
+
+#### 23 December · Testing follow-up
+
+- AUTHN-361 · 1f90d72 covers stale installed tabs. Two-tab Chrome exercise passed. Check the installed update action and Safari at the next deployment.
+- AUTHN-362 · a1f30d7 and SDK 6f84257. Read and update grants now use the same permission groups as other app data. Existing authorizations and the legacy endpoint remain valid. Checked with two synthetic linked apps.
+- AUTHN-363 · Follow-up request. Show one phone and one email plus a count of the rest. Selecting a person must open a full-page card with a separate Edit action. Preserve list search and swipe-back navigation. Implemented the contact and event changes on testing with API d268983, dashboard 20f99c7 and 6efcbb7, SDK 4ca272b and guide 2feaffd. See [verification](reports/testing-2026-12-23.md#authn-363--contact-cards-and-event-details). Native and external DAV client acceptance remains open.
+- Release boundary. The user has a separate build monitor for the [existing main candidate](https://github.com/Xarber/xcenter-id/actions/runs/51364722367/attempts/2) at 1e34172. These three follow-ups postdate that candidate. Retain the paired web, API and binary deployment requirement for the next release.
