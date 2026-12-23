@@ -1,5 +1,33 @@
 [
   {
+    "version": "1.13.0",
+    "date": "2026-12-23",
+    "revision": "e7f1951825a37b28faa6385ba94f049bd4df90b3",
+    "title": "Connected permissions and richer contact cards",
+    "status": "Stable",
+    "features": [
+      [
+        "permissions",
+        "Control tracked item sharing",
+        "Manage access to items from other apps in Permissions, with separate controls for reading and updating."
+      ],
+      [
+        "people",
+        "Get a clearer view of contacts",
+        "Scan a compact list, open one contact for all details, then choose Edit to make changes."
+      ],
+      [
+        "calendar",
+        "Keep more event details",
+        "See and edit additional calendar attributes, reminders and custom fields."
+      ]
+    ],
+    "fixes": [
+      "Keep the current page open while the web app refreshes, including when another tab still has unsaved work.",
+      "Show contact photos and labelled details consistently in the contact card and editor."
+    ]
+  },
+  {
     "version": "1.12.0",
     "date": "2026-12-23",
     "revision": "47a92ef44bed212cef4c2a1435e61e813d831a42",

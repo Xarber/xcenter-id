@@ -25,6 +25,7 @@ jobs:
             /apps/desktop/package.json
             /apps/desktop/package-lock.json
             /packages/expo/
+            /services/api/libraries.mjs
             /docs/
             /config/
             /scripts/validate-uads.py

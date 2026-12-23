@@ -3,12 +3,20 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
-## In development
+## 1.13.0 · 2026-12-23
 
-- **Contacts** shows one phone number and one email per person. Open the card to see all details, then choose Edit to manage photos, custom labels, birthdays, addresses and other fields.
-- **Calendar** supports display reminders, availability, event status, priority, links, tags and custom fields.
-- **Permissions** groups access to another app’s tracked items with the rest of that app’s shared data. You can allow reading and updating separately.
-- **Web updates** can finish installing with another tab open. Choose when to reload so you can finish unsaved work first.
+Stable
+
+### Connected permissions and richer contact cards
+
+- **Control tracked item sharing**. Manage access to items from other apps in Permissions, with separate controls for reading and updating.
+- **Get a clearer view of contacts**. Scan a compact list, open one contact for all details, then choose Edit to make changes.
+- **Keep more event details**. See and edit additional calendar attributes, reminders and custom fields.
+
+### Fixes & Improvements
+
+- Keep the current page open while the web app refreshes, including when another tab still has unsaved work.
+- Show contact photos and labelled details consistently in the contact card and editor.
 
 ## 1.12.0 · 2026-12-23
 

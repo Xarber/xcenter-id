@@ -4,9 +4,11 @@ Updated 23 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 ## Production and builds · 23 December 2026
 
-**Verified web and API.** The appliance switched to 1.12.0 (`04d22ec`) at 09:31 UTC. The previous revision `e24b069` is available for rollback. The [deployment report](reports/testing-2026-12-23.md#production-switch) includes signed export, service and browser checks, including the cold-install fix in `ad36230`.
+**Production 1.12.0 remains live** at `04d22ec`; rollback `e24b069` is retained. The [deployment report](reports/testing-2026-12-23.md#production-switch) records its signed web/API verification.
 
-**Build 66 · In Progress.** All eight platform jobs passed in [attempt 3](https://github.com/Xarber/xcenter-id/actions/runs/51287292345/attempts/3). Mobile signing rejected a copied Android job. The corrected verifier passed all four actual receipts locally. Check the replacement main workflow, remote certificate verification, signed candidate and matching deployment. See [retry procedure](RELEASES.md#partial-build-retries).
+**The older 1.12.0 build candidate is incomplete.** [Run 51364722367](https://github.com/Xarber/xcenter-id/actions/runs/51364722367) at `1e34172` ended failed on attempt 3: its iOS device job was cancelled and the release candidate/signing jobs were skipped. Do not cut over from it. Its successful platform artifacts do not contain the newer `testing` changes.
+
+**AUTHN-364 · Release 1.13.0 / build 67 · In Progress.** The latest `testing` source is `e7f1951`, based on the live release. The first quality run, [51383563717](https://github.com/Xarber/xcenter-id/actions/runs/51383563717), passed API and desktop but exposed a dashboard sparse-checkout omission (`services/api/libraries.mjs`); local dashboard tests (186/186) and typecheck pass. The workflow now includes the file. Release metadata and all platform version fields are aligned to 1.13.0/build 67. Next: commit and push the focused release preparation to `testing`, rerun the source gate on that exact head, promote through the existing authorized main path, then verify all release jobs, the signed candidate and the matching appliance cutover. Production must remain on 1.12.0 until that exact candidate passes its guarded deployment. See [partial build retry procedure](RELEASES.md#partial-build-retries).
 
 ## Work in progress
 
@@ -24,6 +26,7 @@ The current dashboard, permission, calendar and contact changes are on testing. 
 | AUTHN-361 | Implemented · 1f90d72. Old 1.11.0 worker reproduced. The updated installer passed two-tab upgrade, draft preservation and offline navigation in Chrome. | Verify Settings, installed Safari and next matching signed web deployment. |
 | AUTHN-362 | Implemented · a1f30d7 and SDK 6f84257. Tracked-item grants moved into Permissions. Server, SDK, dashboard checks and responsive Chrome toggles passed. | Check installed native switches, offline read-only state and deployed consent. |
 | AUTHN-363 | Implemented · [Contacts and Calendar](DAV.md#contacts), d268983, 20f99c7, 6efcbb7 and SDK 4ca272b. Compact list → card → Edit, labelled fields, photos and event details. Hosted round trips and responsive Chrome checks passed. | Verify native stack gestures, photo picker, display alarms and external Apple client sync on an installed build. |
+| AUTHN-364 | In Progress · Prepare release 1.13.0/build 67 from the latest `testing` source. | Resolve the dashboard CI checkout failure, pass source quality on the release commit, then build, verify, and deploy that exact revision. |
 
 ## Other acceptance dependencies
 
