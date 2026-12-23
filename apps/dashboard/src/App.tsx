@@ -949,7 +949,11 @@ function NativeAccount() {
               {text:accountMessage('cancel','Cancel'),style:'cancel'},{text:accountMessage('naDelete','Delete'),style:'destructive',onPress:()=>void deleteAccount()},
             ]))}
           </View>}
-        </View>:tab[0]==='calendar'||tab[0]==='contacts'?<DirectoryPage key={account.id+tab[0]} kind={tab[0]} colors={colors} offline={!!offline} cached={path=>readNativeDashboardRead(account.id!,token,path)} request={(path,data,method)=>nativeRequest(path,token,data,method)}/>:screenRoute.backupClient?<AppBackups offline={!!offline} client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
+        </View>:tab[0]==='calendar'||tab[0]==='contacts'?<DirectoryPage key={account.id+tab[0]} kind={tab[0]} colors={colors} offline={!!offline}
+          navigation={{active:screenActive,current:screenRoute.detail?.kind==='contact'||screenRoute.detail?.kind==='contact-edit'?screenRoute.detail:undefined,
+            push:detail=>{if(tabRef.current===owner)pushRoute({...screenRoute,detail},nativeRouteKey(screenRoute),owner);},
+            back:count=>popTab(nativeRouteKey(screenRoute),count,owner)}}
+          cached={path=>readNativeDashboardRead(account.id!,token,path)} request={(path,data,method)=>nativeRequest(path,token,data,method)}/>:screenRoute.backupClient?<AppBackups offline={!!offline} client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
           expired={()=>void load(token).catch(()=>setError(accountMessage('naCheckFailed','Could not check your account.')))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
           permissionClient={screenRoute.permissionClient} detail={screenRoute.detail}
           active={screenActive} offline={!!offline}
@@ -1070,7 +1074,8 @@ function NativeAccount() {
       onDismissed={({nativeEvent})=>popTab(
         nativeRouteKey(item),nativeEvent.dismissCount,id
       )}
-      headerConfig={{hidden:index===0,title:item.detail?nativeDetailTitles[item.detail.kind]:item.backupClient?'App backups':pageById[item.page][1],backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
+      headerConfig={{hidden:index===0,title:item.detail?.kind==='contact'?accountMessage('dxContact','Contact'):
+        item.detail?.kind==='contact-edit'?accountMessage('dxEditContact','Edit contact'):item.detail?nativeDetailTitles[item.detail.kind]:item.backupClient?'App backups':pageById[item.page][1],backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
       contentStyle={{backgroundColor:colors.background}}>
       {(
         selectedTab===id||

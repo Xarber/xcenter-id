@@ -4,6 +4,7 @@ import type {DeviceReview} from './DeviceApprovalReview';
 export const primaryTabIds = ['dashboard','devices','apps','files','mail'] as const;
 export type PrimaryTab = typeof primaryTabIds[number];
 export type NativeDetail =
+  | { kind: 'contact' | 'contact-edit'; id: string }
   | { kind: 'developer-profile' | 'developer-register' | 'profile-edit' | 'profile-username' | 'profile-email' | 'profile-visibility' | 'admin-usernames' | 'admin-volumes' }
   | { kind: 'device-review'; review: DeviceReview }
   | { kind: 'admin-app'; id: string; owner?: string }
@@ -12,6 +13,8 @@ export type NativeDetail =
   | { kind: 'admin-account'; id: string };
 
 export const nativeDetailTitles: Record<NativeDetail['kind'], string> = {
+  'contact': 'Contact',
+  'contact-edit': 'Edit contact',
   'device-review': 'Review sign-in',
   'admin-app': 'Registered application',
   'developer-profile': 'Developer profile',

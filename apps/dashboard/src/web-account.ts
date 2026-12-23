@@ -1,4 +1,4 @@
-import {messageCacheQueue,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {messageCacheQueue,changedPortrait,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {offlineFilesPage} from './offline-file-index';
 
 let serviceUnavailable=false;
@@ -15,8 +15,9 @@ export class AccountApiError extends Error {
 }
 
 const messages=messageCacheQueue();
+const portraits=messageCacheQueue();
 export async function api(path:string, payload?:object, method = payload ? 'POST' : 'GET', signal?:AbortSignal,probe=false) {
-  const revision=messages.revision();
+  const revision=messages.revision(),portraitRevision=portraits.revision();
   const cacheRead=(method==='GET'||method==='PUT'&&path.startsWith('connected-apps/'))&&canCacheDashboardRead(path)||
     method==='POST'&&['file-container-preferences','calendar','contacts'].includes(path);
   if(probe&&(path!=='me'||method!=='GET'||payload))throw new Error(requiresConnection());
@@ -50,6 +51,8 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
   if(offlineBefore&&expired.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted))
     await messages.remove(()=>import('./offline-music.web').then(cache=>cache.forgetWebMessages(offlineBefore,expired)));
   if (!response.ok) throw new AccountApiError(response.status,result);
+  const photos=changedPortrait(path,method,payload);
+  if(offlineBefore&&photos.length)await portraits.remove(()=>import('./offline-music.web').then(cache=>cache.forgetWebMessages(offlineBefore,photos)));
   if(path==='files/secure/configure'&&payload&&'folder' in payload&&typeof payload.folder==='string'){
     const cache=await import('./offline-music.web');
     const owner=cache.offlineVaultOwner();
@@ -67,7 +70,8 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
         if(value&&offlineBefore===cache.offlineVaultOwner()&&!signal?.aborted)
           await cache.saveWebDashboardRead(offlineBefore,offlineBefore+'/screen/'+path,value);
       };
-      if(path.endsWith('/view'))void messages.save(revision,save);
+      if(path.startsWith('contacts/photo/'))void portraits.save(portraitRevision,save);
+      else if(path.endsWith('/view'))void messages.save(revision,save);
       else void save().catch(()=>{});
     }
   }

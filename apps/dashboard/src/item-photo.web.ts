@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {profilePhoto} from './web-account';
 
-export function pickItemPhoto(){
+export const pickItemPhoto=()=>pickPortrait(128);
+export function pickPortrait(size:number){
   return new Promise<string|null>((resolve,reject)=>{
     const input=document.createElement('input');
     input.type='file';
@@ -10,7 +11,7 @@ export function pickItemPhoto(){
     input.onchange=()=>{
       const file=input.files?.[0];
       if(!file)return resolve(null);
-      profilePhoto(file,128).then(resolve,reject);
+      profilePhoto(file,size).then(resolve,reject);
     };
     input.click();
   });
