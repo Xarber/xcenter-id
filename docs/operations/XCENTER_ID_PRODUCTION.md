@@ -460,3 +460,11 @@ The versioned directory, its parent and the approval file must be root-owned and
 When a dispatch requests both appliance preflight and cutover, the cutover waits for the read-only appliance check to pass. A dispatch without the optional preflight still requires candidate verification and the cutover command's own appliance checks.
 
 The cutover takes an appliance lock, verifies the candidate and a fresh checked online backup, then replaces the single issuer upstream and reloads validated Nginx. Use the existing manual procedure if the live issuer configuration has multiple upstreams or a different site layout. A failed public check restores the prior issuer configuration and verifies the previous revision. The script retains both the prior service and the backup receipt alongside the cutover result. It leaves sample-site routing, mail listeners and SQLite state under the existing operator policies.
+
+### Cold web installs and browser updates
+
+Keep the public asset location in `deploy/xcenter/id.xcenter.it.conf` on the same loopback upstream as the account API. Apply the scoped change to the actual site, preserving live settings such as the PeerJS upgrade route. Check the staged configuration with `nginx -t`, retain the prior site file, reload gracefully and verify the live issuer, revision and anonymous rejection. Restore the prior configuration if checks fail.
+
+A fresh browser requests the entire offline shell in one batch. The 1.12.0 worker fetches 53 entries. A single HTTP 429 rejects the entire cache installation. Public GET and HEAD requests under `/_expo/` and `/assets/` have a separate paced budget. They carry neither cookies nor authorization to the API. Account, update and file transfer limits stay independent. Review the burst allowance against the actual signed export as the number of assets grows.
+
+Check both browser states after deploying. In an empty profile, load the public version history, wait for an active worker and reload while offline. For an existing installation, the previous worker can continue serving open tabs while the new worker waits. Close every window and tab for the site, including the installed web app, and reopen it. The active cache and version should advance without deleting site data. The Electron desktop app and mobile apps have separate update feeds.

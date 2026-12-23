@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,6 +10,34 @@ import unittest
 PREVIOUS = "a" * 40
 CANDIDATE = "b" * 40
 SCRIPT = Path(__file__).with_name("production-cutover.sh")
+SITE = SCRIPT.with_name("id.xcenter.it.conf")
+
+
+class StaticAssetTests(unittest.TestCase):
+    def test_cold_install_has_a_separate_budget_for_public_assets_only(self):
+        source = SITE.read_text()
+        routes = re.findall(r'location ~ "([^"]+)" \{(.*?)\n    \}', source, re.S)
+        limit = 'limit_req zone=xcenter_id_web_assets_per_ip'
+        (route, location), = [(pattern, body) for pattern, body in routes if limit in body]
+        self.assertEqual(source.count(limit), 1)
+        budget = re.search(r'burst=(\d+) delay=(\d+);', location)
+        self.assertIsNotNone(budget)
+        burst, delay = map(int, budget.groups())
+        # 1.12.0 installs 47 asset paths in one cache.addAll, plus the first page load.
+        self.assertGreaterEqual(burst, 53)
+        self.assertLess(delay, burst)
+        self.assertIn('zone=xcenter_id_web_assets_per_ip:1m rate=', source)
+        for path in ('/_expo/static/js/web/index-abc.js', '/assets/node_modules/@expo/a.woff2',
+                     '/assets/onboarding/phone.png'):
+            self.assertRegex(path, route)
+        for path in ('/', '/account/files', '/account/contacts', '/oauth/authorize',
+                     '/desktop-bundles/current/manifest.json', '/mobile-updates/manifest',
+                     '/peerjs/peerjs', '/assets-private/key', '/settings'):
+            self.assertNotRegex(path, route)
+        for header in ('Cookie', 'Authorization'):
+            self.assertIn(f'proxy_set_header {header} "";', location)
+        self.assertIn('limit_except GET { deny all; }', location)
+        self.assertIn('limit_req zone=xcenter_id_per_ip burst=50 nodelay;', source.split('location / {')[-1])
 
 
 class CutoverTests(unittest.TestCase):
@@ -77,6 +106,15 @@ class CutoverTests(unittest.TestCase):
         record, = self.release.glob("cutover.*")
         self.assertEqual((record / "previous.conf").read_text(), self.original)
         self.assertIn("start xcenter-id-backup.service\nvalidate\nreload nginx", self.log.read_text())
+
+    def test_every_dashboard_route_switches_with_the_api(self):
+        original = SITE.read_text().replace('127.0.0.1:18796', '127.0.0.1:18800')
+        self.site.write_text(original)
+        result = self.cutover()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.site.read_text(), original.replace('127.0.0.1:18800', '127.0.0.1:18801'))
+        record, = self.release.glob('cutover.*')
+        self.assertEqual((record / 'previous.conf').read_text(), original)
 
     def test_failed_public_check_restores_previous_configuration(self):
         result = self.cutover(reject="1")
