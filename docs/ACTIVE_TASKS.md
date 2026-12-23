@@ -2,9 +2,11 @@
 
 Updated 23 December 2026 on `testing`. [Full ledger and original requests](TASKS_ARCHIVE.md) preserves order, acceptance criteria, history and superseded decisions. Append dated evidence to the ledger. [Current report](reports/testing-2026-12-23.md). A successful source check does not imply installed or production acceptance.
 
-## Release preparation · 23 December 2026
+## Production and builds · 23 December 2026
 
-The user resumed work and waived the weekly checkpoint for this batch. The previous checkpoint is in the ledger. The most recent requests prioritized AUTHN-357 and the Calendar and Contacts clients before release. Version 1.12.0, build 66, is prepared in 364b605. [Source tests and isolated staging](reports/testing-2026-12-23.md) are recorded. Validate testing, pair the signed web export and API with the full main build, and report dispatch only as requested. Verify actual activation and installer results separately. The previous live revision is e24b069. Do not equate dispatch with success.
+**Verified web and API.** The appliance switched to 1.12.0 (`04d22ec`) at 09:31 UTC. The previous revision `e24b069` is available for rollback. The [deployment report](reports/testing-2026-12-23.md#production-switch) includes signed export, service and browser checks, including the cold-install fix in `ad36230`.
+
+**Build 66 · In Progress.** [Installer run, attempt 2](https://github.com/Xarber/xcenter-id/actions/runs/51287292345/attempts/2) retries only missing jobs. GitHub did not allocate runners to either iOS target or Intel macOS on the first attempt. Android APK and AAB, Apple Silicon macOS, Linux and Windows succeeded. Check the three queued jobs, signing and the candidate receipt before any installer or OTA publication. No distribution or installed-client activation is claimed.
 
 ## Work in progress
 
@@ -17,7 +19,7 @@ The requested dependency fixes took priority. Older data and viewer gaps precede
 | AUTHN-335–339 / 348 / 359 | In Progress · Interactive previews in 48f35e6, DOCX/ODT in 2556a80 and c5d92ef. | 957f772 improved slide layouts and thumbnails. Office copy editing passed a Chrome offline test and API round trips. caaff2f restored slide exports, added legacy layout and number formatting. Resolve the legacy notes discrepancy and check model rendering. Check gestures, layouts, audio, share targets and landscape on real clients. |
 | AUTHN-342 / 354–356 / 358 | Implemented · [DAV](DAV.md). Incremental sync in 3926a8d, recurring views in 18b7478. 85a3ede adds all-day and repeating event editing, notes, searchable contact details and friend links. API and responsive Chrome checks passed. | Verify keyboard, date pickers, accessibility, linked contacts and third-party DAV interoperability on installed clients. |
 | AUTHN-350 / 353 / 357 | Implemented · [Tracked items](TRACKED_ITEMS.md). 486f3bc, 48bec74 and 47a92ef connect one shared map to photo pins, compact details and confirmed removal. Browser and API checks passed. | Verify installed maps, granular grants, sharing, push and scheduled alerts. Assess consent-based device integration separately. Never export pairing credentials. |
-| AUTHN-340 / 348 / 352 | In Progress · [Release procedure](RELEASES.md). e5f302b preview receipts verified. Production e24b069 differs from desktop feed b9bb02d. Both tested device runtimes returned 204. 80b1249 fixes provenance on future retries. | Recheck channel compatibility and staging. Validate exact live desktop and mobile activation, rejection and rollback with matching release assets. No blind partial retry of 50545400351. |
+| AUTHN-340 / 348 / 352 | In Progress · [Release procedure](RELEASES.md). e5f302b preview receipts verified. Production 04d22ec differs from desktop feed b9bb02d. Both previously tested device runtimes returned 204. 80b1249 fixes provenance on future retries. | Recheck channel compatibility and staging. Validate exact live desktop and mobile activation, rejection and rollback with matching release assets. No blind partial retry of 50545400351. |
 | AUTHN-348 / 353 | Implemented · [Domains](SERVICE_DOMAINS.md), one-line release summaries e8f63e0. | Exercise isolated origin migration, existing mail aliases and installed local model fallback. Keep current domains and sandbox policy. |
 
 ## Other acceptance dependencies
@@ -28,4 +30,4 @@ The requested dependency fixes took priority. Older data and viewer gaps precede
 - **AUTHN-318–325 / 328 / 330 / 332 / 334 / 347 · Implemented.** Check actual Finder writes, named library import with bytes and favorites, first-frame system artwork, writable grants and playback controls on installed versions. User confirmed 326, 327, 329, 331, Notes keyboard and multi-file sharing.
 - **AUTHN-351 · Deferred by user.** Future consensual location sharing with optional source, timestamps, hiding and bookmarks.
 - **AUTHN-349 · Verified by user.** Desktop height and centering.
-- **AUTHN-360 · Verified on testing.** 779464d resolved four dependency paths. Clean installs and three npm audits passed. 96ad6da also addressed a new plist advisory. All three source jobs passed in 50897287969. 3e9da35 addresses subsequent mail DOM and Koa findings. All three audits passed again. Confirm alert status on the default branch after ordinary promotion.
+- **AUTHN-360 · Verified on testing.** 779464d resolved four dependency paths. Clean installs and three npm audits passed. 96ad6da also addressed a new plist advisory. All three source jobs passed in 50897287969. 3e9da35 addresses subsequent mail DOM and Koa findings. All three audits passed again. On 23 December the GitHub default branch reported zero open Dependabot alerts after promotion.
