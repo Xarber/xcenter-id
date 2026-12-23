@@ -14,6 +14,28 @@ spec.loader.exec_module(candidate)
 
 
 class CandidateTest(unittest.TestCase):
+    def test_github_carries_successful_executions_across_partial_retries(self):
+        def job(name, number, **changes):
+            return dict(dict(name=name, id=number, run_attempt=number, run_id=11,
+                             head_sha="b"*40, status="completed", conclusion="success",
+                             runner_id=9, runner_name="runner", started_at="08:31",
+                             completed_at="08:58", steps=[{"number": 1, "conclusion": "success"}]),
+                        **changes)
+
+        def dashboard(*rows):
+            return attempts(rows, 11, "b"*40, 3, "dashboard")["dashboard"]
+
+        first, second, third = [job(DASHBOARD, n) for n in range(1, 4)]
+        self.assertEqual(dashboard(third, first, second), "1")
+        self.assertEqual(dashboard(first, third), "3")
+        for change in (dict(runner_id=10), dict(started_at="09:30"), dict(steps=[]),
+                       dict(steps=[{"number": 2}]), dict(completed_at="09:55")):
+            self.assertEqual(dashboard(first, second, dict(third, **change)), "3")
+        with self.assertRaises(ValueError):
+            dashboard(first, second, dict(third, conclusion="cancelled"))
+        with self.assertRaises(ValueError):
+            dashboard(first, second, dict(third, head_sha="c"*40))
+
     def test_retry_rejects_missing_failed_or_ambiguous_producers(self):
         def job(name, number=1):
             return dict(name=name, run_attempt=number, head_sha="b"*40,

@@ -26,7 +26,7 @@ def latest_jobs(jobs, names, run, revision, attempt):
     ):
         raise ValueError("Invalid run metadata")
     selected = {}
-    seen = set()
+    history = {}
     for job in jobs:
         name = job["name"]
         if name not in names:
@@ -35,15 +35,29 @@ def latest_jobs(jobs, names, run, revision, attempt):
         if (type(number) is not int or not 1 <= number <= int(attempt)
                 or str(job["run_id"]) != str(run) or job["head_sha"] != revision):
             raise ValueError(f"Unrelated or invalid job {name}")
-        if (name, number) in seen:
+        if (name, number) in history:
             raise ValueError(f"Duplicate job {name} in attempt {number}")
-        seen.add((name, number))
+        history[name, number] = job
         if name not in selected or selected[name]["run_attempt"] < number:
             selected[name] = job
     for name in names:
         job = selected.get(name)
         if not job or job["status"] != "completed" or job["conclusion"] != "success":
             raise ValueError(f"Latest job was missing or unsuccessful: {name}")
+        # GitHub assigns a new job ID and attempt even to successful jobs
+        # copied forward by "re-run failed jobs". Only collapse consecutive
+        # copies of the exact execution, never a later failure or fresh run.
+        fields = ("runner_id", "runner_name", "started_at", "completed_at", "steps")
+        if not all(job.get(key) for key in fields):
+            continue
+        while job["run_attempt"] > 1:
+            previous = history.get((name, job["run_attempt"] - 1))
+            if not previous or previous["status"] != "completed" or previous["conclusion"] != "success":
+                break
+            if any(previous.get(key) != job[key] for key in fields):
+                break
+            job = previous
+        selected[name] = job
     return selected
 
 

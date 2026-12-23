@@ -6,7 +6,7 @@ Updated 23 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 **Verified web and API.** The appliance switched to 1.12.0 (`04d22ec`) at 09:31 UTC. The previous revision `e24b069` is available for rollback. The [deployment report](reports/testing-2026-12-23.md#production-switch) includes signed export, service and browser checks, including the cold-install fix in `ad36230`.
 
-**Build 66 · In Progress.** [Installer run, attempt 2](https://github.com/Xarber/xcenter-id/actions/runs/51287292345/attempts/2) retries only missing jobs. GitHub did not allocate runners to either iOS target or Intel macOS on the first attempt. Android APK and AAB, Apple Silicon macOS, Linux and Windows succeeded. Check the three queued jobs, signing and the candidate receipt before any installer or OTA publication. No distribution or installed-client activation is claimed.
+**Build 66 · In Progress.** All eight platform jobs passed in [attempt 3](https://github.com/Xarber/xcenter-id/actions/runs/51287292345/attempts/3). Mobile signing rejected a copied Android job. The corrected verifier passed all four actual receipts locally. Check the replacement main workflow, remote certificate verification, signed candidate and matching deployment. See [retry procedure](RELEASES.md#partial-build-retries).
 
 ## Work in progress
 
