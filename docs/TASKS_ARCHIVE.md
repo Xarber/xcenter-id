@@ -9822,3 +9822,12 @@ Review the existing Calendar and Contacts mini-apps against the built-in Mail cl
 - Selecting a pin or an item in the compact list opens the same detail panel with all its information. Give Sharing its own section alongside the other item sections.
 - Keep notifications collapsed to a single switch when off. When enabled, reveal a picker for the existing frequency and duration options instead of a row of buttons.
 - Keep primary actions visible and group secondary actions in one menu. Include a discoverable Remove action with confirmation.
+
+### 23 December 2026 · AUTHN-357 implementation checkpoint
+
+The user requested implementation and verification before starting a synchronized production deployment and mobile and desktop builds. The earlier 24-hour pause expired. No open pull requests were found at startup. The user prioritized the latest tracked item changes alongside Calendar and Contacts.
+
+- In progress on testing at `486f3bc`. Confirmed owner-only removal clears one item and dependent state, with a stale revision guard. The dashboard now groups sharing and reveals a frequency picker when alerts are enabled. The API accepts a bounded photo on dashboard saves, strips metadata, accounts for encrypted storage and excludes it from app tokens. See [Tracked items](TRACKED_ITEMS.md).
+- Local checks passed on 23 December. `node --test services/api/tracked-items.test.mjs` passed two tests covering permissions, removal, photo handling and alerts. In apps/dashboard, `npm run typecheck` and `node --test src/offline-dashboard-data.test.mjs` passed, including seven cache tests. No browser, desktop or physical device verification of the new controls yet.
+- UADS §0 triggered at 07:46 UTC with 34% weekly remaining, below the 35% minimum, zero reset credits and a scheduled reset on 28 December 2026 at 19:35:08 UTC. Five-hour balance and reset unavailable. The two temporary release binaries from the prior OTA audit were removed after checksum verification. About 709 MB remained free, so check disk space before larger operations.
+- Resume by checking usage and upstream, connecting photo selection and the shared map to the list and details, grouping secondary actions, and exercising the dashboard. Complete Calendar and Contacts review and verification before release. No build, deployment or promotion started.
