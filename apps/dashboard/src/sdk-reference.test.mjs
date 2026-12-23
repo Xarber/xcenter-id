@@ -17,6 +17,16 @@ test('every SDK reference has a unique deep link, diagram, argument metadata and
   }
 });
 
+test('DAV examples round-trip a calendar with a reminder and the strong edit tag',()=>{
+  const sample=id=>JSON.parse(reference.find(entry=>entry.id===id).output);
+  const list=sample('dav-resources'),entry=sample('dav-get'),saved=sample('dav-write');
+  assert.equal(entry.name,list.resources[0].name);
+  assert.equal(entry.etag,list.resources[0].etag);
+  assert.match(entry.etag,/^".+"$/);
+  assert.match(entry.content,/\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\n/);
+  assert.ok(saved.ok&&saved.etag!==entry.etag);
+});
+
 test('each records credential has a complete documented surface', () => {
   const index = new Map(reference.map(entry => [entry.id, entry]));
   for (const area of ['user', 'service', 'shared', 'public']) {

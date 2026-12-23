@@ -109,7 +109,7 @@
   },
   "tracked-list": {
     "added": "2026-12-16",
-    "updated": "2026-12-16"
+    "updated": "2026-12-23"
   },
   "tracked-create": {
     "added": "2026-12-16",
@@ -353,15 +353,15 @@
   },
   "dav-resources": {
     "added": "2026-12-11",
-    "updated": "2026-12-11"
+    "updated": "2026-12-23"
   },
   "dav-get": {
     "added": "2026-12-11",
-    "updated": "2026-12-11"
+    "updated": "2026-12-23"
   },
   "dav-write": {
     "added": "2026-12-11",
-    "updated": "2026-12-11"
+    "updated": "2026-12-23"
   },
   "start-upload": {
     "added": "2026-11-26",
