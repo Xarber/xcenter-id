@@ -1,3 +1,4 @@
+import {openTrackedPermissions} from './tracked-permissions.mjs';
 import {openTracking} from './tracked-items.mjs';
 import {openStorageDefaults,standardStorage,validDefaultScope,validStorageCapacity} from './storage-defaults.mjs';
 import {normalizeSnapshotSelection,openAppSnapshots} from './app-snapshots.mjs';
@@ -22,7 +23,7 @@ const responseHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosn
   'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Authorization, Content-Type, If-Match',
   'Access-Control-Allow-Methods':'GET, POST, PUT, PATCH, DELETE, OPTIONS'};
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
-export function openApplicationData({path,key,registry,accounts,authenticate,friends,trackingAccess,otherUsage=()=>0,notify=()=>{}}){
+export function openApplicationData({path,key,registry,accounts,authenticate,friends,trackingAccess,trackingScopes,otherUsage=()=>0,notify=()=>{}}){
   if(key?.length!==32)throw new Error('Application data requires a 256-bit storage key');
   const db=new DatabaseSync(path);
   db.exec(`PRAGMA busy_timeout=3000;
@@ -150,6 +151,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
   const requested=client=>JSON.parse(setting(client)?.requests??'[]').filter(item=>verified(item.source)&&registry.crossReadAllowed(item.source,client)&&JSON.parse(setting(item.source)?.shared??'[]').includes(item.collection));
   const sourceLinked=(owner,client)=>!!accounts.linkedGrant(owner,client)&&registry.access(owner,client).allowed;
   const tracking=openTracking({db,key,accounts,friends,access:trackingAccess,linked:sourceLinked,registry,body,remaining:remainingBackup,hasDiskRoom});
+  const trackedPermissions=openTrackedPermissions({db,accounts,registry,linked:sourceLinked,scopes:trackingScopes,notify});
   const requestsForOwner=(owner,client)=>requested(client).map(item=>({...item,linked:sourceLinked(owner,item.source)}));
   const aad=r=>Buffer.from(JSON.stringify(['xcenter.appdata.v1',r.client,r.owner,r.collection,r.id,r.revision,r.public,r.readers]));
   function decode(row){
@@ -371,10 +373,21 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
         if(container&&req.method==='GET')return browseRecords(res,answer,url,fileOwner,...container.slice(1));
         if(url.pathname==='/account/app-data-permissions'){
           const session=accounts.current(req);if(!session)fail(401,'Sign in first.');
-          const requestedForOwner=this.permissions(session.owner);
-          if(req.method==='GET')return answer(200,{permissions:requestedForOwner});
+          if(req.method==='GET'){
+            const client=url.searchParams.get('client');
+            const records=this.permissions(session.owner);
+            if(client===null)return answer(200,{permissions:records});
+            if(!/^[A-Za-z0-9_-]{1,100}$/.test(client))fail(422,'Choose a linked app.');
+            const items=await trackedPermissions.list(session.owner,client);
+            if(accounts.current(req)?.owner!==session.owner)fail(401,'Sign in again.');
+            return answer(200,{permissions:[...records.filter(p=>p.source===client||p.destination===client),...items]});
+          }
           if(req.method!=='PUT'||!accounts.allowsMutation(req)||(req.headers.origin&&req.headers['x-authnjs-request']!=='account-consent'))fail(403,'Change permissions from your account.');
           const input=await body(req);if(accounts.current(req)?.owner!==session.owner)fail(401,'Sign in again.');
+          if(input?.tracked!==undefined){
+            await trackedPermissions.change(req,session.owner,input);
+            return answer(200,{ok:true});
+          }
           const permission=this.permissions(session.owner).find(p=>p.source===input.source&&p.destination===input.destination&&p.collection===input.collection);
           if(!permission||typeof input.enabled!=='boolean')fail(422,'Choose a requested app permission.');
           if(permission.unsecure&&input.confirmUnsecure!==true)fail(422,'Confirm that you want to edit permissions for this unsecure app.');

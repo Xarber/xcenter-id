@@ -4,8 +4,8 @@ import {createHash,createCipheriv,createDecipheriv,hkdfSync,randomBytes,randomUU
 
 export const trackingPermissions={
   tracked_own:['Manage this app’s tracked items','Create, read and update items and their history in this app.'],
-  tracked_read:['Read selected apps’ tracked items','See location and history for apps you choose in Tracked items.'],
-  tracked_write:['Update selected apps’ tracked items','Also requires read access and separate approval for each app.'],
+  tracked_read:['Read selected apps’ tracked items','See locations and history from sources you choose in Permissions.'],
+  tracked_write:['Update selected apps’ tracked items','Requires read access and permission to update each source in Permissions.'],
   tracked_read_all:['Read all tracked items','See all your items, locations and histories across apps.'],
   tracked_write_all:['Update all tracked items','Update any of your items across apps. Requires Read all tracked items.']
 };

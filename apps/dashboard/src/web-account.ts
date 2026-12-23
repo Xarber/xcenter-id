@@ -17,7 +17,7 @@ export class AccountApiError extends Error {
 const messages=messageCacheQueue();
 export async function api(path:string, payload?:object, method = payload ? 'POST' : 'GET', signal?:AbortSignal,probe=false) {
   const revision=messages.revision();
-  const cacheRead=method==='GET'&&canCacheDashboardRead(path)||
+  const cacheRead=(method==='GET'||method==='PUT'&&path.startsWith('connected-apps/'))&&canCacheDashboardRead(path)||
     method==='POST'&&['file-container-preferences','calendar','contacts'].includes(path);
   if(probe&&(path!=='me'||method!=='GET'||payload))throw new Error(requiresConnection());
   if(webOffline()&&!probe){

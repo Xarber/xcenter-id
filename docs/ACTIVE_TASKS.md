@@ -22,7 +22,8 @@ The requested dependency fixes took priority. The reported stale production dash
 | AUTHN-340 / 348 / 352 | In Progress · [Release procedure](RELEASES.md). e5f302b preview receipts verified. Production 04d22ec differs from desktop feed b9bb02d. Both previously tested device runtimes returned 204. 80b1249 fixes provenance on future retries. | Recheck channel compatibility and staging. Validate exact live desktop and mobile activation, rejection and rollback with matching release assets. No blind partial retry of 50545400351. |
 | AUTHN-348 / 353 | Implemented · [Domains](SERVICE_DOMAINS.md), one-line release summaries e8f63e0. | Exercise isolated origin migration, existing mail aliases and installed local model fallback. Keep current domains and sandbox policy. |
 | AUTHN-361 | Implemented · Old 1.11.0 worker reproduced. The updated installer passed two-tab upgrade, draft preservation and offline navigation in Chrome. | Verify Settings, installed Safari and next matching signed web deployment. |
-| AUTHN-362 | In Progress · Move tracked-item read and write grants from Items into Permissions. | Preserve source-specific and global grants, review authorization and removal, align web and native controls and update SDK, docs and integration instructions. |
+| AUTHN-362 | Implemented · Tracked-item grants moved into Permissions. Server, SDK, dashboard checks and responsive Chrome toggles passed. | Check installed native switches, offline read-only state and deployed consent. |
+| AUTHN-363 | In Progress · Extended contact and calendar event fields, custom labels and photos. | Confirm vCard and iCalendar storage, preserve iOS fields and grouped labels on edits, align web and native mini-apps, round-trip fixtures and SDK documentation. |
 
 ## Other acceptance dependencies
 

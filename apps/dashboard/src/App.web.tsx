@@ -1134,7 +1134,7 @@ function AccountWebApp(){
   else if(page==='profile')content=<>
     <ProfilePage account={account} update={load} section={profileSection}/>
   </>;
-  else if(page==='permissions')content=<PermissionsPage client={permissionClient}/>;
+  else if(page==='permissions')content=<PermissionsPage client={permissionClient} offline={!!offline}/>;
   else if(page==='devices')content=null;
   else if(page==='calendar'||page==='contacts')content=<section className="xc-card xc-pad"><DirectoryPage key={account.id+page} kind={page} offline={offline} cached={async path=>(await import('./offline-music.web')).readWebDashboardRead(account.id!,account.id+'/screen/'+path)} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)'}}/></section>;
   else if(page==='items')content=<TrackedItems key={account.id} offline={!!offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>;

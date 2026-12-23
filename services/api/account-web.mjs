@@ -202,6 +202,7 @@ let provider;
 const applicationData=configuration?openApplicationData({path:join(state,'app-data.sqlite'),registry,accounts,
   key:Buffer.from(hkdfSync('sha256',profileKey,'','xcenter.appdata.v1',32)),
   friends,trackingAccess:(token,scopes)=>provider?.fileAccess(token,scopes),
+  trackingScopes:(owner,client)=>provider.trackingScopes(owner,client),
   authenticate:token=>provider?.dataAccess(token,{native:true}),
   otherUsage:owner=>accountFiles.fileBytes(owner)+Object.values(otherStorage(owner,false)).reduce((sum,value)=>sum+value,0),
   notify:notifyAppChange,

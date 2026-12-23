@@ -3,6 +3,13 @@ import { randomUUID } from 'expo-crypto';
 import { Platform } from 'react-native';
 import {matchesNativeCallback} from './managed-signin-urls';
 
+const supportedScopes: readonly string[] = ['openid','profile','email','age_range','app_data','friends','offline_access',
+  'files_read','files_write','tracked_own','tracked_read','tracked_write','tracked_read_all','tracked_write_all','shared_files_read',
+  'calendars_read','calendars_write','contacts_read','contacts_write',
+  'manage_photo_libraries','manage_music_libraries','manage_recording_libraries','manage_note_libraries',
+  'manage_pdf_libraries','manage_code_libraries','manage_zip_libraries','manage_app_libraries',
+  'manage_vector_libraries','manage_spreadsheet_libraries','manage_presentation_libraries','manage_model_libraries'];
+
 export type NativeAuthorizationOptions = {
   issuer: string;
   clientId: string;
@@ -43,7 +50,7 @@ export async function authorizeNative({ issuer, clientId, redirectUri,scopes=['o
     [discovery.authorizationEndpoint,discovery.tokenEndpoint].some(endpoint=>new URL(endpoint).origin!==new URL(issuer).origin)) {
     throw new Error('Invalid issuer discovery');
   }
-  if(scopes.length>15||scopes.some(scope=>!['openid','profile','email','age_range','app_data','friends','offline_access','files_read','files_write','tracked_own','tracked_read','tracked_write','tracked_read_all','tracked_write_all','shared_files_read'].includes(scope)))throw new Error('Unsupported X-Center permission scope');
+  if(scopes.length>supportedScopes.length||scopes.some(scope=>!(supportedScopes as readonly string[]).includes(scope)))throw new Error('Unsupported X-Center permission scope');
   if(providedNonce&&!/^[A-Za-z0-9_-]{22,256}$/.test(providedNonce))throw new Error('Use a cryptographically random transaction nonce');
   const nonce = providedNonce??randomUUID();
   const request = new AuthRequest({

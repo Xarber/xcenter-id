@@ -4,8 +4,9 @@ const readableSections=new Set([
   'files/shared','profile/visibility','username-change','mail/clients','mail/aliases','dav-accounts'
 ]);
 
+const permissionPage=/^(?:connected-apps\/[a-zA-Z0-9_-]{1,100}\/permissions|app-data-permissions\?client=[a-zA-Z0-9_-]{1,100})$/;
 export function canCacheDashboardRead(path:string){
-  if(readableSections.has(path)||/^app-backups\/[a-zA-Z0-9_-]{1,100}$/.test(path))return true;
+  if(permissionPage.test(path)||readableSections.has(path)||/^app-backups\/[a-zA-Z0-9_-]{1,100}$/.test(path))return true;
   if(/^inbox\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/view$/.test(path))return true;
   if(!path.startsWith('inbox?')||path.length>320)return false;
   const query=new URLSearchParams(path.slice(6));
@@ -16,6 +17,16 @@ export function canCacheDashboardRead(path:string){
 }
 
 export function sanitizeDashboardRead(path:string,result:unknown){
+  if(permissionPage.test(path)){
+    const response=result as {permissions?:unknown[]};
+    if(!Array.isArray(response?.permissions))return null;
+    const allowed=new Set(path.startsWith('connected-apps/')
+      ?['scope','required','enabled','canEnable','address']
+      :['source','destination','sourceName','destinationName','sourceIcon','destinationIcon','label','collection','unsecure','tracked','enabled','blocked','global']);
+    return {permissions:response.permissions.flatMap(row=>row&&typeof row==='object'
+      ?[Object.fromEntries(Object.entries(row).filter(([key,value])=>allowed.has(key)&&
+        (typeof value==='boolean'||typeof value==='string'||value===null)))]:[])};
+  }
   if(path==='file-container-preferences'){
     const prefs=result as {showAll?:unknown;developerRecords?:unknown};
     if(typeof prefs?.showAll!=='boolean'||typeof prefs.developerRecords!=='boolean')return null;

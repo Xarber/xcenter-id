@@ -31,7 +31,7 @@ export class AccountRequestError extends Error {
 const messages=messageCacheQueue();
 export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal,onlineOnly=false) {
   const revision=messages.revision();
-  const cacheRead=method==='GET'&&canCacheDashboardRead(path)||
+  const cacheRead=(method==='GET'||method==='PUT'&&path.startsWith('connected-apps/'))&&canCacheDashboardRead(path)||
     method==='POST'&&['file-container-preferences','calendar','contacts'].includes(path);
   const scoped=accountCache?.token===token?accountCache:undefined;
   if(offlineMode&&!onlineOnly){

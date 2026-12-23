@@ -121,3 +121,67 @@ test('push validates destinations and sessions and sends no item data',async t=>
   assert.equal(await push.send('owner',()=>true),false);
   assert.equal(mock.mock.callCount(),1);
 });
+
+test('the permission directory projects legacy source grants in both directions and separates read from updates',async t=>{
+  let trusted=true,local=false;
+  const clients=new Set(['a','b','c']);
+  const enabled=new Set(['tracked_read','tracked_write']);
+  const events=[];
+  const data=openApplicationData({path:':memory:',key:Buffer.alloc(32,4),
+    accounts:{
+      current:req=>req.headers.cookie?{owner:req.headers.cookie}:undefined,allowsMutation:()=>true,
+      linkGrants:()=>[...clients].map(client=>({client})),linkedGrant:(_,client)=>clients.has(client)
+    },
+    registry:{published:()=>[],brand:client=>({name:'App '+client,iconUrl:'/icon/'+client,local:client==='b'&&local}),
+      access:()=>({allowed:true}),crossReadAllowed:()=>trusted},
+    trackingScopes:async(_,client)=>client==='b'?['tracked_read','tracked_write','tracked_read_all'].map(scope=>({scope,enabled:enabled.has(scope)})):[],
+    notify:(...args)=>events.push(args)
+  });
+  const server=createServer((req,res)=>data.handle(req,res,new URL(req.url,'http://localhost'))).listen(0,'127.0.0.1');
+  await once(server,'listening');t.after(()=>{server.close();data.close();});
+  const get=async(path,body,status=200,owner='alice',consent=true)=>{
+    const res=await fetch('http://127.0.0.1:'+server.address().port+'/account/'+path,{
+      headers:{'content-type':'application/json',...owner&&{cookie:owner},...consent&&{'x-authnjs-request':'account-consent'}},
+      method:body?(path==='tracked-items'?'POST':'PUT'):'GET',body:body&&JSON.stringify(body)});
+    const result=await res.json();assert.equal(res.status,status,JSON.stringify(result));return result;
+  };
+  const path='app-data-permissions';
+  const list=async(client,owner)=>(await get(path+'?client='+client,undefined,200,owner)).permissions;
+  const read={source:'a',destination:'b',tracked:'tracked_read',enabled:true};
+  const write={...read,tracked:'tracked_write',confirmed:true};
+  await get(path+'?client=b',null,401,'');
+  assert.deepEqual((await get(path)).permissions,[]);
+  assert.equal((await list('b')).length,6);
+  assert.equal((await list('b')).some(row=>row.source==='@dashboard'),true);
+  assert.ok((await list('a')).every(row=>row.source==='a'&&!row.enabled&&row.destinationName==='App b'));
+  await get(path,write,403);
+  await get(path,{...read,destination:'c'},422);
+  await get(path,{...read,collection:'secret'},422);
+  await get(path,read,403,'alice',false);
+  await get('tracked-items',{action:'grant',reader:'b',target:'a',mode:'read'});
+  assert.deepEqual((await list('a')).map(r=>r.enabled),[true,false]);
+  assert.ok((await list('a','bob')).every(r=>!r.enabled));
+  await get(path,{...write,confirmed:false},422);
+  enabled.delete('tracked_write');await get(path,write,403);enabled.add('tracked_write');
+  await get(path,write);
+  assert.ok((await list('b')).filter(r=>r.source==='a').every(r=>r.enabled));
+  await get(path,{...write,enabled:false});
+  assert.deepEqual(data.trackingTargets('alice','b').map(r=>r.mode),['read']);
+  await get(path,write);
+  await get(path,{...read,enabled:false});
+  await get(path,{...write,enabled:false});
+  assert.deepEqual(data.trackingTargets('alice','b'),[]);
+  local=true;
+  await get(path,read,422);
+  await get(path,{...read,confirmUnsecure:true});
+  enabled.add('tracked_read_all');
+  assert.ok((await list('a'))[0].global);
+  trusted=false;
+  assert.equal((await list('a'))[0].blocked,'restricted');
+  await get(path,{...read,enabled:false});
+  assert.deepEqual(await list('a'),[]);
+  trusted=true;clients.delete('a');
+  await get(path,read,422);
+  assert.ok(events.every(([owner,id,type])=>owner==='alice'&&id==='b'&&type==='permissions'));
+  assert.equal(events.length,6);
+});

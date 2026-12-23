@@ -9848,3 +9848,5 @@ Run 51287292345 attempt 3 completed all eight platform builds. Signing failed be
 
 - AUTHN-361 · High priority. Reproduced a 1.11.0 offline shell continuing to serve stale content despite a verified 1.12.0 origin. Keep drafts and existing offline data intact and verify refresh while another tab stays open. Prioritized as a live regression.
 - AUTHN-362 · Remove Access across apps from Items. Use the existing Permissions page to manage read and write separately and preserve existing grants. Check both platforms, the provider contract, SDK examples, docs and integration skill.
+
+- AUTHN-363 · 23 December 2026. Support extended contact and calendar event attributes, custom labels and contact photos. Preserve existing client fields and check Apple-compatible round trips.

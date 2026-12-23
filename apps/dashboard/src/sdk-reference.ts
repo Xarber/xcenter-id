@@ -173,7 +173,7 @@ const profile: Reference[] = [
     access:'User access token',flow:['Access token and known subject','Fetch and bind UserInfo','Profile for the expected account'],args:[['accessToken','string','Access token from the active product session.'],subject],
     example:'const identity = await auth.userInfo(tokens.access_token, saved.subject);',output:userInfo,related:'refresh'},
   {group:'profile',id:'tracked-list',title:'List tracked items',signature:'user.trackedItems.list(options?) → Promise<{items}>',
-    description:'Returns the latest details visible to this app. For selected sources, choose the receiving app and each source in Home → Tracked items → Access across apps. Global access includes manual items.',
+    description:'Returns the latest details visible to this app. Under Permissions → receiving app → Data this app can access, turn on Read tracked items for each source. X-Center ID is the source for manual items. Account-wide grants apply independently.',
     access:'tracked_own, tracked_read or tracked_read_all',flow:['User consent','Filter by source','Latest item snapshots'],args:[signal],
     example:'const {items} = await user.trackedItems.list();',output:'{"items":[]}',related:'tracked-create'},
   {group:'profile',id:'tracked-create',title:'Create a tracked item',signature:'user.trackedItems.create(data, options?) → Promise<{id, revision}>',

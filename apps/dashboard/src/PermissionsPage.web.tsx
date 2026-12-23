@@ -2,14 +2,13 @@ import Skeleton from './Skeleton.web';
 import LinkedAppPermissions from './LinkedAppPermissions.web';
 import AppIcon from './AppIcon.web';
 import TrustBadges from './TrustBadges.web';
-import HostedDataPermissions from './HostedDataPermissions.web';
 import {ArrowLeft,ChevronRight} from 'lucide-react';
 import {useEffect,useState} from 'react';
 import {api,previewDashboardReads} from './web-account';
 
 type App={client:string;label:string;icon?:string|null;verified?:boolean;description?:string};
 type Grant={source:string;destination:string;dataset:string};
-export default function PermissionsPage({client}:{client?:string}){
+export default function PermissionsPage({client,offline}:{client?:string;offline:boolean}){
   const [apps,setApps]=useState<App[]|null>(null);
   const [legacy,setLegacy]=useState<Grant[]>([]);
   const [error,setError]=useState('');
@@ -42,8 +41,7 @@ export default function PermissionsPage({client}:{client?:string}){
         <AppIcon icon={selected.icon}/><div><h2 className="xc-identity-label">{selected.label}<TrustBadges compact kind="app" verified={selected.verified}/></h2>
         {selected.description&&<p>{selected.description}</p>}</div>
       </section>
-      <LinkedAppPermissions key={client} client={client}/>
-      <HostedDataPermissions client={client}/>
+      <LinkedAppPermissions key={client} client={client} offline={offline}/>
       {legacy.length>0&&<section className="xc-card xc-pad"><h2>Previously shared data</h2>
         {legacy.map(grant=>{
           const other=grant.source===client?grant.destination:grant.source;

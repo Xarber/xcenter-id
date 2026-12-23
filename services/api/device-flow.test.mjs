@@ -262,7 +262,7 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
       identity.emails=[];
     }
     assert.ok(registry.setAdministrationTrust(destinationRegistration.id,true));
-    const requestedScopes='openid app_data files_read files_write shared_files_read account_overview account_manage';
+    const requestedScopes='openid app_data files_read files_write shared_files_read account_overview account_manage tracked_read tracked_write';
     assert.equal((await begin(other,'openid account_manage')).status,400);
     const unlinked=await authorizeDevice(readingApp,requestedScopes);
     assert.match(await unlinked.stage.text(),/Velunivo fixture<\/h2><p>Access declined/);
@@ -284,6 +284,7 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
     approvedScopes.append('permission','account_manage');
     approvedScopes.append('confirm-permission','account_manage');
     approvedScopes.append('permission','files_read');
+    approvedScopes.append('permission','tracked_read');
     approvedScopes.append('permission','shared_files_read');
     approvedScopes.append('data-permission',velunivo.clientId+'/recent-neighborhoods');
     const destinationDone=await http(destination.stage.url,{browser:true,form:approvedScopes});
@@ -291,6 +292,9 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
     const issued=await (await http('/token',{credentials:readingApp,form:{
       grant_type:'urn:ietf:params:oauth:grant-type:device_code',device_code:destination.device.device_code,
     }})).json();
+    assert.deepEqual(await provider.trackingScopes(current.owner,readingApp.clientId),
+      [{scope:'tracked_read',enabled:true},{scope:'tracked_write',enabled:false}]);
+    assert.deepEqual(await provider.trackingScopes('unlinked',readingApp.clientId),[]);
     assert.equal(await provider.overviewAccess(issued.access_token),current.owner);
     assert.equal(await provider.overviewAccess(issued.access_token,'account_manage'),current.owner);
     await provider.connectedPermissions(current.owner,readingApp.clientId,{scope:'account_manage',enabled:false});
