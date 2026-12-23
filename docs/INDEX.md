@@ -1,6 +1,6 @@
 # X-Center ID
 
-[Tracked items](TRACKED_ITEMS.md) covers app permissions, updates, history, sharing and alerts.
+[Tracked items](TRACKED_ITEMS.md) covers the shared map, photo pins, item removal, permissions, history, sharing and alerts.
 
 X-Center ID is a passkey-first identity and consent service with an Expo account manager for web, iOS, Android, macOS, Windows and Linux. The replacement API lives in `services/api` and the account manager in `apps/dashboard`. A separate preview supports synthetic data. The [legacy review](LEGACY_REVIEW.md) documents the original AuthNJS code preserved in Git history.
 
@@ -27,7 +27,7 @@ X-Center ID is a passkey-first identity and consent service with an Expo account
 - [X-Center ID integration](IDENTITY.md) covers production OIDC, developer activation and sample apps.
 - [Friends and file sharing](FRIENDS.md) covers invitations, grants and revocation.
 - [Support and moderation](SUPPORT.md) covers administrator actions, feedback and external intake.
-- [Calendar and contact accounts](DAV.md) covers DAV configuration, per-collection app access and friend contact links.
+- [Calendar and Contacts](DAV.md) covers calendar and address book editing, DAV configuration, per-collection app access and friend links. See the [1.12.0 browser checks and screenshots](reports/testing-2026-12-23.md).
 - [Mail delivery](MAIL.md) records SMTP, verification and address reservations.
 - [Storage defaults](STORAGE_DEFAULTS.md) explains inherited quotas, manual overrides and administrator endpoints.
 
