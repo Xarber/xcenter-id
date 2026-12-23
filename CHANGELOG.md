@@ -3,6 +3,13 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## In development
+
+- **Contacts** shows one phone number and one email per person. Open the card to see all details, then choose Edit to manage photos, custom labels, birthdays, addresses and other fields.
+- **Calendar** supports display reminders, availability, event status, priority, links, tags and custom fields.
+- **Permissions** groups access to another app’s tracked items with the rest of that app’s shared data. You can allow reading and updating separately.
+- **Web updates** can finish installing with another tab open. Choose when to reload so you can finish unsaved work first.
+
 ## 1.12.0 · 2026-12-23
 
 Development

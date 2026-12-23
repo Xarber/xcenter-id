@@ -9850,3 +9850,10 @@ Run 51287292345 attempt 3 completed all eight platform builds. Signing failed be
 - AUTHN-362 · Remove Access across apps from Items. Use the existing Permissions page to manage read and write separately and preserve existing grants. Check both platforms, the provider contract, SDK examples, docs and integration skill.
 
 - AUTHN-363 · 23 December 2026. Support extended contact and calendar event attributes, custom labels and contact photos. Preserve existing client fields and check Apple-compatible round trips.
+
+#### 23 December · Testing follow-up
+
+- AUTHN-361 · 1f90d72 covers stale installed tabs. Two-tab Chrome exercise passed. Check the installed update action and Safari at the next deployment.
+- AUTHN-362 · a1f30d7 and SDK 6f84257. Read and update grants now use the same permission groups as other app data. Existing authorizations and the legacy endpoint remain valid. Checked with two synthetic linked apps.
+- AUTHN-363 · Follow-up request. Show one phone and one email plus a count of the rest. Selecting a person must open a full-page card with a separate Edit action. Preserve list search and swipe-back navigation. Implemented the contact and event changes on testing with API d268983, dashboard 20f99c7 and 6efcbb7, SDK 4ca272b and guide 2feaffd. See [verification](reports/testing-2026-12-23.md#authn-363--contact-cards-and-event-details). Native and external DAV client acceptance remains open.
+- Release boundary. The user has a separate build monitor for the [existing main candidate](https://github.com/Xarber/xcenter-id/actions/runs/51364722367/attempts/2) at 1e34172. These three follow-ups postdate that candidate. Retain the paired web, API and binary deployment requirement for the next release.

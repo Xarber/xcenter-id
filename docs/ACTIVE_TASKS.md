@@ -10,7 +10,7 @@ Updated 23 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 ## Work in progress
 
-The requested dependency fixes took priority. The reported stale production dashboard takes priority. Resume the older data and viewer work alongside the installer run. Group related requests by dependency.
+The current dashboard, permission, calendar and contact changes are on testing. The existing build monitor handles the earlier main candidate. Keep the two revisions distinct until a new coordinated release. The older data and viewer work remains below.
 
 | ID | State and evidence | Next action |
 | --- | --- | --- |
@@ -21,9 +21,9 @@ The requested dependency fixes took priority. The reported stale production dash
 | AUTHN-350 / 353 / 357 | Implemented · [Tracked items](TRACKED_ITEMS.md). 486f3bc, 48bec74 and 47a92ef connect one shared map to photo pins, compact details and confirmed removal. Browser and API checks passed. | Verify installed maps, granular grants, sharing, push and scheduled alerts. Assess consent-based device integration separately. Never export pairing credentials. |
 | AUTHN-340 / 348 / 352 | In Progress · [Release procedure](RELEASES.md). e5f302b preview receipts verified. Production 04d22ec differs from desktop feed b9bb02d. Both previously tested device runtimes returned 204. 80b1249 fixes provenance on future retries. | Recheck channel compatibility and staging. Validate exact live desktop and mobile activation, rejection and rollback with matching release assets. No blind partial retry of 50545400351. |
 | AUTHN-348 / 353 | Implemented · [Domains](SERVICE_DOMAINS.md), one-line release summaries e8f63e0. | Exercise isolated origin migration, existing mail aliases and installed local model fallback. Keep current domains and sandbox policy. |
-| AUTHN-361 | Implemented · Old 1.11.0 worker reproduced. The updated installer passed two-tab upgrade, draft preservation and offline navigation in Chrome. | Verify Settings, installed Safari and next matching signed web deployment. |
-| AUTHN-362 | Implemented · Tracked-item grants moved into Permissions. Server, SDK, dashboard checks and responsive Chrome toggles passed. | Check installed native switches, offline read-only state and deployed consent. |
-| AUTHN-363 | In Progress · Extended contact and calendar event fields, custom labels and photos. | Confirm vCard and iCalendar storage, preserve iOS fields and grouped labels on edits, align web and native mini-apps, round-trip fixtures and SDK documentation. |
+| AUTHN-361 | Implemented · 1f90d72. Old 1.11.0 worker reproduced. The updated installer passed two-tab upgrade, draft preservation and offline navigation in Chrome. | Verify Settings, installed Safari and next matching signed web deployment. |
+| AUTHN-362 | Implemented · a1f30d7 and SDK 6f84257. Tracked-item grants moved into Permissions. Server, SDK, dashboard checks and responsive Chrome toggles passed. | Check installed native switches, offline read-only state and deployed consent. |
+| AUTHN-363 | Implemented · [Contacts and Calendar](DAV.md#contacts), d268983, 20f99c7, 6efcbb7 and SDK 4ca272b. Compact list → card → Edit, labelled fields, photos and event details. Hosted round trips and responsive Chrome checks passed. | Verify native stack gestures, photo picker, display alarms and external Apple client sync on an installed build. |
 
 ## Other acceptance dependencies
 
