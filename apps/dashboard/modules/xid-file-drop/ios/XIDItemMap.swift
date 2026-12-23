@@ -72,6 +72,8 @@ private struct ItemPins: Decodable {
     let longitude: Double
     let icon: String
     let photo: String?
+    let offsetX: CGFloat?
+    let offsetY: CGFloat?
   }
   let pins: [Pin]
   let selected: String
@@ -177,6 +179,7 @@ final class XIDItemMapView: ExpoView, MKMapViewDelegate {
         symbol?.draw(in: CGRect(x: (size-w)/2, y: (size-h)/2, width: w, height: h))
       }
     }
+    view.centerOffset = CGPoint(x: pin.offsetX ?? 0, y: pin.offsetY ?? 0)
     view.layer.shadowColor = UIColor.black.cgColor
     view.layer.shadowOpacity = 0.22
     view.layer.shadowRadius = 4

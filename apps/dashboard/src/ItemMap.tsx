@@ -5,7 +5,7 @@ import {requireNativeView} from 'expo';
 import {requireOptionalNativeModule} from 'expo-modules-core';
 import {Ionicons} from '@expo/vector-icons';
 import {accountMessage} from './account-locale';
-import {cameraFor,onScreen,translate,visibleTiles,zoomCamera,type Camera,type Point} from './item-map-model';
+import {cameraFor,onScreen,spreadPins,translate,visibleTiles,zoomCamera,type Camera,type Point} from './item-map-model';
 
 export type Pin=Point&{id:string;name:string;icon:React.ComponentProps<typeof Ionicons>['name'];photo?:string};
 type MapProps={pins:Pin[];height:number;selected:string;choose:(id:string)=>void};
@@ -18,7 +18,7 @@ const tileHeaders=Platform.OS==='web'?undefined:{'User-Agent':'X-Center ID (acco
 export default function ItemMap(props:MapProps){
   const {height,pins,selected,choose}=props;
   return <View testID="item-map" style={{height,overflow:'hidden',borderRadius:20,backgroundColor:'#cadfe9'}}>
-    {AppleMap?<AppleMap style={{height}} markers={JSON.stringify({pins,selected})} onChoose={e=>choose(e.nativeEvent.id)}/>:
+    {AppleMap?<AppleMap style={{height}} markers={JSON.stringify({pins:spreadPins(pins,p=>p.latitude+','+p.longitude),selected})} onChoose={e=>choose(e.nativeEvent.id)}/>:
       <TileMap {...props}/>}
   </View>;
 }
@@ -78,32 +78,25 @@ function TileMap({pins,height,selected,choose}:MapProps){
     ['expand-outline',accountMessage('itemFit','Show all items'),()=>setCamera(cameraFor(pins,width,height))]
   ] as const;
   const plotted=pins.map(pin=>({...pin,...onScreen(pin,camera,width,height)}));
-  // Fan out identical locations to keep overlapping items independently selectable.
-  const groups=new Map<string,typeof plotted>();
-  for(const p of plotted){
-    const key=p.left+','+p.top;
-    if(!groups.has(key))groups.set(key,[]);
-    groups.get(key)!.push(p);
-  }
+  const markers=spreadPins(plotted,p=>p.left+','+p.top);
   return <View ref={surface} {...handlers} onLayout={e=>measure(e.nativeEvent.layout.width)}
     style={{height}}>
     {width>0&&visibleTiles(camera,width,height).map(({left,top,key,path})=>
       <Image key={key} accessible={false} pointerEvents="none" source={{uri:tiles+path,headers:tileHeaders}}
         onError={()=>fail(true)} onLoad={()=>fail(false)} fadeDuration={0}
         style={{position:'absolute',left,top,width:256,height:256}}/>)}
-    {width>0&&Array.from(groups.values()).map(group=>group.map((p,i)=>{
+    {width>0&&markers.map(p=>{
       const active=selected===p.id;
-      const angle=Math.PI*2*i/group.length,radius=group.length===1?0:Math.max(24,group.length*8);
       return <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={p.name}
         accessibilityState={{selected:active}} testID={'item-pin-'+p.id} onPress={()=>choose(p.id)}
-        style={({pressed})=>({position:'absolute',left:p.left-22+radius*Math.cos(angle),top:p.top-22+radius*Math.sin(angle),
+        style={({pressed})=>({position:'absolute',left:p.left-22+p.offsetX,top:p.top-22+p.offsetY,
           zIndex:active?2:1,alignItems:'center',justifyContent:'center',width:44,height:44,borderRadius:22,
           borderColor:active?'#174dcc':'#fff',borderWidth:3,backgroundColor:'#fff',
           boxShadow:'0px 2px 6px rgba(0,0,0,0.3)',transform:[{scale:pressed?.94:active?1.13:1}]})}>
         {p.photo?<Image source={{uri:'data:image/jpeg;base64,'+p.photo}} style={{width:38,height:38,borderRadius:19}}/>:
           <Ionicons name={p.icon} size={24} color="#204dbe"/>}
       </Pressable>;
-    }))}
+    })}
     <View style={{position:'absolute',top:10,right:10,zIndex:3,backgroundColor:'#ffffffef',borderRadius:15,
       boxShadow:'0px 2px 7px rgba(0,0,0,0.16)'}}>
       {buttons.map(([icon,label,onPress],i)=><Pressable accessibilityRole="button" accessibilityLabel={label} key={icon}

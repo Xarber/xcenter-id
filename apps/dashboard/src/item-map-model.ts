@@ -47,3 +47,19 @@ export function visibleTiles(c:Camera,width:number,height:number){
   }
   return tiles;
 }
+
+// Spread coincident pins in display points only. Never change reported coordinates.
+// Cap the radius so even a large group stays close to the location it represents.
+export function spreadPins<T>(pins:T[],key:(pin:T)=>string){
+  const groups=new Map<string,T[]>();
+  for(const pin of pins){
+    const id=key(pin);
+    if(!groups.has(id))groups.set(id,[]);
+    groups.get(id)!.push(pin);
+  }
+  return Array.from(groups.values()).flatMap(group=>group.map((p,i)=>{
+    const angle=Math.PI*2*i/group.length;
+    const radius=group.length===1?0:Math.min(96,Math.ceil(25/Math.sin(Math.PI/group.length)));
+    return {...p,offsetX:Math.round(radius*Math.cos(angle)),offsetY:Math.round(radius*Math.sin(angle))};
+  }));
+}

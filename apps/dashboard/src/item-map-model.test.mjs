@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {project,cameraFor,onScreen,translate,zoomCamera,visibleTiles} from './item-map-model.ts';
+import {project,cameraFor,onScreen,spreadPins,translate,zoomCamera,visibleTiles} from './item-map-model.ts';
 const point=(latitude,longitude)=>({latitude,longitude});
 test('fit by shortest arc, including poles and the date line',()=>{
   const points=[point(12,179.75),point(12,-179.75)];
@@ -33,4 +33,13 @@ test('move and zoom keep the selected point anchored, and use only visible legal
       assert.ok(left<600&&left+256>0&&top<360&&top+256>0);
     }
   }
+});
+
+test('coincident items keep unique hit targets without altering their locations',()=>{
+  const keys={...point(42,1),id:'keys'},bag={...point(42,1),id:'bag'},bike={...point(45,2),id:'bike'};
+  const pins=spreadPins([keys,bag,bike],pin=>pin.latitude+','+pin.longitude);
+  assert.deepEqual(pins,[{...keys,offsetX:25,offsetY:0},{...bag,offsetX:-25,offsetY:0},{...bike,offsetX:0,offsetY:0}]);
+  assert.equal('offsetX' in keys,false);
+  const crowd=spreadPins(Array.from({length:100},()=>keys),()=>'*');
+  assert.ok(crowd.every(p=>Math.max(Math.abs(p.offsetX),Math.abs(p.offsetY))<=96));
 });
