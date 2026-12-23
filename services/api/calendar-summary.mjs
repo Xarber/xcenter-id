@@ -13,7 +13,7 @@ function parseEvent(source){
     if(colon<1)continue;
     const [key,...params]=line.slice(0,colon).split(';');
     const name=key.toUpperCase();
-    if(!['DTSTART','DTEND','SUMMARY','LOCATION','DURATION','RRULE','RDATE','EXDATE','RECURRENCE-ID','STATUS','UID','EXRULE'].includes(name))continue;
+    if(!['DTSTART','DTEND','SUMMARY','LOCATION','DESCRIPTION','DURATION','RRULE','RDATE','EXDATE','RECURRENCE-ID','STATUS','UID','EXRULE'].includes(name))continue;
     const fields=values.get(name)??[];
     fields.push({value:line.slice(colon+1).trim(),params});
     values.set(name,fields);
@@ -24,6 +24,11 @@ function parseEvent(source){
   const zone=key=>values.get(key)?.[0].params.find(p=>/^TZID=/i.test(p))?.slice(5).replace(/^"|"$/g,'')??'';
   const start=date('DTSTART'),timeZone=zone('DTSTART');
   const event={title:text('SUMMARY'),location:text('LOCATION'),start,end:date('DTEND')};
+  if(get('DESCRIPTION')){
+    const note=get('DESCRIPTION').replace(/\\([nN,;\\])/g,(_,v)=>v.toLowerCase()==='n'?'\n':v);
+    event.notes=note.slice(0,2048);
+    if(note.length>2048)event.notesTruncated=true;
+  }
   if(timeZone&&/^[\w+./-]{1,100}$/.test(timeZone))event.timeZone=timeZone;
   const duration=get('DURATION');
   if(/^P[0-9WDTHMS]{1,30}$/.test(duration))event.duration=duration;

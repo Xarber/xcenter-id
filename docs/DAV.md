@@ -37,27 +37,27 @@ Writes return `{ok:true,etag}`. A conflict returns 409 and requires fetching the
 
 ## Link a friend to a contact
 
-Use **Link contact** on an installed device to choose one contact in the system picker. To link a synchronized contact, use **Synced contact** and choose a CardDAV address book. Duplicate names appear separately. Duplicate UIDs are marked ambiguous and cannot be selected until the provider resolves them. Synchronized links follow the contact UID within that collection, so a change to the contact name does not change the link. Either link can be removed without deleting the friend or the contact. Applications cannot query these mappings.
+Open a saved entry in **Contacts → Link to friend** or use **Friends → Link to X-Center contact**. Both use the account’s single hosted address book. Duplicate names are listed separately. Duplicate UIDs cannot be selected until corrected. Renaming a contact keeps its link. A device contact link is independent. Either link can be removed without deleting a contact or friend.
 
-Provider interoperability remains pending. The source checks exercise a simulated DAV collection, account and app isolation, conditional writes and revocation. Discovery, arbitrary WebDAV collections, push synchronization and provider OAuth authentication are outside this implementation.
+Only the signed-in owner can see these links. They grant no contact access to the friend or to linked apps. The private dashboard uses `GET /account/friends/contact-links` to fetch active relationship identifiers and corresponding card UIDs for the current book. The endpoint excludes stale relationships, disabled books, other owners and previous sources. The response is never saved for offline use. The contact editor also rechecks availability when writing, to avoid replacing a link established on another device.
 
 ## Hosted directories and app grants
 
-The dashboard displays hosted Calendar and Contacts in the sidebar. Its signed-in account routes are private. Calendar shows the first event per resource without expanding recurring dates. Contacts shows the primary name, phone and email. Use the shared Internet Account credential only in a system mail, CalDAV or CardDAV client. An integrated app must use the user SDK and explicitly granted collections. Never ask for that credential or scrape dashboard routes.
+Open **Calendar** and **Contacts** from the sidebar on web, desktop or mobile. Use an Internet Accounts password only in a system mail, CalDAV or CardDAV client. An integrated app must use the user SDK and explicitly granted collections. Never ask for that password or scrape dashboard routes.
 
-## Friend links in the dashboard
+### Calendar
 
-Friends → Link to X-Center contact opens the account’s single hosted Contacts collection. The link stores the selected vCard UID privately against this friendship. It grants no contact access to the friend. A device contact link is independent. The picker distinguishes a loading list, an empty address book and a failed request. Duplicate UIDs cannot be selected.
+Select a day or search across dates. Dots mark dates with events. On a wide screen the calendar sits next to the agenda or event editor. On smaller screens the agenda is below the calendar. Select **+ Event** to schedule a timed or all-day event. You can set a location, write notes, and repeat daily, weekly, monthly or yearly. Changes to a series, including deletion, affect the whole series. Changes to individual occurrences, custom rules and external time zones require a calendar client.
 
-## Dashboard editing on testing
+The editor shows the last included date for an all-day event. The API accepts a pair of date values as `YYYYMMDD` with the following day as the exclusive end, per [RFC 5545 section 3.6.1](https://www.rfc-editor.org/rfc/rfc5545#section-3.6.1). Timed edits send UTC `YYYYMMDDTHHMMSSZ`. The optional `frequency` maps to a simple FREQ rule. An empty string clears the rule. Omitting the field preserves the existing schedule.
 
-Calendar keeps the month and day markers visible while editing. Select a day or search across dates. Use the date and time controls to schedule a timed event. Use a DAV client for recurring, all-day or zoned times. Contacts edits the primary name, phone and email. Open a saved contact and choose **Link to friend** to use the same private link as Friends.
+### Contacts
 
-DirectoryPage submits changes to the signed-in account routes. The hosted service uses the same DAV writes and quota checks as external clients. Updates and deletes require the current resource tag. On a conflict, reload before editing. The editor preserves secondary numbers, photos and alarms. Offline browsing remains read-only.
+Search by name, company, phone number, email or notes. Select **+ Contact** to create a card. Open a card to edit its primary details, link a friend, copy an address or number, or open a supported mail or phone app. The primary company maps to the first ORG component. Additional departments, secondary numbers, photos and other unedited properties are retained.
 
-External DAV requests verify app passwords asynchronously. The same per-user and peer limits apply before the worker starts. Only a successful attempt releases its own rate-limit slot. The database checks the account, username, restriction and credential again as it records successful use, so revocation during verification takes effect immediately. No passwords or successful authentication results are cached.
+### Editing and privacy
 
-For automatic discovery, a PROPFIND on the HTTPS root redirects to the authenticated principal at `/dav/`. It advertises both home sets. Clients that do not follow redirects can use the explicit URLs above.
+`DirectoryPage` sends changes to the signed-in account routes. The hosted service uses the same DAV writes and quota checks as external clients. Only changed fields are sent. Updates and deletes require the current resource tag. On a conflict, keep the draft until you choose to discard it and load the newer entry. An imported note longer than 2,048 characters has a read-only preview. Newline escaping and UTF-8 line folding prevent a note from introducing an extra calendar or contact property. The existing account-scoped offline snapshot includes the displayed fields, including notes, so avoid using them for secrets. Offline browsing remains read-only. Entries opened offline stay read-only after reconnecting until reopened.
 
 ## Incremental refresh
 
@@ -71,6 +71,6 @@ All writes, including dashboard and delegated writes, update the journal in the 
 
 The calendar endpoint adds optional `timeZone`, `duration` and `repeat` fields to event summaries. The latter contains a rule, added and excluded date lists, replacement occurrences, and `incomplete` and `readOnly` flags. A cancellation removes its original occurrence. This projection excludes attendees, alarms and attachment content. Full iCalendar data stays in the hosted calendar. Existing summaries without these fields still work.
 
-`calendar-month.ts` expands daily, weekly, monthly and yearly recurrence using rrule 2.8.1 on the visible month in the cached and live dashboard. Local wall times are resolved with the device's time-zone data for each occurrence. Multi-day events occupy each day before their exclusive end. The grid preserves the master resource identifier and ETag. Title or location edits on simple series affect the whole series. Deletion asks about the whole series explicitly. Use a calendar client for time changes or individual exceptions. Cached details can be read offline.
+`calendar-month.ts` expands daily, weekly, monthly and yearly recurrence using rrule 2.8.1 on the visible month in the cached and live dashboard. Local wall times are resolved with the device's time-zone data for each occurrence. Multi-day events occupy each day before their exclusive end. The grid preserves the master resource identifier and ETag. Simple changes affect the whole series. Deletion asks about the whole series explicitly. The time editor is disabled when it cannot preserve the original rule. Cached details can be read offline.
 
 Projection limits bound untrusted calendar input. The parser accepts up to 64 overrides, 256 added dates and 256 excluded dates per resource. Expansion rejects sub-day frequencies, unsupported filters, invalid intervals and excessive iteration or result counts. The dashboard warns when it cannot project every occurrence. Complex time zones supplied solely by VTIMEZONE, period-valued RDATEs, conflicting recurrence rules, and editing individual instances remain client-side calendar tasks. Native device keyboards and third-party client acceptance remain separate checks.

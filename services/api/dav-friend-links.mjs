@@ -122,6 +122,20 @@ export function createDavFriendRoutes({accounts,friends,collections,links,transp
     const reply=(status,value)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(value));
     const owner=accounts.current(req)?.owner;
     if(!owner)return reply(401,{error:'Sign in to X-Center ID.'});
+    if(path==='/account/friends/contact-links'){
+      if(req.method!=='GET')return reply(405,{error:'Method unavailable.'});
+      // Resolve only the current owner's active friendships in their hosted book.
+      // Return relationship ids, never the other accounts' internal owner ids.
+      const book=collections.list(owner).find(entry=>entry.kind==='carddav'&&entry.enabled);
+      const account=book&&collections.get(owner,book.id);
+      if(!account?.enabled||account.kind!=='carddav')return reply(200,{collection:null,links:[]});
+      const source=sourceKey(account),current=[];
+      for(const {id,owner:friend} of friends.list(owner)){
+        const link=links.read(owner,friend,id);
+        if(link?.collection===book.id&&link.source===source)current.push({id,uid:link.uid});
+      }
+      return reply(200,{collection:book.id,links:current});
+    }
     const route=routePattern.exec(path);
     if(!route)return reply(404,{error:'Friend contact unavailable.'});
     const [,relationship,collection]=route;
@@ -166,6 +180,11 @@ export function createDavFriendRoutes({accounts,friends,collections,links,transp
       if(req.method==='GET')return reply(200,data);
       const selected=data.contacts.find(entry=>entry.uid===selection.uid&&entry.name===selection.name&&!entry.ambiguous);
       if(!selected)return reply(409,{error:'Choose an unambiguous contact from the current address book.'});
+      if(selection.onlyIfAvailable){
+        const previous=links.read(owner,friend,relationship);
+        if(previous?.collection===collection&&previous.source===sourceKey(account)&&previous.uid!==selected.uid)
+          return reply(409,{error:'This friend is already linked to another contact.',taken:true});
+      }
       const other=links.linkedElsewhere?.(owner,friend,collection,selected.uid);
       if(other)return reply(409,{error:'This contact is already linked to another friend.',friend:other});
       links.write(owner,friend,relationship,collection,selected.uid,sourceKey(account));

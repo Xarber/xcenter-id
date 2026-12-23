@@ -551,7 +551,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     if(!session)return answer(401,{error:'Sign in again.'});
     if(!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent')return answer(403,{error:'Invalid origin.'});
     void (async()=>{
-      const input=await readJson(req,8192);
+      const input=await readJson(req,16384);
       const kind=path.slice('/account/'.length);
       const allowed=()=>accounts.current(req)?.owner===session.owner;
       if(!allowed())return answer(401,{error:'Sign in again.'});
@@ -577,7 +577,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     });
     return;
   }
-  if(davFriendRoutes&&/^\/account\/friends\/[0-9a-f-]{36}\/contact-link(?:\/[0-9a-f-]{36})?$/.test(path)){
+  if(davFriendRoutes&&(path==='/account/friends/contact-links'||/^\/account\/friends\/[0-9a-f-]{36}\/contact-link(?:\/[0-9a-f-]{36})?$/.test(path))){
     void davFriendRoutes(req,res,path).catch(()=>{
       if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});
       res.end();

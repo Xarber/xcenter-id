@@ -35,6 +35,7 @@ async function exercise(language){
     links:{},
   };
   const uid=name=>'u-'+name;
+  let failNextLinks=false;
   const transport=window.fetch.bind(window);
   window.fetch=async(url,options={})=>{
     const target=new URL(url.url||url,location.origin);
@@ -44,6 +45,10 @@ async function exercise(language){
     log.push({method,path,body});
     if(path==='me')return Response.json({account,sessionExpiresAt:Date.now()+180000});
     if(path==='file-container-preferences')return Response.json({showAll:true,developerRecords:false});
+    if(path==='friends/contact-links'){
+      if(failNextLinks){failNextLinks=false;return Response.json({error:'Unavailable'},{status:503});}
+      return Response.json({collection:book,links:Object.entries(state.links).map(([id,uid])=>({id,uid}))});
+    }
     if(path==='friends')return Response.json({friends:[{id:alice,username:'alice'},{id:bob,username:'bob'}],requests:[]});
     if((path==='calendar'||path==='contacts')&&method==='GET')return Response.json({items:state[path]});
     if((path==='calendar'||path==='contacts')&&method==='POST'){
@@ -97,8 +102,8 @@ async function exercise(language){
   const press=async name=>{const el=await wait('control '+name,()=>{const c=findControl(name);return enabled(c)&&c;});el.click();await settle();};
   const open=async name=>{(await wait('row '+name,()=>controls().find(el=>el.textContent.includes(name)))).click();await settle(400);};
   const type=async(name,value)=>{
-    const input=await wait('input '+name,()=>main()?.querySelector('input[aria-label="'+name+'"]'));
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+    const input=await wait('input '+name,()=>main()?.querySelector('input[aria-label="'+name+'"],textarea[aria-label="'+name+'"]'));
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input),'value').set.call(input,value);
     input.dispatchEvent(new Event('input',{bubbles:true}));
     await settle(100);
   };
@@ -129,7 +134,11 @@ async function exercise(language){
     expect('save sends only the changed field with the current tag',update?.action==='update'&&update.id==='standup.ics'&&update.tag==='"1"'&&update.title==='Team standup (moved)'&&!('start' in update),JSON.stringify(update));
     await press(String(at(shift,0).getDate()));
     await open('Trip to Rome');
-    expect('all-day events point to a calendar client',text().includes(t('Edit all-day or zoned times in your calendar client.','Bearbeite ganztägige Termine oder Zeiten mit Zeitzone in deiner Kalender-App.')));
+    const allDay=()=>main()?.querySelector('input[aria-label="'+t('All day','Ganztägig')+'"]');
+    expect('an imported one-day event shows two equal dates',allDay()?.checked&&main().querySelectorAll('input[type=date]').length===2&&new Set([...main().querySelectorAll('input[type=date]')].map(el=>el.value)).size===1);
+    allDay().click();await settle();
+    expect('turning off all-day reveals both time fields',main().querySelectorAll('input[type=datetime-local]').length===2);
+    allDay().click();await settle();
     fits('calendar editor');
     await press(t('Delete','Löschen'));
     expect('delete asks first',text().includes(t('Delete this event from all synced devices?','Diesen Termin von allen synchronisierten Geräten löschen?')));
@@ -144,6 +153,25 @@ async function exercise(language){
     await wait('created',()=>text().includes('Lunch'));
     const created=posts().at(-1)?.body,start=new Date(created.start.replace(/^(....)(..)(..)T(..)(..)(..)Z$/,'$1-$2-$3T$4:$5:$6Z'));
     expect('a new event starts at 09:00 local and lasts an hour',created.action==='create'&&start.getHours()===9&&created.end>created.start,JSON.stringify(created));
+    await press(t('+ Event','+ Termin'));
+    await type(t('Event title','Titel des Termins'),'Community day');
+    allDay().click();await settle();
+    await type(t('Notes','Notizen'),'An example, with notes.');
+    await open(t('Repeat','Wiederholen'));
+    const weekly=await wait('weekly option',()=>[...document.querySelectorAll('dialog button')].find(el=>el.textContent.trim()===t('Weekly','Wöchentlich')));
+    weekly.click();await settle();
+    await press(t('Save','Speichern'));
+    await wait('new all-day event',()=>text().includes('Community day'));
+    const additional=posts().at(-1).body;
+    expect('one day on screen encodes an exclusive next day and a weekly rule',additional.start===ymd(at(shift,0))&&additional.end===ymd(at(shift+1,0))&&additional.frequency==='WEEKLY'&&additional.notes==='An example, with notes.',JSON.stringify(additional));
+    await open('Lunch');
+    const remote=state.calendar.find(entry=>entry.title==='Lunch');
+    remote.title='Lunch changed elsewhere';remote.tag='"5"';
+    await type(t('Event title','Titel des Termins'),'My edit');
+    await press(t('Save','Speichern'));
+    expect('a concurrent change cannot be overwritten',text().includes(t('Discard changes and reload','Änderungen verwerfen und neu laden'))&&remote.title==='Lunch changed elsewhere');
+    await press(t('Discard changes and reload','Änderungen verwerfen und neu laden'));
+    await wait('newer entry',()=>text().includes('Lunch changed elsewhere'));
     if(errors.length)throw Error(errors.join(' '));
     sessionStorage.setItem('steps',JSON.stringify(steps));
     location.href='/contacts';
@@ -152,6 +180,30 @@ async function exercise(language){
 
   await wait('contacts loaded',()=>text().includes('Grace Hopper'));
   fits('contacts');
+  await press(t('+ Contact','+ Kontakt'));
+  await type(t('Full name','Vollständiger Name'),'Sofía Example');
+  await type(t('Company','Firma'),'Studio');
+  await type(t('Notes','Notizen'),'Call on Monday');
+  await type(t('Email','E-Mail'),'sofia@example.test');
+  await press(t('Save','Speichern'));
+  await wait('contact created',()=>text().includes('Sofía Example'));
+  expect('company, email and notes saved on the new card',posts().at(-1).body.notes==='Call on Monday'&&text().includes('Studio'));
+  await type(t('Search','Suchen'),'sofia');
+  expect('search ignores diacritics',text().includes('Sofía Example')&&!text().includes('Grace Hopper'));
+  failNextLinks=true;
+  await open('Sofía Example');
+  await press(t('Try again','Erneut versuchen'));
+  await wait('link recovery',()=>findControl(t('Link to friend','Mit Freund verknüpfen')));
+  expect('link errors recover without one request per friend',log.some(r=>r.path==='friends/contact-links')&&!log.some(r=>r.path.endsWith('/contact-link')));
+  await type(t('Company','Firma'),'New Studio');
+  await press(t('Save','Speichern'));
+  await wait('updated',()=>text().includes('New Studio'));
+  expect('updates leave unedited notes untouched',posts().at(-1).body.company==='New Studio'&&!('notes' in posts().at(-1).body));
+  await open('Sofía Example');
+  await press(t('Delete','Löschen'));
+  expect('contact deletion requires confirmation',text().includes(t('Delete this contact from all synced devices?','Diesen Kontakt von allen synchronisierten Geräten löschen?')));
+  await press(t('Delete','Löschen'));
+  await wait('deleted',()=>!text().includes('Sofía Example')&&text().includes('Grace Hopper'));
   await open('Grace Hopper');
   await press(t('Link to friend','Mit Freund verknüpfen'));
   expect('the picker explains itself',text().includes(t('Choose the friend this contact belongs to.','Wähle den Freund, zu dem dieser Kontakt gehört.')));

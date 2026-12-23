@@ -295,14 +295,19 @@ export function createHostedDav({database,key}){
     const field=(body,name)=>{
       // Optional vCard group, such as Apple Contacts' "item1.EMAIL".
       const match=body.match(new RegExp('^(?:[A-Za-z0-9-]+\\.)?'+name+'(?:;[^:\\r\\n]*)?:(.*)$','mi'));
-      return match?.[1].replace(/\\n/gi,' ').replace(/\\([,;\\])/g,'$1').trim().slice(0,256)??'';
+      const raw=match?.[1]??'';
+      const text=name==='ORG'?raw.match(/^(?:\\.|[^;\\])*/)[0]:raw;
+      return text.replace(/\\([nN,;\\])/g,(_,v)=>v.toLowerCase()==='n'?(name==='NOTE'?'\n':' '):v)
+        .trim().slice(0,name==='NOTE'?2049:256);
     };
     for(const row of list.all(owner,kind)){
       const body=decrypt(item.get(owner,kind,row.name)).replace(/\r?\n[ \t]/g,'');
       if(kind==='contacts'){
         // Contact groups (vCard 4 KIND, Apple's X-ADDRESSBOOKSERVER-KIND) are not people.
         if(/^(?:KIND|X-ADDRESSBOOKSERVER-KIND):group\s*$/mi.test(body))continue;
-        cards.push({id:row.name,tag:row.tag,title:field(body,'FN')||field(body,'N'),email:field(body,'EMAIL'),phone:field(body,'TEL')});
+        const notes=field(body,'NOTE');
+        cards.push({id:row.name,tag:row.tag,title:field(body,'FN')||field(body,'N'),email:field(body,'EMAIL'),phone:field(body,'TEL'),company:field(body,'ORG'),
+          notes:notes.slice(0,2048),...(notes.length>2048?{notesTruncated:true}:{})});
       }else{
         const event=calendarSummary(body);
         if(event)cards.push({id:row.name,tag:row.tag,...event});

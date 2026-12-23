@@ -70,6 +70,24 @@ test('The link route refuses a contact that is already linked to another friend'
   };
   assert.equal((await call('alice',{name:'grace.vcf',uid:'u-grace'})).status,200);
   assert.equal((await call('alice',{name:'grace.vcf',uid:'u-grace'})).status,200,'relinking the same friend is allowed');
+  const index=async(method='GET')=>{
+    let result;
+    await routes({method},{writeHead(status,headers){return {end(body){result={status,headers,body:JSON.parse(body)};}};}},'/account/friends/contact-links');
+    return result;
+  };
+  assert.equal((await index('POST')).status,405);
+  links.write('other','bob',rel.bob,book,'not-visible','private');
+  links.write('owner','bob','old-relationship',book,'stale','old');
+  const current=await index();
+  assert.equal(current.headers['Cache-Control'],'no-store');
+  assert.deepEqual(current.body,{collection:book,links:[{id:rel.alice,uid:'u-grace'}]});
+  account.enabled=false;
+  assert.deepEqual((await index()).body,{collection:null,links:[]});
+  account.enabled=true;
+  const reassignment=await call('alice',{name:'ada.vcf',uid:'u-ada',onlyIfAvailable:true});
+  assert.equal(reassignment.status,409);
+  assert.equal(reassignment.body.taken,true);
+  assert.deepEqual((await index()).body,current.body);
   const duplicate=await call('bob',{name:'grace.vcf',uid:'u-grace'});
   assert.equal(duplicate.status,409);
   assert.equal(duplicate.body.friend,rel.alice);

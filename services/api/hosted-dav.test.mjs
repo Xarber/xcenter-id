@@ -79,7 +79,7 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   assert.equal(dav.dashboard('a','calendar')[0].title,'Lunch');
   assert.equal(dav.dashboard('a','contacts')[0].title,'Alice');
   for(const kind of ['calendar','contacts']){
-    const create={action:'create',title:'Preview',...(kind==='calendar'?{start:'20261009T090000Z',end:'20261009T100000Z'}:{phone:'1234'})};
+    const create={action:'create',title:'Preview',notes:'Line one, two; three\\n\nNext line',...(kind==='calendar'?{start:'20261009T090000Z',end:'20261009T100000Z',frequency:'WEEKLY'}:{phone:'1234',company:'Example; Ltd.'})};
     const save=(data,allow=true)=>dav.saveDashboard('a',kind,data,()=>allow);
     assert.equal(await save(create,false),403);
     assert.equal(await save({...create,title:'Bad\nUID:another'}),422);
@@ -93,6 +93,9 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
     const raw=await dav.transport({owner:'a',kind:kind==='calendar'?'caldav':'carddav'},{...read,name:entry.id});
     assert.match(raw.body.toString(),/Changed/);
     assert.equal(changed.phone??changed.start,create.phone??create.start);
+    assert.equal(changed.notes,create.notes);
+    if(kind==='contacts')assert.equal(changed.company,create.company);
+    else assert.equal(changed.repeat.rule,'FREQ=WEEKLY');
     assert.equal(await save({action:'delete',id:entry.id,tag:changed.tag}),204);
     assert.ok(!dav.dashboard('a',kind).some(row=>row.id===entry.id));
   }
@@ -137,4 +140,41 @@ test('dashboard edits preserve unexposed contact and event data',async()=>{
   const event=editDirectoryBody('calendar',{title:'Call',start:'20261201T131500Z',end:'20261201T141500Z'}).replace('END:VEVENT',alarm+'\r\nEND:VEVENT');
   assert.ok(editDirectoryBody('calendar',{title:'Talk'},event).includes(alarm));
   assert.throws(()=>editDirectoryBody('calendar',{start:'20261201T141500Z',end:'20261201T131500Z'},event));
+});
+
+test('dashboard edits round-trip all-day dates, simple recurrences and multiline details without rewriting complex events',async()=>{
+  const {editDirectoryBody}=await import('./directory-edit.mjs');
+  const {calendarSummary}=await import('./calendar-summary.mjs');
+  const dates={title:'Review',start:'20280229',end:'20280301'};
+  const notes='Room 2, check; list\nBring a pen\\note';
+  const create=(input={})=>editDirectoryBody('calendar',{...dates,frequency:'WEEKLY',notes,...input});
+  const allDay=create();
+  assert.match(allDay,/DTSTART;VALUE=DATE:20280229/);
+  assert.match(allDay,/DTEND;VALUE=DATE:20280301/);
+  const event=calendarSummary(allDay);
+  assert.equal(event.repeat.rule,'FREQ=WEEKLY');
+  assert.equal(event.notes,notes);
+  assert.equal(event.start,dates.start);
+  const nested=allDay.replace('DESCRIPTION:', 'BEGIN:VALARM\r\nDESCRIPTION:Alarm only\r\nEND:VALARM\r\nDESCRIPTION:');
+  const replaced=editDirectoryBody('calendar',{notes:'Changed'},nested);
+  assert.match(replaced,/BEGIN:VALARM\r\nDESCRIPTION:Alarm only\r\nEND:VALARM/);
+  assert.equal(calendarSummary(replaced).notes,'Changed');
+  assert.equal(replaced.match(/DESCRIPTION:/g).length,2);
+  const external=calendarSummary(allDay.replace('DESCRIPTION:','DESCRIPTION:'+'z'.repeat(2050)));
+  assert.equal(external.notesTruncated,true);
+  assert.equal(external.notes.length,2048);
+  assert.throws(()=>create({notes:'z'.repeat(2049)}));
+  const timed=editDirectoryBody('calendar',{start:'20270201T130000Z',end:'20270201T140000Z',frequency:'',notes:''},allDay);
+  assert.doesNotMatch(timed,/VALUE=DATE|RRULE|DESCRIPTION/);
+  assert.match(timed,/DTSTART:20270201T130000Z/);
+  for(const input of [{start:'20260229'},{end:dates.start},{end:'20280301T140000Z'},{frequency:'MINUTELY'},{notes:'a\r\nBEGIN:VEVENT'}])
+    assert.throws(()=>create(input));
+  const custom=allDay.replace('FREQ=WEEKLY','FREQ=WEEKLY;BYDAY=MO,TU');
+  assert.throws(()=>editDirectoryBody('calendar',{frequency:''},custom));
+  assert.match(editDirectoryBody('calendar',{title:'Renamed'},custom),/FREQ=WEEKLY;BYDAY=MO,TU/);
+  const vcard=editDirectoryBody('contacts',{title:'Mina',notes,company:'Blue; Hill'});
+  assert.ok(vcard.includes('ORG:Blue\\; Hill'));
+  const other=editDirectoryBody('contacts',{company:'Fruit'},vcard.replace('ORG:Blue\\; Hill','ORG:Blue\\; Hill;HQ'));
+  assert.ok(other.includes('ORG:Fruit;HQ'));
+  assert.throws(()=>editDirectoryBody('contacts',{company:'New\nTEL:3'},vcard));
 });
