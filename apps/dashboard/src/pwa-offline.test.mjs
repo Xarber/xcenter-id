@@ -66,3 +66,49 @@ test('offline worker falls back for account pages without caching authenticated 
     rmSync(directory, { recursive:true, force:true });
   }
 });
+
+test('upgrade activates only after a complete export and never refreshes open editors',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'xid-upgrade-'));
+  try {
+    const revision='12'.repeat(20);
+    writeFileSync(join(directory,'index.html'),'<html><head></head><body>New version</body></html>');
+    writeFileSync(join(directory,'offline.html'),'Offline');
+    execFileSync(process.execPath,[fileURLToPath(new URL('../scripts/prepare-web.mjs',import.meta.url)),directory],
+      {env:{...process.env,GITHUB_SHA:revision}});
+    const html=readFileSync(join(directory,'index.html'),'utf8');
+    assert.match(html,new RegExp('xid-web-revision" content="'+revision+'"'));
+    const listeners=new Map(),dropped=[];
+    const origin='https://identity.example.test';
+    const current='authnjs-static-current';
+    let claimed=0,activated=0,partial=true;
+    const cache={
+      async addAll(requests){
+        for(const request of requests) {
+          assert.equal(request.credentials,'omit');
+          assert.equal(request.cache,'reload');
+          assert.equal(request.redirect,'error');
+          assert.ok(['/', '/offline.html'].includes(new URL(request.url).pathname));
+        }
+      },
+      match:async path=>new Response(path!=='/'?'Offline':partial?'Old version':html)
+    };
+    runInNewContext(readFileSync(join(directory,'service-worker.js'),'utf8'),{
+      URL, Request,Response,
+      self:{location:{origin},crypto:globalThis.crypto,addEventListener:(type,fn)=>listeners.set(type,fn),
+        clients:{matchAll:async()=>[{},{}],claim:async()=>claimed++},skipWaiting:async()=>activated++},
+      caches:{open:async()=>cache,keys:async()=>['uncorrelated','authnjs-static-older',current],delete:async key=>dropped.push(key)}
+    });
+    function start(type){let promise;listeners.get(type)({waitUntil:value=>promise=value});return promise;}
+    await assert.rejects(start('install'),/Inconsistent/);
+    assert.equal(activated,0);
+    assert.match(dropped.shift(),/^authnjs-static-[0-9a-f]{20}$/);
+    partial=false;
+    await start('install'); assert.equal(activated,1);
+    await start('activate');assert.equal(claimed,1);
+    assert.deepEqual(dropped,['authnjs-static-older']);
+    let reply;
+    listeners.get('message')({data:{type:'xid-check-shell'},ports:[{postMessage:value=>reply=value}]});
+    assert.ok(html.includes('xid-shell" content="'+reply.shell+'"'));
+    assert.match(reply.version,/^\d+\.\d+\.\d+/);
+  } finally { rmSync(directory,{recursive:true,force:true}); }
+});

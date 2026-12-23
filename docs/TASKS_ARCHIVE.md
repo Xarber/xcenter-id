@@ -9843,3 +9843,8 @@ The user asked whether production had switched. The installer workflow failed be
 ### 23 December 2026 · AUTHN-340 / 352 installer recovery
 
 Run 51287292345 attempt 3 completed all eight platform builds. Signing failed because the original Android jobs appeared as successful copies under attempts 2 and 3. The corrected verifier resolved Android and dashboard to 1 and both iOS targets to 3 against the real jobs history. All four downloaded binary receipts passed independent verification. Local verification stopped at unavailable Android apksigner. The protected runner retains the certificate check. Thirteen local release tests passed. Rebuild the same application source with the corrected verifier and pair with the signed production export.
+
+### 23 December 2026 · Returning web clients and item permissions
+
+- AUTHN-361 · High priority. Reproduced a 1.11.0 offline shell continuing to serve stale content despite a verified 1.12.0 origin. Keep drafts and existing offline data intact and verify refresh while another tab stays open. Prioritized as a live regression.
+- AUTHN-362 · Remove Access across apps from Items. Use the existing Permissions page to manage read and write separately and preserve existing grants. Check both platforms, the provider contract, SDK examples, docs and integration skill.

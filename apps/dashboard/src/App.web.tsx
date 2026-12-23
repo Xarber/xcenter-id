@@ -8,7 +8,7 @@ import DirectoryPage from './DirectoryPage';
 import {MapPin as ItemPin,CalendarDays,ContactRound} from 'lucide-react';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import {offlineSessionExpiry,offlineVaultOwner} from './offline-music.web';
-import WebBuildRevision from './WebBuildRevision';
+import WebBuildRevision,{WebUpdateNotice} from './WebBuildRevision';
 import {clearOfflineTracks} from './offline-music.web';
 import OfflineDownloadsHome,{OfflineVaultSettings} from './OfflineDownloadsHome.web';
 import {selectOfflineVaultOwner} from './offline-music.web';
@@ -1271,6 +1271,7 @@ function AccountWebApp(){
     </aside>
     <main className="xc-main">
       <div className="xc-page-title"><h1>{title}</h1><p>{summary}</p></div>
+      <WebUpdateNotice settings={page==='settings'}/>
       {notice&&<p className="xc-notice" role="status">{notice}</p>}
       <Activity
         key={'devices:'+playbackOwner+':'+offline}

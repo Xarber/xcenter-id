@@ -10,7 +10,7 @@ Updated 23 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 ## Work in progress
 
-The requested dependency fixes took priority. Older data and viewer gaps precede release work. Group related requests by dependency.
+The requested dependency fixes took priority. The reported stale production dashboard takes priority. Resume the older data and viewer work alongside the installer run. Group related requests by dependency.
 
 | ID | State and evidence | Next action |
 | --- | --- | --- |
@@ -21,6 +21,8 @@ The requested dependency fixes took priority. Older data and viewer gaps precede
 | AUTHN-350 / 353 / 357 | Implemented · [Tracked items](TRACKED_ITEMS.md). 486f3bc, 48bec74 and 47a92ef connect one shared map to photo pins, compact details and confirmed removal. Browser and API checks passed. | Verify installed maps, granular grants, sharing, push and scheduled alerts. Assess consent-based device integration separately. Never export pairing credentials. |
 | AUTHN-340 / 348 / 352 | In Progress · [Release procedure](RELEASES.md). e5f302b preview receipts verified. Production 04d22ec differs from desktop feed b9bb02d. Both previously tested device runtimes returned 204. 80b1249 fixes provenance on future retries. | Recheck channel compatibility and staging. Validate exact live desktop and mobile activation, rejection and rollback with matching release assets. No blind partial retry of 50545400351. |
 | AUTHN-348 / 353 | Implemented · [Domains](SERVICE_DOMAINS.md), one-line release summaries e8f63e0. | Exercise isolated origin migration, existing mail aliases and installed local model fallback. Keep current domains and sandbox policy. |
+| AUTHN-361 | Implemented · Old 1.11.0 worker reproduced. The updated installer passed two-tab upgrade, draft preservation and offline navigation in Chrome. | Verify Settings, installed Safari and next matching signed web deployment. |
+| AUTHN-362 | In Progress · Move tracked-item read and write grants from Items into Permissions. | Preserve source-specific and global grants, review authorization and removal, align web and native controls and update SDK, docs and integration instructions. |
 
 ## Other acceptance dependencies
 

@@ -259,3 +259,11 @@ The candidate records each native producer, the signing job and the canonical da
 ### Partial build retries
 
 GitHub can list a successful job again under a new ID and attempt when only failed jobs rerun. For signing, collection and preflight, use the complete jobs history with `filter=all`. Resolve the newest successful row back through consecutive identical executions using runner ID, runner name, start and finish times and the entire step history. A changed execution, gap or missing evidence stops the match. A failed latest job, duplicate or wrong revision still fails verification. Each artifact must independently match the resolved producer receipt. Re-running an older workflow uses its original source, so a change to this verifier requires a new production run.
+
+### Web updates with open tabs
+
+Production exports embed the source revision in the public HTML. Settings displays that loaded revision, including offline. Settings → Check for updates asks the browser to check the worker. Returning to a visible tab or reconnecting also checks after five minutes. Electron uses its existing signed dashboard mechanism.
+
+The worker downloads the public shell and assets without credentials or redirects, bypasses the HTTP cache and checks each SHA-256 against the export before taking control. Partial downloads and mixed-version responses fail installation. The incumbent continues serving its cache. A successful update takes effect on the next navigation even if another tab stays open. Open editors keep their memory. A notice offers an explicit reload with release highlights. The immediately preceding public cache can supply hash-named chunks to older tabs. Account responses, credential-bearing requests and authentication navigations remain outside this cache. The hash check detects mixed exports. Release authenticity still comes from signed staging and the HTTPS origin.
+
+For a client still running the old waiting-worker logic, close all tabs and standalone windows for the site before reopening, or open the homepage with a version query. Clearing site data can discard offline work and is unnecessary.

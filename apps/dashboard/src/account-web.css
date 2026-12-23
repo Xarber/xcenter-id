@@ -1335,3 +1335,8 @@ button.xc-now-playing:focus-visible {
 }
 .xc-audio-card > button[aria-pressed] { justify-self: center; width: auto; min-height: 36px; padding: 6px 14px; font-size: .9rem; }
 .xc-library-stage.xc-fullscreen .xc-audio-presentation { gap: 8px; padding: 6px; }
+
+.xc-web-update{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.xc-web-update>div{flex:1 1 17rem;min-width:0;overflow-wrap:anywhere}
+.xc-web-update p{font-size:.9rem;margin:.18rem 0 0;color:var(--muted)}
+.xc-web-update>button{margin-inline-start:auto}
