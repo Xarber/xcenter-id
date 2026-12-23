@@ -62,7 +62,7 @@ function transferAsset(uri:string,name:string,dispose:boolean){
 
 export type ProfilePhotoSource = 'library' | 'camera' | 'files';
 
-export async function pickProfilePhoto(source: ProfilePhotoSource) {
+export async function pickProfilePhoto(source: ProfilePhotoSource, dimension=256) {
   if(source==='camera' && !(await requestCameraPermissionsAsync()).granted){
     throw new Error('Allow camera access in Settings to take a photo.');
   }
@@ -81,7 +81,7 @@ export async function pickProfilePhoto(source: ProfilePhotoSource) {
     const side=Math.min(input.width,input.height);
     const output=await ImageManipulator.manipulate(input)
       .crop({originX:Math.floor((input.width-side)/2),originY:Math.floor((input.height-side)/2),width:side,height:side})
-      .resize({width:256,height:256}).renderAsync();
+      .resize({width:dimension,height:dimension}).renderAsync();
     const saved=await output.saveAsync({format:SaveFormat.JPEG,compress:.7,base64:true});
     const cache=new File(saved.uri);
     try{

@@ -40,6 +40,7 @@ async function exercise(){
     geo++;
     setTimeout(()=>geoMode==='deny'?fail({code:1,message:'denied'}):ok({coords:{latitude:here[0],longitude:here[1]}}),30);
   }}});
+  Object.defineProperty(window,'Notification',{value:{permission:'granted',requestPermission:async()=>'granted'}});
   const transport=window.fetch.bind(window);
   window.fetch=async (url,options={})=>{
     const target=new URL(url.url||url,location.origin);
@@ -53,6 +54,14 @@ async function exercise(){
     if(path==='tracked-items'){
       if(method==='GET'&&target.searchParams.has('id'))return Response.json({history:history[target.searchParams.get('id')]??[]});
       if(method==='GET')return Response.json({events:[],pushKey:'',items,apps:[],friends:[{id:alice,name:'alice'}],grants:[]});
+      const row=items.find(item=>item.id===body?.id);
+      if(body?.action==='alerts')row.alerts={mode:body.mode,low:+body.low,left_count:body.mode==='once'?1:-1,until_ms:0,seen:row.revision};
+      if(body?.action==='share')row.sharedWith=body.enabled?[body.friend]:[];
+      if(body?.action==='remove'){
+        if(!row||row.from||row.revision!==body.revision)return Response.json({error:'Item changed'},{status:409});
+        items.splice(items.indexOf(row),1);
+        return Response.json({removed:row.id});
+      }
       if(body?.action==='save'){
         const existing=items.find(item=>item.id===body.id);
         if(existing){
@@ -61,7 +70,7 @@ async function exercise(){
           Object.assign(existing,{revision:existing.revision+1,updated:Date.now(),data:{...existing.data,...body.data}});
           return Response.json({id:existing.id,revision:existing.revision});
         }
-        items.push({id:bike,client:'@dashboard',revision:1,updated:Date.now(),actor:'@dashboard',data:body.data});
+        items.push({id:bike,photo:body.photo,client:'@dashboard',revision:1,updated:Date.now(),actor:'@dashboard',data:body.data});
         return Response.json({id:bike,revision:1},{status:201});
       }
       return Response.json({ok:true});
@@ -112,8 +121,17 @@ async function exercise(){
     await settle(60);
   };
   const expect=(name,condition,detail='')=>{if(!condition)throw Error('FAILED '+name+(detail?' · '+detail:''));steps.push(name);};
-  const map=()=>main()?.querySelector('iframe[title="Item location"]');
-  const located=()=>map()||findControl('Show this location on OpenStreetMap');
+  const map=()=>main()?.querySelector('[data-testid="item-map"]');
+  const located=()=>map()?.querySelector('[data-testid="item-pin-draft"]');
+  const pin=id=>map()?.querySelector('[data-testid="item-pin-'+id+'"]');
+  const dialog=async name=>{
+    const button=await wait('dialog '+name,()=>[...document.querySelectorAll('dialog button')].find(el=>el.textContent.trim()===name));
+    button.click();await settle();
+  };
+  const toggle=async name=>{
+    const el=await wait('switch '+name,()=>main()?.querySelector('input[aria-label="'+name+'"],[role="switch"][aria-label="'+name+'"]'));
+    el.click();await settle();
+  };
   const lastWrite=()=>log.filter(r=>r.method!=='GET').at(-1);
 
   // Items page, online.
@@ -128,12 +146,47 @@ async function exercise(){
   expect('battery shows as a labelled badge',!!main().querySelector('[aria-label="Battery · 80%"]'));
   const shared=controls().find(el=>el.textContent.includes('Alice umbrella'));
   shared?.click();await settle();
-  expect('shared item has no edit controls',!findControl('Edit item'));
-  shared?.click();await settle();
+  expect('shared item has no edit controls',!!findControl('All items')&&!findControl('Item options')&&!findControl('Mark as here'));
+  await press('All items');
+  await wait('map pins',()=>pin(keys)&&pin(items[1].id));
+  expect('one shared map',main().querySelectorAll('[data-testid="item-map"]').length===1);
+  pin(keys).click();await settle();
+  expect('pin opens details without duplicate rows',text().includes('Locked')&&!!findControl('Item options')&&!text().includes('Your items'));
+  const detail=get('[data-testid="item-details"]').innerText;
+  await press('All items');
+  controls().find(el=>el.textContent.includes('Keys'))?.click();await settle();
+  expect('row and pin open identical details',detail===get('[data-testid="item-details"]').innerText);
+  await press('Sharing');
+  await toggle('@alice');
+  expect('sharing uses the selected item and friend',lastWrite().body.id===keys&&lastWrite().body.friend===alice);
+  expect('alerts start compact',!text().includes('Item updates'));
+  await toggle('Notifications');
+  await wait('picker visible',()=>text().includes('Item updates'));
+  controls().find(el=>el.textContent.includes('Item updates')).click();await settle();
+  await dialog('3 hours');
+  expect('picker saves the requested time',lastWrite().body.mode==='hours3');
+  await toggle('Notifications');
+  expect('disabling notifications collapses controls',!text().includes('Item updates'));
+  await press('All items');
 
   await press('Add item');
   await type('Item name','Bike');
   await press('bicycle');
+  const canvas=document.createElement('canvas');
+  canvas.width=48;canvas.height=48;
+  const context=canvas.getContext('2d');
+  context.fillStyle='#386adb';context.fillRect(0,0,48,48);
+  const jpeg=await new Promise(r=>canvas.toBlob(r,'image/jpeg'));
+  const realClick=HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click=function(){
+    if(this.type!=='file')return realClick.call(this);
+    const files=new DataTransfer();
+    files.items.add(new File([jpeg],'bike.jpg',{type:'image/jpeg'}));
+    this.files=files.files;this.dispatchEvent(new Event('change'));
+  };
+  await press('Choose item photo');
+  HTMLInputElement.prototype.click=realClick;
+  await wait('photo preview',()=>findControl('Use icon instead'));
   expect('battery is reported by apps',!main().querySelector('input[aria-label="Battery (%)"]'));
   await press('Mark as here');
   await wait('location prompt',()=>text().includes('Use your current location?'));
@@ -145,7 +198,7 @@ async function exercise(){
   await wait('point after locating',()=>located());
   expect('one foreground location request',geo===1,'calls '+geo);
   expect('map appears immediately',!!map());
-  expect('map shows located point',map().src.includes('marker='+here.join(',')),map().src);
+  expect('map shows located point',!!located());
   await press('Save');
   await wait('bike saved',()=>!findControl('Save')&&text().includes('Bike'));
   const created=log.find(r=>r.method==='POST'&&r.body?.action==='save');
@@ -153,8 +206,10 @@ async function exercise(){
     created.body.data.battery==null&&created.body.data.location?.latitude===here[0]&&created.body.data.location?.longitude===here[1],JSON.stringify(created?.body));
 
   // Update: denied location keeps the old point, then clear it.
-  await wait('bike expanded',()=>findControl('Edit item'));
-  await press('Edit item');
+  await wait('bike expanded',()=>findControl('Item options')&&pin(bike));
+  expect('new photo appears on map',created.body.photo.startsWith('/9j/')&&!!pin(bike).querySelector('img'));
+  await press('Item options');
+  await dialog('Edit item');
   geoMode='deny';
   await press('Mark as here');
   await press('Use current location');
@@ -167,9 +222,14 @@ async function exercise(){
   const updated=lastWrite();
   expect('update sends id, revision and null location',updated.body.action==='save'&&updated.body.id===bike&&updated.body.revision===1&&updated.body.data.location===null,JSON.stringify(updated.body));
   await press('History');
-  await wait('history entry',()=>log.some(r=>r.path==='tracked-items'&&r.search.includes('id='+bike))&&main().querySelectorAll('iframe').length===0&&text().split('Bike').length>2);
+  await wait('history entry',()=>log.some(r=>r.path==='tracked-items'&&r.search.includes('id='+bike))&&!pin(bike)&&!!pin(keys)&&text().split('Bike').length>2);
   expect('history keeps earlier located revision',history[bike][0].data.location?.latitude===here[0]);
 
+  await press('Item options');await dialog('Remove item');await dialog('Cancel');
+  expect('cancel does not remove',items.some(item=>item.id===bike)&&!log.some(req=>req.body?.action==='remove'));
+  await press('Item options');await dialog('Remove item');await dialog('Remove item');
+  await wait('removed',()=>findControl('Add item')&&!text().includes('Bike'));
+  expect('remove includes current revision',lastWrite().body.id===bike&&lastWrite().body.revision===2&&!!pin(keys));
   // Offline: cached own items, read-only, no friend locations, no map requests.
   const before=log.length;
   online=false;
@@ -179,11 +239,14 @@ async function exercise(){
   expect('offline hides Add item',!findControl('Add item'));
   expect('offline omits shared friend item',!text().includes('Alice umbrella'));
   controls().find(el=>el.textContent.includes('Keys'))?.click();await settle();
-  expect('offline shows coordinates as text only',text().includes('41.9,12.5')&&!located()&&!findControl('Open in Maps')&&!findControl('Edit item'));
+  expect('offline shows coordinates as text only',text().includes('41.9,12.5')&&!map()&&!text().includes('Open in Maps')&&!findControl('Item options'));
   expect('offline made no account requests',blocked===0&&log.length===before,'blocked '+blocked);
   online=true;
   window.dispatchEvent(new Event('online'));
-  await wait('back online',()=>!document.body.innerText.includes('Offline ·')&&findControl('Add item'));
+  await wait('back online',()=>!document.body.innerText.includes('Offline ·')&&findControl('Item options'));
+  expect('reconnection keeps selected item open',get('[data-testid="item-details"]').innerText.includes('Keys')&&!!pin(keys));
+  await press('All items');
+  expect('list actions restored',!!findControl('Add item'));
 
   // Friends: contact linking uses one address book only.
   get('.xc-side nav a[href="/friends"]').click();

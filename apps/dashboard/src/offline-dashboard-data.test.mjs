@@ -52,10 +52,11 @@ test('offline dashboard includes snapshot lists but excludes restore actions and
   assert.equal(canCacheDashboardRead('app-backups/xid-123'),true);
   assert.equal(canCacheDashboardRead('app-backups/xid-123/restore'),false);
   assert.equal(canCacheDashboardRead('tracked-items?id=1'),false);
-  const own={client:'abc',actor:'abc',data:{battery:75},alerts:{pending:true}};
+  const own={client:'abc',actor:'abc',photo:'testPhoto',data:{battery:75},alerts:{pending:true}};
   const saved=sanitizeDashboardRead('tracked-items',{items:[own,{...own,from:'friend'},{data:{location:'private'}}],apps:[],events:[{pending:true}]});
   assert.equal(saved.items.length,1);
   assert.equal(saved.items[0].data.battery,75);
+  assert.equal(saved.items[0].photo,'testPhoto');
   assert.equal(saved.items[0].alerts,undefined);
   assert.deepEqual(saved.events,[]);
 });

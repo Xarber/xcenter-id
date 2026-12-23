@@ -174,7 +174,10 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
         }
         const clients=[...new Set(accounts.linkGrants(owner).map(r=>r.client))].filter(active);
         const events=q('SELECT kind,pending FROM account_alerts WHERE owner=?').all(owner);
-        return answer(200,{items,events,pushKey:push.publicKey,apps:clients.map(client=>({client,name:registry.brand(client)?.name??client})),
+        return answer(200,{items,events,pushKey:push.publicKey,apps:clients.map(client=>{
+          const profile=registry.brand(client);
+          return {client,name:profile?.name??client,icon:profile?.iconUrl??undefined};
+        }),
           grants:q('SELECT reader,target,mode FROM tracked_targets WHERE owner=?').all(owner),
           friends:people.map(p=>({id:p.id,name:accounts.username(p.owner)}))});
       }

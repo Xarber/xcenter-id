@@ -83,7 +83,7 @@ export function fileAsBase64(file: Blob) {
   });
 }
 
-export async function profilePhoto(file: File) {
+export async function profilePhoto(file: File, dimension=256) {
   if (file.size > 12 * 1024 * 1024 || !/^image\/(jpeg|png|webp|avif)$/.test(file.type)) {
     throw new Error('Choose a JPEG, PNG, WebP or AVIF image under 12 MB.');
   }
@@ -93,9 +93,9 @@ export async function profilePhoto(file: File) {
     img.src = source;
     await img.decode();
     const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 256;
+    canvas.width = canvas.height = dimension;
     const size = Math.min(img.naturalWidth,img.naturalHeight);
-    canvas.getContext('2d')?.drawImage(img,(img.naturalWidth-size)/2,(img.naturalHeight-size)/2,size,size,0,0,256,256);
+    canvas.getContext('2d')?.drawImage(img,(img.naturalWidth-size)/2,(img.naturalHeight-size)/2,size,size,0,0,dimension,dimension);
     return canvas.toDataURL('image/jpeg',.78).split(',')[1];
   } finally { URL.revokeObjectURL(source); }
 }
