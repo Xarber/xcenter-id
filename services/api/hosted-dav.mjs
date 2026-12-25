@@ -2,13 +2,14 @@
 import {randomUUID} from "node:crypto";
 import {contactSummary,contactPhoto,makePortrait} from './directory-attributes.mjs';
 import {editDirectoryBody} from "./directory-edit.mjs";
-import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
+import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {DatabaseSync} from 'node:sqlite';
 import {SaxesParser} from 'saxes';
 import {openMailCredentials} from './mail-credentials.mjs';
 import {matchesFilter,UnsupportedFilter} from './dav-query.mjs';
 import {calendarSummary} from './calendar-summary.mjs';
+import {davProperties} from './dav-properties.mjs';
 import {createDavSync} from './dav-sync.mjs';
 
 const formats={
@@ -18,7 +19,6 @@ const formats={
     home:'addressbook-home-set',resource:'addressbook',data:'address-data',suffix:'vcf',name:'Contacts'},
 };
 const objectLimit=512*1024;
-const escape=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[char]));
 const etag=()=>'"'+randomBytes(32).toString('hex')+'"';
 
 async function readBounded(req,max){
@@ -110,49 +110,38 @@ export function createHostedDav({database,key}){
 
   const sync=createDavSync({db,encrypt,decrypt});
   async function handle(req,res,path,internal){
-    const send=(status,headers={},body)=>res.writeHead(status,{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}).end(body);
-    if(path==='/.well-known/caldav'||path==='/.well-known/carddav'){
-      return send(308,{Location:path.endsWith('/caldav')?'/dav/calendar/':'/dav/contacts/'});
+    const principal=path==='/dav/'||path==='/dav';
+    const route=/^\/dav\/(calendar|contacts)(?:\/(.*))?$/.exec(path);
+    const [,kind,tail='']=route??[];
+    const dav='1, '+(principal?'calendar-access, addressbook':kind==='calendar'?'calendar-access':'addressbook');
+    const send=(status,headers={},body)=>res.writeHead(status,{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+      ...(principal||route?{DAV:dav}:{}),...headers}).end(body);
+    if(/^\/\.well-known\/(caldav|carddav)\/?$/.test(path)){
+      return send(308,{Location:path.includes('/caldav')?'/dav/calendar/':'/dav/contacts/'});
     }
     if(path==='/'&&req.method==='PROPFIND')return send(308,{Location:'/dav/'});
-    const principal=path==='/dav/';
-    const route=/^\/dav\/(calendar|contacts)(?:\/(.*))?$/.exec(path);
     if(!route&&!principal)return send(404);
-    const [,kind,tail='']=route??[];
-    const methods='OPTIONS, PROPFIND, REPORT, GET, HEAD, PUT, DELETE';
-    if(principal&&req.method==='OPTIONS')return send(204,{Allow:'OPTIONS, PROPFIND',DAV:'1, calendar-access, addressbook'});
-    if(principal&&req.method!=='PROPFIND')return send(405,{Allow:'OPTIONS, PROPFIND'});
-    if(req.method==='OPTIONS')return send(204,{Allow:methods,DAV:'1, '+(kind==='calendar'?'calendar-access':'addressbook')});
+    const isHome=!principal&&tail==='';
+    const isCollection=tail==='default/'||tail==='default';
+    const methods=principal||isHome?'OPTIONS, PROPFIND':isCollection?'OPTIONS, PROPFIND, REPORT':'OPTIONS, PROPFIND, GET, HEAD, PUT, DELETE';
+    if(req.method==='OPTIONS')return send(204,{Allow:methods});
+    if(principal&&req.method!=='PROPFIND')return send(405,{Allow:methods});
     const [username,password]=basic(req.headers.authorization);
     const identity=internal??(username&&await credentials.authenticateDav(username,password,req.headers['x-forwarded-for']??req.socket.remoteAddress));
     if(!identity)return send(401,{'WWW-Authenticate':'Basic realm="X-Center ID Internet Accounts", charset="UTF-8"'});
     const {owner,id}=identity;
-    if(principal){
-      try{requestXML(await readBounded(req,64*1024));}catch{return send(400);}
-      if(!credentials.valid(owner,id)||!['0','1'].includes(req.headers.depth??'0'))return send(403);
-      return send(207,{'Content-Type':'application/xml; charset=utf-8'},
-        '<d:multistatus xmlns:d="DAV:" xmlns:c="'+formats.calendar.namespace+'" xmlns:a="'+formats.contacts.namespace+'">'+
-        '<d:response><d:href>/dav/</d:href><d:propstat><d:prop><d:resourcetype><d:principal/></d:resourcetype>'+
-        '<d:current-user-principal><d:href>/dav/</d:href></d:current-user-principal>'+
-        '<c:calendar-home-set><d:href>/dav/calendar/</d:href></c:calendar-home-set>'+
-        '<a:addressbook-home-set><d:href>/dav/contacts/</d:href></a:addressbook-home-set>'+
-        '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>');
-    }
     const format=formats[kind];
-    const base='/dav/'+kind+'/';
+    const base=principal?'/dav/':'/dav/'+kind+'/';
     const collection=base+'default/';
-    const isHome=tail==='';
-    const isCollection=tail==='default/';
     let name;
-    if(!isHome&&!isCollection){
-      if(tail==='default')return send(308,{Location:collection});
+    if(!principal&&!isHome&&!isCollection){
       try{name=decodeURIComponent(tail.startsWith('default/')?tail.slice(8):'');}catch{return send(400);}
       if(typeof name!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,180}$/.test(name)||
          !name.toLowerCase().endsWith('.'+format.suffix))return send(404);
     }
     const href=name?collection+encodeURIComponent(name):isHome?base:collection;
     const existing=()=>name?item.get(owner,kind,name):null;
-    const media={'Content-Type':format.media+'; charset=utf-8'};
+    const media={'Content-Type':format?.media+'; charset=utf-8'};
 
     if(req.method==='GET'||req.method==='HEAD'){
       const row=existing();
@@ -215,36 +204,16 @@ export function createHostedDav({database,key}){
 
     let rowsForRequest;
     const inventory=()=>rowsForRequest??=list.all(owner,kind);
-    const collectionProperties=()=>{
-      const token=sync.latest(owner,kind);
-      return '<cs:getctag xmlns:cs="http://calendarserver.org/ns/">'+createHash('sha256').update(token).digest('hex')+'</cs:getctag>'+
-        '<d:sync-token>'+token+'</d:sync-token><d:supported-report-set>'+
-        ['<d:sync-collection/>','<x:'+format.resource+'-query/>','<x:'+format.resource+'-multiget/>']
-          .map(report=>'<d:supported-report><d:report>'+report+'</d:report></d:supported-report>').join('')+
-        '</d:supported-report-set>';
-    };
-    const properties=(type,row)=>{
-      if(type==='item'){
-        const data=req.method==='REPORT'&&xml.tags.some(tag=>tag.uri===format.namespace&&tag.local===format.data);
-        return '<d:resourcetype/><d:getetag>'+escape(row.tag)+'</d:getetag><d:getcontenttype>'+format.media+
-          '</d:getcontenttype><d:getcontentlength>'+row.size+'</d:getcontentlength><d:getlastmodified>'+
-          new Date(row.modified).toUTCString()+'</d:getlastmodified>'+
-          (data?'<x:'+format.data+'>'+escape(decrypt(item.get(owner,kind,row.name)))+'</x:'+format.data+'>':'');
-      }
-      return '<d:displayname>'+format.name+'</d:displayname><d:resourcetype><d:collection/>'+
-        (type==='collection'?'<x:'+format.resource+'/>':'<d:principal/>')+'</d:resourcetype>'+
-        (type==='collection'?collectionProperties():'')+
-        '<d:current-user-principal><d:href>'+base+'</d:href></d:current-user-principal>'+
-        '<x:'+format.home+'><d:href>'+base+'</d:href></x:'+format.home+'>'+
-        (kind==='calendar'?'<x:supported-calendar-component-set><x:comp name="VEVENT"/></x:supported-calendar-component-set>':
-          '<x:supported-address-data><x:address-data-type content-type="text/vcard" version="3.0"/>'+
-          '<x:address-data-type content-type="text/vcard" version="4.0"/></x:supported-address-data>');
-    };
-    const response=(target,type,row)=>'<d:response><d:href>'+escape(target)+'</d:href><d:propstat><d:prop>'+
-      properties(type,row)+'</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
+    if(req.method==='PROPFIND'&&xml.root&&(xml.root.uri!=='DAV:'||xml.root.local!=='propfind'))return send(400);
+    let projection;
+    try{
+      projection=davProperties({root:xml.root,format,kind,username:identity.username,report:req.method==='REPORT',
+        token:()=>sync.latest(owner,kind),content:row=>decrypt(item.get(owner,kind,row.name))});
+    }catch(error){if(error instanceof RangeError)return send(413);throw error;}
+    const {response,start}=projection;
     let output='';
     if(req.method==='PROPFIND'){
-      output=response(href,name?'item':isHome?'home':'collection',existing());
+      output=principal?response(base,'principal'):response(href,name?'item':isHome?'home':'collection',name?metadata.get(owner,kind,name):null);
       if(depth==='1'&&isHome)output+=response(collection,'collection');
       if(depth==='1'&&isCollection)for(const row of inventory())output+=response(collection+encodeURIComponent(row.name),'item',row);
     }else if(isCollection&&xml.root?.uri==='DAV:'&&xml.root.local==='sync-collection'){
@@ -289,7 +258,7 @@ export function createHostedDav({database,key}){
       for(const row of rows)output+=response(collection+encodeURIComponent(row.name),'item',row);
     }
     return send(207,{'Content-Type':'application/xml; charset=utf-8'},
-      '<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:" xmlns:x="'+format.namespace+'">'+output+'</d:multistatus>');
+      '<?xml version="1.0" encoding="utf-8"?>'+start+output+'</d:multistatus>');
   }
   function dashboard(owner,kind){
     const cards=[];

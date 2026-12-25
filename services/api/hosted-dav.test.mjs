@@ -34,6 +34,38 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   const call=(path,method,credential=a,user='alice',body,headers={})=>fetch('http://127.0.0.1:'+server.address().port+path,{
     method,body,redirect:'manual',headers:{Authorization:'Basic '+Buffer.from(user+'@mail.xcenter.it:'+credential.password).toString('base64'),...headers}
   });
+  await t.test('empty calendar discovery follows a distinct principal, writable default calendar and supported reports',async()=>{
+    const props=(path,names,Depth='0')=>call(path,'PROPFIND',a,'alice',
+      '<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:custom="urn:client:test"><D:prop>'+names+'</D:prop></D:propfind>',{Depth});
+    const options=await call('/dav/calendar/','OPTIONS');
+    assert.match(options.headers.get('dav'),/calendar-access/);
+    const home=await props('/dav/calendar/','<D:current-user-principal/><D:resourcetype/>');
+    assert.equal(home.status,207);
+    assert.match(home.headers.get('dav'),/calendar-access/);
+    const start=await home.text();
+    assert.doesNotMatch(start,/displayname|<d:principal\/>|<c:calendar\/>/);
+    const principalPath=start.match(/<d:current-user-principal><d:href>([^<]+)/)[1];
+    assert.equal(principalPath,'/dav/');
+    const who=await (await props(principalPath,'<D:principal-URL/><D:resourcetype/><C:calendar-home-set/><C:calendar-user-address-set/><custom:missing/>')).text();
+    assert.match(who,/<d:principal-URL><d:href>\/dav\//);
+    assert.match(who,/<d:principal\/>/);
+    assert.match(who,/<d:href>mailto:alice@mail\.xcenter\.it<\/d:href>/);
+    assert.match(who,/<p:missing xmlns:p="urn:client:test"\/><\/d:prop><d:status>HTTP\/1.1 404/);
+    const path=who.match(/<c:calendar-home-set><d:href>([^<]+)/)[1];
+    const children=await (await props(path,'<D:displayname/><D:owner/><D:resourcetype/><D:current-user-privilege-set/>'+
+      '<C:supported-calendar-component-set/><D:supported-report-set/><D:sync-token/>','1')).text();
+    const [parent,calendar]=children.split('<d:response>').slice(1);
+    assert.doesNotMatch(parent,/<c:calendar\/>|<d:bind\/>/);
+    assert.match(calendar,/<d:collection\/><c:calendar\/>/);
+    assert.match(calendar,/<d:owner><d:href>\/dav\//);
+    assert.match(calendar,/<c:comp name="VEVENT"\/>/);
+    for(const name of ['read','bind','unbind','sync-collection'])assert.ok(calendar.includes('<d:'+name+'/>'));
+    const target=calendar.match(/<d:href>([^<]+)/)[1];
+    assert.equal(target,'/dav/calendar/default/');
+    const empty=await (await props(target.slice(0,-1),'<D:getetag/>','1')).text();
+    assert.equal(empty.split('<d:response>').length,2);
+    assert.equal((await props('/dav/','<custom:a/>'.repeat(520))).status,400);
+  });
   const discovery=await call('/.well-known/caldav','GET');
   assert.equal(discovery.status,308);
   assert.equal(discovery.headers.get('location'),'/dav/calendar/');
@@ -51,6 +83,13 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   const createdTag=await ctag();
   assert.notEqual(createdTag,emptyTag);
   assert.equal(await ctag(),createdTag);
+  const changed=await call('/dav/calendar/default/','REPORT',a,'alice',
+    '<D:sync-collection xmlns:D="DAV:"><D:sync-token/><D:sync-level>1</D:sync-level>'+
+    '<D:prop><D:getetag/></D:prop></D:sync-collection>');
+  const page=await changed.text();
+  assert.match(page,/one\.ics/);
+  assert.match(page,/getetag/);
+  assert.doesNotMatch(page,/UID:one|calendar-data|mailto:/);
   const account={owner:'a',kind:'caldav'};
   const read={name:'one.ics',method:'GET',limit:524288,stillAllowed:()=>true};
   assert.equal((await dav.transport(account,read)).body.toString(),event);
