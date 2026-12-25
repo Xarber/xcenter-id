@@ -111,3 +111,7 @@ In a full checkout, run `node apps/dashboard/scripts/check-office-roundtrip.mjs`
 The Excel 97–2003 reader applies supported number formats to saved numeric cells and formula results, including the workbook date system. It never evaluates a formula. Oversized values make the preview incomplete and prevent an incomplete spreadsheet copy. Binary PowerPoint reads the newest outline, anchored text boxes, simple solid fills and ellipses. If there is text it cannot position, the reader retains the text view. Notes must refer to the current slide. Master placeholders, grouped shapes and embedded objects can still differ from the original.
 
 When LibreOffice and pdftotext are already available, run `node apps/dashboard/scripts/check-office-roundtrip.mjs --libreoffice` to check the rendered copies and the converted XLS and PPT using a temporary profile and synthetic fixtures.
+
+### Binary presentation notes
+
+A PowerPoint preview follows the selected slide's current notes reference and checks the slide identifier. Explicit speaker notes take precedence. LibreOffice may put the note text in a single positioned text box on that page. The viewer can use this box when there is no notes placeholder. It excludes unrelated notes pages, placeholders and ambiguous sets of text boxes. OpenDocument copies identify the notes frame and its slide thumbnail. Run `node apps/dashboard/scripts/check-office-roundtrip.mjs --libreoffice` with the existing LibreOffice and PDF tools to check both converted slides, multilingual notes and the workbook.

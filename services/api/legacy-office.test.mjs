@@ -217,7 +217,7 @@ test('BIFF8 applies stored display formats to doubles, formulas and individual R
   assert.equal(page.rows[4][0].length,2000);
 });
 
-function legacySlide({unplaced=false,otherOwner=false}={}){
+function legacySlide({unplaced=false,otherOwner=false,libre=false,ambiguous=false}={}){
   const slideReference=(reference,id)=>atom(0x03f3,Buffer.concat([u32(reference),Buffer.alloc(8),u32(id),u32(0)]));
   const rect=(top,left,right,bottom)=>atom(0xf010,Buffer.concat([top,left,right,bottom].map(u16)));
   const header=kind=>atom(0x0f9f,u32(kind));
@@ -237,9 +237,12 @@ function legacySlide({unplaced=false,otherOwner=false}={}){
       rect(1600,800,4000,3000),box(header(1),text('Hello\rWorld')),
     ]),...(unplaced?[container(0xf004,[box(text('Cannot be lost'))])]:[])]),
   ]);
+  const exportedText=()=>container(0xf004,[atom(0xf00a,Buffer.alloc(8),202,2),
+    rect(230,220,4700,3200),box(header(4),text('Speaker 2\rü  你好'))]);
   const notes=container(0x03f0,[
     atom(0x03f1,u32(otherOwner?271:270)),
-    container(0xf004,[box(header(2),text('Speak clearly'))]),
+    libre?exportedText():container(0xf004,[box(header(2),text('Speak clearly'))]),
+    ...(ambiguous?[exportedText()]:[]),
     container(0xf004,[box(header(4),text('Footer'))]),
   ]);
   const offset=old.length+before.length;
@@ -262,4 +265,12 @@ test('unpositioned legacy text keeps a readable fallback and other slides’ not
   assert.deepEqual(page.rectangles,[]);
   assert.deepEqual(page.paragraphs,['Outline title','Hello','World','Cannot be lost']);
   assert.equal(page.speakerNotes,undefined);
+});
+
+test('LibreOffice notes use a single anchored text box belonging to this slide',()=>{
+  const read=opts=>previewLegacyPresentation(legacySlide({libre:true,...opts}),0).speakerNotes;
+  assert.deepEqual(read({}),['Speaker 2','ü  你好']);
+  assert.equal(read({ambiguous:true}),undefined);
+  assert.equal(read({otherOwner:true}),undefined);
+  assert.deepEqual(read({libre:false,ambiguous:true}),['Speak clearly']);
 });

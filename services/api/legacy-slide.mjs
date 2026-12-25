@@ -77,16 +77,31 @@ function container(stream,persist,ref,expected){
 }
 
 function notesFor(stream,range,slideId){
-  const notes=[];
-  let matches=false,bodyText=false;
+  // LibreOffice may export the notes as a positioned OfficeArt text box
+  // (OtherType) instead of a NotesType placeholder. Only consider that
+  // fallback on the matching notes page, never headers, masters or footers.
+  const notes=[],boxes=[];
+  let matches=false,shape,kind;
   for(const r of drawingRecords(stream,range.offset,range.end)){
-    if(r.type===0x03f1&&r.length>=4)matches=stream.readUInt32LE(r.body)===slideId;
-    if(r.type===0xf004||r.type===0xf00d)bodyText=false;
-    if(r.type===0x0f9f&&r.length>=4)bodyText=stream.readUInt32LE(r.body)===2;
-    if(bodyText&&matches&&textType(r))notes.push(...lines(stream,r).slice(0,50-notes.length));
+    if(r.type===0x03f1&&r.length>=4&&r.depth===1)matches=stream.readUInt32LE(r.body)===slideId;
+    if(shape&&r.depth<=shape.depth)shape=kind=undefined;
+    if(r.type===0xf004&&r.version===15)shape={depth:r.depth,text:[]};
+    if(!shape||!matches)continue;
+    if(r.type===0xf00a)shape.textBox=r.instance===202;
+    if(r.type===0xf010&&r.length===8)shape.anchored=stream.readInt16LE(r.body+4)>stream.readInt16LE(r.body+2)&&
+      stream.readInt16LE(r.body+6)>stream.readInt16LE(r.body);
+    if(r.type===0xf011)shape.placeholder=true;
+    if(r.type===0xf00d)kind=undefined;
+    if(r.type===0x0f9f&&r.length>=4)kind=stream.readUInt32LE(r.body);
+    if(!textType(r))continue;
+    if(kind===2)notes.push(...lines(stream,r).slice(0,50-notes.length));
+    if(kind===4&&shape.textBox&&shape.anchored&&boxes.length<2){
+      if(!shape.text.length)boxes.push(shape);
+      shape.text.push(...lines(stream,r).slice(0,50-shape.text.length));
+    }
     if(notes.length>=50)break;
   }
-  return notes;
+  return !notes.length&&boxes.length===1&&!boxes[0].placeholder?boxes[0].text:notes;
 }
 
 function positionedSlide(stream,range,page,width,height){
