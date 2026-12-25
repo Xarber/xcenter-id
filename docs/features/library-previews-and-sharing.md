@@ -76,6 +76,8 @@ ship in a native build.
 
 ## GLB previews
 
+With the Expo development server on port 8137, run `node scripts/check-offline-viewers.mjs --model` from `apps/dashboard`. The disposable Chrome profile saves an animated GLB, checks material opacity and compares the rendered projections after drag, wheel zoom, animation and reset. The disconnected pass rejects unexpected network reads. Omit `--model` to check spreadsheets and offline edit replay. These checks cover browser input, not a physical touchscreen.
+
 The dashboard uses the same model viewer for saved previews and online files. Both file services call renderModel. Joint transforms follow the [glTF skinning model](https://github.khronos.org/glTF-Tutorials/gltfTutorial/gltfTutorial_020_Skins.html) with one set of four influences per vertex, up to 256 joints per skin and the first supported animation clip. The service samples up to eight embedded PNG or JPEG base color maps. It decodes at most 4,194,304 pixels per map, scales to 256 pixels and samples the UV coordinates within a 900-triangle preview. Textures are approximate and the original stays intact. External images are never requested. Unsupported geometry, multiple weight sets and morph targets require opening the original. Animation is available up to 900 source triangles. Saved renderings still have the 1 MiB offline limit.
 
 Regression coverage in services/api/glb-library.test.mjs includes parent transforms, inverse bind matrices, invalid cycles and weights, embedded texture sampling, animated frame alignment and external image exclusion.
