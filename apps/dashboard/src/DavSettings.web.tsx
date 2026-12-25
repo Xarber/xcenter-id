@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {confirmIdentity} from './Reauthenticate.web';
 import {api} from './web-account';
 import {useDavSettings} from './dav-settings';
@@ -8,20 +9,20 @@ export default function DavSettings(){
     return !!(await api('session/access')).confirmed;
   });
   return <section className="xc-card xc-pad xc-stack">
-    <h2>Calendar and Contacts access</h2>
+    <h2>{accountMessage('uiCalendarAndContactsAccess',"Calendar and Contacts access")}</h2>
     {dav.entries.map(entry=><div key={entry.id} className="xc-stack"><div className="xc-list-row">
-      <div><strong>{entry.label}</strong><p>{entry.kind==='caldav'?'CalDAV':'CardDAV'} · {entry.enabled?'Enabled':'Disabled'}</p></div>
+      <div><strong>{entry.label}</strong><p>{entry.kind==='caldav'?'CalDAV':'CardDAV'} · {entry.enabled?accountMessage('uiEnabled',"Enabled"):accountMessage('uiDisabled',"Disabled")}</p></div>
       <div className="xc-actions">
-        <button type="button" className="xc-button xc-secondary" disabled={dav.busy} onClick={()=>void dav.showGrants(entry)}>App access</button>
+        <button type="button" className="xc-button xc-secondary" disabled={dav.busy} onClick={()=>void dav.showGrants(entry)}>{accountMessage('uiAppAccess',"App access")}</button>
       </div>
     </div>
       {dav.grants?.id===entry.id&&<div className="xc-stack">
-        {!dav.grants.apps.length&&<p>No connected apps have requested access to this type of collection.</p>}
+        {!dav.grants.apps.length&&<p>{accountMessage('uiNoDavRequests',"No connected apps have requested access to this type of collection.")}</p>}
         {dav.grants.apps.map(app=><fieldset key={app.client}><legend>{app.name}</legend>
           {(['read','write'] as const).map(permission=><label key={permission}>
             <input type="checkbox" checked={app[permission]} disabled={dav.busy||!(permission==='read'?app.canRead:app.canWrite)}
               onChange={event=>void dav.changeGrant(entry,app,permission,event.currentTarget.checked)}/>
-            {permission==='read'?'Read this collection':'Write to this collection'}
+            {permission==='read'?accountMessage('uiReadThisCollection',"Read this collection"):accountMessage('uiWriteToThisCollection',"Write to this collection")}
           </label>)}
         </fieldset>)}
       </div>}

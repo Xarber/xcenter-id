@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {useState} from 'react';
 import {ActivityIndicator, Image, Linking, Pressable, Switch, Text, View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -48,7 +49,7 @@ export default function DeviceApprovalReview({review,colors,busy,error,decide}:{
     return <View key={item.key??item.label} style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:9,minHeight:46}}>
       <View style={{flex:1,gap:3}}><Text style={label}>{item.label}</Text>
         {!!item.description&&<Text style={sub}>{item.description}</Text>}</View>
-      {item.fixed?<Ionicons name="checkmark" color={colors.accent} size={21} accessibilityLabel="Included"/>:
+      {item.fixed?<Ionicons name="checkmark" color={colors.accent} size={21} accessibilityLabel={accountMessage('uiIncluded',"Included")}/>:
         <Switch accessibilityLabel={item.label} value={state} onValueChange={changeValue} disabled={busy} trackColor={{true:colors.accent}}/>}
     </View>;
   }
@@ -57,42 +58,42 @@ export default function DeviceApprovalReview({review,colors,busy,error,decide}:{
     <View style={{flexDirection:'row',alignItems:'center',gap:10}}>{icon(review.icon)}
       <Text accessibilityRole="header" style={{...label,fontSize:22,flex:1}}>{title}</Text>
     </View>
-    <Text style={sub}>Only approve if you started this sign-in on your other device.</Text>
-    <View style={card}><Text style={label}>Signing in as @{review.username}</Text>
-      {review.verified&&<Text style={sub}>✓ Verified app</Text>}
+    <Text style={sub}>{accountMessage('uiDeviceApprovalWarning',"Only approve if you started this sign-in on your other device.")}</Text>
+    <View style={card}><Text style={label}>{accountMessage('uiSigningInAs',"Signing in as @")}{review.username}</Text>
+      {review.verified&&<Text style={sub}>{accountMessage('uiVerifiedApp',"✓ Verified app")}</Text>}
       {!!review.developer&&<Text style={sub}>{review.developer}{review.host?' · '+review.host:''}</Text>}
       {!!review.description&&<Text style={sub}>{review.description}</Text>}
     </View>
-    {account&&<Text style={sub}>Your X-Center ID will be saved on the device that started the request.</Text>}
-    {review.unsecure&&<Text accessibilityRole="alert" style={label}>This app’s hosting domain has not been verified.</Text>}
-    {review.permissions&&<View style={card}><Text accessibilityRole="header" style={label}>Permissions</Text>
+    {account&&<Text style={sub}>{accountMessage('uiSaveDeviceHint',"Your X-Center ID will be saved on the device that started the request.")}</Text>}
+    {review.unsecure&&<Text accessibilityRole="alert" style={label}>{accountMessage('uiUnverifiedDomainHint',"This app’s hosting domain has not been verified.")}</Text>}
+    {review.permissions&&<View style={card}><Text accessibilityRole="header" style={label}>{accountMessage('permissions',"Permissions")}</Text>
       {review.permissions.map(item=>row(item,item.fixed?item.enabled:selected.has(item.key!),value=>toggle(item,value)))}
-      {!!review.sharedEmail&&<Text style={sub}>Email shared with this app: {review.sharedEmail}</Text>}
+      {!!review.sharedEmail&&<Text style={sub}>{accountMessage('uiEmailSharedWithThisApp',"Email shared with this app:")} {review.sharedEmail}</Text>}
     </View>}
     {review.sources?.map(source=><View key={source.name+source.permissions[0]?.key} style={card}>
       <View style={{flexDirection:'row',alignItems:'center',gap:8}}>{icon(source.icon)}<Text style={{...label,flex:1}}>{source.name}</Text></View>
       {source.linked?source.permissions.map(item=>row(item,data.has(item.key!),value=>setData(previous=>change(previous,item.key!,value)))) :
-        <Text style={sub}>Access declined. Link this app to your account first.</Text>}
+        <Text style={sub}>{accountMessage('uiUnlinkedDenied',"Access declined. Link this app to your account first.")}</Text>}
     </View>)}
     {review.emailRequired&&<View style={{...card,flexDirection:'row',borderColor:review.blocked?colors.accent:colors.line}}>
       <Ionicons name="mail-outline" size={20} color={colors.accent}/>
       <View style={{flex:1,gap:6}}>
-        <Text accessibilityRole="header" style={label}>{review.blocked?'No eligible email address':'Email required by this app'}</Text>
+        <Text accessibilityRole="header" style={label}>{review.blocked?accountMessage('uiNoEligibleEmailAddress',"No eligible email address"):accountMessage('uiEmailRequiredByThisApp',"Email required by this app")}</Text>
         {!!review.emailRules?.length&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
           {review.emailRules.map(rule=><Text key={rule} style={{...sub,fontSize:13,paddingHorizontal:7,paddingVertical:3,borderWidth:1,borderColor:colors.line,borderRadius:6}}>{rule}</Text>)}
         </View>}
         {review.blocked&&<>
-          <Text style={sub}>Add and verify an eligible address, then restart authorization from the app.</Text>
+          <Text style={sub}>{accountMessage('uiEligibleAddressHint',"Add and verify an eligible address, then restart authorization from the app.")}</Text>
           <Pressable accessibilityRole="link" onPress={()=>void Linking.openURL(accountHost+'/profile').catch(()=>{})}
             style={({pressed})=>({alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:6,minHeight:44,
               borderColor:colors.line,borderWidth:1,borderRadius:8,paddingHorizontal:9,opacity:pressed?0.7:1})}>
-            <Text style={{color:colors.accent,fontWeight:'700',flexShrink:1}}>Open X-Center ID profile</Text>
+            <Text style={{color:colors.accent,fontWeight:'700',flexShrink:1}}>{accountMessage('uiOpenXCenterIDProfile',"Open X-Center ID profile")}</Text>
             <Ionicons name="open-outline" color={colors.accent} size={16}/>
           </Pressable>
         </>}
       </View>
     </View>}
-    {!review.blocked&&!!review.emailChoices?.length&&<View style={card}><Text accessibilityRole="header" style={label}>Email address to share</Text>
+    {!review.blocked&&!!review.emailChoices?.length&&<View style={card}><Text accessibilityRole="header" style={label}>{accountMessage('uiEmailAddressToShare',"Email address to share")}</Text>
       {review.emailChoices.map(choice=><Pressable key={choice.value} accessibilityRole="radio" accessibilityState={{checked:email===choice.value,disabled:busy}}
         disabled={busy} onPress={()=>setEmail(choice.value)} style={{minHeight:44,flexDirection:'row',gap:8,alignItems:'center'}}>
         <Ionicons name={email===choice.value?'radio-button-on':'radio-button-off'} size={19} color={colors.accent}/><Text style={{...label,flex:1}}>{choice.label}</Text>
@@ -106,10 +107,10 @@ export default function DeviceApprovalReview({review,colors,busy,error,decide}:{
         'confirm-permission':(review.permissions??[]).filter(item=>item.sensitive&&selected.has(item.key!)).map(item=>item.key!),
         email,save_account:save?'yes':undefined,'confirm-unsecure':unsecure?'yes':undefined})}
       style={({pressed})=>({minHeight:46,borderRadius:12,alignItems:'center',justifyContent:'center',backgroundColor:colors.soft,borderWidth:1,borderColor:colors.accent,opacity:pressed||!canApprove ? 0.55 : 1})}>
-      {busy?<ActivityIndicator color={colors.accent}/>:<Text style={{color:colors.accent,fontWeight:'700'}}>Approve sign-in</Text>}
+      {busy?<ActivityIndicator color={colors.accent}/>:<Text style={{color:colors.accent,fontWeight:'700'}}>{accountMessage('uiApproveSignIn',"Approve sign-in")}</Text>}
     </Pressable>
     <Pressable accessibilityRole="button" disabled={busy} onPress={()=>decide({action:'deny'})} style={{minHeight:44,justifyContent:'center',alignItems:'center'}}>
-      <Text style={label}>Decline</Text>
+      <Text style={label}>{accountMessage('frDecline',"Decline")}</Text>
     </Pressable>
   </Animated.View>;
 }

@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {Ionicons} from '@expo/vector-icons';
 import {Pressable,Text,TextInput,View} from 'react-native';
 import {useDialog} from './dialog-model';
@@ -26,14 +27,14 @@ export default function SharingEditor({value,onChange,sources,canPublish,colors}
   }
   return <View style={{gap:14}}>
     {canPublish&&<>
-      <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700',fontSize:17}}>Published collections</Text>
+      <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700',fontSize:17}}>{accountMessage('uiPublishedCollections',"Published collections")}</Text>
       {shared.map((name,index)=><View key={index}>
         {field('Collection '+(index+1),name,next=>onChange({...value,shared:shared.map((item,i)=>i===index?next:item)}),80)}
         {action('Remove collection '+(index+1),()=>onChange({...value,shared:shared.filter((_,i)=>i!==index)}),'trash-outline')}
       </View>)}
-      {action('Add collection',()=>onChange({...value,shared:[...shared,'']}),'add-circle-outline',shared.length>=30)}
+      {action(accountMessage('uiAddCollection',"Add collection"),()=>onChange({...value,shared:[...shared,'']}),'add-circle-outline',shared.length>=30)}
     </>}
-    <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700',fontSize:17}}>Permissions requested from other apps</Text>
+    <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700',fontSize:17}}>{accountMessage('uiPermissionsRequestedFromOtherApps',"Permissions requested from other apps")}</Text>
     {requests.map((request,index)=>{
       const source=sources.find(item=>item.client===request.source);
       return <View key={index} style={{gap:8,padding:12,borderWidth:1,borderColor:colors.muted,borderRadius:12}}>
@@ -42,15 +43,15 @@ export default function SharingEditor({value,onChange,sources,canPublish,colors}
           client=>update(index,{source:client,collection:''})),'apps-outline')}
         {action('Collection · '+(request.collection||'Select'),()=>pick('Collection',source?.collections.map(name=>[name,name])??[],
           collection=>update(index,{collection})),'folder-outline',!source)}
-        {field('Permission name (optional)',request.name??'',name=>update(index,{name}),80)}
-        {field('Title',request.label,label=>update(index,{label}),160)}
-        {field('Description (optional)',request.description??'',description=>update(index,{description}),300)}
+        {field(accountMessage('uiPermissionNameOptional',"Permission name (optional)"),request.name??'',name=>update(index,{name}),80)}
+        {field(accountMessage('uiTitle',"Title"),request.label,label=>update(index,{label}),160)}
+        {field(accountMessage('uiDescriptionOptional',"Description (optional)"),request.description??'',description=>update(index,{description}),300)}
         {action('Icon · '+(sharingIcons.find(([id])=>id===request.icon)?.[1]??'Default'),
           ()=>pick('Icon',[['','Default'],...sharingIcons],icon=>update(index,{icon:(icon||undefined) as SharingRequest['icon']})),'image-outline')}
         {action('Remove permission '+(index+1),()=>onChange({...value,requests:requests.filter((_,i)=>i!==index)}),'trash-outline')}
       </View>;
     })}
-    {action('Add permission',()=>onChange({...value,requests:[...requests,blankRequest()]}),'add-circle-outline',requests.length>=30||!sources.length)}
-    {!sources.length&&<Text style={{color:colors.muted}}>No verified apps currently publish collections this app can request.</Text>}
+    {action(accountMessage('uiAddPermission',"Add permission"),()=>onChange({...value,requests:[...requests,blankRequest()]}),'add-circle-outline',requests.length>=30||!sources.length)}
+    {!sources.length&&<Text style={{color:colors.muted}}>{accountMessage('uiNoPublishedCollections',"No verified apps currently publish collections this app can request.")}</Text>}
   </View>;
 }

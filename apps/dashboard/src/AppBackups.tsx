@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import NativeActionButton from './NativeActionButton';
 import {useEffect,useState} from 'react';
 import {Pressable,Switch,Text,View} from 'react-native';
@@ -21,20 +22,20 @@ export default function AppBackups({offline=false,client,back,token,colors}:{off
     setBusy(true);
     setStatus('');
     try{const result=await work();if(result===false)return;await load();setStatus(success);}
-    catch(error){setStatus(error instanceof Error?error.message:'Backup unavailable.');}
+    catch(error){setStatus(error instanceof Error?error.message:accountMessage('uiBackupUnavailable',"Backup unavailable."));}
     finally{setBusy(false);}
   }
   function button(label:string,action:()=>void,icon?:'archive-outline'|'trash-outline'|'copy-outline'){return <NativeActionButton label={label} onPress={action} colors={colors} disabled={busy} icon={icon} iconOnly={!!icon}/>;}
   return <View style={{gap:12}}>
-    {back&&button('Back to apps',back)}
-    <Text accessibilityRole="header" style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>App backups</Text>
-    {!data&&!status&&<Text style={{color:colors.muted}}>Loading backups…</Text>}
-    {data&&!data.policy&&<Text style={{color:colors.muted}}>This app has not enabled backups.</Text>}
+    {back&&button(accountMessage('uiBackToApps',"Back to apps"),back)}
+    <Text accessibilityRole="header" style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>{accountMessage('uiAppBackups',"App backups")}</Text>
+    {!data&&!status&&<Text style={{color:colors.muted}}>{accountMessage('uiLoadingBackups2',"Loading backups…")}</Text>}
+    {data&&!data.policy&&<Text style={{color:colors.muted}}>{accountMessage('uiThisAppHasNotEnabledBackups',"This app has not enabled backups.")}</Text>}
     {data?.policy&&<>
-      {!offline&&button('Create backup',()=>void run(()=>api(path,{}),'Backup created.'))}
+      {!offline&&button(accountMessage('uiCreateBackup',"Create backup"),()=>void run(()=>api(path,{}),'Backup created.'))}
       <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
-        <Text style={{color:colors.ink,flex:1}}>Allow this app to request backups</Text>
-        <Switch accessibilityLabel="Allow this app to request backups" value={data.allowApp} disabled={busy||offline}
+        <Text style={{color:colors.ink,flex:1}}>{accountMessage('uiAllowThisAppToRequestBackups',"Allow this app to request backups")}</Text>
+        <Switch accessibilityLabel={accountMessage('uiAllowThisAppToRequestBackups',"Allow this app to request backups")} value={data.allowApp} disabled={busy||offline}
           onValueChange={enabled=>void run(()=>api(path+'/permission',{enabled},'PUT'),'Backup permission saved.')}/>
       </View>
     </>}
@@ -42,14 +43,14 @@ export default function AppBackups({offline=false,client,back,token,colors}:{off
       const when=new Date(item.created).toLocaleString();
       return <View key={item.id} style={{flexDirection:'row',alignItems:'center',gap:8,borderColor:colors.line,borderBottomWidth:1}}>
         <View style={{flex:1,minWidth:0,paddingVertical:8}}><Text style={{color:colors.ink,fontWeight:'700'}}>{when}</Text>
-          {item.requested&&<Text style={{color:colors.muted}}>Restore requested by app</Text>}
-          <Text style={{color:colors.muted}}>{(item.selection.records!==null||item.selection.files!=='all')&&'Partial · '}{item.records} records · {item.files} files · {formatBytes(item.bytes)} · Version {item.version}</Text>
-          {button(details===item.id?'Hide backup details':'Backup details',()=>setDetails(details===item.id?null:item.id))}
+          {item.requested&&<Text style={{color:colors.muted}}>{accountMessage('uiRestoreRequestedByApp',"Restore requested by app")}</Text>}
+          <Text style={{color:colors.muted}}>{(item.selection.records!==null||item.selection.files!=='all')&&'Partial · '}{item.records} {accountMessage('uiRecords',"records ·")} {item.files} {accountMessage('uiFiles',"files ·")} {formatBytes(item.bytes)} · Version {item.version}</Text>
+          {button(details===item.id?accountMessage('uiHideBackupDetails',"Hide backup details"):accountMessage('uiBackupDetails',"Backup details"),()=>setDetails(details===item.id?null:item.id))}
           {details===item.id&&[['Backup ID',item.id],['SHA-256',item.sha256]].map(([label,value])=>value&&<View key={label} style={{flexDirection:'row',alignItems:'center',gap:4}}>
             <View style={{minWidth:0,flex:1}}><Text style={{color:colors.muted}}>{label}</Text><Text selectable style={{color:colors.ink}}>{value}</Text></View>
             {button('Copy '+label,()=>void Clipboard.setStringAsync(value).then(copied=>setStatus(copied?label+' copied.':'Could not copy '+label+'.')).catch(()=>setStatus('Could not copy '+label+'.')),'copy-outline')}
           </View>)}</View>
-        {!offline&&item.requested&&button('Dismiss request',()=>void run(()=>api(path+'/'+item.id+'/dismiss',{}),'Restore request dismissed.'))}
+        {!offline&&item.requested&&button(accountMessage('uiDismissRequest',"Dismiss request"),()=>void run(()=>api(path+'/'+item.id+'/dismiss',{}),'Restore request dismissed.'))}
         {!offline&&canRestore(data.policy,item)&&button('Restore backup from '+when,()=>dialog('Restore this backup?',
           'This restores the included records and files. Data outside the backup scope stays in place.',[
             {text:'Cancel',style:'cancel'},{text:'Restore',style:'destructive',onPress:()=>void run(async()=>{
@@ -62,7 +63,7 @@ export default function AppBackups({offline=false,client,back,token,colors}:{off
         ]),'trash-outline')}
       </View>;
     })}
-    {data&&!data.snapshots.length&&<Text style={{color:colors.muted}}>No backups yet.</Text>}
+    {data&&!data.snapshots.length&&<Text style={{color:colors.muted}}>{accountMessage('uiNoBackupsYet',"No backups yet.")}</Text>}
     {status&&<Text accessibilityLiveRegion="polite" style={{color:colors.ink}}>{status}</Text>}
   </View>;
 }

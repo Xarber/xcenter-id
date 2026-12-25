@@ -1,4 +1,4 @@
-# Translation audit · 20 December 2026
+# Translation audit · 25 December 2026
 
 AUTHN-346 called for a translation audit. The six account catalogs (`apps/dashboard/src/account-locale.ts`) must already contain every English key at typecheck time. This audit counts the user-facing English that bypasses the catalogs entirely.
 
@@ -14,7 +14,7 @@ The scanner uses the TypeScript compiler API. It reports:
 - JSX text
 - display attributes (`title`, `placeholder`, `aria-label`, `accessibilityLabel`, `alt`, `label`, `accessibilityHint`)
 - string conditionals rendered in JSX
-- the first argument of common UI helpers (`button`, `paragraph`, `report`, `setStatus`, `setError`, `confirm`, `showDialog` and similar)
+- the first argument of common UI helpers (`action`, `button`, `paragraph`, `report`, `setStatus`, `setError`, `confirm`, `showDialog` and similar)
 
 Anything inside `accountMessage(...)` is skipped. Text built by string concatenation is not detected, so treat the counts as a floor.
 
@@ -32,108 +32,15 @@ Anything inside `accountMessage(...)` is skipped. Text built by string concatena
 - After the fifth batch: 1414 strings in 89 of 125 screens.
 - **Sixth batch** (developer and administration): 253 keys (`dp*`, `dd*`, `au*`) for the web and phone developer portals, the developer documentation page and web account administration. The portals and `AdminUsers.web.tsx` report 0. `DeveloperDocumentation.web.tsx` reports 6, all intentional (code blocks and labels naming untranslated settings).
 - After the sixth batch: 1133 strings in 86 of 125 screens.
-- **Now:** 1151 strings in 87 of 131 screens. The rise from 1133 is all in `DirectoryPage.tsx` (18), the new calendar and contacts editor, which arrived untranslated; PR #20 translates it. No translated screen regressed.
+- The 20 December pass left 1,151 hits across 87 of 131 screens. Subsequent calendar work reduced this to 1,128 hits across 85 of 137 screens before the 25 December pass.
+- On 25 December the dashboard began using the six catalogs for 1,107 previously flagged occurrences, including Internet Accounts, app credentials, developer controls, service storage, media, file actions and mail. The expanded scanner found another 79 native action labels. All now use the same catalogs. The audit excludes code samples, CSS classes, autofill tokens and product/protocol names. Their literal values must stay intact.
 
-Every new key has all six languages and is covered by `account-locale.test.mjs`, which requires a real translation and preserved `{placeholders}`. Keys where one language legitimately keeps the English word (such as "Passkey" in German) are left out of that check.
+## Current evidence
 
-## Remaining by screen
+The updated scanner reports zero unmatched static strings in its supported patterns in 137 screens. The 651 additional keys cover English, Italian, Spanish, French, German and Portuguese. TypeScript validates the catalog structure. The dashboard tests also check nonempty messages, placeholder preservation and representative translations. Release summary copy uses complete sentences so translators can position counts and versions naturally.
 
-| Screen | Strings |
-| --- | ---: |
-| `MailPage.web.tsx` | 58 |
-| `MailboxList.web.tsx` | 45 |
-| `AppFileContainer.web.tsx` | 41 |
-| `ApplicationStorage.web.tsx` | 38 |
-| `ProfilePage.web.tsx` | 38 |
-| `SecureFolderDialog.web.tsx` | 37 |
-| `SdkReference.web.tsx` | 33 |
-| `NativeAdminUsers.tsx` | 32 |
-| `App.web.tsx` | 29 |
-| `LiveAccount.web.tsx` | 29 |
-| `AccountSections.web.tsx` | 25 |
-| `ApplicationStorage.tsx` | 24 |
-| `MediaPlayer.web.tsx` | 24 |
-| `FinderApproval.web.tsx` | 23 |
-| `OfflineMusicHome.tsx` | 23 |
-| `SharingEditor.web.tsx` | 23 |
-| `IncomingEmail.web.tsx` | 22 |
-| `Support.web.tsx` | 22 |
-| `ReleaseNotes.web.tsx` | 21 |
-| `DeveloperAppAccess.web.tsx` | 20 |
-| `MediaEditor.web.tsx` | 19 |
-| `SignInQr.web.tsx` | 19 |
-| `DirectoryPage.tsx` | 18 |
-| `EncryptionDocumentation.web.tsx` | 18 |
-| `AppFileContainer.tsx` | 17 |
-| `ReleaseNotes.tsx` | 17 |
-| `AppBackups.web.tsx` | 16 |
-| `DeviceApprovalReview.tsx` | 16 |
-| `OfflineDownloadsHome.web.tsx` | 16 |
-| `UsernameChange.web.tsx` | 16 |
-| `AppBackups.tsx` | 15 |
-| `NativeAdminInventory.tsx` | 15 |
-| `MailClients.web.tsx` | 14 |
-| `MediaEditor.tsx` | 14 |
-| `DeveloperIdentity.web.tsx` | 13 |
-| `DeviceSignIn.tsx` | 13 |
-| `LyricsPanel.web.tsx` | 13 |
-| `MailClients.tsx` | 13 |
-| `AdminStorageDefaults.web.tsx` | 11 |
-| `SharingSettings.web.tsx` | 11 |
-| `AppConfiguration.web.tsx` | 10 |
-| `IncomingEmail.tsx` | 10 |
-| `MediaPlayer.tsx` | 10 |
-| `DavSettings.web.tsx` | 9 |
-| `IncomingFileShare.tsx` | 9 |
-| `NativeFileStack.tsx` | 9 |
-| `NativePdfPreview.tsx` | 9 |
-| `NativeSupport.tsx` | 9 |
-| `PermissionsPage.web.tsx` | 9 |
-| `AdminSearch.web.tsx` | 8 |
-| `PublicProfile.web.tsx` | 8 |
-| `ReleaseSummary.web.tsx` | 8 |
-| `AdminStorageVolumes.web.tsx` | 7 |
-| `AppConfiguration.tsx` | 7 |
-| `SlideEditor.tsx` | 7 |
-| `AccountActivity.web.tsx` | 6 |
-| `AdminSearch.tsx` | 6 |
-| `ContainerPreferences.tsx` | 6 |
-| `DavSettings.tsx` | 6 |
-| `DeveloperDocumentation.web.tsx` | 6 |
-| `SharingEditor.tsx` | 6 |
-| `AccountActivity.tsx` | 5 |
-| `LinkedAppPermissions.tsx` | 5 |
-| `LinkedAppPermissions.web.tsx` | 5 |
-| `ListPages.tsx` | 5 |
-| `Reauthenticate.web.tsx` | 5 |
-| `AdminStorageDefaults.tsx` | 4 |
-| `App.tsx` | 4 |
-| `ContainerPreferences.web.tsx` | 4 |
-| `Landing.tsx` | 4 |
-| `ListPages.web.tsx` | 4 |
-| `LyricsPanel.tsx` | 4 |
-| `PublicProfile.tsx` | 4 |
-| `DesktopEnrollment.web.tsx` | 3 |
-| `LibraryModel.tsx` | 3 |
-| `AccountSwitcher.web.tsx` | 2 |
-| `LibraryViewer.web.tsx` | 2 |
-| `MusicIndicator.tsx` | 2 |
-| `TrustBadges.tsx` | 2 |
-| `DownloadMark.tsx` | 1 |
-| `HostedDataPermissions.tsx` | 1 |
-| `LiveAccount.tsx` | 1 |
-| `NativeFileDrop.tsx` | 1 |
-| `NativeUpdateDiagnostics.tsx` | 1 |
-| `Skeleton.web.tsx` | 1 |
-| `SpreadsheetGrid.tsx` | 1 |
-| `WebBuildRevision.tsx` | 1 |
+The 25 December run passed the dashboard type check and 187 tests. Chrome exercised release summaries, items, friend links, offline reconnect, offline navigation and saved workbooks. Calendar and contact editing passed at desktop width in English and at 375 px in German.
 
-## Suggested order
+## Limits
 
-1. ~~Sign-in, navigation and account chrome in `App.web.tsx` and `App.tsx`.~~ Done, except developer tools in those files. Passkey management and the introduction slides followed in the third batch.
-2. Files: ~~library viewers (`LibraryViewer*`)~~ and ~~the web file browser (`AccountSections.web.tsx`, `DestinationPicker*`, `LibraryDocument*`)~~ done; still `AppFileContainer*`, `SecureFolderDialog.web.tsx`, `MediaPlayer*`, `MediaEditor*`, `SharingEditor*` and `ListPages*`.
-3. Mail (`MailPage.web.tsx`, `MailboxList.web.tsx`, `IncomingEmail*`).
-4. ~~Native sections (`NativeSections.tsx`)~~ done in the fifth batch.
-5. Administration and developer documentation: ~~developer portals, developer documentation and web account administration~~ done in the sixth batch; still `SdkReference.web.tsx`, `EncryptionDocumentation.web.tsx`, `NativeAdminUsers.tsx` and the admin storage and search screens.
-
-Server error messages shown verbatim by the dashboard are a separate localization task.
+This scan does not prove complete localization. Runtime strings assembled from variables, labels in arrays, translated release bodies, device prompts and free-form API errors need separate checks. Test long translated labels, voice output and truncation on installed clients before marking the native screens verified.

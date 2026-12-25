@@ -130,7 +130,7 @@ export default function NativeUpdateDiagnostics({
       fontWeight:'700',
       letterSpacing:0.8
     }}>
-      APPLICATION &amp; UPDATES
+      {accountMessage('uiAPPLICATIONUPDATES',"APPLICATION & UPDATES")}
     </Text>
 
     <View style={{

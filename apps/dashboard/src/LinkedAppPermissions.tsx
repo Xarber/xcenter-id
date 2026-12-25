@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {accountMessage as t} from './account-locale';
 import HostedDataPermissions from './HostedDataPermissions';
 import { useConfirmDialog } from './dialog-model';
@@ -33,14 +34,14 @@ export default function LinkedAppPermissions({client, token, colors,offline}: {
     setBusy(true);
     setError('');
     try { setItems((await nativeRequest(path, token, {scope, enabled, confirmed}, 'PUT')).permissions);reload(n=>n+1); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not update permission.'); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : accountMessage('uiCouldNotUpdatePermission',"Could not update permission.")); }
     finally { setBusy(false); }
   }
 
   const rows = (permissions: LinkedPermission[]) => permissions.map(item => <View key={item.scope} style={{flexDirection:'row',alignItems:'center',gap:12}}>
       <View style={{flex:1,gap:3}}><Text style={{color:colors.ink}}>{permissionLabel(item.scope)}</Text>
         {!!permissionDescription(item)&&<Text style={{color:colors.muted}}>{permissionDescription(item)}</Text>}</View>
-      {item.required ? (item.enabled&&<Ionicons name="checkmark" size={21} color={colors.accent} accessibilityLabel="Allowed"/>) :
+      {item.required ? (item.enabled&&<Ionicons name="checkmark" size={21} color={colors.accent} accessibilityLabel={accountMessage('uiAllowed',"Allowed")}/>) :
         <Switch accessibilityLabel={permissionLabel(item.scope)} value={item.enabled}
           disabled={busy||offline||!item.enabled&&!item.canEnable} onValueChange={enabled=>void change(item.scope,enabled)}/>}
     </View>);
@@ -52,7 +53,7 @@ export default function LinkedAppPermissions({client, token, colors,offline}: {
       <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{t('permAdmin','Administrative App Permissions')}</Text>
       {rows(administrative)}
     </View>}
-    {!items&&!error&&<Text style={{color:colors.muted}}>Loading sign-in permissions…</Text>}
+    {!items&&!error&&<Text style={{color:colors.muted}}>{accountMessage('uiLoadingSignInPermissions',"Loading sign-in permissions…")}</Text>}
     {!!error&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{error}</Text>}
   </View><HostedDataPermissions key={generation} token={token} colors={colors} client={client} offline={offline}/></>;
 }

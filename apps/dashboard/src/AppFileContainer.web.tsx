@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {useEffect,useRef,useState,type PointerEvent,type MouseEvent} from 'react';
 import Skeleton from './Skeleton.web';
 import LibraryViewer from './LibraryViewer.web';
@@ -52,20 +53,20 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
 
   function folderIcon(item:ContainerFolder){
     switch(item.kind){
-      case 'photos':return <PhotoIcon size={18} aria-label="Photo library"/>;
-      case 'music':return <Music size={18} aria-label="Music library"/>;
-      case 'recordings':return <Mic size={18} aria-label="Recordings library"/>;
-      case 'notes':return <FileText size={18} aria-label="Notes library"/>;
-      case 'pdfs':return <BookOpen size={18} aria-label="PDF library"/>;
-      case 'code':return <Code2 size={18} aria-label="Code library"/>;
-      case 'zip':return <Archive size={18} aria-label="ZIP library"/>;
-      case 'library':return <Library size={18} aria-label="Library"/>;
+      case 'photos':return <PhotoIcon size={18} aria-label={accountMessage('libPhotos',"Photo library")}/>;
+      case 'music':return <Music size={18} aria-label={accountMessage('libMusic',"Music library")}/>;
+      case 'recordings':return <Mic size={18} aria-label={accountMessage('libRecordings',"Recordings library")}/>;
+      case 'notes':return <FileText size={18} aria-label={accountMessage('libNotes',"Notes library")}/>;
+      case 'pdfs':return <BookOpen size={18} aria-label={accountMessage('libPdfs',"PDF library")}/>;
+      case 'code':return <Code2 size={18} aria-label={accountMessage('libCode',"Code library")}/>;
+      case 'zip':return <Archive size={18} aria-label={accountMessage('libZip',"ZIP library")}/>;
+      case 'library':return <Library size={18} aria-label={accountMessage('libLibrary',"Library")}/>;
       default:return <Folder size={18}/>;
     }
   }
   return <section className="xc-card xc-pad xc-stack">
-    <nav className="xc-actions xc-file-path" aria-label="Current folder">
-      {back?<button className="xc-button xc-secondary" type="button" onClick={back}>Back to storage</button>:<a href="/files">Your files</a>}
+    <nav className="xc-actions xc-file-path" aria-label={accountMessage('fiCurrentFolder',"Current folder")}>
+      {back?<button className="xc-button xc-secondary" type="button" onClick={back}>{accountMessage('uiBackToStorage',"Back to storage")}</button>:<a href="/files">{accountMessage('fiYourFiles',"Your files")}</a>}
       {(collection||folderId) && <button className="xc-button xc-secondary" type="button" disabled={loading} onClick={() => {setCollection('');setFolderId(null);}}>{app.name}</button>}
       {!collection&&files?.breadcrumbs?.map(crumb=><button key={crumb.id} className="xc-button xc-secondary" type="button" onClick={()=>setFolderId(crumb.id)}>{crumb.name}</button>)}
     </nav>
@@ -88,31 +89,31 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
           read:(offset,size)=>fileAsBase64(source.slice(offset,offset+size))})),folderId,api,reload,edits.report,
           source=>({path:filePath+'/uploads',body:{name:source.name,size:source.size,folder:folderId}}));
       }}/>
-      <button className="xc-button xc-secondary" type="button" onClick={()=>uploadPicker.current?.click()}><Upload size={16}/> Upload here</button>
+      <button className="xc-button xc-secondary" type="button" onClick={()=>uploadPicker.current?.click()}><Upload size={16}/> {accountMessage('uiUploadHere',"Upload here")}</button>
       {files.canCreate&&<>
-        <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setFolderDraft({name:'',parent:folderId})}>New folder</button>
-        <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setFolderDraft({name:'',parent:folderId,library:true})}>New library</button>
+        <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setFolderDraft({name:'',parent:folderId})}>{accountMessage('fiNewFolder',"New folder")}</button>
+        <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setFolderDraft({name:'',parent:folderId,library:true})}>{accountMessage('uiNewLibrary',"New library")}</button>
       </>}
     </div>}
     {!collection&&edits.moving&&<div className="xc-actions">
       <span>{'Moving '+edits.moving.name}</span>
       {(edits.moving.directory?files?.canCreate:files?.canUpload)&&edits.moving.parent!==folderId&&edits.moving.id!==folderId&&
-        <button className="xc-button xc-primary" type="button" disabled={edits.busy} onClick={()=>void edits.moveHere(folderId)}>Move here</button>}
-      <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setMoving(undefined)}>Cancel move</button>
+        <button className="xc-button xc-primary" type="button" disabled={edits.busy} onClick={()=>void edits.moveHere(folderId)}>{accountMessage('dpMoveHere',"Move here")}</button>}
+      <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setMoving(undefined)}>{accountMessage('uiCancelMove',"Cancel move")}</button>
     </div>}
     {edits.folderDraft&&<form className="xc-inline-form" onSubmit={event=>{event.preventDefault();edits.saveFolder();}}>
-      <label>Folder name<input required maxLength={160} value={edits.folderDraft.name} onChange={event=>{
+      <label>{accountMessage('fiFolderName',"Folder name")}<input required maxLength={160} value={edits.folderDraft.name} onChange={event=>{
         if(edits.folderDraft)edits.setFolderDraft({...edits.folderDraft,name:event.currentTarget.value});
       }}/></label>
-      <button className="xc-button xc-primary" disabled={edits.busy}>Save folder</button>
-      <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setFolderDraft(undefined)}>Cancel</button>
+      <button className="xc-button xc-primary" disabled={edits.busy}>{accountMessage('nfSaveFolder',"Save folder")}</button>
+      <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setFolderDraft(undefined)}>{accountMessage('cancel',"Cancel")}</button>
     </form>}
     {transfers.rows.map(row=><div key={row.key} className="xc-actions" role="status">
-      <span>{row.finishing?'Saving':'Uploading'} {row.name}</span>
+      <span>{row.finishing?accountMessage('uiSaving',"Saving"):accountMessage('uiUploading',"Uploading")} {row.name}</span>
       <progress value={row.sent} max={Math.max(1,row.size)} aria-label={'Uploading '+row.name}/>
-      <button type="button" className="xc-button xc-secondary" disabled={row.finishing} onClick={()=>transfers.cancel(row.key)}>Cancel</button>
+      <button type="button" className="xc-button xc-secondary" disabled={row.finishing} onClick={()=>transfers.cancel(row.key)}>{accountMessage('cancel',"Cancel")}</button>
     </div>)}
-    <p>{service?'Service storage':'App folder'} · {formatBytes(service?app.bytes:app.visibleBytes??app.bytes)}</p>
+    <p>{service?accountMessage('uiServiceStorage',"Service storage"):accountMessage('uiAppFolder',"App folder")} · {formatBytes(service?app.bytes:app.visibleBytes??app.bytes)}</p>
     {!collection&&anyLibrary&&folderKind&&folderKind!=='photos'&&<LibraryViewer kind={folderKind} items={files?.files??[]}
       mediaBase={'/account/'+filePath} apiPrefix={filePath} canEdit={false}
       onMove={!service&&files?.canUpload?item=>edits.setMoving({...item,parent:folderId,directory:false}):undefined}
@@ -124,33 +125,33 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
 
     {app.canManage&&!service&&!folderId&&draft&&<form className="xc-stack" onSubmit={event=>{event.preventDefault();void editor.submit();}}>
       {!draft.revision&&<>
-        <label>Collection<input value={draft.collection} onChange={event=>setDraft({...draft,collection:event.currentTarget.value})} required maxLength={80}/></label>
-        <label>Record ID<input value={draft.id} onChange={event=>setDraft({...draft,id:event.currentTarget.value})} required maxLength={80}/></label>
+        <label>{accountMessage('uiCollection',"Collection")}<input value={draft.collection} onChange={event=>setDraft({...draft,collection:event.currentTarget.value})} required maxLength={80}/></label>
+        <label>{accountMessage('uiRecordID',"Record ID")}<input value={draft.id} onChange={event=>setDraft({...draft,id:event.currentTarget.value})} required maxLength={80}/></label>
       </>}
-      <label>JSON data<textarea rows={8} value={draft.json} onChange={event=>setDraft({...draft,json:event.currentTarget.value})}/></label>
+      <label>{accountMessage('uiJSONData',"JSON data")}<textarea rows={8} value={draft.json} onChange={event=>setDraft({...draft,json:event.currentTarget.value})}/></label>
       <div className="xc-actions">
-        <button className="xc-button xc-primary" disabled={busy}>Save record</button>
-        <button className="xc-button xc-secondary" type="button" disabled={busy} onClick={()=>setDraft(undefined)}>Cancel</button>
+        <button className="xc-button xc-primary" disabled={busy}>{accountMessage('uiSaveRecord',"Save record")}</button>
+        <button className="xc-button xc-secondary" type="button" disabled={busy} onClick={()=>setDraft(undefined)}>{accountMessage('cancel',"Cancel")}</button>
         {!!draft.revision&&<button className="xc-button xc-secondary" type="button" disabled={busy} onClick={async()=>{
           if(await confirmAction('Permanently remove this record?'))void editor.submit(true);
-        }}>Remove record</button>}
+        }}>{accountMessage('uiRemoveRecord',"Remove record")}</button>}
       </div>
     </form>}
     {edits.rename&&<form className="xc-inline-form" onSubmit={event=>{
       event.preventDefault();
       if(edits.rename)void edits.change(edits.rename.file,'PUT',{name:edits.rename.name});
     }}>
-      <label>File name<input required maxLength={160} value={edits.rename.name} onChange={event=>{
+      <label>{accountMessage('lvFileName',"File name")}<input required maxLength={160} value={edits.rename.name} onChange={event=>{
         if(edits.rename)edits.setRename({...edits.rename,name:event.target.value});
       }}/></label>
-      <button className="xc-button xc-primary" disabled={edits.busy}>Save name</button>
-      <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setRename(undefined)}>Cancel</button>
+      <button className="xc-button xc-primary" disabled={edits.busy}>{accountMessage('fiSaveName',"Save name")}</button>
+      <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setRename(undefined)}>{accountMessage('cancel',"Cancel")}</button>
     </form>}
     {editor.message&&<p role="status">{editor.message}</p>}
     {!specializedLibrary&&<>
-    <table className="xc-file-table"><thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col"><span className="xc-sr">Actions</span></th></tr></thead>
+    <table className="xc-file-table"><thead><tr><th scope="col">{accountMessage('fiName',"Name")}</th><th scope="col">{accountMessage('lvSize',"Size")}</th><th scope="col"><span className="xc-sr">{accountMessage('fiActions',"Actions")}</span></th></tr></thead>
       <tbody>
-        {app.canManage&&!service&&!folderId&&<tr><td colSpan={3}><button className="xc-file-new" type="button" disabled={busy} onClick={()=>editor.create(collection)}><Plus size={18}/> New record</button></td></tr>}
+        {app.canManage&&!service&&!folderId&&<tr><td colSpan={3}><button className="xc-file-new" type="button" disabled={busy} onClick={()=>editor.create(collection)}><Plus size={18}/> {accountMessage('uiNewRecord',"New record")}</button></td></tr>}
         {!collection&&files?.folders?.map(item=><tr key={item.id}><td>
           <button className="xc-file-name" style={{background:'none',border:0,cursor:'pointer'}} type="button" onClick={()=>setFolderId(item.id)}>{folderIcon(item)}<strong>{item.name}</strong>{item.kind&&<small style={{color:'var(--muted)',marginLeft:6}}>{libraryLabel(item.kind)}</small>}</button>
         </td><td>{formatBytes(item.size??0)}</td><td>{!service&&item.editable&&
@@ -197,10 +198,10 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
       </tbody>
     </table>
     </>}
-    {folder?.nextCursor && <button className="xc-button xc-secondary" disabled={loading} onClick={() => void more()}>Load more</button>}
-    {!collection&&files?.nextCursor&&<button className="xc-button xc-secondary" onClick={()=>void moreFiles()}>Load more files</button>}
-    {!loading&&!specializedLibrary&&!folder?.collections.length&&!folder?.records.length&&(collection||files&&!files.files.length&&!(files.folders?.length))&&<p>This folder is empty.</p>}
-    {(loading||!collection&&!files&&!failure) && <Skeleton kind="files" card={false} label="Loading folder"/>}
+    {folder?.nextCursor && <button className="xc-button xc-secondary" disabled={loading} onClick={() => void more()}>{accountMessage('uiLoadMore',"Load more")}</button>}
+    {!collection&&files?.nextCursor&&<button className="xc-button xc-secondary" onClick={()=>void moreFiles()}>{accountMessage('uiLoadMoreFiles',"Load more files")}</button>}
+    {!loading&&!specializedLibrary&&!folder?.collections.length&&!folder?.records.length&&(collection||files&&!files.files.length&&!(files.folders?.length))&&<p>{accountMessage('fiFolderEmpty',"This folder is empty.")}</p>}
+    {(loading||!collection&&!files&&!failure) && <Skeleton kind="files" card={false} label={accountMessage('uiLoadingFolder',"Loading folder")}/>}
     {(error||failure||edits.failure) && <p role="alert">{error||failure||edits.failure}</p>}
   </section>;
 }

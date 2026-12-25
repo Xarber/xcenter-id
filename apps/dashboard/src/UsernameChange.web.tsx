@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import ListPages from './ListPages.web';
 import {useListPage} from './list-page';
 import { IconAction } from './AdminUsers.web';
@@ -25,16 +26,16 @@ export function UsernameChange() {
     return cancel;
   },[]);
   return <section className="xc-card xc-pad xc-stack">
-    <h2>Username change</h2>
-    <p>Confirm the request here, then wait for an administrator to approve it. Approval changes your X-Center mailbox address.</p>
+    <h2>{accountMessage('nfUsernameChange',"Username change")}</h2>
+    <p>{accountMessage('uiConfirmUsernameHint',"Confirm the request here, then wait for an administrator to approve it. Approval changes your X-Center mailbox address.")}</p>
     {request?<div className="xc-stack"><strong>@{request.proposed}</strong>
-      <p>{request.confirmed?'Waiting for administrator approval.':'Waiting for your confirmation.'}</p>
-      <div className="xc-actions">{!request.confirmed&&<button className="xc-button xc-primary" disabled={busy} onClick={()=>change('confirm')}>Confirm request</button>}
-        <button className="xc-button xc-secondary" disabled={busy} onClick={()=>change('cancel')}>Cancel request</button></div>
+      <p>{request.confirmed?accountMessage('uiWaitingForAdministratorApproval',"Waiting for administrator approval."):accountMessage('uiWaitingForYourConfirmation',"Waiting for your confirmation.")}</p>
+      <div className="xc-actions">{!request.confirmed&&<button className="xc-button xc-primary" disabled={busy} onClick={()=>change('confirm')}>{accountMessage('nfConfirmRequest',"Confirm request")}</button>}
+        <button className="xc-button xc-secondary" disabled={busy} onClick={()=>change('cancel')}>{accountMessage('nfCancelRequest',"Cancel request")}</button></div>
     </div>:<form className="xc-inline-form" onSubmit={event=>{event.preventDefault();change('request');}}>
-      <label>New username<input required pattern={String.raw`[A-Za-z0-9._\-]{3,24}`} maxLength={24} autoComplete="off"
+      <label>{accountMessage('nfNewUsername',"New username")}<input required pattern={String.raw`[A-Za-z0-9._\-]{3,24}`} maxLength={24} autoComplete="off"
         value={name} onChange={event=>setName(event.target.value)}/></label>
-      <button className="xc-button xc-secondary" disabled={busy}>Request change</button>
+      <button className="xc-button xc-secondary" disabled={busy}>{accountMessage('nfRequestChange',"Request change")}</button>
     </form>}
     {status&&<p role="status">{status}</p>}
   </section>;
@@ -52,18 +53,18 @@ export function AdminUsernameChanges({refreshAccounts}:{refreshAccounts:()=>Prom
   }
   useEffect(()=>{run(load);},[]);
   return <section id="username-requests" className="xc-card xc-pad xc-stack">
-    <h2>Username requests</h2>
-    <IconAction label="Refresh username requests" disabled={busy} onClick={()=>run(load)}><RefreshCw size={20}/></IconAction>
-    {!requests.length&&!busy&&<p>No confirmed requests.</p>}
+    <h2>{accountMessage('nfUsernameRequests',"Username requests")}</h2>
+    <IconAction label={accountMessage('uiRefreshUsernameRequests',"Refresh username requests")} disabled={busy} onClick={()=>run(load)}><RefreshCw size={20}/></IconAction>
+    {!requests.length&&!busy&&<p>{accountMessage('nfNoConfirmed',"No confirmed requests.")}</p>}
     {requests.slice(page.start,page.end).map(request=><div key={request.id} className="xc-list-row">
       <strong>@{request.previous} → @{request.proposed}</strong>
-      <div className="xc-actions">{(['approve','reject'] as const).map(action=><IconAction label={action==='approve'?'Approve change':'Decline request'}
+      <div className="xc-actions">{(['approve','reject'] as const).map(action=><IconAction label={action==='approve'?accountMessage('nfApproveChange',"Approve change"):accountMessage('nfDeclineRequest',"Decline request")}
         key={action} disabled={busy} onClick={()=>run(async()=>{
           await api('admin/username-changes',{id:request.id,action});await Promise.all([load(),refreshAccounts()]);
-          setStatus(action==='approve'?'Username changed.':'Request declined.');
+          setStatus(action==='approve'?accountMessage('nfUsernameChanged',"Username changed."):accountMessage('nfRequestDeclined',"Request declined."));
         })}>{action==='approve'?<Check size={20}/>:<X size={20}/>}</IconAction>)}</div>
     </div>)}
-    <ListPages state={page} label="Username requests"/>
+    <ListPages state={page} label={accountMessage('nfUsernameRequests',"Username requests")}/>
     {status&&<p role="status">{status}</p>}
   </section>;
 }

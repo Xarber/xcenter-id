@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
@@ -32,7 +33,7 @@ export default function DeviceSignIn({token,colors,openReview,active}: {token:st
       const request=review.pathname==='/device'?{code:review.searchParams.get('code')}:{target:review.pathname};
       openReview(await nativeRequest('device/review',token,request));
     }
-    catch(error) { setStatus(error instanceof Error?error.message:'Could not load this sign-in request.'); }
+    catch(error) { setStatus(error instanceof Error?error.message:accountMessage('uiCouldNotLoadThisSignInRequest',"Could not load this sign-in request.")); }
     finally { opening.current = false;setBusy(false); }
   }
 
@@ -40,24 +41,24 @@ export default function DeviceSignIn({token,colors,openReview,active}: {token:st
     if (!permission?.granted) {
       try {
         if (!(await requestPermission()).granted) {
-          setStatus('Camera access is unavailable. You can still enter the code.');
+          setStatus(accountMessage('uiCameraAccessFailed',"Camera access is unavailable. You can still enter the code."));
           return;
         }
-      } catch { setStatus('Could not open the camera. Enter the code instead.'); return; }
+      } catch { setStatus(accountMessage('uiCameraOpenFailed',"Could not open the camera. Enter the code instead.")); return; }
     }
     setStatus('');
     setScanning(true);
   }
 
   return <View style={{gap:14}}>
-    <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>Sign in on another device</Text>
-    <Text style={{color:colors.muted}}>Use the code shown on the other device to approve an account or app sign-in.</Text>
+    <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{accountMessage('shOtherDevice',"Sign in on another device")}</Text>
+    <Text style={{color:colors.muted}}>{accountMessage('uiDeviceCodeHint',"Use the code shown on the other device to approve an account or app sign-in.")}</Text>
     {active&&scanning ? <>
       <CameraView zoom={zoom} style={{height:240,borderRadius:16,overflow:'hidden'}} barcodeScannerSettings={{barcodeTypes:['qr']}}
         onBarcodeScanned={({data})=>{
           const url=deviceSignInUrl(data,accountHost);
           if (url) void open(url);
-          else setStatus('Scan the X-Center ID QR code shown on your device.');
+          else setStatus(accountMessage('uiScanQrHint',"Scan the X-Center ID QR code shown on your device."));
         }}/>
       <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>
         {[{label:'1×',value:0},{label:'Closer',value:0.18},{label:'Closest',value:0.35}].map(level=>
@@ -68,9 +69,9 @@ export default function DeviceSignIn({token,colors,openReview,active}: {token:st
             <Text style={{color:colors.accent,fontWeight:'700'}}>{level.label}</Text>
           </Pressable>)}
       </View>
-      {action('Close scanner',()=>{setScanning(false);setStatus('');})}
-    </> : action('Scan QR code',()=>void scan())}
-    <Text style={{color:colors.ink,fontWeight:'700'}}>Enter a device code</Text>
+      {action(accountMessage('uiCloseScanner',"Close scanner"),()=>{setScanning(false);setStatus('');})}
+    </> : action(accountMessage('uiScanQRCode',"Scan QR code"),()=>void scan())}
+    <Text style={{color:colors.ink,fontWeight:'700'}}>{accountMessage('dvEnterCode',"Enter a device code")}</Text>
     <View style={{flexDirection:'row',gap:6,maxWidth:350}}>
       {characters.map((character,index)=><TextInput key={index}
         ref={input=>{inputs.current[index]=input;}} accessibilityLabel={`Character ${index+1} of 6`}
@@ -98,7 +99,7 @@ export default function DeviceSignIn({token,colors,openReview,active}: {token:st
     </View>
     <Pressable accessibilityRole="button" disabled={busy||!isDeviceCode(code)} onPress={()=>void open(accountHost+'/device?code='+code)}
       style={({pressed})=>({minHeight:44,justifyContent:'center',paddingHorizontal:12,borderRadius:12,backgroundColor:colors.soft,opacity:pressed||!isDeviceCode(code)?0.55:1})}>
-      {busy?<ActivityIndicator color={colors.accent}/>:<Text style={{color:colors.accent,fontWeight:'700'}}>Review sign-in</Text>}
+      {busy?<ActivityIndicator color={colors.accent}/>:<Text style={{color:colors.accent,fontWeight:'700'}}>{accountMessage('uiReviewSignIn',"Review sign-in")}</Text>}
     </Pressable>
     {!!status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}
   </View>;
@@ -117,15 +118,15 @@ export function NativeDeviceReview({review,token,colors,close}:{review:DeviceRev
     try{
       const result=await nativeRequest('device/review',token,{...decision,review:review.review});
       setResolved(result.approved);
-    }catch(error){setStatus(error instanceof Error?error.message:'Could not complete this request.');}
+    }catch(error){setStatus(error instanceof Error?error.message:accountMessage('uiCouldNotCompleteThisRequest',"Could not complete this request."));}
     finally{submitting.current=false;setBusy(false);}
   }
   if(resolved===null)return <DeviceApprovalReview review={review} colors={colors} busy={busy} error={status} decide={value=>void decide(value)}/>;
   return <View style={{gap:14}}>
-    <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700',fontSize:22}}>{resolved?'Sign-in approved':'Sign-in declined'}</Text>
-    {resolved&&<Text style={{color:colors.muted}}>Return to the device where you started.</Text>}
+    <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700',fontSize:22}}>{resolved?accountMessage('uiSignInApproved',"Sign-in approved"):accountMessage('uiSignInDeclined',"Sign-in declined")}</Text>
+    {resolved&&<Text style={{color:colors.muted}}>{accountMessage('uiReturnToTheDeviceWhereYouStarted',"Return to the device where you started.")}</Text>}
     <Pressable accessibilityRole="button" onPress={close} style={{minHeight:44,justifyContent:'center'}}>
-      <Text style={{color:colors.accent,fontWeight:'700'}}>Done</Text>
+      <Text style={{color:colors.accent,fontWeight:'700'}}>{accountMessage('naDone',"Done")}</Text>
     </Pressable>
   </View>;
 }

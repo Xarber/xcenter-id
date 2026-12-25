@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import SharingSettings from './SharingSettings';
 import { AccountEntry } from '@authnjs/expo';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
@@ -55,7 +56,7 @@ export default function LiveAccount() {
   }
 
   useEffect(() => {
-    void refresh().catch(() => setNotice('Could not reach the account service.'));
+    void refresh().catch(() => setNotice(accountMessage('uiCouldNotReachTheAccountService',"Could not reach the account service.")));
   }, []);
 
   async function act(operation: () => Promise<void>) {
@@ -64,8 +65,8 @@ export default function LiveAccount() {
     try { await operation(); }
     catch (error) {
       setNotice(error instanceof Error && error.name === 'NotAllowedError'
-        ? 'The passkey request was canceled or timed out.'
-        : error instanceof Error ? error.message : 'The operation could not be completed.');
+        ? accountMessage('uiThePasskeyRequestWasCanceledOrTimedOut',"The passkey request was canceled or timed out.")
+        : error instanceof Error ? error.message : accountMessage('uiTheOperationCouldNotBeCompleted',"The operation could not be completed."));
     } finally { setPending(false); }
   }
 
@@ -106,8 +107,8 @@ export default function LiveAccount() {
       {input('Given name', givenName, setGivenName)}
       {input('Surname', surname, setSurname)}
       {input('X-Center username', username, setUsername)}
-      <Text style={{ color: ink }}>Your username reserves an account name. Mailbox activation is separate.</Text>
-      <Text style={{ color: ink }}>Age range</Text>
+      <Text style={{ color: ink }}>{accountMessage('uiMailboxActivationHint',"Your username reserves an account name. Mailbox activation is separate.")}</Text>
+      <Text style={{ color: ink }}>{accountMessage('uiAgeRange',"Age range")}</Text>
       <View accessibilityRole="radiogroup" style={styles.choices}>
         {['child', 'teen', 'adult'].map((range) => (
           <Pressable key={range} accessibilityRole="radio" accessibilityState={{ checked: ageRange === range }}
@@ -117,40 +118,40 @@ export default function LiveAccount() {
           </Pressable>
         ))}
       </View>
-      {button('Register passkey', () => { void passkey('signup'); },
+      {button(accountMessage('uiRegisterPasskey',"Register passkey"), () => { void passkey('signup'); },
         pending || !givenName.trim() || !surname.trim() || !username.trim() || !ageRange)}
-      {button('Cancel', () => setCreating(false))}
+      {button(accountMessage('cancel',"Cancel"), () => setCreating(false))}
     </View>}
   </AccountEntry>;
 
   return <View style={styles.group}>
     <Text accessibilityRole="header" style={[styles.heading, { color: ink }]}>{account.profile ? account.profile.givenName + ' ' + account.profile.surname : account.name}</Text>
-    {emailToken && button('Confirm this email address', () => { void act(async () => {
+    {emailToken && button(accountMessage('uiConfirmThisEmailAddress',"Confirm this email address"), () => { void act(async () => {
       await request('email/confirm', { token: emailToken });
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
       await refresh();
-      setNotice('Email verified.');
+      setNotice(accountMessage('shEmailVerified',"Email verified."));
     }); })}
-    {continuation && button('Continue to the app', () => window.location.assign(continuation))}
+    {continuation && button(accountMessage('uiContinueToTheApp',"Continue to the app"), () => window.location.assign(continuation))}
     {!!account.profile && <Text style={{ color: ink }}>@{account.profile.username}</Text>}
-    <Text accessibilityRole="header" style={[styles.heading, { color: ink }]}>Passkeys</Text>
+    <Text accessibilityRole="header" style={[styles.heading, { color: ink }]}>{accountMessage('pkTitle',"Passkeys")}</Text>
     {account.passkeys.map((key) => <View key={key.id} style={[styles.item, { borderColor: border }]}>
       <Text style={{ color: ink }}>{key.label}</Text>
       {account.passkeys.length > 1 && (remove === key.id ? <>
-        {button('Confirm removal', () => { void act(async () => { await request('passkey/remove', { id: key.id }); setRemove(null); await refresh(); }); })}
-        {button('Cancel removal', () => setRemove(null))}
+        {button(accountMessage('pkConfirmRemoval',"Confirm removal"), () => { void act(async () => { await request('passkey/remove', { id: key.id }); setRemove(null); await refresh(); }); })}
+        {button(accountMessage('uiCancelRemoval',"Cancel removal"), () => setRemove(null))}
       </> : button('Remove ' + key.label, () => setRemove(key.id)))}
     </View>)}
     {input('New passkey name', name, setName)}
-    {button('Add passkey', () => { void passkey('add'); }, pending || !name.trim())}
-    <Text accessibilityRole="header" style={[styles.heading, { color: ink }]}>Verified email</Text>
+    {button(accountMessage('pkAdd',"Add passkey"), () => { void passkey('add'); }, pending || !name.trim())}
+    <Text accessibilityRole="header" style={[styles.heading, { color: ink }]}>{accountMessage('nfVerifiedEmail',"Verified email")}</Text>
     {account.emails.map(({ address }) => <Text key={address} style={{ color: ink }}>{address}</Text>)}
     {input('Email address', email, setEmail, true)}
-    {button('Verify email', () => { void act(async () => { await request('email', { email }); setNotice('Check your email for a verification link.'); }); }, pending || !email.trim())}
+    {button(accountMessage('uiVerifyEmail',"Verify email"), () => { void act(async () => { await request('email', { email }); setNotice(accountMessage('uiCheckYourEmailForAVerificationLink',"Check your email for a verification link.")); }); }, pending || !email.trim())}
     {!!notice && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: ink }}>{notice}</Text>}
-    {button(showSharing ? 'Hide app permissions' : 'Manage app permissions', () => setShowSharing(!showSharing))}
+    {button(showSharing ? accountMessage('uiHideAppPermissions',"Hide app permissions") : accountMessage('uiManageAppPermissions',"Manage app permissions"), () => setShowSharing(!showSharing))}
     {showSharing && <SharingSettings />}
-    {button(showInbox ? 'Hide inbox' : 'Open inbox', () => {
+    {button(showInbox ? accountMessage('uiHideInbox',"Hide inbox") : accountMessage('uiOpenInbox',"Open inbox"), () => {
       if (showInbox) { setShowInbox(false); return; }
       void act(async () => {
         const response = await fetch('/account/inbox');
@@ -162,21 +163,21 @@ export default function LiveAccount() {
     {showInbox && (messages?.length ? messages.map(({id,received,size}) => <View key={id}>
       {button(`Download email received ${new Date(received).toLocaleString()} (${size} bytes)`,
         () => window.location.assign('/account/inbox/' + id))}
-    </View>) : <Text style={{color:ink}}>Your inbox is empty.</Text>)}
-    {account.canSendMail && button(composing ? 'Cancel draft' : 'Write email', () => setComposing(!composing))}
+    </View>) : <Text style={{color:ink}}>{accountMessage('inboxEmpty',"Your inbox is empty.")}</Text>)}
+    {account.canSendMail && button(composing ? accountMessage('uiCancelDraft',"Cancel draft") : accountMessage('uiWriteEmail',"Write email"), () => setComposing(!composing))}
     {account.canSendMail && composing && <View style={styles.group}>
       {input('Recipient', to, setTo, true)}
       {input('Subject', subject, setSubject)}
-      <Text style={{color:ink}}>Message</Text>
-      <TextInput multiline accessibilityLabel="Message" value={message} onChangeText={setMessage} maxLength={30000}
+      <Text style={{color:ink}}>{accountMessage('message',"Message")}</Text>
+      <TextInput multiline accessibilityLabel={accountMessage('message',"Message")} value={message} onChangeText={setMessage} maxLength={30000}
         style={[styles.input,{minHeight:100,color:ink,borderColor:border}]} />
-      {button('Send email', () => { void act(async () => {
+      {button(accountMessage('sendEmail',"Send email"), () => { void act(async () => {
         await request('mail/send',{to,subject,text:message});
-        setNotice('Your mail provider accepted the message.');
+        setNotice(accountMessage('uiYourMailProviderAcceptedTheMessage',"Your mail provider accepted the message."));
         setComposing(false); setTo(''); setSubject(''); setMessage('');
       }); },pending || !to.trim() || !subject.trim() || !message.trim())}
     </View>}
-    {button('Sign out', () => { void act(async () => { await request('logout', {}); setEmail(''); setName(''); setRemove(null); setShowInbox(false); setShowSharing(false); setMessages(null); setComposing(false); setTo(''); setSubject(''); setMessage(''); await refresh(); }); })}
+    {button(accountMessage('shSignOut',"Sign out"), () => { void act(async () => { await request('logout', {}); setEmail(''); setName(''); setRemove(null); setShowInbox(false); setShowSharing(false); setMessages(null); setComposing(false); setTo(''); setSubject(''); setMessage(''); await refresh(); }); })}
   </View>;
 }
 

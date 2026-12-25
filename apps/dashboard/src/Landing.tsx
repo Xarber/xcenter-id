@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
@@ -38,18 +39,18 @@ export default function Landing({ open }: { open: () => void }) {
     <Animated.View entering={FadeIn.duration(180).reduceMotion(ReduceMotion.System)} style={styles.page}>
       <View style={[styles.hero, { backgroundColor: dark ? '#142744' : '#dce9ff', borderColor: border }]}>
         <Ionicons name="id-card-outline" size={40} color={accent} />
-        <Text accessibilityRole="header" style={[styles.title, { color: ink }]}>One account. You decide what apps can access.</Text>
-        <Text style={[styles.summary, { color: secondary }]}>Review your security, connected apps and sharing permissions from the X-Center ID dashboard.</Text>
+        <Text accessibilityRole="header" style={[styles.title, { color: ink }]}>{accountMessage('uiOneAccountYouDecideWhatAppsCanAccess',"One account. You decide what apps can access.")}</Text>
+        <Text style={[styles.summary, { color: secondary }]}>{accountMessage('uiDashboardSecurityHint',"Review your security, connected apps and sharing permissions from the X-Center ID dashboard.")}</Text>
         <View style={styles.actions}>
           <Pressable accessibilityRole="button" onPress={open} style={({ pressed }) => [styles.primary, pressed && styles.pressed]}>
-            <Text style={styles.primaryText}>Open web app</Text>
+            <Text style={styles.primaryText}>{accountMessage('uiOpenWebApp',"Open web app")}</Text>
             <Ionicons name="arrow-forward" size={17} color="white" />
           </Pressable>
           {install && <Pressable accessibilityRole="button" onPress={() => {
             setInstall(null);
             void install.prompt().catch(() => {});
           }} style={({ pressed }) => [styles.secondary, { borderColor: border }, pressed && styles.pressed]}>
-            <Text style={[styles.label, { color: ink }]}>Install web app</Text>
+            <Text style={[styles.label, { color: ink }]}>{accountMessage('uiInstallWebApp',"Install web app")}</Text>
           </Pressable>}
         </View>
       </View>

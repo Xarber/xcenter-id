@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {
   nativeCallbackURL,
   legacyCallbackScheme,
@@ -50,24 +51,24 @@ export default function FinderApproval({ticket,proof}:{ticket:string;proof?:stri
           nativeCallbackURL('folder-approval',callbackScheme)+
           '?ticket='+encodeURIComponent(ticket);
       }
-    }catch(error){setError(error instanceof Error?error.message:'Could not unlock the folder.');}
+    }catch(error){setError(error instanceof Error?error.message:accountMessage('uiCouldNotUnlockTheFolder',"Could not unlock the folder."));}
     finally{setBusy(false);}
   }
   if(needsProof&&proof)return <main className="xc-setup"><Reauthenticate request={proof} complete={()=>{setNeedsProof(false);setAttempt(value=>value+1);}}/></main>;
   return <main className="xc-setup"><section className="xc-card xc-pad xc-stack">
     <span className="xc-symbol xc-lavender"><LockKeyhole/></span>
-    <h1>{done?'Folder access approved':approval?.native||approval?.desktop?'Confirm folder access':'Confirm Finder access'}</h1>
-    {done?<p>Return to {approval?.native||approval?.desktop?'X-Center ID':'Finder'} to continue.</p>:approval&&<>
-      <p>{approval.operation==='enroll'?'Create a passkey for':approval.operation==='open'?'Open':approval.operation==='rename'?'Rename or move':'Delete'} <strong>{approval.name}</strong> in {approval.native||approval.desktop?'the X-Center ID app':'Finder'}.</p>
-      {approval.destination&&<p>Destination: {approval.destination}</p>}
-      {approval.operation==='delete'&&<p>This removes the folder and its contents permanently.</p>}
+    <h1>{done?accountMessage('uiFolderAccessApproved',"Folder access approved"):approval?.native||approval?.desktop?accountMessage('uiConfirmFolderAccess',"Confirm folder access"):accountMessage('uiConfirmFinderAccess',"Confirm Finder access")}</h1>
+    {done?<p>{accountMessage('uiReturnTo',"Return to")} {approval?.native||approval?.desktop?'X-Center ID':'Finder'} {accountMessage('uiToContinue',"to continue.")}</p>:approval&&<>
+      <p>{approval.operation==='enroll'?accountMessage('uiCreateAPasskeyFor',"Create a passkey for"):approval.operation==='open'?accountMessage('uiOpen',"Open"):approval.operation==='rename'?accountMessage('uiRenameOrMove',"Rename or move"):accountMessage('dirDelete',"Delete")} <strong>{approval.name}</strong> in {approval.native||approval.desktop?accountMessage('uiTheXCenterIDApp',"the X-Center ID app"):'Finder'}.</p>
+      {approval.destination&&<p>{accountMessage('dpDestination',"Destination:")} {approval.destination}</p>}
+      {approval.operation==='delete'&&<p>{accountMessage('uiPermanentFolderRemoval',"This removes the folder and its contents permanently.")}</p>}
       <form onSubmit={event=>{event.preventDefault();void confirm();}}>
-        {approval.method==='pin'&&<label>Folder PIN<input type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{4,12}" minLength={4} maxLength={12} required value={pin} onChange={e=>setPin(e.target.value)}/></label>}
-        <button className="xc-button xc-primary xc-full" disabled={busy}><KeyRound size={18}/>{busy?'Confirming…':approval.operation==='enroll'?'Create passkey':approval.method==='pin'?'Confirm PIN':'Confirm with folder passkey'}</button>
+        {approval.method==='pin'&&<label>{accountMessage('nfFolderPin',"Folder PIN")}<input type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{4,12}" minLength={4} maxLength={12} required value={pin} onChange={e=>setPin(e.target.value)}/></label>}
+        <button className="xc-button xc-primary xc-full" disabled={busy}><KeyRound size={18}/>{busy?accountMessage('uiConfirming',"Confirming…"):approval.operation==='enroll'?accountMessage('uiCreatePasskey',"Create passkey"):approval.method==='pin'?accountMessage('uiConfirmPIN',"Confirm PIN"):accountMessage('uiConfirmWithFolderPasskey',"Confirm with folder passkey")}</button>
       </form>
-      <button className="xc-button xc-secondary" disabled={busy} onClick={()=>void api('files/finder',{action:'cancel',ticket,...auth}).then(()=>{setApproval(null);setError('Request cancelled.');})}>Cancel</button>
+      <button className="xc-button xc-secondary" disabled={busy} onClick={()=>void api('files/finder',{action:'cancel',ticket,...auth}).then(()=>{setApproval(null);setError(accountMessage('uiRequestCancelled',"Request cancelled."));})}>{accountMessage('cancel',"Cancel")}</button>
     </>}
-    {!approval&&!done&&!error&&<Skeleton card={false} count={2} label="Loading folder approval"/>}
+    {!approval&&!done&&!error&&<Skeleton card={false} count={2} label={accountMessage('uiLoadingFolderApproval',"Loading folder approval")}/>}
     {error&&<p role="alert">{error}</p>}
   </section></main>;
 }

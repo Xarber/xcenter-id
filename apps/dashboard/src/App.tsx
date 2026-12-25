@@ -825,7 +825,7 @@ function NativeAccount() {
           {!!entry.username&&<Text style={{color:colors.muted}}>@{entry.username}</Text>}</View>
         <Ionicons name="chevron-forward" size={18} color={colors.muted}/>
       </Pressable>)}
-      {stored.length<3&&action('Add another account','add-outline',()=>void signIn(false,true))}
+      {stored.length<3&&action(accountMessage('uiAddAnotherAccount',"Add another account"),'add-outline',()=>void signIn(false,true))}
     </View>;
   }
   const signedOut=!loading&&!locked&&(!token||!account);
@@ -862,9 +862,9 @@ function NativeAccount() {
         {loading?<ActivityIndicator accessibilityLabel={accountMessage('naOpening','Opening account')}/>:locked&&token?
           <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
             <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage('shLocked','Account locked')}</Text>
-            {emailLock&&action('Unlock with a passkey','finger-print',()=>void signIn(false,false,false,storedRef.current.find(item=>item.token===token)?.username))}
+            {emailLock&&action(accountMessage('shUnlock',"Unlock with a passkey"),'finger-print',()=>void signIn(false,false,false,storedRef.current.find(item=>item.token===token)?.username))}
             <NativeSupport token={token} colors={colors}/>
-            {action('Check again','refresh-outline',()=>void load(token).catch(()=>setError(accountMessage('naCheckFailed','Could not check your account.'))))}
+            {action(accountMessage('shCheckAgain',"Check again"),'refresh-outline',()=>void load(token).catch(()=>setError(accountMessage('naCheckFailed','Could not check your account.'))))}
             {action(accountMessage('shSignOut','Sign out'),'log-out-outline',()=>void signOut())}
           </View>:!token||!account?
           <View style={styles.signInGroup}>
@@ -881,7 +881,7 @@ function NativeAccount() {
             onIncomingCheck={async(ticket,signal)=>{const result=await nativeRequest('login/incoming/check',undefined,{ticket},'POST',signal);if(result.pending||signal?.aborted)return false;await useSession(result.token);return true;}}
             onUsernameSubmit={async username=>{setEntryBusy(true);try{return await nativeRequest('login/username',undefined,{username});}finally{setEntryBusy(false);}}}
             onCodeSubmit={async(ticket,code)=>{setEntryBusy(true);try{const session=await nativeRequest('login/code',undefined,{ticket,code});await useSession(session.token);}finally{setEntryBusy(false);}}}>
-          {action('Sign in on another device','qr-code-outline',()=>void signIn(false,false,true))}</AccountEntry>
+          {action(accountMessage('shOtherDevice',"Sign in on another device"),'qr-code-outline',()=>void signIn(false,false,true))}</AccountEntry>
           </>}
           </View>:
           <>{!screenRoute.detail&&<>
@@ -909,37 +909,37 @@ function NativeAccount() {
           {token&&<><TrackedItems key={token+":alerts"} settings offline={!!offline} accountHost={accountHost} request={(path,data)=>nativeRequest(path,token,data)} colors={colors}/><ContainerPreferences token={token} colors={colors}/><DavSettings key={token} token={token} colors={colors}/></>}
           {action(accountMessage('shInternetAccounts','Internet Accounts'),'mail-open-outline',()=>pushTab(pages.find(page=>page[0]==='mail-clients')!))}
           {action(accountMessage('shSupport','Support'),'help-circle-outline',()=>pushTab(pages.find(page=>page[0]==='support')!))}
-          {action('Developer documentation','book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}
-          {action('View introduction' ,'information-circle-outline',()=>{setIntroStep(0);setIntro(true);})}
-          {action('Version history','book-outline',()=>openRelease('history'))}
+          {action(accountMessage('shDevDocs',"Developer documentation"),'book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}
+          {action(accountMessage('shViewIntro',"View introduction") ,'information-circle-outline',()=>{setIntroStep(0);setIntro(true);})}
+          {action(accountMessage('shVersionHistory',"Version history"),'book-outline',()=>openRelease('history'))}
           {action(accountMessage('updateDiagnostics','Update diagnostics'),'information-circle-outline',()=>setOtaDiagnostics(true))}
           <Modal visible={screenActive&&otaDiagnostics} presentationStyle="pageSheet" onRequestClose={()=>setOtaDiagnostics(false)}>
             <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
               <ScrollView contentContainerStyle={[styles.content,{gap:16}]}>
-                {action('Back to Settings','arrow-back-outline',()=>setOtaDiagnostics(false))}
+                {action(accountMessage('uiBackToSettings',"Back to Settings"),'arrow-back-outline',()=>setOtaDiagnostics(false))}
                 <NativeUpdateDiagnostics colors={colors}/>
               </ScrollView>
             </SafeAreaView>
           </Modal>
           {action('Version '+currentRelease.version,'information-circle-outline',developerPanel.tap)}
           {developerPanel.revealed&&<View onTouchStart={developerPanel.refresh}>
-            <View style={{flexDirection:'row',alignItems:'center',gap:12}}><Text style={{color:colors.ink,flex:1}}>Developer Mode</Text>
-              <Switch accessibilityLabel="Developer Mode" value={developer} onValueChange={toggleDeveloper}/></View>
-            {developer&&action('Developer Options','code-slash-outline',()=>{setSampleMode(false);developerPanel.show();})}
+            <View style={{flexDirection:'row',alignItems:'center',gap:12}}><Text style={{color:colors.ink,flex:1}}>{accountMessage('uiDeveloperMode',"Developer Mode")}</Text>
+              <Switch accessibilityLabel={accountMessage('uiDeveloperMode',"Developer Mode")} value={developer} onValueChange={toggleDeveloper}/></View>
+            {developer&&action(accountMessage('uiDeveloperOptions',"Developer Options"),'code-slash-outline',()=>{setSampleMode(false);developerPanel.show();})}
           </View>}
           <Modal visible={screenActive&&developer&&developerPanel.open} presentationStyle="pageSheet" onRequestClose={developerPanel.hide}>
             <SafeAreaView style={{flex:1,backgroundColor:colors.panel}} onTouchStart={developerPanel.refresh}>
               <ScrollView contentContainerStyle={[styles.content,{gap:16}]}>
-                {action('Back to Settings','arrow-back-outline',developerPanel.hide)}
-                <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>Developer Options</Text>
+                {action(accountMessage('uiBackToSettings',"Back to Settings"),'arrow-back-outline',developerPanel.hide)}
+                <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage('uiDeveloperOptions',"Developer Options")}</Text>
                 {token&&<ContainerPreferences developer token={token} colors={colors}/> }
-                {action(sampleMode?'Exit sample dashboard':'Open sample dashboard','eye-outline',()=>setSampleMode(!sampleMode))}
-                {sampleMode&&<View style={styles.card}><Text style={{color:colors.ink,fontWeight:'700'}}>Sample data</Text>
+                {action(sampleMode?accountMessage('uiExitSampleDashboard',"Exit sample dashboard"):accountMessage('uiOpenSampleDashboard',"Open sample dashboard"),'eye-outline',()=>setSampleMode(!sampleMode))}
+                {sampleMode&&<View style={styles.card}><Text style={{color:colors.ink,fontWeight:'700'}}>{accountMessage('uiSampleData',"Sample data")}</Text>
                   {Object.values(sample).flat().map(item=><Text key={item.id} style={{color:colors.muted}}>{item.title}</Text>)}</View>}
               </ScrollView>
             </SafeAreaView>
           </Modal>
-          {account.profile&&action('Delete account','trash-outline',()=>setDeleteName(''))}
+          {account.profile&&action(accountMessage('shDeleteAccount',"Delete account"),'trash-outline',()=>setDeleteName(''))}
           {deleteName!==null&&<View style={{gap:10}}>
             <Text style={{color:colors.ink}}>{accountMessage('naDeleteWarning','Permanently remove your profile, account files, mail, and linked app data. Enter @{name} to confirm.').replace('{name}',account.profile?.username??'')}</Text>
             <TextInput accessibilityLabel={accountMessage('naDeleteLabel','Enter your username to confirm deletion')} value={deleteName} onChangeText={setDeleteName}

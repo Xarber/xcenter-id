@@ -1,6 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import {readFileSync} from 'node:fs';
 import { accountMessage } from './account-locale.ts';
+
+test('screen messages retain every placeholder in all supported languages',()=>{
+  const source=readFileSync(new URL('./account-locale.ts',import.meta.url),'utf8');
+  const keys=new Set(Array.from(source.matchAll(/^    (ui\w+):/gm),match=>match[1]));
+  const placeholders=text=>text.match(/\{[a-zA-Z]+\}/g)?.sort()??[];
+  assert.ok(keys.has('uiAdpRecoveryHint'));
+  for(const key of keys){
+    const original=accountMessage(key,'','en');
+    assert.ok(original,key);
+    for(const locale of ['it','es','de','fr','pt']){
+      const label=accountMessage(key,'',locale);
+      assert.ok(label.trim(),key+' '+locale);
+      assert.deepEqual(placeholders(label),placeholders(original),key+' '+locale);
+    }
+  }
+  assert.equal(accountMessage('uiRotateLeft','','it-IT'),'Ruota a sinistra');
+  assert.equal(accountMessage('uiIncludedReleaseCount','','de-DE'),'Enthält alle {count} Versionen in diesem Zeitraum.');
+  assert.equal(accountMessage('uiSaveSharing','','es-ES'),'Guardar uso compartido');
+});
 
 test('uses regional language catalogs and falls back to English', () => {
   assert.equal(accountMessage('birthday','Birthday','it-IT'),'Data di nascita');

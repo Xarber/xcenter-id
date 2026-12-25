@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import NativeActionButton from './NativeActionButton';
 import {useState} from 'react';
 import {Pressable,Text,TextInput,View} from 'react-native';
@@ -20,18 +21,18 @@ export default function ListPages({state,label,colors}:{state:ListPage;label:str
   return <View accessibilityLabel={label+' pagination'} style={{gap:8,paddingVertical:8}}>
     <View style={{flexDirection:'row',flexWrap:'wrap',gap:8,alignItems:'center'}}>
       <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{state.start+1}–{state.end} of {state.total}</Text>
-      {button(state.size+' per page',()=>showDialog('Items per page','Choose how many '+label.toLowerCase()+' to show.',
+      {button(state.size+' per page',()=>showDialog(accountMessage('uiItemsPerPage',"Items per page"),'Choose how many '+label.toLowerCase()+' to show.',
         [...pageSizes.map(size=>({text:String(size),onPress:()=>state.setSize(size)})),{text:'Cancel',style:'cancel'}]))}
     </View>
     <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:8}}>
-      {button('Previous',()=>state.go(state.page-1),state.page<=1)}
-      <Text style={{color:colors.muted}}>Page</Text>
-      <TextInput value={draft??String(state.page)} onChangeText={setDraft} accessibilityLabel="Page number"
+      {button(accountMessage('lvPrevious',"Previous"),()=>state.go(state.page-1),state.page<=1)}
+      <Text style={{color:colors.muted}}>{accountMessage('uiPage',"Page")}</Text>
+      <TextInput value={draft??String(state.page)} onChangeText={setDraft} accessibilityLabel={accountMessage('uiPageNumber',"Page number")}
         selectTextOnFocus maxLength={9} inputMode="numeric" returnKeyType="go" onBlur={commit}
         onSubmitEditing={commit} style={{minHeight:44,minWidth:44,textAlign:'center',paddingHorizontal:8,
           color:colors.ink,borderColor:colors.line,borderWidth:1,borderRadius:9}}/>
       <Text style={{color:colors.muted}}>of {state.pages}</Text>
-      {button('Next',()=>state.go(state.page+1),state.page>=state.pages)}
+      {button(accountMessage('lvNext',"Next"),()=>state.go(state.page+1),state.page>=state.pages)}
     </View>
   </View>;
 }

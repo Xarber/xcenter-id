@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import NativeActionButton from './NativeActionButton';
 import ListPages from './ListPages';
 import {useListPage} from './list-page';
@@ -71,40 +72,40 @@ export default function NativeAdminInventory({ token, colors, openStorage, openA
 
   return <>
     {!selectedApp&&<Surface colors={colors}>
-      <SurfaceTitle colors={colors} title="Server storage" icon="server-outline" tint="mint" />
-      <Text style={{ color: colors.muted }}>Capacity and health of storage connected to X-Center ID.</Text>
+      <SurfaceTitle colors={colors} title={accountMessage('uiServerStorage',"Server storage")} icon="server-outline" tint="mint" />
+      <Text style={{ color: colors.muted }}>{accountMessage('uiStorageStatusHint',"Capacity and health of storage connected to X-Center ID.")}</Text>
       {volumes?.map(volume => <View key={volume.id} style={line}>
         <Text style={{ color: colors.ink, fontWeight: '700' }}>{volume.label}</Text>
         <Text style={{ color: volume.status === 'available' ? colors.mintInk : colors.danger }}>{volumeStatus[volume.status]}</Text>
         {volume.free !== undefined && volume.total !== undefined && <Text style={{ color: colors.muted }}>
-          {formatBytes(volume.free)} free · {formatBytes(volume.total)} total{volume.freeFiles === 0 ? ' · No free file entries' : ''}
+          {formatBytes(volume.free)} {accountMessage('uiFree',"free ·")} {formatBytes(volume.total)} total{volume.freeFiles === 0 ? accountMessage('uiNoFreeFileEntries',"· No free file entries") : ''}
         </Text>}
       </View>)}
       {!!volumeError && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{volumeError}</Text>}
-      {action(checking ? 'Checking storage…' : 'Refresh storage status', () => void refreshStorage(), checking)}
+      {action(checking ? accountMessage('uiCheckingStorage',"Checking storage…") : accountMessage('uiRefreshStorageStatus',"Refresh storage status"), () => void refreshStorage(), checking)}
     </Surface>}
     {!volumesOnly&&<>
     {!selectedApp&&<Surface colors={colors}>
-      <SurfaceTitle colors={colors} title="Developer verification" icon="shield-checkmark-outline" tint="lavender" />
-      {inventory?.developers.length === 0 && <Text style={{ color: colors.muted }}>No developer reviews.</Text>}
+      <SurfaceTitle colors={colors} title={accountMessage('uiDeveloperVerification',"Developer verification")} icon="shield-checkmark-outline" tint="lavender" />
+      {inventory?.developers.length === 0 && <Text style={{ color: colors.muted }}>{accountMessage('uiNoDeveloperReviews',"No developer reviews.")}</Text>}
       {inventory?.developers.slice(developerPage.start,developerPage.end).map(developer => {
         const verified = developer.status === 'verified';
         return <View key={developer.owner} style={line}>
           <Text style={{ color: colors.ink, fontWeight: '700' }}>{developer.name}</Text>
           <TrustBadges verified={verified} kind="developer" color={colors.accent} />
-          {!verified && <Text style={{ color: colors.muted }}>{developer.status === 'requested' ? 'Review requested' : 'Unverified'}</Text>}
+          {!verified && <Text style={{ color: colors.muted }}>{developer.status === 'requested' ? accountMessage('uiReviewRequested',"Review requested") : accountMessage('uiUnverified',"Unverified")}</Text>}
           <View style={styles.actions}>
             {developer.githubProfile && review('Review GitHub profile', developer.githubProfile)}
-            {action(verified ? 'Remove verification' : 'Verify developer', () => void verify('developer', developer.owner, !verified))}
+            {action(verified ? accountMessage('uiRemoveVerification',"Remove verification") : accountMessage('auVerifyDeveloper',"Verify developer"), () => void verify('developer', developer.owner, !verified))}
           </View>
         </View>;
       })}
-      <ListPages state={developerPage} label="Developers" colors={colors}/>
+      <ListPages state={developerPage} label={accountMessage('uiDevelopers',"Developers")} colors={colors}/>
     </Surface>}
     <Surface colors={colors}>
-      {!selectedApp&&<SurfaceTitle colors={colors} title="Registered apps" icon="apps-outline" />}
-      {registered?.length === 0 && <Text style={{ color: colors.muted }}>No registered developer apps.</Text>}
-      {selectedApp&&registered&&!registered.some(app=>app.id===selectedApp)&&<Text style={{color:colors.muted}}>This app is unavailable.</Text>}
+      {!selectedApp&&<SurfaceTitle colors={colors} title={accountMessage('dpRegisteredApps',"Registered apps")} icon="apps-outline" />}
+      {registered?.length === 0 && <Text style={{ color: colors.muted }}>{accountMessage('uiNoRegisteredDeveloperApps',"No registered developer apps.")}</Text>}
+      {selectedApp&&registered&&!registered.some(app=>app.id===selectedApp)&&<Text style={{color:colors.muted}}>{accountMessage('uiThisAppIsUnavailable',"This app is unavailable.")}</Text>}
       {(selectedApp?registered?.filter(app=>app.id===selectedApp):registered?.slice(appPage.start,appPage.end))?.map(app => !selectedApp?
         <View key={app.id} style={line}>{action(app.name,()=>openApp(app.id))}</View>:<View key={app.id} style={line}>
         <View style={{flexDirection:'row',alignItems:'center',gap:10}}>
@@ -115,16 +116,16 @@ export default function NativeAdminInventory({ token, colors, openStorage, openA
         <TrustBadges verified={app.verified} kind="app" color={colors.accent} />
         <View style={styles.actions}>
           {app.repository && review('Review repository', app.repository)}
-          {app.status === 'active' && app.verified && action('Manage app storage', () => openStorage(app.id))}
+          {app.status === 'active' && app.verified && action(accountMessage('dpManageStorage',"Manage app storage"), () => openStorage(app.id))}
           {!app.local&&app.status==='active'&&(app.verified||app.administration)&&action(
-            app.administration?'Remove Administration app trust':'Enable Administration app',()=>showDialog(
-              app.administration?'Remove Administration app trust?':'Enable Administration app?',
+            app.administration?accountMessage('uiRemoveAdministrationAppTrust',"Remove Administration app trust"):accountMessage('uiEnableAdministrationApp',"Enable Administration app"),()=>showDialog(
+              app.administration?accountMessage('uiRemoveAdministrationAppTrust2',"Remove Administration app trust?"):accountMessage('uiEnableAdministrationApp2',"Enable Administration app?"),
               'Users must separately approve access to account overview or settings.',
               [{text:'Cancel',style:'cancel'},{text:'Confirm',onPress:()=>void verify('administration',app.id,!app.administration)}]))}
-          {action(app.verified ? 'Remove verification' : 'Verify app', () => void verify('app', app.id, !app.verified))}
+          {action(app.verified ? accountMessage('uiRemoveVerification',"Remove verification") : accountMessage('auVerifyApp',"Verify app"), () => void verify('app', app.id, !app.verified))}
         </View>
       </View>)}
-      {!selectedApp&&<ListPages state={appPage} label="Registered apps" colors={colors}/>}
+      {!selectedApp&&<ListPages state={appPage} label={accountMessage('dpRegisteredApps',"Registered apps")} colors={colors}/>}
     </Surface>
     </>}
     {!!inventoryError && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{inventoryError}</Text>}

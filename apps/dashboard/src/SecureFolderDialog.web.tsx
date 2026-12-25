@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {desktopFolderApproval,isDesktop} from './desktop-approval.web';
 import {startAuthentication,startRegistration} from '@simplewebauthn/browser';
 import {ChevronRight,Eye,EyeOff,KeyRound,LockKeyhole,LockKeyholeOpen,Pencil,Settings2,Trash2} from 'lucide-react';
@@ -94,64 +95,64 @@ export default function SecureFolderDialog({task,complete,cancel}:{
     <div className="xc-row-head">{task.kind==='settings'?<Settings2 size={20}/>:<LockKeyhole size={20}/>}<h2>{title}</h2></div>
     <form className="xc-stack" onSubmit={submit}>
       {choosingLock&&<>
-        {task.kind==='create'&&<p>Choose one way to unlock {task.name}. Keep your PIN or folder passkey safe.</p>}
-        {task.kind==='settings'&&!task.method&&<p>Apps will lose access to this folder’s files, and existing file shares will be revoked.</p>}
-        <div className="xc-actions" aria-label="Unlock method">
+        {task.kind==='create'&&<p>{accountMessage('uiChooseOneWayToUnlock',"Choose one way to unlock")} {task.name}{accountMessage('uiKeepYourPINOrFolderPasskeySafe',". Keep your PIN or folder passkey safe.")}</p>}
+        {task.kind==='settings'&&!task.method&&<p>{accountMessage('uiSecureFolderAccessLoss',"Apps will lose access to this folder’s files, and existing file shares will be revoked.")}</p>}
+        <div className="xc-actions" aria-label={accountMessage('uiUnlockMethod',"Unlock method")}>
           <button type="button" className={'xc-button '+(method==='pin'?'xc-primary':'xc-secondary')} aria-pressed={method==='pin'} disabled={busy} onClick={()=>setMethod('pin')}><LockKeyhole size={16}/> PIN</button>
-          <button type="button" className={'xc-button '+(method==='passkey'?'xc-primary':'xc-secondary')} aria-pressed={method==='passkey'} disabled={busy} onClick={()=>setMethod('passkey')}><KeyRound size={16}/> Folder passkey</button>
+          <button type="button" className={'xc-button '+(method==='passkey'?'xc-primary':'xc-secondary')} aria-pressed={method==='passkey'} disabled={busy} onClick={()=>setMethod('passkey')}><KeyRound size={16}/> {accountMessage('uiFolderPasskey',"Folder passkey")}</button>
         </div>
       </>}
       {task.kind==='settings'&&!editing&&<ul className="xc-secure-settings-list">
         {task.method&&<>
           <li><button type="button" disabled={busy} onClick={()=>task.hidden?void perform():setEditing('phrase')}>
-            {task.hidden?<Eye size={18}/>:<EyeOff size={18}/>}<span>{task.hidden?'Unhide folder':'Hide folder'}</span><ChevronRight size={16}/>
+            {task.hidden?<Eye size={18}/>:<EyeOff size={18}/>}<span>{task.hidden?accountMessage('nfUnhideFolder',"Unhide folder"):accountMessage('nfHideFolder',"Hide folder")}</span><ChevronRight size={16}/>
           </button></li>
           {task.hidden&&<li><button type="button" disabled={busy} onClick={()=>setEditing('phrase')}>
-            <KeyRound size={18}/><span>Change passphrase</span><ChevronRight size={16}/>
+            <KeyRound size={18}/><span>{accountMessage('uiChangePassphrase',"Change passphrase")}</span><ChevronRight size={16}/>
           </button></li>}
         </>}
         <li><button type="button" disabled={busy} onClick={()=>{setMethod(null);setEditing('method');}}>
-          <LockKeyhole size={18}/><span>{task.method?'Change PIN / Passkey':'Make secure'}</span><ChevronRight size={16}/>
+          <LockKeyhole size={18}/><span>{task.method?accountMessage('nfChangeLock',"Change PIN / Passkey"):accountMessage('uiMakeSecure',"Make secure")}</span><ChevronRight size={16}/>
         </button></li>
         <li><button type="button" disabled={busy} onClick={()=>setEditing('name')}>
-          <Pencil size={18}/><span>Rename folder</span><ChevronRight size={16}/>
+          <Pencil size={18}/><span>{accountMessage('nfRenameFolder',"Rename folder")}</span><ChevronRight size={16}/>
         </button></li>
         {task.method&&<li><button type="button" disabled={busy} onClick={()=>setEditing('regular')}>
-          <LockKeyholeOpen size={18}/><span>Make regular</span><ChevronRight size={16}/>
+          <LockKeyholeOpen size={18}/><span>{accountMessage('uiMakeRegular',"Make regular")}</span><ChevronRight size={16}/>
         </button></li>}
         <li>
           <button type="button" disabled={!task.folderKind&&!!task.convertError} title={!task.folderKind?task.convertError:undefined} onClick={()=>setEditing('type')}>
-            <Settings2 size={18}/><span>{task.kind==='settings'&&task.folderKind?'Convert to regular folder':'Convert to library'}</span><ChevronRight size={16}/>
+            <Settings2 size={18}/><span>{task.kind==='settings'&&task.folderKind?accountMessage('nfConvertRegular',"Convert to regular folder"):accountMessage('nfConvertLibrary',"Convert to library")}</span><ChevronRight size={16}/>
           </button>
           {task.kind==='settings'&&!task.folderKind&&!!task.convertError&&<small className="xc-error-footprint" role="note">{task.convertError}</small>}
         </li>
         <li><button type="button" className="xc-secure-delete" disabled={busy} onClick={()=>setEditing('delete')}>
-          <Trash2 size={18}/><span>Delete folder</span><ChevronRight size={16}/>
+          <Trash2 size={18}/><span>{accountMessage('nfDeleteFolder',"Delete folder")}</span><ChevronRight size={16}/>
         </button></li>
       </ul>}
-      {editing==='type'&&<p>Original files and folder protection are preserved. Libraries adapt to the file type inside and cannot contain subfolders.</p>}
-      {editing==='regular'&&<p>Apps with file access can reach files outside secure folders. Secure parent folders and subfolders keep their locks.</p>}
+      {editing==='type'&&<p>{accountMessage('uiLibraryConversionHint',"Original files and folder protection are preserved. Libraries adapt to the file type inside and cannot contain subfolders.")}</p>}
+      {editing==='regular'&&<p>{accountMessage('uiDisableFolderLockHint',"Apps with file access can reach files outside secure folders. Secure parent folders and subfolders keep their locks.")}</p>}
       {task.kind==='settings'&&editing==='name'?
-        <label>Folder name<input name="name" defaultValue={task.name} maxLength={160} required autoFocus/></label>:
+        <label>{accountMessage('fiFolderName',"Folder name")}<input name="name" defaultValue={task.name} maxLength={160} required autoFocus/></label>:
       task.kind==='settings'&&editing==='delete'?
-        <p>Permanently delete {task.name} and everything inside it?</p>:
+        <p>{accountMessage('uiPermanentlyDelete',"Permanently delete")} {task.name} {accountMessage('uiAndEverythingInsideIt',"and everything inside it?")}</p>:
       editing==='phrase'?<>
-        <p>Type this passphrase in the New folder name field to find this folder again. Its PIN or passkey still unlocks it.</p>
-        <label>Folder passphrase<input name="phrase" type="password" autoComplete="new-password" minLength={8} maxLength={160} required autoFocus/></label>
+        <p>{accountMessage('uiHiddenPassphraseHint',"Type this passphrase in the New folder name field to find this folder again. Its PIN or passkey still unlocks it.")}</p>
+        <label>{accountMessage('nfFolderPassphrase',"Folder passphrase")}<input name="phrase" type="password" autoComplete="new-password" minLength={8} maxLength={160} required autoFocus/></label>
       </>:pinFields?<>
-        <label>{editing==='method'?'New folder PIN':'Folder PIN'}<input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4,12}" minLength={4} maxLength={12}
+        <label>{editing==='method'?accountMessage('uiNewFolderPIN',"New folder PIN"):accountMessage('nfFolderPin',"Folder PIN")}<input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4,12}" minLength={4} maxLength={12}
           aria-describedby="secure-pin-length" autoComplete={confirmPin?'new-password':'off'} required autoFocus/></label>
-        <small id="secure-pin-length">Use 4–12 digits. Six or more is recommended.</small>
-        {confirmPin&&<label>Repeat PIN<input name="repeat" type="password" inputMode="numeric" pattern="[0-9]{4,12}" maxLength={12} autoComplete="new-password" required/></label>}
+        <small id="secure-pin-length">{accountMessage('nfPinHelp',"Use 4–12 digits. Six or more is recommended.")}</small>
+        {confirmPin&&<label>{accountMessage('uiRepeatPIN',"Repeat PIN")}<input name="repeat" type="password" inputMode="numeric" pattern="[0-9]{4,12}" maxLength={12} autoComplete="new-password" required/></label>}
       </>:selected==='passkey'&&(choosingLock||task.kind==='unlock')?
-        <p>{choosingLock?'Create a passkey just for this folder.':'Use the passkey registered for this folder.'}</p>:null}
+        <p>{choosingLock?accountMessage('uiCreateAPasskeyJustForThisFolder',"Create a passkey just for this folder."):accountMessage('uiUseThePasskeyRegisteredForThisFolder',"Use the passkey registered for this folder.")}</p>:null}
       {feedback&&<p role="alert">{feedback}</p>}
       <div className="xc-actions">
         <button type="button" className="xc-button xc-secondary" disabled={busy} onClick={editing?()=>{setEditing(null);setFeedback('');}:cancel}>
-          {editing?'Back':task.kind==='settings'?'Done':'Cancel'}
+          {editing?accountMessage('shBack',"Back"):task.kind==='settings'?accountMessage('naDone',"Done"):accountMessage('cancel',"Cancel")}
         </button>
         {(task.kind!=='settings'||editing)&&<button className="xc-button xc-primary" disabled={busy||choosingLock&&!selected}>
-          {busy?'Working…':editing==='delete'?'Permanently delete folder':editing==='regular'?'Make regular':task.kind==='settings'?'Save changes':task.kind==='unlock'?'Unlock folder':'Create secure folder'}
+          {busy?accountMessage('uiWorking',"Working…"):editing==='delete'?accountMessage('uiPermanentlyDeleteFolder',"Permanently delete folder"):editing==='regular'?accountMessage('uiMakeRegular',"Make regular"):task.kind==='settings'?accountMessage('uiSaveChanges',"Save changes"):task.kind==='unlock'?accountMessage('uiUnlockFolder',"Unlock folder"):accountMessage('uiCreateSecureFolder',"Create secure folder")}
         </button>}
       </div>
     </form>

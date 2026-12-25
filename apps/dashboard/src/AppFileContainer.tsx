@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import type {LibraryPreviewArgs} from './LibraryViewer';
 import {useFileTransfers} from './file-transfers';
 import {useAppFileEdits} from './app-file-edits';
@@ -98,7 +99,7 @@ export default function AppFileContainer({ app, token, colors, back, service, in
   const fileRow={flexDirection:'row' as const,alignItems:'center' as const,borderTopWidth:1,borderColor:colors.line,minHeight:45,gap:8};
   return <View style={{gap:12}}>
     {back&&<Pressable accessibilityRole="button" onPress={back} style={{minHeight:44,justifyContent:'center'}}>
-      <Text style={{color:colors.accent}}>{service?'Back to storage':'Back to your files'}</Text>
+      <Text style={{color:colors.accent}}>{service?accountMessage('uiBackToStorage',"Back to storage"):accountMessage('fiBackToFiles',"Back to your files")}</Text>
     </Pressable>}
     {(collection||folderId)&&!openCollection&&action('Back to '+app.name,()=>{setCollection('');setFolderId(null);},'arrow-back')}
     {!collection&&!!files?.breadcrumbs?.length&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
@@ -108,29 +109,29 @@ export default function AppFileContainer({ app, token, colors, back, service, in
       <AppIcon icon={app.icon} color={colors.accent}/>
       <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18,color:colors.ink,flex:1}}>{collection || activeCrumb?.name || app.name}</Text>
     </View>
-    {!service&&!collection&&files?.canUpload&&action('Upload here',()=>void upload(),'cloud-upload-outline')}
+    {!service&&!collection&&files?.canUpload&&action(accountMessage('uiUploadHere',"Upload here"),()=>void upload(),'cloud-upload-outline')}
     {!service&&!collection&&files?.canCreate&&<View style={{flexDirection:'row',flexWrap:'wrap'}}>
-      {action('New folder',()=>edits.setFolderDraft({name:'',parent:folderId}),'folder-outline')}
-      {action('New library',()=>edits.setFolderDraft({name:'',parent:folderId,library:true}),'library-outline')}
+      {action(accountMessage('fiNewFolder',"New folder"),()=>edits.setFolderDraft({name:'',parent:folderId}),'folder-outline')}
+      {action(accountMessage('uiNewLibrary',"New library"),()=>edits.setFolderDraft({name:'',parent:folderId,library:true}),'library-outline')}
     </View>}
     {!collection&&edits.moving&&<View>
       <Text style={{color:colors.ink}}>{'Moving '+edits.moving.name}</Text>
       {(edits.moving.directory?files?.canCreate:files?.canUpload)&&edits.moving.parent!==folderId&&edits.moving.id!==folderId&&
-        action('Move here',()=>void edits.moveHere(folderId),'arrow-forward-outline')}
-      {action('Cancel move',()=>edits.setMoving(undefined),'close-outline')}
+        action(accountMessage('dpMoveHere',"Move here"),()=>void edits.moveHere(folderId),'arrow-forward-outline')}
+      {action(accountMessage('uiCancelMove',"Cancel move"),()=>edits.setMoving(undefined),'close-outline')}
     </View>}
     {edits.folderDraft&&<View style={{gap:8}}>
-      <TextInput accessibilityLabel="Folder name" maxLength={160} value={edits.folderDraft.name} onChangeText={name=>{
+      <TextInput accessibilityLabel={accountMessage('fiFolderName',"Folder name")} maxLength={160} value={edits.folderDraft.name} onChangeText={name=>{
         if(edits.folderDraft)edits.setFolderDraft({...edits.folderDraft,name});
       }} style={{color:colors.ink,minHeight:44,borderColor:colors.line,borderWidth:1,paddingHorizontal:8}}/>
-      {action('Save folder',edits.saveFolder,'checkmark-outline')}
-      {action('Cancel',()=>edits.setFolderDraft(undefined),'close-outline')}
+      {action(accountMessage('nfSaveFolder',"Save folder"),edits.saveFolder,'checkmark-outline')}
+      {action(accountMessage('cancel',"Cancel"),()=>edits.setFolderDraft(undefined),'close-outline')}
     </View>}
     {transfers.rows.map(row=><View key={row.key} style={{flexDirection:'row',alignItems:'center',gap:12}}>
-      <Text accessibilityLiveRegion="polite" style={{color:colors.ink,flex:1}}>{row.finishing?'Saving':('Uploading '+Math.floor(row.sent/Math.max(1,row.size)*100)+'%')} · {row.name}</Text>
-      {!row.finishing&&action('Cancel',()=>transfers.cancel(row.key),'close-outline')}
+      <Text accessibilityLiveRegion="polite" style={{color:colors.ink,flex:1}}>{row.finishing?accountMessage('uiSaving',"Saving"):('Uploading '+Math.floor(row.sent/Math.max(1,row.size)*100)+'%')} · {row.name}</Text>
+      {!row.finishing&&action(accountMessage('cancel',"Cancel"),()=>transfers.cancel(row.key),'close-outline')}
     </View>)}
-    <Text style={{color:colors.muted}}>{service?'Service storage':'App folder'} · {formatBytes(service?app.bytes:app.visibleBytes??app.bytes)}</Text>
+    <Text style={{color:colors.muted}}>{service?accountMessage('uiServiceStorage',"Service storage"):accountMessage('uiAppFolder',"App folder")} · {formatBytes(service?app.bytes:app.visibleBytes??app.bytes)}</Text>
     {!collection&&specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token}
       mediaPathPrefix={'/account/'+filePath} apiPathPrefix={filePath} request={request} canEdit={false}
       onItemMenu={item=>showLibraryFileMenu(item.id)}
@@ -141,33 +142,33 @@ export default function AppFileContainer({ app, token, colors, back, service, in
       onRename={!service?(item,name)=>{const match=files?.files.find(f=>f.id===item.id);if(!match?.browseable||!match?.editable)return Promise.reject(new Error('This file cannot be renamed.'));return edits.change(match,'PUT',{name});}:undefined}
       onDelete={!service?item=>{const match=files?.files.find(f=>f.id===item.id);if(!match?.browseable||!match?.editable)return;showDialog('Permanently delete '+item.name+'?',undefined,[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>void edits.change(match,'DELETE',{})}],);}:undefined}
       onRefresh={async()=>{reload();}} colors={colors}/>}
-    {app.canManage&&!service&&!folderId&&action('New record',()=>editor.create(collection),'add-outline')}
+    {app.canManage&&!service&&!folderId&&action(accountMessage('uiNewRecord',"New record"),()=>editor.create(collection),'add-outline')}
     {app.canManage&&!service&&draft&&<View style={{gap:8}}>
       {!draft.revision&&<>
-        <TextInput accessibilityLabel="Collection" placeholder="Collection" placeholderTextColor={colors.muted} value={draft.collection}
+        <TextInput accessibilityLabel={accountMessage('uiCollection',"Collection")} placeholder={accountMessage('uiCollection',"Collection")} placeholderTextColor={colors.muted} value={draft.collection}
           onChangeText={value=>setDraft({...draft,collection:value})} autoCapitalize="none" style={{color:colors.ink,minHeight:44,borderColor:colors.line,borderWidth:1,paddingHorizontal:8}}/>
-        <TextInput accessibilityLabel="Record ID" placeholder="Record ID" placeholderTextColor={colors.muted} value={draft.id}
+        <TextInput accessibilityLabel={accountMessage('uiRecordID',"Record ID")} placeholder={accountMessage('uiRecordID',"Record ID")} placeholderTextColor={colors.muted} value={draft.id}
           onChangeText={value=>setDraft({...draft,id:value})} autoCapitalize="none" style={{color:colors.ink,minHeight:44,borderColor:colors.line,borderWidth:1,paddingHorizontal:8}}/>
       </>}
-      <TextInput accessibilityLabel="JSON data" multiline value={draft.json} onChangeText={json=>setDraft({...draft,json})}
+      <TextInput accessibilityLabel={accountMessage('uiJSONData',"JSON data")} multiline value={draft.json} onChangeText={json=>setDraft({...draft,json})}
         autoCapitalize="none" autoCorrect={false} style={{color:colors.ink,minHeight:110,borderColor:colors.line,borderWidth:1,padding:8}}/>
-      {action('Save record',()=>void editor.submit(),'checkmark-outline')}
-      {action('Cancel',()=>setDraft(undefined),'close-outline')}
-      {!!draft.revision&&action('Remove record',()=>showDialog('Remove this record?','This permanently deletes the record.',[
+      {action(accountMessage('uiSaveRecord',"Save record"),()=>void editor.submit(),'checkmark-outline')}
+      {action(accountMessage('cancel',"Cancel"),()=>setDraft(undefined),'close-outline')}
+      {!!draft.revision&&action(accountMessage('uiRemoveRecord',"Remove record"),()=>showDialog(accountMessage('uiRemoveThisRecord',"Remove this record?"),'This permanently deletes the record.',[
         {text:'Cancel',style:'cancel'},{text:'Remove',style:'destructive',onPress:()=>void editor.submit(true)},
       ]),'trash-outline')}
     </View>}
     {edits.rename&&<View style={{gap:8}}>
-      <TextInput accessibilityLabel="File name" maxLength={160} value={edits.rename.name} onChangeText={name=>{
+      <TextInput accessibilityLabel={accountMessage('lvFileName',"File name")} maxLength={160} value={edits.rename.name} onChangeText={name=>{
         if(edits.rename)edits.setRename({...edits.rename,name});
       }} style={{color:colors.ink,minHeight:44,borderColor:colors.line,borderWidth:1,paddingHorizontal:8}}/>
-      {action('Save name',()=>{if(edits.rename&&!edits.busy)void edits.change(edits.rename.file,'PUT',{name:edits.rename.name});},'checkmark-outline')}
-      {action('Cancel',()=>edits.setRename(undefined),'close-outline')}
+      {action(accountMessage('fiSaveName',"Save name"),()=>{if(edits.rename&&!edits.busy)void edits.change(edits.rename.file,'PUT',{name:edits.rename.name});},'checkmark-outline')}
+      {action(accountMessage('cancel',"Cancel"),()=>edits.setRename(undefined),'close-outline')}
     </View>}
     {!!editor.message&&<Text accessibilityLiveRegion="polite" style={{color:colors.ink}}>{editor.message}</Text>}
     {!specializedLibrary&&<>
-    <View style={fileRow}><Text accessibilityRole="header" style={{flex:1,color:colors.muted}}>Name</Text>
-      <Text accessibilityRole="header" style={{color:colors.muted}}>Size</Text></View>
+    <View style={fileRow}><Text accessibilityRole="header" style={{flex:1,color:colors.muted}}>{accountMessage('fiName',"Name")}</Text>
+      <Text accessibilityRole="header" style={{color:colors.muted}}>{accountMessage('lvSize',"Size")}</Text></View>
     {!collection&&files?.folders?.map(item=><View style={fileRow} key={item.id}><View style={{flex:1}}>
       {action(item.name+(item.kind?' ('+libraryLabel(item.kind)+')':''),()=>setFolderId(item.id),folderIconName(item),!service&&item.editable?[
         ...(files.canUpload&&item.writable?[{text:'Move',onPress:()=>edits.setMoving({...item,parent:folderId,directory:true})}]:[]),
@@ -192,7 +193,7 @@ export default function AppFileContainer({ app, token, colors, back, service, in
         <Ionicons name="pencil-outline" size={19} color={colors.accent}/>
       </Pressable>}
     </View>)}
-    {!!folder?.nextCursor&&action('Load more',()=>void more(),'ellipsis-horizontal')}
+    {!!folder?.nextCursor&&action(accountMessage('uiLoadMore',"Load more"),()=>void more(),'ellipsis-horizontal')}
     {!collection&&files?.files.map(file=>{
       const actions=fileActions(file);
       const menu=actions.map(([text,,onPress])=>({text,onPress,style:text==='Delete'?'destructive' as const:undefined}));
@@ -209,9 +210,9 @@ export default function AppFileContainer({ app, token, colors, back, service, in
       </View>;
     })}
     </>}
-    {!collection&&files?.nextCursor&&action('Load more files',()=>void moreFiles(),'ellipsis-horizontal')}
-    {!loading&&!specializedLibrary&&!folder?.collections.length&&!folder?.records.length&&(collection||files&&!files.files.length&&!(files.folders?.length))&&<Text style={{color:colors.muted}}>This folder is empty.</Text>}
-    {loading&&<Text accessibilityRole="progressbar" style={{color:colors.muted}}>Loading folder…</Text>}
+    {!collection&&files?.nextCursor&&action(accountMessage('uiLoadMoreFiles',"Load more files"),()=>void moreFiles(),'ellipsis-horizontal')}
+    {!loading&&!specializedLibrary&&!folder?.collections.length&&!folder?.records.length&&(collection||files&&!files.files.length&&!(files.folders?.length))&&<Text style={{color:colors.muted}}>{accountMessage('fiFolderEmpty',"This folder is empty.")}</Text>}
+    {loading&&<Text accessibilityRole="progressbar" style={{color:colors.muted}}>{accountMessage('fiLoadingFolder',"Loading folder…")}</Text>}
     {!!(error||failure||downloadError||edits.failure)&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error||failure||downloadError||edits.failure}</Text>}
   </View>;
 }

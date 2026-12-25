@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {accountMessage as t} from './account-locale';
 import HostedDataPermissions from './HostedDataPermissions.web';
 import Skeleton from './Skeleton.web';
@@ -31,13 +32,13 @@ export default function LinkedAppPermissions({client,offline}: {client:string;of
     setBusy(true);
     setError('');
     try { setItems((await api(path, {scope, enabled, confirmed}, 'PUT')).permissions);reload(n=>n+1); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not update permission.'); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : accountMessage('uiCouldNotUpdatePermission',"Could not update permission.")); }
     finally { setBusy(false); }
   }
 
   const rows = (permissions: LinkedPermission[]) => permissions.map(item => <div key={item.scope} className="xc-list-row">
       <div><strong>{permissionLabel(item.scope)}</strong>{permissionDescription(item)&&<p>{permissionDescription(item)}</p>}</div>
-      {item.required ? (item.enabled&&<Check size={19} role="img" aria-label="Allowed"/>) :
+      {item.required ? (item.enabled&&<Check size={19} role="img" aria-label={accountMessage('uiAllowed',"Allowed")}/>) :
         <button type="button" role="switch" aria-checked={item.enabled} aria-label={permissionLabel(item.scope)}
           className="xc-permission-switch" disabled={busy||offline||!item.enabled&&!item.canEnable}
           onClick={() => void change(item.scope, !item.enabled)}><span aria-hidden="true"/></button>}
@@ -50,7 +51,7 @@ export default function LinkedAppPermissions({client,offline}: {client:string;of
       <h3>{t('permAdmin','Administrative App Permissions')}</h3>
       {rows(administrative)}
     </section>}
-    {!items&&!error&&<Skeleton card={false} label="Loading sign-in permissions"/>}
+    {!items&&!error&&<Skeleton card={false} label={accountMessage('uiLoadingSignInPermissions2',"Loading sign-in permissions")}/>}
     {error&&<p role="alert">{error}</p>}
   </section><HostedDataPermissions key={generation} client={client} offline={offline}/></>;
 }

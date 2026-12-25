@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import Skeleton from './Skeleton.web';
 import {useEffect,useState} from 'react';
 import {HardDrive,RefreshCw} from 'lucide-react';
@@ -14,21 +15,21 @@ export default function AdminStorageVolumes(){
   async function refresh(){
     setBusy(true);setError('');
     try{setVolumes((await api('admin/storage-volumes')).volumes);}
-    catch(failure){setError(failure instanceof Error?failure.message:'Storage status unavailable.');}
+    catch(failure){setError(failure instanceof Error?failure.message:accountMessage('uiStorageStatusUnavailable',"Storage status unavailable."));}
     finally{setBusy(false);}
   }
   useEffect(()=>{void refresh();},[]);
   return <section id="storage-volumes" className="xc-card xc-pad xc-stack">
-    <div className="xc-row-head"><HardDrive size={21}/><h2>Server storage</h2></div>
-    <p>View the capacity and health of storage connected to X-Center ID.</p>
-    {busy&&!volumes.length&&<Skeleton card={false} count={2} label="Loading server storage"/>}
+    <div className="xc-row-head"><HardDrive size={21}/><h2>{accountMessage('uiServerStorage',"Server storage")}</h2></div>
+    <p>{accountMessage('uiStorageSummary',"View the capacity and health of storage connected to X-Center ID.")}</p>
+    {busy&&!volumes.length&&<Skeleton card={false} count={2} label={accountMessage('uiLoadingServerStorage',"Loading server storage")}/>}
     {volumes.map(volume=><div className="xc-list-row" key={volume.id}>
       <div><strong>{volume.label}</strong><p>{descriptions[volume.status]}</p></div>
       {volume.free!==undefined&&volume.total!==undefined&&<div>
-        <strong>{formatBytes(volume.free)} free</strong><p>{formatBytes(volume.total)} total{volume.freeFiles===0?' · No free file entries':''}</p>
+        <strong>{formatBytes(volume.free)} free</strong><p>{formatBytes(volume.total)} total{volume.freeFiles===0?accountMessage('uiNoFreeFileEntries',"· No free file entries"):''}</p>
       </div>}
     </div>)}
     {error&&<p role="alert">{error}</p>}
-    <button className="xc-button xc-secondary xc-self-start" disabled={busy} onClick={()=>void refresh()}><RefreshCw size={17}/> {busy?'Checking…':'Refresh storage status'}</button>
+    <button className="xc-button xc-secondary xc-self-start" disabled={busy} onClick={()=>void refresh()}><RefreshCw size={17}/> {busy?accountMessage('webChecking',"Checking…"):accountMessage('uiRefreshStorageStatus',"Refresh storage status")}</button>
   </section>;
 }

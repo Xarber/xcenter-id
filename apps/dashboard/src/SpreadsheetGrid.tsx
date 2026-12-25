@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {useMemo} from 'react';
 import {Pressable,ScrollView,Text,TextInput,View} from 'react-native';
 
@@ -25,7 +26,7 @@ export default function SpreadsheetGrid({name,draft,change,ink='#26384b',line='#
   return <ScrollView horizontal keyboardShouldPersistTaps="handled">
     <View>
       <View style={{flexDirection:'row'}}>
-        <Text style={{width:36,color:ink}}>Row</Text>
+        <Text style={{width:36,color:ink}}>{accountMessage('uiRow',"Row")}</Text>
         {Array.from({length:columns},(_,column)=><Text key={column} style={{width:108,color:ink}}>{columnName(column)}</Text>)}
       </View>
       {rows.map((cells,row)=><View key={row} style={{flexDirection:'row',alignItems:'center'}}>

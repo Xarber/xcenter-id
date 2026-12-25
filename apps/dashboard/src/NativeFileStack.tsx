@@ -561,7 +561,7 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
         else setDestinations(result.folders??[]);
       })
       .catch(error=>{
-        if(active)setError(error instanceof Error?error.message:'Could not load destinations.');
+        if(active)setError(error instanceof Error?error.message:accountMessage('uiCouldNotLoadDestinations',"Could not load destinations."));
       })
       .finally(()=>{
         if(active)setLoading(false);
@@ -591,7 +591,7 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
         moved();
       }
     }catch(error){
-      setError(error instanceof Error?error.message:'Could not complete the action.');
+      setError(error instanceof Error?error.message:accountMessage('uiCouldNotCompleteTheAction',"Could not complete the action."));
     }finally{
       setBusy(false);
     }
@@ -626,11 +626,11 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
         <View style={{padding:18,gap:12,flex:1}}>
           <View style={{flexDirection:'row',alignItems:'center',gap:12}}>
             <Text accessibilityRole="header" style={{flex:1,color:colors.ink,fontSize:21,fontWeight:'700'}}>
-              {kind==='share'?'Share with a friend':'Move file'}
+              {kind==='share'?accountMessage('uiShareWithAFriend',"Share with a friend"):accountMessage('uiMoveFile',"Move file")}
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Close dialog"
+              accessibilityLabel={accountMessage('uiCloseDialog',"Close dialog")}
               disabled={busy}
               onPress={close}
             >
@@ -639,8 +639,8 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
           </View>
           <Text numberOfLines={2} style={{color:colors.muted}}>{item.name}</Text>
           {kind==='share'&&<TextInput
-            accessibilityLabel="Search friends"
-            placeholder="Search friends"
+            accessibilityLabel={accountMessage('fiSearchFriends',"Search friends")}
+            placeholder={accountMessage('fiSearchFriends',"Search friends")}
             placeholderTextColor={colors.muted}
             autoCapitalize="none"
             autoCorrect={false}
@@ -670,7 +670,7 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
                       @{friend.username}
                     </Text>
                   </Pressable>
-                ):<Text style={{color:colors.muted}}>No matching friends.</Text>
+                ):<Text style={{color:colors.muted}}>{accountMessage('fiNoMatchingFriends',"No matching friends.")}</Text>
               ):(
                 <DestinationPicker
                   colors={colors}
@@ -685,7 +685,7 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
           {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
           {busy&&<ActivityIndicator/>}
           <Pressable accessibilityRole="button" disabled={busy} onPress={close} style={{padding:12,alignItems:'center'}}>
-            <Text style={{color:colors.accent}}>Cancel</Text>
+            <Text style={{color:colors.accent}}>{accountMessage('cancel',"Cancel")}</Text>
           </Pressable>
         </View>
       </KeyboardAvoidingView>

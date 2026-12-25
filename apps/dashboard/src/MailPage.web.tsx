@@ -166,7 +166,7 @@ export default function MailPage({ account }:{account:Account}) {
         }
       }
       refreshMail();
-      setStatus(change.action==='move'?'Moved to '+folderLabel(change.folder)+'.':updated===1?'Message updated.':updated+' messages updated.');
+      setStatus(change.action==='move'?'Moved to '+folderLabel(change.folder)+'.':updated===1?accountMessage('uiMessageUpdated',"Message updated."):updated+' messages updated.');
       return true;
     }catch(error){setStatus(notice(error));return false;}
     finally{setBusy(false);}
@@ -178,7 +178,7 @@ export default function MailPage({ account }:{account:Account}) {
       const {deleted}=await api('inbox',{ids,folder:'Trash'},'DELETE');
       if(!deleted)throw new Error('These messages are no longer in Trash.');
       if(open&&ids.includes(open.id)){replaceInboxLocation();setMessageId(null);}
-      setStatus(deleted===1?'Email deleted.':deleted+' emails deleted.');
+      setStatus(deleted===1?accountMessage('emailDeleted',"Email deleted."):deleted+' emails deleted.');
       refreshMail();return true;
     }catch(error){setStatus(notice(error));return false;}
     finally{setBusy(false);}
@@ -201,11 +201,11 @@ export default function MailPage({ account }:{account:Account}) {
     const {message,id}=open;
     const [file]=message.attachments;
     if(message.hasHtml&&!message.formatted){
-      setStatus('This draft uses rich formatting. Finish it in your mail client to preserve the original.');
+      setStatus(accountMessage('uiRichDraftHint',"This draft uses rich formatting. Finish it in your mail client to preserve the original."));
       return;
     }
     if(message.attachments.length>1||file?.size>256*1024){
-      setStatus('This draft has attachments that exceed the dashboard composer limits. You can finish it in your mail client.');
+      setStatus(accountMessage('uiDraftSizeHint',"This draft has attachments that exceed the dashboard composer limits. You can finish it in your mail client."));
       return;
     }
     setBusy(true);
@@ -234,14 +234,14 @@ export default function MailPage({ account }:{account:Account}) {
       const {id}=await api('inbox/drafts',{...draft,id:draftId||undefined,from:sender||undefined,formatted,attachment});
       chooseFolder('Drafts');
       if(messageId){replaceInboxLocation();setMessageId(null);}
-      setDraftId(id);setCompose(false);setStatus('Draft saved.');refreshMail();
+      setDraftId(id);setCompose(false);setStatus(accountMessage('nfDraftSaved',"Draft saved."));refreshMail();
     }catch(error){setDeliveryError(notice(error));}
     finally{setBusy(false);}
   }
 
   return <section className="xc-card xc-pad xc-mailbox">
     <header className="xc-mail-top"><div className="xc-row-head"><span className="xc-symbol xc-sky"><Mail size={21}/></span><strong className="xc-mail-identity">{account.mailbox??'X-Center mailbox'}</strong></div>
-      {account.canSendMail&&<button type="button" className="xc-button xc-primary" onClick={()=>startDraft()}><MailPlus size={18}/> New email</button>}
+      {account.canSendMail&&<button type="button" className="xc-button xc-primary" onClick={()=>startDraft()}><MailPlus size={18}/> {accountMessage('newEmail',"New email")}</button>}
     </header>
     {(account.canReceiveMail||account.canSendMail)?<div hidden={!!messageId}>
       <MailboxList folder={folder} data={data} loading={loading} busy={busy} failure={failure} offset={offset}
@@ -263,70 +263,70 @@ export default function MailPage({ account }:{account:Account}) {
           );
         }}
         onChange={changeMessages} onDelete={deleteMessages} onFolderEdit={editFolder}/>
-    </div>:<p>Mailbox delivery is unavailable.</p>}
-    {messageId&&<button className="xc-button xc-secondary xc-self-start" onClick={()=>{setStatus('');returnToInbox();}}><ChevronLeft size={17}/> Back to mail</button>}
-    {messageId&&!open&&!status&&<Skeleton kind="detail" label="Loading message"/>}
+    </div>:<p>{accountMessage('nfMailUnavailable',"Mailbox delivery is unavailable.")}</p>}
+    {messageId&&<button className="xc-button xc-secondary xc-self-start" onClick={()=>{setStatus('');returnToInbox();}}><ChevronLeft size={17}/> {accountMessage('uiBackToMail',"Back to mail")}</button>}
+    {messageId&&!open&&!status&&<Skeleton kind="detail" label={accountMessage('uiLoadingMessage',"Loading message")}/>}
     {open&&<article className="xc-mail-reader xc-stack">
       <div className="xc-mail-reader-actions xc-actions">
-        {account.canSendMail&&(open.message.folder==='Drafts'?<button className="xc-button xc-primary" disabled={busy} onClick={()=>void resumeDraft()}>Edit draft</button>:<>
-          <button className="xc-button xc-secondary" onClick={()=>quoteMessage(false)}><Reply size={17}/> Reply</button>
-          <button className="xc-button xc-secondary" onClick={()=>quoteMessage(true)}><Forward size={17}/> Forward</button></>)}
-        <button className="xc-button xc-secondary" disabled={busy} aria-pressed={open.message.flags?.includes('\\Flagged')??false} onClick={()=>void changeMessages([open.id],{action:'flagged',enabled:!open.message.flags?.includes('\\Flagged')})}><Star size={17}/> {open.message.flags?.includes('\\Flagged')?'Unflag':'Flag'}</button>
-        <button className="xc-button xc-secondary" disabled={busy} onClick={()=>void changeMessages([open.id],{action:'read',enabled:!open.message.flags?.includes('\\Seen')})}>{open.message.flags?.includes('\\Seen')?'Mark unread':'Mark read'}</button>
-        <button className="xc-button xc-secondary" disabled={busy} onClick={()=>void changeMessages([open.id],{action:'move',folder:['Archive','Trash','Junk'].includes(open.message.folder)?'INBOX':'Archive'})}><Archive size={17}/> {['Archive','Trash','Junk'].includes(open.message.folder)?'Move to Inbox':'Archive'}</button>
-        <button className="xc-button xc-secondary" disabled={busy} onClick={()=>open.message.folder==='Trash'?void deleteMessages([open.id]):void changeMessages([open.id],{action:'move',folder:'Trash'})}><Trash2 size={17}/> {open.message.folder==='Trash'?'Delete permanently':'Move to Trash'}</button>
-        {!!data?.folders.length&&<select aria-label="Move email to" value="" disabled={busy} onChange={event=>{if(event.target.value)void changeMessages([open.id],{action:'move',folder:event.target.value});}}><option value="">Move to…</option>{data.folders.filter(item=>item.name!==open.message.folder&&item.name!=='Drafts'&&item.name!=='Sent').map(item=><option key={item.name} value={item.name}>{folderLabel(item.name)}</option>)}</select>}
+        {account.canSendMail&&(open.message.folder==='Drafts'?<button className="xc-button xc-primary" disabled={busy} onClick={()=>void resumeDraft()}>{accountMessage('nfEditDraft',"Edit draft")}</button>:<>
+          <button className="xc-button xc-secondary" onClick={()=>quoteMessage(false)}><Reply size={17}/> {accountMessage('nfReply',"Reply")}</button>
+          <button className="xc-button xc-secondary" onClick={()=>quoteMessage(true)}><Forward size={17}/> {accountMessage('nfForward',"Forward")}</button></>)}
+        <button className="xc-button xc-secondary" disabled={busy} aria-pressed={open.message.flags?.includes('\\Flagged')??false} onClick={()=>void changeMessages([open.id],{action:'flagged',enabled:!open.message.flags?.includes('\\Flagged')})}><Star size={17}/> {open.message.flags?.includes('\\Flagged')?accountMessage('nfUnflag',"Unflag"):accountMessage('nfFlag',"Flag")}</button>
+        <button className="xc-button xc-secondary" disabled={busy} onClick={()=>void changeMessages([open.id],{action:'read',enabled:!open.message.flags?.includes('\\Seen')})}>{open.message.flags?.includes('\\Seen')?accountMessage('nfMarkUnread',"Mark unread"):accountMessage('nfMarkRead',"Mark read")}</button>
+        <button className="xc-button xc-secondary" disabled={busy} onClick={()=>void changeMessages([open.id],{action:'move',folder:['Archive','Trash','Junk'].includes(open.message.folder)?'INBOX':'Archive'})}><Archive size={17}/> {['Archive','Trash','Junk'].includes(open.message.folder)?accountMessage('nfMoveToInbox',"Move to Inbox"):accountMessage('nfArchive',"Archive")}</button>
+        <button className="xc-button xc-secondary" disabled={busy} onClick={()=>open.message.folder==='Trash'?void deleteMessages([open.id]):void changeMessages([open.id],{action:'move',folder:'Trash'})}><Trash2 size={17}/> {open.message.folder==='Trash'?accountMessage('nfDeletePermanently',"Delete permanently"):accountMessage('nfMoveToTrash',"Move to Trash")}</button>
+        {!!data?.folders.length&&<select aria-label={accountMessage('uiMoveEmailTo',"Move email to")} value="" disabled={busy} onChange={event=>{if(event.target.value)void changeMessages([open.id],{action:'move',folder:event.target.value});}}><option value="">{accountMessage('nfMoveTo',"Move to…")}</option>{data.folders.filter(item=>item.name!==open.message.folder&&item.name!=='Drafts'&&item.name!=='Sent').map(item=><option key={item.name} value={item.name}>{folderLabel(item.name)}</option>)}</select>}
       </div>
       <header className="xc-stack xc-mail-envelope">
         <h3>{open.message.subject||'(No subject)'}</h3>
         <div><strong>{open.message.from||'Unknown sender'}</strong>{open.message.to&&<p>To {open.message.to}</p>}</div>
         {open.message.received>0&&<time dateTime={new Date(open.message.received).toISOString()}>{date(open.message.received)}</time>}
-        <div className="xc-actions">{open.message.badges?.verified&&<span className="xc-pill"><BadgeCheck size={16}/> Verified sender</span>}{open.message.badges?.admin&&<span className="xc-pill"><ShieldCheck size={16}/> Administrator</span>}</div>
+        <div className="xc-actions">{open.message.badges?.verified&&<span className="xc-pill"><BadgeCheck size={16}/> {accountMessage('nfVerifiedSender',"Verified sender")}</span>}{open.message.badges?.admin&&<span className="xc-pill"><ShieldCheck size={16}/> {accountMessage('nfAdministrator',"Administrator")}</span>}</div>
       </header>
       <div className="xc-mail-body">{open.message.text||'This message has no text body.'}</div>
-      {!!open.message.attachments.length&&<section aria-label="Attachments" className="xc-stack">{open.message.attachments.map(file=><a className="xc-button xc-secondary xc-self-start" key={file.index} href={'/account/inbox/'+open.id+'/attachments/'+file.index}><Paperclip size={16}/> {file.name} · {formatBytes(file.size)}</a>)}</section>}
+      {!!open.message.attachments.length&&<section aria-label={accountMessage('nfAttachments',"Attachments")} className="xc-stack">{open.message.attachments.map(file=><a className="xc-button xc-secondary xc-self-start" key={file.index} href={'/account/inbox/'+open.id+'/attachments/'+file.index}><Paperclip size={16}/> {file.name} · {formatBytes(file.size)}</a>)}</section>}
       <a href={'/account/inbox/'+open.id}>{accountMessage('downloadEmail','Download original email')}</a>
     </article>}
-    {!messageId&&account.externalMailLimits&&<p>External email allowance: {account.externalMailLimits.usedToday} / {account.externalMailLimits.daily??'unlimited'} today · {account.externalMailLimits.usedMonth} / {account.externalMailLimits.monthly??'unlimited'} this month.</p>}
-    {!messageId&&account.canReceiveMail&&<section className="xc-mail-tools"><div className="xc-actions"><button className="xc-button xc-secondary" onClick={()=>setCreatingAlias(!creatingAlias)}>Create private email address</button><a className="xc-button xc-secondary" href="/mail-clients">Mail clients</a></div>{creatingAlias&&<form className="xc-stack" onSubmit={event=>{event.preventDefault();setBusy(true);void api('mail/aliases',{name:aliasName||undefined}).then(()=>api('mail/aliases')).then(result=>{setAliases(result.aliases);setAliasName('');setCreatingAlias(false);setStatus('Private address created.');}).catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));}}>{account.admin&&premiumAliases&&<label>Address name (optional)<input value={aliasName} maxLength={24} pattern="[a-zA-Z][a-zA-Z0-9]{2,23}" onChange={e=>setAliasName(e.target.value)}/></label>}<p>Generate a separate address that delivers to this inbox.</p><button className="xc-button xc-primary" disabled={busy}>Create address</button></form>}</section>}
+    {!messageId&&account.externalMailLimits&&<p>{accountMessage('uiExternalEmailAllowance',"External email allowance:")} {account.externalMailLimits.usedToday} / {account.externalMailLimits.daily??'unlimited'} {accountMessage('uiToday',"today ·")} {account.externalMailLimits.usedMonth} / {account.externalMailLimits.monthly??'unlimited'} {accountMessage('uiThisMonth',"this month.")}</p>}
+    {!messageId&&account.canReceiveMail&&<section className="xc-mail-tools"><div className="xc-actions"><button className="xc-button xc-secondary" onClick={()=>setCreatingAlias(!creatingAlias)}>{accountMessage('nfCreateAlias',"Create private email address")}</button><a className="xc-button xc-secondary" href="/mail-clients">{accountMessage('nfMailClients',"Mail clients")}</a></div>{creatingAlias&&<form className="xc-stack" onSubmit={event=>{event.preventDefault();setBusy(true);void api('mail/aliases',{name:aliasName||undefined}).then(()=>api('mail/aliases')).then(result=>{setAliases(result.aliases);setAliasName('');setCreatingAlias(false);setStatus(accountMessage('nfAliasCreated',"Private address created."));}).catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));}}>{account.admin&&premiumAliases&&<label>{accountMessage('nfAliasName',"Address name (optional)")}<input value={aliasName} maxLength={24} pattern="[a-zA-Z][a-zA-Z0-9]{2,23}" onChange={e=>setAliasName(e.target.value)}/></label>}<p>{accountMessage('uiGenerateAliasHint',"Generate a separate address that delivers to this inbox.")}</p><button className="xc-button xc-primary" disabled={busy}>{accountMessage('nfCreateAddress',"Create address")}</button></form>}</section>}
     {!messageId&&aliases.length>0&&<section id="private-addresses" className="xc-stack">
-      <h3>{accountMessage('privateAddresses','Hide My Email addresses')} · {aliases.filter(item=>item.active).length} On / {aliases.filter(item=>!item.active).length} Off</h3><p>On forwards incoming mail to your inbox. Off stops new deliveries to that address.</p>
+      <h3>{accountMessage('privateAddresses','Hide My Email addresses')} · {aliases.filter(item=>item.active).length} {accountMessage('uiOn',"On /")} {aliases.filter(item=>!item.active).length} {accountMessage('modeOff',"Off")}</h3><p>{accountMessage('uiForwardingHint',"On forwards incoming mail to your inbox. Off stops new deliveries to that address.")}</p>
       {aliases.map(item=><div className="xc-list-row" key={item.address}>
-        <div><strong>{item.address}</strong><p>{item.active?'On · '+(item.premium?'Premium address':'Private address'):'Off · Not receiving mail'}</p><small>{item.clientLabel??(item.client.startsWith('dashboard')?'Created by you':item.client)}</small></div>
-        {!item.active&&<button type="button" className="xc-button xc-secondary" onClick={async()=>{if(!await confirmAction('Permanently delete '+item.address+'?','Delete address'))return;void api('mail/aliases/'+item.address+'?permanent=true',{},'DELETE').then(()=>setAliases(items=>items.filter(alias=>alias.address!==item.address))).catch(error=>setStatus(notice(error)));}}>Delete address</button>}
-        {!item.active&&<button className="xc-button xc-secondary" disabled={busy} onClick={()=>{setBusy(true);void api('mail/aliases/'+item.address,{active:true},'PUT').then(()=>api('mail/aliases')).then(r=>{setAliases(r.aliases);setStatus('Private address enabled.');}).catch(e=>setStatus(notice(e))).finally(()=>setBusy(false));}}>Turn on</button>}
+        <div><strong>{item.address}</strong><p>{item.active?'On · '+(item.premium?accountMessage('uiPremiumAddress',"Premium address"):accountMessage('uiPrivateAddress',"Private address")):accountMessage('nfAliasOff',"Off · Not receiving mail")}</p><small>{item.clientLabel??(item.client.startsWith('dashboard')?accountMessage('nfCreatedByYou',"Created by you"):item.client)}</small></div>
+        {!item.active&&<button type="button" className="xc-button xc-secondary" onClick={async()=>{if(!await confirmAction('Permanently delete '+item.address+'?','Delete address'))return;void api('mail/aliases/'+item.address+'?permanent=true',{},'DELETE').then(()=>setAliases(items=>items.filter(alias=>alias.address!==item.address))).catch(error=>setStatus(notice(error)));}}>{accountMessage('nfDeleteAddress',"Delete address")}</button>}
+        {!item.active&&<button className="xc-button xc-secondary" disabled={busy} onClick={()=>{setBusy(true);void api('mail/aliases/'+item.address,{active:true},'PUT').then(()=>api('mail/aliases')).then(r=>{setAliases(r.aliases);setStatus(accountMessage('nfAliasEnabled',"Private address enabled."));}).catch(e=>setStatus(notice(e))).finally(()=>setBusy(false));}}>{accountMessage('nfTurnOn',"Turn on")}</button>}
         {item.active&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{
           if(confirmAlias!==item.address){setConfirmAlias(item.address);return;}
           setBusy(true);
           void api('mail/aliases/'+item.address,{},'DELETE').then(()=>api('mail/aliases'))
-            .then(result=>{setAliases(result.aliases);setConfirmAlias('');setStatus('Private address disabled.');})
+            .then(result=>{setAliases(result.aliases);setConfirmAlias('');setStatus(accountMessage('nfAliasDisabled',"Private address disabled."));})
             .catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
-        }}>{confirmAlias===item.address?'Confirm stopping delivery':accountMessage('disableAddress','Disable address')}</button>}
+        }}>{confirmAlias===item.address?accountMessage('uiConfirmStoppingDelivery',"Confirm stopping delivery"):accountMessage('disableAddress','Disable address')}</button>}
         {confirmAlias===item.address&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>setConfirmAlias('')}>{accountMessage('cancel','Cancel')}</button>}
       </div>)}
     </section>}
     {compose&&<dialog ref={dialog} className="xc-compose-dialog" aria-labelledby="compose-title"
       onCancel={event=>{event.preventDefault();if(!busy)setCompose(false);}}>
       <div className="xc-compose-header"><h2 id="compose-title">{accountMessage('newEmail','New email')}</h2>
-        <button type="button" className="xc-button xc-secondary" aria-label="Close compose" disabled={busy} onClick={()=>setCompose(false)}><X size={19}/></button>
+        <button type="button" className="xc-button xc-secondary" aria-label={accountMessage('uiCloseCompose',"Close compose")} disabled={busy} onClick={()=>setCompose(false)}><X size={19}/></button>
       </div>
       <form className="xc-stack" onSubmit={event=>{
         event.preventDefault();setBusy(true);setDeliveryError('');
         void api('mail/send',{...draft,from:sender||undefined,formatted,attachment,draftId:draftId||undefined}).then(result=>{
           setFormatted(false);setAttachment(undefined);
-          setDraft({to:'',subject:'',text:''});setCompose(false);setStatus(result.sentCopy===false?'Message sent. The Sent copy could not be saved.':'Message accepted for delivery.');refreshMail();
+          setDraft({to:'',subject:'',text:''});setCompose(false);setStatus(result.sentCopy===false?accountMessage('nfSentNoCopy',"Message sent. The Sent copy could not be saved."):accountMessage('uiMessageAcceptedForDelivery',"Message accepted for delivery."));refreshMail();
           if(result.sentCopy!==false&&draftId&&open?.id===draftId){replaceInboxLocation();setMessageId(null);}
         }).catch(error=>setDeliveryError(notice(error))).finally(()=>setBusy(false));
       }}>
-        {!account.externalMailSubmission&&<p>Send to a X-Center mailbox.</p>}
-        <label>From<select value={sender} onChange={event=>setSender(event.target.value)}><option value="">{account.mailbox}</option>{aliases.filter(item=>item.active&&item.premium).map(item=><option key={item.address} value={item.address}>{item.address}</option>)}</select></label>
+        {!account.externalMailSubmission&&<p>{accountMessage('uiSendToAXCenterMailbox',"Send to a X-Center mailbox.")}</p>}
+        <label>{accountMessage('uiFrom',"From")}<select value={sender} onChange={event=>setSender(event.target.value)}><option value="">{account.mailbox}</option>{aliases.filter(item=>item.active&&item.premium).map(item=><option key={item.address} value={item.address}>{item.address}</option>)}</select></label>
         <label>{accountMessage('recipient','Recipient')}<input type="email" autoFocus required value={draft.to} onChange={event=>setDraft({...draft,to:event.target.value})}/></label>
         <label>{accountMessage('subject','Subject')}<input required maxLength={120} value={draft.subject} onChange={event=>setDraft({...draft,subject:event.target.value})}/></label>
         <label>{accountMessage('message','Message')}<textarea ref={editor} aria-label={accountMessage('message','Message')} required rows={5} value={draft.text} onChange={event=>setDraft({...draft,text:event.target.value})}/></label>
-        <div className="xc-compose-tools" role="group" aria-label="Message tools">
-          <button type="button" className="xc-button xc-secondary" aria-label="Bold selected text" onClick={()=>wrapSelection('**')}><Bold size={18}/></button>
-          <button type="button" className="xc-button xc-secondary" aria-label="Italicize selected text" onClick={()=>wrapSelection('_')}><Italic size={18}/></button>
-          <button type="button" className="xc-button xc-secondary" aria-label="Attach a file up to 256 KB" onClick={()=>filePicker.current?.click()}><Paperclip size={18}/></button>
+        <div className="xc-compose-tools" role="group" aria-label={accountMessage('uiMessageTools',"Message tools")}>
+          <button type="button" className="xc-button xc-secondary" aria-label={accountMessage('uiBoldSelectedText',"Bold selected text")} onClick={()=>wrapSelection('**')}><Bold size={18}/></button>
+          <button type="button" className="xc-button xc-secondary" aria-label={accountMessage('uiItalicizeSelectedText',"Italicize selected text")} onClick={()=>wrapSelection('_')}><Italic size={18}/></button>
+          <button type="button" className="xc-button xc-secondary" aria-label={accountMessage('uiAttachAFileUpTo256KB',"Attach a file up to 256 KB")} onClick={()=>filePicker.current?.click()}><Paperclip size={18}/></button>
         </div>
         <input hidden ref={filePicker} type="file" onChange={event=>{
           const file=event.target.files?.[0];event.target.value='';
@@ -336,9 +336,9 @@ export default function MailPage({ account }:{account:Account}) {
           void fileAsBase64(file).then(content=>{setAttachment({name:file.name,content});setDeliveryError('');})
             .catch(error=>setDeliveryError(notice(error))).finally(()=>setBusy(false));
         }}/>
-        {attachment&&<button type="button" className="xc-button xc-secondary" onClick={()=>setAttachment(undefined)}>Remove {attachment.name}</button>}
+        {attachment&&<button type="button" className="xc-button xc-secondary" onClick={()=>setAttachment(undefined)}>{accountMessage('pkRemove',"Remove")} {attachment.name}</button>}
         {deliveryError&&<p role="alert">{deliveryError}</p>}
-        <div className="xc-actions"><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>void saveDraft()}>Save draft</button><button className="xc-button xc-primary xc-self-start" disabled={busy}>{busy?'Sending…':accountMessage('sendEmail','Send email')}</button></div>
+        <div className="xc-actions"><button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>void saveDraft()}>{accountMessage('nfSaveDraft',"Save draft")}</button><button className="xc-button xc-primary xc-self-start" disabled={busy}>{busy?accountMessage('uiSending',"Sending…"):accountMessage('sendEmail','Send email')}</button></div>
       </form>
     </dialog>}
     {status&&<p role="status">{status}</p>}

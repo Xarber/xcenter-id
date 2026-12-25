@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -306,7 +307,7 @@ export default function MediaPlayer({id,name,token,localUri,onTime,onDuration,pa
   }
   useEffect(()=>{onTime(currentTime);onDuration(duration);},[currentTime,duration]);
   return <View style={{flex:1,minHeight:0}}>
-    <Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?"Show preview controls":"Hide preview controls"} onPress={onToggleChrome}><View pointerEvents="none" style={{flex:1}}><VideoView
+    <Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?accountMessage('fiShowControls',"Show preview controls"):accountMessage('fiHideControls',"Hide preview controls")} onPress={onToggleChrome}><View pointerEvents="none" style={{flex:1}}><VideoView
       ref={videoView}
       player={player}
       allowsPictureInPicture={allowBackgroundVideo}
@@ -317,24 +318,24 @@ export default function MediaPlayer({id,name,token,localUri,onTime,onDuration,pa
         <Image source={{uri:poster}} resizeMode="contain" style={{width:'100%',height:'100%'}} accessible={false}/>
       </View>}
       {buffering&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,styles.buffering]}>
-        <ActivityIndicator size="large" color="white" accessibilityLabel="Buffering video"/>
+        <ActivityIndicator size="large" color="white" accessibilityLabel={accountMessage('uiBufferingVideo',"Buffering video")}/>
       </View>}
     </View></Pressable>
     {!immersive&&<View style={{flexDirection:'row',alignItems:'center',gap:10,padding:10}}>
-      <Pressable accessibilityRole="button" accessibilityLabel={isPlaying||wantsPlay?'Pause':'Play'} disabled={paused||sourceError||status.status==='error'} onPress={togglePlayback} hitSlop={8}><Ionicons name={isPlaying||wantsPlay?'pause':'play'} size={26} color="white"/></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={isPlaying||wantsPlay?accountMessage('lvPause',"Pause"):accountMessage('lvPlay',"Play")} disabled={paused||sourceError||status.status==='error'} onPress={togglePlayback} hitSlop={8}><Ionicons name={isPlaying||wantsPlay?'pause':'play'} size={26} color="white"/></Pressable>
       <Text style={{color:'white'}}>{durationLabel(currentTime)}</Text>
-      <Pressable accessibilityRole="adjustable" accessibilityLabel="Seek" accessibilityActions={[{name:'increment'},{name:'decrement'}]} onAccessibilityAction={event=>{player.currentTime=Math.max(0,Math.min(duration,currentTime+(event.nativeEvent.actionName==='increment'?5:-5)));}} onLayout={e=>setWidth(e.nativeEvent.layout.width)} onPress={e=>{player.currentTime=Math.max(0,Math.min(duration,e.nativeEvent.locationX/width*duration));}} style={{flex:1,justifyContent:'center',height:40}}><View style={{height:4,borderRadius:2,backgroundColor:'#4d5a72'}}><View pointerEvents="none" style={{height:4,width:`${duration?Math.min(100,currentTime/duration*100):0}%`,backgroundColor:'white'}}/></View></Pressable>
+      <Pressable accessibilityRole="adjustable" accessibilityLabel={accountMessage('uiSeek',"Seek")} accessibilityActions={[{name:'increment'},{name:'decrement'}]} onAccessibilityAction={event=>{player.currentTime=Math.max(0,Math.min(duration,currentTime+(event.nativeEvent.actionName==='increment'?5:-5)));}} onLayout={e=>setWidth(e.nativeEvent.layout.width)} onPress={e=>{player.currentTime=Math.max(0,Math.min(duration,e.nativeEvent.locationX/width*duration));}} style={{flex:1,justifyContent:'center',height:40}}><View style={{height:4,borderRadius:2,backgroundColor:'#4d5a72'}}><View pointerEvents="none" style={{height:4,width:`${duration?Math.min(100,currentTime/duration*100):0}%`,backgroundColor:'white'}}/></View></Pressable>
       <Text style={{color:'white'}}>{durationLabel(duration)}</Text>
       {Platform.OS==='ios'&&receiverReady&&
         <VideoAirPlayButton
           prioritizeVideoDevices
           tint="white"
           activeTint="#a5bdff"
-          accessibilityLabel="AirPlay video"
+          accessibilityLabel={accountMessage('uiAirPlayVideo',"AirPlay video")}
           style={{width:32,height:32}}
         />}
-      <Pressable accessibilityRole="button" accessibilityLabel={muted?'Unmute':'Mute'} onPress={()=>{player.muted=!muted;setMuted(!muted);}}><Ionicons name={muted?'volume-mute':'volume-high'} size={24} color="white"/></Pressable>
-    </View>}{(sourceError||status.status==='error')&&<Text accessibilityRole="alert" style={{color:'white'}}>This video format cannot be played on this device.</Text>}
+      <Pressable accessibilityRole="button" accessibilityLabel={muted?accountMessage('lvUnmute',"Unmute"):accountMessage('lvMute',"Mute")} onPress={()=>{player.muted=!muted;setMuted(!muted);}}><Ionicons name={muted?'volume-mute':'volume-high'} size={24} color="white"/></Pressable>
+    </View>}{(sourceError||status.status==='error')&&<Text accessibilityRole="alert" style={{color:'white'}}>{accountMessage('uiVideoFormatUnsupported',"This video format cannot be played on this device.")}</Text>}
   </View>;
 }
 

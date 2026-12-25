@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {useEffect,useRef,useState} from 'react';
 import {requireNativeModule} from 'expo';
 import {ActivityIndicator,AppState,Platform,StyleSheet,Modal,Pressable,ScrollView,Text,View} from 'react-native';
@@ -366,7 +367,7 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
       clearIncoming();
       onUploaded();
       showDialog(
-        'Upload complete',
+        accountMessage('uiUploadComplete',"Upload complete"),
         name+' was saved to your files.',
         [{text:'Done',style:'default'}]
       );
@@ -390,9 +391,9 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
         contentInsetAdjustmentBehavior="never"
       >
         <Text accessibilityRole="header" style={{fontSize:24,fontWeight:'800',color:colors.ink}}>
-          Save to X-Center ID
+          {accountMessage('uiSaveToXCenterID',"Save to X-Center ID")}
         </Text>
-        <Text style={{color:colors.muted}}>Uploading to @{username}</Text>
+        <Text style={{color:colors.muted}}>{accountMessage('uiUploadingTo',"Uploading to @")}{username}</Text>
 
         {expoShare&&isResolving?<ActivityIndicator/>:
           !supported?<Text style={{color:colors.ink}}>
@@ -406,7 +407,7 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
               </View>
             </View>
 
-            <Text style={{color:colors.ink,fontWeight:'700'}}>Choose a destination</Text>
+            <Text style={{color:colors.ink,fontWeight:'700'}}>{accountMessage('uiChooseADestination',"Choose a destination")}</Text>
             {loading?<ActivityIndicator/>:
               <DestinationPicker
                 key={uri}
@@ -426,7 +427,7 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
         {!!failure&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{failure}</Text>}
 
         {busy?<Text accessibilityLiveRegion="polite" style={{color:colors.ink}}>
-          {progress>=1?'Saving file…':`Uploading… ${Math.round(progress*100)}%`}
+          {progress>=1?accountMessage('uiSavingFile',"Saving file…"):`Uploading… ${Math.round(progress*100)}%`}
         </Text>:null}
 
       </ScrollView>
@@ -444,7 +445,7 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
       }}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Upload here"
+          accessibilityLabel={accountMessage('uiUploadHere',"Upload here")}
           disabled={uploadDisabled}
           onPress={()=>void upload(destination)}
           style={{
@@ -462,13 +463,13 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
             fontWeight:'700',
             fontSize:16
           }}>
-            {busy?'Uploading…':'Upload here'}
+            {busy?accountMessage('uiUploading2',"Uploading…"):accountMessage('uiUploadHere',"Upload here")}
           </Text>
         </Pressable>
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Cancel sharing"
+          accessibilityLabel={accountMessage('uiCancelSharing',"Cancel sharing")}
           disabled={busy}
           onPress={dismiss}
           style={{

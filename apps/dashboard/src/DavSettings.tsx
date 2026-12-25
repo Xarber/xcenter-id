@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {useCallback} from 'react';
 import {Pressable,Switch,Text,View} from 'react-native';
 import type {DashboardTheme} from './native-surfaces';
@@ -19,15 +20,15 @@ export default function DavSettings({token,colors}:{
     </Pressable>;
   }
   return <View style={{gap:10}}>
-    <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>Calendar and Contacts access</Text>
+    <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{accountMessage('uiCalendarAndContactsAccess',"Calendar and Contacts access")}</Text>
     {dav.entries.map(entry=><View key={entry.id}>
       <Text style={{color:colors.ink,fontWeight:'700'}}>{entry.label}</Text>
-      <Text style={{color:colors.muted}}>{entry.kind==='caldav'?'CalDAV':'CardDAV'} · {entry.enabled?'Enabled':'Disabled'}</Text>
+      <Text style={{color:colors.muted}}>{entry.kind==='caldav'?'CalDAV':'CardDAV'} · {entry.enabled?accountMessage('uiEnabled',"Enabled"):accountMessage('uiDisabled',"Disabled")}</Text>
       <View style={{flexDirection:'row',flexWrap:'wrap'}}>
-        {action('App access',()=>void dav.showGrants(entry))}
+        {action(accountMessage('uiAppAccess',"App access"),()=>void dav.showGrants(entry))}
       </View>
       {dav.grants?.id===entry.id&&<View style={{gap:8}}>
-        {!dav.grants.apps.length&&<Text style={{color:colors.muted}}>No connected apps have requested access to this type of collection.</Text>}
+        {!dav.grants.apps.length&&<Text style={{color:colors.muted}}>{accountMessage('uiNoDavRequests',"No connected apps have requested access to this type of collection.")}</Text>}
         {dav.grants.apps.map(app=><View key={app.client} style={{gap:4}}>
           <Text style={{color:colors.ink,fontWeight:'700'}}>{app.name}</Text>
           {(['read','write'] as const).map(permission=>{

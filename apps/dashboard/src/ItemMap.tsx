@@ -107,7 +107,7 @@ function TileMap({pins,height,selected,choose}:MapProps){
       {accountMessage('itemMapUnavailable','Map tiles unavailable')}</Text>}
     <Pressable accessibilityRole="link" onPress={()=>void Linking.openURL('https://www.openstreetmap.org/copyright')}
       style={{position:'absolute',bottom:0,right:0,zIndex:3,paddingHorizontal:7,paddingVertical:4,backgroundColor:'#ffffffe8',borderTopLeftRadius:8}}>
-      <Text style={{fontSize:12,color:'#1a4877'}}>© OpenStreetMap contributors</Text>
+      <Text style={{fontSize:12,color:'#1a4877'}}>{accountMessage('uiOpenStreetMapContributors',"© OpenStreetMap contributors")}</Text>
     </Pressable>
   </View>;
 }

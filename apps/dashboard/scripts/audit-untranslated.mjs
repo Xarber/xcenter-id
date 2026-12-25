@@ -10,13 +10,15 @@ import ts from 'typescript';
 
 const root=fileURLToPath(new URL('../src/',import.meta.url));
 const attributes=new Set(['title','placeholder','aria-label','accessibilityLabel','alt','label','accessibilityHint']);
-const helpers=new Set(['button','paragraph','report','setStatus','setNotice','setError','setMessage','confirm','showDialog','field','row','fileAction','heading','label','notice']);
+const helpers=new Set(['action','button','paragraph','report','setStatus','setNotice','setError','setMessage','confirm','showDialog','field','row','fileAction','heading','label','notice']);
 const words=/[A-Za-z]{2,}.*\s|^[A-Z][a-z]{2,}/;
 const ignored=/^(?:[a-z][\w-]*|[A-Z_]{2,}|https?:\/\/\S+|[\w.-]+@[\w.-]+|#[0-9a-f]{3,8}|X-Center ID|OpenStreetMap|OK)$/;
 
 function translated(node){
   for(let parent=node.parent;parent;parent=parent.parent){
     if(ts.isCallExpression(parent)&&/^(?:accountMessage|accountMessageCount|t)$/.test(parent.expression.getText()))return true;
+    if(ts.isJsxAttribute(parent)&&!attributes.has(parent.name.getText()))return true;
+    if(ts.isJsxElement(parent)&&['pre','code'].includes(parent.openingElement.tagName.getText()))return true;
     if(ts.isJsxAttribute(parent)||ts.isJsxElement(parent)||ts.isBlock(parent))break;
   }
   return false;
@@ -27,6 +29,8 @@ function scan(file,source){
   const found=[];
   const add=(node,text,kind)=>{
     const value=text.replace(/\s+/g,' ').trim();
+    // Product and protocol names keep the same spelling in all six locales.
+    if(/^(?:· X-Center ID|X-Center ID SDK|Finder|CalDAV|CardDAV)$/.test(value))return;
     if(!value||!words.test(value)||ignored.test(value)||translated(node))return;
     found.push({line:unit.getLineAndCharacterOfPosition(node.getStart()).line+1,kind,text:value});
   };

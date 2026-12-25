@@ -114,17 +114,17 @@ function ScreenshotGallery({close}:{close:()=>void}){
   useEffect(()=>{dialog.current?.showModal();},[]);
   const asset='/assets/onboarding/'+selected.file;
   return <dialog ref={dialog} className="xc-intro xc-tour" aria-labelledby="screenshot-heading" onCancel={event=>{event.preventDefault();close();}}>
-    <h2 id="screenshot-heading">Screenshots</h2>
-    <p>Web captures from {screenshots.version} with sample data.</p>
-    <div className="xc-stack"><label>Screen and device <select value={selected.file} onChange={event=>{
+    <h2 id="screenshot-heading">{accountMessage('uiScreenshots',"Screenshots")}</h2>
+    <p>{accountMessage('uiWebCapturesFrom',"Web captures from")} {screenshots.version} {accountMessage('uiWithSampleData',"with sample data.")}</p>
+    <div className="xc-stack"><label>{accountMessage('uiScreenAndDevice',"Screen and device")} <select value={selected.file} onChange={event=>{
       const shot=screenshots.screenshots.find(item=>item.file===event.target.value);
       if(shot)setSelected(shot);
     }}>
       {screenshots.screenshots.map(shot=><option key={shot.file} value={shot.file}>{shot.feature} · {shot.deviceClass}</option>)}
     </select></label>
     <picture className="xc-tour-screenshot"><img src={asset} alt={selected.feature+' web screenshot'}/></picture>
-    <div className="xc-actions"><a href={asset} download={selected.file}>Download screenshot</a>
-      <button className="xc-button xc-secondary" onClick={close}>Done</button></div></div>
+    <div className="xc-actions"><a href={asset} download={selected.file}>{accountMessage('uiDownloadScreenshot',"Download screenshot")}</a>
+      <button className="xc-button xc-secondary" onClick={close}>{accountMessage('naDone',"Done")}</button></div></div>
   </dialog>;
 }
 
@@ -1009,7 +1009,7 @@ function AccountWebApp(){
       <div className="xc-changelog-back"><a className="xc-button xc-secondary" href={back}><ArrowLeft size={16}/> {accountMessage('shBack','Back')}</a></div>
       {path==='changelog'?<ReleaseArchive previous={previous} changesOnly={changesOnly}/>:release?<FullRelease release={release}/>:<><h1>{accountMessage('shVersionUnavailable','Version unavailable')}</h1><a href="/changelog">{accountMessage('shVersionHistory','Version history')}</a></>}
       {!!account&&dev&&release&&<section className="xc-card xc-pad">
-        <button className="xc-button xc-secondary" type="button" aria-expanded={showTechnical} onClick={()=>setShowTechnical(!showTechnical)}>Developer notes</button>
+        <button className="xc-button xc-secondary" type="button" aria-expanded={showTechnical} onClick={()=>setShowTechnical(!showTechnical)}>{accountMessage('uiDeveloperNotes',"Developer notes")}</button>
         {showTechnical&&<DeveloperRelease version={releaseId(release)}/>}
       </section>}
     </main>;
@@ -1123,9 +1123,9 @@ function AccountWebApp(){
   } as const;
 
   const appsRoot=<><section className="xc-card"><ConnectedApps/></section><section className="xc-card xc-pad">
-    <div className="xc-row-head"><span className="xc-symbol xc-lavender"><Grid2X2 size={22}/></span><div><h2>Apps using X-Center ID</h2><p>Manage your connected apps or register your own integration.</p></div></div>
-    <div className="xc-list-row"><div><strong>Integration guide</strong><p>Set up sign-in and use the API from any platform.</p></div><a className="xc-button xc-secondary" href="/docs#manual"><Code2 size={16}/> Developer docs</a></div>
-    <div className="xc-list-row"><div><strong>Developer portal</strong><p>Register or review your applications.</p></div><a className="xc-button xc-secondary" href="/developer"><Code2 size={16}/> Developer apps</a></div>
+    <div className="xc-row-head"><span className="xc-symbol xc-lavender"><Grid2X2 size={22}/></span><div><h2>{accountMessage('uiAppsUsingXCenterID',"Apps using X-Center ID")}</h2><p>{accountMessage('uiManageAppsHint',"Manage your connected apps or register your own integration.")}</p></div></div>
+    <div className="xc-list-row"><div><strong>{accountMessage('ddGuideTitle',"Integration guide")}</strong><p>{accountMessage('uiSetUpSignInAndUseTheAPIFromAnyPlatform',"Set up sign-in and use the API from any platform.")}</p></div><a className="xc-button xc-secondary" href="/docs#manual"><Code2 size={16}/> {accountMessage('uiDeveloperDocs',"Developer docs")}</a></div>
+    <div className="xc-list-row"><div><strong>{accountMessage('ddNavPortal',"Developer portal")}</strong><p>{accountMessage('uiRegisterOrReviewYourApplications',"Register or review your applications.")}</p></div><a className="xc-button xc-secondary" href="/developer"><Code2 size={16}/> {accountMessage('dpDeveloperApps',"Developer apps")}</a></div>
   </section></>;
 
   let content:ReactNode;
@@ -1153,16 +1153,16 @@ function AccountWebApp(){
   else if(page==='mail')content=null;
   else if(page==='security')content=<><Security account={account} update={load} addPasskey={()=>passkey('add')}/><AccountActivity key={account.profile?.username}/></>;
   else if(page==='support')content=<SupportPage/>;
-  else if(page==='admin')content=account.admin?<AdminPage/>:<section className="xc-card xc-pad">Administrator access is required.</section>;
+  else if(page==='admin')content=account.admin?<AdminPage/>:<section className="xc-card xc-pad">{accountMessage('nfAdminRequired',"Administrator access is required.")}</section>;
   else if(page==='developer')content=<section className="xc-card xc-pad"><DeveloperPortal back={()=>{if(!navigateDashboard(new URL('/apps',location.origin)))window.location.assign('/apps');}}/></section>;
   else if(page==='apps')content=null;
   else if(page==='settings'&&dev&&developerPanel.open)content=<section className="xc-card xc-pad xc-stack">
-    <button className="xc-button xc-secondary xc-self-start" type="button" onClick={developerPanel.hide}><ArrowLeft size={16}/> Back to Settings</button>
-    <h2>Developer Options</h2><ContainerPreferences developer/>
-    <button className="xc-button xc-secondary xc-self-start" onClick={()=>setRenderScreenshots(true)}>Render screenshots</button>
-    <a href="/samples">Open sample integrations</a>
-    <button className="xc-button xc-secondary xc-self-start" onClick={()=>setSampleMode(!sampleMode)}>{sampleMode?'Exit sample dashboard':'Open sample dashboard'}</button>
-    {sampleMode&&<div className="xc-sample"><span className="xc-pill">Sample data</span><h2>Sample dashboard</h2>
+    <button className="xc-button xc-secondary xc-self-start" type="button" onClick={developerPanel.hide}><ArrowLeft size={16}/> {accountMessage('uiBackToSettings',"Back to Settings")}</button>
+    <h2>{accountMessage('uiDeveloperOptions',"Developer Options")}</h2><ContainerPreferences developer/>
+    <button className="xc-button xc-secondary xc-self-start" onClick={()=>setRenderScreenshots(true)}>{accountMessage('uiRenderScreenshots',"Render screenshots")}</button>
+    <a href="/samples">{accountMessage('uiOpenSampleIntegrations',"Open sample integrations")}</a>
+    <button className="xc-button xc-secondary xc-self-start" onClick={()=>setSampleMode(!sampleMode)}>{sampleMode?accountMessage('uiExitSampleDashboard',"Exit sample dashboard"):accountMessage('uiOpenSampleDashboard',"Open sample dashboard")}</button>
+    {sampleMode&&<div className="xc-sample"><span className="xc-pill">{accountMessage('uiSampleData',"Sample data")}</span><h2>{accountMessage('uiSampleDashboard',"Sample dashboard")}</h2>
       {Object.entries(sample).map(([section,items])=><div key={section}><h3>{section}</h3>{items.map(item=><p key={item.id}>{item.title} · {item.detail}</p>)}</div>)}</div>}
   </section>;
   else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><TrackedItems settings key={account.id} offline={!!offline} request={api} colors={{ink:'var(--ink)',muted:'var(--muted)',line:'var(--line)',accent:'#4167c4'}}/>{account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings key={account.id??account.profile?.username}/><section className="xc-card xc-pad">
@@ -1181,8 +1181,8 @@ function AccountWebApp(){
     <div className="xc-list-row"><div><strong>{accountMessage('diagVersion','App version')}</strong><p>{accountMessage('shWebApp','X-Center ID for web')}</p><WebBuildRevision/></div>
       <button type="button" className="xc-button xc-secondary" onClick={developerPanel.tap}>{currentRelease.version}</button></div>
     {developerPanel.revealed&&<>
-      <label className="xc-list-row"><span>Developer Mode</span><input type="checkbox" role="switch" checked={dev} onChange={event=>toggleDeveloper(event.target.checked)}/></label>
-      {dev&&<div className="xc-list-row"><span>Developer Options</span><button type="button" className="xc-button xc-secondary" onClick={developerPanel.show}>Open Developer Options</button></div>}
+      <label className="xc-list-row"><span>{accountMessage('uiDeveloperMode',"Developer Mode")}</span><input type="checkbox" role="switch" checked={dev} onChange={event=>toggleDeveloper(event.target.checked)}/></label>
+      {dev&&<div className="xc-list-row"><span>{accountMessage('uiDeveloperOptions',"Developer Options")}</span><button type="button" className="xc-button xc-secondary" onClick={developerPanel.show}>{accountMessage('uiOpenDeveloperOptions',"Open Developer Options")}</button></div>}
     </>}
     <div className="xc-list-row"><div><strong>{accountMessage('shDeleteAccount','Delete account')}</strong><p>{accountMessage('shDeleteHelp','Permanently remove your account and its data.')}</p></div>
       <button className="xc-button xc-secondary" type="button" onClick={()=>setDeleteText('')}>{accountMessage('shDeleteAccount','Delete account')}</button></div>
@@ -1235,7 +1235,7 @@ function AccountWebApp(){
                 location.origin
               )
             )){
-              setNotice('Could not return to the playing library.');
+              setNotice(accountMessage('uiCouldNotReturnToThePlayingLibrary',"Could not return to the playing library."));
             }
           }}
         >

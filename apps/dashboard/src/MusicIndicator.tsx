@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {useEffect,useRef} from 'react';
 import {Animated,Easing,Pressable,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -70,8 +71,8 @@ export default function MusicIndicator({
   return <Pressable
     accessibilityRole="button"
     accessibilityLabel={playing
-      ?'Return to playing music'
-      :'Return to paused music'}
+      ?accountMessage('uiReturnToPlayingMusic',"Return to playing music")
+      :accountMessage('uiReturnToPausedMusic',"Return to paused music")}
     onPress={onPress}
     hitSlop={6}
     style={{

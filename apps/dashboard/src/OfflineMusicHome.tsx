@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {AppState,Image,Pressable,ScrollView,Text,View} from 'react-native';
 import {createAudioPlaylist,setAudioModeAsync,type AudioPlaylist,type AudioPlaylistStatus} from 'expo-audio';
@@ -55,7 +56,7 @@ export default function OfflineMusicHome({token,owner,expires,tracks,colors,reco
     const listener=AppState.addEventListener('change',value=>{
       if(value!=='active')return;
       if(session.current&&session.current.expires<=Date.now()){
-        stop();setStatus(undefined);setError('The download expired. Reconnect to refresh it.');
+        stop();setStatus(undefined);setError(accountMessage('uiTheDownloadExpiredReconnectToRefreshIt',"The download expired. Reconnect to refresh it."));
       }
       setAvailable(rows=>rows.filter(track=>track.leaseExpiresAt>Date.now()));
     });
@@ -100,7 +101,7 @@ export default function OfflineMusicHome({token,owner,expires,tracks,colors,reco
       });
       const cancelExpiry=scheduleOfflineExpiry(playbackExpiry,()=>{
         if(session.current?.playlist!==playlist)return;
-        stop();setStatus(undefined);setError('The download expired. Reconnect to refresh it.');
+        stop();setStatus(undefined);setError(accountMessage('uiTheDownloadExpiredReconnectToRefreshIt',"The download expired. Reconnect to refresh it."));
       });
       session.current={playlist,listener,expires:playbackExpiry,cancelExpiry};
       playlist.skipTo(index);
@@ -112,7 +113,7 @@ export default function OfflineMusicHome({token,owner,expires,tracks,colors,reco
     }catch(error){
       if(started===generation.current){
         stop();
-        setError(error instanceof Error?error.message:'Could not play this download.');
+        setError(error instanceof Error?error.message:accountMessage('uiCouldNotPlayThisDownload',"Could not play this download."));
       }
     }
   }
@@ -128,35 +129,35 @@ export default function OfflineMusicHome({token,owner,expires,tracks,colors,reco
     exportRequest.current=operation;
     setError('');
     void exportNativeOfflineFile(track,token,operation.signal).catch(error=>{
-      if(!operation.signal.aborted)setError(error instanceof Error?error.message:'Could not save an offline copy.');
+      if(!operation.signal.aborted)setError(error instanceof Error?error.message:accountMessage('uiCouldNotSaveAnOfflineCopy',"Could not save an offline copy."));
     });
   }
   return <ScrollView contentContainerStyle={{padding:18,gap:12}}>
     <Text accessibilityRole="header" style={{fontSize:24,fontWeight:'700',color:colors.ink}}>{listing?.name??'Your files'}</Text>
-    <Text style={{color:colors.muted}}>Offline · {formatBytes(available.reduce((sum,track)=>sum+track.size,0))}</Text>
+    <Text style={{color:colors.muted}}>{accountMessage('uiOffline',"Offline ·")} {formatBytes(available.reduce((sum,track)=>sum+track.size,0))}</Text>
     <View style={{flexDirection:'row',flexWrap:'wrap'}}>
-      {button('Reconnect',()=>{stop();setStatus(undefined);reconnect();})}
-      {button('Sign out on this device',()=>{stop();forget();})}
+      {button(accountMessage('shReconnect',"Reconnect"),()=>{stop();setStatus(undefined);reconnect();})}
+      {button(accountMessage('uiSignOutOnThisDevice',"Sign out on this device"),()=>{stop();forget();})}
     </View>
     {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
     {status&&<View style={{gap:6,padding:12,backgroundColor:colors.panel}}>
       <Text style={{color:colors.ink,fontWeight:'700'}}>{currentTrack?.title??currentTrack?.name}</Text>
       {!!currentTrack?.artist&&<Text style={{color:colors.muted}}>{currentTrack.artist}</Text>}
-      {currentTrack?.lyrics&&button(showLyrics?'Show artwork':'Show lyrics',()=>setShowLyrics(value=>!value))}
+      {currentTrack?.lyrics&&button(showLyrics?accountMessage('lvShowArtwork',"Show artwork"):accountMessage('lvShowLyrics',"Show lyrics"),()=>setShowLyrics(value=>!value))}
       {currentTrack&&showLyrics&&currentTrack.lyrics?
         <LyricsPanel key={currentTrack.id} path={'offline/'+currentTrack.id} time={status.currentTime} request={lyricsRequest}
           colors={colors} offline onSeek={seconds=>void session.current?.playlist.seekTo(seconds).catch(()=>{})}/>:
-        artwork&&<Image source={{uri:artwork}} accessibilityLabel="Album artwork" style={{width:120,height:120,borderRadius:8}}/>}
+        artwork&&<Image source={{uri:artwork}} accessibilityLabel={accountMessage('uiAlbumArtwork',"Album artwork")} style={{width:120,height:120,borderRadius:8}}/>}
       <Text style={{color:colors.muted}}>{durationLabel(status.currentTime)} / {durationLabel(status.duration)}</Text>
       <View style={{flexDirection:'row',flexWrap:'wrap'}}>
-        {button('Previous track',()=>session.current?.playlist.previous())}
-        {button(status.playing?'Pause':'Play',()=>{if(status.playing)session.current?.playlist.pause();else session.current?.playlist.play();})}
-        {button('Next track',()=>session.current?.playlist.next())}
-        {button('Back 15 seconds',()=>void session.current?.playlist.seekTo(Math.max(0,status.currentTime-15)).catch(()=>{}))}
-        {button('Forward 15 seconds',()=>void session.current?.playlist.seekTo(Math.min(status.duration,status.currentTime+15)).catch(()=>{}))}
+        {button(accountMessage('lvPrevTrack',"Previous track"),()=>session.current?.playlist.previous())}
+        {button(status.playing?accountMessage('lvPause',"Pause"):accountMessage('lvPlay',"Play"),()=>{if(status.playing)session.current?.playlist.pause();else session.current?.playlist.play();})}
+        {button(accountMessage('lvNextTrack',"Next track"),()=>session.current?.playlist.next())}
+        {button(accountMessage('uiBack15Seconds',"Back 15 seconds"),()=>void session.current?.playlist.seekTo(Math.max(0,status.currentTime-15)).catch(()=>{}))}
+        {button(accountMessage('uiForward15Seconds',"Forward 15 seconds"),()=>void session.current?.playlist.seekTo(Math.min(status.duration,status.currentTime+15)).catch(()=>{}))}
       </View>
     </View>}
-    {path.length>1&&button('Back',()=>setPath(prior=>prior.slice(0,-1)))}
+    {path.length>1&&button(accountMessage('shBack',"Back"),()=>setPath(prior=>prior.slice(0,-1)))}
     {listing?.folders.map(item=><View key={item.id}>
       {button(item.name,()=>setPath(prior=>[...prior,item.id]))}
     </View>)}
@@ -164,16 +165,16 @@ export default function OfflineMusicHome({token,owner,expires,tracks,colors,reco
       const track=available.find(download=>download.id===item.id);
       const downloaded=!!track&&offlineDownloadState(track,item)==='downloaded';
       return <View key={item.id} style={{flexDirection:'row',alignItems:'center',borderBottomWidth:1,borderColor:colors.line}}>
-        <Text style={{color:colors.ink,flex:1}}>{item.name}{downloaded?' · Downloaded':' · Online only'}</Text>
-        {downloaded&&(track.storage==='file'?button('Save a copy',()=>exportFile(track)):button('Play',()=>void play(track)))}
-        {track&&button('Remove local download',()=>{
+        <Text style={{color:colors.ink,flex:1}}>{item.name}{downloaded?' · Downloaded':accountMessage('uiOnlineOnly',"· Online only")}</Text>
+        {downloaded&&(track.storage==='file'?button(accountMessage('saveCopy',"Save a copy"),()=>exportFile(track)):button(accountMessage('lvPlay',"Play"),()=>void play(track)))}
+        {track&&button(accountMessage('lvRemoveLocal',"Remove local download"),()=>{
           stop();setStatus(undefined);
           void removeNativeTrack(track.owner,token,track.id).then(()=>{
             setAvailable(rows=>rows.filter(item=>item.id!==track.id));
-          }).catch(()=>setError('Could not remove the download.'));
+          }).catch(()=>setError(accountMessage('fiRemoveDownloadFailed',"Could not remove the download.")));
         })}
       </View>;
     })}
-    {!listing&&!available.length&&<Text style={{color:colors.muted}}>Open this folder while connected to see its file list offline.</Text>}
+    {!listing&&!available.length&&<Text style={{color:colors.muted}}>{accountMessage('uiOfflineFolderHint',"Open this folder while connected to see its file list offline.")}</Text>}
   </ScrollView>;
 }

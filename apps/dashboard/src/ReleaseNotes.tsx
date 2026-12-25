@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {requireOptionalNativeModule} from 'expo-modules-core';
 import {useEffect} from 'react';
 import {oneLine,releaseHighlight,summaryInput} from './release-summary';
@@ -52,13 +53,13 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
   function copyId(id:string){
     return <View style={{flexDirection:'row',alignItems:'center',gap:6}}>
       <Text selectable style={{color:colors.muted,flex:1}}>{id}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Copy commit ID" onPress={()=>{
+      <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('uiCopyCommitID',"Copy commit ID")} onPress={()=>{
         void Clipboard.setStringAsync(id).then(copied=>setCopyStatus(copied?'Copied commit ID':'Could not copy commit ID')).catch(()=>setCopyStatus('Could not copy commit ID'));
       }} style={{padding:12}}><Ionicons name="copy-outline" size={20} color={colors.accent}/></Pressable>
     </View>;
   }
   const summaryPanel=summary.length>0&&<View style={{gap:10}}>
-    {button(showSummary?'Hide update summary':previous?'Summarize changes since '+previous:'Show update summary',()=>setShowSummary(value=>!value))}
+    {button(showSummary?accountMessage('uiHideUpdateSummary',"Hide update summary"):previous?'Summarize changes since '+previous:accountMessage('uiShowUpdateSummary',"Show update summary"),()=>setShowSummary(value=>!value))}
     {showSummary&&<Text style={{color:colors.ink}}>{summary}</Text>}
   </View>;
   const title=latest?'What’s new in '+currentRelease.version:archive?'Version history':changes?(previous?'Changes since '+previous:'What’s new in '+currentRelease.version):release?.version+' · '+release?.title;
@@ -68,38 +69,38 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
       <ScrollView contentContainerStyle={{padding:22,gap:16}}>
         <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
           <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'800',fontSize:23,flex:1}}>{title}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close release notes" onPress={close} style={{padding:12}}>
+          <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('uiCloseReleaseNotes',"Close release notes")} onPress={close} style={{padding:12}}>
             <Ionicons name="close" size={22} color={colors.accent}/>
           </Pressable>
         </View>
         {latest?<>
-          <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{coverage.complete?'Full changelog':'Highlights'}</Text>
+          <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{coverage.complete?accountMessage('uiFullChangelog',"Full changelog"):accountMessage('uiHighlights',"Highlights")}</Text>
           {entries(rows)}
-          {!coverage.complete&&<Text style={{color:colors.muted}}>{coverage.remaining===1?'1 more change is':coverage.remaining+' more changes are'} in the full changelog.</Text>}
+          {!coverage.complete&&<Text style={{color:colors.muted}}>{coverage.remaining===1?accountMessage('ui1MoreChangeIs',"1 more change is"):coverage.remaining+' more changes are'} {accountMessage('uiInTheFullChangelog',"in the full changelog.")}</Text>}
           {!!summary.length&&<View style={{gap:6,padding:12,borderRadius:12,borderWidth:1,borderColor:colors.line}}>
           <View style={{flexDirection:'row',alignItems:'center',gap:6}}><Ionicons name="sparkles-outline" size={17} color={colors.accent}/>
-            <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>Summary changelog</Text></View>
+            <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{accountMessage('uiSummaryChangelog',"Summary changelog")}</Text></View>
           <Text style={{color:colors.muted}}>{summary}</Text>
-        </View>}{button('Read all changes',()=>open('changes'))}{button('Done',close)}</>:
-          changes?<>{button('Back',back)}{summaryPanel}{unseen.map(item=><View key={releaseId(item)} style={{gap:10}}>
+        </View>}{button(accountMessage('uiReadAllChanges',"Read all changes"),()=>open('changes'))}{button(accountMessage('naDone',"Done"),close)}</>:
+          changes?<>{button(accountMessage('shBack',"Back"),back)}{summaryPanel}{unseen.map(item=><View key={releaseId(item)} style={{gap:10}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {item.title}</Text>
             {entries(item.features)}
             {item.fixes.map(fix=><Text key={fix} style={{color:colors.muted}}>{fix}</Text>)}
           </View>)}</>:
-          archive?<>{button('Back',back)}{summaryPanel}{previous&&unseen.length>0&&button('Changes since '+previous,()=>open('changes'))}{releaseHistory.map(item=><View key={releaseId(item)} style={{gap:10,paddingTop:16,borderTopWidth:1,borderColor:colors.line}}>
+          archive?<>{button(accountMessage('shBack',"Back"),back)}{summaryPanel}{previous&&unseen.length>0&&button('Changes since '+previous,()=>open('changes'))}{releaseHistory.map(item=><View key={releaseId(item)} style={{gap:10,paddingTop:16,borderTopWidth:1,borderColor:colors.line}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {item.title}</Text>
             <Text style={{color:colors.muted}}>{releaseStatus(item)} · {item.date}</Text>
             {entries(releaseOverview(item))}
             {button('Full changelog for '+item.version,()=>open(releaseId(item)))}
           </View>)}</>:
-          release&&<>{button('Back',back)}
+          release&&<>{button(accountMessage('shBack',"Back"),back)}
             <Text style={{color:colors.muted}}>{releaseStatus(release)} · {release.date}</Text>
             {entries(release.features)}
-            {release.fixes.length>0&&<><Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>Fixes &amp; Improvements</Text>
+            {release.fixes.length>0&&<><Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{accountMessage('uiFixesImprovements',"Fixes & Improvements")}</Text>
               {release.fixes.map(fix=><Text key={fix} style={{color:colors.muted}}>{fix}</Text>)}</>}
-            {developer&&button('Developer notes',()=>setTechnicalVersion(technical?null:releaseId(release)))}
+            {developer&&button(accountMessage('uiDeveloperNotes',"Developer notes"),()=>setTechnicalVersion(technical?null:releaseId(release)))}
             {details&&<>
-              <Text style={{color:colors.muted}}>Source commits, summaries and identifiers for this version.</Text>
+              <Text style={{color:colors.muted}}>{accountMessage('uiDeveloperHistoryHint',"Source commits, summaries and identifiers for this version.")}</Text>
               {copyId(details.revision)}
               <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{copyStatus}</Text>
               {details.commits.map(commit=><View key={commit.id} style={{gap:6,paddingTop:12,borderTopWidth:1,borderColor:colors.line}}>

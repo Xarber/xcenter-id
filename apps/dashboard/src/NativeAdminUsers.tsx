@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import ListPages from './ListPages';
 import {useListPage,useRemoteListPage} from './list-page';
 import {useDialog} from './dialog-model';
@@ -17,7 +18,7 @@ type User=ManagedAccount&{storageOverride?:boolean;developerVerified?:boolean;ad
 type App={icon?:string|null;verified:boolean;id:string;name:string;status:string;restricted:boolean;callback?:string;callbacks?:string[];callbackApproved?:boolean;local?:boolean};
 function Avatar({user,token,colors}:{user:ManagedAccount;token:string;colors:Colors}){
   const [failed,setFailed]=useState(false);
-  return user.hasPicture&&!failed?<Image accessibilityLabel="Profile photo" onError={()=>setFailed(true)} source={{
+  return user.hasPicture&&!failed?<Image accessibilityLabel={accountMessage('nfProfilePhoto',"Profile photo")} onError={()=>setFailed(true)} source={{
     uri:accountHost+'/account/admin/accounts/'+user.username+'/avatar',
     headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},
   }} style={{width:44,height:44,borderRadius:22}}/>:<View style={{width:44,height:44,borderRadius:22,alignItems:'center',justifyContent:'center',backgroundColor:colors.soft}}><Ionicons accessible={false} name="person-outline" size={23} color={colors.accent}/></View>;
@@ -72,45 +73,45 @@ export default function NativeAdminUsers({token,colors,openAccount,openApp,openS
   const appPage=useListPage(registered.length,selected);
   return <Surface colors={colors}>
     {selected?<>
-      {loading&&<Text accessibilityRole="progressbar" style={{color:colors.muted}}>Loading account…</Text>}
+      {loading&&<Text accessibilityRole="progressbar" style={{color:colors.muted}}>{accountMessage('uiLoadingAccount',"Loading account…")}</Text>}
       {user&&!selectedApp&&<>
         <View style={{flexDirection:'row',alignItems:'center',gap:12}}>
           <Avatar user={user} token={token} colors={colors}/>
           <View style={{flex:1,gap:4}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:22,fontWeight:'700'}}>{user.name}</Text>
-            <Text style={{color:user.locked?colors.danger:colors.muted}}>@{user.username} · {user.locked?'Locked':'Active'}</Text>
+            <Text style={{color:user.locked?colors.danger:colors.muted}}>@{user.username} · {user.locked?accountMessage('auLocked',"Locked"):accountMessage('auActive',"Active")}</Text>
             <TrustBadges verified={user.verified} admin={user.admin} color={colors.ink}/>
           </View>
         </View>
-        <Text style={{color:colors.muted}}>{user.passkeys} passkeys · {user.devices} sessions · {formatBytes(user.capacity)} capacity</Text>
+        <Text style={{color:colors.muted}}>{user.passkeys} {accountMessage('uiPasskeys',"passkeys ·")} {user.devices} {accountMessage('uiSessions',"sessions ·")} {formatBytes(user.capacity)} capacity</Text>
         <View style={{flexDirection:'row',gap:10,flexWrap:'wrap'}}>
           {icon(user.verified?'Remove user verification':'Verify user','checkmark-circle-outline',()=>run(async()=>{await api('admin/users/'+user.username,{action:'verify-user',enabled:!user.verified});}))}
           {user.developerVerified!==undefined&&icon(user.developerVerified?'Remove developer verification':'Verify developer','ribbon-outline',()=>run(async()=>{
             await api('admin/users/'+user.username,{action:'verify-developer',enabled:!user.developerVerified});
           }))}
-          {!user.rootAdmin&&icon(user.admin?'Remove admin access':'Grant admin access','shield-checkmark-outline',()=>showDialog('Change administrator access?','Administrators can manage accounts, apps and support.',[{text:'Cancel',style:'cancel'},{text:'Confirm',onPress:()=>run(async()=>{await api('admin/users/'+user.username,{action:'set-admin',enabled:!user.admin});})}]))}
+          {!user.rootAdmin&&icon(user.admin?'Remove admin access':'Grant admin access','shield-checkmark-outline',()=>showDialog(accountMessage('uiChangeAdministratorAccess',"Change administrator access?"),'Administrators can manage accounts, apps and support.',[{text:'Cancel',style:'cancel'},{text:'Confirm',onPress:()=>run(async()=>{await api('admin/users/'+user.username,{action:'set-admin',enabled:!user.admin});})}]))}
           {icon('Change storage','server-outline',()=>{setCapacity(String(user.capacity/1024**2));setUnit(2);})}
           {icon('External email limits','mail-open-outline',()=>setMailLimits({daily:user.externalMailLimits?.daily==null?'':String(user.externalMailLimits.daily),monthly:user.externalMailLimits?.monthly==null?'':String(user.externalMailLimits.monthly)}))}
           {icon(user.premium?'Disable premium aliases':'Enable premium aliases','eye-off-outline',()=>run(async()=>{await api('admin/premium',{username:user.username,enabled:!user.premium});}))}
           {!user.protected&&<>{icon(user.locked?'Unlock account':'Lock account',user.locked?'lock-open-outline':'lock-closed-outline',()=>run(async()=>{
             await api('admin/account-status',{username:user.username,action:user.locked?'unlock':'lock'});
           }))}
-          {icon('Sign out all devices','log-out-outline',()=>showDialog('Sign out all devices?','The user can sign in again.',[
+          {icon('Sign out all devices','log-out-outline',()=>showDialog(accountMessage('uiSignOutAllDevices',"Sign out all devices?"),'The user can sign in again.',[
             {text:'Cancel',style:'cancel'},{text:'Confirm',onPress:()=>run(async()=>{await api('admin/account-status',{username:user.username,action:'revoke-sessions'});})},
           ]))}
           {icon('Delete account','trash-outline',()=>{setDeleting(true);setTyped('');})}</>}
           {icon('Send warning','mail-outline',()=>setWarning(''))}
         </View>
-        {capacity!==null&&<View style={{gap:10}}><TextInput accessibilityLabel="Storage capacity" keyboardType="decimal-pad" value={capacity} onChangeText={setCapacity} style={input}/>
+        {capacity!==null&&<View style={{gap:10}}><TextInput accessibilityLabel={accountMessage('auCapacity',"Storage capacity")} keyboardType="decimal-pad" value={capacity} onChangeText={setCapacity} style={input}/>
           <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['B','KB','MB','GB','TB'].map((label,i)=> <View key={label}>{icon((unit===i?'Selected ':'')+label,'server-outline',()=>setUnit(i))}</View>)}</View>
           {user.storageOverride&&icon('Reset to default storage limit','refresh-outline',()=>run(async()=>{await api('admin/storage',{username:user.username,reset:true});setCapacity(null);} ))}
           {icon('Save capacity','checkmark',()=>run(async()=>{await api('admin/storage',{username:user.username,capacity:Number(capacity)*1024**unit});setCapacity(null);} ))}{icon('Cancel capacity','close',()=>setCapacity(null))}</View>}
-        {mailLimits&&<View style={{gap:10}}><Text style={{color:colors.muted}}>Blank means no individual limit. The shared free-plan limit remains.</Text>
-          <TextInput accessibilityLabel="External emails per day" keyboardType="number-pad" value={mailLimits.daily} onChangeText={daily=>setMailLimits({...mailLimits,daily})} style={input}/>
-          <TextInput accessibilityLabel="External emails per month" keyboardType="number-pad" value={mailLimits.monthly} onChangeText={monthly=>setMailLimits({...mailLimits,monthly})} style={input}/>
+        {mailLimits&&<View style={{gap:10}}><Text style={{color:colors.muted}}>{accountMessage('uiDefaultMailLimit',"Blank means no individual limit. The shared free-plan limit remains.")}</Text>
+          <TextInput accessibilityLabel={accountMessage('uiExternalEmailsPerDay',"External emails per day")} keyboardType="number-pad" value={mailLimits.daily} onChangeText={daily=>setMailLimits({...mailLimits,daily})} style={input}/>
+          <TextInput accessibilityLabel={accountMessage('uiExternalEmailsPerMonth',"External emails per month")} keyboardType="number-pad" value={mailLimits.monthly} onChangeText={monthly=>setMailLimits({...mailLimits,monthly})} style={input}/>
           {icon('Save mail limits','checkmark',()=>run(async()=>{await api('admin/users/'+user.username,{action:'external-mail-limits',daily:mailLimits.daily.trim()?Number(mailLimits.daily):null,monthly:mailLimits.monthly.trim()?Number(mailLimits.monthly):null});setMailLimits(null);} ))}{icon('Cancel mail limits','close',()=>setMailLimits(null))}</View>}
-        {deleting&&<><Text style={{color:colors.ink}}>Type @{user.username} without @ to delete this identity and credentials.</Text>
-          <TextInput accessibilityLabel="Confirm username" autoCapitalize="none" value={typed} onChangeText={setTyped} style={input}/>
+        {deleting&&<><Text style={{color:colors.ink}}>{accountMessage('uiType',"Type @")}{user.username} {accountMessage('uiDeleteIdentityHint',"without @ to delete this identity and credentials.")}</Text>
+          <TextInput accessibilityLabel={accountMessage('auConfirmUsername',"Confirm username")} autoCapitalize="none" value={typed} onChangeText={setTyped} style={input}/>
           <View style={{flexDirection:'row',gap:10,flexWrap:'wrap'}}>
             {icon('Confirm deletion','checkmark',()=>run(async()=>{
               await api('admin/account-status',{username:user.username,action:'delete',confirmation:typed});
@@ -118,23 +119,23 @@ export default function NativeAdminUsers({token,colors,openAccount,openApp,openS
             },false),busy||typed!==user.username)}
             {icon('Cancel deletion','close',()=>setDeleting(false))}
           </View></>}
-        {warning!==null&&<><TextInput accessibilityLabel="Warning" value={warning} onChangeText={setWarning} multiline maxLength={3000}
+        {warning!==null&&<><TextInput accessibilityLabel={accountMessage('auWarning',"Warning")} value={warning} onChangeText={setWarning} multiline maxLength={3000}
           style={[input,{minHeight:72,paddingTop:10,textAlignVertical:'top'}]}/>
           <View style={{flexDirection:'row',gap:10,flexWrap:'wrap'}}>
             {icon('Send warning','send-outline',()=>run(async()=>{await api('admin/users/'+user.username,{action:'warn',text:warning});setWarning(null);}),busy||!warning.trim())}
             {icon('Cancel warning','close',()=>setWarning(null))}
           </View></>}
-        {!!details?.containers?.length&&<><View style={divider}><SurfaceTitle colors={colors} title="App storage in this account" icon="server-outline"/></View>
+        {!!details?.containers?.length&&<><View style={divider}><SurfaceTitle colors={colors} title={accountMessage('auAppStorage',"App storage in this account")} icon="server-outline"/></View>
           {details.containers.map(app=><View key={app.client} style={[divider,{flexDirection:'row',alignItems:'center',gap:12}]}>
             <AppIcon icon={app.icon} color={colors.accent}/><Text style={{color:colors.ink,flex:1}}>{app.name}</Text><Text style={{color:colors.muted}}>{formatBytes(app.bytes)}</Text>
           </View>)}</>}
-        <View style={divider}><SurfaceTitle colors={colors} title="Connected apps" icon="apps-outline" tint="lavender"/></View>
-        {!user.apps.length&&<Text style={{color:colors.muted}}>No connected apps.</Text>}
+        <View style={divider}><SurfaceTitle colors={colors} title={accountMessage('auConnectedApps',"Connected apps")} icon="apps-outline" tint="lavender"/></View>
+        {!user.apps.length&&<Text style={{color:colors.muted}}>{accountMessage('auNoConnected',"No connected apps.")}</Text>}
         {user.apps.map(app=><View key={app.client} style={[divider,{gap:8,flexDirection:'row',alignItems:'center'}]}><AppIcon icon={app.icon} color={colors.accent}/><Text style={{color:colors.ink}}>{app.label}</Text><TrustBadges kind="app" verified={app.verified} color={colors.ink}/></View>)}
-        <View style={divider}><SurfaceTitle colors={colors} title="Registered apps" icon="ribbon-outline" tint="mint"/></View>
-        {!registered.length&&<Text style={{color:colors.muted}}>No registered apps.</Text>}
+        <View style={divider}><SurfaceTitle colors={colors} title={accountMessage('dpRegisteredApps',"Registered apps")} icon="ribbon-outline" tint="mint"/></View>
+        {!registered.length&&<Text style={{color:colors.muted}}>{accountMessage('auNoRegistered',"No registered apps.")}</Text>}
       </>}
-      {user&&selectedApp&&!registered.some(app=>app.id===selectedApp)&&<Text style={{color:colors.muted}}>This app is unavailable.</Text>}
+      {user&&selectedApp&&!registered.some(app=>app.id===selectedApp)&&<Text style={{color:colors.muted}}>{accountMessage('uiThisAppIsUnavailable',"This app is unavailable.")}</Text>}
       {user&&(selectedApp?registered.filter(app=>app.id===selectedApp):registered.slice(appPage.start,appPage.end)).map(app=>!selectedApp?
         <View key={app.id} style={divider}>{icon(app.name,'apps-outline',()=>openApp(app.id,user.username))}</View>:<View key={app.id} style={[divider,{gap:8}]}>
           <View style={{flexDirection:'row',alignItems:'center',gap:8}}><AppIcon icon={app.icon} color={colors.accent}/><Text style={{color:colors.ink,flex:1}}>{app.name} · {app.status}{app.restricted?' · Restricted':''}</Text><TrustBadges kind="app" verified={app.verified} color={colors.ink}/></View>
@@ -142,7 +143,7 @@ export default function NativeAdminUsers({token,colors,openAccount,openApp,openS
             const callbacks=app.callbacks??[app.callback!];
             const approved=!!app.callbackApproved;
             const title=approved?'Remove callback approval':'Approve callback URLs';
-            showDialog(title+'?',approved?'The developer will need DNS verification or a new approval.'
+            showDialog(title+'?',approved?accountMessage('uiRevokeCallbackHint',"The developer will need DNS verification or a new approval.")
               :'Approve only URLs whose ownership you verified independently. '+callbacks.join(' · '),[
               {text:'Cancel',style:'cancel'},{text:title,onPress:()=>run(async()=>{
                 await api('admin/apps',{type:'callback',id:app.id,callbacks,verified:!approved});
@@ -153,27 +154,27 @@ export default function NativeAdminUsers({token,colors,openAccount,openApp,openS
             {app.status==='active'&&icon(app.restricted?'Restore app':'Restrict app',app.restricted?'lock-open-outline':'lock-closed-outline',()=>run(async()=>{
               await api('admin/users/'+user.username,{action:app.restricted?'restore':'restrict',app:app.id});
             }))}
-            {icon('Delete app','trash-outline',()=>showDialog('Delete this app?','Future sign-in through this registration will stop.',[
+            {icon('Delete app','trash-outline',()=>showDialog(accountMessage('uiDeleteThisApp',"Delete this app?"),'Future sign-in through this registration will stop.',[
               {text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>run(async()=>{
                 await api('admin/users/'+user.username,{action:'delete',app:app.id,confirmation:app.id});
               })},
             ]))}
           </View>}
         </View>)}
-      {user&&!selectedApp&&<ListPages state={appPage} label="Registered apps" colors={colors}/>}
-    </>:<><SurfaceTitle colors={colors} title="Accounts" icon="people-outline"/>
-      <TextInput accessibilityLabel="Find an account" autoCapitalize="none" maxLength={24} value={filter} onChangeText={setFilter}
-      placeholder="Find an account" placeholderTextColor={colors.muted} style={input}/>
-      {userPage.loading&&<Text accessibilityRole="progressbar" style={{color:colors.muted}}>Loading accounts…</Text>}
-      {!userPage.loading&&!userPage.error&&!userPage.items.length&&<Text style={{color:colors.muted}}>No accounts found.</Text>}
+      {user&&!selectedApp&&<ListPages state={appPage} label={accountMessage('dpRegisteredApps',"Registered apps")} colors={colors}/>}
+    </>:<><SurfaceTitle colors={colors} title={accountMessage('auAccounts',"Accounts")} icon="people-outline"/>
+      <TextInput accessibilityLabel={accountMessage('auFind',"Find an account")} autoCapitalize="none" maxLength={24} value={filter} onChangeText={setFilter}
+      placeholder={accountMessage('auFind',"Find an account")} placeholderTextColor={colors.muted} style={input}/>
+      {userPage.loading&&<Text accessibilityRole="progressbar" style={{color:colors.muted}}>{accountMessage('uiLoadingAccounts',"Loading accounts…")}</Text>}
+      {!userPage.loading&&!userPage.error&&!userPage.items.length&&<Text style={{color:colors.muted}}>{accountMessage('auNoAccounts',"No accounts found.")}</Text>}
       {userPage.error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{userPage.error}</Text>}
       {userPage.items.map(user=>
         <Pressable accessibilityRole="button" key={user.username} onPress={()=>openAccount(user.username)}
           style={({pressed})=>[divider,{minHeight:60,flexDirection:'row',alignItems:'center',gap:12,backgroundColor:pressed?colors.soft:colors.panel}]}>
           <Avatar user={user} token={token} colors={colors}/><View style={{flex:1,gap:4}}><Text style={{color:colors.ink}}>@{user.username}</Text><TrustBadges verified={user.verified} admin={user.admin} color={colors.ink}/></View>
-          {user.locked?<Ionicons accessibilityLabel="Locked" name="lock-closed-outline" size={20} color={colors.danger}/>:<Ionicons accessible={false} name="chevron-forward" size={19} color={colors.muted}/>}
+          {user.locked?<Ionicons accessibilityLabel={accountMessage('auLocked',"Locked")} name="lock-closed-outline" size={20} color={colors.danger}/>:<Ionicons accessible={false} name="chevron-forward" size={19} color={colors.muted}/>}
         </Pressable>)}
-      <ListPages state={userPage} label="Accounts" colors={colors}/></>}
+      <ListPages state={userPage} label={accountMessage('auAccounts',"Accounts")} colors={colors}/></>}
     {status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}
   </Surface>;
 }
