@@ -28,8 +28,11 @@ async function validate(local){
 
 export async function deviceStore(){
   const db=await new Promise((resolve,reject)=>{
-    const req=indexedDB.open('xid-trusted-devices-v1',1);
-    req.onupgradeneeded=()=>req.result.createObjectStore('devices');
+    const req=indexedDB.open('xid-trusted-devices-v1',2);
+    req.onupgradeneeded=event=>{
+      if(event.oldVersion<1)req.result.createObjectStore('devices');
+      req.result.createObjectStore('revisions');
+    };
     req.onerror=()=>reject(req.error);
     req.onsuccess=()=>resolve(req.result);
   });
@@ -55,7 +58,34 @@ export async function deviceStore(){
       return load(clean.issuer,account,clean.id);
     },
     load,
-    forget:(issuer,account,id)=>access('readwrite',store=>store.delete(key(issuer,account,id))),
+    // Compare and advance in one transaction across tabs. No object names,
+    // plaintext, content digests or decryption keys in the revision index.
+    async observe(issuer,account,id,namespace,object,revision){
+      if(!Number.isSafeInteger(revision)||revision<0)throw Error('Invalid protected revision.');
+      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([namespace,object])));
+      const binding=key(issuer,account,id),index=[...binding,digest];
+      await new Promise((resolve,reject)=>{
+        const tx=db.transaction(['devices','revisions'],'readwrite');
+        const devices=tx.objectStore('devices'),revisions=tx.objectStore('revisions');
+        const enrolled=devices.getKey(binding),current=revisions.get(index);
+        current.onsuccess=()=>{
+          if(!enrolled.result||(current.result??0)>revision){tx.abort();return;}
+          if(revision>(current.result??0))revisions.put(revision,index);
+        };
+        tx.oncomplete=()=>resolve();
+        tx.onabort=()=>reject(tx.error??Error('Device removed or protected revision rolled back.'));
+      });
+    },
+    async forget(issuer,account,id){
+      const binding=key(issuer,account,id);
+      await new Promise((resolve,reject)=>{
+        const tx=db.transaction(['devices','revisions'],'readwrite');
+        tx.objectStore('devices').delete(binding);
+        tx.objectStore('revisions').delete(IDBKeyRange.bound(binding,[...binding,[]],true,true));
+        tx.oncomplete=()=>resolve();
+        tx.onabort=()=>reject(tx.error??Error('Could not forget the device.'));
+      });
+    },
     close:()=>db.close()
   });
 }

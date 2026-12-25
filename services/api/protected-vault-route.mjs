@@ -5,7 +5,7 @@ const stagedActions=new Set(['rotation-begin','rotation-read','rotation-write','
 const requestPattern=/^[A-Za-z0-9_-]{43}$/;
 const objectId=/^[A-Za-z0-9_-]{1,100}$/;
 
-export function protectedVaultRoute({vault,accounts}){
+export function protectedVaultRoute({vault,accounts,authenticateApp}){
   return async function handle(req,res,url){
     const reply=(status,value)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store',
       'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}).end(JSON.stringify(value));
@@ -33,7 +33,19 @@ export function protectedVaultRoute({vault,accounts}){
       if(!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent'){
         return reply(403,{error:'Use your account to change protected storage.'});
       }
-      const input=await readJson(req,action==='rotation-write'?1100*1024:action==='rotate'?2*1024*1024+8192:action==='object'?134*1024:8192);
+      const input=await readJson(req,action==='rotation-write'?1100*1024:action==='rotate'?2*1024*1024+8192:
+        action==='object'||action==='broker-write'?134*1024:8192);
+      if(action?.startsWith('broker-')){
+        const token=req.headers['x-xid-app-access'];
+        const app=typeof token==='string'&&token.length<=4096&&await authenticateApp?.(token);
+        const active=accounts.current(req);
+        const deny=()=>reply(403,{error:'Protected app access is unavailable.'});
+        if(!expected||!app||app.owner!==owner||!app.scopes?.includes('app_data')||active?.owner!==owner||
+          active.hash!==hash||!input||typeof input!=='object'||
+          (action==='broker-prepare'||action==='broker-grant')&&!accounts.recentlyConfirmed(req))return deny();
+        const result=vault.broker(owner,hash,app.client,action.slice(7),input);
+        return result?reply(200,result):deny();
+      }
       const active=accounts.current(req);
       if(active?.owner!==owner||active.hash!==hash)return reply(403,{error:'Your session changed.'});
       if((stagedActions.has(action)||['prepare-recovery','recover-device','rotation-source','rotate','initialize','approve','request-device','receive-device','pending','prepare-revoke','revoke-device'].includes(action))&&!accounts.recentlyConfirmed(req)){

@@ -15,11 +15,12 @@ export function protectedTransport(issuer,send=globalThis.fetch.bind(globalThis)
   if(account!==undefined&&(typeof account!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(account)))
     throw Error('Invalid protected account.');
   const base=issuer+'/account/protected-vault';
-  async function request(path,data,optional=false){
+  async function request(path,data,optional=false,appToken){
     const response=await send(base+path,{
       credentials:'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
       method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json','X-AuthNJS-Request':'account-consent'}:{}),
-        ...(account?{'X-XID-Vault-Account':account}:{})},
+        ...(account?{'X-XID-Vault-Account':account}:{}),
+        ...(appToken?{'X-XID-App-Access':appToken}:{})},
       body:data?JSON.stringify(data):undefined
     });
     const body=await response.json().catch(()=>null);
@@ -37,6 +38,12 @@ export function protectedTransport(issuer,send=globalThis.fetch.bind(globalThis)
     },
     async info(){return (await request('')).vault;},
     async devices(){return (await request('/devices')).devices;},
+    async broker(action,token,body){
+      if(!account||!['prepare','grant','check','read','write','close'].includes(action)||
+        typeof token!=='string'||!/^[-A-Za-z0-9._~+/=]{1,4096}$/.test(token))
+        throw Error('Invalid protected app request.');
+      return request('/broker-'+action,body,false,token);
+    },
     initialize({id,device,recovery,authority}){
       return request('/initialize',{id,device,recovery:envelope(recovery),
         authority:{signer:authority.signer,wrapped:envelope(authority.wrapped)}});

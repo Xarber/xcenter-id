@@ -1,6 +1,7 @@
 // The pilot stores only ciphertext. The account credential cannot decrypt or approve device keys.
 import {createHash,createPublicKey,randomBytes,verify} from 'node:crypto';
 import {stagedRotation} from './staged-rotation.mjs';
+import {protectedBroker} from './protected-broker.mjs';
 import {DatabaseSync} from 'node:sqlite';
 
 const identifier=/^[A-Za-z0-9_-]{1,100}$/;
@@ -99,8 +100,19 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
   }
   const staged=stagedRotation({db,query,now,issuer,transaction,activate,signer,vault,usage,namespaceAllowed,validAuthority,
     publicKey,validEnvelope,bytes,matchesSignature,requestId,envelopeSize});
+  const broker=protectedBroker({db,query,issuer,now,vault,signer,requestId,namespaceAllowed,matchesSignature});
   return {
     staged,
+    broker(owner,session,client,action,input){return broker(owner,session,client,action,input,this);},
+    unlink(owner,client){
+      if(typeof client!=='string'||!identifier.test(client)||['private','device-root'].includes(client))return;
+      transaction(()=>{
+        query('DELETE FROM protected_leases WHERE owner=? AND client=?').run(owner,client);
+        query('DELETE FROM protected_requests WHERE owner=? AND namespace=?').run(owner,client);
+        query('DELETE FROM protected_objects WHERE owner=? AND namespace=?').run(owner,client);
+        query('DELETE FROM protected_stages WHERE owner=?').run(owner);
+      });
+    },
     prepareRecovery(owner,session,{id,device}){
       if(!session||!publicKey(device)||vault(owner)?.vault!==id||!currentAuthority(owner)||signer(owner,device))return null;
       const nonce=requestId(),expires=now()+lifetime;

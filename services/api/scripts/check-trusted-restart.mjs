@@ -25,9 +25,14 @@ async function exercise(){
     const setup=await beginEnrollment(api,keys,code=>code);
     const manager=await setup.finish();
     await manager.collection('private').write('fixture',1,new Uint8Array([19,73]));
+    await manager.collection('private').write('fixture',2,new Uint8Array([19,73]));
     manager.close();
   }else{
     const manager=await openManager(api,keys);
+    if(!await keys.observe(issuer,api.account,manager.id,'private','fixture',1).then(()=>false,()=>true))
+      throw Error('revision lost at restart');
+    await keys.observe(issuer,api.account,manager.id,'another','fixture',1);
+    await manager.collection('private').read('fixture');
     const browser=await requestBrowserRead(await client('temporary'),'private',manager.device);
     const [request]=await manager.requests();
     if(request.fingerprint!==browser.fingerprint)throw Error('fingerprint mismatch');
@@ -39,6 +44,8 @@ async function exercise(){
     if(!await browser.read('fixture').then(()=>false,()=>true))throw Error('grant persisted');
     manager.close();
     await keys.forget(issuer,api.account,manager.id);
+    if(!await keys.observe(issuer,api.account,manager.id,'private','fixture',2).then(()=>false,()=>true))
+      throw Error('forgotten device could still advance revisions');
   }
   keys.close();
 }
@@ -59,7 +66,7 @@ const server=createServer(async(req,res)=>{
     'Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'self'"}).end('<script type="module" src="/exercise.mjs"></script>');
   if(req.url==='/exercise.mjs')return res.writeHead(200,{'Content-Type':'text/javascript'})
     .end('('+exercise.toString()+')().then(()=>fetch("/ok"),e=>fetch("/error",{method:"POST",body:e.message}));');
-  if(['manager','client','crypto','transport','device-store'].some(name=>'/'+name+'.mjs'===req.url)){
+  if(['manager','client','crypto','transport','device-store','broker','migration','rotation'].some(name=>'/'+name+'.mjs'===req.url)){
     return res.writeHead(200,{'Content-Type':'text/javascript'})
       .end(await readFile(new URL('../../../packages/protected-storage'+req.url,import.meta.url)));
   }

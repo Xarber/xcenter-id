@@ -215,7 +215,8 @@ if(sandbox&&process.env.AUTHNJS_PROTECTED_VAULT_PILOT==='1'){
       -Object.values(otherStorage(owner)).reduce((sum,value)=>sum+value,0),
   });
 }
-const vaultRoute=protectedVault&&protectedVaultRoute({vault:protectedVault,accounts});
+const vaultRoute=protectedVault&&protectedVaultRoute({vault:protectedVault,accounts,
+  authenticateApp:token=>provider?.dataAccess(token,{native:true})});
 if(applicationData)registry.attachStorage(join(state,'app-data.sqlite'));
 const configurationRoute=appConfiguration({accounts,registry,applicationData});
 provider = configuration ? createIdentityProvider({
@@ -683,6 +684,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
       const unlinked = await provider.unlink(identity.owner,client);
       if(!unlinked && !accounts.isDisconnected(identity.owner,client))return answer(404,{error:'App is already unlinked.'});
       store?.revokeApp(identity.owner,client);applicationData?.revokeApp(identity.owner,client);davAccounts?.revokeClient(identity.owner,client);
+      protectedVault?.unlink(identity.owner,client);
       if(unlinked)notifyAppChange(identity.owner,client,'unlinked');
       return answer(200,{ok:true});
     })().catch(()=>answer(400,{error:'Could not unlink the app.'}));
