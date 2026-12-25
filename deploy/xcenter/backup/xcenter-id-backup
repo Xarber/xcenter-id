@@ -198,23 +198,47 @@ echo "Staging directory: $stage"
 
 echo "=== RUN ONLINE SQLITE BACKUP ==="
 
-docker run \
-  --rm \
-  --pull never \
-  --network none \
-  --user 1000:1000 \
-  --read-only \
-  --cap-drop ALL \
-  --security-opt no-new-privileges \
-  -v "$release:/app:ro" \
-  -v "$state:/state:ro" \
-  -v "$stage:/backup:rw" \
-  "$image" \
-  node /app/backup.mjs \
-    /state \
-    /backup/snapshot
-
 output="$stage/snapshot"
+# A full runtime disk can stop Docker creating even a read-only container.
+# SQLite's online backup API also runs in the host CLI. Restrict it to the
+# runtime uid, no capabilities, no startup file and read-only input. Never
+# copy live SQLite/WAL files as ordinary files or publish partial output.
+read_sqlite(){
+  timeout 180 setpriv --reuid=1000 --regid=1000 --clear-groups \
+    --no-new-privs --bounding-set=-all env -i HOME=/nonexistent \
+    PATH=/usr/bin:/bin SQLITE_TMPDIR="$stage" \
+    /usr/bin/sqlite3 -batch -bail -init /dev/null -readonly "$@"
+}
+runtime_free="$(df -Pk /var/lib | awk 'NR==2 {print $4}')"
+if [[ "$runtime_free" =~ ^[0-9]+$ && "$runtime_free" -lt 131072 ]]; then
+  echo "Low runtime storage. Using isolated SQLite online backup on the data volume."
+  install -d -m 0700 -o 1000 -g 1000 -- "$output"
+  while IFS= read -r file; do
+    [[ "$file" =~ ^[a-z][a-z-]*\.sqlite$ ]] ||
+      fail "Unexpected SQLite filename."
+    test ! -L "$state/$file" && test -f "$state/$file" ||
+      fail "Source changed during backup."
+    read_sqlite "$state/$file" ".timeout 3000" ".backup '$output/$file'"
+    test -s "$output/$file" && test ! -L "$output/$file" ||
+      fail "Missing SQLite backup."
+  done <<< "$expected"
+else
+  docker run \
+    --rm \
+    --pull never \
+    --network none \
+    --user 1000:1000 \
+    --read-only \
+    --cap-drop ALL \
+    --security-opt no-new-privileges \
+    -v "$release:/app:ro" \
+    -v "$state:/state:ro" \
+    -v "$stage:/backup:rw" \
+    "$image" \
+    node /app/backup.mjs \
+      /state \
+      /backup/snapshot
+fi
 
 test -d "$output" &&
   test ! -L "$output" ||
@@ -235,9 +259,7 @@ while IFS= read -r file; do
   test -s "$output/$file" ||
     fail "Empty snapshot: $file"
 
-  result="$(sqlite3 \
-    -readonly \
-    "$output/$file" \
+  result="$(read_sqlite "$output/$file" \
     'PRAGMA quick_check;')"
 
   test "$result" = ok ||
