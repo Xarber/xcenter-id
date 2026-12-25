@@ -150,3 +150,9 @@ Each lease lasts at most five minutes. A one-use device signature binds a random
 The isolated IndexedDB store now keeps per-device revision high-water marks. A single transaction rejects disappearance or a lower observed revision after a verified read or accepted write. Forgetting the binding erases this index. This cannot prove freshness on a new device or after the store is cleared. A writer or temporary reader checks for revocation again before releasing fetched plaintext. Revocation cannot retract bytes already delivered.
 
 Regression coverage lives in `services/api/protected-manager.test.mjs` and `services/api/scripts/check-trusted-restart.mjs`. These tests use synthetic sessions and an isolated browser. Installed native custody, independent review, a trusted consent surface and safe production migration remain prerequisites to production enablement.
+
+## Mail folder rollout
+
+New mail databases seal custom folder labels by default. Existing databases start in dual-read mode to keep separate SMTP, IMAP and dashboard processes compatible during a rolling update. Upgrade **all** readers and the rollback candidate before setting `sealFolderNames` to true in the private mail configuration. The setting is remembered in the mail database to prevent accidental plaintext writes on restart. Older binaries that predate dual reading cannot interpret new protected names. A rollback must retain a dual reader.
+
+New folders and renames write sealed labels. User-visible names and folder hierarchy continue to work in IMAP and the dashboard. Standard mailbox names remain visible. Legacy folders are not rewritten in place. The database still reveals membership, message sizes and counts. This is server-managed protection and does not require the device-only pilot.

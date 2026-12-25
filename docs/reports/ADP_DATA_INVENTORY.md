@@ -212,10 +212,16 @@ Recovery implications:
 - The pilot's model fits here: a recovery-code-sealed root, device signers and read-only recovery. Its limits are stated in the doc: 2,048 objects/2 MiB per pilot rotation, 65,536 objects/256 MiB staged. These are far below file storage needs, so files need a separate key hierarchy that wraps per-file keys instead of re-encrypting content on rotation.
 - Server-side key rotation for the classes that stay server-encrypted still needs key ids in envelopes (gap 13).
 
+## Follow-up audit on 25 December 2026
+
+The tables above describe the original snapshot. New audio imports use a separate HKDF-derived HMAC lookup bound to owner, file and audio digest. Legacy digests remain readable until the next import. New hosted DAV ETags are random. These changes supersede finding 4 for new writes.
+
+Custom mail folders now have a dual reader. A keyed per-owner folder token replaces the name in folders, subscriptions and message membership, with a separate authenticated label in `mail_folder_labels`. System mailbox names and flags remain routable. Existing services need the staged rollout in [the protection guide](../ADVANCED_DATA_PROTECTION.md#mail-folder-rollout). This addresses part of finding 8.
+
+The production identity and mail configurations were verified as separate from the state mount, mounted read-only and using distinct storage keys. On an isolated, network-disabled copy of a verified appliance backup, account metadata staging found legacy passkey, device, connected-app, Internet Account and activity rows. The migration reopened and checked their replacements. Repeating on the staged copy required zero rewrites. Both copies passed SQLite integrity and foreign-key checks. The original snapshot digest was unchanged and temporary outputs were discarded. Live records were not rewritten. Container inspection found a writable root and no dedicated memory-backed temporary directory. Review transient file handling before deployment.
+
 ## Not yet reviewed
 
-- Whether production keeps `AUTHNJS_OIDC_CONFIG` and `AUTHNJS_MAIL_CONFIG` outside `AUTHNJS_DATA_DIR`, and whether the two `storageKey` values differ.
-- How many legacy plaintext profile, label and activity rows exist in production.
 - Contents of the `oidc_objects.payload` models (which claims are cached) and of `native_device_browsers.target`.
 - Server logs and the process `tmp` mount: plaintext could leak there outside SQLite.
 - The `*.test.mjs` files and the `fixtures/` directory were skipped as instructed.

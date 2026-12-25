@@ -255,3 +255,50 @@ test('dashboard mailbox uses IMAP folders and flags, with account-scoped drafts 
   assert.equal((await request('/'+id+'/view'))[0],404);
   assert.equal(mail.imapList('reader','Trash').length,0);
 });
+test('encrypted custom folder names preserve IMAP, dashboard moves, old labels and account boundaries',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'xid-folder-'));
+  const accountsPath=join(dir,'accounts.sqlite'),mailPath=join(dir,'mail.sqlite');
+  const accounts=new DatabaseSync(accountsPath);
+  accounts.exec('CREATE TABLE identity_profiles(owner TEXT,username TEXT); CREATE TABLE mailbox_aliases(local TEXT,owner TEXT,client TEXT,active INTEGER,created INTEGER); CREATE TABLE account_restrictions(owner TEXT,status TEXT);');
+  accounts.close();
+  const configuration={storageKey:randomBytes(32).toString('hex'),inboundDomains:['mail.xcenter.it']};
+  const open=sealFolderNames=>openMailStore({accountsPath,mailPath,configuration:{...configuration,sealFolderNames}});
+  const legacy=open(false);
+  assert.equal(legacy.imapCreate('alice','Existing'),true);
+  legacy.close();
+  let mail=open(true);
+  const raw=new DatabaseSync(mailPath);
+  t.after(()=>{raw.close();mail.close();rmSync(dir,{recursive:true,force:true});});
+  const label='Sensitive client',next='Private project';
+  for(const owner of ['alice','bob']){
+    assert.ok(mail.imapCreate(owner,label));
+    assert.equal(mail.imapCreate(owner,label),false);
+    mail.imapSubscription(owner,label,true);
+    assert.ok(mail.imapAppend(owner,label,Buffer.from('Subject: Example\r\n\r\nFixture')));
+  }
+  assert.ok(mail.imapCreate('alice',label+'/Invoices'));
+  assert.equal(mail.imapFolderChange('alice',label,next),false);
+  assert.ok(mail.imapFolderChange('alice',label+'/Invoices'));
+  assert.deepEqual(mail.imapFolders('alice'),['Existing',label]);
+  assert.ok(mail.imapFolderChange('alice',label,next));
+  assert.deepEqual(mail.imapSubscriptions('alice'),{[next]:true});
+  assert.equal(mail.imapFolderChange('alice',next),false);
+  const [{id}]=mail.imapList('alice',next);
+  assert.equal(mail.messageState('alice',id).folder,next);
+  assert.equal(mail.messageState('bob',id),null);
+  assert.equal(mail.updateMessages('alice',[id],{folder:'INBOX'}),1);
+  assert.ok(mail.imapMove('alice',id,next));
+  assert.equal(mail.updateMessages('alice',[id],{folder:next}),1);
+  for(const table of ['mail_folders','mail_items','mail_folder_labels','mail_subscriptions']){
+    assert.doesNotMatch(JSON.stringify(raw.prepare('SELECT * FROM '+table).all()),/Sensitive client|Private project|Invoices/);
+  }
+  mail.close();
+  mail=open(false);
+  assert.deepEqual(mail.imapFolders('alice'),['Existing',next]);
+  assert.equal(mail.removeMany('alice',[id],next),1);
+  assert.ok(mail.imapFolderChange('alice',next));
+  assert.deepEqual(mail.imapSubscriptions('alice'),{});
+  assert.deepEqual(mail.imapFolders('bob'),[label]);
+  raw.exec("UPDATE mail_folder_labels SET envelope='corrupt' WHERE owner='bob'");
+  assert.throws(()=>mail.imapFolders('bob'),/verified/);
+});
