@@ -175,7 +175,7 @@ const accountFiles = configuration ? createAccountFiles({
   database:join(state,'user-files.sqlite'),accounts,origin,
   key:Buffer.from(hkdfSync('sha256',profileKey,'','authnjs.files.v1',32)),
 }) : null;
-const registry = openRegistry(join(state, 'apps.sqlite'));
+const registry = openRegistry(join(state, 'apps.sqlite'),profileKey);
 const reviewApps=createAdminAppRoutes({accounts,registry});
 const mail = mailConfig?.inboundDomains?.length ? openMailStore({ configuration:mailConfig,
   accountService:accounts,accountsPath:join(state,'accounts.sqlite'), mailPath:join(state,'mail.sqlite') }) : null;

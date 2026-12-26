@@ -16,7 +16,8 @@ test('admin callback approval allows only the confirmed owner to obtain credenti
   const config=join(data,'config.json');
   const key=()=>randomBytes(32).toString('hex');
   const jwk=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({format:'jwk'});
-  writeFileSync(config,JSON.stringify({profileKey:key(),sampleKey:key(),storageKey:key(),subjectKey:key(),
+  const profileKey=key();
+  writeFileSync(config,JSON.stringify({profileKey,sampleKey:key(),storageKey:key(),subjectKey:key(),
     cookieKeys:[key()],clients:[],jwks:{keys:[{...jwk,kid:'local-fixture',alg:'RS256',use:'sig'}]}}),{mode:0o600});
   const settings={AUTHNJS_DATA_DIR:data,AUTHNJS_OIDC_CONFIG:config,AUTHNJS_ACCOUNT_ORIGIN:origin,
     AUTHNJS_WEB_ROOT:data,AUTHNJS_ADMIN_ACCOUNT_IDS:'admin'};
@@ -42,7 +43,7 @@ test('admin callback approval allows only the confirmed owner to obtain credenti
           .run(createHash('sha256').update(user+'-session').digest('hex'),user==='stale'?'owner':user,now-age,now+600_000);
       }
     }finally{db.close();}
-    const registry=openRegistry(join(data,'apps.sqlite'));
+    const registry=openRegistry(join(data,'apps.sqlite'),Buffer.from(profileKey,'hex'));
     const first=registry.submit('owner','Confidential','https://app.example.org/first');
     const second=registry.submit('owner','Public','https://app.example.org/second',undefined,true);
     registry.close();
