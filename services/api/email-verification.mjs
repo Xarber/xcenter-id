@@ -40,7 +40,9 @@ export function openEmailVerification(db, { send, origin }) {
   db.exec(`CREATE TABLE IF NOT EXISTS email_verifications (
     owner TEXT PRIMARY KEY, address TEXT NOT NULL, digest TEXT UNIQUE NOT NULL, created INTEGER NOT NULL,
     expires INTEGER NOT NULL
-  ) STRICT`);
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS email_verifications_address ON email_verifications(address,created);
+  CREATE INDEX IF NOT EXISTS email_verifications_time ON email_verifications(created);`);
   const pending = db.prepare('SELECT * FROM email_verifications WHERE owner=?');
   const insert = db.prepare(`INSERT INTO email_verifications VALUES (?,?,?,?,?) ON CONFLICT(owner)
     DO UPDATE SET address=excluded.address,digest=excluded.digest,created=excluded.created,expires=excluded.expires`);

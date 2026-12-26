@@ -102,6 +102,10 @@ The dashboard looks up sessions, addresses and passkey labels through owner inde
 
 Run `internet-credential-work.test.mjs`, `mail-inventory.test.mjs`, `user-file-index.test.mjs` and `file-digests.test.mjs` in the API suite. They include concurrent revocation, overload, projection substitution, item removal and protected-folder move scenarios. They exercise synthetic accounts only.
 
+### Expiry and reclamation
+
+Session and issuer handlers enforce expiry during lookup and authorization-code consumption. Physical deletion is independent. A login removes up to 128 of the oldest expired dashboard sessions with their dependent metadata. Issuer writes check once per hour when caught up and continue removing groups of 128 on subsequent writes when a backlog is present. Inactive installations can retain expired rows until the next write. Expiry indexes cover pending uploads, share-extension grants, vault requests and rotation stages. The upload index excludes committed data. These are additive SQLite indexes and do not rewrite content. Plan for index creation disk space on the first run.
+
 ### Sign-in request budgets
 
 The sign-in service limits each observed source to 120 challenge-related requests and 1,800 inbound sign-in polls per minute. Independent process ceilings are 7,200 and 54,000 respectively with no more than 4,096 sources per window. Up to 8,192 passkey challenges live for two minutes each. Device lookups retain their own 16-attempt budgets for the source on the device page and account on the signed-in route. The account-level code attempt, daily delivery and lockout limits remain independent, including the shared provider delivery guard. This follows the distinction between resource limits and [account lockout](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#account-lockout).

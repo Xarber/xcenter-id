@@ -11,6 +11,7 @@ export function openFileTransfers(db,key) {
       committed INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     CREATE INDEX IF NOT EXISTS file_transfers_owner ON file_transfers(owner,committed);
+    CREATE INDEX IF NOT EXISTS file_transfers_idle ON file_transfers(updated) WHERE committed=0;
     CREATE TABLE IF NOT EXISTS file_transfer_chunks(
       id TEXT NOT NULL REFERENCES file_transfers(id) ON DELETE CASCADE,
       position INTEGER NOT NULL,content BLOB NOT NULL,PRIMARY KEY(id,position)

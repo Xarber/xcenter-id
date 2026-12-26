@@ -279,6 +279,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const insertSession = q('INSERT INTO account_sessions VALUES (?,?,?,?)');
   const extendSession = q('UPDATE account_sessions SET expires=? WHERE hash=? AND expires<?');
   const removeSession = q('DELETE FROM account_sessions WHERE hash=?');
+  const expireSessions = q(`DELETE FROM account_sessions WHERE rowid IN
+    (SELECT rowid FROM account_sessions WHERE expires<=? ORDER BY expires LIMIT 128)`);
   const deviceHandoff=openNativeDeviceHandoff(db,now);
   const challenges = new Map();
   const admitDeviceCode=minuteBudget({perSource:16,sources:2048,now});
@@ -397,7 +399,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     requireCondition(available(owner)||allowLocked&&restriction.get(owner)?.status==='locked',401,'Sign-in is unavailable.');
     const previous=nativeSource?[]:checkBrowserCapacity(req,owner);
     const value = token();
-    q('DELETE FROM account_sessions WHERE expires<=?').run(now());
+    expireSessions.run(now());
     const hash=digest(value);
     const created=now();
     const expires=nativeSource ? (nativeSource.expiresOverride ?? created+nativeSessionAge) : created+sessionAge;

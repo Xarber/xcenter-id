@@ -386,8 +386,12 @@ test('explicit add-account intent permits passkey and email login while preservi
     assert.deepEqual(destinations,['chosen@example.test']);
     assert.ok(codes[0]);
     assert.equal((await post('login/code',{ticket,code:codes[0],addAccount:true},otherBrowser)).status,401);
+    for(let i=0;i<130;i++)store.run(createHash('sha256').update('expired-'+i).digest('hex'),'one',0,i+1);
     const completed=await post('login/code',{ticket,code:codes[0],addAccount:true});
     assert.equal(completed.status,200);
+    assert.equal(db.prepare('SELECT count(*) AS count FROM account_sessions WHERE expires<=?').get(now).count,2);
+    const expired=await fetch(base+'me',{headers:{cookie:'__Host-authnjs=expired-129'}});
+    assert.deepEqual(await expired.json(),{account:null});
     assert.ok(completed.headers.getSetCookie().some(value=>value.startsWith('__Host-authnjs-switcher='+first+';')));
     const active=completed.headers.getSetCookie().find(value=>value.startsWith('__Host-authnjs=')).split(';')[0];
     const me=await (await fetch(base+'me',{headers:{cookie:active}})).json();

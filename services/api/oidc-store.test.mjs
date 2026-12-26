@@ -1,6 +1,37 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openOidcStore } from './oidc-store.mjs';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+test('expiry is immediate even while expired rows are draining in batches',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'xid-grants-'));
+  const file=join(dir,'oidc.sqlite'),key=Buffer.alloc(32,44);
+  const Initial=openOidcStore(file,key);
+  const old=new Initial('AuthorizationCode');
+  const db=new DatabaseSync(file);
+  try{
+    await old.upsert('fresh',{uid:'fresh-uid'},120);
+    for(let i=0;i<260;i++)await old.upsert('old'+i,{uid:'uid'+i,userCode:'code'+i},-300+i);
+    const Adapter=openOidcStore(file,key);
+    const codes=new Adapter('AuthorizationCode');
+    const remaining=()=>db.prepare('SELECT count(*) AS n FROM oidc_objects WHERE expires<=?').get(Math.floor(Date.now()/1000)).n;
+    assert.equal(remaining(),260);
+    await codes.upsert('live',{},120);
+    assert.equal(remaining(),132);
+    assert.equal(await codes.find('old259'),undefined);
+    assert.equal(await codes.findByUid('uid259'),undefined);
+    assert.equal(await codes.findByUserCode('code259'),undefined);
+    await assert.rejects(codes.consume('old259'),{code:'already_consumed'});
+    await codes.upsert('live',{},120);
+    assert.equal(remaining(),4);
+    await codes.upsert('live',{},120);
+    assert.equal(remaining(),0);
+    assert.equal((await codes.find('fresh')).uid,'fresh-uid');
+  }finally{db.close();rmSync(dir,{recursive:true,force:true});}
+});
 
 test('renewal extends a live grant without overwriting its scope or restoring a revoked grant',async()=>{
   const Adapter=openOidcStore(':memory:',Buffer.alloc(32,44));

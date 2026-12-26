@@ -9,6 +9,7 @@ export function stagedRotation({db,query,now,issuer,transaction,activate,signer,
       nonce TEXT NOT NULL, session TEXT NOT NULL, signer TEXT NOT NULL, expires INTEGER NOT NULL,
       replacement TEXT NOT NULL, total INTEGER NOT NULL, processed INTEGER NOT NULL
     ) STRICT;
+    CREATE INDEX IF NOT EXISTS protected_stages_expiry ON protected_stages(expires);
     CREATE TABLE IF NOT EXISTS protected_stage_objects(
       owner TEXT NOT NULL REFERENCES protected_stages(owner) ON DELETE CASCADE,
       ordinal INTEGER NOT NULL, namespace TEXT NOT NULL, id TEXT NOT NULL,

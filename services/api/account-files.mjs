@@ -69,7 +69,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     session TEXT NOT NULL,
     expires INTEGER NOT NULL,
     UNIQUE(owner,session)
-  ) STRICT`);
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS share_upload_expiry ON share_upload_grants(expires);`);
 
   const shareUploadGrant=db.prepare(
     'SELECT * FROM share_upload_grants WHERE digest=?'

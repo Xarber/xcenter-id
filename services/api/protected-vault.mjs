@@ -53,6 +53,7 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
       namespace TEXT NOT NULL,session TEXT NOT NULL,target TEXT NOT NULL,expires INTEGER NOT NULL,approval TEXT,
       targetSigner TEXT) STRICT;
     CREATE INDEX IF NOT EXISTS protected_requests_owner ON protected_requests(owner);
+    CREATE INDEX IF NOT EXISTS protected_requests_expiry ON protected_requests(expires);
     CREATE TABLE IF NOT EXISTS protected_objects(owner TEXT NOT NULL REFERENCES protected_vaults(owner) ON DELETE CASCADE,
       namespace TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,envelope TEXT NOT NULL,
       PRIMARY KEY(owner,namespace,id)) STRICT;

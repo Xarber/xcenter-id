@@ -17,7 +17,10 @@ export function openInboundVerification(database,{enabled=false,resolver}={}){
     CREATE TABLE IF NOT EXISTS inbound_verification_results(owner TEXT PRIMARY KEY,address TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS inbound_verifications(owner TEXT PRIMARY KEY, address TEXT NOT NULL,
       hash TEXT UNIQUE NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL) STRICT;
-    CREATE TABLE IF NOT EXISTS inbound_verification_rates(owner TEXT PRIMARY KEY, created INTEGER NOT NULL) STRICT;`);
+    CREATE INDEX IF NOT EXISTS inbound_verifications_expiry ON inbound_verifications(expires);
+    CREATE INDEX IF NOT EXISTS inbound_verifications_address ON inbound_verifications(address);
+    CREATE TABLE IF NOT EXISTS inbound_verification_rates(owner TEXT PRIMARY KEY, created INTEGER NOT NULL) STRICT;
+    CREATE INDEX IF NOT EXISTS inbound_verification_time ON inbound_verification_rates(created);`);
   const lookup=db.prepare('SELECT * FROM inbound_verifications WHERE hash=? AND expires>?');
   const owner=db.prepare('SELECT * FROM inbound_verifications WHERE owner=?');
   const dns=new Resolver({timeout:1800,tries:1});
