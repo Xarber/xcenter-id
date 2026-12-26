@@ -589,14 +589,15 @@ function NativeAccount() {
     const next=existing?storedRef.current.map(item=>item===existing?entry:item):[...storedRef.current,entry];
     if(existing&&existing.id!==id)throw new Error(accountMessage('naSwitchFailed','Could not switch accounts.'));
     if(existing&&existing.token!==value){
-      const {nativeUploadStore,hasNativeOfflineStore}=await import('./native-offline-music');
+      const {nativeUploadStore,hasNativeOfflineStore,replaceNativeDownloadSession}=await import('./native-offline-music');
       const current=storedRef.current;
       const publish=async()=>{
         if(current!==storedRef.current||signal?.aborted)throw Error('Account changed.');
         await remember(value,next);
       };
       try{
-        if(hasNativeOfflineStore())await recoverSessionOutbox(existing,{id:result.account.id,token:value},nativeUploadStore,publish);
+        if(hasNativeOfflineStore())await recoverSessionOutbox(existing,{id:result.account.id,token:value},nativeUploadStore,
+          ()=>replaceNativeDownloadSession(existing,entry,publish));
         else await publish();
       }catch{
         throw new Error(accountMessage('outboxRecoveryFailed','Could not transfer offline changes. Check free space and sign in again.'));
@@ -630,7 +631,8 @@ function NativeAccount() {
       (path,signal)=>nativeRequest(path,token,undefined,'GET',signal),
       async listing=>(await import('./native-offline-music')).saveNativeFileIndex(owner,token,listing),
       ()=>activeRef.current===token&&AppState.currentState==='active'&&
-        (storedRef.current.find(item=>item.token===token)?.sessionExpiresAt??0)>Date.now());
+        (storedRef.current.find(item=>item.token===token)?.sessionExpiresAt??0)>Date.now(),
+      async(signal,live)=>(await import('./native-offline-music')).refreshNativeLeases(owner,token,signal,live));
   },[account?.id,token,offline,locked]);
   useEffect(()=>{
     const owner=account?.id;

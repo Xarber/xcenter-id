@@ -69,6 +69,64 @@ async function exercise(){
   const db=await get(indexedDB.open('xcenter-i-d-offline-music'));
   const saved=await get(db.transaction('tracks').objectStore('tracks').get(owner+'/'+largeId));
   check(saved.sealed&&saved.leaseExpiresAt===0&&!saved.sha256&&!saved.name&&!saved.size,'private metadata');
+  // A v1 download has a single packet and authenticates its old expiry.
+  // Refresh it alongside v2 blocks. No re-download, even after expiry.
+  const legacy=crypto.randomUUID();
+  const originalExpiry=Date.now()-4000;
+  const old={owner,folder,id:legacy,sha256,size:content.byteLength,leaseExpiresAt:originalExpiry,
+    mime:'text/plain',storage:'file',name:'Saved note.txt'};
+  const key=await get(db.transaction('keys').objectStore('keys').get(owner));
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const additionalData=new TextEncoder().encode(JSON.stringify([owner,folder,legacy,sha256,content.length,
+    originalExpiry,'text/plain','file']));
+  const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData},key.key,content);
+  const oldTx=db.transaction(['tracks','files'],'readwrite');
+  oldTx.objectStore('tracks').put(old,owner+'/'+legacy);
+  oldTx.objectStore('files').put({id:legacy,iv,encrypted},owner+'/'+legacy);
+  await new Promise((resolve,reject)=>{oldTx.oncomplete=resolve;oldTx.onabort=reject;});
+  let renewal=expires+60000;
+  storage.selectOfflineVaultOwner(owner,renewal);
+  let mode='truncated';
+  window.fetch=async (url,options)=>{
+    check(url==='/account/files/offline-leases'&&options.method==='POST','unexpected renewal request');
+    const req=JSON.parse(options.body);
+    check(req.owner===owner&&req.ids.length===4,'owner or missing downloads');
+    const items=req.ids.map(key=>key===legacy&&mode==='revoke'?{id:key,available:false}:
+      {id:key,available:true,folder,sha256:key===largeId?largeHash:sha256,
+       storage:key===song?'music':'file',size:key===largeId?large.length:content.length});
+    if(mode==='truncated')items.pop();
+    if(mode==='concurrent')await storage.removeOfflineTrack(owner,legacy);
+    return Response.json({owner,items,leaseExpiresAt:renewal});
+  };
+  const refresh=()=>storage.refreshWebLeases(owner,new AbortController().signal,()=>true);
+  check(await refresh().then(()=>false,()=>true),'truncated batch accepted');
+  check((await storage.listOfflineTracks(owner)).find(t=>t.id===legacy).leaseExpiresAt===originalExpiry,
+    'truncated response changed access');
+  mode='normal';
+  await refresh();
+  renewal+=60000;
+  storage.selectOfflineVaultOwner(owner,renewal);
+  await refresh();
+  check((await storage.listOfflineTracks(owner)).every(t=>t.leaseExpiresAt===renewal),'renewal deadline');
+  check(await storage.allowedThumbnail(owner,id,sha256,folder)&&!await storage.allowedThumbnail(owner,id,sha256,null),
+    'thumbnail binding');
+  setServiceUnavailable(true);
+  const prior=await storage.offlineFileSource(owner,folder,legacy);
+  check(await prior.blob.text()==='synthetic','v1 original did not survive revalidation');
+  prior.dispose();
+  setServiceUnavailable(false);
+  mode='concurrent';
+  renewal+=60000;
+  await refresh();
+  check(!(await storage.listOfflineTracks(owner)).some(t=>t.id===legacy),'renewal resurrected a removed file');
+  const restore=db.transaction(['tracks','files'],'readwrite');
+  restore.objectStore('tracks').put(old,owner+'/'+legacy);
+  restore.objectStore('files').put({id:legacy,iv,encrypted},owner+'/'+legacy);
+  await new Promise((resolve,reject)=>{restore.oncomplete=resolve;restore.onabort=reject;});
+  mode='revoke';
+  await refresh();
+  check(!(await get(db.transaction('files').objectStore('files').get(owner+'/'+legacy)))&&
+    !(await get(db.transaction('tracks').objectStore('tracks').get(owner+'/'+legacy))),'revoked download retained');
   db.close();
   window.fetch=oldFetch;
   const mailId=crypto.randomUUID();
@@ -205,7 +263,7 @@ async function coldStart(){
 }
 
 const hashes=['sha2.js','_md.js','_u64.js','utils.js'];
-const allowed=[...hashes,'offline-download','offline-download.ts','offline-blob.web','offline-mail-index','offline-mail-index.ts','offline-copy-refresh','account-locale.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
+const allowed=[...hashes,'offline-leases','offline-download','offline-download.ts','offline-blob.web','offline-mail-index','offline-mail-index.ts','offline-copy-refresh','account-locale.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
 const shell=await mkdtemp(join(tmpdir(),'xid-worker-'));
 await mkdir(join(shell,'assets'));
 for(const name of allowed){
@@ -261,7 +319,7 @@ browser.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),20000);
 try{
   await result.promise;
-  console.log('Chrome passed: worker navigation, cached avatar, custom mailbox search, Support, offline reads, mutation rejection, reconnect probe, offline index, file bytes, workbook, isolation, expiry and protection purge, outbox replay, trusted key reopen and removal.');
+  console.log('Chrome passed: legacy and block download renewal, revocation and concurrent removal, worker navigation, cached avatar, custom mailbox search, Support, offline reads, mutation rejection, reconnect probe, offline index, file bytes, workbook, isolation, expiry and protection purge, outbox replay, trusted key reopen and removal.');
 }finally{
   clearTimeout(timer);
   server.close();

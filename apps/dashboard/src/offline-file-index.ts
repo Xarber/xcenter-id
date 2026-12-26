@@ -97,10 +97,13 @@ export async function refreshDirectoryTree(
 }
 
 export function startDirectoryRefresh(owner:string,read:(path:string,signal:AbortSignal)=>Promise<any>,
-  save:(listing:OfflineDirectory)=>Promise<void>,active:()=>boolean){
+  save:(listing:OfflineDirectory)=>Promise<void>,active:()=>boolean,
+  checkCopies?:(signal:AbortSignal,live:()=>boolean)=>Promise<void>){
   const controller=new AbortController();
   const live=()=>!controller.signal.aborted&&active();
   const start=setTimeout(()=>{
+    if(!live())return;
+    if(checkCopies)void checkCopies(controller.signal,live).catch(()=>{});
     void refreshDirectoryTree(owner,path=>read(path,controller.signal),save,live,
       ()=>new Promise(resolve=>setTimeout(resolve,750))).catch(()=>{});
   },1200);

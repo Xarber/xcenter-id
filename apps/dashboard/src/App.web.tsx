@@ -542,7 +542,8 @@ function AccountWebApp(){
     return startDirectoryRefresh(owner,
       (path,signal)=>api(path,undefined,'GET',signal),
       async listing=>(await import('./offline-music.web')).saveWebFileIndex(owner,listing),
-      ()=>!webOffline()&&!!offlineSessionExpiry(owner));
+      ()=>!webOffline()&&!!offlineSessionExpiry(owner),
+      async(signal,live)=>(await import('./offline-music.web')).refreshWebLeases(owner,signal,live));
   },[account?.id,offline,locked]);
   useEffect(()=>{
     const owner=account?.id;

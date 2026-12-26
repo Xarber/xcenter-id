@@ -36,6 +36,10 @@ export function onCopiesRefreshed(listener:(owner:string)=>void){
   return ()=>{listeners.delete(listener);};
 }
 
+export function downloadsUpdated(owner:string){
+  for(const listener of [...listeners]){try{listener(owner);}catch{}}
+}
+
 // Download each stale copy again. `busy` defers the rest to the next sync
 // (for example while the user's own download is running).
 export async function refreshStaleCopies<T extends KeptCopy>(owner:string,kept:()=>Promise<readonly T[]>,
@@ -55,6 +59,6 @@ export async function refreshStaleCopies<T extends KeptCopy>(owner:string,kept:(
       if(attempts>=maximumAttempts)stale.delete(key);else stale.set(key,attempts);
     }
   }
-  if(refreshed)for(const listener of [...listeners]){try{listener(owner);}catch{}}
+  if(refreshed)downloadsUpdated(owner);
   return refreshed;
 }

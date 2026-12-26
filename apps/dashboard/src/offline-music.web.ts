@@ -3,9 +3,11 @@ import {purgeDirectoryIndex,type OfflineDirectory} from './offline-file-index';
 import {api,webOffline} from './web-account';
 
 export type OfflineTrack={
-  id:string;owner:string;folder:string|null;name:string;size:number;sha256:string;leaseExpiresAt:number;mime:string;
+  id:string;owner:string;folder:string|null;name:string;size:number;sha256:string;leaseExpiresAt:number;mime:string;bodyExpiry?:number;
   storage?:'file';rendered?:boolean;previewBytes?:number;
 };
+import {checkLeases} from './offline-leases';
+import {markStaleCopies,downloadsUpdated} from './offline-copy-refresh';
 import {receiveDownload,requireDownloadSpace} from './offline-download';
 import {openBlocks,sealBlock} from './offline-blob.web';
 const databaseName='xcenter-i-d-offline-music';
@@ -50,7 +52,7 @@ function open(){
 }
 const index=(owner:string,id:string)=>owner+'/'+id;
 const aad=(entry:OfflineTrack)=>new TextEncoder().encode(JSON.stringify([
-  entry.owner,entry.folder,entry.id,entry.sha256,entry.size,entry.leaseExpiresAt,entry.mime,
+  entry.owner,entry.folder,entry.id,entry.sha256,entry.size,entry.bodyExpiry??entry.leaseExpiresAt,entry.mime,
   ...(entry.storage==='file'?['file']:[])
 ]));
 const validId=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
@@ -253,7 +255,7 @@ export async function offlineVaultStatus(owner:string){
 const metadataAAD=(owner:string,id:string)=>listingAAD(owner+'/kept-file-v2/'+id);
 async function readTrack(owner:string,key:StoreKey,record:StoredTrack){
   if(record.owner!==owner||!validId(record.id))return null;
-  if(!('sealed' in record))return record;
+  if(!('sealed' in record))return {...record,bodyExpiry:undefined};
   const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:record.sealed.iv,
     additionalData:metadataAAD(owner,record.id)},key.key,record.sealed.encrypted);
   try{
@@ -261,6 +263,19 @@ async function readTrack(owner:string,key:StoreKey,record:StoredTrack){
     if(track.id!==record.id||track.owner!==owner||track.folder!==record.folder)return null;
     return {...track,rendered:record.rendered,previewBytes:record.previewBytes};
   }finally{new Uint8Array(bytes).fill(0);}
+}
+
+// Thumbnail reads must obey the same renewed access as the media. Loading
+// one descriptor avoids decrypting the payload or scanning a whole library.
+export async function allowedThumbnail(owner:string,id:string,checksum:string,folder:string|null){
+  if(!offlineSessionExpiry(owner)||!validId(id))return false;
+  const db=await open();
+  const key=await keyFor(owner);
+  if(!key)return false;
+  const row:StoredTrack|undefined=await result(db.transaction('tracks').objectStore('tracks').get(index(owner,id)));
+  if(!row||row.id!==id)return false;
+  const track=await readTrack(owner,key,row).catch(()=>null);
+  return !!track&&track.folder===folder&&track.sha256===checksum&&track.leaseExpiresAt>Date.now()&&!!offlineSessionExpiry(owner);
 }
 
 export async function listOfflineTracks(owner:string,folder?:string|null):Promise<OfflineTrack[]>{
@@ -277,6 +292,82 @@ export async function listOfflineTracks(owner:string,folder?:string|null):Promis
     for(const entry of group)if(entry)items.push(entry);
   }
   return items;
+}
+
+// Check the version read before the network call once more inside the
+// write transaction. A different tab may already have removed the download,
+// stored a newer copy, switched accounts or rotated its encryption key.
+function sameRecord(a:StoredTrack,b:StoredTrack|undefined){
+  if(!b||a.id!==b.id||a.owner!==b.owner||a.folder!==b.folder)return false;
+  if('sealed' in a){
+    if(!('sealed' in b))return false;
+    return a.sealed.iv.length===b.sealed.iv.length && a.sealed.iv.every((n,i)=>n===b.sealed.iv[i]);
+  }
+  return !('sealed' in b)&&a.sha256===b.sha256&&a.size===b.size&&a.leaseExpiresAt===b.leaseExpiresAt;
+}
+
+export async function refreshWebLeases(owner:string,signal:AbortSignal,live:()=>boolean){
+  const generation=selection;
+  const active=()=>live()&&!signal.aborted&&selection===generation&&selectedOwner===owner&&!!offlineSessionExpiry(owner);
+  if(!active())return;
+  const db=await open();
+  const key=await keyFor(owner);
+  if(!key)return;
+  const rows:StoredTrack[]=await result(db.transaction('tracks').objectStore('tracks').index('owner').getAll(owner));
+  const before=new Map(rows.map(row=>[row.id,row]));
+  const copies:OfflineTrack[]=[];
+  for(let offset=0;offset<rows.length;offset+=16){
+    if(!active())return;
+    const batch=await Promise.all(rows.slice(offset,offset+16).map(row=>readTrack(owner,key,row).catch(()=>null)));
+    for(const entry of batch)if(entry)copies.push(entry);
+  }
+  const decisions=await checkLeases(owner,copies,(path,data)=>api(path,data,'POST',signal),active);
+  const changes:{record:StoredTrack;next?:PrivateTrack}[]=[];
+  for(const decision of decisions){
+    if(!active())return;
+    const {copy,expires,result:status}=decision;
+    const record=before.get(copy.id);
+    if(!record)continue;
+    if(status==='changed')markStaleCopies(owner,[copy.id]);
+    if(status==='unavailable')changes.push({record});
+    if(status!=='current'||copy.leaseExpiresAt===expires)continue;
+    // Format v1 authenticated the old expiry with the body. Preserve that
+    // input while storing the effective deadline in the sealed descriptor.
+    const updated={...copy,bodyExpiry:'sealed' in record?copy.bodyExpiry:copy.leaseExpiresAt,leaseExpiresAt:expires};
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const bytes=new TextEncoder().encode(JSON.stringify(updated));
+    try{
+      const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:metadataAAD(owner,copy.id)},key.key,bytes);
+      changes.push({record,next:{owner,id:copy.id,folder:copy.folder,leaseExpiresAt:0,
+        sealed:{iv,encrypted},previewBytes:copy.previewBytes,rendered:copy.rendered}});
+    }finally{bytes.fill(0);}
+  }
+  if(!active()||!changes.length)return;
+  const tx=db.transaction(['tracks','keys','files','listings'],'readwrite');
+  const done=finished(tx);
+  const store=tx.objectStore('tracks');
+  const lookup=tx.objectStore('keys').get(owner);
+  let changed=false;
+  lookup.onsuccess=()=>{
+    if(!active()||lookup.result?.epoch!==key.epoch){tx.abort();return;}
+    for(const {record,next} of changes){
+      const id=index(owner,record.id);
+      const read=store.get(id);
+      read.onsuccess=()=>{
+        if(!active()){tx.abort();return;}
+        if(!sameRecord(record,read.result))return;
+        if(next)store.put(next,id);
+        else{
+          store.delete(id);
+          tx.objectStore('files').delete(id);
+          tx.objectStore('listings').delete(owner+'/thumbnail/'+record.id);
+        }
+        changed=true;
+      };
+    }
+  };
+  await done;
+  if(changed&&active())downloadsUpdated(owner);
 }
 
 export async function removeOfflineTrack(owner:string,id:string){
@@ -400,9 +491,9 @@ async function offlineSource(owner:string,folder:string|null,id:string,storage:'
     result(tx.objectStore('keys').get(owner)) as Promise<StoredKey|undefined>,
   ]);
   const key=usableKey(owner,stored);
-  if(!key||!record||record.id!==id||!file||file.id!==id||!offlineSessionExpiry(owner)||
-    ('blocks' in file)!==('sealed' in record))return null;
+  if(!key||!record||record.id!==id||!file||file.id!==id||!offlineSessionExpiry(owner))return null;
   const track=await readTrack(owner,key,record);
+  if(('blocks' in file)!==('sealed' in record&&track?.bodyExpiry===undefined))return null;
   if(!track||track.folder!==folder||(track.storage??'music')!==storage||track.leaseExpiresAt<=Date.now())return null;
   const connected=!webOffline();
   const expiry=connected?track.leaseExpiresAt:offlineSessionExpiry(owner);
