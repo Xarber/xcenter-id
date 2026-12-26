@@ -15,6 +15,8 @@ import { pipeline } from 'node:stream/promises';
 import {fileName as nameOf, readFileInput as readInput, fileDownloadHeaders} from './file-input.mjs';
 import {appendTransferChunk, openFileTransfers,uploadChunkSize } from './file-transfers.mjs';
 import {openFileDigests} from './file-digests.mjs';
+import {openUserFileIndex} from './user-file-index.mjs';
+import {setImmediate as yieldToIO} from 'node:timers/promises';
 import {openSecureFolders} from './secure-folders.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
 import {photoRendition} from './photo-rendition.mjs';
@@ -163,7 +165,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   const activeShare=share=>friends?.linked(share.owner,share.recipient)===share.friendship;
   const aad = (owner,id,size) => Buffer.from(JSON.stringify(['authnjs.file.v1',owner,id,size]));
   function unpack(row, includeFile) {
-    const envelope = Buffer.from(row.envelope);
+    const envelope = Buffer.from(row.envelope.buffer,row.envelope.byteOffset,row.envelope.byteLength);
     const cipher = createDecipheriv('aes-256-gcm',key,envelope.subarray(0,12));
     cipher.setAAD(aad(row.owner,row.id,row.size));
     cipher.setAuthTag(envelope.subarray(12,28));
@@ -303,6 +305,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     throw error;
   }
 
+  const fileIndex=openUserFileIndex(db,key);
   const getLibraryFavorite=db.prepare(`
     SELECT 1 FROM user_library_favorites
     WHERE owner=? AND library=? AND file=? AND kind=?
@@ -406,15 +409,28 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     res.end(JSON.stringify(result));
   }
 
-  async function describe(owner,id) {
+  const unchangedFile=db.prepare('SELECT 1 FROM user_files WHERE owner=? AND id=? AND size=? AND created=? AND envelope=?');
+  async function describe(owner,id,folder=undefined) {
     const row=select.get(owner,id);
     if(!row)return null;
     const transfer=transfers.byId.get(owner,id);
-    const getCurrent=()=>select.get(owner,id);
-    const sameContent=()=>{const current=getCurrent();return current&&current.size===row.size&&Buffer.from(current.envelope).equals(Buffer.from(row.envelope));};
-    const sha256=await digests.get(row,()=>transfer?.committed?transfers.read(transfer):[unpack(row,true).data],sameContent);
-    const current=getCurrent();
-    return current&&sha256&&sameContent()?{...unpack(current,false),sha256}:null;
+    const sameContent=()=>!!unchangedFile.get(owner,id,row.size,row.created,row.envelope);
+    const {data,...entry}=unpack(row,!transfer?.committed);
+    let first=data;
+    function* contents(){
+      if(!transfer?.committed){yield data;return;}
+      for(const chunk of transfers.read(transfer)){
+        first??=chunk;
+        yield chunk;
+      }
+    }
+    const sha256=await digests.get(row,contents,sameContent);
+    if(!sha256||!sameContent())return null;
+    if(folder!==undefined){
+      const libraryKind=detectLibraryFile(first??firstBytes(row),entry.name)?.kind??null;
+      fileIndex.save(row,folder,{name:entry.name,sha256,libraryKind,revision:fileRevision(row,folder)});
+    }
+    return {...entry,sha256};
   }
 
   async function describeShares(shares,direction){
@@ -696,7 +712,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     return folder===null?[]:typeof folder==='string'&&fileId.test(folder)?ancestry(owner,folder):null;
   }
   const finder=createFinderAccess({secure,accounts,trail:ancestry,folderName:(owner,id)=>unpack(folderById.get(owner,id),false).name});
-  const revision=row=>createHash('sha256').update(row.envelope).update(JSON.stringify(row.parent??folderForFile.get(row.id)?.folder??null)).digest('hex');
+  const fileRevision=(row,folder)=>createHash('sha256').update(row.envelope).update(JSON.stringify(folder)).digest('hex');
+  const revision=row=>fileRevision(row,row.parent??folderForFile.get(row.id)?.folder??null);
   function matching(owner,folder,name,except,mount){
     const folded=name.normalize('NFC').toLowerCase();
     return [...children.all(owner,folder),...forFolder.all(owner,folder).map(({id})=>select.get(owner,id))]
@@ -1588,21 +1605,29 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const denied=guardFolder(location,true,true);
         if(denied)return json(res,denied.status,denied);
         const folder=location||null;
-        const folderKind=folder?folderKindOf(owner,folder):null;
-        const files=[];
-        for(const {id} of forFolder.all(owner,folder)){
-          const entry=await describe(owner,id);
-          if(!entry)continue;
-          const row=select.get(owner,id);
-          const libraryKind=!mount&&!finderView&&!delegated?detectLibraryFile(firstBytes(row),entry.name)?.kind??null:undefined;
-          const favorite=supportsLibraryFavorites(folderKind)&&!!getLibraryFavorite.get(owner,folder,id,folderKind);
-          files.push(mount?{...entry,revision:revision(row)}:{
-            ...entry,...(!finderView?{favorite}:{}),...(libraryKind!==undefined?{libraryKind}:{})
-          });
+        let files,folderKind;
+        for(let attempt=0;attempt<3&&!files;attempt++){
+          let bytes=0,processed=0;
+          for(const {id} of fileIndex.missing(owner,folder)){
+            const entry=await describe(owner,id,folder);
+            bytes+=entry?.size??0;
+            if(++processed%64===0||bytes>=8*1024*1024){
+              await yieldToIO();
+              bytes=0;
+              if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
+              const deniedNow=guardFolder(location,true);
+              if(deniedNow)return json(res,deniedNow.status,deniedNow);
+            }
+          }
+          if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
+          const deniedAfter=guardFolder(location,true,true);
+          if(deniedAfter)return json(res,deniedAfter.status,deniedAfter);
+          folderKind=folder?folderKindOf(owner,folder):null;
+          // One final owner + exact folder query reads only current members,
+          // after checking the whole folder chain. No per-file async gap.
+          files=fileIndex.list(owner,folder,supportsLibraryFavorites(folderKind)?folderKind:null,{mount,finderView,delegated});
         }
-        if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
-        const deniedAfter=guardFolder(location,true,true);
-        if(deniedAfter)return json(res,deniedAfter.status,deniedAfter);
+        if(!files)return json(res,503,{error:'Folder changed during listing. Please retry.'});
         const excludeProtected=Number(delegated||finderView||offlineIndex||!!mount);
         const sizes=new Map(folderSizes.all(owner,folder,excludeProtected,owner,excludeProtected,owner).map(row=>[row.root,row.size]));
         const folderItems=children.all(owner,folder).filter(visibleFolder).map(row=>({...folderEntry(row),size:sizes.get(row.id)??0,...(mount?{revision:revision(row)}:{})}));
@@ -1614,7 +1639,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           if(convError)breadcrumbs[breadcrumbs.length-1]={...breadcrumbs.at(-1),convertError:convError};
         }
         const listing={
-          files:files.filter(entry=>(folderForFile.get(entry.id)?.folder??null)===folder&&!guardFile(entry.id)),
+          files,
           folders:folderItems,
           breadcrumbs,
         };
@@ -1630,6 +1655,16 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       }
       if(!delegated&&path==='/account/files/destinations')return json(res,200,{folders:directory.all(owner)
         .filter(row=>!guardFolder(row.id)).map(row=>({...folderEntry(row),parent:row.parent}))});
+      if(individual&&metadata&&[...query.keys()].every(name=>name==='metadata')){
+        if(guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
+        if(!fileIndex.item(owner,id))await describe(owner,id,folderForFile.get(id)?.folder??null);
+        if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
+        const entry=fileIndex.item(owner,id);
+        if(!entry||guardFile(id))return json(res,404,{error:'File unavailable.'});
+        const folder=folderForFile.get(id)?.folder;
+        const kind=folderKindOf(owner,folder);
+        return json(res,200,{...entry,favorite:supportsLibraryFavorites(kind)&&!!getLibraryFavorite.get(owner,folder,id,kind)});
+      }
       const row=individual&&select.get(owner,id);
       if(!row||guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
       if(query.get('thumbnail')==='1'){

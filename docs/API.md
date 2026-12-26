@@ -80,6 +80,12 @@ See [Photo libraries](PHOTO_LIBRARIES.md) for `PATCH /account/files/folders/:id`
 
 Desktop management uses `POST /account/reauth/desktop` and `POST /account/reauth/desktop/status` for an account-bound, short-lived one-use confirmation. A folder-scoped proof may be issued for a desktop folder ticket; it cannot be redeemed as ordinary account reauthentication or transferred to a different folder/session. Existing native confirmation remains separate. Desktop folder requests/status/cancellation use the existing first-party `/account/files/finder` route; cross-account or stale tickets are rejected. Browser confirmation requires same-origin mutation intent, and no app or Finder credentials can redeem a scoped browser proof.
 
+## Encrypted server-side file listings
+
+`services/api/user-file-index.mjs` stores a derived name, format, digest and Finder revision in an authenticated envelope in the same server database as the file. The projection is bound to the owner, file, size, creation time and folder. It is populated from authenticated content on demand. A rename, replacement, move or removed digest invalidates the entry. Changing the detector requires invalidating the old projection or changing its binding version. Data, permissions and favorites remain authoritative in their own tables. Corrupt projections are rebuilt without modifying the original.
+
+The final listing rechecks the caller, the folder chain and current membership after asynchronous work. During continuing changes the API retries twice, then responds with a temporary error instead of returning a partial folder. The index never goes to the offline store. Secure folders remain unavailable to delegated clients and offline listings. Downloads still verify their own content. No SDK call or permission changed.
+
 ## Library favorites in development
 
 Read `favorite` on each authorized account or app file in a listing and on its individual metadata response. It describes current library membership. Ordinary files return false. A favorite change leaves the file ID and SHA-256 unchanged, so refresh metadata independently of content. Older servers and incoming share descriptors may omit the field. Treat omission as unknown. Do not copy the sender’s preference into a recipient’s account or request write permission to read it.
