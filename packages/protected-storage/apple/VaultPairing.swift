@@ -76,25 +76,7 @@ final class VaultPairing<Store: DeviceCustody> {
         defer { vaultKey.resetBytes(in: 0..<vaultKey.count) }
         try ensure(try stillSignedIn(), .denied)
         try current(request.expires)
-        let stored = LocalVaultRecord(binding: binding.keyID, root: vaultKey, reference: signing.reference)
-        let encoder = PropertyListEncoder()
-        encoder.outputFormat = .binary
-        var data = try encoder.encode(stored)
-        defer { data.resetBytes(in: 0..<data.count) }
-        try store.add(binding.keyID, data: data)
-        // No key replacement or automated cleanup after ambiguous outcomes.
-        // On interruption the host must resolve enrollment status or offer to
-        // discard only this pending local binding after user confirmation.
-        var opened = try store.load(binding.keyID)
-        defer { opened.resetBytes(in: 0..<opened.count) }
-        let restored = try PropertyListDecoder().decode(LocalVaultRecord.self, from: opened)
-        try ensure(restored.binding == binding.keyID && restored.root == vaultKey, .changed)
-        let reopened = try Store.Signer(reference: restored.reference)
-        try ensure(reopened.publicPoint == signer, .changed)
-        let challenge = try context("local confirmation", [binding.keyID, request.id])
-        let test = try P256.Signing.ECDSASignature(rawRepresentation: Data(wire: reopened.signature(challenge), count: 64))
-        let publicKey = try P256.Signing.PublicKey(x963Representation: Data(wire: signer, count: 65))
-        try ensure(publicKey.isValidSignature(test, for: challenge), .changed)
+        try LocalVaultRecord.enroll(root: vaultKey, signing: signing, binding: binding, store: store, nonce: request.id)
         try ensure(try stillSignedIn(), .denied)
         try current(request.expires)
     }
@@ -103,4 +85,33 @@ final class VaultPairing<Store: DeviceCustody> {
 struct LocalVaultRecord: Codable {
     let binding: String
     let root, reference: Data
+
+    // Initial setup, recovery and pairing all require the same durable proof.
+    // The local key must reopen before the service authorizes this writer.
+    static func enroll<Store: DeviceCustody>(root: Data, signing: Store.Signer, binding: VaultBinding,
+                                              store: Store, nonce: String) throws {
+        try ensure(root.count == 32)
+        let stored = LocalVaultRecord(binding: binding.keyID, root: root, reference: signing.reference)
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        var data = try encoder.encode(stored)
+        defer { data.resetBytes(in: 0..<data.count) }
+        try store.add(binding.keyID, data: data)
+        let reopened = try reopen(root: root, binding: binding, store: store, nonce: nonce)
+        try ensure(reopened.publicPoint == signing.publicPoint, .changed)
+    }
+
+    static func reopen<Store: DeviceCustody>(root: Data, binding: VaultBinding, store: Store,
+                                             nonce: String) throws -> Store.Signer {
+        var opened = try store.load(binding.keyID)
+        defer { opened.resetBytes(in: 0..<opened.count) }
+        let restored = try PropertyListDecoder().decode(Self.self, from: opened)
+        try ensure(restored.binding == binding.keyID && root.count == 32 && restored.root == root, .changed)
+        let reopened = try Store.Signer(reference: restored.reference)
+        let challenge = try context("local confirmation", [binding.keyID, nonce])
+        let test = try P256.Signing.ECDSASignature(rawRepresentation: Data(wire: reopened.signature(challenge), count: 64))
+        let publicKey = try P256.Signing.PublicKey(x963Representation: Data(wire: reopened.publicPoint, count: 65))
+        try ensure(publicKey.isValidSignature(test, for: challenge), .changed)
+        return reopened
+    }
 }

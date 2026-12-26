@@ -29,7 +29,7 @@ final class AndroidCheck {
     }
     private static final class TemporaryStore implements Custody {
         final Path directory=Paths.get(".").toAbsolutePath().normalize();
-        boolean unavailable;
+        boolean unavailable,preventReopen;
         String binding;
         KeyPair signer;
         SecretKey wrap;
@@ -46,7 +46,7 @@ final class AndroidCheck {
         @Override public KeyPair load(String id){ require(id.equals(binding)); return signer; }
         @Override public SecretKey wrappingKey(String id){ require(id.equals(binding)); return wrap; }
         @Override public void add(String id, Envelope value){ require(id.equals(binding)&&record==null);record=value; }
-        @Override public Envelope read(String id){ require(id.equals(binding)&&record!=null);return record; }
+        @Override public Envelope read(String id){ require(!preventReopen&&id.equals(binding)&&record!=null);return record; }
         @Override public void revision(String id,String index,long revision,Envelope observed) throws Exception {
             require(!unavailable);
             RevisionFiles.apply(directory,id,index,wrappingKey(id),revision,observed);
@@ -57,8 +57,73 @@ final class AndroidCheck {
             binding=null;signer=null;wrap=null;record=null;
         }
     }
+    private static void checkSetup() throws Exception {
+        String issuer=next(),owner=next();
+        TemporaryStore store=new TemporaryStore();
+        VaultEnrollment enrollment=new VaultEnrollment(store,b->b.issuer.equals(issuer)&&b.account.equals(owner));
+        rejects(()->enrollment.prepare(issuer,owner,code->encode(new byte[32])));
+        require(store.binding==null);
+        TemporaryStore locked=new TemporaryStore();
+        locked.preventReopen=true;
+        rejects(()->new VaultEnrollment(locked,b->true).prepare(issuer,owner,c->c));
+        require(locked.record!=null);
+        VaultEnrollment.Registration r=enrollment.prepare(issuer,owner,code->{send(code);return code;});
+        VaultEnrollment.Info info=r.info;
+        rejects(()->r.confirm(info,java.util.List.of()));
+        r.confirm(info,java.util.List.of(r.device));
+        send(info.id,r.device,info.recovery.iv,info.recovery.data,info.authority,info.wrapped.iv,info.wrapped.data);
+        require("registered".equals(next()));
+        Bound bound=new Bound(issuer,owner,info.id);
+        ProtectedDevice manager=new ProtectedDevice(bound,r.device,store,(a,b,c,d)->true);
+        Signed write=manager.write("private","sample",1,"initial".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        send(write.envelope.iv,write.envelope.data,write.signature);
+    }
+    private static void checkRestore() throws Exception {
+        Bound b=new Bound(next(),next(),next());
+        String code=next();
+        VaultEnrollment.Info info=new VaultEnrollment.Info(b.vault,new Envelope(1,next(),next()),next(),new Envelope(1,next(),next()));
+        TemporaryStore store=new TemporaryStore();
+        class FixtureRecovery implements VaultEnrollment.Recovery {
+            boolean confirmed,signedIn=true;
+            final java.util.List<String> active=new java.util.ArrayList<>();
+            public boolean confirmReplacement(){return confirmed;}
+            public java.util.List<String> devices(){return active;}
+            public VaultEnrollment.Challenge prepare(String id,String device) throws Exception {
+                if(!confirmed||!active.isEmpty())throw new AssertionError("Unexpected challenge");
+                send(device);
+                return new VaultEnrollment.Challenge(id,device,next(),Long.parseLong(next()));
+            }
+            public void replace(String id,String device,String nonce,String signature,String proof) throws Exception {
+                require(store.record!=null);
+                send(signature,proof);
+                require("registered".equals(next()));
+                active.add(device);
+            }
+        }
+        FixtureRecovery remote=new FixtureRecovery();
+        VaultEnrollment enrollment=new VaultEnrollment(store,binding->remote.signedIn);
+        rejects(()->enrollment.recover(b,info,code,false,remote));
+        remote.confirmed=true;
+        rejects(()->enrollment.recover(b,info,code,true,remote));
+        rejects(()->enrollment.recover(b,info,encode(new byte[32]),false,remote));
+        remote.signedIn=false;
+        rejects(()->enrollment.recover(b,info,code,false,remote));
+        remote.signedIn=true;
+        require(store.binding==null);
+        String signer=enrollment.recover(b,info,code,false,remote);
+        require(signer.equals(enrollment.recover(b,info,code,true,remote)));
+        rejects(()->enrollment.recover(b,info,encode(new byte[32]),true,remote));
+        remote.active.add(info.authority);
+        rejects(()->enrollment.recover(b,info,code,true,remote));
+        ProtectedDevice manager=new ProtectedDevice(b,signer,store,(a,owner,c,d)->true);
+        send(encode(hash(manager.read("private","sample",1,new Envelope(1,next(),next())))));
+    }
     private AndroidCheck(){}
     public static void main(String[] args) throws Exception {
+        String operation=next();
+        if("setup".equals(operation)){checkSetup();return;}
+        if("recover".equals(operation)){checkRestore();return;}
+        require("pair".equals(operation));
         Bound b=new Bound(next(),next(),next());
         String approver=next();
         rejects(()->new Bound(b.issuer+"/extra",b.account,b.vault));

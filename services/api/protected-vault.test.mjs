@@ -461,6 +461,10 @@ test('recovery requires both proofs, fresh enrollment and explicit replacement, 
   t.after(()=>vault.close());
   const {registration:r,local}=await prepareVault(issuer,k=>code=k);
   assert.equal(vault.create(owner,r.id,r.recovery,r.device,{...r.authority,signer:'broken'}),false);
+  for(const size of [16,82,84,95,513]){
+    const wrapped={...r.authority.wrapped,data:randomBytes(size).toString('base64url')};
+    assert.equal(vault.create(owner,r.id,r.recovery,r.device,{...r.authority,wrapped}),false);
+  }
   assert.ok(vault.create(owner,r.id,r.recovery,r.device,r.authority));
   const writer=await protectedCollection(local,'private'),plain=randomBytes(10);
   assert.ok(vault.putObject(owner,await writer.write('doc',1,plain)));

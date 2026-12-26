@@ -52,6 +52,25 @@ final class ProtectedDevice {
         }
     }
 
+    // Do not register a remote writer until the authenticated local root and
+    // signer have been read back and checked against the expected values.
+    static KeyPair reopen(Bound b, Custody store, byte[] root, String nonce) throws Exception {
+        KeyPair opened=store.load(b.id);
+        String signer=point(opened.getPublic());
+        byte[] copy=store.read(b.id).open(store.wrappingKey(b.id),b.local(signer));
+        try { require(root.length==32 && MessageDigest.isEqual(root,copy)); }
+        finally { Arrays.fill(copy,(byte)0); }
+        byte[] check=context("local confirmation",b.id,nonce);
+        verify(opened.getPublic(),check,sign(opened.getPrivate(),check));
+        return opened;
+    }
+    static void enroll(Bound b, Custody store, KeyPair signing, byte[] root, String nonce) throws Exception {
+        String signer=point(signing.getPublic());
+        require(root.length==32);
+        store.add(b.id,seal(store.wrappingKey(b.id),root,b.local(signer)));
+        require(signer.equals(point(reopen(b,store,root,nonce).getPublic())));
+    }
+
     static final class Pairing implements AutoCloseable {
         private final Bound b;
         private final Custody store;
@@ -119,14 +138,7 @@ final class ProtectedDevice {
                     try {
                         require(root.length==32 && session.current(b.issuer,b.account,b.vault,signer));
                         current(expires);
-                        store.add(b.id,seal(store.wrappingKey(b.id),root,b.local(signer)));
-                        byte[] copy=store.read(b.id).open(store.wrappingKey(b.id), b.local(signer));
-                        try { require(MessageDigest.isEqual(root,copy)); }
-                        finally { Arrays.fill(copy,(byte)0); }
-                        KeyPair opened=store.load(b.id);
-                        require(signer.equals(point(opened.getPublic())));
-                        byte[] check=context("local confirmation",b.id,id);
-                        verify(opened.getPublic(),check,sign(opened.getPrivate(),check));
+                        enroll(b,store,signing,root,id);
                         require(session.current(b.issuer,b.account,b.vault,signer));
                         current(expires);
                     } finally { Arrays.fill(root,(byte)0); }

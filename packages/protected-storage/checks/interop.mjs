@@ -10,8 +10,8 @@ import {createInterface} from 'node:readline';
 import {execFileSync,spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {openProtectedVault} from '../../../services/api/protected-vault.mjs';
-import {approveDevice,pairingFingerprint,prepareVault,protectedCollection,temporaryReader} from '../client.mjs';
-import {signDeviceRevocation} from '../crypto.mjs';
+import {approveDevice,pairingFingerprint,prepareVault,protectedCollection,recoveryReader,temporaryReader} from '../client.mjs';
+import {createDeviceSigningKey,proveRecovery,signDeviceRevocation} from '../crypto.mjs';
 
 const cwd=fileURLToPath(new URL('../',import.meta.url));
 const build=mkdtempSync(join(tmpdir(),'xid-custody-'));
@@ -23,16 +23,59 @@ function harness(){
   if(platform==='apple'){
     const executable=join(build,'check');
     compile('swiftc',['-swift-version','6','-warnings-as-errors','apple/VaultProtocol.swift',
-      'apple/VaultCustody.swift','apple/VaultPairing.swift','apple/VaultManager.swift','apple/VaultRevision.swift',
+      'apple/VaultCustody.swift','apple/VaultPairing.swift','apple/VaultEnrollment.swift','apple/VaultManager.swift','apple/VaultRevision.swift',
       'checks/AppleCheck.swift','-o',executable]);
     return [executable];
   }
   if(platform==='android'){
     compile('javac',['--release','17','-Xlint:all','-Werror','-d',build,
-      'android/VaultWire.java','android/RevisionFiles.java','android/ProtectedDevice.java','checks/AndroidCheck.java']);
+      'android/VaultWire.java','android/RevisionFiles.java','android/ProtectedDevice.java','android/VaultEnrollment.java','checks/AndroidCheck.java']);
     return ['java','-cp',build,'it.xcenter.pilot.AndroidCheck'];
   }
   throw Error('Choose apple or android.');
+}
+
+// Test-only subprocess pipes carry ephemeral secrets between fixture roles.
+// No secret is passed as an argument, printed or stored on disk.
+async function enrollment({scenario,issuer,owner,service,send,next,readEnvelope}){
+  const session=randomBytes(32).toString('base64url');
+  send(scenario,issuer,owner);
+  if(scenario==='setup'){
+    const code=await next(),id=await next(),device=await next(),recovery=await readEnvelope();
+    const authority={signer:await next(),wrapped:await readEnvelope()};
+    assert.ok(service.create(owner,id,recovery,device,authority),'Native recovery envelopes must be accepted');
+    send('registered');
+    const sample={device,namespace:'private',id:'sample',revision:1,envelope:await readEnvelope(),signature:await next()};
+    assert.ok(service.putObject(owner,sample));
+    const reader=await recoveryReader(issuer,service.info(owner),code,'private');
+    assert.equal(new TextDecoder().decode(await reader.read('sample',sample)),'initial');
+    reader.close();
+    const replacement=await createDeviceSigningKey();
+    const request=service.prepareRecovery(owner,session,{id,device:replacement.publicKey});
+    const result=await proveRecovery(code,[issuer,id,'device-root'],authority,request,replacement);
+    assert.ok(service.recoverDevice(owner,session,{...request,...result}));
+    assert.deepEqual(service.devices(owner).map(d=>d.signer),[replacement.publicKey]);
+  }else{
+    let code;
+    const {registration:r,local}=await prepareVault(issuer,async value=>code=value);
+    assert.ok(service.create(owner,r.id,r.recovery,r.device,r.authority));
+    const bytes=Uint8Array.from(randomBytes(128));
+    const sample=await (await protectedCollection(local,'private')).write('sample',1,bytes);
+    assert.ok(service.putObject(owner,sample));
+    send(r.id,code,r.recovery.iv,r.recovery.data,r.authority.signer,r.authority.wrapped.iv,r.authority.wrapped.data);
+    const device=await next();
+    const request=service.prepareRecovery(owner,session,{id:r.id,device});
+    assert.ok(request);
+    send(request.nonce,request.expires);
+    const response={...request,signature:await next(),proof:await next()};
+    assert.equal(service.recoverDevice(owner,'other',response),false);
+    assert.deepEqual(service.devices(owner).map(d=>d.signer),[r.device]);
+    assert.ok(service.recoverDevice(owner,session,response));
+    assert.equal(service.recoverDevice(owner,session,response),false);
+    assert.deepEqual(service.devices(owner).map(d=>d.signer),[device]);
+    send('registered',sample.envelope.iv,sample.envelope.data);
+    assert.equal(await next(),createHash('sha256').update(bytes).digest('base64url'));
+  }
 }
 
 async function exercise([executable,...args],scenario){
@@ -49,9 +92,16 @@ async function exercise([executable,...args],scenario){
   const send=(...parts)=>child.stdin.write(parts.join('\n')+'\n');
   const readEnvelope=async()=>({version:1,iv:await next(),data:await next()});
   try{
+    if(scenario==='setup'||scenario==='recover'){
+      await enrollment({scenario,issuer,owner,service,send,next,readEnvelope});
+      child.stdin.end();
+      assert.deepEqual(await exited,[0,null]);
+      console.log(platform+': '+scenario+' verified across the service and WebCrypto.');
+      return;
+    }
     const {registration:r,local}=await prepareVault(issuer,async code=>code);
     assert.ok(service.create(owner,r.id,r.recovery,r.device,r.authority));
-    send(issuer,owner,r.id,r.device);
+    send('pair',issuer,owner,r.id,r.device);
     const target=await next(),device=await next();
     const session=randomBytes(32).toString('base64url');
     const req=service.requestDevice(owner,session,target,device);
@@ -122,7 +172,7 @@ async function exercise([executable,...args],scenario){
 
 try{
   const command=harness();
-  for(const scenario of ['wrong-approval','logout','ok'])await exercise(command,scenario);
+  for(const scenario of ['wrong-approval','logout','ok','recover','setup'])await exercise(command,scenario);
 }finally{
   rmSync(build,{recursive:true,force:true});
 }

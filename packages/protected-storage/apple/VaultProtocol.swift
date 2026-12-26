@@ -84,7 +84,7 @@ struct VaultBinding {
     }
 }
 
-struct VaultEnvelope: Codable {
+struct VaultEnvelope: Codable, Equatable {
     let version: Int
     let iv, data: String
 
