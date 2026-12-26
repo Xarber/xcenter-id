@@ -9901,3 +9901,7 @@ The simulator recovered, then the job history request failed twice before signin
 ### 26 December 2026 · Build 68 and follow-through
 
 AUTHN-364 and 365 remain in progress. [PR 22](https://github.com/Xarber/xcenter-id/pull/22) integrated localized release notes `3ab298b` and `b5a6905` at `f58f83c`. Linux tests, verified signed web staging, offline dashboard checks and rollback rehearsal passed. AUTHN-366 passed isolated budgets on the release revision. See the [integration notes](reports/queue-2026-12-25.md#26-december--1140-integration-and-deployment-rehearsal). The follow-up request prioritizes all open work, especially AUTHN-178/348 (trusted protection), 317/343–346/353 (offline parity) and 340/348/352 (OTA validation). Work on the next changes on testing while retaining the signed release boundary.
+
+## 26 December 2026 · AUTHN-178 / 317 / 340 / 343–346 / 348 / 353 / 364
+
+Continue ADP, offline coverage and OTAs to closure. Saved custom mailbox views, encrypted local search and Support history in `ca4f6f3`. Native setup and lost-writer recovery in `95fcf3f`. Java, Swift and browser fixture checks passed. Verified local signed desktop acceptance and interrupted update recovery in a disposable profile. [Evidence and remaining gates](reports/queue-2026-12-25.md#26-december--recovery-saved-mail-and-ota-checks).
