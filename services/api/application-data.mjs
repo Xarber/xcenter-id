@@ -1,3 +1,4 @@
+import {createRecordPages} from './app-record-pages.mjs';
 import {openTrackedPermissions} from './tracked-permissions.mjs';
 import {openTracking} from './tracked-items.mjs';
 import {openStorageDefaults,standardStorage,validDefaultScope,validStorageCapacity} from './storage-defaults.mjs';
@@ -50,6 +51,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
     }catch(error){db.exec('ROLLBACK');throw error;}
   }
   db.exec('CREATE TABLE IF NOT EXISTS app_storage_resets(client TEXT PRIMARY KEY,since INTEGER NOT NULL) STRICT');
+  const recordPages=createRecordPages(db,key,accounts,decode);
   const storageDefaults=openStorageDefaults(db);
   const setting=client=>db.prepare('SELECT * FROM app_storage WHERE client=?').get(client);
   const capacity=client=>{
@@ -470,13 +472,15 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
         if(!match)fail(404,'Unknown data endpoint.');
         const [,mode,client,collection,id]=match;
         if(!registered(client))fail(404,'Application unavailable.');
-        const cursor=url.searchParams.get('cursor')??'';if(cursor&&!/^[a-zA-Z0-9_-]{1,120}$/.test(cursor))fail(422,'Invalid cursor.');
+        const cursor=url.searchParams.get('cursor')??'';
+        function page(owner=null,includeShares=false){
+          const value=recordPages({client,collection,owner,includeShares,id,cursor});
+          return value?answer(200,value):answer(404,{error:'Record unavailable.'});
+        }
         if(mode==='public'){
           if(!verified(client))fail(404,'Application unavailable.');
           if(req.method!=='GET')fail(405,'Public endpoints are read-only.');
-          const rows=id?db.prepare('SELECT * FROM app_records WHERE client=? AND collection=? AND public=1 AND public_key=?').all(client,collection,id):db.prepare('SELECT * FROM app_records WHERE client=? AND collection=? AND public=1 AND public_key>? ORDER BY public_key LIMIT 101').all(client,collection,cursor);
-          const values=rows.filter(row=>row.owner==='~app'||accounts.available(row.owner)).map(row=>({...decode(row),id:row.public_key}));
-          return answer(id&&!values.length?404:200,id?values[0]??{error:'Record unavailable.'}:{records:values.slice(0,100),nextCursor:rows.length>100?rows[99].public_key:null});
+          return page();
         }
         if(id&&!/^[a-zA-Z0-9_-]{1,120}$/.test(id))fail(422,'Invalid record ID.');
         const token=/^Bearer ([A-Za-z0-9_-]{20,200})$/.exec(req.headers.authorization??'')?.[1];
@@ -493,20 +497,8 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
           if(req.method!=='GET'||!verified(client)||!registry.crossReadAllowed(client,principal.client)|| !sourceLinked(principal.owner,client)||!requested(principal.client).some(permission=>permission.source===client&&permission.collection===collection)||!db.prepare('SELECT 1 FROM app_data_grants WHERE owner=? AND source=? AND destination=? AND collection=?').get(principal.owner,client,principal.client,collection))fail(403,'This data permission has not been granted.');
         }
         const params=[client,principal.owner,collection];
-        if(req.method==='GET'){
-          let rows;
-          if(id){
-            rows=db.prepare('SELECT * FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?').all(...params,id);
-            if(!rows.length&&own)rows=db.prepare(`SELECT r.* FROM app_records r JOIN app_readers a USING(client,owner,collection,id)
-              WHERE r.client=? AND r.collection=? AND r.public_key=? AND a.reader=? LIMIT 1`).all(client,collection,id,principal.owner);
-          }else rows=db.prepare(`SELECT r.* FROM app_records r WHERE r.client=? AND r.collection=? AND r.public_key>? AND
-            (r.owner=? OR (?=1 AND EXISTS(SELECT 1 FROM app_readers a WHERE a.client=r.client AND a.owner=r.owner AND a.collection=r.collection AND a.id=r.id AND a.reader=?)))
-            ORDER BY r.public_key LIMIT 101`).all(client,collection,cursor,principal.owner,Number(own),principal.owner);
-          rows=rows.filter(row=>(row.owner==='~app'||accounts.available(row.owner))&&(row.owner===principal.owner||JSON.parse(row.readers).includes(principal.owner)));
-          const view=row=>({...decode(row),id:row.owner===principal.owner?row.id:row.public_key,shared:row.owner!==principal.owner});
-          if(id)return answer(rows.length?200:404,rows.length?view(rows[0]):{error:'Record unavailable.'});
-          return answer(200,{records:rows.slice(0,100).map(view),nextCursor:rows.length>100?rows[99].public_key:null});
-        }
+        if(req.method==='GET')return page(principal.owner,own);
+        if(cursor&&!/^[a-zA-Z0-9_-]{1,120}$/.test(cursor))fail(422,'Invalid cursor.');
         if(!own||!id||!name.test(id)||!['PUT','DELETE'].includes(req.method))fail(405,'Choose a record and supported method.');
         const previous=db.prepare('SELECT * FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?').get(...params,id);
         const containerInput=container?await body(req):null;

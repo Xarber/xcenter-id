@@ -83,3 +83,9 @@ The first-party configuration route is `GET /account/developer/apps/:id/configur
 ## Backups and encryption
 
 [App snapshots](APP_SNAPSHOTS.md) capture a linked user's records, files or a selected subset. They share unchanged stored data across snapshots and expose a backup ID and SHA-256 manifest fingerprint. [Encryption and ADP](https://id.xcenter.it/docs/encryption) describes standard storage and the protected-storage compatibility declaration.
+
+### Listing records with many users
+
+The app-data store merges the caller’s own records with a covering index of recipient addresses. A request to a different app continues to read the authorized owner's records only. Public addresses have a separate, published-only index. The ordered reader projection is backfilled transactionally on the first open and maintained by the existing grant insert/delete operations, including writes from the previous server. The five-column grants table remains authoritative. Never mutate the projection directly or use it alone to decide access. The query also checks the actual grant, the sender's availability and the authenticated reader list before returning a record.
+
+Always follow `nextCursor` until null, even on a short or empty page. For example, suspended authors may occupy a page. An unavailable boundary uses an encrypted continuation tied to this client, collection, owner and read scope so it cannot disclose a hidden record name. Existing plain address cursors still work. Existing clients must send the returned value using normal query-string encoding. A downgraded server may reject a newer encrypted continuation. In that case restart the list from page one. The 100-item limit, revision checks and record contents have not changed.
