@@ -357,7 +357,7 @@ async function main(){
   assert.equal(cookies[0].value,'preserve');
   assert.equal(cookies[0].httpOnly,true);
 
-  console.log('Verified HTTPS origin, renderer isolation and preserved account storage.');
+  console.log('Verified loopback secure context, renderer isolation and preserved account storage.');
   console.log('Verified local asset serving and API passthrough.');
 
   // Hosted sign-in must not accidentally use local JS.
