@@ -2,6 +2,7 @@ import {configuredProfileKey} from './account-metadata.mjs';
 import {mailboxHost,identityDomain} from './service-domains.mjs';
 import {createHostedDav} from './hosted-dav.mjs';
 import {hostedDavKey} from './dav-resources.mjs';
+import {DirectoryBusy} from './directory-dashboard.mjs';
 import {createNativeApproval} from './native-approval.mjs';
 import {createAppApprovals} from './app-approval.mjs';
 import {createAccountApprovalRoute} from './account-approval.mjs';
@@ -560,6 +561,25 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     }).catch(()=>res.writeHead(422).end());
     return;
   }
+  async function sendDirectory(session,kind){
+    res.setHeader('Cache-Control','no-store');
+    try{
+      let data;
+      try{data=await hostedDav.dashboardJson(session.owner,kind,res);}
+      catch(error){
+        // A save already committed. Avoid a retry response and a second
+        // create if another edit overtook both asynchronous snapshots.
+        if(req.method!=='POST'||!(error instanceof DirectoryBusy)||res.destroyed||
+          accounts.current(req)?.owner!==session.owner)throw error;
+        data=JSON.stringify(hostedDav.dashboard(session.owner,kind));
+      }
+      if(res.destroyed||res.writableEnded)return;
+      if(accounts.current(req)?.owner!==session.owner)return res.writeHead(401).end();
+      res.writeHead(200,{'Content-Type':'application/json'}).end('{"items":'+data+'}');
+    }catch(error){
+      if(!res.destroyed&&!res.headersSent)res.writeHead(error instanceof DirectoryBusy?429:503,{'Retry-After':'2'}).end();
+    }
+  }
   if(hostedDav&&req.method==='POST'&&(path==='/account/calendar'||path==='/account/contacts')){
     const answer=(status,result)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(result));
     const session=accounts.current(req);
@@ -572,7 +592,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
       if(!allowed())return answer(401,{error:'Sign in again.'});
       const status=await hostedDav.saveDashboard(session.owner,kind,input,allowed);
       if(status>=400)return answer(status,{error:status===412?'Changed elsewhere. Refresh before editing.':'Unable to save. Check the fields or use a DAV client for complex entries.'});
-      return answer(200,{items:hostedDav.dashboard(session.owner,kind)});
+      return sendDirectory(session,kind);
     })().catch(()=>answer(422,{error:'Could not save this entry.'}));
     return;
   }
@@ -580,10 +600,8 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     const session=accounts.current(req);
     res.setHeader('Cache-Control','no-store');
     if(!session)return res.writeHead(401).end();
-    try{
-      const items=hostedDav.dashboard(session.owner,path.slice('/account/'.length));
-      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({items}));
-    }catch{return res.writeHead(503).end();}
+    void sendDirectory(session,path.slice('/account/'.length));
+    return;
   }
   if(davRoutes&&(path==='/account/dav-accounts'||path.startsWith('/account/dav-accounts/'))){
     void davRoutes(req,res,path).catch(()=>{

@@ -102,5 +102,5 @@ export function createDavSync({db,encrypt,decrypt,retention=4096}){
     }
     return {rows,token,more:false};
   }
-  return {latest,record,report,purge:owner=>purge.run(owner)};
+  return {latest,record,report,revision:(owner,kind)=>head.get(owner,kind)?.token??'',purge:owner=>purge.run(owner)};
 }

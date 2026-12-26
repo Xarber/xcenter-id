@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {randomUUID} from "node:crypto";
-import {contactSummary,contactPhoto,makePortrait} from './directory-attributes.mjs';
+import {contactPhoto,makePortrait} from './directory-attributes.mjs';
 import {editDirectoryBody} from "./directory-edit.mjs";
 import {randomBytes} from 'node:crypto';
 import {davResources} from './dav-resources.mjs';
@@ -11,7 +11,7 @@ import {openMailCredentials} from './mail-credentials.mjs';
 import {requestAddress} from './request-budget.mjs';
 import {CredentialWorkBusy} from './internet-credential-work.mjs';
 import {matchesFilter,UnsupportedFilter} from './dav-query.mjs';
-import {calendarSummary} from './calendar-summary.mjs';
+import {directoryCard,directoryDashboard,orderCards} from './directory-dashboard.mjs';
 import {davProperties,escapeXML} from './dav-properties.mjs';
 import {identityDomain} from './service-domains.mjs';
 import {createDavSync} from './dav-sync.mjs';
@@ -95,8 +95,9 @@ function basic(value){
 export function createHostedDav({database,key,sourceAddress=requestAddress()}){
   const db=new DatabaseSync(database);
   const credentials=openMailCredentials(database);
-  const {item,metadata,list,objects,quota,put,remove,purge,encrypt,decrypt,clear}=davResources(db,key);
+  const {item,metadata,list,objects,summaries,quota,put,remove,purge,encrypt,decrypt,clear}=davResources(db,key);
   const sync=createDavSync({db,encrypt,decrypt});
+  const projections=directoryDashboard({db,revision:sync.revision,summaries,encrypt,decrypt});
   async function handle(req,res,path,internal){
     const principal=path==='/dav/'||path==='/dav';
     const route=/^\/dav\/(calendar|contacts)(?:\/(.*))?$/.exec(path);
@@ -282,17 +283,10 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
   function dashboard(owner,kind){
     const cards=[];
     for(const row of objects.iterate(owner,kind)){
-      const body=decrypt(row).replace(/\r?\n[ \t]/g,'');
-      if(kind==='contacts'){
-        // Contact groups (vCard 4 KIND, Apple's X-ADDRESSBOOKSERVER-KIND) are not people.
-        if(/^(?:KIND|X-ADDRESSBOOKSERVER-KIND):group\s*$/mi.test(body))continue;
-        cards.push({id:row.name,tag:row.tag,...contactSummary(body)});
-      }else{
-        const event=calendarSummary(body);
-        if(event)cards.push({id:row.name,tag:row.tag,...event});
-      }
+      const card=directoryCard(row,decrypt);
+      if(card)cards.push(card);
     }
-    return cards.sort((a,b)=>(a.start??a.title).localeCompare(b.start??b.title));
+    return cards.sort(orderCards);
   }
   // Delegate through the same parser, encrypted storage, quota and precondition checks.
   // The internal identity comes exclusively from the authenticated route closure.
@@ -341,8 +335,8 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
   }
   function removeOwner(owner){
     db.exec('BEGIN IMMEDIATE');
-    try{purge.run(owner);sync.purge(owner);db.exec('COMMIT');}
+    try{purge.run(owner);sync.purge(owner);db.exec('COMMIT');projections.forget(owner);}
     catch(error){db.exec('ROLLBACK');throw error;}
   }
-  return {saveDashboard,portrait,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,removeOwner,close(){clear();credentials.close();db.close();}};
+  return {saveDashboard,portrait,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,dashboardJson:projections.read,removeOwner,close(){projections.close();clear();credentials.close();db.close();}};
 }

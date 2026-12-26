@@ -101,7 +101,11 @@ const server=createServer((req,res)=>{
     }
     if(url.pathname==='/inbox')return send(mail.page(u.owner));
     if(url.pathname==='/mailbox')return send(await mailboxPage(mail,u.owner,url.searchParams));
-    if(url.pathname==='/calendar'||url.pathname==='/contacts')return send(dav.dashboard(u.owner,url.pathname.slice(1)));
+    if(url.pathname==='/calendar'||url.pathname==='/contacts'){
+      const json=await dav.dashboardJson(u.owner,url.pathname.slice(1),res);
+      if(dashboard)assert.equal(dashboard.accounts.current(req)?.owner,u.owner);
+      return res.writeHead(200,{'Content-Type':'application/json'}).end(json);
+    }
     if(url.pathname==='/account/files'||url.pathname.startsWith('/account/files/')){
       req.sessionOwner=u.owner;
       return files(req,res,url.pathname);

@@ -48,7 +48,8 @@ export function davResources(db,key){
       encrypted BLOB NOT NULL, tag TEXT NOT NULL, size INTEGER NOT NULL,
       modified INTEGER NOT NULL, resource_label BLOB NOT NULL,
       PRIMARY KEY(owner,kind,name)
-    ) STRICT;`);
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS dav_owner_usage ON hosted_dav_objects(owner,size);`);
   const sealed=!!sealedStore(db);
   const {token,encrypt,decrypt,seal,open}=codec(key);
   const fields='owner,kind,name,tag,size,modified'+(sealed?',resource_label':'');
@@ -113,6 +114,20 @@ export function davResources(db,key){
   }
   const list=!sealed?page:{iterate:(owner,kind,after)=>ordered(page.iterate(owner,kind,''),after,false)};
   const objects=!sealed?scan:{iterate:(owner,kind)=>ordered(scan.iterate(owner,kind),'',true)};
+  // Page by the opaque storage key. Consume and finalize the cursor before
+  // yielding to another request. A single record is capped at 512 KiB.
+  const cards=db.prepare('SELECT * FROM hosted_dav_objects WHERE owner=? AND kind=? AND name>? ORDER BY name LIMIT 32');
+  function summaries(owner,kind,after){
+    const rows=[],now=Date.now();
+    let bytes=0,next;
+    for(const row of cards.iterate(owner,kind,after)){
+      next=row.name;
+      rows.push(sealed?reveal(row,now):row);
+      bytes+=row.encrypted.byteLength;
+      if(bytes>=1024*1024)break;
+    }
+    return {rows,next};
+  }
   const quota=db.prepare('SELECT count(*) AS count,coalesce(sum(size),0) AS bytes FROM hosted_dav_objects WHERE owner=?');
   const write=db.prepare(`INSERT INTO hosted_dav_objects VALUES(?,?,?,?,?,?,?${sealed?',?':''})
     ON CONFLICT(owner,kind,name) DO UPDATE SET encrypted=excluded.encrypted,tag=excluded.tag,size=excluded.size,modified=excluded.modified`);
@@ -131,7 +146,7 @@ export function davResources(db,key){
     for(const [id,value] of labels)if(value.owner===owner)labels.delete(id);
     return erase.run(owner);
   }};
-  return {item,metadata,list,objects,quota,put,remove,purge,encrypt,decrypt,clear};
+  return {item,metadata,list,objects,summaries,quota,put,remove,purge,encrypt,decrypt,clear};
 }
 
 // Only run against the unpublished copy made by stage-account-metadata.

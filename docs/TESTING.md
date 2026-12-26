@@ -10,7 +10,7 @@ From `services/api` run `node scripts/measure-capacity.mjs --smoke` for a small 
 
 The test starts a separate Node 24 child on a random loopback port with disposable synthetic data. It exercises real Internet Account authentication on DAV requests. The default series gives the file and mailbox handlers a synthetic owner to isolate storage costs. Each scenario warms the fixture before measuring a fixed number of closed-loop operations.
 
-Run `node scripts/measure-capacity.mjs --check` and then `node scripts/measure-capacity.mjs --check --sessions` to enforce the local concurrency-32 [performance budgets](../config/performance-budgets.json) across both full series. Do not mix timing runs with other tests. The CI source workflow executes all four small fixtures for response, isolation and error assertions without depending on runner speed.
+Run `node scripts/measure-capacity.mjs --check` and then `node scripts/measure-capacity.mjs --check --sessions` to enforce the local concurrency-32 [performance budgets](../config/performance-budgets.json) across both full series. Do not mix timing runs with other tests. The CI source workflow executes the small fixtures for response, isolation and error assertions without depending on runner speed.
 
 Use `--sessions` for the real account handlers and cookie session lookup with profiles, devices, account switching, linked apps and activity. The `dashboard` scenario mixes those requests with file listings, mailbox and calendar reads and record store reads and edits. The record driver checks the session and calls the encrypted store directly. It does not measure OAuth issuance or provider-side network time. The large fixture uses 200,000 session rows and synthetic active profiles with a 16 KiB avatar payload. Cold keys and profiles are index fixtures only.
 
@@ -21,6 +21,8 @@ Use `node scripts/measure-capacity.mjs --transfers` for concurrent encrypted fil
 Use `node scripts/measure-capacity.mjs --documents` to open 32 authenticated SpreadsheetML previews belonging to eight synthetic users while a separate account lists devices. Compare the number of completed reads, their maximum elapsed time and cold and warm preview latency. The CI smoke variant checks response contents and account separation. See [measurements](reports/capacity-2026-12-26.md#large-document-previews).
 
 Use `node scripts/measure-capacity.mjs --admin` for administrator search. This encrypts all synthetic profiles and gives the first synthetic session access inside the isolated fixture. It checks broad, name-only and narrow searches while a second account requests its device list. The report includes total search time and the longest concurrent read.
+
+Run `node scripts/measure-capacity.mjs --directories` from `services/api` to fill two calendars and two address books to their 2,000-item limits. It checks cold and repeat requests with an unrelated account reading its devices. Add `--smoke` for the smaller CI fixture. Compare [full directory measurements](reports/capacity-2026-12-26.md#full-calendars-and-photo-heavy-contacts).
 
 ## Isolated issuer checks
 
