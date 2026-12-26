@@ -226,6 +226,10 @@ The native browser target is either absent for a device review or an exact accou
 
 ## Not yet reviewed
 
-- Contents of the `oidc_objects.payload` models and their indexes.
+- Third-party model-specific claim contents beyond the reviewed authorization adapter and device flow.
 - Server logs and the process `tmp` mount: plaintext could leak there outside SQLite.
 - The `*.test.mjs` files and the `fixtures/` directory were skipped as instructed.
+
+## 26 December · Authorization lookups
+
+Reviewed the installed opaque token format, the adapter, device approvals and grant joins. The original table above describes pre-migration databases. New stores and staged replacements protect identifiers used for token, interaction and session lookups, secondary UIDs and pairing codes via a model- and field-specific keyed index. Public client IDs and internal grant references remain direct. Expiry and consumption timestamps remain visible. Tests cover compatibility, incorrect keys, corrupted indexes, replay rejection, revocation and failure before promotion. On a network-isolated copy of a verified appliance snapshot the staging tool reopened and compared every row and passed SQLite integrity and foreign-key checks. The snapshot digest was unchanged. No live authorization data was rewritten.

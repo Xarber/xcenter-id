@@ -148,6 +148,7 @@ async function form(req) {
 }
 
 export function createIdentityProvider({ issuer, database, accounts, configuration, mail, registry, applicationData, approvals=createAppApprovals(), notify=()=>{} }) {
+  if(!/^[a-f0-9]{64}$/i.test(configuration.storageKey))throw Error('Invalid OIDC storage key');
   const storageKey = Buffer.from(configuration.storageKey, 'hex');
   const subjectKey = Buffer.from(configuration.subjectKey, 'hex');
   if (subjectKey.length !== 32) throw new Error('Invalid stable subject key');
