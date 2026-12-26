@@ -95,6 +95,8 @@ Projection limits bound untrusted calendar input. The parser accepts up to 64 ov
 
 ### Calendar discovery on iPhone
 
+A client beginning at the bare hostname can send `OPTIONS /` to discover both hosted protocols. `GET /` and `HEAD /` still serve the dashboard. `PROPFIND /` redirects to the shared principal at `/dav/`. The capability response grants no data access or cross-origin permissions. The well-known redirects and the explicit service URLs above remain supported.
+
 The shared principal is `/dav/`. Calendar and Contacts home collections point to this principal and expose a distinct default collection at depth one, even with no events or cards. The owner can read, add and remove members and edit their contents. An app grant never acts as an Internet Accounts password. Discovery separates requested properties from unknown properties (404 inside the multistatus) and only returns document contents for an explicit resource-data report. The calendar advertises VEVENT, not a reminders collection.
 
 For an account that iOS accepts but marks inactive, follow the principal URL to its calendar home, list the children at depth one, check the collection privileges, then try an empty sync and an incremental event change. A successful account validation alone does not establish that a calendar is visible on the phone. Record only the request method, route category and response status for any temporary diagnosis.

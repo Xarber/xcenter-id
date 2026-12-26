@@ -136,6 +136,10 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
     if(/^\/\.well-known\/(caldav|carddav)\/?$/.test(path)){
       return send(308,{Location:path.includes('/caldav')?'/dav/calendar/':'/dav/contacts/'});
     }
+    // A client configured with just the issuer hostname can check capabilities
+    // before following discovery. This does not grant CORS or any DAV rights.
+    if(path==='/'&&req.method==='OPTIONS')
+      return send(204,{DAV:'1, calendar-access, addressbook',Allow:'GET, HEAD, OPTIONS, PROPFIND'});
     if(path==='/'&&req.method==='PROPFIND')return send(308,{Location:'/dav/'});
     if(!route&&!principal)return send(404);
     const isHome=!principal&&tail==='';

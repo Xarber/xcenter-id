@@ -38,6 +38,13 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   await t.test('empty calendar discovery follows a distinct principal, writable default calendar and supported reports',async()=>{
     const props=(path,names,Depth='0')=>call(path,'PROPFIND',a,'alice',
       '<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:custom="urn:client:test"><D:prop>'+names+'</D:prop></D:propfind>',{Depth});
+    const root=await call('/','OPTIONS');
+    assert.equal(root.status,204);
+    assert.equal(root.headers.get('DAV'),'1, calendar-access, addressbook');
+    assert.equal(root.headers.get('Allow'),'GET, HEAD, OPTIONS, PROPFIND');
+    assert.equal(root.headers.get('Access-Control-Allow-Origin'),null);
+    assert.equal(root.headers.get('Cache-Control'),'no-store');
+    assert.equal((await call('/unknown','OPTIONS')).status,404);
     const options=await call('/dav/calendar/','OPTIONS');
     assert.match(options.headers.get('dav'),/calendar-access/);
     const home=await props('/dav/calendar/','<D:current-user-principal/><D:resourcetype/>');

@@ -364,7 +364,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     return;
   }
   const externalSample=sampleOrigins.has(forwardedOrigin)&&req.headers['x-forwarded-proto']==='https';
-  if((path==='/'&&req.method==='PROPFIND')||path==='/dav'||path.startsWith('/dav/')||/^\/\.well-known\/(caldav|carddav)\/?$/.test(path)){
+  if((path==='/'&&(req.method==='PROPFIND'||req.method==='OPTIONS'))||path==='/dav'||path.startsWith('/dav/')||/^\/\.well-known\/(caldav|carddav)\/?$/.test(path)){
     if(!hostedDav||externalSample||forwardedOrigin!==origin||req.headers['x-forwarded-proto']!=='https'){
       return res.writeHead(404,{'Cache-Control':'no-store'}).end();
     }
