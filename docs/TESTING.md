@@ -4,6 +4,12 @@
 
 Use Node 24 and install dependencies with `npm ci` in both `services/api` and `apps/dashboard`. Run `npm test` in each package. The API suite uses temporary SQLite stores and loopback services. Run `npm run typecheck` and `npx expo install --check` in the dashboard. Run `python3 scripts/validate-uads.py` from the repo root with the CI-pinned version of `jsonschema`. See `.github/workflows/uads-quality.yml` for the source checks and dependency audits.
 
+## Isolated capacity checks
+
+From `services/api` run `node scripts/measure-capacity.mjs --smoke` for a small functional fixture. Omit the flag for the 100,000-profile dataset. Include scenario names to isolate work, for example `node scripts/measure-capacity.mjs inbox mailbox`. Use `--stress` for 64 and 128 concurrent operations. Run one measurement at a time on an idle machine with at least 2.5 GB temporary space. Standard output is a JSON report. Standard error shows progress. No external URL, account or database path is accepted.
+
+The test starts a separate Node 24 child on a random loopback port with disposable synthetic data. It exercises real Internet Account authentication on DAV requests. File and dashboard endpoints receive a synthetic owner instead of a login session. Each scenario warms the fixture before measuring a fixed number of closed-loop operations. Repeat under the same conditions and compare per-case times and error counts. The counts measure request concurrency, not simultaneous people or a production service limit. See [measurements and limitations](reports/capacity-2026-12-26.md).
+
 ## Isolated issuer checks
 
 Use an HTTPS staging origin, a generated staging identity configuration, a separate database directory and a separate mail encryption key. Use `services/api/generate-identity-config.mjs` to create the issuer configuration. Serve the Expo web export through `services/api/account-web.mjs` and terminate TLS for the staging hostname. Scope WebAuthn to the staging origin. Use virtual WebAuthn credentials for browser automation. Keep production keys, passkeys and data out of browser fixtures.
@@ -18,7 +24,7 @@ The 17 November continuation used an isolated HTTPS issuer and Chrome at 390 px.
 
 ## Open verification
 
-Run the account, privacy and mail flows separately on installed iOS and Android builds. A virtual WebAuthn credential does not establish physical FIDO2 compatibility. External mail needs an independent sender and inbox and verified public transport. Deployment must retain a checked recovery snapshot. The current production mount is below the backup job's space threshold. Changed-line and changed-branch coverage have yet to be measured.
+Run the account, privacy and mail flows separately on installed iOS and Android builds. A virtual WebAuthn credential does not establish physical FIDO2 compatibility. External mail needs an independent sender and inbox and verified public transport. Deployment must retain a checked recovery snapshot. Recheck both production volumes before every deployment, even after the [December recovery](reports/queue-2026-12-25.md). Changed-line and changed-branch coverage have yet to be measured.
 
 ## 18 November regression batch
 

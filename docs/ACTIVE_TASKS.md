@@ -1,6 +1,6 @@
 # Active tasks
 
-Updated 25 December 2026 on `testing`. [Full ledger and original requests](TASKS_ARCHIVE.md) preserves order, acceptance criteria, history and superseded decisions. Append dated evidence to the ledger. [Previous report](reports/testing-2026-12-23.md). A successful source check does not imply installed or production acceptance.
+Updated 26 December 2026 on `testing`. [Full ledger and original requests](TASKS_ARCHIVE.md) preserves order, acceptance criteria, history and superseded decisions. Append dated evidence to the ledger. [Previous report](reports/queue-2026-12-25.md). A successful source check does not imply installed or production acceptance.
 
 ## Production and builds · 25 December 2026
 
@@ -32,7 +32,7 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 
 - **AUTHN-365 · In Progress · iPhone CalDAV stays inactive.** The account validates with no enable control or calendar group. `6e0b926` fixes discovery and exposes a writable default calendar even when empty. All 18 focused checks passed. On production `04d22ec` the authorized temporary trace recorded the operator probes but no corresponding phone request during the refresh. Original site configuration restored. Check initial setup, default calendar discovery and two-way event sync on an iPhone after deploying the fix. Cause on the phone remains unverified.
 
-- **AUTHN-366 · Queued · Capacity and performance.** After the functional queue, measure isolated multi-user workloads at increasing concurrency using synthetic accounts. Record baseline and repeatable throughput, latency percentiles, errors, resource use and data sizes. Address measured bottlenecks, verify isolation, correctness and bounded resource use, and repeat under identical conditions. Keep load off production. Document practical scaling limits and deployment recommendations.
+- **AUTHN-366 · In Progress · Capacity and performance.** [Isolated baseline](reports/capacity-2026-12-26.md) on 13b902c completed 5,376 requests. Mixed p95 at concurrency 32 was 2,898 ms. Address global mailbox scans, repeated Internet Account authentication, content decoding and file metadata work. Check isolation, correctness and resource bounds, repeat under identical conditions and record scaling limits. Keep load off production.
 
 ## Other acceptance dependencies
 
