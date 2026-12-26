@@ -9917,3 +9917,7 @@ The user confirmed the iPhone account for Calendar and Reminders after the switc
 ### 26 December 2026 · AUTHN-367 on testing
 
 The day view now has an Events section and a Reminders section with checkboxes. Undated reminders expand separately. See [the report](reports/queue-2026-12-25.md#reminders-in-calendar--authn-367--26-december) for service, SDK, browser, offline and macOS transport evidence. The first Apple client account confirmation was for discovery only. Device writes through this version are still pending.
+
+### AUTHN-178 / 348 and 367 · 26 December 2026
+
+[Native protected-storage hosts](reports/queue-2026-12-25.md#device-approval-screens--authn-178-and-348--26-december) passed source checks and simulated transfers, including cancellation and lost replies. The Calendar day view with reminder checkboxes passed the testing branch checks. Device and live service evidence are tracked separately.
