@@ -9872,3 +9872,10 @@ The [capacity report](reports/capacity-2026-12-26.md) records synthetic measurem
 ### 26 December 2026 · AUTHN-340, 364–366 · Signing prerequisite
 
 The simulator recovered, then the job history request failed twice before signing. [Recovery report](reports/queue-2026-12-25.md#26-december--installer-and-runtime-evidence) records the corrected pagination, staged Mac checks, root DAV capability regression and capacity measurements. Prepare a new candidate on the established release path. Do not mix receipts from different revisions.
+
+### 26 December 2026 · AUTHN-178, 348, 364–366 · Isolated rehearsal
+
+- Confirmed trusted-device pairing and revision history across Swift, Java and browser implementations in `28fcb2d` and `00d6da9`. Device prompts, OS custody, interrupted recovery and independent review remain separate requirements. Encrypted calendar and contact resource names (`5327f61`) and account address lookup (`24f1c0c`) passed a repeat conversion using an isolated copy with all sources unchanged. Live data was not converted.
+- The private proxy upload and log changes `120eed7` and backup reservations and verification `69a50c5` are in use. The appliance’s scheduled backup ran and a checksummed snapshot was restored. The application revision remained `04d22ec`. No Mac cleanup.
+- `aa26707` adds authenticated calendar and contact display preferences with atomic WebDAV status handling. `7d4ffab` reduces interference from large directories. Thirty-four focused tests passed. Real iPhone activation remains unconfirmed.
+- `e7fa0b2`, `8af7a10`, `3ffbe8a` and `d104df8` address PIN work, collection scans, measurement and repeated quota calculations. See [measurements](reports/capacity-2026-12-26.md). Seventeen app-store checks and the smaller growing-write suite passed. Verified isolation, quota and reader-order parity, then reopened the same seven copied stores using the live software. See [operator evidence](reports/queue-2026-12-25.md).

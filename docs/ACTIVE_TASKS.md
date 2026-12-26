@@ -16,7 +16,7 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 
 | ID | State and evidence | Next action |
 | --- | --- | --- |
-| AUTHN-178 / 348 | In Progress · [Inventory](reports/ADP_DATA_INVENTORY.md), [design](ADVANCED_DATA_PROTECTION.md). `6b7372b` adds scoped broker, recovery and migration checks. `a2b491a`, `9dc2fbd` and `5907b61` protect labels, handoffs and authorization lookups. Isolated production-copy rehearsals verified. | Review remaining at-rest fields, finish device custody and recovery evidence. Keep production ADP gated pending independent review. |
+| AUTHN-178 / 348 | In Progress · [Inventory](reports/ADP_DATA_INVENTORY.md), [design](ADVANCED_DATA_PROTECTION.md). Scoped broker `6b7372b`, native pairing `28fcb2d`, device history `00d6da9`. At-rest labels, addresses and lookups `a2b491a`, `9dc2fbd`, `5907b61`, `5327f61`, `24f1c0c` rehearsed on copies. | Finish trusted enrollment, device custody and recovery evidence. Keep production ADP gated pending independent review. |
 | AUTHN-317 / 343–346 / 353 | In Progress · [Offline](reports/AUTHN-346.md), [translations](reports/TRANSLATION_AUDIT.md). `38f54b5` and `2fa24a8` verified Chrome restart, isolation, reconnect, saved previews, offline edit replay and static screen localization. | Verify dynamic messages and installed navigation, download progress, artwork, offline account separation and secure-content exclusion. |
 | AUTHN-335–339 / 348 / 359 | Implemented · Interactive previews and editable copies. Legacy notes recovered in `feb85e5` and verified with LibreOffice. `6fe1f14` checks GLB rendering and manipulation in Chrome online and offline. | Verify touch gestures, landscape, media controls, sharing and native layouts on installed clients. |
 | AUTHN-342 / 354–356 / 358 | Implemented · [DAV](DAV.md). Incremental sync in 3926a8d, recurring views in 18b7478. 85a3ede adds all-day and repeating event editing, notes, searchable contact details and friend links. API and responsive Chrome checks passed. | Verify keyboard, date pickers, accessibility, linked contacts and third-party DAV interoperability on installed clients. |
@@ -30,9 +30,9 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 
 ## Queued fixes
 
-- **AUTHN-365 · In Progress · iPhone CalDAV stays inactive.** The account validates with no enable control or calendar group. `6e0b926` separates principal, home and writable default calendar. `ebb73eb` also advertises services at the issuer root. All 24 focused checks passed. On production `04d22ec` the temporary trace only saw operator probes. Confirm initial discovery, an empty calendar and two-way event sync on an installed iPhone after deployment. The cause on the phone remains unverified.
+- **AUTHN-365 · In Progress · iPhone CalDAV stays inactive.** The account validates with no enable control or calendar group. `6e0b926`, `ebb73eb`, `aa26707` separate the principal, home and writable calendar, advertise at the issuer root and persist collection preferences. All 34 focused checks passed. The earlier live trace saw only operator probes. Confirm discovery, an empty calendar and two-way event sync on the iPhone after cutover.
 
-- **AUTHN-366 · In Progress · Capacity and performance.** [Tests and results](reports/capacity-2026-12-26.md). All 17 isolated budgets passed, including a mixed p95 drop from 2,898 to 35 ms with 32 concurrent requests. `0cac7da` isolates document work and `a98dc1c` bounds compressed asset memory. Twelve signed web starts passed, including offline. Recheck the release on an isolated matching host before estimating capacity. Never stress production.
+- **AUTHN-366 · In Progress · Capacity and performance.** [Tests and results](reports/capacity-2026-12-26.md). All 17 isolated budgets passed, including mixed p95 from 2,898 to 35 ms at concurrency 32. Directory, PIN and app storage improvements in `7d4ffab`, `e7fa0b2`, `8af7a10`, `d104df8`. Seven copied databases opened on the candidate and rollback. Validate the final release under isolated load, never against live accounts.
 
 ## Other acceptance dependencies
 
