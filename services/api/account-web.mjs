@@ -11,6 +11,7 @@ import {createPeerJsGateway} from './peerjs-gateway.mjs';
 import {createAdminSearch} from './admin-search.mjs';
 import {nativeDeviceEntry} from './native-device.mjs';
 import {createPeerSignaling} from './peer-signaling.mjs';
+import {minuteBudget,requestAddress} from './request-budget.mjs';
 import {appConfiguration} from './application-configuration.mjs';
 import {isUsername} from './identity-profile.mjs';
 import {createConsentTest} from './velunivo-consent-preview.mjs';
@@ -76,7 +77,9 @@ if(mailConfig&&process.env.AUTHNJS_LOCAL_SMTP_HOST){
 const mailLimits=openMailLimits(join(process.env.AUTHNJS_DATA_DIR,'accounts.sqlite'),mailConfig?.externalLimits);
 let protectedVault;
 const approvals=createAppApprovals();
+const sourceAddress=requestAddress(process.env.AUTHNJS_TRUSTED_PROXY);
 const accounts = createAccounts({
+  sourceAddress,
   resolveMailRecipient:address=>mail?.resolveRecipient(address),
   resolveDeviceCode:code=>accountApproval.codePath(code),
   outboundMail:createOutboundMail(mailConfig,{limits:mailLimits,
@@ -116,6 +119,7 @@ const accountApproval=createAccountApprovalRoute({approvals,accounts,origin});
 let nativeApproval;
 const state = process.env.AUTHNJS_DATA_DIR;
 const hostedDav=configuration&&!sandbox?createHostedDav({
+  sourceAddress,
   database:join(state,'accounts.sqlite'),
   key:Buffer.from(hkdfSync('sha256',profileKey,'','xcenter.hosted-dav.v1',32)),
 }):null;
@@ -322,7 +326,7 @@ const types = new Map(Object.entries({
   svg: 'image/svg+xml', css:'text/css; charset=utf-8', ttf: 'font/ttf', txt: 'text/plain',
 }));
 
-const deviceVerificationAttempts=new Map();
+const admitDeviceVerification=minuteBudget({perSource:16,sources:2048});
 const developerLookupAttempts=new Map();
 const appFriendRoutes=provider&&friends&&createAppFriendRoutes({
   accounts,friends,authorize:provider.friendAccess,subject:provider.friendSubject,
@@ -825,15 +829,9 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
   if (provider && oidcRoutes.test(path)) {
     if(path==='/device'){
       if(req.method==='POST'||req.method==='GET'&&target.searchParams.has('code')){
-        // The service is loopback-only. The reverse proxy appends the actual peer last.
-        const peer=String(req.headers['x-forwarded-for']??req.socket.remoteAddress).split(',').at(-1).trim();
-        const minute=Math.floor(Date.now()/60_000);
-        for(const [key,value] of deviceVerificationAttempts)if(value.minute!==minute)deviceVerificationAttempts.delete(key);
-        const previous=deviceVerificationAttempts.get(peer);
-        if((previous?.count??0)>=16||!previous&&deviceVerificationAttempts.size>=2048){
+        if(!admitDeviceVerification(sourceAddress(req))){
           return res.writeHead(429,{'Cache-Control':'no-store','Retry-After':'60'}).end('Try again in a minute.');
         }
-        deviceVerificationAttempts.set(peer,{minute,count:(previous?.count??0)+1});
       }
       if(req.method==='GET'){
         const code=target.searchParams.get('code')?.toUpperCase();

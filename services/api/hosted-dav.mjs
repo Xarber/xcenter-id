@@ -7,6 +7,7 @@ import {Readable} from 'node:stream';
 import {DatabaseSync} from 'node:sqlite';
 import {SaxesParser} from 'saxes';
 import {openMailCredentials} from './mail-credentials.mjs';
+import {requestAddress} from './request-budget.mjs';
 import {CredentialWorkBusy} from './internet-credential-work.mjs';
 import {matchesFilter,UnsupportedFilter} from './dav-query.mjs';
 import {calendarSummary} from './calendar-summary.mjs';
@@ -90,7 +91,7 @@ function basic(value){
   return colon>0?[text.slice(0,colon),text.slice(colon+1)]:[];
 }
 
-export function createHostedDav({database,key}){
+export function createHostedDav({database,key,sourceAddress=requestAddress()}){
   const db=new DatabaseSync(database);
   const credentials=openMailCredentials(database);
   db.exec(`PRAGMA busy_timeout=3000;
@@ -145,7 +146,7 @@ export function createHostedDav({database,key}){
     const [username,password]=basic(req.headers.authorization);
     let identity=internal;
     if(!identity&&username){
-      try{identity=await credentials.authenticateDav(username,password,req.headers['x-forwarded-for']??req.socket.remoteAddress);}
+      try{identity=await credentials.authenticateDav(username,password,sourceAddress(req));}
       catch(error){
         if(error instanceof CredentialWorkBusy)return send(503,{'Retry-After':'2'});
         throw error;

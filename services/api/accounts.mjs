@@ -11,6 +11,7 @@ import {CredentialWorkBusy} from './internet-credential-work.mjs';
 import { openInboundVerification } from './inbound-verification.mjs';
 import { openEmailSignIn } from './email-signin.mjs';
 import {matchAdminQuery} from './admin-search.mjs';
+import {minuteBudget,requestAddress} from './request-budget.mjs';
 import {deviceCodePattern,deviceCookie,openNativeDeviceHandoff} from './native-device.mjs';
 import { openNativeSession } from './native-session.mjs';
 import {accountMetadata,profileEnvelope,readProfileEnvelope} from './account-metadata.mjs';
@@ -71,7 +72,7 @@ async function body(req, limit=65536) {
   throw new AccountError(400, 'Invalid request.');
 }
 
-export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false,folderCredentialIds=()=>[] }) {
+export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false,folderCredentialIds=()=>[],sourceAddress=requestAddress() }) {
   const metadata=accountMetadata(profileKey);
   const url = new URL(origin);
   const cleanupReceipts=new Map();
@@ -278,11 +279,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const removeSession = q('DELETE FROM account_sessions WHERE hash=?');
   const deviceHandoff=openNativeDeviceHandoff(db,now);
   const challenges = new Map();
-  const deviceCodeAttempts = new Map();
-  let deviceCodeWindow = 0;
-  let windowStart = 0;
-  let attempts = 0;
-  let emailCheckWindow=0,emailChecks=0;
+  const admitDeviceCode=minuteBudget({perSource:16,sources:2048,now});
+  const admitSignIn=minuteBudget({perSource:120,total:7200,now});
+  const admitEmailCheck=minuteBudget({perSource:1800,total:54000,now});
 
   function nativeRequest(req) {
     return !req.headers.origin && !req.headers.cookie && req.headers['x-authnjs-native']==='account-manager';
@@ -417,8 +416,15 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   }
 
   function prepare(res, challenge, autofill=false) {
+    // All lifetimes are identical, so expired entries form an insertion-order prefix.
+    const time=now();
+    for(const [key,flow] of challenges){
+      if(flow.expires>time)break;
+      challenges.delete(key);
+    }
+    requireCondition(challenges.size<8192,429,'Too many requests. Try again shortly.');
     const ticket = token();
-    challenges.set(ticket, { ...challenge, expires: now() + 120_000 });
+    challenges.set(ticket, { ...challenge, expires: time + 120_000 });
     setCookie(res, autofill?'__Host-authnjs-autofill':'__Host-authnjs-flow', ticket, 120);
   }
 
@@ -431,18 +437,12 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     return challenge;
   }
 
-  function limitChallenges() {
-    if (now() - windowStart >= 60_000) { windowStart = now(); attempts = 0; }
-    requireCondition(++attempts <= 120, 429, 'Too many requests. Try again shortly.');
-    for (const [id, flow] of challenges) if (flow.expires <= now()) challenges.delete(id);
+  function limitChallenges(req) {
+    requireCondition(admitSignIn(sourceAddress(req)),429,'Too many requests. Try again shortly.');
   }
 
   function limitDeviceCodeLookup(owner) {
-    const minute=Math.floor(now()/60_000);
-    if(minute!==deviceCodeWindow){deviceCodeWindow=minute;deviceCodeAttempts.clear();}
-    const count=deviceCodeAttempts.get(owner)??0;
-    requireCondition(count<16&&(count>0||deviceCodeAttempts.size<2048),429,'Too many device code attempts. Try again shortly.');
-    deviceCodeAttempts.set(owner,count+1);
+    requireCondition(admitDeviceCode(owner),429,'Too many device code attempts. Try again shortly.');
   }
 
   const desktopConfirmations=new Map();
@@ -630,10 +630,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     if (['/account/login/username','/account/login/request-code','/account/login/code','/account/login/incoming','/account/login/incoming/check'].includes(pathname)) {
       requireCondition(req.headers.origin===origin||nativeRequest(req),403,'Invalid origin.');
       if(pathname.endsWith('/check')){
-        const minute=Math.floor(now()/60_000);
-        if(minute!==emailCheckWindow){emailCheckWindow=minute;emailChecks=0;}
-        requireCondition(++emailChecks<=1800,429,'Too many sign-in checks. Try again shortly.');
-      }else limitChallenges();
+        requireCondition(admitEmailCheck(sourceAddress(req)),429,'Too many sign-in checks. Try again shortly.');
+      }else limitChallenges(req);
       const input=await body(req);
       allowNewSignIn(req,active,input);
       if(active)requireCondition(session(req),401,'Sign in first.');
@@ -665,7 +663,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     }
     if (pathname === '/account/native/exchange') {
       requireCondition(nativeRequest(req),403,'Use the X-Center ID app.');
-      limitChallenges();
+      limitChallenges(req);
       const input=await body(req);
       const source=native.exchange(input);
       const browser=source && lookupPreservedSession.get(source,now());
@@ -855,7 +853,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     if(pathname==='/account/native/authorize'){
       const source=active??session(req,true);
       requireCondition(source && req.headers.origin===origin,401,'Sign in to X-Center ID first.');
-      limitChallenges();
+      limitChallenges(req);
       const location=native.issue(
         source.hash,
         input.challenge,
@@ -1029,7 +1027,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     else if(action!=='reauth')allowNewSignIn(req,active,input);
     if (pathname.endsWith('/options')) {
       if(action==='signup')checkBrowserCapacity(req,undefined);
-      limitChallenges();
+      limitChallenges(req);
       if (action === 'login'||action==='reauth') {
         let nativeTarget;
         if(action==='reauth'){
