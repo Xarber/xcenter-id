@@ -1,6 +1,6 @@
 {
   "1.15.0": {
-    "revision": "d44b87c313a000722e0d2097d3b895306694acb1",
+    "revision": "f77232f1aba2d41c959329e2ca00cab7d8187ee4",
     "commits": [
       {
         "id": "b5a6905771c6306eb59e50703d290ba0eee51ca9",
@@ -201,6 +201,21 @@
         "id": "d44b87c313a000722e0d2097d3b895306694acb1",
         "title": "feat(changelog): localize the Calendar and offline release summary",
         "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "350fb37c28130dd5c18729576632b493a2b88518",
+        "title": "chore(release): prepare 1.15.0 build 69",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "f4b1dea060099504b802dea46945208776bd3f5a",
+        "title": "chore(release): promote X-Center ID 1.15.0 build 69 (#23)",
+        "detail": ""
+      },
+      {
+        "id": "f77232f1aba2d41c959329e2ca00cab7d8187ee4",
+        "title": "fix(ios): isolate the native custody test from API runtime dependencies",
+        "detail": "Changed areas: .github/workflows, docs/TESTING.md, services/api."
       }
     ]
   },

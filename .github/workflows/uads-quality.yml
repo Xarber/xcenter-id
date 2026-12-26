@@ -67,6 +67,13 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: services/api/package-lock.json
+      - name: Load the native vault fixture before installing service dependencies
+        working-directory: .
+        run: |
+          node --input-type=module -e "
+            await import('./packages/protected-storage/checks/native-host.mjs');
+            await import('./services/api/protected-vault.mjs');
+          "
       - run: npm ci
       - run: npm test
       - run: node --test ../../packages/protected-storage/crypto.test.mjs
