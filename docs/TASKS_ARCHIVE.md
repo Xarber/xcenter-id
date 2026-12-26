@@ -9941,3 +9941,7 @@ The day view now has an Events section and a Reminders section with checkboxes. 
 ### 26 December · AUTHN-367 · Day order
 
 Updated the request to put checkable Reminders above Events in the same day. Chrome verified the order and separate editors at 1280 px in English and 375 px in German. Seven viewport and language combinations passed the checkbox and horizontal fit check. Dashboard type checking and 233 tests passed. Native device validation is separate.
+
+### 26 December · AUTHN-318–325, 328 and 347 · Mounted WebDAV acceptance
+
+Verified named archive import, favorite and byte preservation, sealed-folder lifecycle and macOS mounts. `a2122be` addresses missing concurrent MP3s. `b5fd473` distinguishes the five newest kinds and checks AppKit icons. [Reproduction and results](reports/queue-2026-12-25.md#mounted-finder-acceptance--authn-318325--328--347--26-december).

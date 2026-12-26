@@ -330,6 +330,9 @@ with sync_playwright() as browser_tools:
         expect(first).to_have_attribute("aria-checked", "false")
         expect(last).to_have_attribute("aria-checked", "true")
         expect(page.get_by_role("checkbox", name="Community garden")).to_have_count(0)
+        events = page.get_by_role("heading", name="Events", exact=True)
+        expect(events).to_be_visible()
+        assert first.bounding_box()["y"] < events.bounding_box()["y"], "Reminders must appear above Events"
         if kind == "mobile":
             first.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
         capture("calendar")
