@@ -47,7 +47,7 @@ test('the 1.12 fallback combines the three mini-app highlights without truncatio
 import {releaseText} from './account-locale.ts';
 test('recent release strings, model input and the no-model summary follow the selected language',()=>{
   const entries=JSON.parse(readFileSync(new URL('./release-history.json',import.meta.url),'utf8'));
-  const r=entries.filter(row=>['1.13.0','1.14.0'].includes(row.version));
+  const r=entries.filter(row=>['1.13.0','1.14.0','1.15.0'].includes(row.version));
   assert.ok(r.length);
   for(const locale of ['it-IT','es','fr-FR','de','pt-BR']){
     for(const entry of r){
@@ -65,4 +65,15 @@ test('recent release strings, model input and the no-model summary follow the se
     if(r.length>1)assert.notEqual(combined,releaseHighlight(r.slice(0,1),locale));
     assert.equal(releaseText('Older text',locale),'Older text');
   }
+});
+
+test('reminders and offline drafts are included even when an update was skipped',()=>{
+  const history=JSON.parse(readFileSync(new URL('./release-history.json',import.meta.url),'utf8'));
+  const r=history.filter(entry=>['1.14.0','1.15.0'].includes(entry.version));
+  assert.equal(r.length,2);
+  assert.match(releaseHighlight(r,'en'),/reminders.*offline.*drafts.*files faster/);
+  assert.match(releaseHighlight(r.slice(0,1),'it'),/promemoria.*offline.*bozze/);
+  const statement=summaryInput(r,'en');
+  assert.match(statement,/reminders above each day/);
+  assert.match(statement,/without sending/);
 });

@@ -3,6 +3,23 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.15.0 · 2026-12-26
+
+Stable
+
+### Reminders in Calendar and more ways to work offline
+
+- **Check off reminders**. See reminders above each day’s events and sync them with your CalDAV apps.
+- **Edit plans offline**. Change contacts, events and reminders without a connection, then sync when you’re back online.
+- **Save mail drafts offline**. Save a message or reply on this device and sync it to Drafts without sending it.
+
+### Fixes & Improvements
+
+- Keep larger files downloaded and reuse verified copies when you sign back in to the same account.
+- The desktop app can reopen a previously verified dashboard when the server is unreachable.
+- Finder keeps parallel uploads together in a new library and shows a distinct icon for each library type.
+- Search saved messages in custom mail folders and reopen saved support conversations offline.
+
 ## 1.14.0 · 2026-12-26
 
 Stable

@@ -1,5 +1,35 @@
 [
   {
+    "version": "1.15.0",
+    "date": "2026-12-26",
+    "revision": "d44b87c313a000722e0d2097d3b895306694acb1",
+    "title": "Reminders in Calendar and more ways to work offline",
+    "status": "Stable",
+    "features": [
+      [
+        "calendar",
+        "Check off reminders",
+        "See reminders above each day’s events and sync them with your CalDAV apps."
+      ],
+      [
+        "people",
+        "Edit plans offline",
+        "Change contacts, events and reminders without a connection, then sync when you’re back online."
+      ],
+      [
+        "mail",
+        "Save mail drafts offline",
+        "Save a message or reply on this device and sync it to Drafts without sending it."
+      ]
+    ],
+    "fixes": [
+      "Keep larger files downloaded and reuse verified copies when you sign back in to the same account.",
+      "The desktop app can reopen a previously verified dashboard when the server is unreachable.",
+      "Finder keeps parallel uploads together in a new library and shows a distinct icon for each library type.",
+      "Search saved messages in custom mail folders and reopen saved support conversations offline."
+    ]
+  },
+  {
     "version": "1.14.0",
     "date": "2026-12-26",
     "revision": "3ab298b818ff69c9d82f05a5fa7ee1c1fd7fca7b",

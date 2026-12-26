@@ -9945,3 +9945,7 @@ Updated the request to put checkable Reminders above Events in the same day. Chr
 ### 26 December · AUTHN-318–325, 328 and 347 · Mounted WebDAV acceptance
 
 Verified named archive import, favorite and byte preservation, sealed-folder lifecycle and macOS mounts. `a2122be` addresses missing concurrent MP3s. `b5fd473` distinguishes the five newest kinds and checks AppKit icons. [Reproduction and results](reports/queue-2026-12-25.md#mounted-finder-acceptance--authn-318325--328--347--26-december).
+
+### 26 December · AUTHN-368 · 1.15.0 / 69
+
+Prepare a paired web, desktop, native and OTA update for day-view reminders, disconnected edits and Finder reliability. Builds follow source checks. Mobile installation and the separate protection review remain independent gates. [Release evidence](reports/queue-2026-12-25.md#1150-release-preparation).
