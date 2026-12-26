@@ -32,7 +32,7 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 
 - **AUTHN-365 · In Progress · iPhone CalDAV stays inactive.** The account validates with no enable control or calendar group. `6e0b926`, `ebb73eb`, `aa26707` separate the principal, home and writable calendar, advertise at the issuer root and persist collection preferences. All 34 focused checks passed. The earlier live trace saw only operator probes. Confirm discovery, an empty calendar and two-way event sync on the iPhone after cutover.
 
-- **AUTHN-366 · In Progress · Capacity and performance.** [Tests and results](reports/capacity-2026-12-26.md). All 26 isolated budgets passed across two batches (`b52f3a3` adds nine), including mixed p95 from 2,898 to 35 ms at concurrency 32. Directory, PIN and app storage improvements in `7d4ffab`, `e7fa0b2`, `8af7a10`, `d104df8`. Permissions outside the public directory’s first 200 apps `4a97c7a`. Eleven Linux smoke suites passed. Seven copied databases opened on the candidate and rollback. Validate the final release under isolated load, never against live accounts.
+- **AUTHN-366 · In Progress · Capacity and performance.** [Tests and results](reports/capacity-2026-12-26.md). `48a142c` passed 27 isolated budgets, 14,400 requests and eleven constrained Linux smoke suites without errors. Mixed p95 improved from 2,898 to 32 ms at concurrency 32. Directory, PIN and storage improvements in `7d4ffab`, `e7fa0b2`, `8af7a10`, `d104df8`. Permissions outside the first 200 apps and current icons `4a97c7a`, `c767871`. Seven database copies opened on both candidate and rollback. Validate the final release under isolated load, never against live accounts.
 
 ## Other acceptance dependencies
 

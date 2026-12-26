@@ -9888,3 +9888,7 @@ The simulator recovered, then the job history request failed twice before signin
 ### 26 December 2026 · AUTHN-346 · Dashboard localization follow-up
 
 `25a2a50`, `053313d` and `7d0530b` cover backup details, composed labels, permission switch semantics, contrast and known failures across the dashboard. The source audit completed for 137 screens. Chrome exercised six languages, widths from 320 to 1,180 px, light and dark settings, restore cancellation, grant changes and a rejected synthetic request. Type checking and 191 tests passed. See the [limits and results](reports/TRANSLATION_AUDIT.md). Native presentation remains an installed-device check.
+
+### 26 December 2026 · AUTHN-366 · Container and permission load
+
+`c767871` and `48a142c` reduced repeated access checks, icon work and repeated account preference queries. 27 full budgets, 14,400 requests with zero errors, and all 11 constrained Linux smoke suites passed. See the [capacity report](reports/capacity-2026-12-26.md) for before and after results and scope.
