@@ -2,6 +2,7 @@ import {configuredProfileKey} from './account-metadata.mjs';
 import {mailboxHost,identityDomain} from './service-domains.mjs';
 import {createHostedDav} from './hosted-dav.mjs';
 import {hostedDavKey} from './dav-resources.mjs';
+import {emailDirectoryKey} from './email-directory.mjs';
 import {DirectoryBusy} from './directory-dashboard.mjs';
 import {createNativeApproval} from './native-approval.mjs';
 import {createAppApprovals} from './app-approval.mjs';
@@ -82,6 +83,7 @@ let protectedVault;
 const approvals=createAppApprovals();
 const sourceAddress=requestAddress(process.env.AUTHNJS_TRUSTED_PROXY);
 const accounts = createAccounts({
+  directoryKey:emailDirectoryKey(mailConfig),
   sourceAddress,
   resolveMailRecipient:address=>mail?.resolveRecipient(address),
   resolveDeviceCode:code=>accountApproval.codePath(code),

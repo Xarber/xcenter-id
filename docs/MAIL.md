@@ -140,3 +140,7 @@ The native client uses the existing authenticated native request adapter. The sh
 ### Automatic email confirmation
 
 Opening an email verification link completes confirmation once its owning account is signed in. Prepared verification messages are checked in the background while the profile shows an active request and immediately when returning from the mail client. Six-digit email sign-in codes submit when the sixth digit is entered or autofilled. Issuing a code alone does not establish mailbox ownership.
+
+## Email verification storage
+
+Keep the same private mail storage key available to the dashboard, mail submission and inbound SMTP processes. For new stores it protects the display addresses used by account verification and email sign-in. A database with protected addresses refuses to open when the shared key is missing or incorrect. Existing databases have a separate [offline migration and compatibility procedure](ADVANCED_DATA_PROTECTION.md#verification-and-email-sign-in-addresses). The external API, mailto format and verification rules are unchanged.

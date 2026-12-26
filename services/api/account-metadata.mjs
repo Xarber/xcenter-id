@@ -30,6 +30,7 @@ export function accountMetadata(profileKey){
     return JSON.parse(Buffer.concat([cipher.update(packed.subarray(28)),cipher.final()]).toString());
   }
   return {
+    sealedLabel:value=>typeof value==='string'&&value.startsWith(prefix),
     label:(kind,owner,id,value)=>seal([kind,owner,id],value),
     readLabel:(kind,owner,id,value)=>open([kind,owner,id],value),
     activity(owner,kind,created,subject,detail){

@@ -1,4 +1,5 @@
 import {mailboxHost} from './service-domains.mjs';
+import {emailDirectoryKey} from './email-directory.mjs';
 import {openMailSenderTrust} from './mail-sender-trust.mjs';
 import { openInboundVerification } from './inbound-verification.mjs';
 import { readFileSync } from 'node:fs';
@@ -52,11 +53,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const configuration = JSON.parse(readFileSync(process.env.AUTHNJS_MAIL_CONFIG,'utf8'));
   const directory = process.env.AUTHNJS_DATA_DIR;
   const store = openMailStore({ configuration, accountsPath:join(directory,'accounts.sqlite'),mailPath:join(directory,'mail.sqlite') });
-  const verification=openInboundVerification(join(directory,'accounts.sqlite'),{enabled:!!configuration.inboundVerification});
+  const directoryKey=emailDirectoryKey(configuration);
+  const verification=openInboundVerification(join(directory,'accounts.sqlite'),{enabled:!!configuration.inboundVerification,directoryKey});
   const { tlsKeyFile, tlsCertificateFile } = configuration;
   if (!tlsKeyFile || !tlsCertificateFile) throw new Error('Configure an SMTP STARTTLS certificate and key');
   const server = createInboundServer({ store, verification, senderTrust:openMailSenderTrust(join(directory,'accounts.sqlite'),
-    {admins:(process.env.AUTHNJS_ADMIN_ACCOUNT_IDS??'').split(',').filter(Boolean)}), name:mailboxHost,
+    {directoryKey,admins:(process.env.AUTHNJS_ADMIN_ACCOUNT_IDS??'').split(',').filter(Boolean)}), name:mailboxHost,
     tls:{ key:readFileSync(tlsKeyFile),cert:readFileSync(tlsCertificateFile) } });
   server.on('error',error => {
     const code=typeof error.code==='string'&&/^E[A-Z_]{2,24}$/.test(error.code)?error.code:'UNKNOWN';

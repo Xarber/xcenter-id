@@ -8,6 +8,7 @@ import {openStorageDefaults,validDefaultScope,validStorageCapacity} from './stor
 import {approvalTarget} from './account-approval.mjs';
 import {openMailCredentials} from './mail-credentials.mjs';
 import {CredentialWorkBusy} from './internet-credential-work.mjs';
+import { emailDirectory,initializeEmailDirectory,installEmailGuards } from './email-directory.mjs';
 import { openInboundVerification } from './inbound-verification.mjs';
 import { openEmailSignIn } from './email-signin.mjs';
 import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
@@ -72,7 +73,7 @@ async function body(req, limit=65536) {
   throw new AccountError(400, 'Invalid request.');
 }
 
-export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false,folderCredentialIds=()=>[],sourceAddress=requestAddress() }) {
+export function createAccounts({ database, origin, sendVerification, profileKey, directoryKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false,folderCredentialIds=()=>[],sourceAddress=requestAddress() }) {
   const metadata=accountMetadata(profileKey);
   const url = new URL(origin);
   const cleanupReceipts=new Map();
@@ -88,6 +89,12 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const rpID = url.hostname;
   const suggestLabel = createPasskeyLabelResolver();
   const db = new DatabaseSync(database);
+  db.exec('PRAGMA busy_timeout=3000');
+  let directory;
+  try{
+    initializeEmailDirectory(db,directoryKey);
+    directory=emailDirectory(db,directoryKey);
+  }catch(error){db.close();throw error;}
   db.exec(`
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 3000;
@@ -155,7 +162,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     CREATE INDEX IF NOT EXISTS native_confirmations_session ON native_confirmations(hash);
   `);
   const mailCredentials=openMailCredentials(database,metadata);
-  const inbound=openInboundVerification(database,{enabled:inboundVerification});
+  const inbound=openInboundVerification(database,{enabled:inboundVerification,directoryKey});
   const native = openNativeSession(db);
 
   db.exec(`CREATE TABLE IF NOT EXISTS native_confirmation_callbacks(
@@ -165,7 +172,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       CHECK(scheme IN ('authnjs-dashboard','xcenter-id'))
   ) STRICT;`);
   db.exec('CREATE TABLE IF NOT EXISTS email_signin_disabled(owner TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE) STRICT');
-  const emailSignIn=openEmailSignIn(db,{send:sendVerification,incoming:inboundVerification,secret:profileKey,
+  const emailSignIn=openEmailSignIn(db,{directory,send:sendVerification,incoming:inboundVerification,secret:profileKey,
     eligible:(owner,address,method)=>available(owner)&&eligibleCodeAddress(owner,address)&&emailSignIn.selected(owner)===address&&emailSignIn.methodEnabled(owner,method),
     onLock:owner=>{
       q("INSERT OR IGNORE INTO account_restrictions VALUES(?,'locked')").run(owner);
@@ -174,7 +181,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   // Retired implementations must never use implicit email enrollment during a rollback.
   db.exec('INSERT OR IGNORE INTO email_signin_disabled SELECT id FROM accounts');
   db.exec('CREATE TRIGGER IF NOT EXISTS email_signin_session_cleanup AFTER DELETE ON account_sessions BEGIN DELETE FROM email_signin_sessions WHERE hash=OLD.hash; END');
-  const verification = openEmailVerification(db,{ send:sendVerification, origin });
+  const verification = openEmailVerification(db,{ send:sendVerification, origin, directory });
+  if(directory.sealed)installEmailGuards(db);
   const adminIds = new Set((process.env.AUTHNJS_ADMIN_ACCOUNT_IDS ?? '').split(',').map(item=>item.trim()).filter(Boolean));
   const q = (sql) => db.prepare(sql);
   const accountFlags=q('SELECT admin,verified FROM account_flags WHERE owner=?');
@@ -216,7 +224,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   function accountUsage(owner) {
     const bytes=(query)=>q(query).get(owner).bytes;
     return {
-      account:(profileBytes.get(owner)?.bytes??0)+bytes('SELECT total(length(CAST(address AS BLOB))+8) AS bytes FROM verified_emails WHERE owner=?'),
+      account:(profileBytes.get(owner)?.bytes??0)+bytes(directory.sealed?
+        'SELECT total(d.bytes+8) AS bytes FROM verified_emails e JOIN account_email_directory d ON d.owner=e.owner AND d.token=e.address WHERE e.owner=?':
+        'SELECT total(length(CAST(address AS BLOB))+8) AS bytes FROM verified_emails WHERE owner=?'),
       security:bytes('SELECT total(length(id)+length(CAST(label AS BLOB))+length(publicKey)+length(transports)+16) AS bytes FROM passkeys WHERE owner=?'),
       apps:bytes('SELECT total(length(client)+length(CAST(label AS BLOB))+8) AS bytes FROM connected_apps WHERE owner=?'),
     };
@@ -255,7 +265,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const reservedNames = (process.env.AUTHNJS_RESERVED_USERNAMES ?? '').split(',').map((name) => name.trim().toLowerCase());
   const keys = q('SELECT id,label,created,transports FROM passkeys WHERE owner=? ORDER BY created,id');
   const key = q('SELECT * FROM passkeys WHERE id=?');
-  const emails = q('SELECT address,verified FROM verified_emails WHERE owner=? ORDER BY verified');
+  const verifiedAddresses=q('SELECT address,verified FROM verified_emails WHERE owner=? ORDER BY verified');
+  const emails={all:owner=>verifiedAddresses.all(owner).map(row=>directory.reveal(owner,row))};
   const readUsername=q('SELECT username FROM identity_profiles WHERE owner=?');
   const emailOwner=q('SELECT 1 FROM verified_emails WHERE address=? AND owner=? AND verified>0');
   const aliasOwner=q('SELECT 1 FROM mailbox_aliases WHERE local=? AND owner=?');
@@ -265,7 +276,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       !(normalized.endsWith('@'+mailboxHost)&&aliasOwner.get(normalized.split('@')[0],owner));
   }
   function eligibleCodeAddress(owner,address){
-    return typeof address==='string'&&!!emailOwner.get(address,owner)&&
+    if(typeof address!=='string')return false;
+    const token=directory.lookup(address);
+    return !!emailOwner.get(token,owner)&&directory.read(owner,token)===address&&
       externalCodeAddress(owner,address,readUsername.get(owner)?.username);
   }
   const eligibleCodeEmail=owner=>{
@@ -949,13 +962,14 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     if(pathname==='/account/email/remove'){
       requireCondition(active,401,'Sign in first.');recent(active);
       requireCondition(typeof input.email==='string'&&input.email.length<=254,422,'Choose an email address.');
-      const address=input.email.trim().toLowerCase();
+      const address=directory.lookup(input.email.trim().toLowerCase());
       db.exec('BEGIN IMMEDIATE');
       try{
         q('DELETE FROM verified_emails WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM email_signin_preferences WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM account_email_addresses WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM inbound_verifications WHERE owner=? AND address=?').run(active.owner,address);
+        q('DELETE FROM inbound_verification_results WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM email_verifications WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM email_signins WHERE owner=?').run(active.owner);
         db.exec('COMMIT');return {ok:true};
@@ -1316,7 +1330,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     },
     profileBadges:owner=>available(owner)?badges(owner):{verified:false,admin:false},
     badgeForAddress(address) {
-      const user=q('SELECT owner FROM verified_emails WHERE address=?').get(address?.toLowerCase());
+      const token=directory.lookup(address?.toLowerCase());
+      const user=q('SELECT owner FROM verified_emails WHERE address=?').get(token);
+      if(user)directory.read(user.owner,token);
       const local=primaryAddress.exec(address?.toLowerCase()??'');
       const owner=user?.owner??(local?(usernameOwner.get(local[1])?.owner??q('SELECT owner FROM mailbox_aliases WHERE local=? AND active=1').get(local[1])?.owner):null);
       if(!owner||!available(owner))return {verified:false,admin:false};

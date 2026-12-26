@@ -1,3 +1,4 @@
+import {emailDirectory} from './email-directory.mjs';
 import {mailboxHost} from './service-domains.mjs';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 
@@ -10,7 +11,7 @@ const failure=(status,error)=>({status,error});
 const unavailable=()=>failure(401,'The sign-in request is incorrect, expired or unavailable. Request a new code or use a passkey.');
 const lockedMessage='Email sign-in attempts exceeded the limit. Unlock your account with a passkey or contact support.';
 
-export function openEmailSignIn(db,{send,secret,incoming=false,now=Date.now,eligible=()=>true,onLock=()=>{}}) {
+export function openEmailSignIn(db,{send,secret,directory=emailDirectory(db),incoming=false,now=Date.now,eligible=()=>true,onLock=()=>{}}) {
   db.exec('BEGIN IMMEDIATE');
   try{
     db.exec(`CREATE TABLE IF NOT EXISTS email_signins(
@@ -51,21 +52,25 @@ export function openEmailSignIn(db,{send,secret,incoming=false,now=Date.now,elig
   const requestRecord=db.prepare(`INSERT INTO email_signin_limits VALUES(?,?,1,0,0,?)
     ON CONFLICT(owner) DO UPDATE SET requests=CASE WHEN day=excluded.day THEN requests+1 ELSE 1 END,
     day=excluded.day,last_request=excluded.last_request`);
-  const lookup=db.prepare('SELECT * FROM email_signins WHERE ticket=? AND channel=? AND expires>? AND attempts>0');
+  const records=db.prepare('SELECT * FROM email_signins WHERE ticket=? AND channel=? AND expires>? AND attempts>0');
+  const lookup={get(...args){
+    const row=records.get(...args);
+    return row?directory.reveal(row.owner,row):row;
+  }};
   const failAttempt=db.prepare('UPDATE email_signin_limits SET failed=failed+1 WHERE owner=? RETURNING failed');
   const expireOwner=db.prepare('UPDATE email_signins SET expires=0,proof=NULL,approved=0 WHERE owner=?');
   return {
     enabled:!!send||incoming,
     outgoing:!!send,
     incoming,
-    selected:owner=>db.prepare('SELECT address FROM email_signin_preferences WHERE owner=?').get(owner)?.address,
+    selected:owner=>directory.read(owner,db.prepare('SELECT address FROM email_signin_preferences WHERE owner=?').get(owner)?.address),
     methodEnabled(owner,method){const preference=db.prepare('SELECT otp_enabled,incoming_enabled FROM email_signin_preferences WHERE owner=?').get(owner);
       return method==='incoming'?preference?.incoming_enabled===1:preference?.otp_enabled===1;},
     canRequest(owner){const state=recent.get(owner);return !state?.locked&&(state?.day!==Math.floor(now()/86400_000)||state.requests<3);},
     configure(owner,address,method='code',enabled=!!address){
       transaction(()=>{
         const previous=db.prepare('SELECT * FROM email_signin_preferences WHERE owner=?').get(owner);
-        const selected=address??previous?.address;
+        const selected=directory.lookup(address)??previous?.address;
         const otp=method==='code'?Number(enabled):previous?.otp_enabled??0;
         const incoming=method==='incoming'?Number(enabled):previous?.incoming_enabled??0;
         if(selected&&(otp||incoming))db.prepare(`INSERT INTO email_signin_preferences(owner,address,otp_enabled,incoming_enabled) VALUES(?,?,?,?)
@@ -91,7 +96,7 @@ export function openEmailSignIn(db,{send,secret,incoming=false,now=Date.now,elig
         if(state?.day===day&&state.requests>=3)return failure(429,'Daily email sign-in limit reached. Use a passkey or contact support.');
         if(state&&timestamp-state.last_request<minute||total.get(timestamp-minute).count>=25)return failure(429,'Wait a minute before requesting another code.');
         requestRecord.run(owner,day,timestamp);
-        save.run(owner,ticket,hash(ticket,code),channel,3,timestamp,expires,address,method,method==='incoming'?proofHash(code):null);
+        save.run(owner,ticket,hash(ticket,code),channel,3,timestamp,expires,directory.lookup(address),method,method==='incoming'?proofHash(code):null);
         return {ticket};
       });
       if(result.error)return result;
