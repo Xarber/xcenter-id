@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createHash,generateKeyPairSync,randomBytes} from 'node:crypto';
+import {createHash,generateKeyPairSync,randomBytes,randomUUID} from 'node:crypto';
 import {Resolver} from 'node:dns/promises';
 import {once} from 'node:events';
 import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
@@ -112,6 +112,54 @@ test('admin callback approval allows only the confirmed owner to obtain credenti
       const removed=await save({action:'delete',id:entry.id,tag:current.items[0].tag});
       assert.deepEqual(await removed.json(),{owner:'owner',items:[]});
     });
+    for(const kind of ['calendar','contacts']){
+      await t.test(kind+' records replay offline save receipts without duplication or stale replacement',async()=>{
+        const path='/account/'+kind;
+        const create={owner:'owner',operation:randomUUID(),action:'create',title:'Draft',
+          ...kind==='calendar'?{start:'20261227',end:'20261228'}:{email:'demo@example.org'}};
+        const save=(value,options)=>send(path,{method:'POST',user:'owner',headers:{'Content-Type':'application/json'},body:value,...options});
+        const list=async body=>{
+          const response=await save(body);
+          assert.equal(response.status,200);
+          assert.equal(response.headers.get('cache-control'),'no-store');
+          const result=await response.json();
+          assert.equal(result.owner,'owner');
+          return result.items;
+        };
+        assert.equal((await save(create,{user:'other'})).status,403);
+        assert.equal((await save({...create,operation:'not-an-id'})).status,422);
+        const first=await list(create);
+        const {id,tag}=first[0];
+        assert.equal(first.length,1);
+        assert.equal(id,create.operation+(kind==='calendar'?'.ics':'.vcf'));
+        assert.deepEqual(await list(create),first);
+        assert.equal((await save({...create,title:'Changed'})).status,412);
+        const edit={owner:'owner',action:'update',id,tag,operation:randomUUID(),title:'Revised'};
+        const current=await list(edit);
+        assert.notEqual(current[0].tag,tag);
+        assert.equal(current[0].title,'Revised');
+        assert.equal((await save({...edit,operation:randomUUID()})).status,412);
+        assert.deepEqual(await list(edit),current);
+        assert.deepEqual(await list(create),current);
+        const remove={owner:'owner',action:'delete',id,tag:current[0].tag,operation:randomUUID()};
+        assert.deepEqual(await list(remove),[]);
+        assert.deepEqual(await list(remove),[]);
+        assert.deepEqual(await list(create),[]);
+        assert.deepEqual(await list(edit),[]);
+        const brief={...create,operation:randomUUID(),receiptOnly:true};
+        assert.equal((await save({...brief,operation:undefined})).status,422);
+        assert.equal((await save(brief,{user:'other'})).status,403);
+        const ack={owner:'owner',operation:brief.operation};
+        assert.deepEqual(await (await save(brief)).json(),ack);
+        assert.deepEqual(await (await save(brief)).json(),ack);
+        assert.equal((await save({...brief,title:'Overwrite'})).status,412);
+        const created=(await (await send(path,{user:'owner'})).json()).items;
+        assert.equal(created.length,1);
+        assert.equal(created[0].title,create.title);
+        assert.deepEqual(await list({...remove,operation:randomUUID(),id:created[0].id,tag:created[0].tag}),[]);
+        assert.deepEqual(await (await send(path,{user:'other'})).json(),{owner:'other',items:[]});
+      });
+    }
     const approve=app=>send('/account/admin/apps',{user:'admin',method:'POST',
       body:{type:'callback',id:app.id,verified:true,callbacks:[app.callback]}});
     const claim=(app,user)=>send('/account/developer/apps/'+app.id+'/verify',{user,method:'POST',intent:'developer-portal'});

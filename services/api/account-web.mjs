@@ -592,8 +592,16 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
       const kind=path.slice('/account/'.length);
       const allowed=()=>accounts.current(req)?.owner===session.owner;
       if(!allowed())return answer(401,{error:'Sign in again.'});
+      // Only a journalled mutation can request an acknowledgment without
+      // rebuilding and returning the entire directory after every entry.
+      const minimal=input?.receiptOnly===true;
+      if(minimal&&!input.operation)return answer(422,{error:'Missing operation.'});
       const status=await hostedDav.saveDashboard(session.owner,kind,input,allowed);
       if(status>=400)return answer(status,{error:status===412?'Changed elsewhere. Refresh before editing.':'Unable to save. Check the fields or use a DAV client for complex entries.'});
+      if(minimal){
+        if(!allowed())return answer(401,{error:'Sign in again.'});
+        return answer(200,{owner:session.owner,operation:input.operation});
+      }
       return sendDirectory(session,kind);
     })().catch(()=>answer(422,{error:'Could not save this entry.'}));
     return;

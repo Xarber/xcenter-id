@@ -105,7 +105,7 @@ Swift, Kotlin and Dart clients read the same JSON property from list entries and
 
 ## Dashboard reads
 
-Authenticated GET requests to `/account/calendar` and `/account/contacts` return `{items: […]}` with resource ID and title plus start and location or email and phone. GET `/account/me` accepts `X-XID-Avatar: inline` for the dashboard's account-scoped offline profile. These routes do not replace delegated app APIs.
+Authenticated GET requests to `/account/calendar`, `/account/reminders` and `/account/contacts` return `{owner, items: […]}` with resource IDs, tags and displayed fields. Their dashboard-only POSTs support conditional creation, edits and deletion. For journalled changes the dashboard can request a [compact acknowledgment](DAV.md#editing-and-privacy) containing only the owner and operation UUID. Delegated clients continue to use approved DAV collections. GET `/account/me` accepts `X-XID-Avatar: inline` for the dashboard's account-scoped offline profile. These routes do not replace delegated app APIs.
 
 ## Dashboard preview and queued upload changes in testing
 
