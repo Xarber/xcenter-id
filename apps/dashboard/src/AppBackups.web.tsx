@@ -1,6 +1,6 @@
 import {accountLocale,accountMessage,formatAccountMessage} from './account-locale';
 import Skeleton from './Skeleton.web';
-import {useEffect,useState} from 'react';
+import {useEffect,useId,useState} from 'react';
 import {ArchiveRestore,Archive,Copy,Trash2} from 'lucide-react';
 import {backupContents,canRestore,type Backups} from './app-backups';
 import {api} from './web-account';
@@ -14,6 +14,7 @@ export default function AppBackups({offline=false,client,back}:{offline?:boolean
   const [status,setStatus]=useState('');
   const confirm=useConfirmDialog();
   const path='app-backups/'+encodeURIComponent(client);
+  const permissionId=useId();
   const load=async()=>{setData(await api(path));};
   async function copy(label:string,value:string){
     try{await navigator.clipboard.writeText(value);setStatus(formatAccountMessage('uiCopiedField',{name:label}));}
@@ -35,24 +36,27 @@ export default function AppBackups({offline=false,client,back}:{offline?:boolean
     {data&&!data.policy&&<p>{accountMessage('uiThisAppHasNotEnabledBackups',"This app has not enabled backups.")}</p>}
     {data?.policy&&<>
       <button type="button" className="xc-button xc-primary xc-self-start" disabled={busy||offline} onClick={()=>void run(()=>api(path,{}),accountMessage('uiBackupCreatedMessage',"Backup created."))}>{accountMessage('uiCreateBackup',"Create backup")}</button>
-      <label><input type="checkbox" role="switch" checked={data.allowApp} disabled={busy||offline}
-        onChange={event=>void run(()=>api(path+'/permission',{enabled:event.currentTarget.checked},'PUT'),accountMessage('uiBackupAccessSaved','Backup permission saved.'))}/>
-        {accountMessage('uiAllowThisAppToRequestBackups',"Allow this app to request backups")}</label>
+      <div className="xc-row-head xc-backup-permission">
+        <label htmlFor={permissionId}>{accountMessage('uiAllowThisAppToRequestBackups',"Allow this app to request backups")}</label>
+        <button id={permissionId} type="button" role="switch" aria-checked={data.allowApp} className="xc-permission-switch"
+          disabled={busy||offline} onClick={()=>void run(()=>api(path+'/permission',{enabled:!data.allowApp},'PUT'),
+            accountMessage('uiBackupAccessSaved','Backup permission saved.'))}><span aria-hidden="true"/></button>
+      </div>
     </>}
     {data?.snapshots.map(item=>{
       const when=new Date(item.created).toLocaleString(accountLocale());
-      return <div className="xc-list-row" key={item.id}>
+      return <div className="xc-list-row xc-backup-entry" key={item.id}>
         <div style={{minWidth:0}}><strong>{when}</strong>{item.requested&&<p>{accountMessage('uiRestoreRequestedByApp',"Restore requested by app")}</p>}<p>{(item.selection.records!==null||item.selection.files!=='all')&&(accountMessage('uiPartialBackup',"Partial")+' · ')}{backupContents(item)} · {formatBytes(item.bytes)} · {formatAccountMessage('uiVersionNumber',{version:item.version})}</p>
           <details><summary>{accountMessage('uiBackupDetails',"Backup details")}</summary>
             {([[accountMessage('uiBackupIdentifier','Backup ID'),item.id],['SHA-256',item.sha256]] as const).map(([label,value])=>value&&<div className="xc-row-head" key={label}>
               <div style={{minWidth:0,overflowWrap:'anywhere'}}><small>{label}</small><br/><code>{value}</code></div>
-              <button type="button" className="xc-file-icon" aria-label={formatAccountMessage('uiCopyField',{name:label})} onClick={()=>void copy(label!,value)}><Copy size={17}/></button>
+              <button type="button" className="xc-file-icon" aria-label={formatAccountMessage('uiCopyField',{name:label})} onClick={()=>void copy(label,value)}><Copy size={17}/></button>
             </div>)}
           </details>
-        </div>
-        <div className="xc-actions">
           {item.requested&&<button type="button" className="xc-button xc-secondary" disabled={busy||offline}
             onClick={()=>void run(()=>api(path+'/'+item.id+'/dismiss',{}),accountMessage('uiRestoreDismissed',"Restore request dismissed."))}>{accountMessage('uiDismissRequest',"Dismiss request")}</button>}
+        </div>
+        <div className="xc-actions">
           {canRestore(data.policy,item)&&<button type="button" className="xc-file-icon" disabled={busy||offline}
             aria-label={formatAccountMessage('uiRestoreBackupDate',{date:when})} onClick={async()=>{
               if(!await confirm(accountMessage('uiRestoreThisBackup',"Restore this backup?"),accountMessage('uiRestoreAction','Restore'),accountMessage('uiRestoreIncludedHint','This restores the included records and files. Data outside the backup scope stays in place.')))return;
