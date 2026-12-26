@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {fileName as nameOf, readFileInput as readInput, fileDownloadHeaders} from './file-input.mjs';
-import {appendTransferChunk, openFileTransfers,uploadChunkSize } from './file-transfers.mjs';
+import {appendTransferChunk, authorizedChunks, mediaHeaders, mediaRange, openFileTransfers, uploadChunkSize} from './file-transfers.mjs';
 import {openFileDigests} from './file-digests.mjs';
 import {openUserFileIndex} from './user-file-index.mjs';
 import {setImmediate as yieldToIO} from 'node:timers/promises';
@@ -450,12 +450,12 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     return entries.filter(({share})=>activeShare(share)&&!protectedFile(share.owner,share.file)&&shareById.get(share.recipient,share.id)).map(({entry})=>entry);
   }
 
-  async function download(res,row) {
+  async function download(res,row,allowed) {
     const transfer=transfers.byId.get(row.owner,row.id);
     const file=unpack(row,!transfer?.committed);
     res.writeHead(200,fileDownloadHeaders(file.name,row.size));
     if(transfer?.committed){
-      try{await pipeline(Readable.from(transfers.read(transfer)),res);}
+      try{await pipeline(Readable.from(authorizedChunks(transfers.read(transfer),allowed)),res);}
       catch{res.destroy();}
     }else res.end(file.data);
   }
@@ -578,7 +578,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
   }
 
-  function videoForAirplay(owner,id){
+  function airplayCandidate(owner,id){
     const row=select.get(owner,id);
 
     if(!row||protectedFile(owner,id))
@@ -587,7 +587,12 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(folderKindOf(
       owner,folderForFile.get(id)?.folder
     )!=='photos')return null;
+    return row;
+  }
 
+  function videoForAirplay(owner,id){
+    const row=airplayCandidate(owner,id);
+    if(!row)return null;
     const detected=detectLibraryFile(
       firstBytes(row),
       unpack(row,false).name
@@ -626,7 +631,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
            grant.owner,grant.session
          ))return false;
 
-      const current=videoForAirplay(
+      const current=airplayCandidate(
         grant.owner,grant.id
       );
 
@@ -654,7 +659,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       await streamMedia(
         req,res,row,
         authorized,
-        ()=>!authorized()
+        ()=>false
       );
     }finally{
       grant.active--;
@@ -662,40 +667,25 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
   }
 
-  async function streamMedia(req,res,row,authorized,guard){
-    const detected=detectLibraryFile(firstBytes(row),unpack(row,false).name);
+  async function streamMedia(req,res,row,authorized,guard,identified){
+    const detected=identified??detectLibraryFile(firstBytes(row),unpack(row,false).name);
     const type=detected?.mime;
     if(!detected||(!['music','recordings','pdfs'].includes(detected.kind)&&!(detected.kind==='photos'&&(type?.startsWith('video/')||type==='image/gif')))){
       return json(res,415,{error:'Media playback unavailable.'});
     }
-    let start=0,end=row.size-1,status=200;
-    if(req.headers.range){
-      const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
-      if(match&&(match[1]||match[2])){
-        start=match[1]?Number(match[1]):Math.max(0,row.size-Number(match[2]));
-        end=match[1]&&match[2]?Math.min(row.size-1,Number(match[2])):row.size-1;
-      }
-      if(!match||!(match[1]||match[2])||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=row.size||end<start){
-        res.writeHead(416,{'Content-Range':'bytes */'+row.size,'Cache-Control':'no-store'});return res.end();
-      }
-      status=206;
+    const range=mediaRange(req.headers.range,row.size);
+    if(!range){
+      res.writeHead(416,{'Content-Range':'bytes */'+row.size,'Cache-Control':'no-store'});return res.end();
     }
-    if(!await authorized()||guard())return json(res,404,{error:'Media unavailable.'});
-    res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(status===206?{'Content-Range':`bytes ${start}-${end}/${row.size}`}:{})});
+    const allowed=async()=>await authorized()&&!guard();
+    if(!await allowed())return json(res,404,{error:'Media unavailable.'});
+    res.writeHead(range.status,{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...mediaHeaders(type,row.size,range)});
     if(req.method==='HEAD')return res.end();
 
     const transfer=transfers.byId.get(row.owner,row.id);
-    const chunks=transfer?.committed?transfers.read(transfer):[unpack(row,true).data];
-    async function* slice(){
-      let offset=0;
-      for(const chunk of chunks){
-        if(!await authorized()||guard())throw Error('Media access changed.');
-        const next=offset+chunk.length;
-        if(next>start&&offset<=end)yield chunk.subarray(Math.max(0,start-offset),Math.min(chunk.length,end-offset+1));
-        offset=next;if(offset>end)break;
-      }
-    }
-    try{await pipeline(Readable.from(slice()),res);}catch{res.destroy();}
+    const chunks=transfer?.committed?transfers.read(transfer,range.start,range.end)
+      :[unpack(row,true).data.subarray(range.start,range.end)];
+    try{await pipeline(Readable.from(authorizedChunks(chunks,allowed)),res);}catch{res.destroy();}
   }
 
   function transaction(work){
@@ -1417,7 +1407,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const share=shareById.get(owner,shareId);
         const row=share&&activeShare(share)&&!protectedFile(share.owner,share.file)&&select.get(share.owner,share.file);
         if(!row)return json(res,404,{error:'Shared file unavailable.'});
-        if(!metadata)return download(res,row);
+        if(!metadata)return download(res,row,async()=>await stillAuthorized()&&activeShare(share)&&
+          !protectedFile(share.owner,share.file)&&!!shareById.get(owner,shareId));
         const entry=await describe(share.owner,share.file);
         if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
         if(!entry||!activeShare(share)||protectedFile(share.owner,share.file)||!shareById.get(owner,shareId))return json(res,404,{error:'Shared file unavailable.'});
@@ -1691,8 +1682,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         finally{previewCount--;}
       }
       const previewRequested=['preview','text','document','vector','appInfo','zip','audioMetadata','lyrics','media'].some(key=>query.has(key));
-      const parentKind=folderKindOf(owner,folderForFile.get(id)?.folder)??
-        (!delegated&&!mount&&!finderView&&previewRequested?detectLibraryFile(firstBytes(row),unpack(row,false).name)?.kind:null);
+      const libraryKind=folderKindOf(owner,folderForFile.get(id)?.folder);
+      const identified=!libraryKind&&!delegated&&!mount&&!finderView&&previewRequested
+        ?detectLibraryFile(firstBytes(row),unpack(row,false).name):null;
+      const parentKind=libraryKind??identified?.kind??null;
       const offlineDescriptor=query.get('offlineDescriptor');
       if(!delegated&&!mount&&!finderView&&['1','2'].includes(offlineDescriptor)){
         if(protectedFile(owner,id))return json(res,404,{error:'This file is unavailable for managed offline storage.'});
@@ -1770,8 +1763,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           res,row,stillAuthorized,()=>guardFile(id)
         );
 
-      if(!delegated&&!mount&&!finderView&&query.get('media')==='1'&&isLibraryKind(parentKind))return streamMedia(req,res,row,stillAuthorized,()=>guardFile(id));
-      if(!metadata)return download(res,row);
+      if(!delegated&&!mount&&!finderView&&query.get('media')==='1'&&isLibraryKind(parentKind))return streamMedia(req,res,row,stillAuthorized,()=>guardFile(id),identified);
+      if(!metadata)return download(res,row,async()=>await stillAuthorized()&&!guardFile(id));
       const entry=await describe(owner,id);
       if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
       if(!entry||guardFile(id))return json(res,404,{error:'File unavailable.'});

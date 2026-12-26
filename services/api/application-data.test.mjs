@@ -632,6 +632,15 @@ test('app data containers support folders, auto-detected libraries, conversion, 
 
     assert.equal(populated.status,200);
     assert.equal(populated.json().breadcrumbs.at(-1).kind,'pdfs');
+    const media=base+'/account/app-files/gallery-app/'+docId+'?media=1';
+    const tail=await fetch(media,{headers:{cookie:'user',range:'bytes=-5'}});
+    assert.equal(tail.status,206);
+    assert.equal(tail.headers.get('content-range'),'bytes '+(pdf.length-5)+'-'+(pdf.length-1)+'/'+pdf.length);
+    assert.deepEqual(Buffer.from(await tail.arrayBuffer()),pdf.subarray(-5));
+    const invalid=await fetch(media,{headers:{cookie:'user',range:'bytes=9-2'}});
+    assert.equal(invalid.status,416);
+    assert.equal(invalid.headers.get('content-range'),'bytes */'+pdf.length);
+    assert.equal((await fetch(media,{headers:{cookie:'stranger',range:'bytes=-5'}})).status,404);
 
     // Eligible existing files may still be deleted.
     assert.equal((await portal('/'+docId,'DELETE',{})).status,200);

@@ -7,7 +7,7 @@ import {vectorLimit,vectorPreview} from './vector-library.mjs';
 import {createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
-import {appendTransferChunk, openFileTransfers, uploadChunkSize, uploadIdleMs} from './file-transfers.mjs';
+import {appendTransferChunk, authorizedChunks, mediaHeaders, mediaRange, openFileTransfers, uploadChunkSize, uploadIdleMs} from './file-transfers.mjs';
 import {fileName, readFileInput, fileDownloadHeaders} from './file-input.mjs';
 import {openFileDigests} from './file-digests.mjs';
 import {appPackageDetails,appPackagePreviewLimit,detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,parseFolderSuffix,readZipDirectory,scopeForLibraryOperation} from './libraries.mjs';
@@ -367,6 +367,13 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         const row=file.get(owner,client,fileId,Number(browseableOnly));
         if(!row||(browseableOnly&&!visibleFolderPath(row)))return respond(404,hidden);
         const parentKind=folderKindOf(owner,client,folderForFile.get(fileId)?.folder);
+        const allowed=async()=>{
+          if(!await live())return false;
+          const requireVisible=browseableOnly||canReadPrivate?.()===false;
+          const current=file.get(owner,client,fileId,Number(requireVisible));
+          return !!current&&(current.content_id??current.id)===(row.content_id??row.id)&&
+            (!requireVisible||visibleFolderPath(current));
+        };
         if(url.searchParams.get('thumbnail')==='1'){
           if(!dashboard||!isLibraryKind(parentKind)||['library','photos'].includes(parentKind)||row.size>16*1024*1024)
             return respond(404,hidden);
@@ -471,30 +478,14 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           if(!detected||(!['music','recordings','pdfs'].includes(detected.kind)&&!(detected.kind==='photos'&&(type?.startsWith('video/')||type==='image/gif')))){
             return respond(415,{error:'Media playback unavailable.'});
           }
-          let start=0,end=row.size-1,status=200;
-          if(req.headers.range){
-            const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
-            if(match&&(match[1]||match[2])){
-              start=match[1]?Number(match[1]):Math.max(0,row.size-Number(match[2]));
-              end=match[1]&&match[2]?Math.min(row.size-1,Number(match[2])):row.size-1;
-            }
-            if(!match||!(match[1]||match[2])||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=row.size||end<start){
-              res.writeHead(416,{...headers,'Content-Range':'bytes */'+row.size});return res.end();
-            }
-            status=206;
+          const range=mediaRange(req.headers.range,row.size);
+          if(!range){
+            res.writeHead(416,{...headers,'Content-Range':'bytes */'+row.size});return res.end();
           }
-          if(!await live())return respond(403,{error:'File authorization changed.'});
-          res.writeHead(status,{...headers,'Content-Type':type,'Content-Length':end-start+1,'Accept-Ranges':'bytes',...(status===206?{'Content-Range':`bytes ${start}-${end}/${row.size}`}:{})});
-          async function* slice(){
-            let offset=0;
-            for(const chunk of transfers.read(transfer)){
-              if(!await live())throw Error('Access revoked.');
-              const next=offset+chunk.length;
-              if(next>start&&offset<=end)yield chunk.subarray(Math.max(0,start-offset),Math.min(chunk.length,end-offset+1));
-              offset=next;if(offset>end)break;
-            }
-          }
-          try{await pipeline(Readable.from(slice()),res);}catch{res.destroy();}
+          if(!await allowed())return respond(403,{error:'File authorization changed.'});
+          res.writeHead(range.status,{...headers,...mediaHeaders(type,row.size,range)});
+          const chunks=transfers.read(transfer,range.start,range.end);
+          try{await pipeline(Readable.from(authorizedChunks(chunks,allowed)),res);}catch{res.destroy();}
           return;
         }
         if(url.searchParams.get('metadata')==='1'){
@@ -510,7 +501,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         }
         const {transfer,metadata}=committed(row);
         res.writeHead(200,{...headers,...fileDownloadHeaders(metadata.name,row.size)});
-        try{await pipeline(Readable.from(transfers.read(transfer)),res);}
+        try{await pipeline(Readable.from(authorizedChunks(transfers.read(transfer),allowed)),res);}
         catch{res.destroy();}
         return;
       }
