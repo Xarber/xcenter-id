@@ -1152,7 +1152,7 @@ function AccountWebApp(){
   else if(page==='mail-clients')content=<MailClients username={account.profile?.username}/>;
   else if(page==='mail')content=null;
   else if(page==='security')content=<><Security account={account} update={load} addPasskey={()=>passkey('add')}/><AccountActivity key={account.profile?.username}/></>;
-  else if(page==='support')content=<SupportPage/>;
+  else if(page==='support')content=<SupportPage offline={!!offline}/>;
   else if(page==='admin')content=account.admin?<AdminPage/>:<section className="xc-card xc-pad">{accountMessage('nfAdminRequired',"Administrator access is required.")}</section>;
   else if(page==='developer')content=<section className="xc-card xc-pad"><DeveloperPortal back={()=>{if(!navigateDashboard(new URL('/apps',location.origin)))window.location.assign('/apps');}}/></section>;
   else if(page==='apps')content=null;

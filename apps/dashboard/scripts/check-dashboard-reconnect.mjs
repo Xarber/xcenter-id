@@ -21,7 +21,10 @@ async function exercise(){
   const sha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
   const files=[0,1,2].map(n=>({id:folder.slice(0,-1)+(n+3),name:'Example '+n+'.jpg',size:bytes.length,sha256,libraryKind:'photos',created:Date.now()}));
   const expires=Date.now()+180000;
-  const account={id:owner,profile:{username:'synthetic',givenName:'Sample',surname:'Account',hasPicture:false},passkeys:[],emails:[]};
+  const account={id:owner,profile:{username:'synthetic',givenName:'Sample',surname:'Account',hasPicture:false},passkeys:[],emails:[],canReceiveMail:true,canSendMail:true,mailbox:'test@example.invalid'};
+  const mailId='98765432-5678-4123-8123-456789012345';
+  const message={id:mailId,subject:'Synthetic delivery',preview:'A message preview',size:10,
+    flags:['\\Seen'],from:'test@example.invalid',to:account.mailbox,received:1,folder:'Saved items',hasAttachments:false};
   const album={id:folder,name:'Album',size:bytes.length*3,kind:'photos'};
   let online=!sessionStorage.getItem('cold'),blocked=0,probes=0;
   Object.defineProperty(navigator,'onLine',{get:()=>online});
@@ -31,6 +34,11 @@ async function exercise(){
     if(!target.pathname.startsWith('/account/'))return transport(url,options);
     if(!online){blocked++;throw Error('offline');}
     const path=target.pathname.slice(9);
+    if(path==='inbox')return Response.json({folders:[{name:'INBOX',total:0,unread:0},{name:'Saved items',total:1,unread:0}],
+      messages:target.searchParams.get('folder')==='Saved items'?[message]:[],total:target.searchParams.get('folder')==='Saved items'?1:0,nextOffset:null});
+    if(path==='inbox/'+mailId+'/view')return Response.json({...message,text:'Saved letter',attachments:[]});
+    if(path==='support')return Response.json({requests:[{id:mailId,subject:'My ticket',reply:'Saved answer'}]});
+    if(path==='mail/aliases')return Response.json({aliases:[],premium:false});
     if(path==='file-container-preferences')return Response.json({showAll:true,developerRecords:false});
     if(path==='me'){probes++;return Response.json({account,sessionExpiresAt:expires});}
     if(path==='files'){
@@ -68,6 +76,19 @@ async function exercise(){
       await wait(path,()=>link()?.matches('[aria-current="page"]')&&location.pathname===path&&get('.xc-main h1'));
       await new Promise(resolve=>setTimeout(resolve,200));
       if(errors.length||!get('.xc-main h1'))throw Error(path+' '+errors.join(' '));
+      if(path==='/mail'){
+        const folderLink=()=>[...document.querySelectorAll('.xc-mail-folders button')].find(item=>item.textContent.includes('Saved items'));
+        (await wait('saved folder',folderLink)).click();
+        const open=await wait('custom folder message',()=>get('.xc-mail-row .xc-mail-open'));
+        if(!open.textContent.includes(message.subject))throw Error('wrong mail summary');
+        open.click();
+        await wait('saved message',()=>get('.xc-mail-body')?.textContent==='Saved letter');
+        if(!online&&(get('.xc-mail-reader-actions')||get('a[href^="/account/inbox/"]')))throw Error('offline message action');
+      }
+      if(path==='/support'){
+        await wait('support reply',()=>get('.xc-main').textContent.includes('Saved answer'));
+        if(!online&&get('.xc-main textarea'))throw Error('offline support mutation');
+      }
       if(path==='/settings'){
         const preference=get('.xc-container-setting-copy')?.parentElement.querySelector('input');
         if(!preference?.checked||preference.disabled===online)throw Error('Incorrect container preference');
@@ -145,7 +166,7 @@ chrome.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),55000);
 try{
   await result.promise;
-  console.log('Chrome passed mounted dashboard bulk download, offline photo paging, cold start, reconnect and sidebar navigation.');
+  console.log('Chrome passed mounted dashboard bulk download, offline photo paging, cold start, reconnect, custom mailbox and sidebar navigation.');
 }finally{
   clearTimeout(timer);
   chrome.kill();

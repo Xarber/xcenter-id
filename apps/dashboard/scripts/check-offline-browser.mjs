@@ -45,6 +45,23 @@ async function exercise(){
     listing=>storage.saveWebFileIndex(owner,listing),()=>true,async()=>{});
   await storage.downloadOfflineTrack(owner,folder,id,new AbortController().signal,()=>{},'file');
   await storage.downloadOfflineTrack(owner,folder,song,new AbortController().signal,()=>{},'music');
+  const mailId=crypto.randomUUID();
+  const custom='Travel & family';
+  window.fetch=async url=>{
+    if(url.startsWith('/account/inbox?'))return Response.json({
+      folders:[{name:custom,total:1,unread:1}],messages:[{id:mailId,subject:'A message',received:1,folder:custom,
+        size:33,flags:[],preview:'A local saved summary'}],total:1,nextOffset:null});
+    if(url==='/account/support')return Response.json({requests:[{id:mailId,subject:'Hello',text:'hidden',reply:'Thanks'}]});
+    throw Error('unexpected network request');
+  };
+  await api('inbox?folder='+encodeURIComponent(custom));
+  await api('support');
+  for(let n=0;n<40;n++){
+    if(await storage.readWebDashboardRead(owner,owner+'/screen/support')&&
+      await storage.readWebMailbox(owner,'inbox?folder=*'))break;
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  window.fetch=async()=>{calls++;throw Error('offline network request');};
   const count=calls;
   setServiceUnavailable(true);
   const music=await storage.offlineMusicSource(owner,folder,song);
@@ -136,6 +153,10 @@ async function coldStart(){
   if(!navigator.serviceWorker.controller)throw Error('Missing worker on navigation');
   setServiceUnavailable(true);
   const session=await api('me');
+  const messages=await api('inbox?folder=Travel+%26+family&filter=unread&q=Local');
+  if(messages.total!==1||messages.messages[0].subject!=='A message')throw Error('Saved custom mailbox search missing');
+  const reply=(await api('support')).requests[0];
+  if(reply.reply!=='Thanks'||'text' in reply)throw Error('Unsafe or missing support history');
   const picture=new Image();
   picture.src=session.account.profile.avatar;
   await picture.decode();
@@ -152,7 +173,7 @@ async function coldStart(){
   if((await api('me',undefined,'GET',undefined,true)).account.name!=='Refreshed')throw Error('Probe failed');
 }
 
-const allowed=['offline-copy-refresh','account-locale.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
+const allowed=['offline-mail-index','offline-mail-index.ts','offline-copy-refresh','account-locale.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
 const shell=await mkdtemp(join(tmpdir(),'xid-worker-'));
 await mkdir(join(shell,'assets'));
 for(const name of allowed){
@@ -204,7 +225,7 @@ browser.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),20000);
 try{
   await result.promise;
-  console.log('Chrome passed: worker navigation, cached avatar, offline reads, mutation rejection, reconnect probe, offline index, file bytes, workbook, isolation, expiry and protection purge, outbox replay, trusted key reopen and removal.');
+  console.log('Chrome passed: worker navigation, cached avatar, custom mailbox search, Support, offline reads, mutation rejection, reconnect probe, offline index, file bytes, workbook, isolation, expiry and protection purge, outbox replay, trusted key reopen and removal.');
 }finally{
   clearTimeout(timer);
   server.close();

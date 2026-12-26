@@ -154,6 +154,27 @@ export async function migrateOfflineVault(owner:string,passphrase:string){
 const listingKey=(owner:string,folder:string|null)=>owner+'/'+(folder??'root');
 const listingAAD=(key:string)=>new TextEncoder().encode('xid-file-index-v1:'+key);
 
+import {mailIndexKey,legacyMailboxPath,offlineMailbox,type EditIndex,type MailIndex} from './offline-mail-index';
+export async function readWebMailbox(owner:string,path:string){
+  const index=await readWebDashboardRead(owner,owner+'/screen/'+mailIndexKey) as MailIndex|null;
+  if(index)return offlineMailbox(index,path);
+  return legacyMailboxPath(path)?readWebDashboardRead(owner,owner+'/screen/'+path):null;
+}
+export async function updateWebMailbox(owner:string,edit:EditIndex){
+  const key=owner+'/screen/'+mailIndexKey;
+  // A second tab may have received a fresher page during encryption.
+  for(let attempt=0;attempt<3&&owner===selectedOwner&&offlineSessionExpiry(owner);attempt++){
+    let version:string|undefined;
+    const saved=await readWebDashboardRead(owner,key,value=>{version=value;}) as MailIndex|null;
+    if(version===undefined)return;
+    const next=edit(saved);
+    if(!next||next===saved)return;
+    try{await saveWebDashboardRead(owner,key,next,version);return;}
+    catch(error){if(!(error instanceof CacheVersionConflict)||attempt===2)throw error;}
+  }
+}
+class CacheVersionConflict extends Error {}
+
 export async function saveWebFileIndex(owner:string,listing:OfflineDirectory){
   const {reconcileDirectory}=await import('./offline-file-index');
   const {markChangedCopies}=await import('./offline-copy-refresh');
@@ -187,7 +208,7 @@ export async function saveWebDashboardRead(owner:string,id:string,value:unknown,
     const current=await result(table.get(id));
     if(expected!==listingVersion(current)){
       await done;
-      throw new Error('Another window changed the offline draft. Reopen the file before saving.');
+      throw new CacheVersionConflict('Another window changed the offline draft. Reopen the file before saving.');
     }
   }
   table.put({owner,encrypted,iv,epoch:key.epoch},id);

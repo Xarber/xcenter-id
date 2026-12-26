@@ -81,8 +81,20 @@ export async function readNativeDashboardRead(owner:string,token:string,path:str
   }
   // Existing outbox and index entries predate sealed snapshots. They are
   // replaced on the next save, without racing a newer network response.
-  if(path.endsWith('/view')||path.startsWith('preview/'))return null;
+  if(path===mailIndexKey||path==='support'||path.endsWith('/view')||path.startsWith('preview/'))return null;
   return JSON.parse(raw);
+}
+
+import {mailIndexKey,legacyMailboxPath,offlineMailbox,type EditIndex,type MailIndex} from './offline-mail-index';
+export async function readNativeMailbox(owner:string,token:string,path:string){
+  const index=await readNativeDashboardRead(owner,token,mailIndexKey) as MailIndex|null;
+  if(index)return offlineMailbox(index,path);
+  return legacyMailboxPath(path)?readNativeDashboardRead(owner,token,path):null;
+}
+export async function updateNativeMailbox(owner:string,token:string,edit:EditIndex){
+  const saved=await readNativeDashboardRead(owner,token,mailIndexKey) as MailIndex|null;
+  const next=edit(saved);
+  if(next&&next!==saved)await saveNativeDashboardRead(owner,token,mailIndexKey,next);
 }
 
 export async function saveNativeFileIndex(owner:string,token:string,listing:OfflineDirectory){

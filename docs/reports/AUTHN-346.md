@@ -115,3 +115,7 @@ Both clients use the live document page limits, UTF-8 byte accounting and a sepa
 ### 21 December · replacement session
 
 The earlier token replacement gap is addressed in source. Tests exercise full copy, interrupted publication and retry, disk failure, damaged chunks, concurrent enqueue, identity rejection and unknown commit outcomes. The full dashboard suite passed 164 tests and the dashboard type check and isolated browser storage test passed. Mobile OS secure storage interruption, account recovery on a physical device and transfer of a large real queue still require installed clients. The migration copies pending data only after authenticated identity equality. It never uses matching profile names as authorization.
+
+## 26 December 2026 · Mail and Support
+
+The dashboard type check and 199 tests passed on macOS, including long multilingual senders and previews, partial pages, filtering, move and flag updates, deletion and Support field selection. Both Chrome exercises passed. The service worker test recovered a custom mailbox and Support offline. The mounted dashboard navigated into Mail on a cold offline launch, selected a saved message and reconnected. These were synthetic fixtures. On-device encrypted storage, native backgrounding and cross-device mailbox refresh are unverified. See [retention and access boundaries](../OFFLINE_MUSIC.md#mail-and-support).

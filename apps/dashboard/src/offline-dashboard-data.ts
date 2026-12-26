@@ -1,6 +1,7 @@
 import {accountMessage} from './account-locale.ts';
+import {mailQuery} from './offline-mail-index.ts';
 const readableSections=new Set([
-  'me','file-container-preferences','activity','tracked-items','calendar','contacts','devices','connected-apps','apps','data-grants','friends','friends/records',
+  'me','file-container-preferences','activity','support','tracked-items','calendar','contacts','devices','connected-apps','apps','data-grants','friends','friends/records',
   'files/shared','profile/visibility','username-change','mail/clients','mail/aliases','dav-accounts'
 ]);
 
@@ -9,15 +10,19 @@ const permissionPage=/^(?:connected-apps\/[a-zA-Z0-9_-]{1,100}\/permissions|app-
 export function canCacheDashboardRead(path:string){
   if(contactPhoto.test(path)||permissionPage.test(path)||readableSections.has(path)||/^app-backups\/[a-zA-Z0-9_-]{1,100}$/.test(path))return true;
   if(/^inbox\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/view$/.test(path))return true;
-  if(!path.startsWith('inbox?')||path.length>320)return false;
-  const query=new URLSearchParams(path.slice(6));
-  const folder=query.get('folder')??'INBOX';
-  const offset=query.get('offset')??'0';
-  return /^(INBOX|Sent|Archive|Drafts|Trash|Junk)$/i.test(folder)&&
-    /^(0|50|100)$/.test(offset)&&!query.get('q');
+  return mailQuery(path)?.q==='';
 }
 
 export function sanitizeDashboardRead(path:string,result:unknown){
+  if(path==='support'){
+    const rows=(result as {requests?:unknown[]})?.requests;
+    if(!Array.isArray(rows))return null;
+    return {requests:rows.slice(0,30).flatMap(row=>{
+      const {id,subject,reply}=(row??{}) as Record<string,unknown>;
+      return typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)&&typeof subject==='string'&&
+        (reply===null||typeof reply==='string')?[{id,subject:subject.slice(0,500),reply:reply?.slice(0,10000)??null}]:[];
+    })};
+  }
   if(contactPhoto.test(path)){
     const {tag,photo}=(result??{}) as {tag?:unknown;photo?:unknown};
     return typeof tag==='string'&&/^"[0-9a-f]{64}"$/.test(tag)&&typeof photo==='string'&&photo.length<=45000&&
