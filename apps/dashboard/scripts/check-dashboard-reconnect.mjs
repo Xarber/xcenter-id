@@ -26,6 +26,9 @@ async function exercise(){
   const message={id:mailId,subject:'Synthetic delivery',preview:'A message preview',size:10,
     flags:['\\Seen'],from:'test@example.invalid',to:account.mailbox,received:1,folder:'Saved items',hasAttachments:false};
   const album={id:folder,name:'Album',size:bytes.length*3,kind:'photos'};
+  const now=new Date(),date=[now.getFullYear(),now.getMonth()+1,now.getDate()].map(x=>String(x).padStart(2,'0')).join('');
+  const tasks=['Pick up prints','Reserve a seat'].map((title,i)=>({title,completed:false,due:date,id:i+'.ics',tag:'"draft"'}));
+  const applied=new Set(),posts=[];
   let online=!sessionStorage.getItem('cold'),blocked=0,probes=0;
   Object.defineProperty(navigator,'onLine',{get:()=>online});
   const transport=window.fetch.bind(window);
@@ -37,6 +40,18 @@ async function exercise(){
     if(path==='inbox')return Response.json({folders:[{name:'INBOX',total:0,unread:0},{name:'Saved items',total:1,unread:0}],
       messages:target.searchParams.get('folder')==='Saved items'?[message]:[],total:target.searchParams.get('folder')==='Saved items'?1:0,nextOffset:null});
     if(path==='inbox/'+mailId+'/view')return Response.json({...message,text:'Saved letter',attachments:[]});
+    if(path==='reminders'){
+      if(options?.method==='POST'){
+        const data=JSON.parse(options.body),entry=tasks.find(t=>t.id===data.id);
+        if(data.owner!==owner||!entry||data.action!=='update'||data.tag!=='"draft"'||
+          !data.completed||!data.operation||applied.has(data.operation))return Response.json({error:'Invalid task.'},{status:412});
+        applied.add(data.operation);
+        entry.completed=true;
+        entry.tag='"confirmed"';
+        posts.push(data);
+      }
+      return Response.json({owner,items:tasks});
+    }
     if(path==='support')return Response.json({requests:[{id:mailId,subject:'My ticket',reply:'Saved answer'}]});
     if(path==='mail/aliases')return Response.json({aliases:[],premium:false});
     if(path==='file-container-preferences')return Response.json({showAll:true,developerRecords:false});
@@ -97,6 +112,23 @@ async function exercise(){
       if(/could not load|open this page while connected|something went wrong|unexpected error/i.test(body))throw Error(path+' '+body.slice(-440));
     }
   }
+  const checkbox=title=>get('.xc-main [role="checkbox"][aria-label="'+title+'"]');
+  const checked=title=>checkbox(title)?.getAttribute('aria-checked')==='true';
+  const synced=()=>!get('.xc-main')?.textContent.includes('Waiting to sync');
+  if(location.pathname==='/calendar'&&sessionStorage.getItem('drafts')){
+    await wait('offline restart',()=>document.body?.innerText.includes('Offline ·'));
+    await wait('restored reminders',()=>tasks.every(t=>checked(t.title))&&!synced());
+    if(blocked)throw Error('Network attempt on cold start with offline reminders.');
+    online=true;
+    window.dispatchEvent(new Event('online'));
+    await wait('replayed both edits',()=>posts.length===2&&synced()&&tasks.every(t=>checked(t.title)));
+    if(location.pathname!=='/calendar'||applied.size!==2||posts[0].id===posts[1].id)throw Error('Lost selection or duplicate replay');
+    online=false;
+    window.dispatchEvent(new Event('offline'));
+    await wait('checked state persists',()=>document.body?.innerText.includes('Offline ·')&&tasks.every(t=>checked(t.title))&&synced());
+    if(blocked||errors.length)throw Error('Offline reminder errors '+blocked+' '+errors.join(' '));
+    return;
+  }
   if(online){
     await wait('online grid',()=>get('.xc-photo-tile img'));
     (await button('Select')).click();
@@ -131,7 +163,19 @@ async function exercise(){
   window.dispatchEvent(new Event('offline'));
   await wait('offline again',()=>document.body?.innerText.includes('Offline ·'));
   await visitSidebar();
-  if(blocked)throw Error('Uncached account requests '+blocked);
+  get('.xc-side nav a[href="/calendar"]').click();
+  for(const {title} of tasks){
+    const toggle=await wait('cached checkbox '+title,()=>{
+      const el=checkbox(title);
+      return el&&el.getAttribute('aria-disabled')!=='true'&&el;
+    });
+    toggle.click();
+    await wait('offline check '+title,()=>checked(title)&&!synced());
+  }
+  if(blocked||posts.length)throw Error('Uncached account requests '+blocked);
+  sessionStorage.setItem('drafts','1');
+  location.reload();
+  return new Promise(()=>{});
 }
 
 const result=Promise.withResolvers();
@@ -148,7 +192,7 @@ const server=createServer(async(req,res)=>{
     // The test injects a second script on reload. Test actual shell caching
     // separately with the unmodified signed export in capture-release-web.py.
     if(url.pathname==='/service-worker.js')return res.writeHead(404).end();
-    const page=url.pathname==='/files';
+    const page=url.pathname==='/files'||url.pathname==='/calendar';
     const upstream=await fetch(page?url.origin:url,{redirect:'error'});
     res.setHeader('content-type',upstream.headers.get('content-type')||'application/octet-stream');
     if(!page)return res.end(Buffer.from(await upstream.arrayBuffer()));
@@ -166,7 +210,7 @@ chrome.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),55000);
 try{
   await result.promise;
-  console.log('Chrome passed mounted dashboard bulk download, offline photo paging, cold start, reconnect, custom mailbox and sidebar navigation.');
+  console.log('Chrome passed mounted dashboard bulk download, offline photo paging, cold start, reconnect, custom mailbox, sidebar navigation and offline reminders replay after restart.');
 }finally{
   clearTimeout(timer);
   chrome.kill();

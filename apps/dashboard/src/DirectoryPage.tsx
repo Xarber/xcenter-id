@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import CalendarReminders from './CalendarReminders';
+import CalendarSectionHeading from './CalendarSectionHeading';
+import {useReminders,type DirectorySession} from './use-reminders';
 import EventSchedule,{frequency} from './EventSchedule';
 import {parseDate,canSchedule,eventDates,stamp,lastDay} from './directory-event';
 import {Ionicons} from '@expo/vector-icons';
@@ -41,14 +44,15 @@ function dateLabel(value:string){
   return date.toLocaleString(accountLocale(),{dateStyle:'medium',...(hour?{timeStyle:'short' as const}:{})});
 }
 
-export default function DirectoryPage({kind,colors,request,cached,offline,navigation}:{
+export default function DirectoryPage({kind,colors,request,cached,offline,navigation,owner,outbox}:DirectorySession&{
   navigation?:ContactStack;
   kind:'calendar'|'contacts';colors:{ink:string;muted:string;line:string};
-  cached:(kind:string)=>Promise<any>;request:(path:string,data?:object,method?:string)=>Promise<any>;offline:boolean;
 }){
   const [items,setItems]=useState<Entry[]>();
   const calendar=kind==='calendar';
   const contacts=useContactNavigation(!calendar,navigation);
+  const reminders=useReminders(calendar&&contacts.active,{owner,outbox,cached,request,offline});
+  const [editingTask,editTask]=useState(false);
   const contact=contacts.current;
   const portrait=useContactPortraits(contacts.active&&!calendar?items:undefined,offline,cached,request,contact?.id);
   const [pending,setPending]=useState(true);
@@ -145,7 +149,7 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
       if(!remove&&calendar&&draft.start&&draft.end&&draft.end<=draft.start&&canSchedule(draft))throw Error(accountMessage('dirEndAfter','Choose an end after the start.'));
       if(!remove&&!completeFields(draft,baseline.current))throw Error(accountMessage('dxInvalid','Complete each field, give custom fields a label and use full web addresses.'));
       const previous=baseline.current?.id?baseline.current:undefined;
-      const data:Record<string,unknown>={action:remove?'delete':draft.id?'update':'create',id:draft.id||undefined,tag:draft.tag};
+      const data:Record<string,unknown>={owner,action:remove?'delete':draft.id?'update':'create',id:draft.id||undefined,tag:draft.tag};
       if(!remove){
         Object.assign(data,detailPatch(draft,previous));
         for(const field of ['title','location','email','phone','company','notes'] as const)if(draft[field]!==previous?.[field])data[field]=draft[field];
@@ -261,7 +265,10 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
             onPress={()=>choose(date)} style={{flex:1,alignItems:'center',justifyContent:'center',height:42}}>
             <View style={{alignItems:'center',justifyContent:'center',width:40,maxWidth:'100%',height:40,borderRadius:20,backgroundColor:selected?accent:'transparent'}}>
             <Text style={{fontWeight:'600',color:selected?'white':ink}}>{n}</Text>
-            {view.days.has(localDay(date))&&<View style={{position:'absolute',bottom:3,width:5,height:5,borderRadius:3,backgroundColor:selected?'white':accent}}/>}
+            <View style={{position:'absolute',bottom:3,flexDirection:'row',gap:2}}>
+              {view.days.has(localDay(date))&&<View style={{width:5,height:5,borderRadius:3,backgroundColor:selected?'white':accent}}/>}
+              {reminders.dates.has(localDay(date))&&<View style={{width:5,height:5,borderRadius:3,backgroundColor:selected?'#edceff':'#a375e4'}}/>}
+            </View>
             </View>
           </Pressable>;
         })}
@@ -324,13 +331,16 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
         <View style={{...row,flexWrap:'wrap'}}>{button(accountMessage('cancel','Cancel'),()=>ask(false))}{button(accountMessage('dirDelete','Delete'),()=>save(true),false,true)}</View></>:
         <View style={{...row,flexWrap:'wrap'}}>{!!draft.id&&button(accountMessage('dirDelete','Delete'),()=>ask(true),false,true)}<View style={{flex:1}}/>{button(accountMessage('cancel','Cancel'),()=>closeEditor())}{button(accountMessage('dirSave','Save'),()=>save(),true)}</View>}
     </View>:<>
+      {!editingTask&&<>
       <View style={row}><TextInput value={query} onChangeText={setQuery} accessibilityLabel={search} placeholder={search}
         placeholderTextColor={muted} style={{flex:1,minWidth:0,padding:12,borderWidth:1,borderRadius:12,borderColor:line,color:ink}}/>
-        {!offline&&!pending&&button(calendar?accountMessage('dirAddEvent','+ Event'):accountMessage('dirAddContact','+ Contact'),add,true)}</View>
+        {!calendar&&!offline&&!pending&&button(accountMessage('dirAddContact','+ Contact'),add,true)}</View>
       {pending&&<ActivityIndicator/>}
       {calendar&&!query.trim()&&<Text accessibilityRole="header" style={{color:ink,fontWeight:'700',fontSize:17}}>
         {day.toLocaleDateString(accountLocale(),{weekday:'long',day:'numeric',month:'long'})}
       </Text>}
+      {calendar&&<CalendarSectionHeading colors={colors} icon="calendar-outline" title={accountMessage('todoEvents','Events')}
+        label={accountMessage('dirAddEvent','+ Event')} add={!offline&&!pending?add:undefined}/>}
       {visible?.length===0&&<Text style={{color:muted}}>{query?accountMessage('noMatches','No results'):calendar?accountMessage('dirNoEvents','No events on this day'):accountMessage('dirNoContacts','No contacts yet')}</Text>}
       {visible?.map((item,i)=><View key={item.id+'-'+item.start}>
         {!calendar&&(!i||letter(visible[i-1])!==letter(item))&&
@@ -356,6 +366,9 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
           style={{paddingHorizontal:9,paddingVertical:4,backgroundColor:'#657fd626',color:ink,fontWeight:'600',borderRadius:16}}>+{additionalMethods(item)}</Text>}
         <Ionicons name="chevron-forward" color={muted} size={18}/>
       </Pressable></View>)}
+      </>}
+      {calendar&&<CalendarReminders model={reminders} colors={colors} day={day} query={query}
+        editing={editTask} choose={date=>{setQuery('');choose(date);}}/>}
     </>}
     </View>
   </View>;

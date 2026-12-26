@@ -45,6 +45,8 @@ Use the discovery document's `userinfo_endpoint` after sign-in. Check that UserI
 
 ## Calendars and contacts
 
+Use `user.dav.collections()` or `listDavCollections()` to identify allowed collections by `component`. Calendar events (`VEVENT`) and reminders (`VTODO`) use separate collection IDs and grants with the same calendar scopes. Read or write only the selected collection. If `component` is missing, never assume task support. An event’s `VALARM` controls its alert. Use `VTODO` for a checkable task. Keep task UIDs, alarms, time zones, recurrence details, extended fields and the current ETag when editing a complete `.ics` document.
+
 Request the specific calendar or contacts read/write scope your app needs. The user must also choose which DAV collections to share in X-Center ID Settings. Use the delegated SDK and the current resource ETag for writes. Friend-to-contact links remain private to the account or device. See the [DAV contract](https://github.com/Xarber/xcenter-id/blob/testing/docs/DAV.md).
 
 ## Account-holder access to app files

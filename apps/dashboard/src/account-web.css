@@ -1349,3 +1349,9 @@ button.xc-now-playing:focus-visible {
 .xc-web-update>div{flex:1 1 17rem;min-width:0;overflow-wrap:anywhere}
 .xc-web-update p{font-size:.9rem;margin:.18rem 0 0;color:var(--muted)}
 .xc-web-update>button{margin-inline-start:auto}
+.xc-reminder-check{display:grid;place-items:center;min-height:48px;width:44px;flex-shrink:0;border:0;padding:0;border-radius:12px;background:transparent}
+.xc-reminder-check>span{display:grid;place-items:center;width:23px;height:23px;border:2px solid;border-radius:50%;color:#fff}
+@media (prefers-reduced-motion:no-preference){
+ .xc-reminder-check>span{transition:background-color .16s,border-color .16s,transform .12s}
+ .xc-reminder-check:active:enabled>span{transform:scale(.88)}
+}

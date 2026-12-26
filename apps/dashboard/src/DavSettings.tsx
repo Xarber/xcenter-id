@@ -3,7 +3,7 @@ import {useCallback} from 'react';
 import {Pressable,Switch,Text,View} from 'react-native';
 import type {DashboardTheme} from './native-surfaces';
 import {nativeReauthenticate,nativeRequest} from './native-account';
-import {useDavSettings} from './dav-settings';
+import {collectionLabel,useDavSettings} from './dav-settings';
 
 export default function DavSettings({token,colors}:{
   token:string;colors:Pick<DashboardTheme,'ink'|'muted'|'accent'|'line'|'danger'>;
@@ -22,7 +22,7 @@ export default function DavSettings({token,colors}:{
   return <View style={{gap:10}}>
     <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{accountMessage('uiCalendarAndContactsAccess',"Calendar and Contacts access")}</Text>
     {dav.entries.map(entry=><View key={entry.id}>
-      <Text style={{color:colors.ink,fontWeight:'700'}}>{entry.label}</Text>
+      <Text style={{color:colors.ink,fontWeight:'700'}}>{collectionLabel(entry)}</Text>
       <Text style={{color:colors.muted}}>{entry.kind==='caldav'?'CalDAV':'CardDAV'} · {entry.enabled?accountMessage('uiEnabled',"Enabled"):accountMessage('uiDisabled',"Disabled")}</Text>
       <View style={{flexDirection:'row',flexWrap:'wrap'}}>
         {action(accountMessage('uiAppAccess',"App access"),()=>void dav.showGrants(entry))}

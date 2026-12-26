@@ -1,13 +1,14 @@
 import {identityDomain} from './service-domains.ts';
 import TrackedItems from './TrackedItems';
 import {flush} from './pending-uploads';
+import {flushReminders} from './pending-reminders';
 import {flushEdits} from './pending-edits';
 import {offlineEditsSynced} from './offline-edit-events';
 import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
 import DirectoryPage from './DirectoryPage';
 import {MapPin as ItemPin,CalendarDays,ContactRound} from 'lucide-react';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
-import {offlineSessionExpiry,offlineVaultOwner} from './offline-music.web';
+import {webUploadStore,offlineSessionExpiry,offlineVaultOwner} from './offline-music.web';
 import WebBuildRevision,{WebUpdateNotice} from './WebBuildRevision';
 import {clearOfflineTracks} from './offline-music.web';
 import OfflineDownloadsHome,{OfflineVaultSettings} from './OfflineDownloadsHome.web';
@@ -94,7 +95,7 @@ const titles:Record<string,[string,string]> = {
   get permissions():[string,string]{return [accountMessage('permissions','Permissions'),accountMessage('shPermissionsSummary','Choose what your apps can access.')];},
   get storage():[string,string]{return [accountMessage('storage','Data usage'),accountMessage('shStorageSummary','Review storage used by your account files.')];},
   get items():[string,string]{return [accountMessage('trackedItems','Tracked items'),accountMessage('itemsSummary','Find your items and manage sharing and alerts.')];},
-  get calendar():[string,string]{return [accountMessage('calendar','Calendar'),accountMessage('shCalendarSummary','Upcoming and past events')];},get contacts():[string,string]{return [accountMessage('contacts','Contacts'),accountMessage('shContactsSummary','Your address book')];},
+  get calendar():[string,string]{return [accountMessage('calendar','Calendar'),accountMessage('shCalendarSummary','Events and reminders')];},get contacts():[string,string]{return [accountMessage('contacts','Contacts'),accountMessage('shContactsSummary','Your address book')];},
   get friends():[string,string]{return [accountMessage('friends','Friends'),accountMessage('friendsSummary','Manage invitations and shared files.')];},
   get files():[string,string]{return [accountMessage('shFilesTitle','File browser'),accountMessage('shFilesSummary','Upload, download and manage files stored in your account.')];},
   get mail():[string,string]{return [accountMessage('mail','Mail'),accountMessage('shMailSummary','Manage your X-Center mailbox.')];},
@@ -550,6 +551,10 @@ function AccountWebApp(){
     async function replay(){
       if(!live||!owner||webOffline()||offlineVaultOwner()!==owner)return;
       const {webUploadStore}=await import('./offline-music.web');
+      void flushReminders(owner,webUploadStore(owner),(path,data)=>{
+        if(!live||webOffline()||offlineVaultOwner()!==owner)throw new Error('Account changed.');
+        return api(path,data);
+      }).catch(()=>{});
       const result=await flush(owner,webUploadStore(owner),(...args)=>{
         if(!live||offlineVaultOwner()!==owner)throw new Error('Account changed.');
         return api(...args);
@@ -1142,7 +1147,7 @@ function AccountWebApp(){
   </>;
   else if(page==='permissions')content=<PermissionsPage client={permissionClient} offline={!!offline}/>;
   else if(page==='devices')content=null;
-  else if(page==='calendar'||page==='contacts')content=<section className="xc-card xc-pad"><DirectoryPage key={account.id+page} kind={page} offline={offline} cached={async path=>(await import('./offline-music.web')).readWebDashboardRead(account.id!,account.id+'/screen/'+path)} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)'}}/></section>;
+  else if(page==='calendar'||page==='contacts')content=<section className="xc-card xc-pad"><DirectoryPage owner={account.id!} outbox={offlineSessionExpiry(account.id!)?()=>webUploadStore(account.id!):undefined} key={account.id+page} kind={page} offline={offline} cached={async path=>(await import('./offline-music.web')).readWebDashboardRead(account.id!,account.id+'/screen/'+path)} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)'}}/></section>;
   else if(page==='items')content=<TrackedItems key={account.id} offline={!!offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>;
   else if(page==='friends')content=<FriendsPage/>;
   else if(page==='files'||page==='storage')content=<FilesPage

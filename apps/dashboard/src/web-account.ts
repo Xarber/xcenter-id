@@ -1,4 +1,4 @@
-import {messageCacheQueue,changedPortrait,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {directoryCache,messageCacheQueue,changedPortrait,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {mailChange,mailQuery,mergeMailbox,forgetMailRows} from './offline-mail-index';
 import {offlineFilesPage} from './offline-file-index';
 
@@ -17,10 +17,12 @@ export class AccountApiError extends Error {
 
 const messages=messageCacheQueue();
 const portraits=messageCacheQueue();
+const directory=directoryCache();
 export async function api(path:string, payload?:object, method = payload ? 'POST' : 'GET', signal?:AbortSignal,probe=false) {
   const revision=messages.revision(),portraitRevision=portraits.revision();
+  const directorySave=directory(path,method);
   const cacheRead=(method==='GET'||method==='PUT'&&path.startsWith('connected-apps/'))&&canCacheDashboardRead(path)||
-    method==='POST'&&['file-container-preferences','calendar','contacts'].includes(path);
+    method==='POST'&&['file-container-preferences','calendar','reminders','contacts'].includes(path);
   if(probe&&(path!=='me'||method!=='GET'||payload))throw new Error(requiresConnection());
   if(webOffline()&&!probe){
     if(method!=='GET')throw new Error(requiresConnection());
@@ -62,6 +64,7 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
     const patch=mailChange(path,payload,result.updated);
     if(patch)await messages.remove(()=>import('./offline-music.web').then(cache=>cache.updateWebMailbox(offlineBefore,patch)));
   }
+  if(directorySave&&result?.owner&&offlineBefore&&result.owner!==offlineBefore)throw new AccountApiError(403,{error:'Sign in again.'});
   const photos=changedPortrait(path,method,payload);
   if(offlineBefore&&photos.length)await portraits.remove(()=>import('./offline-music.web').then(cache=>cache.forgetWebMessages(offlineBefore,photos)));
   if(path==='files/secure/configure'&&payload&&'folder' in payload&&typeof payload.folder==='string'){
@@ -82,7 +85,8 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
         if(path.startsWith('inbox?'))await cache.updateWebMailbox(offlineBefore,index=>mergeMailbox(index,path,result));
         else await cache.saveWebDashboardRead(offlineBefore,offlineBefore+'/screen/'+path,value);
       };
-      if(path.startsWith('contacts/photo/'))void portraits.save(portraitRevision,save);
+      if(directorySave&&value)await directorySave(save);
+      else if(path.startsWith('contacts/photo/'))void portraits.save(portraitRevision,save);
       else if((path.endsWith('/view')||path.startsWith('inbox?')))void messages.save(revision,save);
       else void save().catch(()=>{});
     }

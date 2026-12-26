@@ -1,7 +1,7 @@
 import {accountMessage} from './account-locale.ts';
 import {mailQuery} from './offline-mail-index.ts';
 const readableSections=new Set([
-  'me','file-container-preferences','activity','support','tracked-items','calendar','contacts','devices','connected-apps','apps','data-grants','friends','friends/records',
+  'me','file-container-preferences','activity','support','tracked-items','calendar','reminders','contacts','devices','connected-apps','apps','data-grants','friends','friends/records',
   'files/shared','profile/visibility','username-change','mail/clients','mail/aliases','dav-accounts'
 ]);
 
@@ -14,6 +14,10 @@ export function canCacheDashboardRead(path:string){
 }
 
 export function sanitizeDashboardRead(path:string,result:unknown){
+  if(path==='calendar'||path==='reminders'||path==='contacts'){
+    const {items}=(result??{}) as {items?:unknown[]};
+    return Array.isArray(items)?{items}:null;
+  }
   if(path==='support'){
     const rows=(result as {requests?:unknown[]})?.requests;
     if(!Array.isArray(rows))return null;
@@ -80,8 +84,17 @@ export function deletedMessageViews(path:string,method:string,payload:unknown,st
     .map(id=>'inbox/'+id+'/view').filter(canCacheDashboardRead))];
 }
 
-// Serialise only message cache operations. A deletion invalidates requests
-// started before it and runs after writes already inside the storage bridge.
+// Each projection owns a separate queue. Replacing a snapshot invalidates
+// reads started before it and waits for writes already in the storage bridge.
+export function directoryCache(){
+  const pages=new Map(['calendar','reminders','contacts'].map(path=>[path,messageCacheQueue()]));
+  return (path:string,method:string)=>{
+    const queue=pages.get(path);
+    if(!queue)return;
+    const generation=queue.revision();
+    return (write:()=>Promise<unknown>)=>method==='POST'?queue.remove(write):queue.save(generation,write);
+  };
+}
 export function messageCacheQueue(){
   let generation=0;
   let pending=Promise.resolve();

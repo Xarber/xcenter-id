@@ -2,7 +2,13 @@ import {accountMessage,localizedProblem} from './account-locale.ts';
 import {useEffect,useState} from 'react';
 
 type Kind='caldav'|'carddav';
-export type DavEntry={id:string;kind:Kind;label:string;endpoint:string;enabled:boolean};
+export type DavEntry={id:string;kind:Kind;component?:'VEVENT'|'VTODO'|'VCARD';label:string;endpoint:string;enabled:boolean};
+export const collectionLabel=(entry:DavEntry)=>{
+  if(entry.component==='VTODO'&&entry.label==='Reminders')return accountMessage('todoHeading','Reminders');
+  if(entry.component==='VEVENT'&&entry.label==='Calendar')return accountMessage('calendar','Calendar');
+  if(entry.component==='VCARD'&&entry.label==='Contacts')return accountMessage('contacts','Contacts');
+  return entry.label;
+};
 export type DavAppGrant={client:string;name:string;canRead:boolean;canWrite:boolean;read:boolean;write:boolean};
 type Request=(path:string,data?:object,method?:string,signal?:AbortSignal)=>Promise<any>;
 const path='dav-accounts';

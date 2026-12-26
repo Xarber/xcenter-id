@@ -433,14 +433,15 @@ export async function offlineMusicQueue(owner:string,folder:string,kind:'music'|
 
 export function webUploadStore(owner:string){
   const key=(id:string)=>owner+'/outbox/'+id;
-  let revision:string|undefined;
-  const edits='pending-edits-v1';
+  const revisions=new Map<string,string>();
+  const tracked=(id:string)=>id==='pending-edits-v1'||id==='pending-reminders-v1';
   return {
     id:()=>crypto.randomUUID(),
-    get:(id:string)=>readWebDashboardRead(owner,key(id),id===edits?v=>{revision=v;}:undefined),
+    get:(id:string)=>readWebDashboardRead(owner,key(id),tracked(id)?v=>{revisions.set(id,v);}:undefined),
     put:(id:string,value:unknown)=>{
-      if(id===edits&&revision===undefined)throw Error('Open the offline drafts first.');
-      return saveWebDashboardRead(owner,key(id),value,id===edits?revision:undefined);
+      const revision=revisions.get(id);
+      if(tracked(id)&&revision===undefined)throw Error('Open the offline drafts first.');
+      return saveWebDashboardRead(owner,key(id),value,revision);
     },
     async remove(id:string){
       const db=await open();

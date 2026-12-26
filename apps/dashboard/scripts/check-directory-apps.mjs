@@ -26,6 +26,8 @@ async function exercise(language){
   // Keep fixtures inside the current month so the grid shows them.
   const shift=new Date().getDate()>25?-3:2;
   const state={
+    reminders:[{id:'card.ics',title:'Post a letter',due:ymd(at(0,12)),tag:'"1"',completed:false},
+      {id:'call.ics',title:'Call the studio',tag:'"2"',completed:false}],
     calendar:[{id:'standup.ics',tag:'"1"',title:'Team standup',start:utc(at(0,9)),end:utc(at(0,10)),location:'Room 4'},
       {id:'recurring.ics',title:'Design review',start:utc(at(-35,12)),end:utc(at(-35,13)),
         repeat:{rule:'FREQ=WEEKLY;INTERVAL=5;COUNT=2',added:[],excluded:[],overrides:[],incomplete:false}},
@@ -52,8 +54,8 @@ async function exercise(language){
       return Response.json({collection:book,links:Object.entries(state.links).map(([id,uid])=>({id,uid}))});
     }
     if(path==='friends')return Response.json({friends:[{id:alice,username:'alice'},{id:bob,username:'bob'}],requests:[]});
-    if((path==='calendar'||path==='contacts')&&method==='GET')return Response.json({items:state[path]});
-    if((path==='calendar'||path==='contacts')&&method==='POST'){
+    if(['calendar','reminders','contacts'].includes(path)&&method==='GET')return Response.json({items:state[path]});
+    if(['calendar','reminders','contacts'].includes(path)&&method==='POST'){
       const list=state[path],{action,...fields}=body;
       if(action==='create')list.push({...fields,id:'new-'+list.length,tag:'"1"'});
       else{
@@ -117,11 +119,43 @@ async function exercise(language){
     await wait('calendar loaded',()=>text().includes('Team standup'));
     expect('today shows its timed event',!text().includes('Trip to Rome'));
     const day=n=>controls().find(el=>el.textContent.trim()===String(n));
-    const dot=el=>[...el.querySelectorAll('div')].some(child=>getComputedStyle(child).position==='absolute'&&child.offsetWidth===5);
+    const dot=el=>[...el.querySelectorAll('div')].some(child=>getComputedStyle(child.parentElement).position==='absolute'&&child.offsetWidth===5);
     const today=new Date().getDate(),trip=at(shift,0).getDate(),plain=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28].find(n=>n!==today&&n!==trip);
     expect('the month grid selects today and dots event days',day(today)?.getAttribute('aria-pressed')==='true'&&day(plain)?.getAttribute('aria-pressed')==='false'&&dot(day(today))&&dot(day(trip))&&!dot(day(plain)));
     expect('calendar strings follow the language',!!findControl(t('Today','Heute'))&&!!findControl(t('+ Event','+ Termin')));
     fits('calendar');
+    const toggle=title=>main().querySelector('[role="checkbox"][aria-label="'+title+'"]');
+    await wait('reminders loaded',()=>toggle('Post a letter'));
+    expect('day view separates tasks from events',text().includes(t('Events','Termine'))&&text().includes(t('Reminders','Erinnerungen'))&&
+      text().indexOf('Team standup')<text().indexOf('Post a letter')&&!toggle('Team standup'));
+    const reminderPosts=()=>log.filter(r=>r.path==='reminders'&&r.method==='POST');
+    await wait('enabled reminder',()=>enabled(toggle('Post a letter')));
+    expect('web checkboxes support keyboard activation',toggle('Post a letter') instanceof HTMLButtonElement&&toggle('Post a letter').tabIndex===0);
+    toggle('Post a letter').click();
+    await wait('task completed',()=>toggle('Post a letter')?.getAttribute('aria-checked')==='true');
+    expect('complete sends a conditional patch',reminderPosts().at(-1)?.body.completed===true&&reminderPosts().at(-1).body.tag==='"1"');
+    toggle('Post a letter').click();
+    await wait('task reopened',()=>toggle('Post a letter')?.getAttribute('aria-checked')==='false');
+    expect('reopening uses a fresh tag',reminderPosts().at(-1).body.tag==='"2"'&&reminderPosts().at(-1).body.completed===false);
+    await open(t('No date','Ohne Datum'));
+    expect('undated reminders have their own disclosure',!!toggle('Call the studio'));
+    await press(t('+ Reminder','+ Erinnerung'));
+    await type(t('Reminder title','Titel der Erinnerung'),'Bring tickets');
+    await type(t('Notes','Notizen'),'Remember the seats');
+    fits('reminder editor');
+    await press(t('Save','Speichern'));
+    await wait('reminder created',()=>toggle('Bring tickets'));
+    expect('create uses selected date',reminderPosts().at(-1).body.due===ymd(at(0,0)));
+    await open('Bring tickets');
+    await type(t('Reminder title','Titel der Erinnerung'),'Bring passes');
+    await press(t('Save','Speichern'));
+    await wait('reminder edited',()=>toggle('Bring passes'));
+    await open('Bring passes');
+    await press(t('Delete','Löschen'));
+    expect('confirm removing a reminder',text().includes(t('Delete this reminder','Diese Erinnerung auf')));
+    await press(t('Delete','Löschen'));
+    await wait('reminder deleted',()=>!toggle('Bring passes')&&toggle('Post a letter'));
+    fits('reminders list');
     await open('Design review');
     expect('a later occurrence opens the series, with a scope warning',text().includes(t('Changes apply to the entire series.', 'Änderungen gelten für die gesamte Serie.')));
     await press(t('Delete','Löschen'));

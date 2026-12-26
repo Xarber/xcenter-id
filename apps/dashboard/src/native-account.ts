@@ -1,5 +1,5 @@
 import {identityOrigin} from './service-domains.ts';
-import {messageCacheQueue,changedPortrait,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {directoryCache,messageCacheQueue,changedPortrait,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {mailChange,mailQuery,mergeMailbox,forgetMailRows} from './offline-mail-index';
 import {offlineFilesPage} from './offline-file-index';
 
@@ -31,10 +31,12 @@ export class AccountRequestError extends Error {
 
 const messages=messageCacheQueue();
 const portraits=messageCacheQueue();
+const directory=directoryCache();
 export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal,onlineOnly=false) {
   const revision=messages.revision(),portraitRevision=portraits.revision();
+  const directorySave=directory(path,method);
   const cacheRead=(method==='GET'||method==='PUT'&&path.startsWith('connected-apps/'))&&canCacheDashboardRead(path)||
-    method==='POST'&&['file-container-preferences','calendar','contacts'].includes(path);
+    method==='POST'&&['file-container-preferences','calendar','reminders','contacts'].includes(path);
   const scoped=accountCache?.token===token?accountCache:undefined;
   if(offlineMode&&!onlineOnly){
     if(method!=='GET')throw new Error(requiresConnection());
@@ -80,6 +82,7 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
     const patch=mailChange(path,data,result.updated);
     if(patch)await messages.remove(()=>import('./native-offline-music').then(cache=>cache.updateNativeMailbox(scoped.owner,token,patch)));
   }
+  if(directorySave&&result?.owner&&scoped&&result.owner!==scoped.owner)throw new AccountRequestError(403,'Sign in again.');
   const photos=changedPortrait(path,method,data);
   if(scoped&&token&&photos.length)await portraits.remove(()=>import('./native-offline-music').then(cache=>cache.forgetNativeMessages(scoped.owner,token,photos)));
   if(path==='files/secure/configure'&&token&&scoped&&data&&'folder' in data&&typeof data.folder==='string'){
@@ -94,7 +97,8 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
       if(path.startsWith('inbox?'))await cache.updateNativeMailbox(scoped.owner,token,index=>mergeMailbox(index,path,result));
       else await cache.saveNativeDashboardRead(scoped.owner,token,path,value);
     };
-    if(value&&path.startsWith('contacts/photo/'))void portraits.save(portraitRevision,save);
+    if(directorySave&&value)await directorySave(save);
+    else if(value&&path.startsWith('contacts/photo/'))void portraits.save(portraitRevision,save);
     else if(value&&(path.endsWith('/view')||path.startsWith('inbox?')))void messages.save(revision,save);
     else if(value)void save().catch(()=>{});
   }

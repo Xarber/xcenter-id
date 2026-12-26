@@ -1,4 +1,4 @@
-# Calendar and contacts
+# Calendar, reminders and contacts
 
 ## Set up an external client
 
@@ -9,7 +9,7 @@ In X-Center ID, open **Settings → Internet Accounts** and create an app passwo
 | Calendar (CalDAV) | `https://id.xcenter.it/dav/calendar/` |
 | Contacts (CardDAV) | `https://id.xcenter.it/dav/contacts/` |
 
-Use the mail server and ports displayed in the same Settings panel for IMAP and SMTP. In Apple Internet Accounts, add CalDAV and CardDAV separately and enter their respective URLs. Each account has one hosted calendar and one hosted address book. The hosted DAV service supports discovery, listing, fetching, conditional writes and basic reports. Client-specific filters, advanced sync reports, Notes setup and real Apple client interoperability remain unverified or unsupported. Files are stored as encrypted iCalendar and vCard objects inside the account database, with a combined service limit of 2,000 objects or 64 MiB per account.
+Use the mail server and ports displayed in the same Settings panel for IMAP and SMTP. In Apple Internet Accounts, add CalDAV and CardDAV separately and enter their respective URLs. Each account has separate event and reminder collections and one hosted address book. The hosted DAV service supports discovery, listing, fetching, conditional writes and basic reports. The user confirmed iPhone calendar setup. Two-way reminder edits on a physical phone, other client-specific filters and Notes setup remain unverified or unsupported. Files are stored as encrypted iCalendar and vCard objects inside the account database, with a combined service limit of 2,000 objects or 64 MiB per account.
 
 ## Hosted collections
 
@@ -37,6 +37,10 @@ Writes return `{ok:true,etag}`. A conflict returns 409 and requires fetching the
 
 ## Reminders in Calendar
 
+Select a date in **Calendar**. Under **Events**, your appointments keep their times and locations. Use the round checkbox under **Reminders** to complete or reopen a task. Select the title to edit it or **+ Reminder** to add one. The selected day is the default. Turn off **Due date** to move an item to **No date**. Add a time when needed. Search finds tasks across dates. A second dot in the grid shows unfinished tasks.
+
+A previously opened calendar can queue reminder edits without a connection. Encrypted drafts are bound to the account, move only when the same account signs back in and sync on reconnect. A remote edit takes priority when the tag changes. The device retains the unsent version for review and copying until the user explicitly discards it. See `CalendarReminders.tsx`, `use-reminders.ts` and `pending-reminders.ts` in the dashboard.
+
 The CalDAV home advertises separate event and task collections. Discover them by component type, never by the display label or an assumed collection order.
 
 | Collection | CalDAV path | App collection component |
@@ -46,7 +50,7 @@ The CalDAV home advertises separate event and task collections. Discover them by
 
 Both accept the same Internet Accounts credential. Each has a separate sync cursor, collection tag, resource ID and display properties. An app approved for events gets no reminder access until the user also selects **Reminders**. The app reads the optional `component` in the collection list and uses the existing calendar scopes and document methods. Use `VCALENDAR` containing a task with a stable UID in a .ics file. Preserve recurrence exceptions, timezone definitions and alarms when editing. See [RFC 5545 §3.6.2](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.6.2) and [RFC 4791 §9.9](https://www.rfc-editor.org/rfc/rfc4791.html#section-9.9). Range queries include ambiguous floating and repeating tasks conservatively.
 
-The first-party session uses `GET /account/reminders` for the displayed fields and `POST /account/reminders` for create, update and delete. Send `title`, optional `notes`, `due` (YYYYMMDD, UTC YYYYMMDDTHHMMSSZ, or an empty string) and boolean `completed`. Edits and deletions require the unmodified resource `id` and `tag`. An edit only patches requested properties. Completion writes the UTC completion instant, percent complete and status. Reopening removes that instant. Complex recurring and cancelled tasks are read-only here. External time zones and paired starts are preserved when changing the title or checkbox.
+First-party responses bind the list to its authenticated owner. The first-party session uses `GET /account/reminders` for the displayed fields and `POST /account/reminders` for create, update and delete. Send `title`, optional `notes`, `due` (YYYYMMDD, UTC YYYYMMDDTHHMMSSZ, or an empty string) and boolean `completed`. Edits and deletions require the unmodified resource `id` and `tag`. An edit only patches requested properties. Completion writes the UTC completion instant, percent complete and status. Reopening removes that instant. Complex recurring and cancelled tasks are read-only here. External time zones and paired starts are preserved when changing the title or checkbox.
 
 For first-party retry after a lost response, use the same authenticated owner, UUIDv4 `operation` and identical payload. An owner mismatch fails before writing. A changed request using the same operation returns 412. A successful retry returns the latest list without repeating the change. The same SQLite transaction records a keyed request digest with the change. The private journal is bounded to 8,192 operations per owner and retires receipts older than 90 days on the next write. Account removal purges the journal. Receipts contain no titles or notes. Data is still readable to the hosted service. Do not treat calendar sync as end-to-end encryption.
 
@@ -84,7 +88,7 @@ Use **Choose photo** or **Remove photo** in the editor. **More details** include
 
 ### Editing and privacy
 
-`DirectoryPage` sends changes to the signed-in account routes. The hosted service uses the same DAV writes and quota checks as external clients. Only changed fields are sent. Updates and deletes require the current resource tag. On a conflict, keep the draft until you choose to discard it and load the newer entry. An imported note longer than 2,048 characters has a read-only preview. Newline escaping and UTF-8 line folding prevent a note from introducing an extra calendar or contact property. The existing account-scoped offline snapshot includes the displayed fields, including notes, so avoid using them for secrets. Offline browsing remains read-only. An event opened offline stays read-only until reopened. A contact card offers Edit once the current address book has loaded online.
+`DirectoryPage` sends changes to the signed-in account routes. The hosted service uses the same DAV writes and quota checks as external clients. Only changed fields are sent. Updates and deletes require the current resource tag. On a conflict, keep the draft until you choose to discard it and load the newer entry. An imported note longer than 2,048 characters has a read-only preview. Newline escaping and UTF-8 line folding prevent a note from introducing an extra calendar or contact property. The existing account-scoped offline snapshot includes the displayed fields, including notes, so avoid using them for secrets. Events and contacts are read-only offline. An event opened offline stays read-only until reopened. A contact card offers Edit once the current address book has loaded online.
 
 ## Retrieval costs and missing objects
 
@@ -96,7 +100,7 @@ Multiget accepts direct collection paths and absolute HTTPS links to the configu
 
 For older clients, a sync report without a `DAV:sync-level` may put the scope in `Depth: 1` or `Depth: infinity`, as described in [RFC 6578 appendix A](https://www.rfc-editor.org/rfc/rfc6578.html#appendix-A). Both list exactly the same members because each collection is flat. Supplying an explicit sync level still requires depth zero. Duplicated and conflicting instructions return 400. These forms share the same authentication, collection scope, sync tokens, quota and expiry checks.
 
-The default address book and calendar advertise `DAV:sync-collection` and an opaque `DAV:sync-token` in collection properties. The CalendarServer collection tag is derived from that token. [RFC 6578](https://www.rfc-editor.org/rfc/rfc6578.html) clients can submit a depth-zero REPORT to either default collection. Use an empty token initially and the returned token on subsequent requests. Request `getetag` and optionally `address-data` or `calendar-data`. The two collections are flat, so both level 1 and infinite cover their immediate resources.
+The address book, event calendar and reminders collection advertise `DAV:sync-collection` and an opaque `DAV:sync-token` in collection properties. The CalendarServer collection tag is derived from that token. [RFC 6578](https://www.rfc-editor.org/rfc/rfc6578.html) clients can submit a depth-zero REPORT to either default collection. Use an empty token initially and the returned token on subsequent requests. Request `getetag` and optionally `address-data` or `calendar-data`. The two collections are flat, so both level 1 and infinite cover their immediate resources.
 
 A 207 response contains changed resources once, a 404 for each removed path and the next token. A 507 response **inside** the multistatus on the collection means to continue from that token. Pages respect positive client result limits and an 8 MiB data budget. A full listing retains its initial checkpoint so concurrent writes are replayed by the next delta. A 403 with `valid-sync-token` means to restart synchronization. Discard tokens when changing accounts or collections.
 

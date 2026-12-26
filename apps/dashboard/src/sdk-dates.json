@@ -349,19 +349,19 @@
   },
   "dav-collections": {
     "added": "2026-12-11",
-    "updated": "2026-12-11"
+    "updated": "2026-12-26"
   },
   "dav-resources": {
     "added": "2026-12-11",
-    "updated": "2026-12-23"
+    "updated": "2026-12-26"
   },
   "dav-get": {
     "added": "2026-12-11",
-    "updated": "2026-12-23"
+    "updated": "2026-12-26"
   },
   "dav-write": {
     "added": "2026-12-11",
-    "updated": "2026-12-23"
+    "updated": "2026-12-26"
   },
   "start-upload": {
     "added": "2026-11-26",
