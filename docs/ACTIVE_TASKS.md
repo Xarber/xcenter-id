@@ -12,7 +12,7 @@ Updated 26 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 **AUTHN-364 · Replacement 1.14.0 / build 68 · Verified build and deployment.** [PR 22](https://github.com/Xarber/xcenter-id/pull/22), [workflow attempt 2](https://github.com/Xarber/xcenter-id/actions/runs/51909015574), [preflight](https://github.com/Xarber/xcenter-id/actions/runs/51912960396) passed. Keep distribution and real client acceptance separate.
 
-**AUTHN-368 · In Progress · Production 1.15.0 / build 70.** [PR 24](https://github.com/Xarber/xcenter-id/pull/24) merged as `3f95552` and triggered [build 70](https://github.com/Xarber/xcenter-id/actions/runs/51934296527) after the [build 69 correction](reports/queue-2026-12-25.md#installer-recovery--authn-368--26-december). Wrap-up requested after dispatch. Resume by checking the replacement jobs and run the installers target of production preflight on main for that exact revision. Verify its signed dashboard and installers, backup and database rehearsal before staging the matching web/API and OTA switch. Keep 1.14.0 live until ready. Preserve rollback and the protected manager gate pending independent review and device checks.
+**AUTHN-368 · In Progress · Production 1.15.0 / build 70.** [PR 24](https://github.com/Xarber/xcenter-id/pull/24) merged as `3f95552` and triggered [build 70](https://github.com/Xarber/xcenter-id/actions/runs/51934296527) after the [build 69 correction](reports/queue-2026-12-25.md#installer-recovery--authn-368--26-december). Attempt 1 passed the iOS device, Android, desktop and source jobs. GitHub could not allocate a Mac for the Simulator job. [Attempt 2](https://github.com/Xarber/xcenter-id/actions/runs/51934296527/attempts/2) acquired a hosted Mac and began the Simulator job on the same revision. Check the Simulator, mobile signing and release candidate before running the installers target of production preflight. Verify its signed dashboard and installers, backup and database rehearsal before staging the matching web/API and OTA switch. Keep 1.14.0 live until ready. Preserve rollback and the protected manager gate pending independent review and device checks.
 
 ## Work in progress
 
@@ -42,9 +42,9 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 
 **AUTHN-369 · Queued · Offline downloads in temporary WebKit sessions · 26 December.** In macOS WebKit, saving three photos passed with persistent storage but stalled in a nonpersistent store. Handle failed Blob writes in `offline-music.web.ts`, settle every bulk progress indicator, and test a bounded encrypted binary fallback or explicit unavailable state. Retest both modes, device storage limits and reconnect. [Evidence](reports/queue-2026-12-25.md#build-70-handoff-and-webkit-storage)
 
-**AUTHN-370 · Queued · Authorization loading screen · 26 December.** Show an authorization skeleton from the first frame when linking an app, signing back in or requesting more permissions. Never flash the account home page. If the skeleton cannot render yet, show a dimmed screen with a labeled activity indicator. Check cold and warm starts on slow connections.
+**AUTHN-370 · Verified in Chrome · Authorization loading screen · 26 December.** `2547e3e` keeps Home out of consent entry and sign-in return. The [delayed first-paint and session checks](reports/authorization-return-2026-12-26.md) passed for five scenarios. Awaiting a future production revision.
 
-**AUTHN-371 · Queued · Return to the app after cancellation · 26 December.** Cancel should return the user to the requesting app with a canceled result. If automatic return is unavailable, show “Authorization canceled” and a “Return to app” button when there is a validated destination. Verify the app stops waiting and no new permissions are granted.
+**AUTHN-371 · Implemented on testing · Returning to the app after Cancel · 26 December.** `2547e3e`, SDK `a3ad905`. [Issuer, built-in callback, browser and SDK checks](reports/authorization-return-2026-12-26.md) passed. The user confirmed School Manager works. Verify the OS sheet on physical devices with the updated clients at release.
 
 ## Other acceptance dependencies
 

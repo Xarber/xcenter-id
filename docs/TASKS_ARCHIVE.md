@@ -9964,3 +9964,7 @@ Queued in request order at normal priority for the next implementation run. No i
 
 - **AUTHN-370.** The user sees Home briefly before app authorization. Check the initial route and session restoration with a delayed response. Prefer a skeleton matching the consent screen from the first frame, with a dimmed loading indicator as fallback. Cover linking, returning sign-in and additional permissions.
 - **AUTHN-371.** Cancel currently leaves the user on a canceled screen. Return automatically to the initiating app and deliver cancellation exactly once. Preserve the request state and use only a validated callback or the original session’s completion channel. If automatic return fails, offer “Authorization canceled” with “Return to app” when safe. Verify the app leaves its waiting state without issuing credentials or changing existing grants. Cover browser and native flows, including requests without a callback.
+
+### 26 December · AUTHN-370 and AUTHN-371 · Testing results
+
+X-Center ID `2547e3e` and SDK `a3ad905` implement the consent loading state and automatic return on cancellation. [Scope and verification](reports/authorization-return-2026-12-26.md). The user confirmed that School Manager returns correctly. No School Manager changes. These commits are separate from build 70. Its first Simulator job could not acquire a hosted runner, so only the failed part of [the release workflow](https://github.com/Xarber/xcenter-id/actions/runs/51934296527/attempts/2) was retried. The public revision remained `f58f83c`.
