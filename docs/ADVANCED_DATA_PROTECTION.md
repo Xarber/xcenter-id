@@ -135,6 +135,10 @@ The manager and store are internal trusted code. Do not mount them in a regular 
 
 Run `node services/api/scripts/check-trusted-restart.mjs` with an existing Chrome installation to verify non-extractable device keys across two processes and a separate temporary session.
 
+## Pending approvals and explicit refusal
+
+The isolated manager lists at most ten live approvals. It checks issuer, vault, lifetime, unique request ID, mode and the matching collection or device scope before displaying them. Both approval and refusal re-read the pending list. A currently confirmed enrolled device can use `manager.decline(id)` to submit a signed `POST /account/protected-vault/decline` bound to the exact target, scope, request and expiry. The server verifies the signing device inside the same transaction that removes that one unapproved request. A rejection cannot remove an existing grant, another account's request or a different pending request. The requesting browser gets the same unavailable result as for a pending approval until its local deadline. No rejection details are disclosed to it. A device with an existing signer cannot request a duplicate enrollment.
+
 ## Installed manager operations in the isolated pilot
 
 A trusted host binds the issuer and signed-in owner before calling any operation below. These are internal manager methods. Never expose a manager, the device store, an app credential, or a recovery key to third-party content. Keep the existing sandbox flag off in production.

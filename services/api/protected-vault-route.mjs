@@ -48,7 +48,7 @@ export function protectedVaultRoute({vault,accounts,authenticateApp}){
       }
       const active=accounts.current(req);
       if(active?.owner!==owner||active.hash!==hash)return reply(403,{error:'Your session changed.'});
-      if((stagedActions.has(action)||['prepare-recovery','recover-device','rotation-source','rotate','initialize','approve','request-device','receive-device','pending','prepare-revoke','revoke-device'].includes(action))&&!accounts.recentlyConfirmed(req)){
+      if((stagedActions.has(action)||['prepare-recovery','recover-device','rotation-source','rotate','initialize','approve','decline','request-device','receive-device','pending','prepare-revoke','revoke-device'].includes(action))&&!accounts.recentlyConfirmed(req)){
         return reply(403,{error:'Confirm your identity for this protected storage action.'});
       }
       if(stagedActions.has(action)){
@@ -80,6 +80,9 @@ export function protectedVaultRoute({vault,accounts,authenticateApp}){
         return request?reply(201,request):reply(409,{error:'Protected access cannot be requested.'});
       }
       if(action==='pending')return reply(200,{requests:vault.pending(owner,input.device)});
+      if(action==='decline'){
+        return requestPattern.test(input?.id)&&vault.decline(owner,input)?reply(200,{ok:true}):reply(409,{error:'Request unavailable.'});
+      }
       if(action==='approve'){
         const approved=vault.approve(owner,input.device,input.approval,input.signature);
         return approved?reply(200,{ok:true}):reply(409,{error:'This approval is invalid or unavailable.'});

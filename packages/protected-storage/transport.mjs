@@ -51,6 +51,7 @@ export function protectedTransport(issuer,send=globalThis.fetch.bind(globalThis)
     requestDevice:({target,device})=>request('/request-device',{target,device}),
     requestWeb:(namespace,target)=>request('/request-web',{namespace:identifier(namespace),target}),
     async pending(device){return (await request('/pending',{device})).requests;},
+    decline:({device,id,signature})=>request('/decline',{device,id:identifier(id),signature}),
     approve({device,approval,signature}){
       const {scope,requestId,target,mode,expiry,packet}=approval;
       return request('/approve',{device,signature,approval:{scope,requestId,target,mode,expiry,

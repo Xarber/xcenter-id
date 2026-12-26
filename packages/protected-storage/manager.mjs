@@ -4,7 +4,7 @@
 import {
   approveDevice,newDevice,pairingFingerprint,prepareVault,protectedCollection,temporaryReader,recoveryReader,recoverWriter
 } from './client.mjs';
-import {signDeviceRevocation} from './crypto.mjs';
+import {signDecline,signDeviceRevocation} from './crypto.mjs';
 import {migrateSnapshots,restoreSnapshot} from './migration.mjs';
 import {rotateVaultInPages} from './rotation.mjs';
 import {authorizeCollection} from './broker.mjs';
@@ -19,6 +19,26 @@ function binding(remote){
 const sameScope=(actual,expected)=>Array.isArray(actual)&&actual.length===expected.length&&
   expected.every((value,i)=>value===actual[i]);
 const current=expires=>Number.isSafeInteger(expires)&&expires>Date.now()&&expires<=Date.now()+300000;
+
+// Validate the review payload before presenting any operation or signing it.
+// Re-read on action so a pending card never authorizes a replacement scope.
+const publicId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{87}$/.test(value);
+async function pendingReviews(remote,id,device){
+  const rows=await remote.pending(device);
+  requireState(Array.isArray(rows)&&rows.length<=10);
+  const seen=new Set();
+  for(const row of rows){
+    const scope=row?.scope;
+    requireState(Array.isArray(scope)&&scope[0]===remote.issuer&&scope[1]===id&&
+      typeof row.id==='string'&&/^[A-Za-z0-9_-]{43}$/.test(row.id)&&!seen.has(row.id)&&
+      publicId(row.target)&&current(row.expires)&&(
+        row.mode==='device'&&scope.length===4&&scope[2]==='device-root'&&publicId(scope[3])&&scope[3]!==device||
+        row.mode==='web'&&scope.length===3&&typeof scope[2]==='string'&&scope[2]!=='device-root'&&/^[A-Za-z0-9_-]{1,100}$/.test(scope[2])
+      ),'Invalid protected request.');
+    seen.add(row.id);
+  }
+  return rows;
+}
 
 async function trusted(remote,id,signer){
   requireState((await remote.info())?.id===id);
@@ -112,12 +132,19 @@ export async function openManager(remote,store,expectedSigner){
     close,
     async requests(){
       await valid();
-      const requests=await remote.pending(device);
+      const requests=await pendingReviews(remote,info.id,device);
       return Promise.all(requests.map(async request=>({...request,fingerprint:await pairingFingerprint(request,device)})));
+    },
+    async decline(id){
+      const active=await valid();
+      const request=(await pendingReviews(remote,info.id,device)).find(row=>row.id===id);
+      requireState(request);
+      const signature=await signDecline(active.signing.privateKey,request);
+      requireState(local===active&&(await remote.decline({device,id,signature})).ok===true);
     },
     async approve(id,confirmedFingerprint){
       const active=await valid();
-      const pending=(await remote.pending(device)).find(request=>request.id===id);
+      const pending=(await pendingReviews(remote,info.id,device)).find(request=>request.id===id);
       requireState(pending&&current(pending.expires)&&confirmedFingerprint===await pairingFingerprint(pending,device),
         'Compare both devices before approving.');
       let proof;

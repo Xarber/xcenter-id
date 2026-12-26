@@ -72,7 +72,7 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
   const requestAllowed=(owner,namespace,targetSigner)=>targetSigner?namespace==='device-root':namespaceAllowed(owner,namespace);
   const scoped=(owner,row)=>[issuer,vault(owner).vault,row.namespace,...(row.targetSigner?[row.targetSigner]:[])];
   function request(owner,namespace,session,target,targetSigner=null){
-    if(!vault(owner)||!requestAllowed(owner,namespace,targetSigner)||!session||!publicKey(target)||targetSigner&&!publicKey(targetSigner))return null;
+    if(!vault(owner)||!requestAllowed(owner,namespace,targetSigner)||!session||!publicKey(target)||targetSigner&&(!publicKey(targetSigner)||signer(owner,targetSigner)))return null;
     return transaction(()=>{
       const time=now();
       query('DELETE FROM protected_requests WHERE expires<=?').run(time);
@@ -156,6 +156,16 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
       if(!signer(owner,device))return [];
       return query('SELECT id,namespace,target,expires,targetSigner FROM protected_requests WHERE owner=? AND expires>? AND approval IS NULL ORDER BY expires')
         .all(owner,now()).map(row=>({id:row.id,target:row.target,expires:row.expires,scope:scoped(owner,row),mode:row.targetSigner?'device':'web'}));
+    },
+    decline(owner,{device,id,signature}){
+      if(typeof device!=='string'||typeof id!=='string')return false;
+      return transaction(()=>{
+        const key=signer(owner,device);
+        const row=query('SELECT * FROM protected_requests WHERE id=? AND owner=? AND expires>? AND approval IS NULL').get(id,owner,now());
+        if(!row||!key||!matchesSignature(key,signature,['xcenter-protected-v1','decline request',
+          ...scoped(owner,row),id,row.target,String(row.expires)]))return false;
+        return query('DELETE FROM protected_requests WHERE owner=? AND id=? AND approval IS NULL').run(owner,id).changes===1;
+      });
     },
     approve(owner,device,approval,signature){
       const key=signer(owner,device);

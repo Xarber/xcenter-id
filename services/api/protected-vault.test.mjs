@@ -65,6 +65,7 @@ test('pilot stores opaque ciphertext and gates app data and web approval on curr
 
   const newDevice=await createDeviceSigningKey();
   assert.equal(service.requestWeb(owner,'device-root',session,receiver.publicKey),null);
+  assert.equal(service.requestDevice(owner,session,receiver.publicKey,first.publicKey),null);
   const enrollment=service.requestDevice(owner,session,receiver.publicKey,newDevice.publicKey);
   assert.ok(service.pending(owner,first.publicKey).find(row=>row.id===enrollment.id));
   assert.deepEqual(service.pending(owner,wrong.publicKey),[]);

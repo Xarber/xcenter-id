@@ -259,3 +259,49 @@ test('manager verifies backup before checkpointing, reopens after rotation, reco
   await assert.rejects(fresh.restore({id,namespace,maxBytes:source.size,destination:{...destination,write(){fresh.close();}}}));
   assert.ok(aborted&&!committed);
 });
+
+test('only a currently confirmed signed decision can dismiss one live request',async t=>{
+  const {client,state,vault}=await fixture(t);
+  const remote=await client('first').bind(),other=await client('other').bind(),temp=await client('temp').bind();
+  const manager=await (await beginEnrollment(remote,store(),s=>s)).finish();
+  const pairing=await pairDevice(other,store(),manager.device);
+  const reader=await requestBrowserRead(temp,'private',manager.device);
+  const bad={id:reader.id,device:manager.device,signature:'invalid'};
+  await assert.rejects(remote.decline(bad),{status:409});
+  assert.equal(vault.decline('another',bad),false);
+  state.confirmed=false;
+  await assert.rejects(manager.decline(reader.id),{status:403});
+  state.confirmed=true;
+  assert.equal((await manager.requests()).length,2);
+  await manager.decline(pairing.id);
+  await assert.rejects(manager.decline(pairing.id));
+  await assert.rejects(manager.approve(pairing.id,pairing.fingerprint));
+  assert.deepEqual((await manager.requests()).map(r=>r.id),[reader.id]);
+  await manager.approve(reader.id,reader.fingerprint);
+  await assert.rejects(manager.decline(reader.id));
+  await reader.finish();
+  assert.equal((await remote.devices()).length,1);
+  reader.close();pairing.close();manager.close();
+});
+
+test('reviewing a request rejects a mismatched account, duplicate, scope, mode or target',async t=>{
+  const {client}=await fixture(t);
+  const remote=await client('first').bind(),temp=await client('temp').bind(),keys=store();
+  const manager=await (await beginEnrollment(remote,keys,s=>s)).finish();
+  const reader=await requestBrowserRead(temp,'private',manager.device);
+  const [good]=await remote.pending(manager.device);
+  const [issuer,id]=good.scope;
+  for(const invalid of [
+    [good,good],[{...good,scope:[issuer,'another','private']}],[{...good,scope:[issuer,id,'device-root']}],
+    [{...good,scope:[issuer,id,'private','extra']}],[{...good,mode:'device'}],[{...good,mode:'invalid'}],
+    [{...good,expires:0}],[{...good,target:null}],[{...good,id:99}]
+  ]){
+    const wrong=await openManager({...remote,pending:async()=>invalid},keys);
+    await assert.rejects(wrong.requests(),/Invalid protected request/);
+    await assert.rejects(wrong.approve(reader.id,reader.fingerprint));
+    await assert.rejects(wrong.decline(reader.id));
+    wrong.close();
+  }
+  await manager.decline(good.id);
+  manager.close();reader.close();
+});
