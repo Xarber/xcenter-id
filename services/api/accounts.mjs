@@ -281,7 +281,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const removeSession = q('DELETE FROM account_sessions WHERE hash=?');
   const expireSessions = q(`DELETE FROM account_sessions WHERE rowid IN
     (SELECT rowid FROM account_sessions WHERE expires<=? ORDER BY expires LIMIT 128)`);
-  const deviceHandoff=openNativeDeviceHandoff(db,now);
+  const deviceHandoff=openNativeDeviceHandoff(db,metadata,now);
   const challenges = new Map();
   const admitDeviceCode=minuteBudget({perSource:16,sources:2048,now});
   const admitSignIn=minuteBudget({perSource:120,total:7200,now});

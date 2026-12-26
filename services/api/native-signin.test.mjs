@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import {accountMetadata} from './account-metadata.mjs';
 import { createAccounts } from './accounts.mjs';
 import { openNativeSession } from './native-session.mjs';
 import { openEmailSignIn } from './email-signin.mjs';
@@ -53,7 +54,7 @@ test('native device browser handoff is single use, expires and depends on the up
   const {openNativeDeviceHandoff}=await import('./native-device.mjs');
   const db=database();
   let time=1000;
-  const flow=openNativeDeviceHandoff(db,()=>time);
+  const flow=openNativeDeviceHandoff(db,accountMetadata(randomBytes(32)),()=>time);
   try{
     assert.equal(flow.issue('browser','INVALID'),null);
     const revoked=flow.issue('browser','ABCD23');
@@ -80,7 +81,7 @@ test('native app approvals retain the signed-in account only for the exact revie
   const db=new DatabaseSync(':memory:');
   try{
     db.exec("PRAGMA foreign_keys=ON; CREATE TABLE account_sessions(hash TEXT PRIMARY KEY); INSERT INTO account_sessions VALUES ('signed-in')");
-    const store=openNativeDeviceHandoff(db);
+    const store=openNativeDeviceHandoff(db,accountMetadata(randomBytes(32)));
     const target='/app-approval/'+'a'.repeat(43);
     const ticket=store.issue('signed-in',target);
     const exchanged=store.exchange(ticket,()=>true);
@@ -202,4 +203,34 @@ test('native exchange grants an independent 30-day session that extends on activ
     db.close();
     rmSync(dir,{recursive:true,force:true});
   }
+});
+
+test('device review codes and approval paths are sealed, bound to the exact handoff and dual-readable',async t=>{
+  const {openNativeDeviceHandoff}=await import('./native-device.mjs');
+  const db=database();
+  t.after(()=>db.close());
+  const metadata=accountMetadata(randomBytes(32));
+  const open=()=>openNativeDeviceHandoff(db,metadata);
+  const target='/account-approval/'+'p'.repeat(43);
+  const digest=value=>createHash('sha256').update(value).digest('hex');
+  const proof=open().issue('browser',target,'xcenter-id');
+  const ticket=db.prepare('SELECT code FROM native_device_handoffs WHERE hash=?').get(digest(proof)).code;
+  assert.ok(!ticket.includes(target));
+  const {key}=open().exchange(proof,()=>true);
+  const record=db.prepare('SELECT target FROM native_device_browsers WHERE hash=?').get(digest(key)).target;
+  assert.ok(!record.includes(target));
+  assert.deepEqual(open().browserContext(key,target),{session:'browser',callbackScheme:'xcenter-id'});
+  const other=open().issue('browser','ABC123');
+  assert.ok(!db.prepare('SELECT code FROM native_device_handoffs').get().code.includes('ABC123'));
+  db.prepare('UPDATE native_device_handoffs SET code=? WHERE hash=?').run(ticket,digest(other));
+  assert.equal(open().exchange(other,()=>true),null);
+  const otherKey=open().exchange(open().issue('browser','ABC123'),()=>true).key;
+  db.prepare('UPDATE native_device_browsers SET target=? WHERE hash=?').run(record,digest(otherKey));
+  assert.equal(open().browserContext(otherKey,target),null);
+  const legacy=randomBytes(32).toString('base64url');
+  db.prepare('INSERT INTO native_device_handoffs VALUES(?,?,?,?)').run(digest(legacy),'browser','ABC123',Date.now()+60000);
+  assert.equal(open().exchange(legacy,()=>true).code,'ABC123');
+  db.prepare('UPDATE native_device_browsers SET target=? WHERE hash=?').run(target,digest(key));
+  assert.equal(open().browserSession(key,target),'browser');
+  assert.equal(open().browserSession(key),null);
 });

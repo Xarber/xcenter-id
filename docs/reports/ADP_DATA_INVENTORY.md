@@ -220,8 +220,12 @@ Custom mail folders now have a dual reader. A keyed per-owner folder token repla
 
 The production identity and mail configurations were verified as separate from the state mount, mounted read-only and using distinct storage keys. On an isolated, network-disabled copy of a verified appliance backup, account metadata staging found legacy passkey, device, connected-app, Internet Account and activity rows. The migration reopened and checked their replacements. Repeating on the staged copy required zero rewrites. Both copies passed SQLite integrity and foreign-key checks. The original snapshot digest was unchanged and temporary outputs were discarded. Live records were not rewritten. Container inspection found a writable root and no dedicated memory-backed temporary directory. Review transient file handling before deployment.
 
+## 26 December · Native review handoffs
+
+The native browser target is either absent for a device review or an exact account or app approval path. New review tickets store the code or path inside an account-metadata envelope. New browser sessions bind the optional target to the session digest, the browser cookie digest and a separate purpose. The reader accepts valid unexpired legacy values. The one-minute ticket and five-minute review session still require a live account session. On a rollback to code predating these envelopes, restart an in-flight handoff. No long-lived login or device key is changed. Tests cover code and path storage, cross-ticket substitution, one-time use, legacy entries, revocation and callback binding.
+
 ## Not yet reviewed
 
-- Contents of the `oidc_objects.payload` models (which claims are cached) and of `native_device_browsers.target`.
+- Contents of the `oidc_objects.payload` models and their indexes.
 - Server logs and the process `tmp` mount: plaintext could leak there outside SQLite.
 - The `*.test.mjs` files and the `fixtures/` directory were skipped as instructed.
