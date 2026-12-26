@@ -31,6 +31,10 @@ export function releaseHighlight(releases:readonly SummaryRelease[],locale=accou
   const rows=summarizeReleaseRange(releases);
   // A single short sentence also covers the intermediate build when users
   // jump from the last production version. Model input still spans every release.
+  if(rows[0]?.version==='1.15.0'){
+    const key=rows.some(row=>row.version==='1.14.0')?'uiRelease15Both':'uiRelease15Short';
+    return accountMessage(key,'',locale);
+  }
   if(rows[0]?.version==='1.14.0'){
     const key=rows.some(row=>row.version==='1.13.0')?'uiRelease14Both':'uiRelease14Short';
     return accountMessage(key,'',locale);
