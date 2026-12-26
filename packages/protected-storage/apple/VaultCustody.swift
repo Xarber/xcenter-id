@@ -16,6 +16,7 @@ protocol DeviceCustody {
     associatedtype Signer: DeviceSigner
     func add(_ id: String, data: Data) throws
     func load(_ id: String) throws -> Data
+    func revision(_ id: String, index: String, check: VaultRevision) throws
     func forget(_ id: String) throws
 }
 
@@ -85,8 +86,13 @@ struct AppleCustody: DeviceCustody {
         return bytes
     }
 
+    func revision(_ id: String, index: String, check: VaultRevision) throws {
+        try AppleRevisions.apply(id, index, check)
+    }
+
     func forget(_ id: String) throws {
         let result = SecItemDelete(query(id) as CFDictionary)
         try ensure(result == errSecSuccess || result == errSecItemNotFound, .unavailable)
+        try AppleRevisions.forget(id)
     }
 }

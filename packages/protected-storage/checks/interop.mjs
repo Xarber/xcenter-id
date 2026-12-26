@@ -23,13 +23,13 @@ function harness(){
   if(platform==='apple'){
     const executable=join(build,'check');
     compile('swiftc',['-swift-version','6','-warnings-as-errors','apple/VaultProtocol.swift',
-      'apple/VaultCustody.swift','apple/VaultPairing.swift','apple/VaultManager.swift',
+      'apple/VaultCustody.swift','apple/VaultPairing.swift','apple/VaultManager.swift','apple/VaultRevision.swift',
       'checks/AppleCheck.swift','-o',executable]);
     return [executable];
   }
   if(platform==='android'){
     compile('javac',['--release','17','-Xlint:all','-Werror','-d',build,
-      'android/VaultWire.java','android/ProtectedDevice.java','checks/AndroidCheck.java']);
+      'android/VaultWire.java','android/RevisionFiles.java','android/ProtectedDevice.java','checks/AndroidCheck.java']);
     return ['java','-cp',build,'it.xcenter.pilot.AndroidCheck'];
   }
   throw Error('Choose apple or android.');
@@ -94,6 +94,7 @@ async function exercise([executable,...args],scenario){
     const updated=service.object(owner,'private','sample');
     const expected=Uint8Array.of(...bytes,42);
     assert.deepEqual(await scope.read('sample',updated,2),expected);
+    send(updated.envelope.iv,updated.envelope.data);
     const reader=await temporaryReader(issuer,r.id,'private',device);
     const request=service.requestWeb(owner,'private','browser',reader.target);
     send(request.id,request.target,request.expires);

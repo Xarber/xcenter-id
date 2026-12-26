@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 
 // The trusted host supplies a current, independently verified device binding,
-// a per-object revision floor and explicit approval. It owns network I/O.
+// explicit approval and serialized network I/O. Custody enforces revision floors.
 // No method returns a private key, the vault root or a collection key.
 struct VaultManager<Store: DeviceCustody> {
     let binding: VaultBinding
@@ -28,14 +28,25 @@ struct VaultManager<Store: DeviceCustody> {
         return result
     }
 
-    func read(namespace: String, id: String, revision: Int64, envelope: VaultEnvelope,
-              acceptRevision: (String, Int64) throws -> Bool) throws -> Data {
+    private func check(_ key: SymmetricKey, _ namespace: String, _ id: String, _ change: VaultRevision) throws {
+        let index = try VaultRevision.index(key, [binding.keyID, signer, namespace, id])
+        try ensure(try stillTrusted(binding, signer), .denied)
+        try custody.revision(binding.keyID, index: index, check: change)
+    }
+
+    func missing(namespace: String, id: String) throws {
+        _ = try binding.object(namespace, id, 1)
+        try operate(binding.collection(namespace)) { key, _ in
+            try check(key, namespace, id, .absent)
+        }
+    }
+
+    func read(namespace: String, id: String, revision: Int64, envelope: VaultEnvelope) throws -> Data {
         let scope = try binding.object(namespace, id, revision)
-        let index = digest(try context("native revision", [binding.keyID, namespace, id]))
         return try operate(binding.collection(namespace)) { key, _ in
             var plaintext = try envelope.open(key: key, aad: context("object", scope))
             do {
-                try ensure(try acceptRevision(index, revision), .changed)
+                try check(key, namespace, id, .observed(revision, envelope))
                 return plaintext
             } catch {
                 plaintext.resetBytes(in: 0..<plaintext.count)
@@ -48,6 +59,7 @@ struct VaultManager<Store: DeviceCustody> {
         try ensure(plaintext.count <= 96 * 1024 - 16, .malformed)
         let scope = try binding.object(namespace, id, revision)
         return try operate(binding.collection(namespace)) { key, device in
+            try check(key, namespace, id, .preparing(revision))
             let envelope = try VaultEnvelope(sealing: plaintext, key: key, aad: context("object", scope))
             let message = try context("object write", scope + [envelope.iv, envelope.data])
             return try VaultWrite(namespace: namespace, id: id, revision: revision,

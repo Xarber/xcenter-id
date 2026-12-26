@@ -119,11 +119,15 @@ final class AndroidCustody implements ProtectedDevice.Custody {
         byte[] raw=bytes.array();
         return new Envelope(raw[0],encode(Arrays.copyOfRange(raw,1,13)),encode(Arrays.copyOfRange(raw,13,61)));
     }
+    @Override public void revision(String id,String index,long revision,Envelope observed) throws Exception {
+        RevisionFiles.apply(directory,id,index,wrappingKey(id),revision,observed);
+    }
     @Override public void forget(String id) throws Exception {
         decode(id,32);
         KeyStore ks=keys();
         ks.deleteEntry(PREFIX+"wrap."+id);
         ks.deleteEntry(PREFIX+"sign."+id);
         Files.deleteIfExists(directory.resolve(id));
+        RevisionFiles.forget(directory,id);
     }
 }

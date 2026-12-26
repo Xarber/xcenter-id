@@ -51,6 +51,40 @@ export async function deviceStore(){
     if(value.id!==id||value.issuer!==issuer)throw Error('Device belongs to a different vault.');
     return validate(value);
   }
+  // Use the existing opaque index so a successful read upgrades numeric
+  // revision-only entries in place. Fingerprints cover ciphertext alone.
+  async function checkRevision(issuer,account,id,namespace,object,device,revision,envelope,draft){
+    if(!Number.isSafeInteger(revision)||revision<0||draft&&revision===0||
+       !draft&&revision>0&&(envelope?.version!==1||typeof envelope.iv!=='string'||typeof envelope.data!=='string'))
+      throw Error('Invalid protected revision.');
+    const digest=fields=>crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(fields)));
+    const [slot,mark]=await Promise.all([
+      digest([namespace,object]),!draft&&revision>0?digest([envelope.iv,envelope.data]):null
+    ]);
+    const fingerprint=mark?btoa(String.fromCharCode(...new Uint8Array(mark))):null;
+    const binding=key(issuer,account,id),index=[...binding,slot];
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction(['devices','revisions'],'readwrite');
+      const devices=tx.objectStore('devices'),revisions=tx.objectStore('revisions');
+      const enrolled=devices.get(binding),current=revisions.get(index);
+      current.onsuccess=()=>{
+        const saved=current.result;
+        const legacy=typeof saved==='number';
+        const floor=saved===undefined?0:legacy?saved:saved?.revision;
+        if(!device||enrolled.result?.signing?.publicKey!==device||
+          !Number.isSafeInteger(floor)||(saved!==undefined&&floor<1)||
+          (saved!==undefined&&!legacy&&(!/^[A-Za-z0-9+/]{43}=$/.test(saved?.fingerprint)))||
+          (draft?revision!==floor+1:revision<floor)||
+          (!draft&&revision===floor&&revision>0&&!legacy&&saved.fingerprint!==fingerprint)){
+          tx.abort();
+          return;
+        }
+        if(!draft&&(revision>floor||legacy))revisions.put({revision,fingerprint},index);
+      };
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error??Error('Device changed or protected revision conflicted.'));
+    });
+  }
   return Object.freeze({
     async enroll(account,local){
       const clean=await validate(local);
@@ -58,23 +92,13 @@ export async function deviceStore(){
       return load(clean.issuer,account,clean.id);
     },
     load,
-    // Compare and advance in one transaction across tabs. No object names,
-    // plaintext, content digests or decryption keys in the revision index.
-    async observe(issuer,account,id,namespace,object,revision){
-      if(!Number.isSafeInteger(revision)||revision<0)throw Error('Invalid protected revision.');
-      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([namespace,object])));
-      const binding=key(issuer,account,id),index=[...binding,digest];
-      await new Promise((resolve,reject)=>{
-        const tx=db.transaction(['devices','revisions'],'readwrite');
-        const devices=tx.objectStore('devices'),revisions=tx.objectStore('revisions');
-        const enrolled=devices.getKey(binding),current=revisions.get(index);
-        current.onsuccess=()=>{
-          if(!enrolled.result||(current.result??0)>revision){tx.abort();return;}
-          if(revision>(current.result??0))revisions.put(revision,index);
-        };
-        tx.oncomplete=()=>resolve();
-        tx.onabort=()=>reject(tx.error??Error('Device removed or protected revision rolled back.'));
-      });
+    // Only the installed manager supplies verified envelopes. A draft can
+    // check the next revision, but cannot move the durable high-water mark.
+    observe(issuer,account,id,namespace,object,device,revision,envelope){
+      return checkRevision(issuer,account,id,namespace,object,device,revision,envelope,false);
+    },
+    prepare(issuer,account,id,namespace,object,device,revision){
+      return checkRevision(issuer,account,id,namespace,object,device,revision,null,true);
     },
     async forget(issuer,account,id){
       const binding=key(issuer,account,id);

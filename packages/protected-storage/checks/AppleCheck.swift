@@ -26,7 +26,13 @@ private final class FixtureStore: DeviceCustody {
         guard let item = rows[id] else { throw VaultFailure.missing }
         return item
     }
-    func forget(_ id: String) { rows[id] = nil }
+    var floors: [String: Data] = [:]
+    var unavailable = false
+    func revision(_ id: String, index: String, check: VaultRevision) throws {
+        try ensure(!unavailable && rows[id] != nil)
+        if let result = try check.transition(from: floors[index]) { floors[index] = result }
+    }
+    func forget(_ id: String) { rows[id] = nil; floors.removeAll() }
 }
 
 private func next() throws -> String {
@@ -88,24 +94,45 @@ struct PairingCheck {
         reopened.rows = store.rows
         let manager = VaultManager(binding: binding, signer: signer, custody: reopened, stillTrusted: { _, _ in true })
         let denied = VaultManager(binding: binding, signer: approver, custody: reopened, stillTrusted: { _, _ in true })
-        rejects { try denied.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) { _,_ in true } }
+        rejects { try denied.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) }
         let changed = try VaultBinding(issuer: binding.issuer, account: Data(repeating: 3, count: 32).wire,
                                        vault: binding.vault)
         let other = VaultManager(binding: changed, signer: signer, custody: reopened, stillTrusted: { _, _ in true })
-        rejects { try other.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) { _,_ in true } }
+        rejects { try other.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) }
         var trustChecks = 0
         let late = VaultManager(binding: binding, signer: signer, custody: reopened) { _, _ in
             trustChecks += 1
             return trustChecks < 3
         }
-        rejects { try late.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) { _,_ in true } }
-        rejects { try manager.read(namespace: "private", id: "other", revision: 1, envelope: incoming) { _,_ in true } }
-        rejects { try manager.read(namespace: "private", id: "sample", revision: 2, envelope: incoming) { _,_ in true } }
-        rejects { try manager.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) { _,_ in false } }
+        rejects { try late.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) }
+        rejects { try manager.read(namespace: "private", id: "other", revision: 1, envelope: incoming) }
+        rejects { try manager.read(namespace: "private", id: "sample", revision: 2, envelope: incoming) }
+        try manager.missing(namespace: "private", id: "sample")
+        rejects { try manager.write(namespace: "private", id: "sample", revision: 2, plaintext: Data()) }
+        reopened.unavailable = true
+        rejects { try manager.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) }
+        reopened.unavailable = false
         rejects { try manager.write(namespace: "private", id: "sample", revision: 2, plaintext: Data(count: 96 * 1024)) }
-        let bytes = try manager.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) { _,_ in true }
+        let bytes = try manager.read(namespace: "private", id: "sample", revision: 1, envelope: incoming)
+        rejects { try manager.missing(namespace: "private", id: "sample") }
+        rejects { try manager.write(namespace: "private", id: "sample", revision: 1, plaintext: bytes) }
+        let alternate = try manager.write(namespace: "private", id: "sample", revision: 2, plaintext: bytes)
         let update = try manager.write(namespace: "private", id: "sample", revision: 2, plaintext: bytes + Data([42]))
         send(digest(bytes), update.envelope.iv, update.envelope.data, update.signature)
+        let committed = try envelope()
+        try ensure(try manager.read(namespace: "private", id: "sample", revision: 2, envelope: committed) == bytes + Data([42]))
+        let restored = FixtureStore()
+        restored.rows = reopened.rows
+        restored.floors = reopened.floors
+        let again = VaultManager(binding: binding, signer: signer, custody: restored, stillTrusted: { _, _ in true })
+        try ensure(try again.read(namespace: "private", id: "sample", revision: 2, envelope: committed) == bytes + Data([42]))
+        rejects { try again.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) }
+        rejects { try again.read(namespace: "private", id: "sample", revision: 2, envelope: alternate.envelope) }
+        rejects { try again.missing(namespace: "private", id: "sample") }
+        try again.missing(namespace: "private", id: "another")
+        try again.missing(namespace: "second", id: "sample")
+        restored.floors[restored.floors.keys.first!] = Data([0])
+        rejects { try again.read(namespace: "private", id: "sample", revision: 2, envelope: committed) }
         let web = try VaultRequest(id: next(), target: next(), scope: binding.collection("private"), expires: deadline())
         rejects { try manager.approveBrowser(web, namespace: "different") { _ in true } }
         rejects { try manager.approveBrowser(web, namespace: "private") { _ in false } }

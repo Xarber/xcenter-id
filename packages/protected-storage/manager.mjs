@@ -84,22 +84,24 @@ export async function openManager(remote,store,expectedSigner){
   };
   const close=()=>{local=null;};
   const guarded=(namespace,api=remote.collection(namespace))=>{
-    const observe=(id,revision)=>store.observe?.(issuer,account,info.id,namespace,id,revision);
+    const observe=(id,record)=>store.observe?.(issuer,account,info.id,namespace,id,device,
+      record?.revision??0,record?.envelope);
     return Object.freeze({
       async read(id,minimum=1){
         const active=await valid();
         const record=await api.get(id);
         const plain=record?await (await protectedCollection(active,namespace)).read(id,record,minimum):null;
         return release(plain,async()=>{
-          await observe(id,record?.revision??0);
+          await observe(id,record);
           await valid();
         });
       },
       async write(id,revision,data){
         const active=await valid();
+        await store.prepare?.(issuer,account,info.id,namespace,id,device,revision);
         const record=await (await protectedCollection(active,namespace)).write(id,revision,data);
         requireState(local===active&&await api.put(record));
-        await observe(id,revision);
+        await observe(id,record);
         await valid();
       }
     });

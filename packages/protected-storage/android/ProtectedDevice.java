@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.Arrays;
 import javax.crypto.SecretKey;
+import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 // Internal to a trusted native host. Call from a single serial executor.
@@ -18,12 +19,12 @@ final class ProtectedDevice {
         SecretKey wrappingKey(String id) throws Exception;
         void add(String id, Envelope value) throws Exception;
         Envelope read(String id) throws Exception;
+        void revision(String id,String index,long revision,Envelope observed) throws Exception;
         void forget(String id) throws Exception;
     }
     interface Trust {
         boolean current(String issuer, String account, String vault, String signer) throws Exception;
     }
-    interface Revision { boolean accept(String index, long revision) throws Exception; }
     interface Consent { boolean approves(String namespace, String id, String target, long expires); }
     static final class Bound {
         final String issuer, account, vault, id;
@@ -175,13 +176,28 @@ final class ProtectedDevice {
         } finally { Arrays.fill(root,(byte)0); }
     }
 
-    byte[] read(String namespace, String id, long revision, Envelope envelope, Revision revisions) throws Exception {
+    private void check(byte[] key,String namespace,String id,long revision,Envelope observed) throws Exception {
+        authorize();
+        Mac mac=Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(key,"HmacSHA256"));
+        String index=encode(mac.doFinal(context("native revision",binding.id,signer,namespace,id)));
+        store.revision(binding.id,index,revision,observed);
+    }
+
+    void missing(String namespace,String id) throws Exception {
+        binding.scope(namespace,id,1);
+        perform(namespace,(key,device)->{
+            check(key,namespace,id,0,null);
+            return null;
+        });
+    }
+
+    byte[] read(String namespace, String id, long revision, Envelope envelope) throws Exception {
         String[] scope=binding.scope(namespace,id,revision);
-        String index=encode(hash(context("native revision",binding.id,namespace,id)));
         return perform(namespace,(key,device)->{
             byte[] plain=envelope.open(new SecretKeySpec(key,"AES"),context("object",scope));
             try {
-                require(revisions.accept(index,revision));
+                check(key,namespace,id,revision,envelope);
                 return plain;
             } catch (Exception denied) { Arrays.fill(plain,(byte)0); throw denied; }
         });
@@ -196,6 +212,7 @@ final class ProtectedDevice {
     Signed write(String namespace, String id, long revision, byte[] plain) throws Exception {
         String[] scope=binding.scope(namespace,id,revision);
         return perform(namespace,(key,device)->{
+            check(key,namespace,id,revision,null);
             Envelope value=seal(new SecretKeySpec(key,"AES"),plain,context("object",scope));
             return new Signed(signer,value,sign(device,context("object write",scope[0],scope[1],scope[2],id,
                                scope[4],value.iv,value.data)));

@@ -29,10 +29,45 @@ async function exercise(){
     manager.close();
   }else{
     const manager=await openManager(api,keys);
-    if(!await keys.observe(issuer,api.account,manager.id,'private','fixture',1).then(()=>false,()=>true))
-      throw Error('revision lost at restart');
-    await keys.observe(issuer,api.account,manager.id,'another','fixture',1);
+    const {protectedCollection}=await import('/client.mjs');
+    const local=await keys.load(issuer,api.account,manager.id);
+    const collection=await protectedCollection(local,'private');
+    const replay=async(record,why)=>{
+      const other=await openManager({...api,collection:()=>({get:async()=>record})},keys);
+      try{
+        await other.collection('private').read('fixture');
+        throw Error(why);
+      }catch(error){
+        if(!/revision conflicted/.test(error.message))throw error;
+      }finally{other.close();}
+    };
+    await replay(null,'missing accepted after restart');
+    await replay(await collection.write('fixture',1,new Uint8Array([19,73])),'revision lost at restart');
+    await replay(await collection.write('fixture',2,new Uint8Array([20,74])),'different envelope accepted');
+    const scope=[issuer,api.account,manager.id,'private','fixture',manager.device];
+    await keys.prepare(...scope,3);
+    await keys.prepare(...scope,3);
+    if(!await keys.prepare(...scope,2).then(()=>false,()=>true))throw Error('draft rewound history');
+    if(!await keys.prepare(...scope,4).then(()=>false,()=>true))throw Error('draft advanced history');
+    await keys.observe(issuer,api.account,manager.id,'another','fixture',manager.device,0);
+    const value=await manager.collection('private').read('fixture');
+    if(value?.[0]!==19||value?.[1]!==73)throw Error('wrong stored bytes');
+    // Simulate the prior browser storage format. The next valid read
+    // must upgrade the numeric floor and retain it across connections.
+    const slot=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('["private","fixture"]'));
+    await new Promise((resolve,reject)=>{
+      const req=indexedDB.open('xid-trusted-devices-v1');
+      req.onerror=()=>reject(req.error);
+      req.onsuccess=()=>{
+        const tx=req.result.transaction('revisions','readwrite');
+        tx.objectStore('revisions').put(2,[issuer,api.account,manager.id,slot]);
+        tx.oncomplete=()=>{req.result.close();resolve();};
+        tx.onabort=()=>reject(tx.error);
+      };
+    });
+    await replay(null,'legacy floor lost');
     await manager.collection('private').read('fixture');
+    await replay(await collection.write('fixture',2,new Uint8Array([20,74])),'legacy floor failed to upgrade');
     const browser=await requestBrowserRead(await client('temporary'),'private',manager.device);
     const [request]=await manager.requests();
     if(request.fingerprint!==browser.fingerprint)throw Error('fingerprint mismatch');
@@ -44,7 +79,7 @@ async function exercise(){
     if(!await browser.read('fixture').then(()=>false,()=>true))throw Error('grant persisted');
     manager.close();
     await keys.forget(issuer,api.account,manager.id);
-    if(!await keys.observe(issuer,api.account,manager.id,'private','fixture',2).then(()=>false,()=>true))
+    if(!await keys.prepare(...scope,1).then(()=>false,()=>true))
       throw Error('forgotten device could still advance revisions');
   }
   keys.close();
@@ -95,7 +130,7 @@ try{
       if(child.pid&&child.exitCode===null){child.kill();await once(child,'exit');}
     }
   }
-  console.log('Chrome passed enrollment, process restart, stored key read, temporary grant, close and removal.');
+  console.log('Chrome passed enrollment, process restart, stale/conflicting/legacy revisions, stored key read, temporary grant, close and removal.');
 }finally{
   server.close();vault.close();
   await rm(profile,{recursive:true,force:true,maxRetries:3});
