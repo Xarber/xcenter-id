@@ -12,7 +12,7 @@ Updated 26 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 **AUTHN-364 · Replacement 1.14.0 / build 68 · Verified build and deployment.** [PR 22](https://github.com/Xarber/xcenter-id/pull/22), [workflow attempt 2](https://github.com/Xarber/xcenter-id/actions/runs/51909015574), [preflight](https://github.com/Xarber/xcenter-id/actions/runs/51912960396) passed. Keep distribution and real client acceptance separate.
 
-**AUTHN-368 · In Progress · Production 1.15.0 / build 70.** [Build 69](https://github.com/Xarber/xcenter-id/actions/runs/51932716220) failed in the iPhone job before packaging. The [clean checkout correction and tests](reports/queue-2026-12-25.md#installer-recovery--authn-368--26-december) in `f77232f` passed both native harnesses. Prepare a matching replacement after source checks. Verify the signed dashboard, installed builds where available, database rehearsal and paired web/API and OTA cutover. Independent device and key review remain separate. Keep existing databases compatible and the protected manager gated.
+**AUTHN-368 · In Progress · Production 1.15.0 / build 70.** [PR 24](https://github.com/Xarber/xcenter-id/pull/24) merged as `3f95552` and triggered [build 70](https://github.com/Xarber/xcenter-id/actions/runs/51934296527) after the [build 69 correction](reports/queue-2026-12-25.md#installer-recovery--authn-368--26-december). Wrap-up requested after dispatch. Resume by checking the replacement jobs and run the installers target of production preflight on main for that exact revision. Verify its signed dashboard and installers, backup and database rehearsal before staging the matching web/API and OTA switch. Keep 1.14.0 live until ready. Preserve rollback and the protected manager gate pending independent review and device checks.
 
 ## Work in progress
 
@@ -39,6 +39,8 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 - **AUTHN-366 · Verified in isolation · Capacity.** [Results](reports/capacity-2026-12-26.md#final-signed-candidate--f58f83c). Final `f58f83c` passed 27 budgets and 14,400 requests. Linux smoke runs passed 68 constrained cases with zero errors. Mixed p95 improved from 2,898 to 32 ms at concurrency 32. Keep production monitoring separate from isolated capacity estimates.
 
 - **AUTHN-367 · Implemented on testing · Reminders.** Show checkable reminders above a separate Events section on the selected day. Keep both in Calendar (`4ef5513`). `b72d48a`, `df1bf79`, `5b7e3f3`, SDK `cf6ccea`. [Verification](reports/queue-2026-12-25.md#reminders-in-calendar--authn-367--26-december) covers two-way CalDAV in isolation, desktop and narrow browser editing, keyboard and offline replay. Pair with the next production revision, then verify installed Calendar and Apple Reminders read/write sync.
+
+**AUTHN-369 · Queued · Offline downloads in temporary WebKit sessions · 26 December.** In macOS WebKit, saving three photos passed with persistent storage but stalled in a nonpersistent store. Handle failed Blob writes in `offline-music.web.ts`, settle every bulk progress indicator, and test a bounded encrypted binary fallback or explicit unavailable state. Retest both modes, device storage limits and reconnect. [Evidence](reports/queue-2026-12-25.md#build-70-handoff-and-webkit-storage)
 
 ## Other acceptance dependencies
 

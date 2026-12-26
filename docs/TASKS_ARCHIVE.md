@@ -9953,3 +9953,7 @@ Prepare a paired web, desktop, native and OTA update for day-view reminders, dis
 ### 26 December · AUTHN-368 · Superseded build 69
 
 [Build 69](https://github.com/Xarber/xcenter-id/actions/runs/51932716220) failed before the iPhone installer. [Cause and recovery](reports/queue-2026-12-25.md#installer-recovery--authn-368--26-december) record the isolated rehearsal, rejected candidate, clean-checkout fix `f77232f` and replacement build 70 preparation. Keep the 1.14.0 deployment until the full replacement is verified.
+
+### 26 December · AUTHN-368 and AUTHN-369 · Build 70 handoff
+
+The user requested saving work and starting builds before pausing. [PR 24](https://github.com/Xarber/xcenter-id/pull/24) merged at `3f95552` and triggered [build 70](https://github.com/Xarber/xcenter-id/actions/runs/51934296527). The day view places Reminders above Events. The [handoff](reports/queue-2026-12-25.md#build-70-handoff-and-webkit-storage) records the remaining release and WebKit work. No live switch from 1.14.0.
