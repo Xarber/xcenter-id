@@ -7,6 +7,7 @@ import {Readable} from 'node:stream';
 import {DatabaseSync} from 'node:sqlite';
 import {SaxesParser} from 'saxes';
 import {openMailCredentials} from './mail-credentials.mjs';
+import {CredentialWorkBusy} from './internet-credential-work.mjs';
 import {matchesFilter,UnsupportedFilter} from './dav-query.mjs';
 import {calendarSummary} from './calendar-summary.mjs';
 import {davProperties} from './dav-properties.mjs';
@@ -127,7 +128,14 @@ export function createHostedDav({database,key}){
     if(req.method==='OPTIONS')return send(204,{Allow:methods});
     if(principal&&req.method!=='PROPFIND')return send(405,{Allow:methods});
     const [username,password]=basic(req.headers.authorization);
-    const identity=internal??(username&&await credentials.authenticateDav(username,password,req.headers['x-forwarded-for']??req.socket.remoteAddress));
+    let identity=internal;
+    if(!identity&&username){
+      try{identity=await credentials.authenticateDav(username,password,req.headers['x-forwarded-for']??req.socket.remoteAddress);}
+      catch(error){
+        if(error instanceof CredentialWorkBusy)return send(503,{'Retry-After':'2'});
+        throw error;
+      }
+    }
     if(!identity)return send(401,{'WWW-Authenticate':'Basic realm="X-Center ID Internet Accounts", charset="UTF-8"'});
     const {owner,id}=identity;
     const format=formats[kind];

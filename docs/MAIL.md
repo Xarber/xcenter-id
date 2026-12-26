@@ -15,6 +15,12 @@ The delivery index starts with the owner, then the received time and message ID 
 
 The API rechecks ownership, authenticates the current envelope and hashes the message before reusing a MIME preview. A two-minute in-process cache stores parsed fields and bounded search text in encrypted envelopes under an ephemeral key. It has a limit of 4,096 entries and 8 MiB of encoded envelopes. Large entries are skipped. The cache never contains attachments, authorization decisions, sender trust, folders or flags. Those mutable properties stay in the database. Eviction or a restart simply causes a fresh parse. Searches yield to other requests between groups of messages.
 
+## Internet Account client bursts
+
+DAV, SMTP and IMAP use asynchronous scrypt verification. Each process runs at most four Internet Account derivations at once, with a queue of up to 128 waiting. Excess work receives a temporary service error. The existing per-peer and per-username failure limits still apply. New credentials require recent authorization again at the time of insertion. A conditional insert enforces the per-account maximum even when several requests finish together.
+
+Identical pending proofs share work. For up to 60 seconds the listener can recognize a previously verified random app password using a verifier-bound HMAC under a random, process-local key. The 2,048-entry limit and fixed deadline bound reuse. This contains no reusable plaintext password or bearer token. A match never grants access by itself. Each attempt rechecks the account, username, restriction, salt, hash and credential ID in the live database, including after asynchronous work. Revocation in a different process takes effect on the next check. Denials are never cached. Last-used timestamps are written at most once per minute in normal use and remain approximate. Restarting discards this optimization. See [Node 24 crypto](https://nodejs.org/docs/latest-v24.x/api/crypto.html#cryptoscryptpassword-salt-keylen-options-callback) and `services/api/internet-credential-work.test.mjs`.
+
 ## Observed routing on 16 November 2026
 
 The apex xcenter.it MX records point to iCloud. The mail, hme and management subdomains were CNAMEs to the existing X-Center address and did not publish separate MX records. A public TCP connection to mail.xcenter.it port 25 was refused before deployment. The root MX must keep serving existing mail until the complete recipient inventory and a tested coexistence or migration plan are approved.

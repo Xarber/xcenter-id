@@ -5,7 +5,11 @@ export function createMailSubmission({tls,credentials,accounts,outbound,name=mai
  const error=(message,code=550)=>Object.assign(new Error(message),{responseCode:code});
  return new SMTPServer({...tls,name,secure:tls.secure!==false,authOptional:false,allowInsecureAuth:tls.allowInsecureAuth===true,disableReverseLookup:true,
   size:512*1024,maxClients:20,socketTimeout:30000,
-  onAuth(auth,session,done){const user=credentials.authenticate(auth.username,auth.password,session.remoteAddress);done(user?null:error('Authentication failed',535),user?{user}:undefined);},
+  onAuth(auth,session,done){
+   credentials.authenticateAsync(auth.username,auth.password,session.remoteAddress).then(
+    user=>done(user?null:error('Authentication failed',535),user?{user}:undefined),
+    ()=>done(error('Authentication temporarily unavailable',454)));
+  },
   onMailFrom(address,session,done){const user=session.user;
    if(!user||!credentials.valid(user.owner,user.id)||!accounts.mailboxSender(user.owner,address.address.toLowerCase()))return done(error('Sender unavailable'));done();},
   onRcptTo(address,session,done){if(session.envelope.rcptTo.length>=1)return done(error('Submit one recipient per message',452));done();},

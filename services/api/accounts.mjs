@@ -7,6 +7,7 @@ import {
 import {openStorageDefaults,validDefaultScope,validStorageCapacity} from './storage-defaults.mjs';
 import {approvalTarget} from './account-approval.mjs';
 import {openMailCredentials} from './mail-credentials.mjs';
+import {CredentialWorkBusy} from './internet-credential-work.mjs';
 import { openInboundVerification } from './inbound-verification.mjs';
 import { openEmailSignIn } from './email-signin.mjs';
 import {matchAdminQuery} from './admin-search.mjs';
@@ -903,7 +904,19 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       return result;
     }
     if(pathname==='/account/mail/clients'){requireCondition(active,401,'Sign in first.');recent(active);
-      if(input.action==='create')return mailCredentials.create(active.owner,input.label);
+      if(input.action==='create'){
+        try{
+          return await mailCredentials.createForSession(active.owner,input.label,()=>{
+            const current=session(req);
+            requireCondition(current&&active.hash===current.hash&&current.owner===active.owner,401,'Sign in first.');
+            recent(current);
+            return true;
+          });
+        }catch(error){
+          if(error instanceof CredentialWorkBusy)throw new AccountError(503,error.message);
+          throw error;
+        }
+      }
       requireCondition(input.action==='revoke'&&typeof input.id==='string',422,'Choose a mail client.');mailCredentials.revoke(active.owner,input.id);return {ok:true};}
     if(pathname==='/account/email/remove'){
       requireCondition(active,401,'Sign in first.');recent(active);
