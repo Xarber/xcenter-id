@@ -141,7 +141,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: apps/desktop
+          sparse-checkout: |
+            apps/desktop
+            packages/protected-storage/apple
+      - name: Check signed-host source on Apple targets
+        working-directory: .
+        run: |
+          set -euo pipefail
+          swiftc -target arm64-apple-macosx13.0 -swift-version 6 -warnings-as-errors \
+            -typecheck packages/protected-storage/apple/*.swift
+          xcrun --sdk iphoneos swiftc -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios16.0 \
+            -swift-version 6 -warnings-as-errors -typecheck packages/protected-storage/apple/*.swift
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
