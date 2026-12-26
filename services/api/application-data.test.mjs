@@ -809,3 +809,64 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     }finally{await new Promise(resolve=>server.close(resolve));data.close();registry.close();}
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test('linked permissions and eligible exporters survive an unrelated full public directory',async t=>{
+  const registry=openRegistry(':memory:');
+  const app=(name,client,owner='developer')=>{
+    const row=registry.submit(owner,name,'https://app.example.test/callback');
+    assert.ok(registry.approve(row.id,client));
+    registry.verifyApp(row.id,true);
+    return row.id;
+  };
+  for(let n=0;n<205;n++)app('A '+n,'cold-'+n,'other-'+n);
+  const a=app('Z source','a'),b=app('Z reader','b');
+  assert.equal(registry.published().length,200);
+  assert.ok(!registry.published().some(r=>r.client==='a'||r.client==='b'));
+  let linked=true,developerAvailable=true;
+  const accounts={current:()=>({owner:'developer'}),adminStatus:()=>403,allowsMutation:()=>true,recentlyConfirmed:()=>true,
+    linkedGrant:(owner,id)=>id==='a'&&!linked?null:id+'-1',
+    linkGrants:()=>[{client:'b'},{client:'a'},{client:'b'},{client:'unregistered'}],
+    available:owner=>owner!=='developer'||developerAvailable};
+  const api=openApplicationData({path:':memory:',key:Buffer.alloc(32,9),registry,accounts});
+  const server=createServer((req,res)=>void api.handle(req,res,new URL(req.url,'http://localhost'))).listen(0,'127.0.0.1');
+  t.after(()=>{server.close();api.close();registry.close();});
+  await once(server,'listening');
+  const request=async (id,input)=>{
+    const response=await fetch('http://127.0.0.1:'+server.address().port+'/account/app-storage/'+id,{method:'POST',
+      headers:{'content-type':'application/json'},body:JSON.stringify({action:'sharing',...input})});
+    assert.equal(response.status,200);
+  };
+  await request(a,{shared:['posts']});
+  await request(b,{shared:[],requests:[{source:'a',collection:'posts',label:'Read posts'}]});
+  const sources=()=>api.sharingSources('b','user').map(r=>r.client);
+  const grants=()=>api.permissions('user').map(p=>[p.source,p.destination,p.collection,p.enabled]);
+  assert.deepEqual(sources(),['a']);
+  assert.deepEqual(grants(),[['a','b','posts',false]]);
+  assert.ok(api.authorize('user','b',['a/posts']));
+  assert.deepEqual(grants(),[['a','b','posts',true]]);
+  assert.equal(api.requestsForOwner('user','b')[0].enabled,true);
+  assert.equal(api.permissions('user','a').length,1);
+  assert.equal(api.permissions('user','b').length,1);
+  assert.equal(api.permissions('user','cold-19').length,0);
+  linked=false;
+  assert.equal(api.requestsForOwner('user','b')[0].enabled,false);
+  assert.deepEqual(grants(),[]);
+  linked=true;
+  developerAvailable=false;
+  assert.deepEqual(sources(),[]);assert.deepEqual(grants(),[]);
+  developerAvailable=true;
+  registry.saveAccess('developer',a,{action:'settings',private:true,requests:false});
+  assert.deepEqual(sources(),[]);assert.deepEqual(grants(),[]);
+  registry.saveAccess('developer',a,{action:'approve',account:'user'});
+  assert.deepEqual(sources(),['a']);
+  assert.equal(grants().length,1);
+  registry.moderate('developer',b,'restrict');
+  assert.deepEqual(sources(),[]);assert.deepEqual(grants(),[]);
+  registry.moderate('developer',b,'restore');
+  assert.equal(grants().length,1);
+  registry.verifyApp(a,false);
+  assert.deepEqual(sources(),[]);assert.deepEqual(grants(),[]);
+  registry.verifyApp(a,true);
+  registry.revoke(a);
+  assert.deepEqual(sources(),[]);assert.deepEqual(grants(),[]);
+});

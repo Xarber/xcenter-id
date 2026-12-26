@@ -39,6 +39,7 @@ export function openRegistry(path) {
     CREATE TABLE IF NOT EXISTS developer_profiles(owner TEXT PRIMARY KEY,name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'unverified') STRICT;
     CREATE INDEX IF NOT EXISTS developer_profiles_name ON developer_profiles(name,owner);
     CREATE INDEX IF NOT EXISTS clients_active_name ON clients(name,id) WHERE status<>'revoked';
+    CREATE INDEX IF NOT EXISTS clients_published ON clients(name,client,id) WHERE status='active';
     CREATE INDEX IF NOT EXISTS clients_developer_status ON clients(developer,status);
   `);
   if(!db.prepare('PRAGMA table_info(app_peer_policy)').all().some(column=>column.name==='generation')){
@@ -53,7 +54,22 @@ export function openRegistry(path) {
     LEFT JOIN client_brand b ON b.id=c.id LEFT JOIN app_profiles p ON p.id=c.id WHERE c.developer=? ORDER BY c.name,c.id`);
   const lookup = db.prepare('SELECT c.*,p.description,p.repository,p.callbacks,p.verified,EXISTS(SELECT 1 FROM client_native n WHERE n.id=c.id) AS native FROM clients c LEFT JOIN app_profiles p ON p.id=c.id WHERE c.id=? AND c.developer=?');
   const storedIcon=db.prepare('SELECT icon FROM client_brand WHERE id=?');
-  const active = db.prepare("SELECT 1 FROM clients WHERE client = ? AND status = 'active' AND id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1)");
+  // Single-client checks must stay independent of the global restriction list.
+  const allowed="c.status='active' AND NOT EXISTS (SELECT 1 FROM app_restrictions x WHERE x.id=c.id AND x.restricted=1)";
+  const active=db.prepare('SELECT 1 FROM clients c WHERE c.client=? AND '+allowed);
+  const state=db.prepare('SELECT c.developer AS owner,p.verified FROM clients c LEFT JOIN app_profiles p USING(id) WHERE c.client=? AND '+allowed);
+  const readBrand=db.prepare(`SELECT c.id,c.developer AS owner,c.name,coalesce(nullif(d.name,''),b.developer_name) AS developerName,
+      b.icon,p.description,p.repository,p.verified,EXISTS(SELECT 1 FROM app_local_registrations l WHERE l.id=c.id) AS local,d.status AS developerStatus,r.email AS requiresEmail,r.age_range AS requiresAgeRange
+      FROM clients c LEFT JOIN client_brand b ON b.id=c.id LEFT JOIN app_profiles p ON p.id=c.id
+      LEFT JOIN developer_profiles d ON d.owner=c.developer LEFT JOIN app_requirements r ON r.id=c.id WHERE c.client=? AND c.status='active' AND NOT EXISTS (SELECT 1 FROM app_restrictions x WHERE x.id=c.id AND x.restricted=1)`);
+  const readTrust=db.prepare('SELECT mode FROM app_reader_trust WHERE id=?');
+  const readVerified=db.prepare('SELECT verified FROM app_profiles WHERE id=?');
+  const publication='SELECT c.client,c.name,coalesce(p.verified,0) AS verified FROM ';
+  const publicationOrder=' LEFT JOIN app_profiles p ON p.id=c.id WHERE '+allowed+' ORDER BY c.name,c.client';
+  const directory=db.prepare(publication+'clients c'+publicationOrder+' LIMIT 200');
+  // Drive the join from the caller's linked or exporting clients. A directory
+  // page cannot tell us whether the requested client is available.
+  const selection=db.prepare(publication+'json_each(?) ids CROSS JOIN clients c ON c.client=ids.value'+publicationOrder);
   const approve = db.prepare("UPDATE clients SET client = ?, status = 'active' WHERE id = ? AND status = 'pending'");
   const revoke = db.prepare("UPDATE clients SET status = 'revoked' WHERE id = ? AND status IN ('pending','active')");
 
@@ -75,7 +91,7 @@ export function openRegistry(path) {
   const verifiedPolicyAllowed=(app,input)=>!emailRestrictions.some(key=>input[key])||app.status==='active'&&
     db.prepare('SELECT verified FROM app_profiles WHERE id=?').get(app.id)?.verified===1;
   const detailByClient=db.prepare(`SELECT c.id,c.name,c.callback,p.callbacks FROM clients c LEFT JOIN app_profiles p ON p.id=c.id
-    WHERE c.client=? AND c.status='active' AND c.id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1)`);
+    WHERE c.client=? AND ${allowed}`);
   const removeAdministration=db.prepare('DELETE FROM app_administration_trust WHERE id=?');
   const writeAppProfile=db.prepare(`INSERT INTO app_profiles(id,description,repository,callbacks) VALUES(?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET description=excluded.description,repository=excluded.repository,callbacks=excluded.callbacks,verified=0`);
@@ -114,7 +130,7 @@ export function openRegistry(path) {
       }catch(error){db.exec('ROLLBACK');throw error;}
     },
     access,
-    readerTrust(id){return db.prepare('SELECT mode FROM app_reader_trust WHERE id=?').get(id)?.mode??'secure';},
+    readerTrust(id){return readTrust.get(id)?.mode??'secure';},
     setReaderTrust(owner,id,mode){
       if(lookup.get(id,owner)?.status==='revoked'||!lookup.get(id,owner))return false;
       db.prepare('INSERT INTO app_reader_trust VALUES(?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode').run(id,mode);
@@ -126,7 +142,7 @@ export function openRegistry(path) {
       const mode=this.readerTrust(from.id);
       if(mode==='any')return true;
       if(isLocal.get(to.id))return false;
-      return mode==='secure'||!!db.prepare('SELECT verified FROM app_profiles WHERE id=?').get(to.id)?.verified;
+      return mode==='secure'||!!readVerified.get(to.id)?.verified;
     },
     accessSettings(owner,id){
       const app=lookup.get(id,owner);
@@ -200,11 +216,11 @@ export function openRegistry(path) {
     storageCreated:client=>db.prepare('SELECT created FROM clients WHERE client=?').get(client)?.created??0,
     clientForId:id=>db.prepare('SELECT client FROM clients WHERE id=?').get(id)?.client,
     icon:id=>db.prepare(`SELECT b.icon FROM client_brand b JOIN clients c USING(id) WHERE c.id=? AND c.status='active' AND c.id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1)`).get(id)?.icon,
-    brand: (client) => db.prepare(`SELECT c.id,c.developer AS owner,c.name,coalesce(nullif(d.name,''),b.developer_name) AS developerName,
-      b.icon,p.description,p.repository,p.verified,EXISTS(SELECT 1 FROM app_local_registrations l WHERE l.id=c.id) AS local,d.status AS developerStatus,r.email AS requiresEmail,r.age_range AS requiresAgeRange
-      FROM clients c LEFT JOIN client_brand b ON b.id=c.id LEFT JOIN app_profiles p ON p.id=c.id
-      LEFT JOIN developer_profiles d ON d.owner=c.developer LEFT JOIN app_requirements r ON r.id=c.id WHERE c.client=? AND c.status='active' AND c.id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1)`).all(client)
-      .map(row=>({...row,requirements:requirements(row.id),iconUrl:row.icon?iconPath(row.id,row.icon):null}))[0],
+    activeState:client=>state.get(client),
+    brand(client){
+      const row=readBrand.get(client);
+      return row&&{...row,requirements:requirements(row.id),iconUrl:row.icon?iconPath(row.id,row.icon):null};
+    },
     publicDetails: client=>appView(detailByClient.get(client)),
     developer: developerView, hasDeveloper,
     canSaveRequirements(owner,id,input){
@@ -423,7 +439,10 @@ export function openRegistry(path) {
       return appView(app&&{...app,icon:storedIcon.get(id)?.icon??null});
     },
     list: (developer) => list.all(developer).map(appView),
-    published: () => db.prepare("SELECT client,name,coalesce(p.verified,0) AS verified FROM clients LEFT JOIN app_profiles p USING(id) WHERE status='active' AND id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1) ORDER BY name,client LIMIT 200").all().map(app=>({...app,verified:!!app.verified})),
+    published(clients){
+      const rows=clients===undefined?directory.all():selection.all(JSON.stringify([...new Set(clients)]));
+      return rows.map(app=>({...app,verified:!!app.verified}));
+    },
     revokeOwned: (owner,id) => db.prepare("UPDATE clients SET status='revoked' WHERE developer=? AND id=? AND status IN ('pending','active')").run(owner,id).changes === 1,
     has: (client) => Boolean(active.get(client)),
     approve: (id, client) => approve.run(client, id).changes === 1,

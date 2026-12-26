@@ -742,7 +742,6 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     };
     const incremental=!!existingGrant;
     const requiredNote='This app requires this info to work.';
-    const activeDataPermissions=appData?(applicationData?.permissions(active.owner)??[]).filter(item=>item.destination===client.client_id&&item.enabled):[];
     const fixed=(icon,label,note='')=>`<li><div class="permission-toggle permission-fixed">${glyph(icon)}<span>${label}${note?`<small>${note}</small>`:''}</span><span class="permission-check" role="img" aria-label="Allowed">✓</span></div></li>`;
     const sources = new Map();
     for (const item of appData ? applicationData?.requestsForOwner(active.owner,client.client_id) ?? [] : []) {
@@ -773,7 +772,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
         sources:[...sources].map(([source,items])=>({
           name:registry.publicDetails(source)?.name??source,icon:registry.brand(source)?.iconUrl,linked:items[0].linked,
           permissions:items.map(item=>({key:source+'/'+item.collection,label:item.label,description:item.description,
-            enabled:activeDataPermissions.some(permission=>permission.source===source&&permission.collection===item.collection)})),
+            enabled:!!item.enabled})),
         })),
       });
     }
@@ -785,7 +784,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
         : `<span class="source-icon" aria-hidden="true">${escape(name.slice(0,2).toUpperCase())}</span>`;
       const title = `<h2 class="source-heading">${icon}${escape(name)}</h2>`;
       const access = items[0].linked ? `<ul class="permission-list">${items.map(item => {
-        const checked = activeDataPermissions.some(permission => permission.source===source&&permission.collection===item.collection);
+        const checked = item.enabled;
         const label = escape(item.label);
         return `<li><label class="permission-toggle">${glyph(Object.hasOwn(iconPaths,item.icon)?item.icon:'records')}<span>${label}<small>${item.description?escape(item.description)+' · ':''}Read ${escape(item.collection)}</small></span>
           <input type="checkbox" role="switch" name="data-permission" value="${escape(source+'/'+item.collection)}" aria-label="${label}"${checked?' checked':''}></label></li>`;
