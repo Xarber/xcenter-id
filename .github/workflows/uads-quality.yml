@@ -101,6 +101,7 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
+          python3 scripts/workflow_jobs.test.py
           python3 scripts/collect-release-candidate.test.py
           python3 scripts/nightly-distribution.test.py
           python3 scripts/generate-altsource.test.py

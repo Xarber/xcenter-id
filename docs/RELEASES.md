@@ -284,3 +284,9 @@ Derive the previous digest from the verified live manifest. The CLI checks the d
 After activation check the public feed, its signature and every referenced file with the live comparison procedure above. Recheck installed desktop activation, offline reopening and rollback independently. A successful feed verification cannot establish client-side activation.
 
 On 26 December 2026 a network-isolated, unprivileged rehearsal on the appliance used a disposable copy of the previous desktop feed. It rejected a stale digest and applied the real `c119b53` dashboard twice, verifying 56 assets each time. The live pointer was unchanged by this rehearsal.
+
+### Retrieving job history for a partial retry
+
+The [Actions jobs endpoint](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run) returns the latest attempt by default. Use `python3 scripts/workflow_jobs.py OWNER/REPOSITORY RUN_ID` for the complete history used by signing, collection, preflight and mobile activation. It requests 25 jobs per page, retries only a timeout or temporary 500/502/503/504 response up to twice, and emits nothing unless job IDs are unique, the run matches and all pages cover the same declared total. An incomplete list, a permission failure or a changing total stops verification. Do not select an older attempt by hand.
+
+Run 51385776380 produced the simulator on attempt 6. Attempts 6 and 7 failed before signing on a GitHub HTTP 502 for the older 100-job request. The smaller-page reader retrieved all 112 jobs in that same run and verified native producers 3 (device), 6 (simulator) and 1 (both Android packages). This verifies provenance only. A change to the reader on a different commit cannot change the workflow definition used by a rerun of an existing commit.
