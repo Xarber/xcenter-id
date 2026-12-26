@@ -31,7 +31,9 @@ function harness(){
   }
   if(platform==='android'){
     compile('javac',['--release','17','-Xlint:all','-Werror','-d',build,
-      'android/VaultWire.java','android/RevisionFiles.java','android/ProtectedDevice.java','android/VaultReview.java','android/VaultEnrollment.java','checks/AndroidCheck.java']);
+      'android/VaultWire.java','android/RevisionFiles.java','android/ProtectedDevice.java','android/VaultReview.java','android/VaultEnrollment.java',
+      'android/VaultHost.java','android/VaultChannel.java','android/VaultState.java',
+      'checks/AndroidHostCheck.java','checks/AndroidCheck.java']);
     return ['java','-cp',build,'it.xcenter.pilot.AndroidCheck'];
   }
   throw Error('Choose apple or android.');
@@ -95,7 +97,7 @@ async function exercise([executable,...args],scenario){
   const readEnvelope=async()=>({version:1,iv:await next(),data:await next()});
   try{
     if(scenario==='host'){
-      await exerciseHost({service,issuer,owner,next,send});
+      await exerciseHost({service,issuer,owner,next,send,platform});
       child.stdin.end();
       assert.deepEqual(await exited,[0,null]);
       console.log(platform+': trusted host round trip, membership, recovery, cancellation and lost replies passed.');
@@ -217,7 +219,7 @@ async function exercise([executable,...args],scenario){
 try{
   compile(process.execPath,['native-text.mjs','--check']);
   const command=harness();
-  if(platform==='apple')await exercise(command,'host');
+  await exercise(command,'host');
   for(const scenario of ['wrong-approval','logout','ok','recover','setup'])await exercise(command,scenario);
 }finally{
   rmSync(build,{recursive:true,force:true});

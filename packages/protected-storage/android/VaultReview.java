@@ -56,6 +56,10 @@ final class VaultReview {
             throws GeneralSecurityException {
         String json = "[\"xid-device-pairing-v1\","+quote(id)+","+array(scope)+","+quote(target)
             +","+deadline+","+quote(approver)+"]";
+        return groups(json);
+    }
+
+    static String groups(String json) throws GeneralSecurityException {
         byte[] bytes=hash(json.getBytes(StandardCharsets.UTF_8));
         StringBuilder result=new StringBuilder();
         for(int i=0;i<16;i++){

@@ -21,17 +21,24 @@ final class ProtectedDevice {
         void revision(String id,String index,long revision,Envelope observed) throws Exception;
         void forget(String id) throws Exception;
     }
+    // Must distinguish positive absence from denied or unavailable storage.
+    interface Local extends Custody {
+        String existing(String id) throws Exception;
+    }
     interface Trust {
         boolean current(String issuer, String account, String vault, String signer) throws Exception;
     }
     static final class Bound {
         final String issuer, account, vault, id;
-        Bound(String issuer, String account, String vault) throws GeneralSecurityException {
+        static void validate(String issuer) {
             URI url = URI.create(issuer);
             String host = url.getHost();
             int port = url.getPort();
             require(host!=null && host.matches("[a-z0-9.-]+") && port != 443 && port != 0 && port <= 65535);
             require(("https://"+host+(port < 0 ? "" : ":"+port)).equals(issuer));
+        }
+        Bound(String issuer, String account, String vault) throws GeneralSecurityException {
+            validate(issuer);
             decode(account,32);
             decode(vault,32);
             this.issuer=issuer;

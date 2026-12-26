@@ -34,16 +34,18 @@ final class VaultEnrollment {
         Info(String id,Envelope recovery,String authority,Envelope wrapped) {
             this.id=id;this.recovery=recovery;this.authority=authority;this.wrapped=wrapped;
         }
+        boolean matches(Info remote){
+            return remote!=null && id.equals(remote.id) && authority.equals(remote.authority)
+                && recovery.iv.equals(remote.recovery.iv) && recovery.data.equals(remote.recovery.data)
+                && wrapped.iv.equals(remote.wrapped.iv) && wrapped.data.equals(remote.wrapped.data);
+        }
     }
     static final class Registration {
         final Info info;
         final String device;
         Registration(Info info,String device){this.info=info;this.device=device;}
         void confirm(Info remote,List<String> devices){
-            require(info.id.equals(remote.id) && info.authority.equals(remote.authority)
-                && info.recovery.iv.equals(remote.recovery.iv) && info.recovery.data.equals(remote.recovery.data)
-                && info.wrapped.iv.equals(remote.wrapped.iv) && info.wrapped.data.equals(remote.wrapped.data)
-                && devices.size()==1 && device.equals(devices.get(0)));
+            require(info.matches(remote) && devices.size()==1 && device.equals(devices.get(0)));
         }
     }
     private static final class Unwrapped implements AutoCloseable {
@@ -74,7 +76,20 @@ final class VaultEnrollment {
     private byte[] random(){byte[] bytes=new byte[32];rng.nextBytes(bytes);return bytes;}
     private void check(Bound b) throws Exception { require(session.currentOwner(b)); }
 
-    Registration prepare(String issuer,String account,Confirm confirm) throws Exception {
+    static final class Setup {
+        private final Bound binding;
+        private final Info info;
+        private final byte[] rootDigest;
+        private Setup(Bound binding,Info info,byte[] digest){
+            this.binding=binding;this.info=info;this.rootDigest=digest;
+        }
+    }
+
+    interface SaveCode { void present(String code); }
+
+    // Only the two authenticated ciphertexts and a commitment live between
+    // screens. Entry must be checked before the hardware writer is created.
+    Setup begin(String issuer,String account,SaveCode output) throws Exception {
         Bound b=new Bound(issuer,account,encode(random()));
         check(b);
         byte[] root=random(),secret=random();
@@ -90,20 +105,34 @@ final class VaultEnrollment {
                 Envelope wrapped=seal(key,encoded,context("recovery signer",b.issuer,b.vault,"device-root",signer));
                 info=new Info(b.vault,recovery,signer,wrapped);
             } finally {Arrays.fill(encoded,(byte)0);}
-            String entered=confirm.reenter(encode(secret));
             check(b);
-            try(Unwrapped restored=new Unwrapped(b,info,entered)){
-                require(MessageDigest.isEqual(root,restored.root));
-            }
+            output.present(encode(secret));
+            return new Setup(b,info,hash(root));
+        } finally {Arrays.fill(root,(byte)0);Arrays.fill(secret,(byte)0);}
+    }
+
+    Registration finish(Setup setup,String entered) throws Exception {
+        Bound b=setup.binding;
+        check(b);
+        try(Unwrapped restored=new Unwrapped(b,setup.info,entered)){
+            require(MessageDigest.isEqual(setup.rootDigest,hash(restored.root)));
             check(b);
             KeyPair device=store.create(b.id);
             String writer=point(device.getPublic());
-            require(!signer.equals(writer));
+            require(!setup.info.authority.equals(writer));
             check(b);
-            enroll(b,store,device,root,b.vault);
+            enroll(b,store,device,restored.root,b.vault);
             check(b);
-            return new Registration(info,writer);
-        } finally {Arrays.fill(root,(byte)0);Arrays.fill(secret,(byte)0);}
+            return new Registration(setup.info,writer);
+        }
+    }
+
+    Registration prepare(String issuer,String account,Confirm confirm) throws Exception {
+        String[] secret=new String[1];
+        try {
+            Setup setup=begin(issuer,account,value->secret[0]=value);
+            return finish(setup,confirm.reenter(secret[0]));
+        } finally {secret[0]=null;}
     }
 
     // Only the two public proofs leave the trusted app. Do not retry an

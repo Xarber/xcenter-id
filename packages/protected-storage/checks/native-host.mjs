@@ -6,7 +6,18 @@ import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {protectedVaultRoute} from '../../../services/api/protected-vault-route.mjs';
 
-export async function exerciseHost({service,issuer,owner,next,send}){
+// The host JVM does not ship Android's JsonReader. In that fixture send
+// already decoded scalar values. Real Android uses the platform's parser.
+function typed(value){
+  if(value===null)return ['null'];
+  if(Array.isArray(value))return ['list',value.length,...value.flatMap(typed)];
+  if(typeof value==='object')return ['object',Object.keys(value).length,
+    ...Object.entries(value).flatMap(([key,part])=>[key,...typed(part)])];
+  if(typeof value==='string')return ['text',Buffer.from(value).toString('base64url')||'-'];
+  return [typeof value,String(value)];
+}
+
+export async function exerciseHost({service,issuer,owner,next,send,platform}){
   const account=createHash('sha256').update(JSON.stringify(['vault-account-v1',owner])).digest('base64url');
   const route=protectedVaultRoute({vault:service,accounts:{
     current:req=>['a','b','c'].includes(req.headers.authorization)?{owner,hash:'test-'+req.headers.authorization}:null,
@@ -43,6 +54,7 @@ export async function exerciseHost({service,issuer,owner,next,send}){
       if(result.status===404&&action==='receive-device'){send('pending');continue;}
       assert.ok(result.ok,'Trusted host '+action+' failed ('+result.status+')');
       if(['initialize','recover-device'].includes(action))send('lost');
+      else if(platform==='android')send(...typed(JSON.parse(Buffer.from(value).toString())));
       else send(Buffer.from(value).toString('base64url'));
     }
     throw Error('Trusted host exceeded the test request budget');

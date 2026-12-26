@@ -12,12 +12,12 @@ import javax.crypto.*;
 // This host-JVM fixture intentionally never talks to a real keystore.
 final class AndroidCheck {
     private static final BufferedReader INPUT=new BufferedReader(new InputStreamReader(System.in));
-    private static String next() throws IOException {
+    static String next() throws IOException {
         String line=INPUT.readLine();
         require(line!=null && !line.isEmpty());
         return line;
     }
-    private static void send(String... values) {
+    static void send(String... values) {
         for(String part:values) System.out.println(part);
         System.out.flush();
     }
@@ -27,15 +27,20 @@ final class AndroidCheck {
         catch(GeneralSecurityException | SecurityException expected){ return; }
         throw new AssertionError("Unexpected success");
     }
-    private static final class TemporaryStore implements Custody {
+    static final class TemporaryStore implements ProtectedDevice.Local {
         final Path directory=Paths.get(".").toAbsolutePath().normalize();
         boolean unavailable,preventReopen;
         String binding;
         KeyPair signer;
         SecretKey wrap;
         Envelope record;
+        @Override public String existing(String id){
+            if(binding==null)return null;
+            require(binding.equals(id)&&!unavailable);
+            return record==null?null:point(load(id).getPublic());
+        }
         @Override public KeyPair create(String id) throws Exception {
-            require(binding==null);
+            if(binding!=null){ require(binding.equals(id)&&record==null);return signer; }
             binding=id;
             KeyGenerator generator=KeyGenerator.getInstance("AES");
             generator.init(256);
@@ -121,6 +126,7 @@ final class AndroidCheck {
     private AndroidCheck(){}
     public static void main(String[] args) throws Exception {
         String operation=next();
+        if("host".equals(operation)){AndroidHostCheck.run();return;}
         if("setup".equals(operation)){checkSetup();return;}
         if("recover".equals(operation)){checkRestore();return;}
         require("pair".equals(operation));
