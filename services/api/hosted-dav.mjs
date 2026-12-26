@@ -3,6 +3,7 @@ import {randomUUID} from "node:crypto";
 import {contactPhoto,makePortrait} from './directory-attributes.mjs';
 import {editDirectoryBody} from "./directory-edit.mjs";
 import {randomBytes} from 'node:crypto';
+import {davCollectionSettings} from './dav-collection-settings.mjs';
 import {davResources} from './dav-resources.mjs';
 import {Readable} from 'node:stream';
 import {DatabaseSync} from 'node:sqlite';
@@ -66,6 +67,7 @@ function requestXML(source){
     // Unprefixed attributes only: filters use name, start, end, collation and similar.
     const node={uri:tag.uri,local:tag.local,attributes:{},children:[],text:''};
     for(const value of Object.values(tag.attributes))if(!value.prefix)node.attributes[value.local]=value.value;
+    node.lang=tag.attributes['xml:lang']?.value??open.at(-1)?.lang;
     open.at(-1)?.children.push(node);
     open.push(node);
     root??=node;
@@ -96,6 +98,7 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
   const db=new DatabaseSync(database);
   const credentials=openMailCredentials(database);
   const {item,metadata,list,objects,summaries,quota,put,remove,purge,encrypt,decrypt,clear}=davResources(db,key);
+  const preferences=davCollectionSettings(db,{key,encrypt,decrypt});
   const sync=createDavSync({db,encrypt,decrypt});
   const projections=directoryDashboard({db,revision:sync.revision,summaries,encrypt,decrypt});
   async function handle(req,res,path,internal){
@@ -116,7 +119,7 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
     if(!route&&!principal)return send(404);
     const isHome=!principal&&tail==='';
     const isCollection=tail==='default/'||tail==='default';
-    const methods=principal||isHome?'OPTIONS, PROPFIND':isCollection?'OPTIONS, PROPFIND, REPORT':'OPTIONS, PROPFIND, GET, HEAD, PUT, DELETE';
+    const methods=principal||isHome?'OPTIONS, PROPFIND':isCollection?'OPTIONS, PROPFIND, PROPPATCH, REPORT':'OPTIONS, PROPFIND, GET, HEAD, PUT, DELETE';
     if(req.method==='OPTIONS')return send(204,{Allow:methods});
     if(principal&&req.method!=='PROPFIND')return send(405,{Allow:methods});
     const [username,password]=basic(req.headers.authorization);
@@ -193,6 +196,15 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
         return send(row?204:201,{ETag:tag});
       }catch(error){db.exec('ROLLBACK');throw error;}
     }
+    if(req.method==='PROPPATCH'){
+      if(!isCollection)return send(405,{Allow:methods});
+      // This is a per-account preference, never a delegated app operation.
+      if(internal||req.headers.origin||req.headers['sec-fetch-site'])return send(403);
+      let root;
+      try{({root}=requestXML(await readBounded(req,16*1024)));}catch{return send(400);}
+      const result=preferences.update(owner,kind,collection,root,()=>credentials.valid(owner,id));
+      return send(result.status,result.body?{'Content-Type':'application/xml; charset=utf-8'}:{},result.body);
+    }
     if(req.method!=='PROPFIND'&&req.method!=='REPORT')return send(405,{Allow:methods});
     let xml;
     try{xml=requestXML(await readBounded(req,64*1024));}catch{return send(400);}
@@ -206,6 +218,8 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
     let projection;
     try{
       projection=davProperties({root:xml.root,format,kind,username:identity.username,report:req.method==='REPORT',
+        preferences:internal?null:()=>preferences.read(owner,kind),
+        identifier:internal?null:path=>preferences.resourceId(owner,path),
         token:()=>sync.latest(owner,kind),content:row=>row.body??decrypt(row.encrypted?row:item.get(owner,kind,row.name))});
     }catch(error){if(error instanceof RangeError)return send(413);throw error;}
     const {response,start}=projection;
@@ -335,7 +349,7 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
   }
   function removeOwner(owner){
     db.exec('BEGIN IMMEDIATE');
-    try{purge.run(owner);sync.purge(owner);db.exec('COMMIT');projections.forget(owner);}
+    try{purge.run(owner);preferences.purge.run(owner);sync.purge(owner);db.exec('COMMIT');projections.forget(owner);}
     catch(error){db.exec('ROLLBACK');throw error;}
   }
   return {saveDashboard,portrait,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,dashboardJson:projections.read,removeOwner,close(){projections.close();clear();credentials.close();db.close();}};

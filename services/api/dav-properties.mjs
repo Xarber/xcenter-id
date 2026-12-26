@@ -4,17 +4,18 @@
 import {createHash} from 'node:crypto';
 import {mailboxHost} from './service-domains.mjs';
 
-const namespaces={d:'DAV:',c:'urn:ietf:params:xml:ns:caldav',a:'urn:ietf:params:xml:ns:carddav',cs:'http://calendarserver.org/ns/'};
+const namespaces={d:'DAV:',c:'urn:ietf:params:xml:ns:caldav',a:'urn:ietf:params:xml:ns:carddav',cs:'http://calendarserver.org/ns/',i:'http://apple.com/ns/ical/'};
 const prefix=new Map(Object.entries(namespaces).map(([name,value])=>[value,name]));
 export const escapeXML=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[char]));
 const principal='<d:href>/dav/</d:href>';
 const privileges=(...names)=>names.map(name=>'<d:privilege><d:'+name+'/></d:privilege>').join('');
 const readable=privileges('read','read-current-user-privilege-set');
-const writable=readable+privileges('bind','unbind');
+const membership=readable+privileges('bind','unbind');
+const writable=membership+privileges('write','write-properties');
 const editable=readable+privileges('write-content');
 const propstat=(values,status)=>'<d:propstat><d:prop>'+values+'</d:prop><d:status>HTTP/1.1 '+status+'</d:status></d:propstat>';
 
-export function davProperties({root,format,kind,username,token,content,report}){
+export function davProperties({root,format,kind,username,token,content,report,preferences,identifier}){
   const instruction=root?.children.find(node=>node.uri==='DAV:'&&['prop','propname','allprop'].includes(node.local));
   const namesOnly=instruction?.local==='propname';
   const requested=instruction?.local==='prop'?new Map():null;
@@ -37,15 +38,17 @@ export function davProperties({root,format,kind,username,token,content,report}){
   function response(target,type,row){
     const missing=requested&&new Map(requested);
     let ok='';
-    function add(key,value){
+    function add(key,value,language){
       if(!wants(key))return;
       missing?.delete(key);
       const name=key==='cs:getctag'?key+' xmlns:cs="'+namespaces.cs+'"':key;
-      ok+=namesOnly||value===null?'<'+name+'/>':'<'+name+'>'+value+'</'+key+'>';
+      const lang=language?' xml:lang="'+escapeXML(language)+'"':'';
+      ok+=namesOnly||value===null?'<'+name+'/>':'<'+name+lang+'>'+value+'</'+key+'>';
     }
+    if(type!=='item'&&identifier&&wants('d:resource-id'))add('d:resource-id',namesOnly?null:'<d:href>'+identifier(target)+'</d:href>');
     add('d:current-user-principal',principal);
     add('d:owner',principal);
-    add('d:current-user-privilege-set',type==='item'?editable:type==='collection'?writable:readable);
+    add('d:current-user-privilege-set',type==='item'?editable:type==='collection'?(preferences?writable:membership):readable);
     if(type==='principal'){
       add('d:resourcetype','<d:principal/>');
       add('d:principal-URL',principal);
@@ -65,11 +68,21 @@ export function davProperties({root,format,kind,username,token,content,report}){
       if(includeBody)add(dataKey,escapeXML(content(row)));
     }else{
       const collection=type==='collection';
-      add('d:displayname',collection?format.name:'X-Center ID');
+      const values=collection&&preferences&&['d:displayname','i:calendar-color','i:calendar-order','c:calendar-description','a:addressbook-description'].some(wants)
+        ?preferences():{};
+      add('d:displayname',collection?escapeXML(values.title?.text??format.name):'X-Center ID',values.title?.lang);
       add('d:resourcetype','<d:collection/>'+(collection?'<'+namespace+':'+format.resource+'/>':''));
       // Some existing clients begin discovery directly on their configured home.
       if(type==='home')add(namespace+':'+format.home,'<d:href>'+target+'</d:href>');
       if(collection){
+        if(preferences){
+          const description=values.description;
+          add(kind==='calendar'?'c:calendar-description':'a:addressbook-description',escapeXML(description?.text??('X-Center ID '+format.name)),description?.lang);
+          if(kind==='calendar'){
+            add('i:calendar-color',escapeXML(values.color?.text??'#3666EBFF'));
+            add('i:calendar-order',escapeXML(values.order?.text??'0'));
+          }
+        }
         if(wants('cs:getctag')||wants('d:sync-token')){
           if(!namesOnly)syncToken??=token();
           add('cs:getctag',namesOnly?null:createHash('sha256').update(syncToken).digest('hex'));
