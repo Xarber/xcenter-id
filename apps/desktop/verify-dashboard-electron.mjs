@@ -320,6 +320,8 @@ async function main(){
   });
 
   const dashboard=window=createWindow(accountSession);
+  checkpoint('initializing a neutral Chromium target before installing interception');
+  await dashboard.loadURL('about:blank');
   installation=await installChromiumDashboard({
     contents:dashboard.webContents,candidate,
     destroy:()=>{if(!dashboard.isDestroyed())dashboard.destroy();}
