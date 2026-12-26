@@ -9913,3 +9913,7 @@ Continue ADP, offline coverage and OTAs to closure. Saved custom mailbox views, 
 ### 26 December 2026 · Calendar confirmation, downloaded files and announcements
 
 The user confirmed the iPhone account for Calendar and Reminders after the switch (AUTHN-365). A dedicated reminders entry was superseded by checkboxes grouped separately in the existing Calendar day view (AUTHN-367). `e12206d` verified all four OTA runtimes. `f9c02d2` and `c49707e` address the unreachable issuer and large local downloads on testing. [Results and remaining hardware checks](reports/AUTHN-346.md#streaming-local-copies).
+
+### 26 December 2026 · AUTHN-367 on testing
+
+The day view now has an Events section and a Reminders section with checkboxes. Undated reminders expand separately. See [the report](reports/queue-2026-12-25.md#reminders-in-calendar--authn-367--26-december) for service, SDK, browser, offline and macOS transport evidence. The first Apple client account confirmation was for discovery only. Device writes through this version are still pending.
