@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Interoperability only. The native harnesses hold disposable test keys in RAM.
+import assert from 'node:assert/strict';
+import {createHash,randomBytes} from 'node:crypto';
+import {once} from 'node:events';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createInterface} from 'node:readline';
+import {execFileSync,spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {openProtectedVault} from '../../../services/api/protected-vault.mjs';
+import {approveDevice,pairingFingerprint,prepareVault,protectedCollection,temporaryReader} from '../client.mjs';
+import {signDeviceRevocation} from '../crypto.mjs';
+
+const cwd=fileURLToPath(new URL('../',import.meta.url));
+const build=mkdtempSync(join(tmpdir(),'xid-custody-'));
+const platform=process.argv[2];
+function compile(command,args){
+  execFileSync(command,args,{cwd,timeout:120_000,stdio:['ignore','inherit','inherit']});
+}
+function harness(){
+  if(platform==='apple'){
+    const executable=join(build,'check');
+    compile('swiftc',['-swift-version','6','-warnings-as-errors','apple/VaultProtocol.swift',
+      'apple/VaultCustody.swift','apple/VaultPairing.swift','apple/VaultManager.swift',
+      'checks/AppleCheck.swift','-o',executable]);
+    return [executable];
+  }
+  if(platform==='android'){
+    compile('javac',['--release','17','-Xlint:all','-Werror','-d',build,
+      'android/VaultWire.java','android/ProtectedDevice.java','checks/AndroidCheck.java']);
+    return ['java','-cp',build,'it.xcenter.pilot.AndroidCheck'];
+  }
+  throw Error('Choose apple or android.');
+}
+
+async function exercise([executable,...args],scenario){
+  const issuer='https://identity.example.test:8443',owner=randomBytes(32).toString('base64url');
+  const service=openProtectedVault({database:':memory:',issuer});
+  const child=spawn(executable,args,{cwd:build,stdio:['pipe','pipe','inherit'],timeout:30000});
+  const exited=once(child,'exit');
+  const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  const next=async()=>{
+    const line=await lines.next();
+    assert.ok(!line.done&&line.value,'Native test process exited early');
+    return line.value;
+  };
+  const send=(...parts)=>child.stdin.write(parts.join('\n')+'\n');
+  const readEnvelope=async()=>({version:1,iv:await next(),data:await next()});
+  try{
+    const {registration:r,local}=await prepareVault(issuer,async code=>code);
+    assert.ok(service.create(owner,r.id,r.recovery,r.device,r.authority));
+    send(issuer,owner,r.id,r.device);
+    const target=await next(),device=await next();
+    const session=randomBytes(32).toString('base64url');
+    const req=service.requestDevice(owner,session,target,device);
+    send(req.id,req.expires);
+    const fingerprint=await next();
+    assert.equal(fingerprint,await pairingFingerprint(req,r.device));
+    const signature=await next();
+    const accepted=await approveDevice(local,{...req,mode:'device'},fingerprint);
+    assert.ok(service.approve(owner,r.device,accepted.approval,accepted.signature));
+    assert.equal(service.claim(owner,req.id,'other',{signature},true),null);
+    const receive=service.claim(owner,req.id,session,{signature},true);
+    assert.ok(receive);
+    assert.ok(!service.devices(owner).some(row=>row.signer===device));
+    const proofBytes=Buffer.from(receive.signature,'base64url');
+    if(scenario==='wrong-approval')proofBytes[3]^=0x40;
+    send(receive.packet.sender,receive.packet.envelope.iv,receive.packet.envelope.data,
+      proofBytes.toString('base64url'),scenario);
+    if(scenario!=='ok'){
+      assert.equal(await next(),'rejected');
+      assert.ok(!service.devices(owner).some(row=>row.signer===device));
+      child.stdin.end();
+      assert.deepEqual(await exited,[0,null]);
+      console.log(platform+': '+scenario+' rejected before enrollment.');
+      return;
+    }
+    assert.equal(await next(),'reopened');
+    assert.ok(service.claim(owner,req.id,session,{signature}));
+    assert.equal(service.claim(owner,req.id,session,{signature}),null);
+    const scope=await protectedCollection(local,'private');
+    const bytes=Uint8Array.from(randomBytes(128));
+    const sample=await scope.write('sample',1,bytes);
+    assert.ok(service.putObject(owner,sample));
+    send(sample.envelope.iv,sample.envelope.data);
+    assert.equal(await next(),createHash('sha256').update(bytes).digest('base64url'));
+    const write={device,namespace:'private',id:'sample',revision:2,
+      envelope:await readEnvelope(),signature:await next()};
+    assert.ok(!service.putObject(owner,{...write,id:'unrelated',revision:1}));
+    assert.ok(service.putObject(owner,write));
+    assert.ok(!service.putObject(owner,write));
+    const updated=service.object(owner,'private','sample');
+    const expected=Uint8Array.of(...bytes,42);
+    assert.deepEqual(await scope.read('sample',updated,2),expected);
+    const reader=await temporaryReader(issuer,r.id,'private',device);
+    const request=service.requestWeb(owner,'private','browser',reader.target);
+    send(request.id,request.target,request.expires);
+    const packet={sender:await next(),envelope:await readEnvelope()};
+    const proof=await next();
+    const grant={mode:'web',requestId:request.id,target:request.target,scope:request.scope,expiry:request.expires,packet};
+    assert.ok(service.approve(owner,device,grant,proof));
+    await reader.accept(request.id,service.claim(owner,request.id,'browser'));
+    assert.deepEqual(await reader.read('sample',updated,2),expected);
+    reader.close();
+    await assert.rejects(reader.read('sample',updated,2));
+    const revoke=service.prepareRevocation(owner,r.device,device);
+    const revocation=await signDeviceRevocation(local.signing.privateKey,revoke);
+    assert.ok(service.revokeDevice(owner,{nonce:revoke.nonce,device:r.device,signature:revocation}));
+    assert.ok(!service.devices(owner).some(row=>row.signer===device));
+    assert.equal(await next(),'forgotten');
+    child.stdin.end();
+    assert.deepEqual(await exited,[0,null]);
+    console.log(platform+': synthetic pairing, persistence, scoped read/write, browser approval and revocation passed.');
+  }finally{
+    if(child.exitCode===null&&!child.killed)child.kill();
+    service.close();
+  }
+}
+
+try{
+  const command=harness();
+  for(const scenario of ['wrong-approval','logout','ok'])await exercise(command,scenario);
+}finally{
+  rmSync(build,{recursive:true,force:true});
+}

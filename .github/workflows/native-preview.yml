@@ -26,12 +26,22 @@ jobs:
           sparse-checkout: |
             apps/dashboard
             packages/expo
+            packages/protected-storage
+            services/api
             scripts
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: apps/dashboard/package-lock.json
+      - name: Check iOS device custody and protected record interoperability
+        if: matrix.target == 'device'
+        working-directory: .
+        run: |
+          set -euo pipefail
+          xcrun --sdk iphoneos swiftc -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios16.0 \
+            -swift-version 6 -warnings-as-errors -typecheck packages/protected-storage/apple/*.swift
+          node packages/protected-storage/checks/interop.mjs apple
       - run: npm ci
       - run: npm run prepare:ios-sharing
       - run: npm run prepare:ios-audio
