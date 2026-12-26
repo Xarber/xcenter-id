@@ -9,6 +9,10 @@ X-Center ID reserves a lowercase username at signup. Provisioning a usable addre
 - `email-verification.mjs` delivers one-time ownership links through an authenticated TLS SMTP submission service. An authenticated account must redeem its own unexpired link, and the address is unique. This mechanism verifies an email address and is separate from login. Runtime settings accept an authorized sender at mail.xcenter.it, xcenter.it, or management.xcenter.it. Do not use support@xcenter.it, xarber@xcenter.it or schoolmanager@xcenter.it. Optional mailbox composition uses a separate authenticated SMTP submission configuration and derives the sender from the signed-in user's provisioned mailbox. The appliance does not submit production mail until the provider is configured and verified.
 - Store the SMTP certificate and verification transport configuration under the appliance secrets directory with access restricted to the owning service. Do not expose credentials in, or copy existing project secrets into, release artifacts. Restore mail encryption keys along with the account and mailbox databases.
 
+## Mailbox storage and paging
+
+The delivery index starts with the owner, then the received time and message ID in page order. The API checks the requested folder by message ID. A mailbox page reads all folder counts and flags for that owner in one bounded query, including empty custom folders. The existing limit is 1,000 messages or 64 MiB per owner. The first open after upgrading restores missing IMAP UIDs from legacy deliveries once, in a transaction. Reopening retains both UIDVALIDITY and UIDNEXT. The old index can coexist with the new one during rollback. Allow space to create the new index when staging.
+
 ## Observed routing on 16 November 2026
 
 The apex xcenter.it MX records point to iCloud. The mail, hme and management subdomains were CNAMEs to the existing X-Center address and did not publish separate MX records. A public TCP connection to mail.xcenter.it port 25 was refused before deployment. The root MX must keep serving existing mail until the complete recipient inventory and a tested coexistence or migration plan are approved.

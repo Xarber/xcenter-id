@@ -27,10 +27,11 @@ export async function describeMessage(store,owner,row,full=false){
 }
 
 export async function mailboxPage(store,owner,params){
-  const folders=mailboxFolders(store,owner),folder=params.get('folder')??'INBOX',filter=params.get('filter')??'all',sort=params.get('sort')??'newest';
+  const folder=params.get('folder')??'INBOX',filter=params.get('filter')??'all',sort=params.get('sort')??'newest';
   const search=(params.get('q')??'').trim().toLowerCase(),offset=Number(params.get('offset')??0);
-  if(!folders.includes(folder)&&folder!=='*'||!filterNames.has(filter)||!sorts.has(sort)||search.length>200||!Number.isInteger(offset)||offset<0||offset>1000)return null;
-  const index=folders.map(name=>({name,rows:store.imapList(owner,name)}));
+  if(!filterNames.has(filter)||!sorts.has(sort)||search.length>200||!Number.isInteger(offset)||offset<0||offset>1000)return null;
+  const index=store.mailboxIndex(owner,standardMailFolders);
+  if(folder!=='*'&&!index.some(group=>group.name===folder))return null;
   const summary=index.map(({name,rows})=>({name,total:rows.length,unread:rows.filter(row=>!row.flags.includes('\\Seen')).length}));
   const candidates=index.filter(group=>folder==='*'?group.name!=='Trash'&&group.name!=='Junk':group.name===folder)
     .flatMap(({name,rows})=>rows.map(row=>({...row,folder:name})))
