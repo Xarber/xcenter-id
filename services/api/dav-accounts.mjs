@@ -60,8 +60,8 @@ function confirmsCollection(bytes,kind){
 
 export const davReadLimit=1024*1024;
 export const davPermissions={
-  calendars_read:['Read selected calendars','Read events from calendars you explicitly share with this app.'],
-  calendars_write:['Write selected calendars','Create, update and remove events in calendars you explicitly share with this app.'],
+  calendars_read:['Read selected calendars','Read events or reminders in the calendars you explicitly share with this app.'],
+  calendars_write:['Write selected calendars','Create, update and remove events or reminders in the calendars you explicitly share with this app.'],
   contacts_read:['Read selected address books','Read contacts from address books you explicitly share with this app.'],
   contacts_write:['Write selected address books','Create, update and remove contacts in address books you explicitly share with this app.'],
 };
@@ -120,9 +120,14 @@ export async function testDavConnection(account,transport){
 }
 
 export function openDavAccounts(database,key,hostedOrigin){
-  const hosted=hostedOrigin?['calendar','contacts'].map((kind,i)=>({
-    id:'00000000-0000-4000-8000-00000000000'+(i+1),kind:i?'carddav':'caldav',
-    label:i?'Contacts':'Calendar',enabled:true,endpoint:new URL('/dav/'+kind+'/default/',hostedOrigin).href
+  // Never reuse an existing calendar grant for a second collection.
+  const hosted=hostedOrigin?[
+    ['Calendar','caldav','calendar/default','VEVENT'],
+    ['Contacts','carddav','contacts/default','VCARD'],
+    ['Reminders','caldav','calendar/reminders','VTODO'],
+  ].map(([label,kind,path,component],i)=>({
+    id:'00000000-0000-4000-8000-00000000000'+(i+1),kind,label,component,enabled:true,
+    endpoint:new URL('/dav/'+path+'/',hostedOrigin).href,
   })):null;
   const db=new DatabaseSync(database);
   db.exec(`PRAGMA busy_timeout=3000;

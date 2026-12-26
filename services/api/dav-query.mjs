@@ -141,6 +141,23 @@ function eventOverlaps(comp,{start,end}){
   return begin.time-slack<end&&finish+finishSlack>start;
 }
 
+// RFC 4791 §9.9 uses different inclusive boundaries for due dates and starts.
+function taskOverlaps(comp,{start,end}){
+  if(comp.props.some(p=>p.name==='RRULE'||p.name==='RDATE'))return true;
+  const [begin,due,done,created]=['DTSTART','DUE','COMPLETED','CREATED'].map(key=>instant(first(comp,key)));
+  const length=duration(first(comp,'DURATION')?.value);
+  if([begin,due,done,created].some(value=>value&&!value.exact)){start-=SLACK;end+=SLACK;}
+  if(begin){
+    if(length!==null)return start<=begin.time+length&&(end>begin.time||end>=begin.time+length);
+    if(due)return (start<due.time||start<=begin.time)&&(end>begin.time||end>=due.time);
+    return start<=begin.time&&end>begin.time;
+  }
+  if(due)return start<due.time&&end>=due.time;
+  if(done&&created)return start<=Math.max(done.time,created.time)&&end>=Math.min(done.time,created.time);
+  if(done)return start<=done.time&&end>=done.time;
+  return !created||end>created.time;
+}
+
 function compMatches(node,candidates){
   const name=attribute(node,'name','').toUpperCase();
   const comps=candidates.filter(comp=>comp.name===name);
@@ -153,6 +170,7 @@ function compMatches(node,candidates){
   const limits=window&&range(window);
   return comps.some(comp=>
     (!limits||name!=='VEVENT'||eventOverlaps(comp,limits))&&
+    (!limits||name!=='VTODO'||taskOverlaps(comp,limits))&&
     props.every(prop=>calendarPropMatches(prop,comp))&&
     nested.every(child=>compMatches(child,comp.comps)));
 }
@@ -192,7 +210,7 @@ function cardPropMatches(node,card){
 export function matchesFilter(kind,filter,body){
   if(!filter)return true;
   const root=parseContent(body);
-  if(kind==='calendar'){
+  if(kind==='calendar'||kind==='reminders'){
     const top=children(filter,CALDAV,'comp-filter');
     // An empty filter is not valid CalDAV, but it was accepted before filters were evaluated.
     if(!filter.children.length)return true;

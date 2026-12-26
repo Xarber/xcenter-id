@@ -96,7 +96,7 @@ export function createDelegatedDavRoutes({accounts,store,authorize,transport=req
     }
     if(!id)return reply(200,{collections:store.list(owner).flatMap(account=>{
       const permission=allowed(account,principal.scopes);
-      return permission.read||permission.write?[{id:account.id,label:account.label,kind:account.kind,...permission}]:[];
+      return permission.read||permission.write?[{id:account.id,label:account.label,kind:account.kind,component:account.component,...permission}]:[];
     })});
     const account=store.get(owner,id);
     const write=req.method!=='GET';

@@ -582,7 +582,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
       if(!res.destroyed&&!res.headersSent)res.writeHead(error instanceof DirectoryBusy?429:503,{'Retry-After':'2'}).end();
     }
   }
-  if(hostedDav&&req.method==='POST'&&(path==='/account/calendar'||path==='/account/contacts')){
+  if(hostedDav&&req.method==='POST'&&(path==='/account/calendar'||path==='/account/reminders'||path==='/account/contacts')){
     const answer=(status,result)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(result));
     const session=accounts.current(req);
     if(!session)return answer(401,{error:'Sign in again.'});
@@ -598,7 +598,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     })().catch(()=>answer(422,{error:'Could not save this entry.'}));
     return;
   }
-  if(hostedDav&&req.method==='GET'&&(path==='/account/calendar'||path==='/account/contacts')){
+  if(hostedDav&&req.method==='GET'&&(path==='/account/calendar'||path==='/account/reminders'||path==='/account/contacts')){
     const session=accounts.current(req);
     res.setHeader('Cache-Control','no-store');
     if(!session)return res.writeHead(401).end();

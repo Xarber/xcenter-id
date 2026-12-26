@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {patchLabeledFields,patchContactFields,patchEventFields,propertyColon} from './directory-attributes.mjs';
+import {patchReminder} from './calendar-reminders.mjs';
 import {randomUUID} from 'node:crypto';
 
 const escapeText=value=>value.replace(/[\\,;]/g,c=>'\\'+c);
@@ -30,16 +31,16 @@ function validTime(value){
 
 // Only patch exposed properties. Preserve UIDs, extra numbers, photos and alarms.
 export function editDirectoryBody(kind,input,original='',photo){
-  const contact=kind==='contacts',section=contact?'VCARD':'VEVENT';
+  const contact=kind==='contacts',task=kind==='reminders',section=contact?'VCARD':task?'VTODO':'VEVENT';
   const uid=randomUUID(),now=stamp(new Date());
   const source=original||(contact?'BEGIN:VCARD\r\nVERSION:3.0\r\nUID:'+uid+'\r\nEND:VCARD\r\n':
-    'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//X-Center ID//Calendar//EN\r\nBEGIN:VEVENT\r\nUID:'+uid+'\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n');
+    'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//X-Center ID//Calendar//EN\r\nBEGIN:'+section+'\r\nUID:'+uid+'\r\nEND:'+section+'\r\nEND:VCALENDAR\r\n');
   const lines=source.replace(/\r?\n[ \t]/g,'').trimEnd().split(/\r?\n/);
   const start=lines.findIndex(line=>line.toUpperCase()==='BEGIN:'+section);
   const end=lines.findIndex(line=>line.toUpperCase()==='END:'+section);
   if(start<0||end<=start||lines.filter(line=>line.toUpperCase()==='BEGIN:'+section).length!==1)throw Error('Edit this collection in a DAV client.');
   const fields=lines.slice(start+1,end);
-  patchLabeledFields(fields,input,contact);
+  if(!task)patchLabeledFields(fields,input,contact);
   const oldName=fields.find(line=>/^FN:/i.test(line))?.slice(3);
   function put(key,value,replaceParams=false,newKey=key){
     // vCard groups ("item1.EMAIL", as Apple Contacts writes) name the same property.
@@ -80,6 +81,8 @@ export function editDirectoryBody(kind,input,original='',photo){
     const defaultName=!original||(input.title&&oldName&&fields.includes('N:'+oldName+';;;;'))?escapeText(input.title.trim()):undefined;
     patchContactFields(fields,input,put,fields.some(line=>/^VERSION:4\.0$/i.test(line)),photo,defaultName);
     put('REV',now);
+  }else if(task){
+    patchReminder(fields,input,original,put,now,validDay,validTime);
   }else{
     const editTime=!original||input.start!==undefined||input.end!==undefined;
     const rules=fields.filter(line=>/^RRULE[;:]/i.test(line));

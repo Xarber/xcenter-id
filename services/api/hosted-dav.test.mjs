@@ -9,6 +9,8 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {openMailCredentials} from './mail-credentials.mjs';
+import {openDavAccounts} from './dav-accounts.mjs';
+import {createDelegatedDavRoutes} from './dav-delegated.mjs';
 import {createHostedDav} from './hosted-dav.mjs';
 import {identityDomain} from './service-domains.mjs';
 
@@ -62,7 +64,12 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
     const path=who.match(/<c:calendar-home-set><d:href>([^<]+)/)[1];
     const children=await (await props(path,'<D:displayname/><D:owner/><D:resourcetype/><D:current-user-privilege-set/>'+
       '<C:supported-calendar-component-set/><D:supported-report-set/><D:sync-token/>','1')).text();
-    const [parent,calendar]=children.split('<d:response>').slice(1);
+    const [parent,calendar,reminders]=children.split('<d:response>').slice(1);
+    assert.ok(reminders.includes('<d:href>/dav/calendar/reminders/</d:href>'));
+    assert.match(reminders,/<c:comp name="VTODO"\/>/);
+    assert.doesNotMatch(reminders,/name="VEVENT"/);
+    assert.doesNotMatch(calendar,/name="VTODO"/);
+    assert.notEqual(calendar.match(/<d:sync-token>([^<]+)/)[1],reminders.match(/<d:sync-token>([^<]+)/)[1]);
     assert.doesNotMatch(parent,/<c:calendar\/>|<d:bind\/>/);
     assert.match(calendar,/<d:collection\/><c:calendar\/>/);
     assert.match(calendar,/<d:owner><d:href>\/dav\//);
@@ -119,8 +126,128 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
     for(const saved of rows)assert.doesNotMatch(Buffer.from(saved.encrypted).toString(),/Promemoria|Una prova|Rubrica personale/);
     assert.equal((await patch(calendar,'<D:displayname/><C:calendar-description/><I:calendar-color/><I:calendar-order/>',{},'remove')).status,207);
     assert.equal(await find(calendar),original);
+    const tasks='/dav/calendar/reminders/';
+    assert.equal((await patch(tasks,title)).status,207);
+    assert.equal((await patch(calendar,color)).status,207);
+    assert.match(await find(tasks),/Promemoria/);
+    assert.doesNotMatch(await find(tasks),/E66D2AFF/);
+    assert.doesNotMatch(await find(calendar),/Promemoria/);
+    assert.notEqual(id(original),id(await find(tasks)));
     dav.removeOwner('a');
     assert.equal(db.prepare('SELECT count(*) n FROM hosted_dav_preferences').get().n,0);
+  });
+  await t.test('independent task collection shares Internet Accounts credentials, isolates changes and preserves alarms',async()=>{
+    const tasks='/dav/calendar/reminders/',file=tasks+'one.ics';
+    const headers={'Content-Type':'text/calendar'};
+    const lines=['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VTODO','UID:one','SUMMARY:Bring postcards','X-APPLE-SORT-ORDER:15',
+      'DUE:20261226T143000Z','DESCRIPTION:Line 1\\nLine 2','BEGIN:VALARM','ACTION:DISPLAY','TRIGGER:-PT15M',
+      'DESCRIPTION:Keep this alarm','END:VALARM','END:VTODO','END:VCALENDAR',''];
+    const todo=lines.join('\r\n');
+    const raw=async()=>await (await call(file,'GET')).text();
+    const cards=async()=>JSON.parse(await dav.dashboardJson('a','reminders'));
+    const sync=async folder=>(await (await call(folder,'PROPFIND')).text()).match(/<d:sync-token>([^<]+)/)[1];
+    const before=await sync(tasks),events=await sync('/dav/calendar/default/');
+    const putTask=body=>call(file,'PUT',a,'alice',body,headers);
+    assert.equal((await putTask(todo.replaceAll('VTODO','VEVENT'))).status,422);
+    assert.equal((await putTask(todo.replace('END:VTODO','END:VEVENT'))).status,422);
+    assert.equal((await putTask(todo.replace('END:VCALENDAR','BEGIN:VEVENT\r\nUID:two\r\nEND:VEVENT\r\nEND:VCALENDAR'))).status,422);
+    assert.equal((await call('/dav/calendar/default/one.ics','PUT',a,'alice',todo,headers)).status,422);
+    assert.equal((await putTask(todo)).status,201);
+    assert.equal((await call(file,'GET',b,'bob')).status,404);
+    assert.equal(await raw(),todo);
+    const [first]=await cards();
+    assert.equal(first.title,'Bring postcards');
+    assert.equal(first.due,'20261226T143000Z');
+    assert.equal(first.notes,'Line 1\nLine 2');
+    assert.equal(first.completed,false);
+    const store=openDavAccounts(database,randomBytes(32),'https://'+identityDomain);
+    const [calendar,contacts,reminders]=store.list('a');
+    assert.equal(calendar.id,'00000000-0000-4000-8000-000000000001');
+    assert.equal(contacts.id,'00000000-0000-4000-8000-000000000002');
+    const scopes=new Set(['calendars_read','calendars_write']);
+    const delegated=createDelegatedDavRoutes({store,accounts:{linkedGrant:()=>'active'},authorize:async()=>({owner:'a',client:'fixture',grant:'active',scopes}),transport:dav.transport});
+    const client=async(suffix='')=>delegated({headers:{authorization:'Bearer '+('t'.repeat(24))},method:'GET'},
+      {writeHead:status=>({end:json=>({status,...JSON.parse(json)})})},'/v1/dav/collections'+suffix);
+    const path='/'+reminders.id+'/resources';
+    store.setGrant('a',calendar.id,'fixture','active',true,true);
+    assert.deepEqual((await client()).collections.map(c=>c.component),['VEVENT']);
+    assert.equal((await client(path)).status,404);
+    store.setGrant('a',reminders.id,'fixture','active',true,false);
+    assert.deepEqual((await client()).collections.map(c=>c.component),['VEVENT','VTODO']);
+    assert.equal((await client(path)).resources[0].name,'one.ics');
+    assert.equal((await client(path+'/one.ics')).content,todo);
+    store.revokePermissions('a','fixture',['calendars_read']);
+    assert.equal((await client(path+'/one.ics')).status,404);
+    store.close();
+    assert.equal(await dav.dashboardJson('b','reminders'),'[]');
+    assert.equal(await dav.dashboardJson('a','calendar'),'[]');
+    assert.equal(await sync('/dav/calendar/default/'),events);
+    assert.notEqual(await sync(tasks),before);
+    const query=async(start,end)=>(await call(tasks,'REPORT',a,'alice',
+      '<c:calendar-query xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:d="DAV:"><d:prop><d:getetag/><c:calendar-data/></d:prop>'+
+      '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VTODO"><c:time-range start="'+start+'" end="'+end+'"/>'+
+      '</c:comp-filter></c:comp-filter></c:filter></c:calendar-query>',{Depth:'1'})).text();
+    assert.match(await query('20261226T000000Z','20261226T143000Z'),/Bring postcards/);
+    assert.doesNotMatch(await query('20261226T143000Z','20261227T000000Z'),/one\.ics/);
+    const save=(data,allow=true)=>dav.saveDashboard('a','reminders',data,()=>allow);
+    const check={id:first.id,tag:first.tag,action:'update',completed:true};
+    assert.equal(await save(check,false),403);
+    assert.equal(await save({...check,completed:1}),422);
+    assert.equal(await save(check),204);
+    assert.equal(await save(check),412);
+    const [done]=await cards();
+    assert.equal(done.completed,true);
+    const checked=await raw();
+    for(const text of ['STATUS:COMPLETED','PERCENT-COMPLETE:100','X-APPLE-SORT-ORDER:15','UID:one','DESCRIPTION:Keep this alarm','TRIGGER:-PT15M'])assert.ok(checked.includes(text));
+    assert.match(checked,/\r\nCOMPLETED:\d{8}T\d{6}Z/);
+    assert.equal(await save({...check,tag:done.tag,completed:false,title:'Updated',due:'20261228'}),204);
+    const opened=await raw();
+    assert.match(opened,/STATUS:NEEDS-ACTION/);
+    assert.match(opened,/DUE;VALUE=DATE:20261228/);
+    assert.doesNotMatch(opened,/\r\nCOMPLETED:/);
+    assert.equal(await save({action:'delete',id:first.id,tag:(await cards())[0].tag}),204);
+    assert.equal(await dav.dashboardJson('a','reminders'),'[]');
+    for(const bad of [{due:'20260229'},{due:'20261230\nUID:other'},{title:'\nBEGIN:VALARM'},{due:false}]){
+      assert.equal(await save({action:'create',title:'Trip',...bad}),422);
+    }
+    assert.equal(await save({action:'create',title:'A new task',due:'20261227'}),201);
+    const [added]=await cards();
+    assert.equal(added.title,'A new task');
+    assert.equal(added.due,'20261227');
+    assert.equal((await call(tasks+added.id,'GET')).status,200);
+    assert.equal(await save({action:'delete',id:added.id,tag:added.tag}),204);
+    dav.removeOwner('a');
+  });
+  await t.test('replayed edits are owner bound, conditional and do not resurrect deleted reminders',async()=>{
+    const operation='957b3d39-ab60-4f20-a2a5-ad777580145d';
+    const create={owner:'a',operation,action:'create',title:'Private task',due:'20261224'};
+    const save=(data,allow=true)=>dav.saveDashboard('a','reminders',data,()=>allow);
+    assert.equal(await save({...create,owner:'b'}),403);
+    assert.equal(await save({...create,operation:'invalid'}),422);
+    assert.deepEqual((await Promise.all([save(create),save(create)])).sort(),[201,204]);
+    assert.equal(await save({...create,title:'Other'}),412);
+    assert.equal(await save(create,false),403);
+    const [item]=dav.dashboard('a','reminders');
+    assert.equal(item.id,operation+'.ics');
+    const edit={owner:'a',operation:operation.replace('957','958'),id:item.id,tag:item.tag,action:'update',completed:true};
+    assert.equal(await save(edit),204);
+    const [changed]=dav.dashboard('a','reminders');
+    assert.equal(changed.completed,true);
+    assert.equal(await save({action:'update',id:item.id,tag:changed.tag,title:'From another client'}),204);
+    assert.equal(await save(edit),204);
+    assert.equal(await save({...edit,operation:operation.replace('957','959')}),412);
+    const [external]=dav.dashboard('a','reminders');
+    assert.equal(external.title,'From another client');
+    const remove={owner:'a',operation:operation.replace('957','960'),id:item.id,tag:external.tag,action:'delete'};
+    assert.equal(await save(remove),204);
+    assert.equal(await save(remove),204);
+    assert.equal(await save(create),204);
+    assert.deepEqual(dav.dashboard('a','reminders'),[]);
+    const rows=db.prepare('SELECT * FROM hosted_dav_receipts').all();
+    assert.equal(rows.length,3);
+    for(const entry of rows){assert.equal(entry.body.length,32);assert.equal(entry.op.length,32);}
+    dav.removeOwner('a');
+    assert.equal(db.prepare('SELECT count(*) n FROM hosted_dav_receipts').get().n,0);
   });
   const discovery=await call('/.well-known/caldav','GET');
   assert.equal(discovery.status,308);

@@ -13,7 +13,7 @@ Use the mail server and ports displayed in the same Settings panel for IMAP and 
 
 ## Hosted collections
 
-Settings → Calendar and Contacts access lists only the two hosted collections. Previously saved external credentials remain encrypted and inactive. No import, connection test or external access runs. Old provider grants do not migrate to the hosted collections. Use the existing Internet Accounts password for system clients. Apps and friend links use the same local DAV store without receiving a password.
+Settings → Calendar and Contacts access lists the hosted Calendar, Reminders and Contacts collections. Previously saved external credentials remain encrypted and inactive. No import, connection test or external access runs. Old provider grants do not migrate to the hosted collections. Use the existing Internet Accounts password for system clients. Apps and friend links use the same local DAV store without receiving a password.
 
 ## Select collections for an app
 
@@ -34,6 +34,21 @@ Use the linked app's end-user Bearer token. Resource names are individual `.ics`
 | `DELETE /v1/dav/collections/{id}/resources/{name}` | Delete using the current `If-Match`. |
 
 Writes return `{ok:true,etag}`. A conflict returns 409 and requires fetching the current resource before retrying. A request missing its write condition returns 428. Some providers omit strong ETags, so their resources may still be readable while conditional updates are unavailable.
+
+## Reminders in Calendar
+
+The CalDAV home advertises separate event and task collections. Discover them by component type, never by the display label or an assumed collection order.
+
+| Collection | CalDAV path | App collection component |
+| --- | --- | --- |
+| Events | `/dav/calendar/default/` | `VEVENT` |
+| Reminders | `/dav/calendar/reminders/` | `VTODO` |
+
+Both accept the same Internet Accounts credential. Each has a separate sync cursor, collection tag, resource ID and display properties. An app approved for events gets no reminder access until the user also selects **Reminders**. The app reads the optional `component` in the collection list and uses the existing calendar scopes and document methods. Use `VCALENDAR` containing a task with a stable UID in a .ics file. Preserve recurrence exceptions, timezone definitions and alarms when editing. See [RFC 5545 §3.6.2](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.6.2) and [RFC 4791 §9.9](https://www.rfc-editor.org/rfc/rfc4791.html#section-9.9). Range queries include ambiguous floating and repeating tasks conservatively.
+
+The first-party session uses `GET /account/reminders` for the displayed fields and `POST /account/reminders` for create, update and delete. Send `title`, optional `notes`, `due` (YYYYMMDD, UTC YYYYMMDDTHHMMSSZ, or an empty string) and boolean `completed`. Edits and deletions require the unmodified resource `id` and `tag`. An edit only patches requested properties. Completion writes the UTC completion instant, percent complete and status. Reopening removes that instant. Complex recurring and cancelled tasks are read-only here. External time zones and paired starts are preserved when changing the title or checkbox.
+
+For first-party retry after a lost response, use the same authenticated owner, UUIDv4 `operation` and identical payload. An owner mismatch fails before writing. A changed request using the same operation returns 412. A successful retry returns the latest list without repeating the change. The same SQLite transaction records a keyed request digest with the change. The private journal is bounded to 8,192 operations per owner and retires receipts older than 90 days on the next write. Account removal purges the journal. Receipts contain no titles or notes. Data is still readable to the hosted service. Do not treat calendar sync as end-to-end encryption.
 
 ## Link a friend to a contact
 

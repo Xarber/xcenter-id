@@ -73,9 +73,16 @@ export function davCollectionSettings(db,{key,encrypt,decrypt}){
   const forget=db.prepare('DELETE FROM hosted_dav_preferences WHERE owner=? AND kind=?');
   const purge=db.prepare('DELETE FROM hosted_dav_preferences WHERE owner=?');
   const indexKey=hkdfSync('sha256',key,'','xcenter.dav.resource-id.v1',32);
-  function read(owner,kind){
+  // Keep the existing table constraint and rollback compatibility. Calendar
+  // and task preferences share one envelope, never a user-visible property.
+  function readDocument(owner,kind){
     const current=row.get(owner,kind);
     return current?JSON.parse(decrypt({...current,owner,kind:scope,name:kind})):{};
+  }
+  function read(owner,kind){
+    if(kind==='reminders')return readDocument(owner,'calendar').reminders??{};
+    const {reminders:_,...values}=readDocument(owner,kind);
+    return values;
   }
   function update(owner,kind,href,root,authorized){
     const edits=parse(root,kind);
@@ -84,13 +91,16 @@ export function davCollectionSettings(db,{key,encrypt,decrypt}){
     db.exec('BEGIN IMMEDIATE');
     try{
       if(!authorized()){db.exec('ROLLBACK');return {status:403};}
-      const prefs=read(owner,kind);
+      const tasks=kind==='reminders',slot=tasks?'calendar':kind;
+      const document=readDocument(owner,slot);
+      const prefs=tasks?(document.reminders??={}):document;
       for(const {key:field,remove,text,lang} of edits){
         if(remove)delete prefs[field];
         else prefs[field]=lang?{text,lang}:{text};
       }
-      if(!Object.keys(prefs).length)forget.run(owner,kind);
-      else save.run(owner,kind,encrypt(owner,scope,kind,JSON.stringify(prefs)));
+      if(tasks&&!Object.keys(prefs).length)delete document.reminders;
+      if(!Object.keys(document).length)forget.run(owner,slot);
+      else save.run(owner,slot,encrypt(owner,scope,slot,JSON.stringify(document)));
       db.exec('COMMIT');
     }catch(error){db.exec('ROLLBACK');throw error;}
     return multistatus(href,edits,false);
