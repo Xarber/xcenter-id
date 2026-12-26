@@ -9879,3 +9879,8 @@ The simulator recovered, then the job history request failed twice before signin
 - The private proxy upload and log changes `120eed7` and backup reservations and verification `69a50c5` are in use. The appliance’s scheduled backup ran and a checksummed snapshot was restored. The application revision remained `04d22ec`. No Mac cleanup.
 - `aa26707` adds authenticated calendar and contact display preferences with atomic WebDAV status handling. `7d4ffab` reduces interference from large directories. Thirty-four focused tests passed. Real iPhone activation remains unconfirmed.
 - `e7fa0b2`, `8af7a10`, `3ffbe8a` and `d104df8` address PIN work, collection scans, measurement and repeated quota calculations. See [measurements](reports/capacity-2026-12-26.md). Seventeen app-store checks and the smaller growing-write suite passed. Verified isolation, quota and reader-order parity, then reopened the same seven copied stores using the live software. See [operator evidence](reports/queue-2026-12-25.md).
+
+## 2026-12-26 · AUTHN-178 / 348 and 366 · Recovery and larger app directories
+
+- `8800d11` and `8b7d4ea` cover signed refusal, enrollment, recovery and browser lock behavior on an isolated trusted origin. Twenty focused checks, Chromium restart, three-profile exercises and the Swift / Java exchange passed. Hardware key custody, independent review and field recovery remain release gates for the opt-in vault.
+- `a1c8d5a`, `4a97c7a` and `b52f3a3` remove the public directory page dependency from permissions and sharing. Fifty-three focused checks, nine additional budgets and eleven isolated Linux smoke workloads passed. [Performance report](reports/capacity-2026-12-26.md).
