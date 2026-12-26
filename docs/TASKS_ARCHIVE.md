@@ -9868,3 +9868,7 @@ The [capacity report](reports/capacity-2026-12-26.md) records synthetic measurem
 ### 26 December 2026 · AUTHN-178, 348, 364–366
 
 [Retry readiness](reports/queue-2026-12-25.md#26-december--retry-readiness) covers recoverable space, staged OIDC verification, gallery capacity, the signed 1.13.0 web export, candidate isolation, screenshot checks and DAV safeguards. Main remains distinct from subsequent work on testing. A successful simulator build, signed receipts and operator verification are prerequisites to replacing the current release.
+
+### 26 December 2026 · AUTHN-340, 364–366 · Signing prerequisite
+
+The simulator recovered, then the job history request failed twice before signing. [Recovery report](reports/queue-2026-12-25.md#26-december--installer-and-runtime-evidence) records the corrected pagination, staged Mac checks, root DAV capability regression and capacity measurements. Prepare a new candidate on the established release path. Do not mix receipts from different revisions.
