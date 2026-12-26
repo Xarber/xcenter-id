@@ -10,7 +10,7 @@ import {createInterface} from 'node:readline';
 import {execFileSync,spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {openProtectedVault} from '../../../services/api/protected-vault.mjs';
-import {approveDevice,pairingFingerprint,prepareVault,protectedCollection,recoveryReader,temporaryReader} from '../client.mjs';
+import {approveDevice,newDevice,pairingFingerprint,prepareVault,protectedCollection,recoveryReader,temporaryReader} from '../client.mjs';
 import {createDeviceSigningKey,proveRecovery,signDeviceRevocation} from '../crypto.mjs';
 
 const cwd=fileURLToPath(new URL('../',import.meta.url));
@@ -23,13 +23,13 @@ function harness(){
   if(platform==='apple'){
     const executable=join(build,'check');
     compile('swiftc',['-swift-version','6','-warnings-as-errors','apple/VaultProtocol.swift',
-      'apple/VaultCustody.swift','apple/VaultPairing.swift','apple/VaultEnrollment.swift','apple/VaultManager.swift','apple/VaultRevision.swift',
+      'apple/VaultCustody.swift','apple/VaultPairing.swift','apple/VaultEnrollment.swift','apple/VaultManager.swift','apple/VaultReview.swift','apple/VaultRevision.swift',
       'checks/AppleCheck.swift','-o',executable]);
     return [executable];
   }
   if(platform==='android'){
     compile('javac',['--release','17','-Xlint:all','-Werror','-d',build,
-      'android/VaultWire.java','android/RevisionFiles.java','android/ProtectedDevice.java','android/VaultEnrollment.java','checks/AndroidCheck.java']);
+      'android/VaultWire.java','android/RevisionFiles.java','android/ProtectedDevice.java','android/VaultReview.java','android/VaultEnrollment.java','checks/AndroidCheck.java']);
     return ['java','-cp',build,'it.xcenter.pilot.AndroidCheck'];
   }
   throw Error('Choose apple or android.');
@@ -147,7 +147,7 @@ async function exercise([executable,...args],scenario){
     send(updated.envelope.iv,updated.envelope.data);
     const reader=await temporaryReader(issuer,r.id,'private',device);
     const request=service.requestWeb(owner,'private','browser',reader.target);
-    send(request.id,request.target,request.expires);
+    send(request.id,request.target,request.expires,await pairingFingerprint(request,device));
     const packet={sender:await next(),envelope:await readEnvelope()};
     const proof=await next();
     const grant={mode:'web',requestId:request.id,target:request.target,scope:request.scope,expiry:request.expires,packet};
@@ -156,6 +156,41 @@ async function exercise([executable,...args],scenario){
     assert.deepEqual(await reader.read('sample',updated,2),expected);
     reader.close();
     await assert.rejects(reader.read('sample',updated,2));
+    // A native writer must be able to decline a request and enroll and remove
+    // another device without using a browser as its approval authority.
+    const rejected=await temporaryReader(issuer,r.id,'private',device);
+    const reject=service.requestWeb(owner,'private','rejected',rejected.target);
+    send(reject.id,reject.target,reject.expires);
+    const refusal={id:reject.id,device,signature:await next()};
+    assert.ok(service.decline(owner,refusal));
+    assert.equal(service.decline(owner,refusal),false);
+    assert.ok(!service.pending(owner,device).some(row=>row.id===reject.id));
+    rejected.close();
+
+    const added=await newDevice(issuer,r.id,device);
+    const enroll=service.requestDevice(owner,'second',added.registration.target,added.registration.device);
+    const compare=await added.prepare(enroll);
+    send(enroll.id,enroll.target,enroll.expires,added.registration.device,compare);
+    const wrapped={sender:await next(),envelope:await readEnvelope()};
+    const acceptedByNative={mode:'device',requestId:enroll.id,target:enroll.target,
+      scope:enroll.scope,expiry:enroll.expires,packet:wrapped};
+    const approved=await next();
+    assert.ok(!service.approve(owner,device,{...acceptedByNative,mode:'web'},approved));
+    assert.ok(service.approve(owner,device,acceptedByNative,approved));
+    const claim=await added.claim();
+    const enrolled=await added.accept(service.claim(owner,enroll.id,'second',claim,true));
+    assert.ok(service.claim(owner,enroll.id,'second',claim));
+    assert.deepEqual(await (await protectedCollection(enrolled,'private')).read('sample',updated,2),expected);
+    const shared=await (await protectedCollection(local,'second')).write('check',1,bytes);
+    assert.deepEqual(await (await protectedCollection(enrolled,'second')).read('check',shared),bytes);
+    const drop=service.prepareRevocation(owner,device,added.registration.device);
+    send(drop.nonce,drop.expires);
+    const removal={nonce:drop.nonce,device,signature:await next()};
+    assert.ok(service.revokeDevice(owner,removal));
+    assert.ok(!service.revokeDevice(owner,removal));
+    assert.ok(!service.devices(owner).some(row=>row.signer===added.registration.device));
+    assert.ok(!service.putObject(owner,await (await protectedCollection(enrolled,'private')).write('sample',3,expected)));
+    added.close();
     const revoke=service.prepareRevocation(owner,r.device,device);
     const revocation=await signDeviceRevocation(local.signing.privateKey,revoke);
     assert.ok(service.revokeDevice(owner,{nonce:revoke.nonce,device:r.device,signature:revocation}));
@@ -163,7 +198,7 @@ async function exercise([executable,...args],scenario){
     assert.equal(await next(),'forgotten');
     child.stdin.end();
     assert.deepEqual(await exited,[0,null]);
-    console.log(platform+': synthetic pairing, persistence, scoped read/write, browser approval and revocation passed.');
+    console.log(platform+': synthetic pairing, persistence, scoped read/write, browser approval, refusal, device transfer and revocation passed.');
   }finally{
     if(child.exitCode===null&&!child.killed)child.kill();
     service.close();

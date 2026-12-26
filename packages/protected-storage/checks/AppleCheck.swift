@@ -204,11 +204,43 @@ struct PairingCheck {
         restored.floors[restored.floors.keys.first!] = Data([0])
         rejects { try again.read(namespace: "private", id: "sample", revision: 2, envelope: committed) }
         let web = try VaultRequest(id: next(), target: next(), scope: binding.collection("private"), expires: deadline())
-        rejects { try manager.approveBrowser(web, namespace: "different") { _ in true } }
-        rejects { try manager.approveBrowser(web, namespace: "private") { _ in false } }
-        let signed = try manager.approveBrowser(web, namespace: "private") { _ in true }
+        let comparison = try next()
+        func review(_ request: VaultRequest, _ mode: String) throws -> VaultReview {
+            try VaultReview(binding: binding, signer: signer, request: request, mode: mode)
+        }
+        let browserReview = try review(web, "web")
+        rejects { try review(web, "device") }
+        rejects { try review(VaultRequest(id: web.id, target: web.target, scope: binding.scope, expires: web.expires), "web") }
+        rejects { try manager.approve(browserReview, compared: "wrong") { browserReview } }
+        let signed = try manager.approve(browserReview, compared: comparison) { browserReview }
         let wrapped = signed.approval.packet
         send(wrapped.sender, wrapped.envelope.iv, wrapped.envelope.data, signed.signature)
+        let refused = try review(VaultRequest(id: next(), target: next(), scope: binding.collection("private"),
+                                               expires: deadline()), "web")
+        rejects { try manager.decline(refused) { browserReview } }
+        send(try manager.decline(refused) { refused }.signature)
+
+        let requestID = try next(), recipient = try next(), expiry = try deadline(), writer = try next()
+        let transferCode = try next()
+        func writerRequest(_ key: String, expires: Int64 = expiry) -> VaultRequest {
+            VaultRequest(id: requestID, target: recipient, scope: binding.scope + [key], expires: expires)
+        }
+        rejects { try review(writerRequest(signer), "device") }
+        rejects { try review(writerRequest(recipient), "device") }
+        rejects { try review(writerRequest(writer, expires: 1), "device") }
+        rejects { try review(writerRequest(writer), "web") }
+        let enroll = try review(writerRequest(writer), "device")
+        rejects { try manager.approve(enroll, compared: comparison) { enroll } }
+        rejects { try manager.approve(enroll, compared: transferCode) { browserReview } }
+        let inactive = VaultManager(binding: binding, signer: signer, custody: reopened, stillTrusted: { _, _ in false })
+        rejects { try inactive.approve(enroll, compared: transferCode) { enroll } }
+        let result = try manager.approve(enroll, compared: transferCode) { enroll }
+        let transfer = result.approval.packet
+        send(transfer.sender, transfer.envelope.iv, transfer.envelope.data, result.signature)
+        let challenge = try VaultRevokeChallenge(scope: [binding.issuer, binding.vault], target: writer, nonce: next(), expires: deadline())
+        rejects { try manager.revoke(challenge, confirmedTarget: signer) }
+        rejects { try inactive.revoke(challenge, confirmedTarget: writer) }
+        send(try manager.revoke(challenge, confirmedTarget: writer).signature)
         reopened.forget(binding.keyID)
         rejects { try manager.write(namespace: "private", id: "sample", revision: 3, plaintext: bytes) }
         send("forgotten")

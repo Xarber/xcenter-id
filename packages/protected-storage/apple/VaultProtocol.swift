@@ -105,7 +105,7 @@ struct VaultEnvelope: Codable, Equatable {
     }
 }
 
-struct VaultRequest: Codable {
+struct VaultRequest: Codable, Equatable {
     let id, target: String
     let scope: [String]
     let expires: Int64
