@@ -1,6 +1,7 @@
 import {identityDomain} from './service-domains.ts';
 import TrackedItems from './TrackedItems';
 import {flush} from './pending-uploads';
+import {syncMailboxDrafts} from './pending-mail';
 import {flushReminders} from './pending-reminders';
 import {journalFor} from './pending-directory';
 import {flushEdits} from './pending-edits';
@@ -557,6 +558,7 @@ function AccountWebApp(){
         if(!live||webOffline()||offlineVaultOwner()!==owner)throw new Error('Account changed.');
         return api(path,data);
       };
+      if(account?.canSendMail)void syncMailboxDrafts(owner,webUploadStore(owner),sendDirectory).catch(()=>{});
       void flushReminders(owner,webUploadStore(owner),sendDirectory).catch(()=>{});
       for(const kind of ['calendar','contacts'] as const)void journalFor(kind).flush(owner,webUploadStore(owner),sendDirectory).catch(()=>{});
       const result=await flush(owner,webUploadStore(owner),(...args)=>{

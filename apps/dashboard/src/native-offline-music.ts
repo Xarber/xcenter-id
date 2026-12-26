@@ -65,7 +65,7 @@ export async function saveNativeDashboardRead(owner:string,token:string,path:str
     return;
   }
   const rendition=path.startsWith('preview/')&&!path.startsWith('preview/thumb-');
-  const edits=['pending-edits-v1','pending-contacts-v1','pending-calendar-v1'].some(name=>path==='outbox/'+name);
+  const edits=['pending-edits-v1','pending-mail-drafts-v1','pending-contacts-v1','pending-calendar-v1'].some(name=>path==='outbox/'+name);
   if(!rendition&&!edits&&(!serialized||serialized.length>1024*1024)){
     if(path.startsWith('outbox/'))throw new Error('Offline draft exceeds storage limit.');
     return;

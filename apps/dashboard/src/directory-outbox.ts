@@ -3,13 +3,13 @@
 // message *before* POST so a crash after a successful write is a safe retry.
 import type {Store} from './pending-uploads';
 
-type Kind='calendar'|'contacts'|'reminders';
+type Kind='calendar'|'contacts'|'reminders'|'mail-drafts';
 export type DirectoryOperation={
   owner:string;operation:string;action:'create'|'update'|'delete';id?:string;tag?:string;receiptOnly?:true;
 };
 type Envelope={mutation:DirectoryOperation;sent?:boolean;conflict?:boolean};
 export const operationId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-type Reply={owner:string;items?:unknown[];operation?:string};
+type Reply={owner:string;items?:unknown[];operation?:string;id?:string};
 export function directoryOutbox<T extends Envelope>(
   kind:Kind,validate:(owner:string,row:T)=>boolean,limit=1024*1024,
 ){
@@ -82,7 +82,7 @@ export function directoryOutbox<T extends Envelope>(
           if(!row.sent){
             // Request a full response only for the last write. Persist this
             // preference with the operation since it is part of the receipt.
-            if(index<pending.length-1){
+            if(kind!=='mail-drafts'&&index<pending.length-1){
               const compact={...row.mutation,receiptOnly:true as const};
               if(new TextEncoder().encode(JSON.stringify(compact)).length<=(kind==='contacts'?192:48)*1024)
                 row.mutation=compact;
@@ -96,7 +96,11 @@ export function directoryOutbox<T extends Envelope>(
         try{
           const answer=await request(kind,mutation);
           if(answer?.owner!==owner)break;
-          if(Array.isArray(answer.items))needsSnapshot=false;
+          if(kind==='mail-drafts'){
+            // No directory projection or outgoing delivery for mail. A
+            // confirmed draft carries both IDs and the same account.
+            if(answer.operation!==operation||typeof answer.id!=='string'||!operationId.test(answer.id))break;
+          }else if(Array.isArray(answer.items))needsSnapshot=false;
           else if(mutation.receiptOnly&&answer.operation===operation)needsSnapshot=true;
           else break;
           accepted.add(operation);

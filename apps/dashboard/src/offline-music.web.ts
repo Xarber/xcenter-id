@@ -194,7 +194,7 @@ export async function saveWebFileIndex(owner:string,listing:OfflineDirectory){
 export async function saveWebDashboardRead(owner:string,id:string,value:unknown,expected?:string){
   if(selectedOwner!==owner||!offlineSessionExpiry(owner))return;
   const serialized=JSON.stringify(value);
-  const edits=['pending-edits-v1','pending-contacts-v1','pending-calendar-v1'].some(name=>id===owner+'/outbox/'+name);
+  const edits=['pending-edits-v1','pending-mail-drafts-v1','pending-contacts-v1','pending-calendar-v1'].some(name=>id===owner+'/outbox/'+name);
   const listing=webListing(owner,id);
   if(!serialized||!edits&&serialized.length>(listing?maxListingBytes:1024*1024))return;
   const bytes=new TextEncoder().encode(serialized);
@@ -528,7 +528,7 @@ export async function offlineMusicQueue(owner:string,folder:string,kind:'music'|
 export function webUploadStore(owner:string){
   const key=(id:string)=>owner+'/outbox/'+id;
   const revisions=new Map<string,string>();
-  const tracked=(id:string)=>['pending-edits-v1','pending-reminders-v1','pending-contacts-v1','pending-calendar-v1'].includes(id);
+  const tracked=(id:string)=>['pending-edits-v1','pending-mail-drafts-v1','pending-reminders-v1','pending-contacts-v1','pending-calendar-v1'].includes(id);
   return {
     id:()=>crypto.randomUUID(),
     get:(id:string)=>readWebDashboardRead(owner,key(id),tracked(id)?v=>{revisions.set(id,v);}:undefined),

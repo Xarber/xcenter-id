@@ -2,6 +2,7 @@ import {sessionProbe} from './session-probe';
 import {recoverSessionOutbox} from './session-outbox';
 import {validOfflineSession} from './reset-file-scope';
 import {flush} from './pending-uploads';
+import {syncMailboxDrafts} from './pending-mail';
 import {flushReminders} from './pending-reminders';
 import {journalFor} from './pending-directory';
 import {flushEdits} from './pending-edits';
@@ -646,6 +647,7 @@ function NativeAccount() {
         if(!live||activeRef.current!==token)throw new Error('Account changed.');
         return nativeRequest(path,token,data);
       };
+      if(account?.canSendMail)void syncMailboxDrafts(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
       void flushReminders(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
       for(const kind of ['calendar','contacts'] as const)void journalFor(kind).flush(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
       const result=await flush(owner,nativeUploadStore(owner,token),(...args)=>{
