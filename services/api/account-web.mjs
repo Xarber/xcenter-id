@@ -1,6 +1,7 @@
 import {configuredProfileKey} from './account-metadata.mjs';
 import {mailboxHost,identityDomain} from './service-domains.mjs';
 import {createHostedDav} from './hosted-dav.mjs';
+import {hostedDavKey} from './dav-resources.mjs';
 import {createNativeApproval} from './native-approval.mjs';
 import {createAppApprovals} from './app-approval.mjs';
 import {createAccountApprovalRoute} from './account-approval.mjs';
@@ -122,7 +123,7 @@ const state = process.env.AUTHNJS_DATA_DIR;
 const hostedDav=configuration&&!sandbox?createHostedDav({
   sourceAddress,
   database:join(state,'accounts.sqlite'),
-  key:Buffer.from(hkdfSync('sha256',profileKey,'','xcenter.hosted-dav.v1',32)),
+  key:hostedDavKey(profileKey),
 }):null;
 const storageVolumes=parseStorageVolumes(process.env.AUTHNJS_STORAGE_VOLUMES);
 const friends = configuration ? openFriends(join(state,'accounts.sqlite'),accounts.available) : null;

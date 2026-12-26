@@ -2,7 +2,8 @@
 import {randomUUID} from "node:crypto";
 import {contactSummary,contactPhoto,makePortrait} from './directory-attributes.mjs';
 import {editDirectoryBody} from "./directory-edit.mjs";
-import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
+import {randomBytes} from 'node:crypto';
+import {davResources} from './dav-resources.mjs';
 import {Readable} from 'node:stream';
 import {DatabaseSync} from 'node:sqlite';
 import {SaxesParser} from 'saxes';
@@ -94,37 +95,7 @@ function basic(value){
 export function createHostedDav({database,key,sourceAddress=requestAddress()}){
   const db=new DatabaseSync(database);
   const credentials=openMailCredentials(database);
-  db.exec(`PRAGMA busy_timeout=3000;
-    CREATE TABLE IF NOT EXISTS hosted_dav_objects(
-      owner TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
-      encrypted BLOB NOT NULL, tag TEXT NOT NULL, size INTEGER NOT NULL,
-      modified INTEGER NOT NULL, PRIMARY KEY(owner,kind,name)
-    ) STRICT;`);
-  const item=db.prepare('SELECT * FROM hosted_dav_objects WHERE owner=? AND kind=? AND name=?');
-  const metadata=db.prepare('SELECT name,tag,size,modified FROM hosted_dav_objects WHERE owner=? AND kind=? AND name=?');
-  const list=db.prepare('SELECT name,tag,size,modified FROM hosted_dav_objects WHERE owner=? AND kind=? AND name>? ORDER BY name');
-  const objects=db.prepare('SELECT * FROM hosted_dav_objects WHERE owner=? AND kind=? ORDER BY name');
-  const quota=db.prepare('SELECT count(*) AS count,coalesce(sum(size),0) AS bytes FROM hosted_dav_objects WHERE owner=?');
-  const put=db.prepare(`INSERT INTO hosted_dav_objects VALUES(?,?,?,?,?,?,?)
-    ON CONFLICT(owner,kind,name) DO UPDATE SET encrypted=excluded.encrypted,tag=excluded.tag,size=excluded.size,modified=excluded.modified`);
-  const remove=db.prepare('DELETE FROM hosted_dav_objects WHERE owner=? AND kind=? AND name=?');
-  const purge=db.prepare('DELETE FROM hosted_dav_objects WHERE owner=?');
-  const aad=(owner,kind,name)=>Buffer.from(JSON.stringify([owner,kind,name]));
-  function encrypt(owner,kind,name,body){
-    const iv=randomBytes(12);
-    const cipher=createCipheriv('aes-256-gcm',key,iv);
-    cipher.setAAD(aad(owner,kind,name));
-    const data=Buffer.concat([cipher.update(body,'utf8'),cipher.final()]);
-    return Buffer.concat([iv,cipher.getAuthTag(),data]);
-  }
-  function decrypt(row){
-    const bytes=Buffer.from(row.encrypted.buffer,row.encrypted.byteOffset,row.encrypted.byteLength);
-    const cipher=createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));
-    cipher.setAAD(aad(row.owner,row.kind,row.name));
-    cipher.setAuthTag(bytes.subarray(12,28));
-    return Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]).toString('utf8');
-  }
-
+  const {item,metadata,list,objects,quota,put,remove,purge,encrypt,decrypt,clear}=davResources(db,key);
   const sync=createDavSync({db,encrypt,decrypt});
   async function handle(req,res,path,internal){
     const principal=path==='/dav/'||path==='/dav';
@@ -373,5 +344,5 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
     try{purge.run(owner);sync.purge(owner);db.exec('COMMIT');}
     catch(error){db.exec('ROLLBACK');throw error;}
   }
-  return {saveDashboard,portrait,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,removeOwner,close(){credentials.close();db.close();}};
+  return {saveDashboard,portrait,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,removeOwner,close(){clear();credentials.close();db.close();}};
 }

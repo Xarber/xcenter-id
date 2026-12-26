@@ -102,3 +102,9 @@ The shared principal is `/dav/`. Calendar and Contacts home collections point to
 For an account that iOS accepts but marks inactive, follow the principal URL to its calendar home, list the children at depth one, check the collection privileges, then try an empty sync and an incremental event change. A successful account validation alone does not establish that a calendar is visible on the phone. Record only the request method, route category and response status for any temporary diagnosis.
 
 Protocol references include [service discovery](https://www.rfc-editor.org/rfc/rfc6764#section-5), [CalDAV](https://www.rfc-editor.org/rfc/rfc4791#section-6) and [property status](https://www.rfc-editor.org/rfc/rfc4918#section-9.1).
+
+## Client-selected resource names
+
+A third-party client may put a contact or event description in a resource path. Fresh stores use an owner- and collection-scoped keyed lookup plus an authenticated encrypted label in `dav-resources.mjs`. Client-visible paths, tags, content, deleted-resource history and sync cursors stay unchanged. Initial listings still use ASCII filename order. A memory-only cache holds at most 4,096 authenticated labels for up to 30 seconds. Each hit requires a current row with the same owner, collection, token and label bytes. Direct reads and multiget stay indexed. List reads never materialize an entire large collection's bodies at once.
+
+Older schemas remain supported in their original format. Switch them only via the [offline preparation procedure](ADVANCED_DATA_PROTECTION.md#optional-dav-resource-name-migration). Server-managed encryption still permits authorized CalDAV and CardDAV clients to read their own records.
