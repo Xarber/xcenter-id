@@ -899,9 +899,13 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         }
         insert.run(id,owner,Date.now(),row.size,row.metadata);
         if(row.folder)linkFile.run(id,row.folder);
+        // A Finder batch can have several bodies in flight when its first
+        // commit types an empty library. Bind that one change to both revisions.
+        const before=adoptedKind&&mount?revision(folderById.get(owner,row.folder)):null;
         if(adoptedKind)setFolderKind(owner,row.folder,adoptedKind);
         transfers.complete.run(id);
-        return [201,{id,...(adoptedKind?{folderKind:adoptedKind}:{})}];
+        return [201,{id,...(adoptedKind?{folderKind:adoptedKind}:{}),
+          ...(before?{libraryAdoption:{before,after:revision(folderById.get(owner,row.folder))}}:{})}];
       }
       if(!mount){
         if(input?.chunks!==undefined)

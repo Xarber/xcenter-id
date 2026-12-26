@@ -1151,6 +1151,7 @@ test('unified libraries auto-detect kind by bytes, reset when emptied, block mix
     assert.equal(committed.status,201);
     const committedBody=await committed.json();
     assert.equal(committedBody.folderKind,'pdfs');
+    assert.equal(committedBody.libraryAdoption,undefined,'Regular uploads do not get a mount receipt.');
     assert.equal((await call('/'+committedBody.id,'DELETE',{})).status,200);
 
     // Mixed regular folder blocks conversion with warning footprint and succeeds once clean.

@@ -141,7 +141,24 @@ export function finderHandler({password, list, download, write, protectedFolders
   const maximumConcurrentReceivers=4;
   const minimumFreeSpoolSpace=512*1024*1024;
 
-  const receivingPaths=new Set();
+  const receivingPaths=new Map();
+  function noteLibraryAdoption(parent,commit){
+    const proof=commit?.libraryAdoption;
+    const kind=commit?.folderKind;
+    if(parent.kind!=='library'||!proof||kind==='library'||!libraryKinds.has(kind)||
+       proof.before!==parent.revision||!/^[a-f0-9]{64}$/.test(proof.before)||
+       !/^[a-f0-9]{64}$/.test(proof.after)||proof.before===proof.after)return;
+    // Only advance sibling creates already in flight on this mount, and
+    // only to the exact folder version produced by this successful commit.
+    // Upload contents, grants, locks and the destination are checked again.
+    for(const pending of receivingPaths.values()){
+      if(pending.parentId===parent.id&&pending.parentKind==='library'&&
+         pending.parentRevision===proof.before&&(!pending.entryId||pending.probe||pending.metadata)){
+        pending.parentKind=kind;
+        pending.parentRevision=proof.after;
+      }
+    }
+  }
   let reservedSpoolBytes=0;
 
   // Limit the number of uncommitted request bodies.
@@ -668,7 +685,6 @@ export function finderHandler({password, list, download, write, protectedFolders
           if(controller.signal.aborted||response.destroyed)
             throw problem(400,'Upload interrupted.');
 
-          receivingPaths.add(pathIdentity);
           receivingPath=pathIdentity;
 
           mutationFolderKind=isLibraryFolder(parent)
@@ -678,7 +694,7 @@ export function finderHandler({password, list, download, write, protectedFolders
             ?'metadata':entry?.probe?'provisional':
               entry?'existing':'new';
 
-          return {
+          const pending={
             declaredSize,
             maximumBytes,
             metadata,
@@ -693,6 +709,8 @@ export function finderHandler({password, list, download, write, protectedFolders
             probe:!!entry?.probe,
             lockToken:lock?.token??null
           };
+          receivingPaths.set(pathIdentity,pending);
+          return pending;
         });
 
         if(controller.signal.aborted||response.destroyed)
@@ -1012,7 +1030,7 @@ export function finderHandler({password, list, download, write, protectedFolders
             // The server still validates actual file bytes,
             // permissions, library type and storage quota.
             // write.put still checks the committed-file ID.
-            await write.put(
+            const receipt=await write.put(
               parent.id,
               name,
               realEntry,
@@ -1020,6 +1038,7 @@ export function finderHandler({password, list, download, write, protectedFolders
               buffered.chunks(),
               controller.signal
             );
+            noteLibraryAdoption(parent,receipt);
 
             upstreamWriteMs=Math.round(
               performance.now()-upstreamStarted
