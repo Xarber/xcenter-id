@@ -10,15 +10,15 @@ import {durationLabel,entireCrop,type Crop,type MediaEdit} from './media-library
 import {applyAspectPreset,clampTrimRange,presetRatio,updateCropByHandle,updateTrimHandle,type AspectPreset,type CropHandle,type TrimHandle,type TrimRange} from './media-editor';
 
 const presets:AspectPreset[]=['free','original','1:1','4:3','16:9'];
-const handles:Array<{id:CropHandle;label:string;left:(w:number)=>number;top:(h:number)=>number}>=[
-  {id:'nw',label:'Resize top-left crop corner',left:()=>0,top:()=>0},
-  {id:'n',label:'Resize top crop edge',left:w=>w/2,top:()=>0},
-  {id:'ne',label:'Resize top-right crop corner',left:w=>w,top:()=>0},
-  {id:'e',label:'Resize right crop edge',left:w=>w,top:h=>h/2},
-  {id:'se',label:'Resize bottom-right crop corner',left:w=>w,top:h=>h},
-  {id:'s',label:'Resize bottom crop edge',left:w=>w/2,top:h=>h},
-  {id:'sw',label:'Resize bottom-left crop corner',left:()=>0,top:h=>h},
-  {id:'w',label:'Resize left crop edge',left:()=>0,top:h=>h/2},
+const handles:Array<{id:CropHandle;label:()=>string;left:(w:number)=>number;top:(h:number)=>number}>=[
+  {id:'nw',label:()=>accountMessage('uiResizeTopLeft',"Resize top-left crop corner"),left:()=>0,top:()=>0},
+  {id:'n',label:()=>accountMessage('uiResizeTop',"Resize top crop edge"),left:w=>w/2,top:()=>0},
+  {id:'ne',label:()=>accountMessage('uiResizeTopRight',"Resize top-right crop corner"),left:w=>w,top:()=>0},
+  {id:'e',label:()=>accountMessage('uiResizeRight',"Resize right crop edge"),left:w=>w,top:h=>h/2},
+  {id:'se',label:()=>accountMessage('uiResizeBottomRight',"Resize bottom-right crop corner"),left:w=>w,top:h=>h},
+  {id:'s',label:()=>accountMessage('uiResizeBottom',"Resize bottom crop edge"),left:w=>w/2,top:h=>h},
+  {id:'sw',label:()=>accountMessage('uiResizeBottomLeft',"Resize bottom-left crop corner"),left:()=>0,top:h=>h},
+  {id:'w',label:()=>accountMessage('uiResizeLeft',"Resize left crop edge"),left:()=>0,top:h=>h/2},
 ];
 
 export default function MediaEditor({duration,video,onSave,onCancel,onExportFrame,busy,id,token}:{id:string;token:string;duration:number;video:boolean;onSave:(edit:MediaEdit)=>void;onCancel?:()=>void;onExportFrame?:(time:number)=>void;busy:boolean}){
@@ -147,7 +147,7 @@ export default function MediaEditor({duration,video,onSave,onCancel,onExportFram
           <View pointerEvents="none" style={{position:'absolute',left:0,right:0,top:'33.3%',height:1,backgroundColor:'rgba(255,255,255,0.4)'}}/>
           <View pointerEvents="none" style={{position:'absolute',left:0,right:0,top:'66.6%',height:1,backgroundColor:'rgba(255,255,255,0.4)'}}/>
         </View>
-        {handles.map(h=><View key={h.id} {...cropResponders[h.id].panHandlers} accessible accessibilityRole="adjustable" accessibilityLabel={h.label} accessibilityActions={[{name:'increment'},{name:'decrement'}]}
+        {handles.map(h=><View key={h.id} {...cropResponders[h.id].panHandlers} accessible accessibilityRole="adjustable" accessibilityLabel={h.label()} accessibilityActions={[{name:'increment'},{name:'decrement'}]}
           onAccessibilityAction={e=>{const step=e.nativeEvent.actionName==='increment'?0.05:-0.05;setCrop(c=>updateCropByHandle(c,h.id,h.id.includes('w')?-step:h.id.includes('e')?step:0,h.id.includes('n')?-step:h.id.includes('s')?step:0,lockedRatio));}}
           style={{position:'absolute',left:boxL+h.left(boxW)-20,top:boxT+h.top(boxH)-20,width:40,height:40,zIndex:10,alignItems:'center',justifyContent:'center'}}><View pointerEvents="none" style={{width:14,height:14,borderRadius:4,backgroundColor:'#fff',borderWidth:2,borderColor:'#183d95'}}/></View>)}
       </View>

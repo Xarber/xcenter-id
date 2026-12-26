@@ -1,8 +1,10 @@
+import {accountMessage,formatAccountMessage} from './account-locale.ts';
+
 export const backupFileModes = {
-  none:'No files',
-  all:'All app files',
-  browseable:'Browseable files',
-  editable:'Browseable and editable files',
+  get none(){return accountMessage('uiBackupNoFiles','No files');},
+  get all(){return accountMessage('uiBackupEveryFile','All app files');},
+  get browseable(){return accountMessage('uiBackupVisibleFiles','Browseable files');},
+  get editable(){return accountMessage('uiBackupEditableFiles','Browseable and editable files');},
 } as const;
 export type BackupFileMode = keyof typeof backupFileModes;
 export type BackupSelection = {records:string[]|null;files:BackupFileMode};
@@ -15,4 +17,12 @@ export type Backups = {policy:BackupPolicy|null;allowApp:boolean;snapshots:Backu
 export function canRestore(policy:BackupPolicy|null,backup:Backup) {
   return !!policy?.restore&&policy.version===backup.version&&
     JSON.stringify(policy.selection)===JSON.stringify(backup.selection);
+}
+
+export function backupContents({records,files}:Pick<Backup,'records'|'files'>){
+  const recordCount=records===1?accountMessage('uiOneBackupRecord','1 record')
+    :formatAccountMessage('uiMoreBackupRecords',{count:records});
+  const fileCount=files===1?accountMessage('uiOneBackupFile','1 file')
+    :formatAccountMessage('uiMoreBackupFiles',{count:files});
+  return recordCount+' · '+fileCount;
 }

@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {ArrowLeft, QrCode} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 
@@ -67,7 +67,7 @@ export default function SignInQr({continuation,back,browser}:{continuation:strin
     {approval&&!message&&browserMode&&<a className="xc-button xc-secondary xc-full" href={approval.path}
         target="_blank" rel="noopener noreferrer">{accountMessage('uiOpenBrowser',"Open browser")}</a>}
     {approval&&!message&&!browserMode&&<><img className="xc-auth-qr-image" src={approval.image} width={220} height={220} alt={accountMessage('uiQRCodeForThisSignInRequest',"QR code for this sign-in request")}/>
-      <p className="xc-auth-qr-code" aria-label={'Device code '+approval.code.split('').join(' ')}>{approval.code}</p>
+      <p className="xc-auth-qr-code" aria-label={formatAccountMessage('uiDeviceAccessibleCode',{code:approval.code.split('').join(' ')})}>{approval.code}</p>
       {isDesktopDashboard&&<a className="xc-button xc-secondary xc-full" href={'/device?code='+encodeURIComponent(approval.code)}
         target="_blank" rel="noopener noreferrer">{accountMessage('uiOpenApprovalInYourBrowser',"Open approval in your browser")}</a>}</>}
     <p role="status">{message||(approval?accountMessage('uiWaitingForApproval',"Waiting for approval…"):browserMode?accountMessage('uiOpeningYourBrowser',"Opening your browser…"):accountMessage('uiCreatingYourCode',"Creating your code…"))}</p>

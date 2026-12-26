@@ -6,15 +6,15 @@ import {durationLabel,entireCrop,type Crop,type MediaEdit} from './media-library
 import {applyAspectPreset,clampTrimRange,presetRatio,updateCropByHandle,updateTrimHandle,type AspectPreset,type CropHandle,type TrimHandle,type TrimRange} from './media-editor';
 
 const presets:AspectPreset[]=['free','original','1:1','4:3','16:9'];
-const handles:Array<{id:CropHandle;label:string}>=[
-  {id:'nw',label:'Resize top-left crop corner'},
-  {id:'n',label:'Resize top crop edge'},
-  {id:'ne',label:'Resize top-right crop corner'},
-  {id:'e',label:'Resize right crop edge'},
-  {id:'se',label:'Resize bottom-right crop corner'},
-  {id:'s',label:'Resize bottom crop edge'},
-  {id:'sw',label:'Resize bottom-left crop corner'},
-  {id:'w',label:'Resize left crop edge'},
+const handles:Array<{id:CropHandle;label:()=>string}>=[
+  {id:'nw',label:()=>accountMessage('uiResizeTopLeft',"Resize top-left crop corner")},
+  {id:'n',label:()=>accountMessage('uiResizeTop',"Resize top crop edge")},
+  {id:'ne',label:()=>accountMessage('uiResizeTopRight',"Resize top-right crop corner")},
+  {id:'e',label:()=>accountMessage('uiResizeRight',"Resize right crop edge")},
+  {id:'se',label:()=>accountMessage('uiResizeBottomRight',"Resize bottom-right crop corner")},
+  {id:'s',label:()=>accountMessage('uiResizeBottom',"Resize bottom crop edge")},
+  {id:'sw',label:()=>accountMessage('uiResizeBottomLeft',"Resize bottom-left crop corner")},
+  {id:'w',label:()=>accountMessage('uiResizeLeft',"Resize left crop edge")},
 ];
 
 export default function MediaEditor({duration,video,onSave,onCancel,onExportFrame,busy,id}:{duration:number;video:boolean;onSave:(edit:MediaEdit)=>void;onCancel?:()=>void;onExportFrame?:(time:number)=>void;busy:boolean;id:string}){
@@ -211,7 +211,7 @@ export default function MediaEditor({duration,video,onSave,onCancel,onExportFram
           onPointerDown={event=>startCropDrag('move',event)} onKeyDown={event=>nudgeCropKey('move',event)}>
           <span className="xc-crop-grid-v" aria-hidden="true"/><span className="xc-crop-grid-v xc-crop-grid-v2" aria-hidden="true"/>
           <span className="xc-crop-grid-h" aria-hidden="true"/><span className="xc-crop-grid-h xc-crop-grid-h2" aria-hidden="true"/>
-          {handles.map(handle=><button key={handle.id} type="button" className={'xc-crop-handle xc-crop-handle-'+handle.id} aria-label={handle.label} role="slider"
+          {handles.map(handle=><button key={handle.id} type="button" className={'xc-crop-handle xc-crop-handle-'+handle.id} aria-label={handle.label()} role="slider"
             onPointerDown={event=>startCropDrag(handle.id,event)} onKeyDown={event=>nudgeCropKey(handle.id,event)}/>)}
         </div>}
       </div>

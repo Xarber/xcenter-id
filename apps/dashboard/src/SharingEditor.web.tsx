@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {Database, Plus, ShieldCheck, Trash2} from 'lucide-react';
 import {blankRequest,sharingIcons,type SharingEditorProps,type SharingRequest} from './sharing-config';
 
@@ -15,7 +15,7 @@ export default function SharingEditor({value,onChange,sources,canPublish}: Shari
         <label>{accountMessage('uiCollection',"Collection")} {index+1}<input value={collection} maxLength={80} onChange={event=>onChange({...value,
           shared:shared.map((name,i)=>i===index?event.target.value:name),
         })}/></label>
-        <button type="button" className="xc-button xc-secondary" aria-label={'Remove collection '+(index+1)}
+        <button type="button" className="xc-button xc-secondary" aria-label={formatAccountMessage('uiRemoveCollectionIndex',{index:index+1})}
           onClick={()=>onChange({...value,shared:shared.filter((_,i)=>i!==index)})}><Trash2 size={17}/></button>
       </div>)}
       <button type="button" className="xc-button xc-secondary xc-self-start" disabled={shared.length>=30}
@@ -27,8 +27,8 @@ export default function SharingEditor({value,onChange,sources,canPublish}: Shari
       {requests.map((request,index)=>{
         const collections=sources.find(source=>source.client===request.source)?.collections??[];
         return <section key={index} className="xc-permission-editor-item">
-          <div className="xc-row-head"><h3>{request.label||'New permission'}</h3>
-            <button type="button" className="xc-button xc-secondary" aria-label={'Remove permission '+(index+1)}
+          <div className="xc-row-head"><h3>{request.label||accountMessage('uiNewPermissionLabel','New permission')}</h3>
+            <button type="button" className="xc-button xc-secondary" aria-label={formatAccountMessage('uiRemovePermissionIndex',{index:index+1})}
               onClick={()=>onChange({...value,requests:requests.filter((_,i)=>i!==index)})}><Trash2 size={17}/></button>
           </div>
           <div className="xc-permission-editor-grid">

@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {useEffect,useRef,useState} from 'react';
 import {requireNativeModule} from 'expo';
 import {ActivityIndicator,AppState,Platform,StyleSheet,Modal,Pressable,ScrollView,Text,View} from 'react-native';
@@ -247,7 +247,7 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
         if(!controller.signal.aborted)
           setFailure(
             error instanceof Error
-              ?error.message:'File unavailable.'
+              ?error.message:accountMessage('uiUnavailableFile','File unavailable.')
           );
       }finally{
         if(!controller.signal.aborted)setLoading(false);
@@ -368,12 +368,12 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
       onUploaded();
       showDialog(
         accountMessage('uiUploadComplete',"Upload complete"),
-        name+' was saved to your files.',
-        [{text:'Done',style:'default'}]
+        formatAccountMessage('uiFileSavedInAccount',{name}),
+        [{text:accountMessage('naDone','Done'),style:'default'}]
       );
     }catch(error){
       if(!controller.signal.aborted){
-        setFailure(error instanceof Error?error.message:'Upload failed.');
+        setFailure(error instanceof Error?error.message:accountMessage('uiShareUploadFailed','Upload failed.'));
       }
     }finally{
       if(id)void nativeRequest('files/uploads/'+id,token,{},'DELETE').catch(()=>{});
@@ -397,7 +397,7 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
 
         {expoShare&&isResolving?<ActivityIndicator/>:
           !supported?<Text style={{color:colors.ink}}>
-            {localDocument?.error??resolveError?.message??'Share one local file at a time. Text and web links are not supported here.'}
+            {localDocument?.error??resolveError?.message??accountMessage('uiShareLocalFileOnly','Share one local file at a time. Text and web links are not supported here.')}
           </Text>:<>
             <View style={{flexDirection:'row',alignItems:'center',gap:12,padding:14,borderRadius:12,backgroundColor:colors.panel}}>
               <Ionicons name="document-outline" size={26} color={colors.accent}/>
@@ -427,7 +427,7 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
         {!!failure&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{failure}</Text>}
 
         {busy?<Text accessibilityLiveRegion="polite" style={{color:colors.ink}}>
-          {progress>=1?accountMessage('uiSavingFile',"Saving file…"):`Uploading… ${Math.round(progress*100)}%`}
+          {progress>=1?accountMessage('uiSavingFile',"Saving file…"):formatAccountMessage('uiShareProgress',{percent:Math.round(progress*100)})}
         </Text>:null}
 
       </ScrollView>

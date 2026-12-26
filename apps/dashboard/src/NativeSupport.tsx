@@ -15,7 +15,7 @@ export default function NativeSupport({token,colors}:{token:string;colors:{ink:s
     <Text accessibilityRole="header" style={{fontSize:22,fontWeight:'700',color:colors.ink}}>{accountMessage('shContactSupport',"Contact support")}</Text>
     <Text style={{color:colors.muted}}>{accountMessage('uiSupportAccessHint',"Administrators can read your request and reply here.")}</Text>
     {requests.map(item=><View key={item.id}><Text style={{color:colors.ink,fontWeight:'600'}}>{item.subject}</Text>
-      <Text style={{color:colors.ink}}>{item.reply??'Awaiting a reply.'}</Text></View>)}
+      <Text style={{color:colors.ink}}>{item.reply??accountMessage('uiAwaitingReply','Awaiting a reply.')}</Text></View>)}
     <Text style={{color:colors.ink}}>{accountMessage('subject',"Subject")}</Text>
     <TextInput accessibilityLabel={accountMessage('subject',"Subject")} value={subject} onChangeText={setSubject} maxLength={120} editable={!busy}
       style={[styles.input,{color:colors.ink,borderColor:colors.muted}]}/>

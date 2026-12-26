@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {useEffect,useState,type ComponentType} from 'react';
 import {ActivityIndicator,Image,Pressable,ScrollView,Text,View,Platform,useWindowDimensions,type ViewStyle} from 'react-native';
 import {requireNativeModule,requireNativeView} from 'expo';
@@ -236,7 +236,7 @@ export default function NativePdfPreview({
       {page&&!rendering&&!error&&
         <ScrollView horizontal={zoom>1} contentContainerStyle={{flexGrow:1,alignItems:'center'}}>
           <Image
-            accessibilityLabel={`PDF page ${index+1} of ${count}`}
+            accessibilityLabel={formatAccountMessage('uiPdfPageProgress',{index:index+1,total:count})}
             source={{uri:'data:image/jpeg;base64,'+page.jpeg}}
             resizeMode="contain"
             style={{width:pageWidth,height:pageHeight,backgroundColor:'#fff'}}

@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,verificationBadge} from './account-locale';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -7,7 +7,7 @@ export default function TrustBadges({verified,admin,kind='profile',color}:{
 }) {
   if(!verified&&!admin)return null;
   return <View style={styles.group}>
-    {verified&&<Text style={[styles.badge,{color}]}><Ionicons name={kind==='developer'?'code-slash-outline':'checkmark-circle-outline'} size={15} accessible={false}/> {accountMessage('uiVerified',"Verified")} {kind}</Text>}
+    {verified&&<Text style={[styles.badge,{color}]}><Ionicons name={kind==='developer'?'code-slash-outline':'checkmark-circle-outline'} size={15} accessible={false}/> {verificationBadge(kind)}</Text>}
     {admin&&<Text style={[styles.badge,{color}]}><Ionicons name="shield-checkmark-outline" size={15} accessible={false}/> {accountMessage('nfAdministrator',"Administrator")}</Text>}
   </View>;
 }

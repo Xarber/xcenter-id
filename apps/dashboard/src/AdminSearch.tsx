@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import NativeActionButton from './NativeActionButton';
 import {Pressable,Text,TextInput,View} from 'react-native';
 import {nativeRequest} from './native-account';
@@ -27,7 +27,7 @@ export default function AdminSearch({token,colors,open}:{token:string;colors:Das
         <Text style={{color:colors.accent,fontWeight:'600'}}>{item.title}</Text>
         {!!item.description&&<Text style={{color:colors.muted}}>{item.description}</Text>}
       </Pressable>)}
-      {!state.group&&group.total>group.items.length&&button('All '+adminCategories[category].toLowerCase(),()=>state.select(category))}
+      {!state.group&&group.total>group.items.length&&button(formatAccountMessage('uiAllResults',{name:adminCategories[category]}),()=>state.select(category))}
       {state.group===category&&<ListPages colors={colors} state={state.pagination} label={adminCategories[category]}/>}
     </View>)}
   </Surface>;

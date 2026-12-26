@@ -31,7 +31,7 @@ import {StatusBar} from 'react-native';
 import Animated, {Easing, FadeIn, ReduceMotion} from 'react-native-reanimated';
 import {introduction} from './introduction';
 import {languages,parsePreferences,preferencesKey} from './preferences';
-import {setAccountLanguage} from './account-locale';
+import {setAccountLanguage,formatAccountMessage} from './account-locale';
 import NativeSupport from './NativeSupport';
 import { accountMessage } from './account-locale';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -921,7 +921,7 @@ function NativeAccount() {
               </ScrollView>
             </SafeAreaView>
           </Modal>
-          {action('Version '+currentRelease.version,'information-circle-outline',developerPanel.tap)}
+          {action(formatAccountMessage('uiVersionNumber',{version:currentRelease.version}),'information-circle-outline',developerPanel.tap)}
           {developerPanel.revealed&&<View onTouchStart={developerPanel.refresh}>
             <View style={{flexDirection:'row',alignItems:'center',gap:12}}><Text style={{color:colors.ink,flex:1}}>{accountMessage('uiDeveloperMode',"Developer Mode")}</Text>
               <Switch accessibilityLabel={accountMessage('uiDeveloperMode',"Developer Mode")} value={developer} onValueChange={toggleDeveloper}/></View>
@@ -1075,7 +1075,7 @@ function NativeAccount() {
         nativeRouteKey(item),nativeEvent.dismissCount,id
       )}
       headerConfig={{hidden:index===0,title:item.detail?.kind==='contact'?accountMessage('dxContact','Contact'):
-        item.detail?.kind==='contact-edit'?accountMessage('dxEditContact','Edit contact'):item.detail?nativeDetailTitles[item.detail.kind]:item.backupClient?'App backups':pageById[item.page][1],backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
+        item.detail?.kind==='contact-edit'?accountMessage('dxEditContact','Edit contact'):item.detail?nativeDetailTitles[item.detail.kind]:item.backupClient?accountMessage('uiAppBackups','App backups'):pageById[item.page][1],backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
       contentStyle={{backgroundColor:colors.background}}>
       {(
         selectedTab===id||
@@ -1113,7 +1113,7 @@ function NativeAccount() {
             style={{minHeight:48,flex:1,flexDirection:'row',alignItems:'center',gap:8}}>
             {account.profile?.hasPicture?<Image source={{uri:account.profile?.avatar??accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}}
               style={{width:30,height:30,borderRadius:15}}/>:<Ionicons name="person-circle-outline" size={30} color={colors.accent}/>}
-            <Text numberOfLines={1} style={{color:colors.ink,flex:1}}>@{account.profile?.username??'Account'}</Text>
+            <Text numberOfLines={1} style={{color:colors.ink,flex:1}}>@{account.profile?.username??accountMessage('uiAccountLabel','Account')}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('shSignOut','Sign out')} onPress={()=>void signOut()} style={{padding:12}}>
             <Ionicons name="log-out-outline" size={22} color={colors.accent}/>

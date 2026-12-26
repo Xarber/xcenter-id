@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,accountLocale} from './account-locale';
 import Skeleton from './Skeleton.web';
 import {useConfirmDialog} from './dialog-model';
 import CopyButton from './CopyButton.web';
@@ -18,11 +18,11 @@ export default function MailClients({username}:{username?:string}){
  {editing&&<form onSubmit={event=>{event.preventDefault();act({action:'create',label});}}><label>{accountMessage('uiClientName',"Client name")}<input value={label} maxLength={64} required onChange={e=>setLabel(e.target.value)}/></label><button className="xc-button xc-primary">{accountMessage('uiCreateClientCredential',"Create client credential")}</button></form>}
  {secret&&<div className="xc-info"><p>{accountMessage('uiSaveThisAppPasswordNowItIsShownOnce',"Save this app password now. It is shown once.")}</p>
    <div className="xc-code-row"><code>{secret}</code><CopyButton value={secret} label={accountMessage('uiCopyAppPassword',"Copy app password")}/></div><button className="xc-button xc-secondary" onClick={()=>setSecret('')}>{accountMessage('uiHideCredential',"Hide credential")}</button></div>}
- {clients.map(client=><div key={client.id} className="xc-list-row"><div><strong>{client.label}</strong><p>{client.lastUsed?'Last used '+new Date(client.lastUsed).toLocaleString():accountMessage('uiNotUsedYet',"Not used yet")}</p></div><button className="xc-button xc-secondary" onClick={async()=>{if(await confirmAction('Revoke access for '+client.label+'?','Revoke access'))act({action:'revoke',id:client.id});}}>{accountMessage('uiRevokeClient',"Revoke client")}</button></div>)}
+ {clients.map(client=><div key={client.id} className="xc-list-row"><div><strong>{client.label}</strong><p>{client.lastUsed?formatAccountMessage('uiLastUsedDate',{date:new Date(client.lastUsed).toLocaleString(accountLocale())}):accountMessage('uiNotUsedYet',"Not used yet")}</p></div><button className="xc-button xc-secondary" onClick={async()=>{if(await confirmAction(formatAccountMessage('uiRevokeDevicePassword',{name:client.label}),accountMessage('frRevoke','Revoke access')))act({action:'revoke',id:client.id});}}>{accountMessage('uiRevokeClient',"Revoke client")}</button></div>)}
  <section className="xc-stack"><h3>{accountMessage('uiMailConnectionSettings',"Mail connection settings")}</h3>
  {profile&&<div className="xc-row-head">{profile.hasPicture&&<img className="xc-avatar" src="/account/avatar" alt=""/>}<strong>{profile.name}</strong></div>}
  <dl className="xc-mail-connection">{mailClientSettings(profile?.username??username).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
  <h3>{accountMessage('uiCalendarAndContacts',"Calendar and contacts")}</h3>
- <dl className="xc-mail-connection">{hostedDavClientSettings.map(([label,value])=><div key={label}><dt>{label}</dt><dd style={{display:"flex",alignItems:"center",gap:8}}><span style={{flex:1,minWidth:0}}>{value}</span><CopyButton value={value} label={'Copy '+label}/></dd></div>)}</dl>
+ <dl className="xc-mail-connection">{hostedDavClientSettings.map(([label,value])=><div key={label}><dt>{label}</dt><dd style={{display:"flex",alignItems:"center",gap:8}}><span style={{flex:1,minWidth:0}}>{value}</span><CopyButton value={value} label={formatAccountMessage('uiCopyField',{name:label})}/></dd></div>)}</dl>
  <p>{accountMessage('uiDavCredentialHint',"Use your full X-Center ID mailbox address and the same app password. Add CalDAV and CardDAV separately in your device’s Internet Accounts settings.")}</p></section>{status&&<p role="status">{status}</p>}</section>;
 }

@@ -24,7 +24,7 @@ export function SupportPage() {
   }}>
     <h2>{accountMessage('shContactSupport',"Contact support")}</h2>
     {!ready&&<Skeleton card={false} count={2} label={accountMessage('uiLoadingSupportRequests',"Loading support requests")}/>}
-    {requests.map(request=><div key={request.id}><strong>{request.subject}</strong><p style={{whiteSpace:'pre-wrap'}}>{request.reply??'Awaiting a reply.'}</p></div>)}
+    {requests.map(request=><div key={request.id}><strong>{request.subject}</strong><p style={{whiteSpace:'pre-wrap'}}>{request.reply??accountMessage('uiAwaitingReply','Awaiting a reply.')}</p></div>)}
     <p>{accountMessage('uiFeedbackHint',"Send feedback or get help with your account. X-Center administrators can read your request.")}</p>
     <label>{accountMessage('subject',"Subject")}<input required maxLength={120} value={subject} onChange={event=>setSubject(event.target.value)}/></label>
     <label>{accountMessage('message',"Message")}<textarea required rows={5} maxLength={3000} value={text} onChange={event=>setText(event.target.value)}/></label>
@@ -60,7 +60,7 @@ export function AdminSupport() {
     <h2>{accountMessage('nfSupportInbox',"Support inbox")}</h2>
     {open?<article className="xc-stack">
       <IconAction label={accountMessage('uiAllRequests',"All requests")} disabled={busy} onClick={()=>{setOpen(null);setConfirm(false);}}><ArrowLeft size={20}/></IconAction>
-      <h3>{open.message.subject||'(No subject)'}</h3>
+      <h3>{open.message.subject||accountMessage('noSubject','(No subject)')}</h3>
       <p>{open.message.sender}{open.message.external?accountMessage('uiUnverifiedEmailSender',"· Unverified email sender"):''}</p>
       <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{open.message.text}</p>
       {open.message.canReply&&<form className="xc-stack" onSubmit={event=>{

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Lists user-facing English text in dashboard screens that bypasses the
 // account-locale catalog. Heuristic: JSX text, display attributes and the
-// first argument of common UI helpers. Run from apps/dashboard:
+// arguments of common UI helpers, dialog actions and composed captions.
+// Run from apps/dashboard:
 //   node scripts/audit-untranslated.mjs [--json] [file...]
 import {readdir,readFile} from 'node:fs/promises';
 import {join,relative} from 'node:path';
@@ -9,8 +10,8 @@ import {fileURLToPath} from 'node:url';
 import ts from 'typescript';
 
 const root=fileURLToPath(new URL('../src/',import.meta.url));
-const attributes=new Set(['title','placeholder','aria-label','accessibilityLabel','alt','label','accessibilityHint']);
-const helpers=new Set(['action','button','paragraph','report','setStatus','setNotice','setError','setMessage','confirm','showDialog','field','row','fileAction','heading','label','notice']);
+const attributes=new Set(['title','placeholder','aria-label','accessibilityLabel','alt','label','accessibilityHint','heading','subtitle','caption','description','hint','disabledReason']);
+const helpers=new Set(['action','button','paragraph','report','setStatus','setNotice','setError','setMessage','setFailure','setBanner','setDownloadError','confirm','confirmAction','alert','dialog','showDialog','field','row','fileAction','heading','label','notice']);
 const words=/[A-Za-z]{2,}.*\s|^[A-Z][a-z]{2,}/;
 const ignored=/^(?:[a-z][\w-]*|[A-Z_]{2,}|https?:\/\/\S+|[\w.-]+@[\w.-]+|#[0-9a-f]{3,8}|X-Center ID|OpenStreetMap|OK)$/;
 
@@ -22,6 +23,24 @@ function translated(node){
     if(ts.isJsxAttribute(parent)||ts.isJsxElement(parent)||ts.isBlock(parent))break;
   }
   return false;
+}
+
+// Follow only expressions whose *value* flows to the screen. Do not treat
+// comparison operands, route IDs, arguments of arbitrary calls or enum keys
+// as messages just because an enclosing element is rendered.
+function composedLabel(node){
+  for(let child=node,p=node.parent;p;child=p,p=p.parent){
+    if(ts.isTemplateSpan(p)||ts.isTemplateExpression(p)||ts.isParenthesizedExpression(p))continue;
+    if(ts.isConditionalExpression(p)&&child!==p.condition)continue;
+    if(ts.isBinaryExpression(p)&&(
+      [ts.SyntaxKind.PlusToken,ts.SyntaxKind.BarBarToken,ts.SyntaxKind.QuestionQuestionToken].includes(p.operatorToken.kind)||
+      p.operatorToken.kind===ts.SyntaxKind.AmpersandAmpersandToken&&p.right===child
+    ))continue;
+    if(ts.isJsxExpression(p))return ts.isJsxAttribute(p.parent)?'accessible text':'caption';
+    if(ts.isPropertyAssignment(p)&&p.initializer===child&&/^(label|title|subtitle|text|hint|description|message|placeholder)$/.test(p.name.getText()))return 'field';
+    if(ts.isCallExpression(p)&&helpers.has(p.expression.getText().split('.').pop())&&p.arguments.includes(child))return 'action';
+    return;
+  }
 }
 
 function scan(file,source){
@@ -36,18 +55,17 @@ function scan(file,source){
   };
   const visit=node=>{
     if(ts.isJsxText(node))add(node,node.getText(),'jsx');
-    else if((ts.isStringLiteral(node)||ts.isNoSubstitutionTemplateLiteral(node))&&node.parent){
+    else if(ts.isTemplateHead(node)||ts.isTemplateTail(node)||ts.isTemplateMiddle(node)){
+      const kind=composedLabel(node);
+      if(kind)add(node,node.text,kind);
+    }else if(ts.isStringLiteralLike(node)&&node.parent){
       const parent=node.parent;
       if(ts.isJsxAttribute(parent)&&attributes.has(parent.name.getText()))add(node,node.text,'attribute');
       else if(ts.isJsxExpression(parent)&&ts.isJsxAttribute(parent.parent)&&attributes.has(parent.parent.name.getText()))add(node,node.text,'attribute');
       else if(ts.isJsxExpression(parent)&&!ts.isJsxAttribute(parent.parent))add(node,node.text,'jsx');
-      else if(ts.isCallExpression(parent)&&parent.arguments[0]===node){
-        const callee=parent.expression.getText().split('.').pop();
-        if(helpers.has(callee))add(node,node.text,'call');
-      }else if(ts.isConditionalExpression(parent)&&(parent.whenTrue===node||parent.whenFalse===node)){
-        let owner=parent.parent;
-        while(owner&&(ts.isParenthesizedExpression(owner)||ts.isConditionalExpression(owner)||ts.isBinaryExpression(owner)))owner=owner.parent;
-        if(owner&&(ts.isJsxExpression(owner)||ts.isCallExpression(owner)&&helpers.has(owner.expression.getText().split('.').pop())))add(node,node.text,'conditional');
+      else{
+        const kind=composedLabel(node);
+        if(kind)add(node,node.text,kind);
       }
     }
     ts.forEachChild(node,visit);

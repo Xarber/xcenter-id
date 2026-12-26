@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {useState} from 'react';
 import {ChevronLeft,ChevronRight} from 'lucide-react';
 import {pageSizes,readPage,type ListPage,type PageSize} from './list-page';
@@ -13,7 +13,7 @@ export default function ListPages({state,label}:{state:ListPage;label:string}){
     }
     setDraft(null);
   }
-  return <nav className="xc-list-pages" aria-label={label+' pagination'}>
+  return <nav className="xc-list-pages" aria-label={formatAccountMessage('uiPaginationLabel',{name:label})}>
     <span aria-live="polite">{state.start+1}–{state.end} of {state.total}</span>
     <label>{accountMessage('uiPerPage',"Per page")} <select value={state.size} onChange={event=>state.setSize(Number(event.target.value) as PageSize)}>
       {pageSizes.map(size=><option key={size} value={size}>{size}</option>)}

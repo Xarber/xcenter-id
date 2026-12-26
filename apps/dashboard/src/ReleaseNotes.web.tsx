@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import ReleaseSummary from './ReleaseSummary.web';
 import { CalendarDays, MapPin, Compass, EyeOff, Monitor, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -19,7 +19,7 @@ export function ReleaseArchive({previous=null,changesOnly=false}:{previous?:stri
   const unseen=releasesSince(previous);
 
   return <div className="xc-stack">
-    <h1>{changesOnly?(previous&&unseen.length?'Changes since '+previous:'What’s new in '+currentRelease.version):accountMessage('shVersionHistory',"Version history")}</h1>
+    <h1>{changesOnly?(previous&&unseen.length?formatAccountMessage('uiChangesSincePrevious',{version:previous}):formatAccountMessage('uiWhatsNewVersion',{version:currentRelease.version})):accountMessage('shVersionHistory',"Version history")}</h1>
     <ReleaseSummary key={previous??'current'} previous={previous} releases={unseen}/>
     {!changesOnly&&previous&&unseen.length>0&&<div>
       <a className="xc-button xc-secondary" href="/changelog?changes=1">{accountMessage('uiReadAllChangesSince',"Read all changes since")} {previous}</a>
@@ -58,7 +58,7 @@ export function DeveloperRelease({version}:{version:string}){
     <span ref={status} role="status"/>
     {output.commits.map(commit=><article key={commit.id} className="xc-card xc-pad">
       <strong>{commit.title}</strong><p>{commit.detail}</p>
-      <code>{commit.id}</code> <button className="xc-icon-link" aria-label={'Copy commit '+commit.id.slice(0,7)} onClick={()=>void copy(commit.id)}><Copy size={16}/></button>
+      <code>{commit.id}</code> <button className="xc-icon-link" aria-label={formatAccountMessage('uiCopyCommitHash',{id:commit.id.slice(0,7)})} onClick={()=>void copy(commit.id)}><Copy size={16}/></button>
     </article>)}
   </section>;
 }
@@ -75,7 +75,7 @@ export default function ReleaseNotes({rows,previous,close,openFull}:{rows:string
       <section className="xc-whats-new-highlights" aria-labelledby="release-full-heading">
         <h3 id="release-full-heading">{coverage.complete?accountMessage('uiFullChangelog',"Full changelog"):accountMessage('uiHighlights',"Highlights")}</h3>
         <Rows rows={rows}/>
-        {!coverage.complete&&<p className="xc-release-more">{coverage.remaining===1?accountMessage('ui1MoreChangeIs',"1 more change is"):coverage.remaining+' more changes are'} {accountMessage('uiInTheFullChangelog',"in the full changelog.")}</p>}
+        {!coverage.complete&&<p className="xc-release-more">{coverage.remaining===1?accountMessage('uiOneReleaseChange',"1 more change is in the full changelog."):formatAccountMessage('uiMoreReleaseChanges',{count:coverage.remaining})}</p>}
       </section>
       <aside className="xc-whats-new-summary" aria-label={accountMessage('uiSummaryChangelog',"Summary changelog")}>
         <h3><Sparkles size={17} aria-hidden="true"/> {accountMessage('uiSummaryChangelog',"Summary changelog")}</h3>

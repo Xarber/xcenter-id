@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,accountLocale} from './account-locale';
 import SharingSettings from './SharingSettings';
 import { AccountEntry } from '@authnjs/expo';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
@@ -104,9 +104,9 @@ export default function LiveAccount() {
     onCreateAccount={available && !creating ? () => { setName(''); setCreating(true); } : undefined}
     pending={pending} error={notice || undefined}>
     {creating && <View style={styles.group}>
-      {input('Given name', givenName, setGivenName)}
-      {input('Surname', surname, setSurname)}
-      {input('X-Center username', username, setUsername)}
+      {input(accountMessage('nfGivenName','Given name'), givenName, setGivenName)}
+      {input(accountMessage('nfSurname','Surname'), surname, setSurname)}
+      {input(accountMessage('shUsername','X-Center username'), username, setUsername)}
       <Text style={{ color: ink }}>{accountMessage('uiMailboxActivationHint',"Your username reserves an account name. Mailbox activation is separate.")}</Text>
       <Text style={{ color: ink }}>{accountMessage('uiAgeRange',"Age range")}</Text>
       <View accessibilityRole="radiogroup" style={styles.choices}>
@@ -140,13 +140,13 @@ export default function LiveAccount() {
       {account.passkeys.length > 1 && (remove === key.id ? <>
         {button(accountMessage('pkConfirmRemoval',"Confirm removal"), () => { void act(async () => { await request('passkey/remove', { id: key.id }); setRemove(null); await refresh(); }); })}
         {button(accountMessage('uiCancelRemoval',"Cancel removal"), () => setRemove(null))}
-      </> : button('Remove ' + key.label, () => setRemove(key.id)))}
+      </> : button(formatAccountMessage('fiRemoveName',{name:key.label}), () => setRemove(key.id)))}
     </View>)}
-    {input('New passkey name', name, setName)}
+    {input(accountMessage('uiPasskeyNewName','New passkey name'), name, setName)}
     {button(accountMessage('pkAdd',"Add passkey"), () => { void passkey('add'); }, pending || !name.trim())}
     <Text accessibilityRole="header" style={[styles.heading, { color: ink }]}>{accountMessage('nfVerifiedEmail',"Verified email")}</Text>
     {account.emails.map(({ address }) => <Text key={address} style={{ color: ink }}>{address}</Text>)}
-    {input('Email address', email, setEmail, true)}
+    {input(accountMessage('uiEmailAddress','Email address'), email, setEmail, true)}
     {button(accountMessage('uiVerifyEmail',"Verify email"), () => { void act(async () => { await request('email', { email }); setNotice(accountMessage('uiCheckYourEmailForAVerificationLink',"Check your email for a verification link.")); }); }, pending || !email.trim())}
     {!!notice && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: ink }}>{notice}</Text>}
     {button(showSharing ? accountMessage('uiHideAppPermissions',"Hide app permissions") : accountMessage('uiManageAppPermissions',"Manage app permissions"), () => setShowSharing(!showSharing))}
@@ -161,13 +161,13 @@ export default function LiveAccount() {
       });
     })}
     {showInbox && (messages?.length ? messages.map(({id,received,size}) => <View key={id}>
-      {button(`Download email received ${new Date(received).toLocaleString()} (${size} bytes)`,
+      {button(formatAccountMessage('uiEmailDownloadDateSize',{date:new Date(received).toLocaleString(accountLocale()),size}),
         () => window.location.assign('/account/inbox/' + id))}
     </View>) : <Text style={{color:ink}}>{accountMessage('inboxEmpty',"Your inbox is empty.")}</Text>)}
     {account.canSendMail && button(composing ? accountMessage('uiCancelDraft',"Cancel draft") : accountMessage('uiWriteEmail',"Write email"), () => setComposing(!composing))}
     {account.canSendMail && composing && <View style={styles.group}>
-      {input('Recipient', to, setTo, true)}
-      {input('Subject', subject, setSubject)}
+      {input(accountMessage('recipient','Recipient'), to, setTo, true)}
+      {input(accountMessage('subject','Subject'), subject, setSubject)}
       <Text style={{color:ink}}>{accountMessage('message',"Message")}</Text>
       <TextInput multiline accessibilityLabel={accountMessage('message',"Message")} value={message} onChangeText={setMessage} maxLength={30000}
         style={[styles.input,{minHeight:100,color:ink,borderColor:border}]} />

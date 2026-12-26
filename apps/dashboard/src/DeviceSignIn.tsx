@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
@@ -61,8 +61,8 @@ export default function DeviceSignIn({token,colors,openReview,active}: {token:st
           else setStatus(accountMessage('uiScanQrHint',"Scan the X-Center ID QR code shown on your device."));
         }}/>
       <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>
-        {[{label:'1×',value:0},{label:'Closer',value:0.18},{label:'Closest',value:0.35}].map(level=>
-          <Pressable key={level.label} accessibilityRole="button" accessibilityLabel={'Camera zoom: '+level.label}
+        {[{label:'1×',value:0},{label:accountMessage('uiZoomCloser','Closer'),value:0.18},{label:accountMessage('uiZoomClosest','Closest'),value:0.35}].map(level=>
+          <Pressable key={level.label} accessibilityRole="button" accessibilityLabel={formatAccountMessage('uiCameraZoom',{level:level.label})}
             accessibilityState={{selected:zoom===level.value}} onPress={()=>setZoom(level.value)}
             style={{minHeight:44,justifyContent:'center',paddingHorizontal:12,borderRadius:12,
               borderWidth:1,borderColor:zoom===level.value?colors.accent:colors.line,backgroundColor:colors.soft}}>
@@ -74,7 +74,7 @@ export default function DeviceSignIn({token,colors,openReview,active}: {token:st
     <Text style={{color:colors.ink,fontWeight:'700'}}>{accountMessage('dvEnterCode',"Enter a device code")}</Text>
     <View style={{flexDirection:'row',gap:6,maxWidth:350}}>
       {characters.map((character,index)=><TextInput key={index}
-        ref={input=>{inputs.current[index]=input;}} accessibilityLabel={`Character ${index+1} of 6`}
+        ref={input=>{inputs.current[index]=input;}} accessibilityLabel={formatAccountMessage('uiDigitPosition',{index:index+1})}
         value={character} selectTextOnFocus autoCapitalize="characters" autoCorrect={false}
         autoComplete={index===0?'one-time-code':'off'} returnKeyType="go"
         onKeyPress={({nativeEvent})=>{

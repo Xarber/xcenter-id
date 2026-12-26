@@ -133,7 +133,7 @@ export default function OfflineMusicHome({token,owner,expires,tracks,colors,reco
     });
   }
   return <ScrollView contentContainerStyle={{padding:18,gap:12}}>
-    <Text accessibilityRole="header" style={{fontSize:24,fontWeight:'700',color:colors.ink}}>{listing?.name??'Your files'}</Text>
+    <Text accessibilityRole="header" style={{fontSize:24,fontWeight:'700',color:colors.ink}}>{listing?.name??accountMessage('fiYourFiles','Your files')}</Text>
     <Text style={{color:colors.muted}}>{accountMessage('uiOffline',"Offline ·")} {formatBytes(available.reduce((sum,track)=>sum+track.size,0))}</Text>
     <View style={{flexDirection:'row',flexWrap:'wrap'}}>
       {button(accountMessage('shReconnect',"Reconnect"),()=>{stop();setStatus(undefined);reconnect();})}
@@ -165,7 +165,7 @@ export default function OfflineMusicHome({token,owner,expires,tracks,colors,reco
       const track=available.find(download=>download.id===item.id);
       const downloaded=!!track&&offlineDownloadState(track,item)==='downloaded';
       return <View key={item.id} style={{flexDirection:'row',alignItems:'center',borderBottomWidth:1,borderColor:colors.line}}>
-        <Text style={{color:colors.ink,flex:1}}>{item.name}{downloaded?' · Downloaded':accountMessage('uiOnlineOnly',"· Online only")}</Text>
+        <Text style={{color:colors.ink,flex:1}}>{item.name}{downloaded?' · '+accountMessage('fiDownloaded',"Downloaded"):' '+accountMessage('uiOnlineOnly',"· Online only")}</Text>
         {downloaded&&(track.storage==='file'?button(accountMessage('saveCopy',"Save a copy"),()=>exportFile(track)):button(accountMessage('lvPlay',"Play"),()=>void play(track)))}
         {track&&button(accountMessage('lvRemoveLocal',"Remove local download"),()=>{
           stop();setStatus(undefined);

@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import ListPages from './ListPages';
 import {useListPage,useRemoteListPage} from './list-page';
 import {useDialog} from './dialog-model';
@@ -85,45 +85,45 @@ export default function NativeAdminUsers({token,colors,openAccount,openApp,openS
         </View>
         <Text style={{color:colors.muted}}>{user.passkeys} {accountMessage('uiPasskeys',"passkeys ·")} {user.devices} {accountMessage('uiSessions',"sessions ·")} {formatBytes(user.capacity)} capacity</Text>
         <View style={{flexDirection:'row',gap:10,flexWrap:'wrap'}}>
-          {icon(user.verified?'Remove user verification':'Verify user','checkmark-circle-outline',()=>run(async()=>{await api('admin/users/'+user.username,{action:'verify-user',enabled:!user.verified});}))}
-          {user.developerVerified!==undefined&&icon(user.developerVerified?'Remove developer verification':'Verify developer','ribbon-outline',()=>run(async()=>{
+          {icon(user.verified?accountMessage('auRemoveUserVerification','Remove user verification'):accountMessage('auVerifyUser','Verify user'),'checkmark-circle-outline',()=>run(async()=>{await api('admin/users/'+user.username,{action:'verify-user',enabled:!user.verified});}))}
+          {user.developerVerified!==undefined&&icon(user.developerVerified?accountMessage('auRemoveDevVerification','Remove developer verification'):accountMessage('auVerifyDeveloper','Verify developer'),'ribbon-outline',()=>run(async()=>{
             await api('admin/users/'+user.username,{action:'verify-developer',enabled:!user.developerVerified});
           }))}
-          {!user.rootAdmin&&icon(user.admin?'Remove admin access':'Grant admin access','shield-checkmark-outline',()=>showDialog(accountMessage('uiChangeAdministratorAccess',"Change administrator access?"),'Administrators can manage accounts, apps and support.',[{text:'Cancel',style:'cancel'},{text:'Confirm',onPress:()=>run(async()=>{await api('admin/users/'+user.username,{action:'set-admin',enabled:!user.admin});})}]))}
-          {icon('Change storage','server-outline',()=>{setCapacity(String(user.capacity/1024**2));setUnit(2);})}
-          {icon('External email limits','mail-open-outline',()=>setMailLimits({daily:user.externalMailLimits?.daily==null?'':String(user.externalMailLimits.daily),monthly:user.externalMailLimits?.monthly==null?'':String(user.externalMailLimits.monthly)}))}
-          {icon(user.premium?'Disable premium aliases':'Enable premium aliases','eye-off-outline',()=>run(async()=>{await api('admin/premium',{username:user.username,enabled:!user.premium});}))}
-          {!user.protected&&<>{icon(user.locked?'Unlock account':'Lock account',user.locked?'lock-open-outline':'lock-closed-outline',()=>run(async()=>{
+          {!user.rootAdmin&&icon(user.admin?accountMessage('auRemoveAdmin','Remove admin access'):accountMessage('auGrantAdmin','Grant admin access'),'shield-checkmark-outline',()=>showDialog(accountMessage('uiChangeAdministratorAccess',"Change administrator access?"),accountMessage('uiAdministratorPowers','Administrators can manage accounts, apps and support.'),[{text:accountMessage('cancel','Cancel'),style:'cancel'},{text:accountMessage('dlgConfirm','Confirm'),onPress:()=>run(async()=>{await api('admin/users/'+user.username,{action:'set-admin',enabled:!user.admin});})}]))}
+          {icon(accountMessage('auChangeStorage','Change storage'),'server-outline',()=>{setCapacity(String(user.capacity/1024**2));setUnit(2);})}
+          {icon(accountMessage('auMailLimits','External email limits'),'mail-open-outline',()=>setMailLimits({daily:user.externalMailLimits?.daily==null?'':String(user.externalMailLimits.daily),monthly:user.externalMailLimits?.monthly==null?'':String(user.externalMailLimits.monthly)}))}
+          {icon(user.premium?accountMessage('auDisablePremium','Disable premium aliases'):accountMessage('auEnablePremium','Enable premium aliases'),'eye-off-outline',()=>run(async()=>{await api('admin/premium',{username:user.username,enabled:!user.premium});}))}
+          {!user.protected&&<>{icon(user.locked?accountMessage('auUnlock','Unlock account'):accountMessage('auLock','Lock account'),user.locked?'lock-open-outline':'lock-closed-outline',()=>run(async()=>{
             await api('admin/account-status',{username:user.username,action:user.locked?'unlock':'lock'});
           }))}
-          {icon('Sign out all devices','log-out-outline',()=>showDialog(accountMessage('uiSignOutAllDevices',"Sign out all devices?"),'The user can sign in again.',[
-            {text:'Cancel',style:'cancel'},{text:'Confirm',onPress:()=>run(async()=>{await api('admin/account-status',{username:user.username,action:'revoke-sessions'});})},
+          {icon(accountMessage('auSignOutAll','Sign out all devices'),'log-out-outline',()=>showDialog(accountMessage('uiSignOutAllDevices',"Sign out all devices?"),accountMessage('uiUserCanReturn','The user can sign in again.'),[
+            {text:accountMessage('cancel','Cancel'),style:'cancel'},{text:accountMessage('dlgConfirm','Confirm'),onPress:()=>run(async()=>{await api('admin/account-status',{username:user.username,action:'revoke-sessions'});})},
           ]))}
-          {icon('Delete account','trash-outline',()=>{setDeleting(true);setTyped('');})}</>}
-          {icon('Send warning','mail-outline',()=>setWarning(''))}
+          {icon(accountMessage('shDeleteAccount','Delete account'),'trash-outline',()=>{setDeleting(true);setTyped('');})}</>}
+          {icon(accountMessage('auSendWarning','Send warning'),'mail-outline',()=>setWarning(''))}
         </View>
         {capacity!==null&&<View style={{gap:10}}><TextInput accessibilityLabel={accountMessage('auCapacity',"Storage capacity")} keyboardType="decimal-pad" value={capacity} onChangeText={setCapacity} style={input}/>
-          <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['B','KB','MB','GB','TB'].map((label,i)=> <View key={label}>{icon((unit===i?'Selected ':'')+label,'server-outline',()=>setUnit(i))}</View>)}</View>
-          {user.storageOverride&&icon('Reset to default storage limit','refresh-outline',()=>run(async()=>{await api('admin/storage',{username:user.username,reset:true});setCapacity(null);} ))}
-          {icon('Save capacity','checkmark',()=>run(async()=>{await api('admin/storage',{username:user.username,capacity:Number(capacity)*1024**unit});setCapacity(null);} ))}{icon('Cancel capacity','close',()=>setCapacity(null))}</View>}
+          <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['B','KB','MB','GB','TB'].map((label,i)=> <View key={label}>{icon(unit===i?formatAccountMessage('uiSelectedName',{name:label}):label,'server-outline',()=>setUnit(i))}</View>)}</View>
+          {user.storageOverride&&icon(accountMessage('auResetStorage','Reset to default storage limit'),'refresh-outline',()=>run(async()=>{await api('admin/storage',{username:user.username,reset:true});setCapacity(null);} ))}
+          {icon(accountMessage('uiSaveCapacity','Save capacity'),'checkmark',()=>run(async()=>{await api('admin/storage',{username:user.username,capacity:Number(capacity)*1024**unit});setCapacity(null);} ))}{icon(accountMessage('uiCancelCapacityAction','Cancel capacity'),'close',()=>setCapacity(null))}</View>}
         {mailLimits&&<View style={{gap:10}}><Text style={{color:colors.muted}}>{accountMessage('uiDefaultMailLimit',"Blank means no individual limit. The shared free-plan limit remains.")}</Text>
           <TextInput accessibilityLabel={accountMessage('uiExternalEmailsPerDay',"External emails per day")} keyboardType="number-pad" value={mailLimits.daily} onChangeText={daily=>setMailLimits({...mailLimits,daily})} style={input}/>
           <TextInput accessibilityLabel={accountMessage('uiExternalEmailsPerMonth',"External emails per month")} keyboardType="number-pad" value={mailLimits.monthly} onChangeText={monthly=>setMailLimits({...mailLimits,monthly})} style={input}/>
-          {icon('Save mail limits','checkmark',()=>run(async()=>{await api('admin/users/'+user.username,{action:'external-mail-limits',daily:mailLimits.daily.trim()?Number(mailLimits.daily):null,monthly:mailLimits.monthly.trim()?Number(mailLimits.monthly):null});setMailLimits(null);} ))}{icon('Cancel mail limits','close',()=>setMailLimits(null))}</View>}
+          {icon(accountMessage('uiSaveMailLimitsAction','Save mail limits'),'checkmark',()=>run(async()=>{await api('admin/users/'+user.username,{action:'external-mail-limits',daily:mailLimits.daily.trim()?Number(mailLimits.daily):null,monthly:mailLimits.monthly.trim()?Number(mailLimits.monthly):null});setMailLimits(null);} ))}{icon(accountMessage('uiCancelMailLimitsAction','Cancel mail limits'),'close',()=>setMailLimits(null))}</View>}
         {deleting&&<><Text style={{color:colors.ink}}>{accountMessage('uiType',"Type @")}{user.username} {accountMessage('uiDeleteIdentityHint',"without @ to delete this identity and credentials.")}</Text>
           <TextInput accessibilityLabel={accountMessage('auConfirmUsername',"Confirm username")} autoCapitalize="none" value={typed} onChangeText={setTyped} style={input}/>
           <View style={{flexDirection:'row',gap:10,flexWrap:'wrap'}}>
-            {icon('Confirm deletion','checkmark',()=>run(async()=>{
+            {icon(accountMessage('uiConfirmDeletionAction','Confirm deletion'),'checkmark',()=>run(async()=>{
               await api('admin/account-status',{username:user.username,action:'delete',confirmation:typed});
               close();
             },false),busy||typed!==user.username)}
-            {icon('Cancel deletion','close',()=>setDeleting(false))}
+            {icon(accountMessage('uiCancelDeletionAction','Cancel deletion'),'close',()=>setDeleting(false))}
           </View></>}
         {warning!==null&&<><TextInput accessibilityLabel={accountMessage('auWarning',"Warning")} value={warning} onChangeText={setWarning} multiline maxLength={3000}
           style={[input,{minHeight:72,paddingTop:10,textAlignVertical:'top'}]}/>
           <View style={{flexDirection:'row',gap:10,flexWrap:'wrap'}}>
-            {icon('Send warning','send-outline',()=>run(async()=>{await api('admin/users/'+user.username,{action:'warn',text:warning});setWarning(null);}),busy||!warning.trim())}
-            {icon('Cancel warning','close',()=>setWarning(null))}
+            {icon(accountMessage('auSendWarning','Send warning'),'send-outline',()=>run(async()=>{await api('admin/users/'+user.username,{action:'warn',text:warning});setWarning(null);}),busy||!warning.trim())}
+            {icon(accountMessage('uiCancelWarningAction','Cancel warning'),'close',()=>setWarning(null))}
           </View></>}
         {!!details?.containers?.length&&<><View style={divider}><SurfaceTitle colors={colors} title={accountMessage('auAppStorage',"App storage in this account")} icon="server-outline"/></View>
           {details.containers.map(app=><View key={app.client} style={[divider,{flexDirection:'row',alignItems:'center',gap:12}]}>
@@ -138,24 +138,25 @@ export default function NativeAdminUsers({token,colors,openAccount,openApp,openS
       {user&&selectedApp&&!registered.some(app=>app.id===selectedApp)&&<Text style={{color:colors.muted}}>{accountMessage('uiThisAppIsUnavailable',"This app is unavailable.")}</Text>}
       {user&&(selectedApp?registered.filter(app=>app.id===selectedApp):registered.slice(appPage.start,appPage.end)).map(app=>!selectedApp?
         <View key={app.id} style={divider}>{icon(app.name,'apps-outline',()=>openApp(app.id,user.username))}</View>:<View key={app.id} style={[divider,{gap:8}]}>
-          <View style={{flexDirection:'row',alignItems:'center',gap:8}}><AppIcon icon={app.icon} color={colors.accent}/><Text style={{color:colors.ink,flex:1}}>{app.name} · {app.status}{app.restricted?' · Restricted':''}</Text><TrustBadges kind="app" verified={app.verified} color={colors.ink}/></View>
-          <View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}>{app.status==='pending'&&!app.local&&app.callback&&icon(app.callbackApproved?'Remove callback approval':'Approve callback URLs','key-outline',()=>{
+          <View style={{flexDirection:'row',alignItems:'center',gap:8}}><AppIcon icon={app.icon} color={colors.accent}/><Text style={{color:colors.ink,flex:1}}>{app.name} · {app.status}{app.restricted?' · '+accountMessage('auRestricted',"Restricted"):''}</Text><TrustBadges kind="app" verified={app.verified} color={colors.ink}/></View>
+          <View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}>{app.status==='pending'&&!app.local&&app.callback&&icon(app.callbackApproved?accountMessage('uiRemoveCallbackApprovalAction','Remove callback approval'):accountMessage('uiApproveCallbacksAction','Approve callback URLs'),'key-outline',()=>{
             const callbacks=app.callbacks??[app.callback!];
             const approved=!!app.callbackApproved;
-            const title=approved?'Remove callback approval':'Approve callback URLs';
+            const title=approved?accountMessage('uiRemoveCallbackApprovalAction','Remove callback approval')
+              :accountMessage('uiApproveCallbacksAction','Approve callback URLs');
             showDialog(title+'?',approved?accountMessage('uiRevokeCallbackHint',"The developer will need DNS verification or a new approval.")
-              :'Approve only URLs whose ownership you verified independently. '+callbacks.join(' · '),[
-              {text:'Cancel',style:'cancel'},{text:title,onPress:()=>run(async()=>{
+              :accountMessage('uiVerifyCallbackOwnership','Approve only URLs whose ownership you verified independently.')+' '+callbacks.join(' · '),[
+              {text:accountMessage('cancel','Cancel'),style:'cancel'},{text:title,onPress:()=>run(async()=>{
                 await api('admin/apps',{type:'callback',id:app.id,callbacks,verified:!approved});
               })},
             ]);
-          })}{icon(app.verified?'Remove app verification':'Verify app','checkmark-circle-outline',()=>run(async()=>{await api('admin/apps',{type:'app',id:app.id,verified:!app.verified});}))}{app.status==='active'&&app.verified&&!app.restricted&&icon('Manage app storage','server-outline',()=>openStorage(app.id))}</View>
+          })}{icon(app.verified?accountMessage('auRemoveAppVerification','Remove app verification'):accountMessage('auVerifyApp','Verify app'),'checkmark-circle-outline',()=>run(async()=>{await api('admin/apps',{type:'app',id:app.id,verified:!app.verified});}))}{app.status==='active'&&app.verified&&!app.restricted&&icon(accountMessage('dpManageStorage','Manage app storage'),'server-outline',()=>openStorage(app.id))}</View>
           {<View style={{flexDirection:'row',gap:10,flexWrap:'wrap'}}>
-            {app.status==='active'&&icon(app.restricted?'Restore app':'Restrict app',app.restricted?'lock-open-outline':'lock-closed-outline',()=>run(async()=>{
+            {app.status==='active'&&icon(app.restricted?accountMessage('auRestoreApp','Restore app'):accountMessage('auRestrictApp','Restrict app'),app.restricted?'lock-open-outline':'lock-closed-outline',()=>run(async()=>{
               await api('admin/users/'+user.username,{action:app.restricted?'restore':'restrict',app:app.id});
             }))}
-            {icon('Delete app','trash-outline',()=>showDialog(accountMessage('uiDeleteThisApp',"Delete this app?"),'Future sign-in through this registration will stop.',[
-              {text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>run(async()=>{
+            {icon(accountMessage('dpDeleteApp','Delete app'),'trash-outline',()=>showDialog(accountMessage('uiDeleteThisApp',"Delete this app?"),accountMessage('uiFutureSigninStops','Future sign-in through this registration will stop.'),[
+              {text:accountMessage('cancel','Cancel'),style:'cancel'},{text:accountMessage('dirDelete','Delete'),style:'destructive',onPress:()=>run(async()=>{
                 await api('admin/users/'+user.username,{action:'delete',app:app.id,confirmation:app.id});
               })},
             ]))}

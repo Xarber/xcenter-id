@@ -2,7 +2,7 @@ import Skeleton from './Skeleton.web';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Archive,BadgeCheck,Bold,ChevronLeft,Forward,Italic,Mail,MailPlus,Paperclip,Reply,ShieldCheck,Star,Trash2,X} from 'lucide-react';
 import {useConfirmDialog} from './dialog-model';
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import type {MailMessage,PrivateAddress} from './mail-message';
 import {formatBytes} from './storage-summary';
 import {api,webOffline,previewDashboardReads,fileAsBase64,type Account} from './web-account';
@@ -166,25 +166,25 @@ export default function MailPage({ account }:{account:Account}) {
         }
       }
       refreshMail();
-      setStatus(change.action==='move'?'Moved to '+folderLabel(change.folder)+'.':updated===1?accountMessage('uiMessageUpdated',"Message updated."):updated+' messages updated.');
+      setStatus(change.action==='move'?formatAccountMessage('uiMovedToMailbox',{name:folderLabel(change.folder)}):updated===1?accountMessage('uiMessageUpdated',"Message updated."):formatAccountMessage('uiMessagesUpdated',{count:updated}));
       return true;
     }catch(error){setStatus(notice(error));return false;}
     finally{setBusy(false);}
   }
   async function deleteMessages(ids:string[]){
-    if(!await confirmAction(ids.length===1?'Permanently delete this email?':'Permanently delete '+ids.length+' emails?','Delete permanently'))return false;
+    if(!await confirmAction(ids.length===1?accountMessage('uiDeleteEmailQuestion','Permanently delete this email?'):formatAccountMessage('uiDeleteEmailsQuestion',{count:ids.length}),accountMessage('nfDeletePermanently','Delete permanently')))return false;
     setBusy(true);
     try{
       const {deleted}=await api('inbox',{ids,folder:'Trash'},'DELETE');
       if(!deleted)throw new Error('These messages are no longer in Trash.');
       if(open&&ids.includes(open.id)){replaceInboxLocation();setMessageId(null);}
-      setStatus(deleted===1?accountMessage('emailDeleted',"Email deleted."):deleted+' emails deleted.');
+      setStatus(deleted===1?accountMessage('emailDeleted',"Email deleted."):formatAccountMessage('uiEmailsDeleted',{count:deleted}));
       refreshMail();return true;
     }catch(error){setStatus(notice(error));return false;}
     finally{setBusy(false);}
   }
   async function editFolder(action:'create'|'rename'|'delete',name:string,next?:string){
-    if(action==='delete'&&!await confirmAction('Delete the empty folder '+name+'?','Delete folder'))return false;
+    if(action==='delete'&&!await confirmAction(formatAccountMessage('uiDeleteEmptyMailbox',{name}),accountMessage('nfDeleteFolder','Delete folder')))return false;
     setBusy(true);
     try{
       await api('inbox/folders',{action,name,next});
@@ -226,7 +226,7 @@ export default function MailPage({ account }:{account:Account}) {
     if(!open)return;
     const message=open.message;
     const prefix=forward?'Fwd: ':'Re: ';
-    startDraft({to:forward?'':message.address??'',subject:(message.subject.toLowerCase().startsWith(prefix.toLowerCase())?message.subject:prefix+message.subject).slice(0,120),text:'\n\n'+message.from+' wrote:\n'+message.text.split('\n').map(line=>'> '+line).join('\n').slice(0,27000)});
+    startDraft({to:forward?'':message.address??'',subject:(message.subject.toLowerCase().startsWith(prefix.toLowerCase())?message.subject:prefix+message.subject).slice(0,120),text:'\n\n'+formatAccountMessage('uiQuotedSender',{name:message.from})+'\n'+message.text.split('\n').map(line=>'> '+line).join('\n').slice(0,27000)});
   }
   async function saveDraft(){
     setBusy(true);setDeliveryError('');
@@ -240,7 +240,7 @@ export default function MailPage({ account }:{account:Account}) {
   }
 
   return <section className="xc-card xc-pad xc-mailbox">
-    <header className="xc-mail-top"><div className="xc-row-head"><span className="xc-symbol xc-sky"><Mail size={21}/></span><strong className="xc-mail-identity">{account.mailbox??'X-Center mailbox'}</strong></div>
+    <header className="xc-mail-top"><div className="xc-row-head"><span className="xc-symbol xc-sky"><Mail size={21}/></span><strong className="xc-mail-identity">{account.mailbox??accountMessage('uiXCenterMailbox','X-Center mailbox')}</strong></div>
       {account.canSendMail&&<button type="button" className="xc-button xc-primary" onClick={()=>startDraft()}><MailPlus size={18}/> {accountMessage('newEmail',"New email")}</button>}
     </header>
     {(account.canReceiveMail||account.canSendMail)?<div hidden={!!messageId}>
@@ -278,12 +278,12 @@ export default function MailPage({ account }:{account:Account}) {
         {!!data?.folders.length&&<select aria-label={accountMessage('uiMoveEmailTo',"Move email to")} value="" disabled={busy} onChange={event=>{if(event.target.value)void changeMessages([open.id],{action:'move',folder:event.target.value});}}><option value="">{accountMessage('nfMoveTo',"Move to…")}</option>{data.folders.filter(item=>item.name!==open.message.folder&&item.name!=='Drafts'&&item.name!=='Sent').map(item=><option key={item.name} value={item.name}>{folderLabel(item.name)}</option>)}</select>}
       </div>
       <header className="xc-stack xc-mail-envelope">
-        <h3>{open.message.subject||'(No subject)'}</h3>
-        <div><strong>{open.message.from||'Unknown sender'}</strong>{open.message.to&&<p>To {open.message.to}</p>}</div>
+        <h3>{open.message.subject||accountMessage('noSubject','(No subject)')}</h3>
+        <div><strong>{open.message.from||accountMessage('nfUnknownSender','Unknown sender')}</strong>{open.message.to&&<p>To {open.message.to}</p>}</div>
         {open.message.received>0&&<time dateTime={new Date(open.message.received).toISOString()}>{date(open.message.received)}</time>}
         <div className="xc-actions">{open.message.badges?.verified&&<span className="xc-pill"><BadgeCheck size={16}/> {accountMessage('nfVerifiedSender',"Verified sender")}</span>}{open.message.badges?.admin&&<span className="xc-pill"><ShieldCheck size={16}/> {accountMessage('nfAdministrator',"Administrator")}</span>}</div>
       </header>
-      <div className="xc-mail-body">{open.message.text||'This message has no text body.'}</div>
+      <div className="xc-mail-body">{open.message.text||accountMessage('uiMessageNoBody','This message has no text body.')}</div>
       {!!open.message.attachments.length&&<section aria-label={accountMessage('nfAttachments',"Attachments")} className="xc-stack">{open.message.attachments.map(file=><a className="xc-button xc-secondary xc-self-start" key={file.index} href={'/account/inbox/'+open.id+'/attachments/'+file.index}><Paperclip size={16}/> {file.name} · {formatBytes(file.size)}</a>)}</section>}
       <a href={'/account/inbox/'+open.id}>{accountMessage('downloadEmail','Download original email')}</a>
     </article>}
@@ -292,8 +292,8 @@ export default function MailPage({ account }:{account:Account}) {
     {!messageId&&aliases.length>0&&<section id="private-addresses" className="xc-stack">
       <h3>{accountMessage('privateAddresses','Hide My Email addresses')} · {aliases.filter(item=>item.active).length} {accountMessage('uiOn',"On /")} {aliases.filter(item=>!item.active).length} {accountMessage('modeOff',"Off")}</h3><p>{accountMessage('uiForwardingHint',"On forwards incoming mail to your inbox. Off stops new deliveries to that address.")}</p>
       {aliases.map(item=><div className="xc-list-row" key={item.address}>
-        <div><strong>{item.address}</strong><p>{item.active?'On · '+(item.premium?accountMessage('uiPremiumAddress',"Premium address"):accountMessage('uiPrivateAddress',"Private address")):accountMessage('nfAliasOff',"Off · Not receiving mail")}</p><small>{item.clientLabel??(item.client.startsWith('dashboard')?accountMessage('nfCreatedByYou',"Created by you"):item.client)}</small></div>
-        {!item.active&&<button type="button" className="xc-button xc-secondary" onClick={async()=>{if(!await confirmAction('Permanently delete '+item.address+'?','Delete address'))return;void api('mail/aliases/'+item.address+'?permanent=true',{},'DELETE').then(()=>setAliases(items=>items.filter(alias=>alias.address!==item.address))).catch(error=>setStatus(notice(error)));}}>{accountMessage('nfDeleteAddress',"Delete address")}</button>}
+        <div><strong>{item.address}</strong><p>{item.active?accountMessage('uiAliasEnabled',"On")+' · '+(item.premium?accountMessage('uiPremiumAddress',"Premium address"):accountMessage('uiPrivateAddress',"Private address")):accountMessage('nfAliasOff',"Off · Not receiving mail")}</p><small>{item.clientLabel??(item.client.startsWith('dashboard')?accountMessage('nfCreatedByYou',"Created by you"):item.client)}</small></div>
+        {!item.active&&<button type="button" className="xc-button xc-secondary" onClick={async()=>{if(!await confirmAction(formatAccountMessage('nfDeleteAliasTitle',{address:item.address}),accountMessage('nfDeleteAddress','Delete address')))return;void api('mail/aliases/'+item.address+'?permanent=true',{},'DELETE').then(()=>setAliases(items=>items.filter(alias=>alias.address!==item.address))).catch(error=>setStatus(notice(error)));}}>{accountMessage('nfDeleteAddress',"Delete address")}</button>}
         {!item.active&&<button className="xc-button xc-secondary" disabled={busy} onClick={()=>{setBusy(true);void api('mail/aliases/'+item.address,{active:true},'PUT').then(()=>api('mail/aliases')).then(r=>{setAliases(r.aliases);setStatus(accountMessage('nfAliasEnabled',"Private address enabled."));}).catch(e=>setStatus(notice(e))).finally(()=>setBusy(false));}}>{accountMessage('nfTurnOn',"Turn on")}</button>}
         {item.active&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>{
           if(confirmAlias!==item.address){setConfirmAlias(item.address);return;}
@@ -331,7 +331,7 @@ export default function MailPage({ account }:{account:Account}) {
         <input hidden ref={filePicker} type="file" onChange={event=>{
           const file=event.target.files?.[0];event.target.value='';
           if(!file)return;
-          if(file.size>256*1024 || !file.size){setDeliveryError('Choose a file between 1 byte and 256 KB.');return;}
+          if(file.size>256*1024 || !file.size){setDeliveryError(accountMessage('uiSmallFileHint','Choose a file between 1 byte and 256 KB.'));return;}
           setBusy(true);
           void fileAsBase64(file).then(content=>{setAttachment({name:file.name,content});setDeliveryError('');})
             .catch(error=>setDeliveryError(notice(error))).finally(()=>setBusy(false));

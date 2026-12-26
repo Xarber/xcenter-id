@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {requireOptionalNativeModule} from 'expo-modules-core';
 import {useEffect} from 'react';
 import {oneLine,releaseHighlight,summaryInput} from './release-summary';
@@ -54,15 +54,15 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
     return <View style={{flexDirection:'row',alignItems:'center',gap:6}}>
       <Text selectable style={{color:colors.muted,flex:1}}>{id}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('uiCopyCommitID',"Copy commit ID")} onPress={()=>{
-        void Clipboard.setStringAsync(id).then(copied=>setCopyStatus(copied?'Copied commit ID':'Could not copy commit ID')).catch(()=>setCopyStatus('Could not copy commit ID'));
+        void Clipboard.setStringAsync(id).then(copied=>setCopyStatus(copied?accountMessage('uiCopiedCommitId','Copied commit ID'):accountMessage('uiCopyCommitError','Could not copy commit ID'))).catch(()=>setCopyStatus(accountMessage('uiCopyCommitError','Could not copy commit ID')));
       }} style={{padding:12}}><Ionicons name="copy-outline" size={20} color={colors.accent}/></Pressable>
     </View>;
   }
   const summaryPanel=summary.length>0&&<View style={{gap:10}}>
-    {button(showSummary?accountMessage('uiHideUpdateSummary',"Hide update summary"):previous?'Summarize changes since '+previous:accountMessage('uiShowUpdateSummary',"Show update summary"),()=>setShowSummary(value=>!value))}
+    {button(showSummary?accountMessage('uiHideUpdateSummary',"Hide update summary"):previous?formatAccountMessage('uiSummarizeChangesSinceVersion',{version:previous}):accountMessage('uiShowUpdateSummary',"Show update summary"),()=>setShowSummary(value=>!value))}
     {showSummary&&<Text style={{color:colors.ink}}>{summary}</Text>}
   </View>;
-  const title=latest?'What’s new in '+currentRelease.version:archive?'Version history':changes?(previous?'Changes since '+previous:'What’s new in '+currentRelease.version):release?.version+' · '+release?.title;
+  const title=latest?formatAccountMessage('uiWhatsNewVersion',{version:currentRelease.version}):archive?accountMessage('shVersionHistory',"Version history"):changes?(previous?formatAccountMessage('uiChangesSincePrevious',{version:previous}):formatAccountMessage('uiWhatsNewVersion',{version:currentRelease.version})):release?.version+' · '+release?.title;
   if(!mode||(!archive&&!changes&&!release)||(technical&&!details))return null;
   return <Modal visible onRequestClose={latest||archive?close:back} presentationStyle={latest?'pageSheet':'fullScreen'}>
     <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
@@ -76,7 +76,7 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
         {latest?<>
           <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{coverage.complete?accountMessage('uiFullChangelog',"Full changelog"):accountMessage('uiHighlights',"Highlights")}</Text>
           {entries(rows)}
-          {!coverage.complete&&<Text style={{color:colors.muted}}>{coverage.remaining===1?accountMessage('ui1MoreChangeIs',"1 more change is"):coverage.remaining+' more changes are'} {accountMessage('uiInTheFullChangelog',"in the full changelog.")}</Text>}
+          {!coverage.complete&&<Text style={{color:colors.muted}}>{coverage.remaining===1?accountMessage('uiOneReleaseChange',"1 more change is in the full changelog."):formatAccountMessage('uiMoreReleaseChanges',{count:coverage.remaining})}</Text>}
           {!!summary.length&&<View style={{gap:6,padding:12,borderRadius:12,borderWidth:1,borderColor:colors.line}}>
           <View style={{flexDirection:'row',alignItems:'center',gap:6}}><Ionicons name="sparkles-outline" size={17} color={colors.accent}/>
             <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{accountMessage('uiSummaryChangelog',"Summary changelog")}</Text></View>
@@ -87,11 +87,11 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
             {entries(item.features)}
             {item.fixes.map(fix=><Text key={fix} style={{color:colors.muted}}>{fix}</Text>)}
           </View>)}</>:
-          archive?<>{button(accountMessage('shBack',"Back"),back)}{summaryPanel}{previous&&unseen.length>0&&button('Changes since '+previous,()=>open('changes'))}{releaseHistory.map(item=><View key={releaseId(item)} style={{gap:10,paddingTop:16,borderTopWidth:1,borderColor:colors.line}}>
+          archive?<>{button(accountMessage('shBack',"Back"),back)}{summaryPanel}{previous&&unseen.length>0&&button(formatAccountMessage('uiChangesSincePrevious',{version:previous}),()=>open('changes'))}{releaseHistory.map(item=><View key={releaseId(item)} style={{gap:10,paddingTop:16,borderTopWidth:1,borderColor:colors.line}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {item.title}</Text>
             <Text style={{color:colors.muted}}>{releaseStatus(item)} · {item.date}</Text>
             {entries(releaseOverview(item))}
-            {button('Full changelog for '+item.version,()=>open(releaseId(item)))}
+            {button(formatAccountMessage('uiFullChangesVersion',{version:item.version}),()=>open(releaseId(item)))}
           </View>)}</>:
           release&&<>{button(accountMessage('shBack',"Back"),back)}
             <Text style={{color:colors.muted}}>{releaseStatus(release)} · {release.date}</Text>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {useMemo,useState} from 'react';
 import {Pressable,ScrollView,Text,TextInput,View} from 'react-native';
 import {editSlides} from './sheet-data';
@@ -37,10 +37,10 @@ export default function SlideEditor({draft,change,ink,line}:{
   return <View style={{gap:6,flexShrink:1,minHeight:140}}>
     <ScrollView horizontal keyboardShouldPersistTaps="handled" style={{flexGrow:0}}>
       {button(raw?accountMessage('uiSlides',"Slides"):accountMessage('uiSource',"Source"),()=>toggle(!source),!deck)}
-      {!raw&&pages.map((_,i)=>button('Slide '+(i+1),()=>select(i),false,i===index))}
+      {!raw&&pages.map((_,i)=>button(formatAccountMessage('uiSlideIndex',{index:i+1}),()=>select(i),false,i===index))}
     </ScrollView>
     <TextInput key={raw?'source':index} multiline scrollEnabled textAlignVertical="top"
-      accessibilityLabel={raw?accountMessage('uiPresentationSource',"Presentation source"):'Slide '+(index+1)+' text'}
+      accessibilityLabel={raw?accountMessage('uiPresentationSource',"Presentation source"):formatAccountMessage('uiSlideTextLabel',{index:index+1})}
       value={raw?draft:pages[index]} onChangeText={replace}
       style={{minHeight:100,height:250,flexShrink:1,color:ink,borderColor:line,borderWidth:1,borderRadius:10,padding:12}}/>
     {!raw&&<ScrollView horizontal keyboardShouldPersistTaps="handled" style={{flexGrow:0}}>

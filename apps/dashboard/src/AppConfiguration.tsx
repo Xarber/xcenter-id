@@ -13,7 +13,7 @@ export default function AppConfiguration({request,token,back,colors}:{
   const editor=useAppConfiguration(async body=>{
     if(body&&!(await nativeRequest('session/access',token)).confirmed)await nativeReauthenticate(token);
     return request(body);
-  },warn=>confirm(accountMessage('uiApplyThisConfiguration',"Apply this configuration?"),'Apply configuration',warn
+  },warn=>confirm(accountMessage('uiApplyThisConfiguration',"Apply this configuration?"),accountMessage('uiApplyConfiguration','Apply configuration'),warn
     ?accountMessage('uiReviewTrustSummary',"Review changes to sharing and app trust. Changing profile details requires app verification again.")
     :accountMessage('uiReverifyAppHint',"Changing profile details requires app verification again."),false));
   const action=(label:string,onPress:()=>void,icon:React.ComponentProps<typeof Ionicons>['name'])=>

@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import { useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, BookOpen, Code2, Copy, Database, FolderOpen, Globe2, KeyRound, Search, Settings2, UserRound, Workflow } from 'lucide-react';
 import { groups, reference, sdkSource, type Reference } from './sdk-reference';
@@ -43,7 +43,7 @@ function CodeBlock({label, value, copy=false}:{label:string;value:string;copy?:b
   }
   return <section className="xid-code">
     <div className="xid-code-head"><h2>{label}</h2>
-      {copy&&<div><span aria-live="polite">{status}</span><button type="button" className="xc-button xc-secondary" onClick={()=>void copyExample()} aria-label={'Copy '+label.toLowerCase()} title={accountMessage('uiCopyExample',"Copy example")}><Copy size={16} aria-hidden="true"/></button></div>}
+      {copy&&<div><span aria-live="polite">{status}</span><button type="button" className="xc-button xc-secondary" onClick={()=>void copyExample()} aria-label={formatAccountMessage('uiCopyField',{name:label})} title={accountMessage('uiCopyExample',"Copy example")}><Copy size={16} aria-hidden="true"/></button></div>}
     </div>
     <pre tabIndex={0} aria-label={label}><code>{value}</code></pre>
   </section>;
@@ -51,7 +51,7 @@ function CodeBlock({label, value, copy=false}:{label:string;value:string;copy?:b
 
 function FlowDiagram({entry}:{entry:Reference}){
   const FeatureIcon=icons[entry.group];
-  const steps=[{label:'Input',Icon:FeatureIcon},{label:'Operation',Icon:Workflow},{label:'Result',Icon:ArrowRight}];
+  const steps=[{label:accountMessage('uiSdkInputLabel','Input'),Icon:FeatureIcon},{label:accountMessage('uiSdkOperationLabel','Operation'),Icon:Workflow},{label:accountMessage('uiSdkResultLabel','Result'),Icon:ArrowRight}];
   return <figure className="xid-flow">
     <figcaption>{accountMessage('uiHowItWorks',"How it works")}</figcaption>
     <ol>{entry.flow.map((step,index)=>{

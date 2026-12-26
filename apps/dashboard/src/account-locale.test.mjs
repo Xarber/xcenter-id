@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import {backupContents,backupFileModes} from './app-backups.ts';
 import { test } from 'node:test';
 import {readFileSync} from 'node:fs';
-import { accountMessage,accountLocale,setAccountLanguage } from './account-locale.ts';
+import { accountMessage,accountLocale,setAccountLanguage,formatAccountMessage,verificationBadge } from './account-locale.ts';
 
 test('system locale resolves once per render burst and updates on clock changes or language selection',t=>{
   let time=100000,locale='it-IT',reads=0;
@@ -239,4 +240,29 @@ test('calendar and contacts mini-app messages are translated',()=>{
       for(const slot of english.match(/\{\w+\}/g)??[])assert.ok(translated.includes(slot),key+' '+locale+' keeps '+slot);
     }
   }
+});
+
+test('dynamic labels respect locale, preserve literal names and replace only supplied tokens',()=>{
+  const name='report $& {name} {count}.txt';
+  assert.equal(formatAccountMessage('uiCopyField',{name},'de-DE'),name+' kopieren');
+  assert.equal(formatAccountMessage('uiDigitPosition',{index:4},'es-ES'),'Carácter 4 de 6');
+  assert.equal(formatAccountMessage('uiPdfPageProgress',{index:1,total:16},'it-IT'),'Pagina PDF 1 di 16');
+  assert.equal(formatAccountMessage('uiVersionNumber',{version:'1.0'},'unsupported'),'Version 1.0');
+  assert.equal(formatAccountMessage('uiCopyField',Object.create({name:'inherited'}),'en'),'Copy {name}');
+  assert.equal(verificationBadge('profile','fr-CA'),'Profil vérifié');
+  assert.equal(verificationBadge('app','pt-BR'),'App verificado');
+  assert.equal(verificationBadge('developer','it'),'Sviluppatore verificato');
+});
+
+test('backup labels update on language changes without translating scope identifiers',()=>{
+  try{
+    setAccountLanguage('en');
+    assert.equal(backupContents({records:2,files:1}),'2 records · 1 file');
+    setAccountLanguage('de');
+    assert.equal(backupContents({records:1,files:0}),'1 Datensatz · 0 Dateien');
+    assert.equal(backupFileModes.editable,'Sichtbare und bearbeitbare Dateien');
+    setAccountLanguage('it');
+    assert.equal(backupFileModes.editable,'File visibili e modificabili');
+    assert.deepEqual(Object.keys(backupFileModes),['none','all','browseable','editable']);
+  }finally{setAccountLanguage('system');}
 });

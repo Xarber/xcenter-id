@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import NativeActionButton from './NativeActionButton';
 import {useState} from 'react';
 import {Pressable,Text,TextInput,View} from 'react-native';
@@ -18,11 +18,11 @@ export default function ListPages({state,label,colors}:{state:ListPage;label:str
     setDraft(null);
   }
   function button(text:string,onPress:()=>void,disabled=false){return <NativeActionButton label={text} onPress={onPress} colors={colors} disabled={disabled}/>;}
-  return <View accessibilityLabel={label+' pagination'} style={{gap:8,paddingVertical:8}}>
+  return <View accessibilityLabel={formatAccountMessage('uiPaginationLabel',{name:label})} style={{gap:8,paddingVertical:8}}>
     <View style={{flexDirection:'row',flexWrap:'wrap',gap:8,alignItems:'center'}}>
       <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{state.start+1}–{state.end} of {state.total}</Text>
-      {button(state.size+' per page',()=>showDialog(accountMessage('uiItemsPerPage',"Items per page"),'Choose how many '+label.toLowerCase()+' to show.',
-        [...pageSizes.map(size=>({text:String(size),onPress:()=>state.setSize(size)})),{text:'Cancel',style:'cancel'}]))}
+      {button(formatAccountMessage('uiItemsPageCount',{count:state.size}),()=>showDialog(accountMessage('uiItemsPerPage',"Items per page"),formatAccountMessage('uiItemsPageDescription',{name:label}),
+        [...pageSizes.map(size=>({text:String(size),onPress:()=>state.setSize(size)})),{text:accountMessage('cancel','Cancel'),style:'cancel'}]))}
     </View>
     <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:8}}>
       {button(accountMessage('lvPrevious',"Previous"),()=>state.go(state.page-1),state.page<=1)}

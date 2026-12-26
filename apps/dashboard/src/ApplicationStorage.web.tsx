@@ -31,7 +31,7 @@ export default function ApplicationStorage({id,admin=false}:{id:string;admin?:bo
  const fromAdmin=admin&&query.get('from')==='admin';
  const back=fromAdmin?(account&&/^[a-z0-9._-]{3,24}$/.test(account)?'/admin/users/'+account:'/admin'):'/developer?app='+encodeURIComponent(id);
  if(!state&&!status)return <Skeleton kind="storage" label={accountMessage('uiLoadingApplicationStorage',"Loading application storage")}/>;
- if(browsing&&state?.canBrowseService)return <AppFileContainer app={{client:id,name:state.name??'Service storage',bytes:state.used,icon:state.icon}} service={id} back={()=>setBrowsing(false)}/>;
+ if(browsing&&state?.canBrowseService)return <AppFileContainer app={{client:id,name:state.name??accountMessage('uiServiceStorage','Service storage'),bytes:state.used,icon:state.icon}} service={id} back={()=>setBrowsing(false)}/>;
  return <section className="xc-card xc-pad xc-stack"><a href={back}>{fromAdmin?accountMessage('uiBackToAdministration',"Back to administration"):accountMessage('uiBackToRegisteredApp',"Back to registered app")}</a><div className="xc-row-head"><AppIcon icon={state?.icon}/><h2>{state?.name??(state&&!state.verified?accountMessage('uiSharingRequests',"Sharing requests"):accountMessage('uiApplicationDatabase',"Application database"))}</h2></div>
  {state?.verified&&<p>{accountMessage('uiServiceQuotaHint',"This quota covers the app’s service database. User records use the storage of the account that owns them. Public records can be read by anyone.")}</p>}
  {state&&<>{state.verified&&<p>{formatBytes(state.used)} of {formatBytes(state.capacity)} · {state.records} records</p>}
@@ -39,7 +39,7 @@ export default function ApplicationStorage({id,admin=false}:{id:string;admin?:bo
  <button className="xc-button xc-secondary" onClick={()=>setEdit(!edit)}>{edit?accountMessage('uiCloseSettings',"Close settings"):accountMessage('uiEditDatabaseSettings',"Edit database settings")}</button>
  {edit&&<><SharingEditor value={sharing} onChange={setSharing} sources={state.sources??[]} canPublish={state.verified}/>
  <button className="xc-button xc-primary" disabled={busy} onClick={async()=>{
-   if(state.unsecure&&!await confirmAction('Edit permissions for this unsecure app?','Save sharing','Its hosting domain has not been verified.',false))return;
+   if(state.unsecure&&!await confirmAction(accountMessage('uiEditPermissionsForThisUnsecureApp','Edit permissions for this unsecure app?'),accountMessage('uiSaveSharing','Save sharing'),accountMessage('uiUnverifiedHostHint','Its hosting domain has not been verified.'),false))return;
    act({action:'sharing',confirmUnsecure:state.unsecure,...cleanSharing(sharing)});
  }}>{accountMessage('uiSaveSharingSettings',"Save sharing settings")}</button>
  {state.canSetProtectedStorageSupport&&<fieldset className="xc-stack"><legend>{accountMessage('uiAdvancedDataProtection',"Advanced Data Protection")}</legend>
@@ -63,7 +63,7 @@ export default function ApplicationStorage({id,admin=false}:{id:string;admin?:bo
  <button className="xc-button xc-primary" disabled={busy} onClick={()=>act({action:'capacity',capacity:Number(capacity)*1024**unit})} >{accountMessage('uiSaveAppCapacity',"Save app capacity")}</button>
  <button className="xc-button xc-secondary" disabled={busy} onClick={()=>act({action:'reset-capacity'})}>{accountMessage('auResetStorage',"Reset to default storage limit")}</button></>}
  {state.verified&&<><h3>{accountMessage('uiPrivateBackendCredential',"Private backend credential")}</h3><p>{accountMessage('uiBackendSecretHint',"Keep this credential on your backend. Never bundle it in a mobile app or website. Native apps use each user's OAuth access token.")}</p>
- <button className="xc-button xc-secondary" disabled={busy} onClick={async()=>{if(await confirmAction('Create a new backend key? The previous key will stop working.'))act({action:'rotate-key'});}}>{state.hasKey?accountMessage('uiReplaceBackendKey',"Replace backend key"):accountMessage('uiCreateBackendKey',"Create backend key")}</button>
+ <button className="xc-button xc-secondary" disabled={busy} onClick={async()=>{if(await confirmAction(accountMessage('uiNewBackendKeyQuestion','Create a new backend key? The previous key will stop working.')))act({action:'rotate-key'});}}>{state.hasKey?accountMessage('uiReplaceBackendKey',"Replace backend key"):accountMessage('uiCreateBackendKey',"Create backend key")}</button>
  {state.hasKey&&<button className="xc-button xc-secondary" disabled={busy} onClick={()=>act({action:'revoke-key'})}>{accountMessage('uiRevokeBackendKey',"Revoke backend key")}</button>}
  {secret&&<div role="status"><p>{accountMessage('uiCopyThisKeyNowItWillNotBeShownAgain',"Copy this key now. It will not be shown again.")}</p><div className="xc-code-row"><code>{secret}</code><CopyButton value={secret} label={accountMessage('uiCopyDatabaseKey',"Copy database key")}/></div><button className="xc-button xc-secondary" onClick={()=>setSecret('')}>{accountMessage('uiHideKey',"Hide key")}</button></div>}</>}</>}
  <a href="/docs#hosted-data">{accountMessage('uiHostedDataAPIDocumentation',"Hosted data API documentation")}</a></>}{status&&<p role="status">{status}</p>}</section>;

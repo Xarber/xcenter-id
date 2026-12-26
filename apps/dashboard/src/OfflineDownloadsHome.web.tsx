@@ -103,7 +103,7 @@ export default function OfflineDownloadsHome(){
   }
 
   return <main className="xc-setup xc-stack">
-    <h1>{listing?.name??'Your files'}</h1>
+    <h1>{listing?.name??accountMessage('fiYourFiles','Your files')}</h1>
     <p>{accountMessage('uiOfflineFilesHint',"Offline. Only files kept on this device can be opened.")}</p>
     {path.length>1&&<button className="xc-button xc-secondary" onClick={()=>{setTrack(undefined);setPath(prior=>prior.slice(0,-1));}}>{accountMessage('shBack',"Back")}</button>}
     {listing?.folders.map(item=><button key={item.id} className="xc-button xc-secondary" onClick={()=>{setTrack(undefined);setPath(prior=>[...prior,item.id]);}}>{item.name}</button>)}

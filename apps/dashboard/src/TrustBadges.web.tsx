@@ -1,3 +1,4 @@
+import {accountMessage,verificationBadge} from './account-locale';
 import { BadgeCheck, Code2, ShieldCheck } from 'lucide-react';
 
 export default function TrustBadges({verified,admin,kind='profile',compact=false}:{
@@ -11,7 +12,7 @@ export default function TrustBadges({verified,admin,kind='profile',compact=false
     <Icon size={15} aria-hidden="true"/>{!compact&&label}
   </span>;
   return <span className={'xc-trust-badges'+(compact?' xc-trust-compact':'')}>
-    {verified&&badge('Verified '+kind,VerificationIcon)}
-    {admin&&badge('Administrator',ShieldCheck,true)}
+    {verified&&badge(verificationBadge(kind),VerificationIcon)}
+    {admin&&badge(accountMessage('nfAdministrator','Administrator'),ShieldCheck,true)}
   </span>;
 }

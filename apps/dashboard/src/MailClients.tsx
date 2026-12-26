@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import NativeActionButton from './NativeActionButton';
 import {useDialog} from './dialog-model';
 import CopyButton from './CopyButton';
@@ -17,7 +17,7 @@ export default function MailClients({token,colors,username}:{username?:string;to
    <Text style={{color:colors.ink}}>{accountMessage('uiSaveThisPasswordNowItIsShownOnce',"Save this password now. It is shown once.")}</Text><View style={{flexDirection:'row',alignItems:'center'}}>
    <Text selectable style={{flex:1,color:colors.ink}}>{secret}</Text><CopyButton value={secret} label={accountMessage('uiCopyAppPassword',"Copy app password")} color={colors.accent}/></View>
    {button(accountMessage('uiHideCredential',"Hide credential"),()=>setSecret(''))}</View>}
- {clients.map(client=><View key={client.id} style={{gap:6}}><Text style={{color:colors.ink}}>{client.label}</Text>{button(accountMessage('uiRevokeClient',"Revoke client"),()=>showDialog('Revoke '+client.label+'?','The device will lose access to mail, calendars and contacts with this password.',[{text:'Cancel',style:'cancel'},{text:'Revoke',style:'destructive',onPress:()=>void act({action:'revoke',id:client.id})}]))}</View>)}
+ {clients.map(client=><View key={client.id} style={{gap:6}}><Text style={{color:colors.ink}}>{client.label}</Text>{button(accountMessage('uiRevokeClient',"Revoke client"),()=>showDialog(formatAccountMessage('uiRevokeDevicePassword',{name:client.label}),accountMessage('uiDevicePasswordLoss','The device will lose access to mail, calendars and contacts with this password.'),[{text:accountMessage('cancel','Cancel'),style:'cancel'},{text:accountMessage('uiRevokeAction','Revoke'),style:'destructive',onPress:()=>void act({action:'revoke',id:client.id})}]))}</View>)}
  <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{accountMessage('uiMailConnectionSettings',"Mail connection settings")}</Text>
  {profile&&<View style={{flexDirection:'row',alignItems:'center',gap:10}}>{profile.hasPicture&&<Image accessible={false}
    source={{uri:accountHost+'/account/avatar',headers:{'X-AuthNJS-Native':'account-manager',Authorization:'Bearer '+token}}}
@@ -29,7 +29,7 @@ export default function MailClients({token,colors,username}:{username?:string;to
  {hostedDavClientSettings.map(([label,value])=><View key={label} style={{padding:10,borderRadius:8,backgroundColor:colors.soft}}>
    <Text style={{color:colors.muted}}>{label}</Text>
    <View style={{flexDirection:'row',alignItems:'center',width:'100%',gap:8}}><Text selectable style={{color:colors.ink,flex:1}}>{value}</Text>
-   <CopyButton value={value} label={'Copy '+label} color={colors.accent}/></View>
+   <CopyButton value={value} label={formatAccountMessage('uiCopyField',{name:label})} color={colors.accent}/></View>
  </View>)}
  <Text style={{color:colors.muted}}>{accountMessage('uiDavCredentialSummary',"Add CalDAV and CardDAV separately using your full mailbox address and this app password.")}</Text>
  {status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}</View>;

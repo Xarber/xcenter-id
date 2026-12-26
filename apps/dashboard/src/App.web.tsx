@@ -56,7 +56,7 @@ import EncryptionDocumentation from './EncryptionDocumentation.web';
 import SdkReference from './SdkReference.web';
 import PreferenceControls from './PreferenceControls.web';
 import {parsePreferences,preferencesKey,type Preferences} from './preferences';
-import {setAccountLanguage} from './account-locale';
+import {setAccountLanguage,formatAccountMessage} from './account-locale';
 import Reauthenticate from './Reauthenticate.web';
 import { SupportPage } from './Support.web';
 import FriendsPage from './FriendsPage.web';
@@ -122,7 +122,7 @@ function ScreenshotGallery({close}:{close:()=>void}){
     }}>
       {screenshots.screenshots.map(shot=><option key={shot.file} value={shot.file}>{shot.feature} · {shot.deviceClass}</option>)}
     </select></label>
-    <picture className="xc-tour-screenshot"><img src={asset} alt={selected.feature+' web screenshot'}/></picture>
+    <picture className="xc-tour-screenshot"><img src={asset} alt={formatAccountMessage('uiWebScreenshot',{name:selected.feature})}/></picture>
     <div className="xc-actions"><a href={asset} download={selected.file}>{accountMessage('uiDownloadScreenshot',"Download screenshot")}</a>
       <button className="xc-button xc-secondary" onClick={close}>{accountMessage('naDone',"Done")}</button></div></div>
   </dialog>;
@@ -777,7 +777,7 @@ function AccountWebApp(){
         (!(error instanceof AccountApiError)||[502,503,504].includes(error.status))){
         setServiceUnavailable(true);
         setDashboardOffline(true);
-      }else if(showSkeleton)setRouteFailure(error instanceof Error?error.message:'Could not load this page.');
+      }else if(showSkeleton)setRouteFailure(error instanceof Error?error.message:accountMessage('uiPageLoadError','Could not load this page.'));
     }finally{
       clearTimeout(timeout);
       controller.signal.removeEventListener('abort',cancel);
@@ -1222,8 +1222,8 @@ function AccountWebApp(){
         <button
           type="button"
           className="xc-icon-link xc-now-playing"
-          aria-label={'Return to '+webPlayback.track.name}
-          title={'Now playing: '+webPlayback.track.name}
+          aria-label={formatAccountMessage('uiBackName',{name:webPlayback.track.name})}
+          title={formatAccountMessage('uiPlayingName',{name:webPlayback.track.name})}
           onClick={()=>{
             const libraryId=webAudio.requestReturn();
 
@@ -1298,7 +1298,7 @@ function AccountWebApp(){
       </Activity>
 
       {offline&&<p role="status">{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files">{accountMessage('shReconnect','Reconnect')}</a></>}</p>}
-      <Fragment key={account.id+':'+routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>{accountMessage('tryAgain','Try again')}</button></section>:<>{content}{page==='dashboard'&&!sampleMode&&<TrackedItems compact openItems={()=>navigateDashboard(new URL('/items',location.origin))} offline={!!offline} key={account.id+':'+offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
+      <Fragment key={account.id+':'+routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={formatAccountMessage('uiLoadingName',{name:title})}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>{accountMessage('tryAgain','Try again')}</button></section>:<>{content}{page==='dashboard'&&!sampleMode&&<TrackedItems compact openItems={()=>navigateDashboard(new URL('/items',location.origin))} offline={!!offline} key={account.id+':'+offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
     </main>
     <nav className="xc-bottom" aria-label={accountMessage('shMainScreens','Main screens')}>{[
       ['dashboard','Home',Home],['devices','Devices',Smartphone],['apps','Apps',Grid2X2],['files','Files',FolderOpen],['mail','Mail',Mail],

@@ -4,7 +4,7 @@ import {Pressable,ScrollView,Text,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {buildZipTree,type ZipEntry} from './media-library';
 import {formatBytes} from './storage-summary';
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import type {DashboardTheme} from './native-surfaces';
 
 export default function ArchiveContents({zip,colors,fullscreen=true}:{
@@ -37,7 +37,7 @@ export default function ArchiveContents({zip,colors,fullscreen=true}:{
                 <Ionicons name="document-outline" size={16} color={colors.accent}/>
                 <View style={{flex:1}}>
                   <Text selectable numberOfLines={2} style={{color:colors.ink,fontFamily:'monospace',fontSize:12}}>{row.name}</Text>
-                  <Text style={{color:colors.muted,fontSize:11}}>{formatBytes(row.size)+' · '+formatBytes(row.compressedSize)+' compressed · '+row.method}{row.encrypted?' · encrypted':''}{row.modified?' · '+row.modified.replace('T',' '):''}</Text>
+                  <Text style={{color:colors.muted,fontSize:11}}>{formatBytes(row.size)+' · '+formatAccountMessage('uiCompressedSize',{size:formatBytes(row.compressedSize)})+' · '+row.method}{row.encrypted?' · '+accountMessage('lvEncrypted',"encrypted"):''}{row.modified?' · '+row.modified.replace('T',' '):''}</Text>
                 </View>
               </View>)}
             </ScrollView>

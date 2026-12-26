@@ -23,7 +23,7 @@ export default function IncomingEmail({updated,addresses,embedded=false}:{embedd
     if(report||message==='Email verified.'&&!!target)await updated();
   }
   async function removeAddress(address:string){
-    if(!await confirmAction('Remove this email address from your account?','Remove address'))return;
+    if(!await confirmAction(accountMessage('uiRemoveEmailQuestion','Remove this email address from your account?'),accountMessage('uiRemoveAddressAction','Remove address')))return;
     setBusy(true);setStatus('');
     try{
       if(!(await api('session/access')).confirmed)await confirmIdentity();

@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {ArrowLeft,ChevronRight,Search} from 'lucide-react';
 import {api} from './web-account';
 import {adminCategories,useAdminSearch,type AdminCategory,type SearchItem} from './admin-search-model';
@@ -33,7 +33,7 @@ export default function AdminSearch(){
         <span><strong>{item.title}</strong>{item.description&&<p>{item.description}</p>}</span><ChevronRight size={17} aria-hidden/>
       </a>)}
       {!state.group&&group.total>group.items.length&&<button type="button" className="xc-button xc-secondary xc-self-start"
-        disabled={state.busy} onClick={()=>state.select(category)}>{accountMessage('uiAll',"All")} {adminCategories[category].toLowerCase()}</button>}
+        disabled={state.busy} onClick={()=>state.select(category)}>{formatAccountMessage('uiAllResults',{name:adminCategories[category]})}</button>}
       {state.group===category&&<ListPages state={state.pagination} label={adminCategories[category]}/>}
     </section>)}
   </section>;

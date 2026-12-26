@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {useState} from 'react';
 import {ActivityIndicator, Image, Linking, Pressable, Switch, Text, View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -40,8 +40,8 @@ export default function DeviceApprovalReview({review,colors,busy,error,decide}:{
   function toggle(item:Permission,value:boolean){
     const apply=()=>setSelected(previous=>change(previous,item.key!,value));
     if(item.sensitive&&value){
-      dialog('Allow '+item.label.toLowerCase()+'?',item.description,[
-        {text:'Cancel',style:'cancel'},{text:'Allow access',onPress:apply},
+      dialog(formatAccountMessage('uiAllowPermission',{name:item.label}),item.description,[
+        {text:accountMessage('cancel','Cancel'),style:'cancel'},{text:accountMessage('permAllow','Allow access'),onPress:apply},
       ]);
     }else apply();
   }
@@ -99,8 +99,8 @@ export default function DeviceApprovalReview({review,colors,busy,error,decide}:{
         <Ionicons name={email===choice.value?'radio-button-on':'radio-button-off'} size={19} color={colors.accent}/><Text style={{...label,flex:1}}>{choice.label}</Text>
       </Pressable>)}
     </View>}
-    {review.unsecureConfirmation&&row({label:'Allow data access for this unverified host',enabled:false},unsecure,setUnsecure)}
-    {review.saveAccount&&row({label:'Also sign in on the original device',description:'Save this X-Center ID on the device that started the request.',enabled:false},save,setSave)}
+    {review.unsecureConfirmation&&row({label:accountMessage('uiAllowHostData','Allow data access for this unverified host'),enabled:false},unsecure,setUnsecure)}
+    {review.saveAccount&&row({label:accountMessage('uiAlsoSignInOriginal','Also sign in on the original device'),description:accountMessage('uiSaveOnOriginal','Save this X-Center ID on the device that started the request.'),enabled:false},save,setSave)}
     {!!error&&<Text accessibilityRole="alert" style={label}>{error}</Text>}
     <Pressable accessibilityRole="button" accessibilityState={{disabled:!canApprove,busy}} disabled={!canApprove}
       onPress={()=>decide({action:'approve',permission:[...selected],'data-permission':[...data],

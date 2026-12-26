@@ -1100,14 +1100,14 @@ function AdminContent() {
     <section className="xc-card xc-pad"><div className="xc-row-head"><BadgeCheck size={21}/><h2>{accountMessage('dpRegisteredApps',"Registered apps")}</h2></div>
       {apps.length===0&&<p className="xc-empty">{accountMessage('uiNoRegisteredDeveloperApps',"No registered developer apps.")}</p>}
       {registered.slice(appPage.start,appPage.end).map(app=><div className="xc-list-row xc-permission-row" key={app.id}>
-        <div className="xc-row-head"><AppIcon icon={app.icon}/><div><strong className="xc-identity-label">{app.name}<TrustBadges compact kind="app" verified={app.verified}/></strong><p>{app.developerName??'Developer'} · {app.status}</p>
+        <div className="xc-row-head"><AppIcon icon={app.icon}/><div><strong className="xc-identity-label">{app.name}<TrustBadges compact kind="app" verified={app.verified}/></strong><p>{app.developerName??accountMessage('uiDeveloperRole','Developer')} · {app.status}</p>
           <p>{new URL(app.callback).hostname}</p>{app.repository&&<a href={app.repository} rel="noreferrer" target="_blank">{accountMessage('uiReviewRepository',"Review repository")}</a>}</div></div>
         <div className="xc-actions xc-registration-actions">{app.status==='active'&&app.verified&&<a className="xc-button xc-secondary" href={'/developer/storage/'+app.id+'?from=admin'}><Database size={17}/> {accountMessage('dpManageStorage',"Manage app storage")}</a>}
         {!app.local&&app.status==='active'&&(app.verified||app.administration)&&<IconAction
           label={app.administration?accountMessage('uiRemoveAdministrationAppTrust',"Remove Administration app trust"):accountMessage('uiEnableAdministrationApp',"Enable Administration app")} disabled={busy}
           onClick={async()=>{
             const label=app.administration?'Remove Administration app trust':'Enable Administration app';
-            if(await confirm(label+'?',label,'Users must separately approve account access. Trusted apps can request storage totals and manage public profile visibility and optional linked permissions.',!!app.administration)){
+            if(await confirm(label+'?',label,accountMessage('uiTrustedAppsHint','Users must separately approve account access. Trusted apps can request storage totals and manage public profile visibility and optional linked permissions.'),!!app.administration)){
               save('admin/apps',{type:'administration',id:app.id,verified:!app.administration},'Administration app trust updated.');
             }
           }}><Shield size={20}/></IconAction>}

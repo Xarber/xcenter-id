@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import Skeleton from './Skeleton.web';
 import {useState,type FormEvent} from 'react';
 import {Archive,BadgeCheck,FileText,Folder,Inbox,Mail,Paperclip,RefreshCw,Search,Send,ShieldAlert,ShieldCheck,Star,Trash2,UserRound} from 'lucide-react';
@@ -42,7 +42,7 @@ export function MailboxList({folder,data,loading,busy,offset,onFolder,onQuery,on
     <nav className="xc-mail-folders" aria-label={accountMessage('nfMailFolders',"Mail folders")}>
       {[...folders,{name:'*',total:0,unread:0}].map(({name,unread})=>{
         const Icon=Object.hasOwn(builtIn,name)?builtIn[name as keyof typeof builtIn][1]:Folder;
-        return <button key={name} type="button" className="xc-mail-folder" aria-current={folder===name?'page':undefined} onClick={()=>{setSelected([]);setFolderForm(null);onFolder(name);}}><Icon size={17}/><span>{folderLabel(name)}</span>{unread>0&&<small aria-label={unread+' unread'}>{unread}</small>}</button>;
+        return <button key={name} type="button" className="xc-mail-folder" aria-current={folder===name?'page':undefined} onClick={()=>{setSelected([]);setFolderForm(null);onFolder(name);}}><Icon size={17}/><span>{folderLabel(name)}</span>{unread>0&&<small aria-label={formatAccountMessage('nfUnreadCount',{count:unread})}>{unread}</small>}</button>;
       })}
       <button type="button" className="xc-mail-folder" onClick={()=>{setFolderName('');setFolderForm('create');}}><Folder size={17}/> {accountMessage('fiNewFolder',"New folder")}</button>
     </nav>
@@ -68,7 +68,7 @@ export function MailboxList({folder,data,loading,busy,offset,onFolder,onQuery,on
         </select>
       </form>
       {messages.length>0&&<div className="xc-mail-selection">
-        <label><input type="checkbox" checked={selection.length===messages.length} onChange={event=>setSelected(event.target.checked?messages.map(item=>item.id):[])}/> {selection.length?selection.length+' selected':accountMessage('nfSelectAll',"Select all")}</label>
+        <label><input type="checkbox" checked={selection.length===messages.length} onChange={event=>setSelected(event.target.checked?messages.map(item=>item.id):[])}/> {selection.length?formatAccountMessage('fiSelectedOther',{count:selection.length}):accountMessage('nfSelectAll',"Select all")}</label>
         {selection.length>0&&<div className="xc-actions">
           <button className="xc-button xc-secondary" disabled={disabled} onClick={()=>void change({action:'read',enabled:true})}>{accountMessage('nfMarkRead',"Mark read")}</button>
           <button className="xc-button xc-secondary" disabled={disabled} onClick={()=>void change({action:'read',enabled:false})}>{accountMessage('nfMarkUnread',"Mark unread")}</button>
@@ -79,16 +79,16 @@ export function MailboxList({folder,data,loading,busy,offset,onFolder,onQuery,on
           <select aria-label={accountMessage('uiMoveSelectedMessagesTo',"Move selected messages to")} value="" disabled={disabled} onChange={event=>{if(event.target.value)void change({action:'move',folder:event.target.value});}}><option value="">{accountMessage('nfMoveTo',"Move to…")}</option>{folders.filter(item=>item.name!==folder&&item.name!=='Drafts'&&item.name!=='Sent').map(item=><option key={item.name} value={item.name}>{folderLabel(item.name)}</option>)}</select>
         </div>}
       </div>}
-      {failure?<p role="alert">{failure}</p>:loading&&!data?<Skeleton kind="mail" count={6} card={false} label={accountMessage('uiLoadingMail',"Loading mail")}/>:!messages.length?<p className="xc-empty">{query||filter!=='all'?accountMessage('uiNoMessagesMatchTheseFilters',"No messages match these filters."):'No messages in '+folderLabel(folder)+'.'}</p>:null}
+      {failure?<p role="alert">{failure}</p>:loading&&!data?<Skeleton kind="mail" count={6} card={false} label={accountMessage('uiLoadingMail',"Loading mail")}/>:!messages.length?<p className="xc-empty">{query||filter!=='all'?accountMessage('uiNoMessagesMatchTheseFilters',"No messages match these filters."):formatAccountMessage('uiMailboxEmptyName',{name:folderLabel(folder)})+'.'}</p>:null}
       <ul className="xc-mail-list" aria-busy={loading}>
         {messages.map(item=>{
           const unread=!item.flags.includes('\\Seen');
           const subject=item.subject||'(No subject)';
           return <li className={unread?'xc-mail-row xc-mail-unread':'xc-mail-row'} key={item.id}>
-            <input type="checkbox" aria-label={'Select '+subject} checked={selected.includes(item.id)} disabled={disabled} onChange={event=>setSelected(current=>event.target.checked?[...current,item.id]:current.filter(id=>id!==item.id))}/>
+            <input type="checkbox" aria-label={formatAccountMessage('uiSelectName',{name:subject})} checked={selected.includes(item.id)} disabled={disabled} onChange={event=>setSelected(current=>event.target.checked?[...current,item.id]:current.filter(id=>id!==item.id))}/>
             <button type="button" className="xc-mail-open" onClick={()=>onOpen(item)}>
               <span className="xc-avatar" aria-hidden="true"><UserRound size={17}/></span>
-              <span className="xc-mail-lines"><span className="xc-mail-address">{folder==='Sent'||folder==='Drafts'?item.to||'No recipient':item.from||'Unknown sender'}{item.badges?.verified&&<BadgeCheck size={15} aria-label={accountMessage('nfVerifiedSender',"Verified sender")}/>}{item.badges?.admin&&<ShieldCheck size={15} aria-label={accountMessage('nfAdministrator',"Administrator")}/>}</span>
+              <span className="xc-mail-lines"><span className="xc-mail-address">{folder==='Sent'||folder==='Drafts'?item.to||accountMessage('uiNoRecipientLabel','No recipient'):item.from||accountMessage('nfUnknownSender','Unknown sender')}{item.badges?.verified&&<BadgeCheck size={15} aria-label={accountMessage('nfVerifiedSender',"Verified sender")}/>}{item.badges?.admin&&<ShieldCheck size={15} aria-label={accountMessage('nfAdministrator',"Administrator")}/>}</span>
                 <span className="xc-mail-subject">{unread&&<span className="xc-mail-dot" aria-label={accountMessage('nfUnread',"Unread")}/>}{subject}</span><span className="xc-mail-snippet">{item.preview}</span>
               </span>
               <span className="xc-mail-indicators"><time dateTime={new Date(item.received).toISOString()}>{date(item.received)}</time><span>{item.flags.includes('\\Flagged')&&<Star size={15} aria-label={accountMessage('nfFlagged',"Flagged")}/>}{item.hasAttachments&&<Paperclip size={15} aria-label={accountMessage('uiHasAttachments',"Has attachments")}/>}</span></span>

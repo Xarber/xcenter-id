@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {useEffect,useRef,useState,type PointerEvent,type MouseEvent} from 'react';
 import Skeleton from './Skeleton.web';
 import LibraryViewer from './LibraryViewer.web';
@@ -96,7 +96,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
       </>}
     </div>}
     {!collection&&edits.moving&&<div className="xc-actions">
-      <span>{'Moving '+edits.moving.name}</span>
+      <span>{formatAccountMessage('uiMovingName',{name:edits.moving.name})}</span>
       {(edits.moving.directory?files?.canCreate:files?.canUpload)&&edits.moving.parent!==folderId&&edits.moving.id!==folderId&&
         <button className="xc-button xc-primary" type="button" disabled={edits.busy} onClick={()=>void edits.moveHere(folderId)}>{accountMessage('dpMoveHere',"Move here")}</button>}
       <button className="xc-button xc-secondary" type="button" onClick={()=>edits.setMoving(undefined)}>{accountMessage('uiCancelMove',"Cancel move")}</button>
@@ -110,7 +110,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
     </form>}
     {transfers.rows.map(row=><div key={row.key} className="xc-actions" role="status">
       <span>{row.finishing?accountMessage('uiSaving',"Saving"):accountMessage('uiUploading',"Uploading")} {row.name}</span>
-      <progress value={row.sent} max={Math.max(1,row.size)} aria-label={'Uploading '+row.name}/>
+      <progress value={row.sent} max={Math.max(1,row.size)} aria-label={formatAccountMessage('uiUploadingName',{name:row.name})}/>
       <button type="button" className="xc-button xc-secondary" disabled={row.finishing} onClick={()=>transfers.cancel(row.key)}>{accountMessage('cancel',"Cancel")}</button>
     </div>)}
     <p>{service?accountMessage('uiServiceStorage',"Service storage"):accountMessage('uiAppFolder',"App folder")} · {formatBytes(service?app.bytes:app.visibleBytes??app.bytes)}</p>
@@ -120,7 +120,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
       onReplace={!service?item=>chooseReplacement(item.id):undefined}
       onDownload={item=>window.location.assign('/account/'+filePath+'/'+item.id)}
       onRename={!service?(item,name)=>{const match=files?.files.find(f=>f.id===item.id);if(!match?.browseable||!match?.editable)return Promise.reject(new Error('This file cannot be renamed.'));return edits.change(match,'PUT',{name});}:undefined}
-      onDelete={!service?item=>{const match=files?.files.find(f=>f.id===item.id);if(!match?.browseable||!match?.editable)return;void confirmAction('Permanently remove '+item.name+'?').then(ok=>{if(ok)void edits.change(match,'DELETE',{});});}:undefined}
+      onDelete={!service?item=>{const match=files?.files.find(f=>f.id===item.id);if(!match?.browseable||!match?.editable)return;void confirmAction(formatAccountMessage('fiRemoveConfirm',{name:item.name})).then(ok=>{if(ok)void edits.change(match,'DELETE',{});});}:undefined}
       onRefresh={async()=>{reload();}}/>}
 
     {app.canManage&&!service&&!folderId&&draft&&<form className="xc-stack" onSubmit={event=>{event.preventDefault();void editor.submit();}}>
@@ -133,7 +133,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
         <button className="xc-button xc-primary" disabled={busy}>{accountMessage('uiSaveRecord',"Save record")}</button>
         <button className="xc-button xc-secondary" type="button" disabled={busy} onClick={()=>setDraft(undefined)}>{accountMessage('cancel',"Cancel")}</button>
         {!!draft.revision&&<button className="xc-button xc-secondary" type="button" disabled={busy} onClick={async()=>{
-          if(await confirmAction('Permanently remove this record?'))void editor.submit(true);
+          if(await confirmAction(accountMessage('uiRecordDeleteQuestion','Permanently remove this record?')))void editor.submit(true);
         }}>{accountMessage('uiRemoveRecord',"Remove record")}</button>}
       </div>
     </form>}
@@ -155,43 +155,43 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
         {!collection&&files?.folders?.map(item=><tr key={item.id}><td>
           <button className="xc-file-name" style={{background:'none',border:0,cursor:'pointer'}} type="button" onClick={()=>setFolderId(item.id)}>{folderIcon(item)}<strong>{item.name}</strong>{item.kind&&<small style={{color:'var(--muted)',marginLeft:6}}>{libraryLabel(item.kind)}</small>}</button>
         </td><td>{formatBytes(item.size??0)}</td><td>{!service&&item.editable&&
-          <button type="button" className="xc-file-icon" aria-label={'Actions for '+item.name} onClick={()=>showDialog(item.name,undefined,[
-            ...(files.canUpload&&item.writable?[{text:'Move',onPress:()=>edits.setMoving({...item,parent:folderId,directory:true})}]:[]),
-            {text:'Rename',onPress:()=>edits.setFolderDraft({item,name:item.name,parent:folderId})},
-            {text:'Delete',style:'destructive',onPress:()=>void confirmAction('Delete '+item.name+'?','Delete folder').then(ok=>{
+          <button type="button" className="xc-file-icon" aria-label={formatAccountMessage('fiActionsFor',{name:item.name})} onClick={()=>showDialog(item.name,undefined,[
+            ...(files.canUpload&&item.writable?[{text:accountMessage('lvMove','Move'),onPress:()=>edits.setMoving({...item,parent:folderId,directory:true})}]:[]),
+            {text:accountMessage('pkRename','Rename'),onPress:()=>edits.setFolderDraft({item,name:item.name,parent:folderId})},
+            {text:accountMessage('dirDelete','Delete'),style:'destructive',onPress:()=>void confirmAction(formatAccountMessage('uiDeleteNameQuestion',{name:item.name}),accountMessage('nfDeleteFolder','Delete folder')).then(ok=>{
               if(ok)void edits.changeFolder(item,'DELETE',{});
             })},
-            {text:'Cancel',style:'cancel'},
+            {text:accountMessage('cancel','Cancel'),style:'cancel'},
           ])}><Settings2 size={16}/></button>}</td></tr>)}
         {!folderId&&folder?.collections.map(item=><tr key={item.collection}><td>
           <button className="xc-file-new" type="button" onClick={()=>setCollection(item.collection)}><Folder size={18}/>{item.collection}</button>
         </td><td>{formatBytes(item.bytes)}</td><td/></tr>)}
-        {folder?.records.map(record=><tr key={record.id} className="xc-context-row" {...(app.canManage&&!service?contextProps(()=>showDialog(record.id,undefined,[{text:'Edit record',onPress:()=>void editor.edit(collection,record.id)},{text:'Download JSON',onPress:()=>window.location.assign('/account/'+path+'/'+encodeURIComponent(record.id))},{text:'Cancel',style:'cancel'}])):{})}>
+        {folder?.records.map(record=><tr key={record.id} className="xc-context-row" {...(app.canManage&&!service?contextProps(()=>showDialog(record.id,undefined,[{text:accountMessage('uiEditRecordAction','Edit record'),onPress:()=>void editor.edit(collection,record.id)},{text:accountMessage('uiDownloadJsonAction','Download JSON'),onPress:()=>window.location.assign('/account/'+path+'/'+encodeURIComponent(record.id))},{text:accountMessage('cancel','Cancel'),style:'cancel'}])):{})}>
           <td><a className="xc-file-name" href={'/account/'+path+'/'+encodeURIComponent(record.id)}><File size={18}/><strong>{record.id}.json</strong></a></td>
-          <td>{formatBytes(record.bytes)}</td><td>{app.canManage&&!service&&<button type="button" className="xc-file-icon xc-compact-file-menu" aria-label={'Edit '+record.id} onClick={()=>void editor.edit(collection,record.id)}><Pencil size={16}/></button>}<div className="xc-file-actions">
-            {app.canManage&&!service&&<button className="xc-file-icon" type="button" disabled={busy} aria-label={'Edit '+record.id} onClick={()=>void editor.edit(collection,record.id)}><Pencil size={16}/></button>}
+          <td>{formatBytes(record.bytes)}</td><td>{app.canManage&&!service&&<button type="button" className="xc-file-icon xc-compact-file-menu" aria-label={formatAccountMessage('uiEditName',{name:record.id})} onClick={()=>void editor.edit(collection,record.id)}><Pencil size={16}/></button>}<div className="xc-file-actions">
+            {app.canManage&&!service&&<button className="xc-file-icon" type="button" disabled={busy} aria-label={formatAccountMessage('uiEditName',{name:record.id})} onClick={()=>void editor.edit(collection,record.id)}><Pencil size={16}/></button>}
           </div></td>
         </tr>)}
         {!collection&&files?.files.map(file=>{
           const editable=!service&&file.browseable&&file.editable;
           const menu=()=>showDialog(file.name,undefined,[
-            {text:'Download',onPress:()=>window.location.assign('/account/'+filePath+'/'+file.id)},
-            ...(!service&&file.writable?[{text:'Replace',onPress:()=>chooseReplacement(file.id)}]:[]),
-            ...(editable&&files.canUpload&&file.writable?[{text:'Move',onPress:()=>edits.setMoving({...file,parent:folderId,directory:false})}]:[]),
-            ...(editable?[{text:'Rename',onPress:()=>edits.setRename({file,name:file.name})},{text:'Delete',style:'destructive' as const,onPress:()=>void confirmAction('Permanently remove '+file.name+'?').then(ok=>{if(ok)void edits.change(file,'DELETE',{});})}]:[]),
-            {text:'Cancel',style:'cancel'}
+            {text:accountMessage('lvDownload','Download'),onPress:()=>window.location.assign('/account/'+filePath+'/'+file.id)},
+            ...(!service&&file.writable?[{text:accountMessage('lvReplace','Replace'),onPress:()=>chooseReplacement(file.id)}]:[]),
+            ...(editable&&files.canUpload&&file.writable?[{text:accountMessage('lvMove','Move'),onPress:()=>edits.setMoving({...file,parent:folderId,directory:false})}]:[]),
+            ...(editable?[{text:accountMessage('pkRename','Rename'),onPress:()=>edits.setRename({file,name:file.name})},{text:accountMessage('dirDelete','Delete'),style:'destructive' as const,onPress:()=>void confirmAction(formatAccountMessage('fiRemoveConfirm',{name:file.name})).then(ok=>{if(ok)void edits.change(file,'DELETE',{});})}]:[]),
+            {text:accountMessage('cancel','Cancel'),style:'cancel'}
           ]);
           return <tr key={file.id} className="xc-context-row" {...contextProps(menu)}><td>
           <a className="xc-file-name" href={'/account/'+filePath+'/'+file.id}><File size={18}/><strong>{file.name}</strong></a>
         </td><td>{formatBytes(file.size)}</td><td>
-          {editable&&<button type="button" className="xc-file-icon xc-compact-file-menu" aria-label={'Actions for '+file.name} onClick={menu}><Settings2 size={16}/></button>}
+          {editable&&<button type="button" className="xc-file-icon xc-compact-file-menu" aria-label={formatAccountMessage('fiActionsFor',{name:file.name})} onClick={menu}><Settings2 size={16}/></button>}
           {editable&&<div className="xc-file-actions xc-app-file-actions">
-            {file.writable&&<button type="button" className="xc-file-icon" aria-label={'Replace '+file.name}
+            {file.writable&&<button type="button" className="xc-file-icon" aria-label={formatAccountMessage('lvReplaceName',{name:file.name})}
               onClick={()=>chooseReplacement(file.id)}><Upload size={16}/></button>}
-            <button type="button" className="xc-file-icon" aria-label={'Rename '+file.name} disabled={edits.busy}
+            <button type="button" className="xc-file-icon" aria-label={formatAccountMessage('lvRenameName',{name:file.name})} disabled={edits.busy}
               onClick={()=>edits.setRename({file,name:file.name})}><Pencil size={16}/></button>
-            <button type="button" className="xc-file-icon" aria-label={'Delete '+file.name} disabled={edits.busy} onClick={async()=>{
-              if(await confirmAction('Permanently delete '+file.name+'?','Delete file'))void edits.change(file,'DELETE',{});
+            <button type="button" className="xc-file-icon" aria-label={formatAccountMessage('lvDeleteName',{name:file.name})} disabled={edits.busy} onClick={async()=>{
+              if(await confirmAction(formatAccountMessage('fiRemoveConfirm',{name:file.name}),accountMessage('uiDeleteFileAction','Delete file')))void edits.change(file,'DELETE',{});
             }}><Trash2 size={16}/></button>
           </div>}
         </td></tr>})}

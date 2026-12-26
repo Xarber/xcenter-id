@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale.ts';
 import {useState} from 'react';
 import type {ContainerFile,ContainerFolder} from './account-file-containers';
 
@@ -9,7 +10,7 @@ export function useAppFileEdits(path:string,request:Request,reload:()=>void){
   const [moving,setMoving]=useState<{id:string;name:string;parent:string|null;directory:boolean}>();
   const [failure,setFailure]=useState('');
   const [busy,setBusy]=useState(false);
-  const report=(error:unknown)=>setFailure(error instanceof Error?error.message:'Could not update this file.');
+  const report=(error:unknown)=>setFailure(error instanceof Error?error.message:accountMessage('uiFileUpdateError','Could not update this file.'));
   async function change(file:ContainerFile,method:'PUT'|'DELETE',data:object){
     setBusy(true);
     setFailure('');

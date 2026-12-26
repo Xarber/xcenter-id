@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale.ts';
 import {useEffect,useState} from 'react';
 
 type Kind='caldav'|'carddav';
@@ -17,7 +18,7 @@ export function useDavSettings(request:Request,confirmWrite:()=>Promise<boolean>
     void request(path,undefined,'GET',controller.signal).then(result=>{
       if(!controller.signal.aborted)setEntries(result.entries);
     }).catch(error=>{
-      if(!controller.signal.aborted)setError(error instanceof Error?error.message:'Could not load DAV accounts.');
+      if(!controller.signal.aborted)setError(error instanceof Error?error.message:accountMessage('uiDavLoadError','Could not load DAV accounts.'));
     });
     return ()=>controller.abort();
   },[request]);
@@ -28,7 +29,7 @@ export function useDavSettings(request:Request,confirmWrite:()=>Promise<boolean>
     setError('');
     setMessage('');
     try{await work();}
-    catch(error){setError(error instanceof Error?error.message:'Could not update the DAV account.');}
+    catch(error){setError(error instanceof Error?error.message:accountMessage('uiDavUpdateError','Could not update the DAV account.'));}
     finally{setBusy(false);}
   }
   return {

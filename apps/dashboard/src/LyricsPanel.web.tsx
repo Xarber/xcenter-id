@@ -1,5 +1,6 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {useEffect,useRef} from 'react';
+import {useConfirmDialog} from './dialog-model';
 import {api} from './web-account';
 import {lyricFormat,lyricSegments,supplementalActive,useLyrics} from './lyrics-player';
 
@@ -8,6 +9,8 @@ export default function LyricsPanel({path,time,onSeek,offlineRead}:{
   path:string;time:number;onSeek:(seconds:number)=>void;
 }){
   const player=useLyrics(path,time,offlineRead??api);
+  const {catalog}=player;
+  const confirm=useConfirmDialog();
   const scroll=useRef<HTMLDivElement>(null);
   const rows=useRef(new Map<number,HTMLDivElement>());
   useEffect(()=>{
@@ -31,8 +34,9 @@ export default function LyricsPanel({path,time,onSeek,offlineRead}:{
           });
         }}/></label>
       {player.document?.source==='imported'&&button(accountMessage('uiRemoveImportedLyrics',"Remove imported lyrics"),()=>void player.removeImport())}
-      {player.catalog&&<button type="button" className="xc-button xc-secondary" disabled={player.loading}
-        onClick={()=>{if(window.confirm('Share this track title and artist with '+player.catalog+' to search for lyrics?'))void player.searchCatalog();}}>{accountMessage('uiSearchLyricsCatalog',"Search lyrics catalog")}</button>}</>}
+      {catalog&&<button type="button" className="xc-button xc-secondary" disabled={player.loading}
+        onClick={async()=>{if(await confirm(accountMessage('uiTrackMetadataTitle','Share track metadata?'),
+          accountMessage('search','Search'),formatAccountMessage('uiTrackMetadataQuestion',{catalog}),false))void player.searchCatalog();}}>{accountMessage('uiSearchLyricsCatalog',"Search lyrics catalog")}</button>}</>}
       {!player.following&&button(accountMessage('uiFollowPlayback',"Follow playback"),()=>player.setFollowing(true))}
     </div>
     {!player.loading&&!player.document&&<p>{accountMessage('uiNoEmbeddedOrImportedLyricsAreAvailable',"No embedded or imported lyrics are available.")}</p>}

@@ -12,7 +12,7 @@ export default function AppConfiguration({id,back}:{id:string;back:()=>void}){
   const editor=useAppConfiguration(async body=>{
     if(body&&!(await api('session/access')).confirmed)await confirmIdentity();
     return developerApi('apps/'+id+'/configuration',body,body?'PUT':'GET');
-  }, warn=>confirm(accountMessage('uiApplyThisConfiguration',"Apply this configuration?"),'Apply configuration',warn
+  }, warn=>confirm(accountMessage('uiApplyThisConfiguration',"Apply this configuration?"),accountMessage('uiApplyConfiguration','Apply configuration'),warn
     ? accountMessage('uiReviewTrustHint',"Review the sharing and trust changes. They can affect which apps have access. Changing profile details requires app verification again.")
     : accountMessage('uiReviewProfileHint',"Review the profile and callback changes. Changing profile details requires app verification again."),false));
   return <section className="xc-card xc-pad xc-stack">

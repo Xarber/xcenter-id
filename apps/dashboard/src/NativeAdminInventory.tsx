@@ -35,7 +35,7 @@ export default function NativeAdminInventory({ token, colors, openStorage, openA
     setChecking(true);
     setVolumeError('');
     try { setVolumes((await api('admin/storage-volumes')).volumes); }
-    catch { setVolumeError('Storage status unavailable.'); }
+    catch { setVolumeError(accountMessage('uiStorageStatusUnavailable','Storage status unavailable.')); }
     finally { setChecking(false); }
   }
 
@@ -45,7 +45,7 @@ export default function NativeAdminInventory({ token, colors, openStorage, openA
     if(!volumesOnly)void api('admin/apps').then(data => {
       if (mounted) setInventory(data);
     }).catch(() => {
-      if (mounted) setInventoryError('Could not load developer registrations.');
+      if (mounted) setInventoryError(accountMessage('uiDeveloperRegistrationsError','Could not load developer registrations.'));
     });
     if(!selectedApp)void refreshStorage();
     return () => { mounted = false; };
@@ -57,7 +57,7 @@ export default function NativeAdminInventory({ token, colors, openStorage, openA
     try {
       await api('admin/apps', { type, id, verified });
       setInventory(await api('admin/apps'));
-    } catch { setInventoryError('Could not update verification.'); }
+    } catch { setInventoryError(accountMessage('uiVerifyUpdateError','Could not update verification.')); }
     finally { setBusy(false); }
   }
 
@@ -65,7 +65,7 @@ export default function NativeAdminInventory({ token, colors, openStorage, openA
 
   function review(label: string, url: string) {
     if (!url.startsWith('https://github.com/')) return null;
-    return action(label, () => void Linking.openURL(url).catch(() => setInventoryError('Could not open GitHub.')), false);
+    return action(label, () => void Linking.openURL(url).catch(() => setInventoryError(accountMessage('dpGithubFailed','Could not open GitHub.'))), false);
   }
 
   const line = [styles.row, { borderColor: colors.line }];
@@ -95,7 +95,7 @@ export default function NativeAdminInventory({ token, colors, openStorage, openA
           <TrustBadges verified={verified} kind="developer" color={colors.accent} />
           {!verified && <Text style={{ color: colors.muted }}>{developer.status === 'requested' ? accountMessage('uiReviewRequested',"Review requested") : accountMessage('uiUnverified',"Unverified")}</Text>}
           <View style={styles.actions}>
-            {developer.githubProfile && review('Review GitHub profile', developer.githubProfile)}
+            {developer.githubProfile && review(accountMessage('uiReviewGitHubProfile','Review GitHub profile'), developer.githubProfile)}
             {action(verified ? accountMessage('uiRemoveVerification',"Remove verification") : accountMessage('auVerifyDeveloper',"Verify developer"), () => void verify('developer', developer.owner, !verified))}
           </View>
         </View>;
@@ -112,16 +112,16 @@ export default function NativeAdminInventory({ token, colors, openStorage, openA
           <AppIcon icon={app.icon} color={colors.accent}/>
           <Text style={{ color: colors.ink, fontWeight: '700',flex:1 }}>{app.name}</Text>
         </View>
-        <Text style={{ color: colors.muted }}>{app.developerName ?? 'Developer'} · {app.status}</Text>
+        <Text style={{ color: colors.muted }}>{app.developerName ?? accountMessage('uiDeveloperRole','Developer')} · {app.status}</Text>
         <TrustBadges verified={app.verified} kind="app" color={colors.accent} />
         <View style={styles.actions}>
-          {app.repository && review('Review repository', app.repository)}
+          {app.repository && review(accountMessage('uiReviewRepository','Review repository'), app.repository)}
           {app.status === 'active' && app.verified && action(accountMessage('dpManageStorage',"Manage app storage"), () => openStorage(app.id))}
           {!app.local&&app.status==='active'&&(app.verified||app.administration)&&action(
             app.administration?accountMessage('uiRemoveAdministrationAppTrust',"Remove Administration app trust"):accountMessage('uiEnableAdministrationApp',"Enable Administration app"),()=>showDialog(
               app.administration?accountMessage('uiRemoveAdministrationAppTrust2',"Remove Administration app trust?"):accountMessage('uiEnableAdministrationApp2',"Enable Administration app?"),
-              'Users must separately approve access to account overview or settings.',
-              [{text:'Cancel',style:'cancel'},{text:'Confirm',onPress:()=>void verify('administration',app.id,!app.administration)}]))}
+              accountMessage('uiApproveOverviewHint','Users must separately approve access to account overview or settings.'),
+              [{text:accountMessage('cancel','Cancel'),style:'cancel'},{text:accountMessage('dlgConfirm','Confirm'),onPress:()=>void verify('administration',app.id,!app.administration)}]))}
           {action(app.verified ? accountMessage('uiRemoveVerification',"Remove verification") : accountMessage('auVerifyApp',"Verify app"), () => void verify('app', app.id, !app.verified))}
         </View>
       </View>)}

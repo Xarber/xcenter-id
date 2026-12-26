@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {Ionicons} from '@expo/vector-icons';
 import {Pressable,Text,TextInput,View} from 'react-native';
 import {useDialog} from './dialog-model';
@@ -23,14 +23,14 @@ export default function SharingEditor({value,onChange,sources,canPublish,colors}
       <Ionicons name={icon} size={20} color={colors.accent}/><Text style={{color:colors.accent}}>{title}</Text>
     </Pressable>;
   function pick(title:string,options:readonly (readonly [string,string])[],onSelect:(value:string)=>void){
-    showDialog(title,undefined,[...options.map(([key,text])=>({text,onPress:()=>onSelect(key)})),{text:'Cancel',style:'cancel'}]);
+    showDialog(title,undefined,[...options.map(([key,text])=>({text,onPress:()=>onSelect(key)})),{text:accountMessage('cancel','Cancel'),style:'cancel'}]);
   }
   return <View style={{gap:14}}>
     {canPublish&&<>
       <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700',fontSize:17}}>{accountMessage('uiPublishedCollections',"Published collections")}</Text>
       {shared.map((name,index)=><View key={index}>
-        {field('Collection '+(index+1),name,next=>onChange({...value,shared:shared.map((item,i)=>i===index?next:item)}),80)}
-        {action('Remove collection '+(index+1),()=>onChange({...value,shared:shared.filter((_,i)=>i!==index)}),'trash-outline')}
+        {field(formatAccountMessage('uiCollectionIndex',{index:index+1}),name,next=>onChange({...value,shared:shared.map((item,i)=>i===index?next:item)}),80)}
+        {action(formatAccountMessage('uiRemoveCollectionIndex',{index:index+1}),()=>onChange({...value,shared:shared.filter((_,i)=>i!==index)}),'trash-outline')}
       </View>)}
       {action(accountMessage('uiAddCollection',"Add collection"),()=>onChange({...value,shared:[...shared,'']}),'add-circle-outline',shared.length>=30)}
     </>}
@@ -38,17 +38,17 @@ export default function SharingEditor({value,onChange,sources,canPublish,colors}
     {requests.map((request,index)=>{
       const source=sources.find(item=>item.client===request.source);
       return <View key={index} style={{gap:8,padding:12,borderWidth:1,borderColor:colors.muted,borderRadius:12}}>
-        <Text style={{color:colors.ink,fontWeight:'700'}}>{request.label||'New permission'}</Text>
-        {action('Source app · '+(source?.name??(request.source||'Select')),()=>pick('Source app',sources.map(item=>[item.client,item.name]),
+        <Text style={{color:colors.ink,fontWeight:'700'}}>{request.label||accountMessage('uiNewPermissionLabel','New permission')}</Text>
+        {action(accountMessage('uiSourceApp',"Source app")+' · '+(source?.name??(request.source||accountMessage('fiSelect','Select'))),()=>pick(accountMessage('uiSourceApp','Source app'),sources.map(item=>[item.client,item.name]),
           client=>update(index,{source:client,collection:''})),'apps-outline')}
-        {action('Collection · '+(request.collection||'Select'),()=>pick('Collection',source?.collections.map(name=>[name,name])??[],
+        {action(accountMessage('uiCollection',"Collection")+' · '+(request.collection||accountMessage('fiSelect','Select')),()=>pick(accountMessage('uiCollection','Collection'),source?.collections.map(name=>[name,name])??[],
           collection=>update(index,{collection})),'folder-outline',!source)}
         {field(accountMessage('uiPermissionNameOptional',"Permission name (optional)"),request.name??'',name=>update(index,{name}),80)}
         {field(accountMessage('uiTitle',"Title"),request.label,label=>update(index,{label}),160)}
         {field(accountMessage('uiDescriptionOptional',"Description (optional)"),request.description??'',description=>update(index,{description}),300)}
-        {action('Icon · '+(sharingIcons.find(([id])=>id===request.icon)?.[1]??'Default'),
-          ()=>pick('Icon',[['','Default'],...sharingIcons],icon=>update(index,{icon:(icon||undefined) as SharingRequest['icon']})),'image-outline')}
-        {action('Remove permission '+(index+1),()=>onChange({...value,requests:requests.filter((_,i)=>i!==index)}),'trash-outline')}
+        {action(accountMessage('uiIcon',"Icon")+' · '+(sharingIcons.find(([id])=>id===request.icon)?.[1]??accountMessage('dxDefault','Default')),
+          ()=>pick(accountMessage('uiIcon','Icon'),[['',accountMessage('dxDefault','Default')],...sharingIcons],icon=>update(index,{icon:(icon||undefined) as SharingRequest['icon']})),'image-outline')}
+        {action(formatAccountMessage('uiRemovePermissionIndex',{index:index+1}),()=>onChange({...value,requests:requests.filter((_,i)=>i!==index)}),'trash-outline')}
       </View>;
     })}
     {action(accountMessage('uiAddPermission',"Add permission"),()=>onChange({...value,requests:[...requests,blankRequest()]}),'add-circle-outline',requests.length>=30||!sources.length)}

@@ -38,7 +38,7 @@ type Route = {
   collection?:string;
   preview?:LibraryPreviewArgs;
 };
-const root:Route = {key:'files',title:'Your files',folder:null};
+const root:Route = {key:'files',get title(){return accountMessage('fiYourFiles','Your files');},folder:null};
 
 export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'|'fileNavigation'>&{
   refreshSignal?:number;
@@ -278,9 +278,9 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
 
     function report(error:unknown){
       Alert.alert(
-        'Music library',
+        accountMessage('libMusic','Music library'),
         error instanceof Error
-          ?error.message:'Could not complete the action.'
+          ?error.message:accountMessage('uiCouldNotCompleteTheAction','Could not complete the action.')
       );
     }
 
@@ -360,12 +360,12 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
 
         onDelete:item=>{
           Alert.alert(
-            'Remove file?',
-            'This permanently removes the file.',
+            accountMessage('nfRemoveFileTitle','Remove file?'),
+            accountMessage('nfRemoveFileBody','This permanently removes the file.'),
             [
-              {text:'Cancel',style:'cancel'},
+              {text:accountMessage('cancel','Cancel'),style:'cancel'},
               {
-                text:'Delete',
+                text:accountMessage('dirDelete','Delete'),
                 style:'destructive',
                 onPress:()=>{
                   void request(
@@ -484,7 +484,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
                 items,
                 folder?{
                   key:'folder:'+folder,
-                  title:name??'Folder',
+                  title:name??accountMessage('libFolder','Folder'),
                   folder,
                   ordinary:ordinary===true
                 }:root

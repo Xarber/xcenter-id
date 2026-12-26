@@ -1,4 +1,4 @@
-# Translation audit · 25 December 2026
+# Translation audit · 26 December 2026
 
 AUTHN-346 called for a translation audit. The six account catalogs (`apps/dashboard/src/account-locale.ts`) must already contain every English key at typecheck time. This audit counts the user-facing English that bypasses the catalogs entirely.
 
@@ -14,9 +14,10 @@ The scanner uses the TypeScript compiler API. It reports:
 - JSX text
 - display attributes (`title`, `placeholder`, `aria-label`, `accessibilityLabel`, `alt`, `label`, `accessibilityHint`)
 - string conditionals rendered in JSX
-- the first argument of common UI helpers (`action`, `button`, `paragraph`, `report`, `setStatus`, `setError`, `confirm`, `showDialog` and similar)
+- captions composed with templates, concatenation and nullish fallbacks
+- dialog action text, field labels, descriptions and multiple arguments of common UI helpers (`action`, `button`, `paragraph`, `report`, `setStatus`, `setError`, `confirm`, `showDialog` and similar)
 
-Anything inside `accountMessage(...)` is skipped. Text built by string concatenation is not detected, so treat the counts as a floor.
+The scanner skips localized calls and takes only value-producing branches of supported expressions. Comparisons, API identifiers, lookup keys and arbitrary function bodies are outside that set. Treat the counts as a floor.
 
 ## Progress
 
@@ -40,6 +41,8 @@ Anything inside `accountMessage(...)` is skipped. Text built by string concatena
 The updated scanner reports zero unmatched static strings in its supported patterns in 137 screens. The 651 additional keys cover English, Italian, Spanish, French, German and Portuguese. TypeScript validates the catalog structure. The dashboard tests also check nonempty messages, placeholder preservation and representative translations. Release summary copy uses complete sentences so translators can position counts and versions naturally.
 
 The 25 December run passed the dashboard type check and 187 tests. Chrome exercised release summaries, items, friend links, offline reconnect, offline navigation and saved workbooks. Calendar and contact editing passed at desktop width in English and at 375 px in German.
+
+The 26 December pass extended the audit to composed labels. It found four additional messages in the first run after converting the larger set. All four were corrected, with the 137 screens now clear of matches in the supported patterns. The dashboard type check and 190 tests passed, including labels with dollar signs and literal braces, scope identifiers, counts and language changes. The six existing Chrome exercises passed. A separate loopback Chrome check opened the app backup page in each supported language with English browser settings, read a localized timestamp, expanded the copy actions and cancelled both confirmation dialogs with Escape. It checked the document and dialogs fit at 320, 390 or 1,180 CSS pixels and that cancelling saved nothing. A stale development bundle first exposed the old date formatting, and the test harness initially selected Spanish expectations for French. All six cases passed after restarting the server with the updated code and matching each catalog.
 
 ## Limits
 

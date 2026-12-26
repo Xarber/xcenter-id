@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {useConfirmDialog} from './dialog-model';
 import {useEffect,useState} from 'react';
 import {developerApi} from './developer-web';
@@ -48,7 +48,7 @@ export default function DeveloperAppAccess({id}:{id:string}){
     {access&&<><label>{accountMessage('uiAppsAllowedToReadSharedData',"Apps allowed to read shared data")}
       <select value={access.readerTrust} disabled={busy} onChange={async event=>{
         const mode=event.target.value;
-        if(mode==='any'&&!await confirmAction('Allow unsecure apps to request access to shared records? Users must still approve.'))return;
+        if(mode==='any'&&!await confirmAction(accountMessage('uiUnsecureSharingHint','Allow unsecure apps to request access to shared records? Users must still approve.')))return;
         void change({action:'reader-trust',mode});
       }}><option value="secure">{accountMessage('uiSecureApps',"Secure apps")}</option><option value="verified">{accountMessage('uiVerifiedAppsOnly',"Verified apps only")}</option><option value="any">{accountMessage('uiAllAppsIncludingUnsecureApps',"All apps, including unsecure apps")}</option></select>
     </label><label className="xc-device-option"><span>{accountMessage('uiPrivateApp',"Private app")}</span>
@@ -69,7 +69,7 @@ export default function DeveloperAppAccess({id}:{id:string}){
               <div><strong>@{name}</strong><p>{pending?accountMessage('uiAccessRequested',"Access requested"):friendNames.has(name)?accountMessage('uiFriend',"Friend"):members.has(name)?accountMessage('uiApprovedUser',"Approved user"):accountMessage('uiExactUsername',"Exact username")}</p></div>
               <div className="xc-actions">
                 {pending&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={()=>void change({action:'remove',username:name})}>{accountMessage('frDecline',"Decline")}</button>}
-                <button type="button" role="switch" aria-checked={approved} aria-label={'Allow access for @'+name}
+                <button type="button" role="switch" aria-checked={approved} aria-label={formatAccountMessage('uiAllowAccessUsername',{name})}
                   className="xc-permission-switch" disabled={busy} onClick={()=>void change({action:approved?'remove':'approve',username:name})}><span aria-hidden="true"/></button>
               </div>
             </div>;
