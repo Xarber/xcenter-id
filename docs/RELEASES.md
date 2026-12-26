@@ -248,7 +248,9 @@ This is a **strict parity** check for a paired release. An older valid desktop b
 
 On December 19 the live web revision matched the canonical 1.11.0 export of run 50170856730 attempt 2. The signed desktop feed still offered 1.9.13. The iOS and Android receipts from 50170856377 matched the pinned certificate but neither runtime had a published update. See the queue archive for details. Keep installers paired with their production revision. Recheck parity after the next authorized stable update.
 
-Web release summaries use the entire selected range as their cache identity. The browser model receives chunks of at most 4,500 UTF-16 units, including when a single release exceeds the budget. The authored fallback stays available without downloading a model on launch.
+The three highlights in What’s New pick one feature per recent version first, then fill any remaining slots. Full notes keep the original version order. The shared release history remains in English. Mobile, web and desktop localize the 1.13 and 1.14 text, including the combined fallback summary, in the six dashboard languages. Older entries without translations and raw commit descriptions keep their original wording.
+
+Web release summaries use the entire selected range and chosen language as their cache identity. The browser model receives chunks of at most 4,500 UTF-16 units, including when a single release exceeds the budget. The authored fallback stays available without downloading a model on launch.
 
 ## Partial production retries
 

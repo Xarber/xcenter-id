@@ -1,17 +1,17 @@
-import {accountMessage,formatAccountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,releaseText} from './account-locale';
 import ReleaseSummary from './ReleaseSummary.web';
 import { CalendarDays, MapPin, Compass, EyeOff, Monitor, LockKeyhole, BookOpen, Copy, HardDrive, KeyRound, Mail, ShieldCheck, Users, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import {announcementCoverage,currentRelease,releaseHistory,releaseId,releaseOverview,releaseStatus,releasesSince,type Release} from './release-info';
 import technicalNotes from './release-commits.json';
 
-const icons={calendar:CalendarDays,items:MapPin,desktop:Monitor,navigation:Compass,mail:Mail,people:Users,history:BookOpen,shield:ShieldCheck,key:KeyRound,storage:HardDrive,lock:LockKeyhole,hidden:EyeOff};
+const icons={permissions:ShieldCheck,calendar:CalendarDays,items:MapPin,desktop:Monitor,navigation:Compass,mail:Mail,people:Users,history:BookOpen,shield:ShieldCheck,key:KeyRound,storage:HardDrive,lock:LockKeyhole,hidden:EyeOff};
 const notes=technicalNotes as Record<string,{revision:string;commits:{id:string;title:string;detail:string}[]}>;
 
 function Rows({rows}:{rows:string[][]}){
   return <ul className="xc-release-rows">{rows.map(([category,title,description])=>{
     const Icon=icons[category as keyof typeof icons]??BookOpen;
-    return <li key={title+description}><Icon size={19} aria-hidden="true"/><div><strong>{title}</strong><p>{description}</p></div></li>;
+    return <li key={title+description}><Icon size={19} aria-hidden="true"/><div><strong>{releaseText(title)}</strong><p>{releaseText(description)}</p></div></li>;
   })}</ul>;
 }
 
@@ -26,8 +26,8 @@ export function ReleaseArchive({previous=null,changesOnly=false}:{previous?:stri
     </div>}
     {changesOnly&&!unseen.length&&<p>{accountMessage('uiYouReOnTheLatestVersion',"You’re on the latest version.")} <a href="/changelog">{accountMessage('uiViewAllVersions',"View all versions")}</a></p>}
     {changesOnly?unseen.map(release=><FullRelease key={releaseId(release)} release={release} showArchiveLink={false}/>):releaseHistory.map(release=><article className="xc-card xc-pad xc-release-entry" key={releaseId(release)}>
-    <h2>{release.version} · {release.title}</h2>
-    <p>{releaseStatus(release)} · <time dateTime={release.date}>{release.date}</time></p>
+    <h2>{release.version} · {releaseText(release.title)}</h2>
+    <p>{releaseText(releaseStatus(release))} · <time dateTime={release.date}>{release.date}</time></p>
     <Rows rows={releaseOverview(release)}/>
     <a href={'/changelog/'+releaseId(release)}>{accountMessage('uiFullChangelog',"Full changelog")}</a>
   </article>)}</div>;
@@ -36,10 +36,10 @@ export function ReleaseArchive({previous=null,changesOnly=false}:{previous?:stri
 export function FullRelease({release,showArchiveLink=true}:{release:Release;showArchiveLink?:boolean}){
   return <article className="xc-card xc-pad xc-release-entry">
     {showArchiveLink&&<a href="/changelog?from=settings">{accountMessage('shVersionHistory',"Version history")}</a>}
-    <h1>{release.version} · {release.title}</h1>
-    <p>{releaseStatus(release)} · <time dateTime={release.date}>{release.date}</time></p>
+    <h1>{release.version} · {releaseText(release.title)}</h1>
+    <p>{releaseText(releaseStatus(release))} · <time dateTime={release.date}>{release.date}</time></p>
     <Rows rows={release.features}/>
-    {release.fixes.length>0&&<><h2>{accountMessage('uiFixesImprovements',"Fixes & Improvements")}</h2><ul>{release.fixes.map(fix=><li key={fix}>{fix}</li>)}</ul></>}
+    {release.fixes.length>0&&<><h2>{accountMessage('uiFixesImprovements',"Fixes & Improvements")}</h2><ul>{release.fixes.map(fix=><li key={fix}>{releaseText(fix)}</li>)}</ul></>}
   </article>;
 }
 

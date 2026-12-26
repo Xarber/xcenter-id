@@ -1,3 +1,5 @@
+import {accountLocale,accountMessage,releaseText} from './account-locale.ts';
+
 type SummaryRelease={
   version:string;
   title:string;
@@ -17,15 +19,23 @@ export function summarizeReleaseRange(releases:readonly SummaryRelease[]){
   });
 }
 
-export function summaryInput(releases:readonly SummaryRelease[]){
-  return releases.map(r=>[r.version,...r.features.map(([,title,detail])=>[title,detail].filter(Boolean).join(' — ')),...r.fixes].join('\n')).join('\n\n');
+export function summaryInput(releases:readonly SummaryRelease[],locale=accountLocale()){
+  const local=(text:string)=>releaseText(text,locale);
+  return releases.map(r=>[r.version,...r.features.map(([,title,detail])=>[title,detail].filter(Boolean).map(local).join(' — ')),...r.fixes.map(local)].join('\n')).join('\n\n');
 }
 export function oneLine(value:string){
   const line=value.replace(/^[\s*•-]+/,'').replace(/\s+/g,' ').trim();
   return line.length<=180?line:line.slice(0,177).replace(/\s+\S*$/,'')+'…';
 }
-export function releaseHighlight(releases:readonly SummaryRelease[]){
+export function releaseHighlight(releases:readonly SummaryRelease[],locale=accountLocale()){
   const rows=summarizeReleaseRange(releases);
+  // A single short sentence also covers the intermediate build when users
+  // jump from the last production version. Model input still spans every release.
+  if(rows[0]?.version==='1.14.0'){
+    const key=rows.some(row=>row.version==='1.13.0')?'uiRelease14Both':'uiRelease14Short';
+    return accountMessage(key,'',locale);
+  }
+  if(rows[0]?.version==='1.13.0')return accountMessage('uiRelease13Short','',locale);
   const titles=[...new Set(rows.flatMap(r=>r.features.slice(0,1)).concat(rows.flatMap(r=>r.features.slice(1))))];
   const phrasing:Record<string,string>={
     'All your items on one map':'see your items on one map',

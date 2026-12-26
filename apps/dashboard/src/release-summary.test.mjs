@@ -43,3 +43,26 @@ test('the 1.12 fallback combines the three mini-app highlights without truncatio
   const entry=releases.find(r=>r.version==='1.12.0');
   assert.equal(releaseHighlight([entry]),'You can now see your items on one map, schedule repeating events, and link contacts to friends.');
 });
+
+import {releaseText} from './account-locale.ts';
+test('recent release strings, model input and the no-model summary follow the selected language',()=>{
+  const entries=JSON.parse(readFileSync(new URL('./release-history.json',import.meta.url),'utf8'));
+  const r=entries.filter(row=>['1.13.0','1.14.0'].includes(row.version));
+  assert.ok(r.length);
+  for(const locale of ['it-IT','es','fr-FR','de','pt-BR']){
+    for(const entry of r){
+      const labels=[entry.title,...entry.fixes,...entry.features.flatMap(row=>row.slice(1))];
+      for(const label of labels){
+        const translated=releaseText(label,locale);
+        assert.notEqual(translated,label,locale+' '+label);
+        assert.equal(releaseText(label,'en-US'),label);
+      }
+      assert.ok(summaryInput([entry],locale).includes(releaseText(entry.features[0][1],locale)));
+      assert.notEqual(releaseHighlight([entry],locale),releaseHighlight([entry],'en'));
+    }
+    const combined=releaseHighlight(r,locale);
+    assert.ok(combined.length>0&&combined.length<=180);
+    if(r.length>1)assert.notEqual(combined,releaseHighlight(r.slice(0,1),locale));
+    assert.equal(releaseText('Older text',locale),'Older text');
+  }
+});

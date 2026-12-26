@@ -1,4 +1,4 @@
-import {accountMessage,formatAccountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,releaseText,accountLanguage,accountLocale} from './account-locale';
 import {requireOptionalNativeModule} from 'expo-modules-core';
 import {useEffect} from 'react';
 import {oneLine,releaseHighlight,summaryInput} from './release-summary';
@@ -11,7 +11,7 @@ import {SafeAreaView} from 'react-native-safe-area-context';
 import {announcementCoverage,currentRelease,releaseByVersion,releaseHistory,releaseId,releaseOverview,releaseStatus,releasesSince} from './release-info';
 import technicalNotes from './release-commits.json';
 
-const icons={calendar:'calendar-outline',items:'location-outline',desktop:'desktop-outline',navigation:'compass-outline',mail:'mail-outline',people:'people-outline',history:'book-outline',shield:'shield-checkmark-outline',key:'key-outline',storage:'server-outline',lock:'lock-closed-outline',hidden:'eye-off-outline'} as const;
+const icons={permissions:'shield-checkmark-outline',calendar:'calendar-outline',items:'location-outline',desktop:'desktop-outline',navigation:'compass-outline',mail:'mail-outline',people:'people-outline',history:'book-outline',shield:'shield-checkmark-outline',key:'key-outline',storage:'server-outline',lock:'lock-closed-outline',hidden:'eye-off-outline'} as const;
 const notes=technicalNotes as Record<string,{revision:string;commits:{id:string;title:string;detail:string}[]}>;
 
 export default function ReleaseNotes({mode,rows,previous,colors,developer,close,open,back}:{
@@ -25,7 +25,7 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
   const archive=mode==='history';
   const changes=mode==='changes';
   const unseen=releasesSince(previous);
-  const input=summaryInput(unseen);
+  const input=unseen.length?'Write the summary in '+accountLanguage(accountLocale())+'.\n'+summaryInput(unseen):'';
   const [generated,setGenerated]=useState({input:'',line:''});
   const summary=generated.input===input&&generated.line||releaseHighlight(unseen);
   const coverage=announcementCoverage(previous,rows);
@@ -46,8 +46,8 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
   function entries(items:string[][]){
     return items.map(([category,title,description])=><View key={title+description} style={{flexDirection:'row',gap:10}}>
       <Ionicons name={icons[category as keyof typeof icons]??'book-outline'} size={20} color={colors.accent}/>
-      <View style={{flex:1,gap:3}}><Text style={{color:colors.ink,fontWeight:'700'}}>{title}</Text>
-        <Text style={{color:colors.muted}}>{description}</Text></View>
+      <View style={{flex:1,gap:3}}><Text style={{color:colors.ink,fontWeight:'700'}}>{releaseText(title)}</Text>
+        <Text style={{color:colors.muted}}>{releaseText(description)}</Text></View>
     </View>);
   }
   function copyId(id:string){
@@ -62,7 +62,7 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
     {button(showSummary?accountMessage('uiHideUpdateSummary',"Hide update summary"):previous?formatAccountMessage('uiSummarizeChangesSinceVersion',{version:previous}):accountMessage('uiShowUpdateSummary',"Show update summary"),()=>setShowSummary(value=>!value))}
     {showSummary&&<Text style={{color:colors.ink}}>{summary}</Text>}
   </View>;
-  const title=latest?formatAccountMessage('uiWhatsNewVersion',{version:currentRelease.version}):archive?accountMessage('shVersionHistory',"Version history"):changes?(previous?formatAccountMessage('uiChangesSincePrevious',{version:previous}):formatAccountMessage('uiWhatsNewVersion',{version:currentRelease.version})):release?.version+' · '+release?.title;
+  const title=latest?formatAccountMessage('uiWhatsNewVersion',{version:currentRelease.version}):archive?accountMessage('shVersionHistory',"Version history"):changes?(previous?formatAccountMessage('uiChangesSincePrevious',{version:previous}):formatAccountMessage('uiWhatsNewVersion',{version:currentRelease.version})):release?.version+' · '+releaseText(release?.title??'');
   if(!mode||(!archive&&!changes&&!release)||(technical&&!details))return null;
   return <Modal visible onRequestClose={latest||archive?close:back} presentationStyle={latest?'pageSheet':'fullScreen'}>
     <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
@@ -83,21 +83,21 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
           <Text style={{color:colors.muted}}>{summary}</Text>
         </View>}{button(accountMessage('uiReadAllChanges',"Read all changes"),()=>open('changes'))}{button(accountMessage('naDone',"Done"),close)}</>:
           changes?<>{button(accountMessage('shBack',"Back"),back)}{summaryPanel}{unseen.map(item=><View key={releaseId(item)} style={{gap:10}}>
-            <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {item.title}</Text>
+            <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {releaseText(item.title)}</Text>
             {entries(item.features)}
-            {item.fixes.map(fix=><Text key={fix} style={{color:colors.muted}}>{fix}</Text>)}
+            {item.fixes.map(fix=><Text key={fix} style={{color:colors.muted}}>{releaseText(fix)}</Text>)}
           </View>)}</>:
           archive?<>{button(accountMessage('shBack',"Back"),back)}{summaryPanel}{previous&&unseen.length>0&&button(formatAccountMessage('uiChangesSincePrevious',{version:previous}),()=>open('changes'))}{releaseHistory.map(item=><View key={releaseId(item)} style={{gap:10,paddingTop:16,borderTopWidth:1,borderColor:colors.line}}>
-            <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {item.title}</Text>
-            <Text style={{color:colors.muted}}>{releaseStatus(item)} · {item.date}</Text>
+            <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {releaseText(item.title)}</Text>
+            <Text style={{color:colors.muted}}>{releaseText(releaseStatus(item))} · {item.date}</Text>
             {entries(releaseOverview(item))}
             {button(formatAccountMessage('uiFullChangesVersion',{version:item.version}),()=>open(releaseId(item)))}
           </View>)}</>:
           release&&<>{button(accountMessage('shBack',"Back"),back)}
-            <Text style={{color:colors.muted}}>{releaseStatus(release)} · {release.date}</Text>
+            <Text style={{color:colors.muted}}>{releaseText(releaseStatus(release))} · {release.date}</Text>
             {entries(release.features)}
             {release.fixes.length>0&&<><Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{accountMessage('uiFixesImprovements',"Fixes & Improvements")}</Text>
-              {release.fixes.map(fix=><Text key={fix} style={{color:colors.muted}}>{fix}</Text>)}</>}
+              {release.fixes.map(fix=><Text key={fix} style={{color:colors.muted}}>{releaseText(fix)}</Text>)}</>}
             {developer&&button(accountMessage('uiDeveloperNotes',"Developer notes"),()=>setTechnicalVersion(technical?null:releaseId(release)))}
             {details&&<>
               <Text style={{color:colors.muted}}>{accountMessage('uiDeveloperHistoryHint',"Source commits, summaries and identifiers for this version.")}</Text>

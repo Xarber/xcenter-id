@@ -63,6 +63,9 @@ export function announcementCoverage(previous:string|null,rows:readonly (readonl
 export function releaseAnnouncement(previous:string|null){
   const unseen=releasesSince(previous);
   if(unseen.length<=1)return unseen.flatMap(releaseOverview);
-  const features=unseen.flatMap(release=>release.features);
-  return features.length ? features.slice(0,3) : releaseOverview(currentRelease);
+  // Give skipped versions a chance to appear even when the most recent
+  // release has three new features of its own.
+  const highlights=unseen.flatMap(release=>release.features.slice(0,1));
+  if(!highlights.length)return releaseOverview(currentRelease);
+  return highlights.concat(unseen.flatMap(release=>release.features.slice(1))).slice(0,3);
 }

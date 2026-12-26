@@ -9892,3 +9892,8 @@ The simulator recovered, then the job history request failed twice before signin
 ### 26 December 2026 · AUTHN-366 · Container and permission load
 
 `c767871` and `48a142c` reduced repeated access checks, icon work and repeated account preference queries. 27 full budgets, 14,400 requests with zero errors, and all 11 constrained Linux smoke suites passed. See the [capacity report](reports/capacity-2026-12-26.md) for before and after results and scope.
+
+### 26 December 2026 · Calendar and release notes
+
+- **AUTHN-365 · In Progress.** `1843e68` adds legacy sync depth compatibility after a reproduced 400 in the loopback client. All 38 targeted DAV cases and two-way Calendar and Contacts requests from ephemeral macOS Foundation sessions passed. The iPhone still needs its own post-deployment check. See [the queue report](reports/queue-2026-12-25.md).
+- **AUTHN-317 / 353 / 364 · In Progress.** One feature per skipped version is considered before adding more highlights. Recent changelog titles, fixes and fallback summaries follow the account language. The earlier build remains an unreleased candidate pending its successor.
