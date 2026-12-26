@@ -1,6 +1,7 @@
 import {aliasAddress,mailboxHost,maskedHost,identityDomain} from './service-domains.mjs';
 import {matchAdminQuery} from './admin-search.mjs';
 import {mailFolderLabels} from './mail-folder-labels.mjs';
+import {createMailPreviewCache} from './mail-preview-cache.mjs';
 import { createCipheriv, createDecipheriv, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { simpleParser } from 'mailparser';
@@ -102,6 +103,7 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
     JOIN mail_items m ON m.id=i.id WHERE i.owner=? AND m.folder=? ORDER BY m.uid LIMIT 1000`);
   const setFlags=db.prepare('UPDATE mail_items SET flags=? WHERE id=? AND EXISTS(SELECT 1 FROM inbox i WHERE i.id=mail_items.id AND i.owner=?)');
   const get = db.prepare('SELECT * FROM inbox WHERE owner=? AND id=?');
+  const previews=createMailPreviewCache();
 
   const legacyPremiumName=db.prepare('SELECT 1 FROM premium_aliases WHERE id=? UNION SELECT 1 FROM revoked_premium_aliases WHERE id=?');
   function resolveRecipient(value) {
@@ -342,6 +344,10 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
       }).deleted;
     },
     retrieve,
+    preview(owner,id){
+      const raw=retrieve(owner,id);
+      return raw?previews.read(owner,id,raw):null;
+    },
     messageState(owner,id){
       const row=db.prepare('SELECT i.id,i.received,i.size,m.folder,m.flags FROM inbox i JOIN mail_items m ON m.id=i.id WHERE i.owner=? AND i.id=?').get(owner,id);
       return row?{...row,folder:labels.display(owner,row.folder),flags:JSON.parse(row.flags)}:null;
@@ -441,6 +447,6 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
       const id=deliver(owner,raw,trust,received);if(!id)return false;
       return db.prepare('UPDATE mail_items SET folder=?,flags=? WHERE id=? RETURNING uid').get(labels.stored(owner,folder),JSON.stringify(flags),id).uid;
     });},
-    close() { accounts.close(); db.close(); },
+    close() { previews.close(); accounts.close(); db.close(); },
   };
 }

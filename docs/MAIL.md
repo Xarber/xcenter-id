@@ -13,6 +13,8 @@ X-Center ID reserves a lowercase username at signup. Provisioning a usable addre
 
 The delivery index starts with the owner, then the received time and message ID in page order. The API checks the requested folder by message ID. A mailbox page reads all folder counts and flags for that owner in one bounded query, including empty custom folders. The existing limit is 1,000 messages or 64 MiB per owner. The first open after upgrading restores missing IMAP UIDs from legacy deliveries once, in a transaction. Reopening retains both UIDVALIDITY and UIDNEXT. The old index can coexist with the new one during rollback. Allow space to create the new index when staging.
 
+The API rechecks ownership, authenticates the current envelope and hashes the message before reusing a MIME preview. A two-minute in-process cache stores parsed fields and bounded search text in encrypted envelopes under an ephemeral key. It has a limit of 4,096 entries and 8 MiB of encoded envelopes. Large entries are skipped. The cache never contains attachments, authorization decisions, sender trust, folders or flags. Those mutable properties stay in the database. Eviction or a restart simply causes a fresh parse. Searches yield to other requests between groups of messages.
+
 ## Observed routing on 16 November 2026
 
 The apex xcenter.it MX records point to iCloud. The mail, hme and management subdomains were CNAMEs to the existing X-Center address and did not publish separate MX records. A public TCP connection to mail.xcenter.it port 25 was refused before deployment. The root MX must keep serving existing mail until the complete recipient inventory and a tested coexistence or migration plan are approved.
