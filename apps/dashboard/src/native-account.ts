@@ -11,6 +11,7 @@ export function setNativeOfflineSession(session:typeof accountCache,offline=fals
 }
 export function nativeOffline(){return offlineMode;}
 import {
+  canceledNativeSession,
   nativeCallbackURL,
   parseNativeCallback,
   publicCallbackScheme,
@@ -129,6 +130,7 @@ export async function nativePasskeySession(
   const callback=parseNativeCallback(
     result.url,'session',callbackScheme
   );
+  if(canceledNativeSession(callback,state))return null;
   const code=callback?.searchParams.get('code');
 
   if(!callback||

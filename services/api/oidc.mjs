@@ -26,6 +26,7 @@ const trustedPermissions={
   [manageScope]:['Manage account settings','Read linked app permissions, turn off optional grants, and change which parts of your profile are public.'],
 };
 const trustedScopes=Object.keys(trustedPermissions);
+const userCanceled={error:'access_denied',error_description:'The user declined.'};
 const sensitiveScopes=['tracked_write','tracked_read_all','tracked_write_all',manageScope,'files_write','calendars_write','contacts_write'];
 const accountPermissions = ['profile','app_data','email','age_range','friends','offline_access',...fileScopes,...trustedScopes];
 
@@ -49,6 +50,30 @@ function pageHeaders(callbackOrigin = '', scriptNonce = '') {
 
 export function html(res, content, status = 200, callbackOrigin = '', consent = false, scriptNonce = '') {
   res.writeHead(status, pageHeaders(callbackOrigin, scriptNonce)).end(page(content, consent));
+}
+
+// Only offer a manual handoff for a browser cancellation that the provider
+// has already completed and redirected. Never build a callback from form data.
+async function cancellationReturn(ctx,next){
+  await next();
+  if(ctx.status!==303||ctx.oidc?.route!=='resume'||!ctx.get('accept').includes('text/html'))return;
+  const {client,params,provider}=ctx.oidc;
+  if(!client?.redirectUris.includes(params?.redirect_uri))return;
+  const target=URL.parse(ctx.response.get('location'));
+  const registered=new URL(params.redirect_uri);
+  if(!target||target.origin!==registered.origin||target.pathname!==registered.pathname||
+      !['https:','http:'].includes(target.protocol)||target.username||target.password||target.hash)return;
+  const result=target.searchParams;
+  if(result.get('error')!==userCanceled.error||result.get('error_description')!==userCanceled.error_description||
+      result.get('iss')!==provider.issuer||result.get('state')!==(params.state??null)||
+      ['code','access_token','id_token'].some(key=>result.has(key))||
+      ['error','error_description','iss','state'].some(key=>result.getAll(key).length>1))return;
+  // Keep the 303 and Location intact, including for browsers without JS.
+  // Only clients displaying the redirect body see the recovery link.
+  ctx.set(pageHeaders());
+  ctx.set('Referrer-Policy','no-referrer');
+  ctx.body=page(`<h1>Authorization canceled</h1>
+    <a class="action" rel="noreferrer" href="${escape(target.href)}">Return to app</a>`,true);
 }
 
 function page(content, consent = false) {
@@ -402,6 +427,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
   });
   // Only the loopback-bound application receives requests from the trusted reverse proxy.
   provider.proxy = true;
+  provider.use(cancellationReturn);
   const sandboxEvents=new Map();
   function sandboxEvent(ctx,event){
     const client=ctx.oidc.client?.clientId;
@@ -445,7 +471,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     let details;
     try { details = nativeDeviceCode??(remote?await provider.Interaction.find(remote.uid):await provider.interactionDetails(req,res)); }
     catch { return render(res, '<h1>Sign-in request expired</h1><p>Return to the app and start again.</p>', 400); }
-    if(!details||!remote&&!nativeDeviceCode&&path!=='/interaction/'+details.uid)return unavailable();
+    if(!details||details.result?.error||!remote&&!nativeDeviceCode&&path!=='/interaction/'+details.uid)return unavailable();
     const device=!!(details.deviceCode||nativeDeviceCode);
     const activeAccount=()=>native?(native.current()?native.active:null):
       ((remote||device)&&accounts.deviceBrowserSession?.(req,remote?path:undefined))||accounts.current(req);
@@ -474,7 +500,8 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       remote.result=result.error?result:{login:{accountId:active.owner,ts:Math.floor(active.created/1000),remember:false},...result};
       if(native)return native.respond({approved:!result.error});
       if(nativeDevice)return returnToNativeReview(res,nativeDevice.callbackScheme);
-      return render(res,(result.error?'<h1>Request declined</h1>':'<h1>App sign-in approved</h1><p>Return to the device where you started.</p>')+
+      if(result.error)return redirect('/devices');
+      return render(res,'<h1>App sign-in approved</h1><p>Return to the device where you started.</p>'+
         '<a class="action" href="/devices">Done</a>',200,'',true);
     };
     const found = await provider.Client.find(params.client_id);
@@ -523,6 +550,17 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const reviewProof=remote&&active&&createHmac('sha256',storageKey)
       .update(JSON.stringify(['qr-review',remote.key,active.owner,active.hash])).digest('base64url');
     const existingApproval=!delegated&&approvals.forInteraction(details.uid);
+    // The initiating browser may cancel before a user has signed in, including
+    // while showing a QR code. A scanner cannot redirect the initiating app.
+    if(!delegated&&query.get('cancel')==='1'){
+      if(method!=='POST'||req.headers.origin!==issuer)return render(res,'<h1>Could not verify the request</h1>',403);
+      const input=await form(req).catch(()=>null);
+      if(!input||input.getAll('action').length!==1||input.get('action')!=='deny')return render(res,'<h1>Invalid request</h1>',400);
+      const pending=approvals.forInteraction(details.uid);
+      if(pending?.processing||pending?.result)return unavailable();
+      if(pending)approvals.remove(pending);
+      return finish(userCanceled,{mergeWithLastSubmission:false});
+    }
     if(!remote&&query.get('qr')==='info'&&req.method==='GET'){
       return approvalJson(res,{name:title,icon:brand?.iconUrl??null,canApproveRemotely:!device&&!!callbackOrigin});
     }
@@ -646,9 +684,9 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
         }
       } catch { return render(res,'<h1>Invalid request</h1>',400); }
       if(remote&&(!native&&input.get('review_proof')!==reviewProof||!approvals.pending(remote)))return render(res,'<h1>Approval could not be confirmed</h1><p>Start again from the original device.</p>',409,callbackOrigin,true);
-      if(remote&&!['approve','deny'].includes(input.get('action')))return render(res,'<h1>Choose how to proceed</h1>',422);
-      if (input.get('action') !== 'approve') {
-        await finish({ error:'access_denied', error_description:'The user declined.' },{mergeWithLastSubmission:false});
+      if(input.getAll('action').length!==1||!['approve','deny'].includes(input.get('action')))return render(res,'<h1>Choose how to proceed</h1>',422);
+      if (input.get('action') === 'deny') {
+        await finish(userCanceled,{mergeWithLastSubmission:false});
         return;
       }
       if (prompt.name !== 'consent' || !delegated&&details.session?.accountId !== active.owner || activeAccount()?.owner!==active.owner || !canUse(active.owner,client.client_id)) {

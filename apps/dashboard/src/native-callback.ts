@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {nativeReturn} from './authorization-route.ts';
 
 export const legacyCallbackScheme='authnjs-dashboard' as const;
 export const publicCallbackScheme='xcenter-id' as const;
@@ -36,6 +37,20 @@ export function nativeCallbackURL(
     throw new Error('Invalid authentication callback.');
 
   return scheme+'://'+route;
+}
+
+export function nativeSessionCancellation(continuation:string|null):string|null{
+  if(!continuation||!nativeReturn.test(continuation))return null;
+  const params=new URLSearchParams(continuation.slice(continuation.indexOf('?')+1));
+  const scheme=params.get('callback_scheme')??defaultCallbackScheme;
+  const state=params.get('state');
+  if(!state||!isNativeCallbackScheme(scheme))return null;
+  return nativeCallbackURL('session',scheme)+'?'+new URLSearchParams({error:'access_denied',state});
+}
+
+export function canceledNativeSession(callback:URL|null,state:string){
+  return callback?.searchParams.get('state')===state&&callback.searchParams.get('error')==='access_denied'&&
+    [...callback.searchParams.keys()].length===2;
 }
 
 export function parseNativeCallback(

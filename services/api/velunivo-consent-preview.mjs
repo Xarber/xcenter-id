@@ -1,4 +1,5 @@
 import * as oidc from 'openid-client';
+import { appSignInResult } from './app-signin-result.mjs';
 
 const host='https://consent-test.xcenter.it';
 const callback=host+'/callback';
@@ -45,10 +46,12 @@ export function createConsentTest({issuer,clientId,secret}){
     if(url.pathname!=='/callback')return page(res,404,'Page unavailable',back);
     const ticket=req.headers.cookie?.split(';').map(part=>part.trim()).find(part=>part.startsWith(cookieName+'='))?.slice(cookieName.length+1);
     const flow=flows.get(ticket);
-    if(!flow||flow.expires<=Date.now()||url.searchParams.get('state')!==flow.state)return page(res,400,'Sign-in expired',back);
+    const result=appSignInResult(url.searchParams,flow,issuer);
+    if(result==='invalid')return page(res,400,'Sign-in expired',back);
     flows.delete(ticket);
     res.setHeader('Set-Cookie',cookieName+'=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0');
-    if(url.searchParams.has('error'))return page(res,200,'Authorization ended',back);
+    if(result==='canceled')return res.writeHead(303,{...headers,Location:'/'}).end();
+    if(result==='failed')return page(res,400,'Sign-in failed',back);
     await oidc.authorizationCodeGrant(await discover(),url,{
       pkceCodeVerifier:flow.pkce,expectedState:flow.state,expectedNonce:flow.nonce,idTokenExpected:true,
     });

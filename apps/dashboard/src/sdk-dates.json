@@ -33,7 +33,7 @@
   },
   "complete-sign-in": {
     "added": "2026-11-25",
-    "updated": "2026-11-25"
+    "updated": "2026-12-26"
   },
   "refresh": {
     "added": "2026-11-25",
@@ -61,11 +61,11 @@
   },
   "expo-oauth": {
     "added": "2026-11-25",
-    "updated": "2026-11-26"
+    "updated": "2026-12-26"
   },
   "authorize-native": {
     "added": "2026-11-25",
-    "updated": "2026-11-26"
+    "updated": "2026-12-26"
   },
   "swift-browser-sign-in": {
     "added": "2026-11-25",
@@ -253,7 +253,7 @@
   },
   "account-overview": {
     "added": "2026-11-25",
-    "updated": "2026-11-25"
+    "updated": "2026-12-26"
   },
   "web-account-overview": {
     "added": "2026-11-25",
@@ -261,7 +261,7 @@
   },
   "registered-app-sign-in": {
     "added": "2026-11-25",
-    "updated": "2026-11-26"
+    "updated": "2026-12-26"
   },
   "account-entry": {
     "added": "2026-11-25",

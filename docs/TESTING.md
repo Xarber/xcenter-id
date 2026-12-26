@@ -4,6 +4,10 @@
 
 Use Node 24 and install dependencies with `npm ci` in both `services/api` and `apps/dashboard`. Run `npm test` in each package. The API suite uses temporary SQLite stores and loopback services. Run `npm run typecheck` and `npx expo install --check` in the dashboard. Run `python3 scripts/validate-uads.py` from the repo root with the CI-pinned version of `jsonschema`. See `.github/workflows/uads-quality.yml` for the source checks and dependency audits.
 
+## Authorization transitions
+
+From the repository root, run `python3 apps/dashboard/scripts/check-authorization-web.py PATH_TO_PREPARED_WEB_EXPORT --browser PATH_TO_CHROMIUM` with the existing Playwright environment. Optional `--captures DIRECTORY` saves isolated loading screens. The fixture pauses the entry script and session response separately, watches for Home elements, and checks consent and cancellation destinations. It uses synthetic browser data including a simulated passkey response. Run `node --test services/api/device-flow.test.mjs services/api/app-signin-result.test.mjs` separately to exercise the issuer and built-in callback handling.
+
 ## Isolated capacity checks
 
 Use `node scripts/measure-capacity.mjs --check --permissions` from `services/api` to validate an account's full grant list, one app in both directions, eligible cross-app publishers and Files with 20 nonempty app containers across 10,000 registrations. The Files case checks the distinct icons and sizes, and denies browsing or management of the private records including for a developer with no record-visibility opt-in. The same `--check` flag works with `--app-records` and `--app-writes` in separate runs. Each full series must contain exactly the expected scenarios at the target concurrency, with zero errors and the limits in `config/performance-budgets.json`. Use `--smoke` instead of `--check` for short correctness tests in CI.

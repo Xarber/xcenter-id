@@ -108,7 +108,7 @@ export default function DeviceSignIn({token,colors,openReview,active}: {token:st
 export function NativeDeviceReview({review,token,colors,close}:{review:DeviceReview;token:string;colors:ReviewColors;close:()=>void}){
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
-  const [resolved,setResolved]=useState<boolean|null>(null);
+  const [approved,setApproved]=useState(false);
   const submitting=useRef(false);
   async function decide(decision:DeviceDecision){
     if(submitting.current)return;
@@ -117,14 +117,16 @@ export function NativeDeviceReview({review,token,colors,close}:{review:DeviceRev
     setStatus('');
     try{
       const result=await nativeRequest('device/review',token,{...decision,review:review.review});
-      setResolved(result.approved);
+      if(result.approved===false){close();return;}
+      if(result.approved!==true)throw new Error(accountMessage('uiCouldNotCompleteThisRequest',"Could not complete this request."));
+      setApproved(true);
     }catch(error){setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotCompleteThisRequest',"Could not complete this request."));}
     finally{submitting.current=false;setBusy(false);}
   }
-  if(resolved===null)return <DeviceApprovalReview review={review} colors={colors} busy={busy} error={status} decide={value=>void decide(value)}/>;
+  if(!approved)return <DeviceApprovalReview review={review} colors={colors} busy={busy} error={status} decide={value=>void decide(value)}/>;
   return <View style={{gap:14}}>
-    <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700',fontSize:22}}>{resolved?accountMessage('uiSignInApproved',"Sign-in approved"):accountMessage('uiSignInDeclined',"Sign-in declined")}</Text>
-    {resolved&&<Text style={{color:colors.muted}}>{accountMessage('uiReturnToTheDeviceWhereYouStarted',"Return to the device where you started.")}</Text>}
+    <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700',fontSize:22}}>{accountMessage('uiSignInApproved',"Sign-in approved")}</Text>
+    <Text style={{color:colors.muted}}>{accountMessage('uiReturnToTheDeviceWhereYouStarted',"Return to the device where you started.")}</Text>
     <Pressable accessibilityRole="button" onPress={close} style={{minHeight:44,justifyContent:'center'}}>
       <Text style={{color:colors.accent,fontWeight:'700'}}>{accountMessage('naDone',"Done")}</Text>
     </Pressable>

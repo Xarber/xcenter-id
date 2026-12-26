@@ -8,6 +8,8 @@ The Expo package exposes AccountOverview, AccountEntry, RegisteredAppSignIn and 
 
 A backend must retain the login transaction before opening authorization, validate the token audience and stored nonce, and map users by issuer and subject. A client-supplied nonce at completion does not prove that the backend initiated the flow. Public native clients additionally depend on the actual app's verified Universal Links or Android App Links. A copied client ID or matching display name does not establish that ownership.
 
+Handle cancellation in the original app. Validate the callback against the pending attempt, including its state and issuer. On a user denial, clear that attempt, dismiss the sign-in sheet or replace the callback page with the saved app screen. Use an app-owned route stored before sign-in. Never follow a return URL from the callback. Keep existing sessions and grants, skip token exchange and do not restart authorization automatically.
+
 The installed **Integrate X-Center ID** skill and its repository source under `skills/integrate-xcenter-id` describe portal setup and the host integration decisions. An independent review verified that the instructions reject copied client identities and unsafe backend completion. Browser QA verified that app B cannot redeem app A's authorization code, a code cannot be reused, and an admin restriction makes a registered app unavailable. Actual OS callback ownership still requires testing the installed app.
 
 

@@ -1,6 +1,7 @@
 import {accountMessage,formatAccountMessage} from './account-locale';
 import {ArrowLeft, QrCode} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
+import {nativeSessionCancellation} from './native-callback';
 
 export type SignInApp = {name:string;icon:string|null;canApproveRemotely:boolean};
 export const isDesktopDashboard = /\bXCenterIDDesktop\//.test(navigator.userAgent);
@@ -36,7 +37,13 @@ export default function SignInQr({continuation,back,browser}:{continuation:strin
         const state=response.ok?(await response.json()).state:response.status===400?'expired':null;
         if(request.signal.aborted)return;
         if(state==='ready'){finish.current?.requestSubmit();return;}
-        if(state==='denied'){setMessage(accountMessage('uiSignInWasDeclinedOnTheOtherDevice',"Sign-in was declined on the other device."));return;}
+        if(state==='denied'){
+          const target=nativeSessionCancellation(continuation);
+          if(target)window.location.replace(target);
+          else if(browserMode)back();
+          else setMessage(accountMessage('uiSignInWasDeclinedOnTheOtherDevice',"Sign-in was declined on the other device."));
+          return;
+        }
         if(state==='expired'){setMessage(accountMessage('uiSignInRequestExpired',"This request expired. Start a new request to try again."));return;}
       }catch{if(request.signal.aborted)return;}
       timer=setTimeout(()=>void poll(expires),1800);

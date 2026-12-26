@@ -21,7 +21,9 @@ import {FileViewMemory} from './file-view-memory';
 import DesktopEnrollment from './DesktopEnrollment.web';
 import {desktopAddPasskey} from './desktop-approval.web';
 import ContainerPreferences from './ContainerPreferences.web';
-import Skeleton,{skeletonKind} from './Skeleton.web';
+import Skeleton,{AuthorizationSkeleton,skeletonKind} from './Skeleton.web';
+import {interactionReturn,isAuthorization,nativeReturn} from './authorization-route';
+import {nativeSessionCancellation} from './native-callback';
 import {
   dashboardRoute,cachedDashboardRoute,sameNestedRoute,routeKey,
   addAccountHref,cancelAddAccount,
@@ -210,6 +212,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
   const [qr,setQr]=useState(new URLSearchParams(window.location.search).get('qr')==='1');
   const [app,setApp]=useState<SignInApp|null>(null);
   const appPath=continuation?.startsWith('/interaction/')?continuation:null;
+  const nativeCancel=nativeSessionCancellation(continuation);
   useEffect(()=>{
     if(!appPath)return;
     const request=new AbortController();
@@ -350,6 +353,12 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
           <QrCode size={18}/> {accountMessage('shOtherDevice','Sign in on another device')}
         </button>}
         </>}
+        {appPath&&app&&<form method="post" action={appPath+'?cancel=1'} onSubmit={()=>autofill.current?.abort()}>
+          <button className="xc-button xc-secondary xc-full" name="action" value="deny" disabled={busy}>
+            {accountMessage('cancel','Cancel')}
+          </button>
+        </form>}
+        {nativeCancel&&!busy&&<a href={nativeCancel} className="xc-button xc-secondary xc-full" onClick={()=>autofill.current?.abort()}>{accountMessage('cancel','Cancel')}</a>}
       </div>
     </div>
     </div>
@@ -640,13 +649,12 @@ function AccountWebApp(){
   const mailRoute=/^mail\/[0-9a-f-]{36}$/.test(path);
   const next=path==='native-session'||path==='reauth'?window.location.pathname+window.location.search:
     new URLSearchParams(window.location.search).get('continue')??(friendReturn||(backupRoute||permissionRoute||mailRoute||profileSection?'/'+path:''));
-  const nativeReturn=/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}(?:&callback_scheme=(?:authnjs-dashboard|xcenter-id))?$/;
   const finderContinuation=/^\/files#finder-approval=[A-Za-z0-9_-]{43}(?:&account=[a-z0-9._-]{3,24})?(?:&callback_scheme=(?:authnjs-dashboard|xcenter-id))?$/;
   const finderTicket=path==='files'?new URLSearchParams(window.location.hash.slice(1)).get('finder-approval'):null;
   const finderAccount=path==='files'?new URLSearchParams(window.location.hash.slice(1)).get('account'):null;
   const fileContinuation=/^\/files(?:\?(?:folder=[0-9a-f-]{36}(?:&new=secure)?|new=secure))?$/;
   const fileDestination=path==='files'?window.location.pathname+window.location.search:'';
-  const continuation=/^\/friends#invite=(?:[A-Za-z2-9]{10}|[A-Za-z0-9_-]{32})$/.test(next)||/^\/profile\/(?:visibility|username|developer)$/.test(next)||/^\/reauth\?request=[A-Za-z0-9_-]{43}$/.test(next)||/^\/interaction\/[A-Za-z0-9_-]{10,160}$/.test(next)||/^\/(?:app-approval|account-approval)\/[A-Za-z0-9_-]{43}$/.test(next)||/^\/apps\/[A-Za-z0-9_-]{1,100}\/backups$/.test(next)||nativeReturn.test(next)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(next)||/^\/mail\/[0-9a-f-]{36}$/.test(next)||fileContinuation.test(next)||finderContinuation.test(next)?next:finderTicket&&finderContinuation.test('/files'+window.location.hash)?'/files'+window.location.hash:fileContinuation.test(fileDestination)?fileDestination:null;
+  const continuation=/^\/friends#invite=(?:[A-Za-z2-9]{10}|[A-Za-z0-9_-]{32})$/.test(next)||/^\/profile\/(?:visibility|username|developer)$/.test(next)||/^\/reauth\?request=[A-Za-z0-9_-]{43}$/.test(next)||interactionReturn.test(next)||/^\/apps\/[A-Za-z0-9_-]{1,100}\/backups$/.test(next)||nativeReturn.test(next)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(next)||/^\/mail\/[0-9a-f-]{36}$/.test(next)||fileContinuation.test(next)||finderContinuation.test(next)?next:finderTicket&&finderContinuation.test('/files'+window.location.hash)?'/files'+window.location.hash:fileContinuation.test(fileDestination)?fileDestination:null;
   const [emailToken,setEmailToken]=useState(()=>new URLSearchParams(window.location.hash.slice(1)).get('verify-email'));
   useEffect(()=>{
     const update=()=>setEmailToken(new URLSearchParams(window.location.hash.slice(1)).get('verify-email'));
@@ -656,10 +664,18 @@ function AccountWebApp(){
   const emailConfirmation=useRef<string|null>(null);
   const codeSubmission=useRef(false);
   const authDestination=emailToken?'/profile'+window.location.hash:continuation??'/dashboard';
+  const authorizing=!emailToken&&isAuthorization(window.location.pathname,next);
+  const resume=!adding&&!locked&&!!account?.profile&&!!continuation&&
+    (['','signin','signup','dashboard'].includes(path)||authorizing&&path==='profile');
+  const [returningToApp,setReturningToApp]=useState(false);
+  function continueSignIn(){
+    if(authorizing)setReturningToApp(true);
+    window.location.replace(authDestination);
+  }
   function accountIdentity(value:Account|null|undefined){return value?.id??value?.profile?.username??null;}
   async function load(){return loadSession();}
   async function loadSession(signal?:AbortSignal){
-    const result=await api('me',undefined,'GET',signal);
+    const result=await api('me',undefined,'GET',signal,authorizing);
     if(signal?.aborted)throw signal.reason;
 
     selectOfflineVaultOwner(!result.locked&&result.account?.profile?result.account.id:undefined,result.sessionExpiresAt);
@@ -959,8 +975,8 @@ function AccountWebApp(){
   },[account,locked,path,continuation,emailToken,signInAction]);
 
   useEffect(()=>{
-    if(!adding&&account?.profile&&continuation&&['','signin','signup','dashboard'].includes(path)) window.location.replace(authDestination);
-  },[adding,account?.profile,continuation,path,authDestination]);
+    if(resume)window.location.replace(authDestination);
+  },[resume,authDestination]);
 
   async function passkey(mode:'signup'|'login'|'add',value?:string){
     if(mode==='add'&&isDesktopDashboard){const key=await desktopAddPasskey();await load();return key as NamedPasskey;}
@@ -973,12 +989,15 @@ function AccountWebApp(){
       throw error;
     }
     if(mode==='login')await reconcileLoginPasskeys(response.id);
-    await load();
+    // Authorization already has a validated destination. Loading the dashboard
+    // here used to race its session effect against the passkey redirect.
+    if(mode==='add'||!authorizing)await load();
     return result.passkey as NamedPasskey;
   }
   function login(mode:'signup'|'login',value?:string){
     setNotice('');setSignInAction(mode==='signup'?'signup':value?'username-passkey':'passkey');
     void passkey(mode,value).then(()=>{
+      if(mode==='login'&&authorizing)return continueSignIn();
       const target=mode==='signup'?'/profile':(emailToken?'/profile':'/dashboard');
       window.location.assign(target+(continuation?'?continue='+encodeURIComponent(continuation):'')+window.location.hash);
     }).catch(error=>setNotice(error?.name==='NotAllowedError'?accountMessage('shPasskeyCanceled','The passkey request was canceled. Try again when ready.'):localizedProblem(error?.message??accountMessage('shSignInFailed','Sign-in could not be completed.'))))
@@ -993,14 +1012,14 @@ function AccountWebApp(){
   async function checkIncoming(ticket:string,signal:AbortSignal){
     const result=await api('login/incoming/check',{ticket,addAccount:adding},'POST',signal);
     if(result.pending||signal.aborted)return false;
-    window.location.replace(authDestination);
+    continueSignIn();
     return true;
   }
   function submitCode(ticket:string,code:string){
     if(codeSubmission.current)return;
     codeSubmission.current=true;
     setSignInAction('code');setNotice('');
-    void api('login/code',{ticket,code,addAccount:adding}).then(()=>window.location.replace(authDestination))
+    void api('login/code',{ticket,code,addAccount:adding}).then(continueSignIn)
       .catch(error=>setNotice(localizedProblem(error.message))).finally(()=>{codeSubmission.current=false;setSignInAction(null);});
   }
   const startupPanels=<>{intro&&<Intro close={dismissIntro}/>}
@@ -1044,6 +1063,8 @@ function AccountWebApp(){
   if(path==='reauth'&&desktopFolderTicket&&desktopFolderProof&&/^[A-Za-z0-9_-]{43}$/.test(desktopFolderTicket)&&/^[A-Za-z0-9_-]{43}$/.test(desktopFolderProof))return <FinderApproval ticket={desktopFolderTicket} proof={desktopFolderProof}/>;
   if(path==='reauth'&&nativeConfirmation)return <main className="xc-setup"><Logo href="/"/><Reauthenticate request={nativeConfirmation}/></main>;
 
+  if(authorizing&&(account===undefined||resume||returningToApp))return <AuthorizationSkeleton
+    label={accountMessage('shLoadingAuthorization','Loading authorization…')}/>;
   if(account===undefined)return <div className="xc-shell xc-loading-shell">
     <header className="xc-topbar"><Logo href="/"/><div className="xc-top-actions" aria-hidden="true"><span className="xc-skeleton-icon"/><span className="xc-skeleton-icon"/></div></header>
     <aside className="xc-side" aria-hidden="true"><Skeleton card={false} count={7} label={accountMessage('shLoadingNav','Loading navigation')}/></aside>
@@ -1074,7 +1095,7 @@ function AccountWebApp(){
       }).catch(error=>setNotice(localizedProblem(error.message)));
     }}>{accountMessage('shSignOut','Sign out')}</button>
     {notice&&<p role="alert">{notice}</p>}</main>;
-  if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice} onCancel={()=>window.location.replace(cancelAddAccount(continuation,new URLSearchParams(location.search).get('returnTo'),location.origin))}/>{startupPanels}</>;
+  if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={continueSignIn} adding={adding} previousAccounts={browserAccounts} onError={setNotice} onCancel={()=>window.location.replace(cancelAddAccount(continuation,new URLSearchParams(location.search).get('returnTo'),location.origin))}/>{startupPanels}</>;
 
   if(finderTicket&&/^[A-Za-z0-9_-]{43}$/.test(finderTicket)){
     if(finderAccount&&/^[a-z0-9._-]{3,24}$/.test(finderAccount)&&account.profile?.username!==finderAccount){
@@ -1112,7 +1133,7 @@ function AccountWebApp(){
           .catch(error=>setNotice(localizedProblem(error.message))).finally(()=>setBusy(false));
       }}>{accountMessage('shReturnApp','Return to the app')} <ArrowRight size={17}/></button>:<p>{accountMessage('shStartFromApp','Start sign-in from the X-Center ID app.')}</p>}
       {valid&&!busy&&switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} destination={continuation??'/dashboard'} add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(continuation!):undefined} onError={setNotice}/>}
-      <a className="xc-button xc-secondary" href="/dashboard">{accountMessage('cancel','Cancel')}</a>
+      {!busy&&<a className="xc-button xc-secondary" href={nativeSessionCancellation(continuation)??'/dashboard'}>{accountMessage('cancel','Cancel')}</a>}
       {notice&&<p role="alert">{notice}</p>}
     </section></div>;
   }
