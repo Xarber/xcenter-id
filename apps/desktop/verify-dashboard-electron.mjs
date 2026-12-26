@@ -32,10 +32,9 @@ import {
   preparePackagedDashboard
 } from './prepare-packaged-dashboard.mjs';
 
-import {
-  installElectronDashboard,
-  forwardElectronRequest
-} from './web-bundle-electron.mjs';
+import {forwardElectronRequest} from './web-bundle-electron.mjs';
+import {installChromiumDashboard} from './web-bundle-chromium.mjs';
+import {prepareDashboardSession,shouldBlockDashboardWorker} from './web-bundle-session.mjs';
 
 const root=process.env.XID_SMOKE_USER_DATA;
 
@@ -271,13 +270,13 @@ async function main(){
 
   checkpoint('isolating caches and installing HTTPS handler');
 
-  installation=await installElectronDashboard({
-    accountSession,
-    candidate,
-
-    // Fixture-only network substitute. Never reach the
-    // real production HTTPS origin during this program.
-    async forward(request){
+  // Match main.mjs. Electron does not preserve navigation metadata in
+  // protocol.handle, so use it only as a stand-in for the remote service.
+  await prepareDashboardSession(accountSession);
+  accountSession.webRequest.onBeforeRequest({urls:[issuer+'/*']},(details,finish)=>{
+    finish({cancel:shouldBlockDashboardWorker(details.url)});
+  });
+  accountSession.protocol.handle('https',async request=>{
       const url=new URL(request.url);
 
       forwarded.push({
@@ -318,11 +317,13 @@ async function main(){
       return html(
         '<html><body>Network fallback fixture</body></html>'
       );
-    }
   });
 
-  window=createWindow(accountSession);
-
+  const dashboard=window=createWindow(accountSession);
+  installation=await installChromiumDashboard({
+    contents:dashboard.webContents,candidate,
+    destroy:()=>{if(!dashboard.isDestroyed())dashboard.destroy();}
+  });
   checkpoint('loading verified local dashboard');
 
   await window.loadURL(
@@ -437,11 +438,12 @@ async function main(){
 
   console.log('Hosted authentication asset isolation passed.');
 
-  window.destroy();
-  window=null;
-
   installation.dispose();
+  assert.equal(dashboard.isDestroyed(),true);
+  window=null;
   installation=null;
+  accountSession.protocol.unhandle('https');
+  accountSession.webRequest.onBeforeRequest(null);
 
   checkpoint('checking isolated offline startup, account preservation and API denial');
   const stop=await openOfflineDashboard({
