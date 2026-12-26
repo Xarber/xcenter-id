@@ -9909,3 +9909,7 @@ Continue ADP, offline coverage and OTAs to closure. Saved custom mailbox views, 
 ### 26 December 2026 · AUTHN-340, 352, 364–365
 
 1.14.0 / 68 at `f58f83c` replaced 1.12.0 after installer and backup verification. [Receipts and live acceptance](reports/queue-2026-12-25.md#1140-production-and-activation) include the 1.11.0 installed Mac upgrade and signed production feeds for iOS device, Simulator, Android APK and App Bundle. The 1.13.0 attempt was superseded. Mobile hardware activation and iPhone Calendar remain unverified.
+
+### 26 December 2026 · Calendar confirmation, downloaded files and announcements
+
+The user confirmed the iPhone account for Calendar and Reminders after the switch (AUTHN-365). A dedicated reminders entry was superseded by checkboxes grouped separately in the existing Calendar day view (AUTHN-367). `e12206d` verified all four OTA runtimes. `f9c02d2` and `c49707e` address the unreachable issuer and large local downloads on testing. [Results and remaining hardware checks](reports/AUTHN-346.md#streaming-local-copies).
