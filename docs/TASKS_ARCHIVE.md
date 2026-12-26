@@ -9884,3 +9884,7 @@ The simulator recovered, then the job history request failed twice before signin
 
 - `8800d11` and `8b7d4ea` cover signed refusal, enrollment, recovery and browser lock behavior on an isolated trusted origin. Twenty focused checks, Chromium restart, three-profile exercises and the Swift / Java exchange passed. Hardware key custody, independent review and field recovery remain release gates for the opt-in vault.
 - `a1c8d5a`, `4a97c7a` and `b52f3a3` remove the public directory page dependency from permissions and sharing. Fifty-three focused checks, nine additional budgets and eleven isolated Linux smoke workloads passed. [Performance report](reports/capacity-2026-12-26.md).
+
+### 26 December 2026 · AUTHN-346 · Dashboard localization follow-up
+
+`25a2a50`, `053313d` and `7d0530b` cover backup details, composed labels, permission switch semantics, contrast and known failures across the dashboard. The source audit completed for 137 screens. Chrome exercised six languages, widths from 320 to 1,180 px, light and dark settings, restore cancellation, grant changes and a rejected synthetic request. Type checking and 191 tests passed. See the [limits and results](reports/TRANSLATION_AUDIT.md). Native presentation remains an installed-device check.
