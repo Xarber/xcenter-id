@@ -11490,11 +11490,26 @@ const catalogs:Record<string,Record<Message,string>> = {
 };
 
 let selectedLanguage:string|undefined;
-export function setAccountLanguage(value:string){selectedLanguage=value==='system'?undefined:value;}
+let systemLocale:string|undefined;
+let resolvedAt=0;
+export function setAccountLanguage(value:string){
+  if(value==='system'&&selectedLanguage!==undefined)systemLocale=undefined;
+  selectedLanguage=value==='system'?undefined:value;
+}
 
-export function accountLocale(){return selectedLanguage??Intl.DateTimeFormat().resolvedOptions().locale;}
+// Lists can resolve thousands of labels during a single render. Keep system
+// language changes observable without installing any listeners or timers.
+export function accountLocale():string{
+  if(selectedLanguage!==undefined)return selectedLanguage;
+  const now=Date.now();
+  if(!systemLocale||now<resolvedAt||now-resolvedAt>=1000){
+    systemLocale=Intl.DateTimeFormat().resolvedOptions().locale;
+    resolvedAt=now;
+  }
+  return systemLocale;
+}
 
-export function accountMessage(key:string, fallback:string, locale=selectedLanguage??Intl.DateTimeFormat().resolvedOptions().locale) {
+export function accountMessage(key:string, fallback:string, locale=accountLocale()) {
   if (!Object.hasOwn(en,key)) return fallback;
   const message = key as Message;
   return catalogs[accountLanguage(locale)]?.[message] ?? en[message];

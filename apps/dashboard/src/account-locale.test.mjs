@@ -1,7 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {readFileSync} from 'node:fs';
-import { accountMessage } from './account-locale.ts';
+import { accountMessage,accountLocale,setAccountLanguage } from './account-locale.ts';
+
+test('system locale resolves once per render burst and updates on clock changes or language selection',t=>{
+  let time=100000,locale='it-IT',reads=0;
+  t.mock.method(Date,'now',()=>time);
+  t.mock.method(Intl,'DateTimeFormat',()=>({resolvedOptions:()=>{reads++;return {locale};}}));
+  t.after(()=>{setAccountLanguage('en');setAccountLanguage('system');});
+  setAccountLanguage('en');setAccountLanguage('system');
+  for(let i=0;i<500;i++){
+    setAccountLanguage('system');
+    assert.equal(accountMessage('uiRotateLeft',''),'Ruota a sinistra');
+  }
+  assert.equal(reads,1);
+  locale='de-DE';time+=1000;
+  assert.equal(accountLocale(),'de-DE');
+  locale='fr-FR';time-=10;
+  assert.equal(accountLocale(),'fr-FR');
+  setAccountLanguage('pt');
+  assert.equal(accountLocale(),'pt');
+  locale='es-ES';setAccountLanguage('system');
+  assert.equal(accountLocale(),'es-ES');
+  assert.equal(reads,4);
+});
 
 test('screen messages retain every placeholder in all supported languages',()=>{
   const source=readFileSync(new URL('./account-locale.ts',import.meta.url),'utf8');
