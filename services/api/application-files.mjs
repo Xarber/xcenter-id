@@ -1,10 +1,8 @@
 import {reserveRender as defaultReserve,busyRender} from './render-capacity.mjs';
 import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
-import {renderModel} from './textured-model.mjs';
-import {modelPreviewLimit} from './model-library.mjs';
-import {wordPreview,officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
-import {vectorLimit,vectorPreview} from './vector-library.mjs';
+import {wordPreview} from './office-library.mjs';
+import {documentRequest,renderDocument,supportsDocument} from './document-renderer.mjs';
 import {createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
@@ -375,8 +373,15 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining,reserveRender
           return !!current&&(current.content_id??current.id)===(row.content_id??row.id)&&
             (!requireVisible||visibleFolderPath(current));
         };
-        const canRender=async()=>await allowed()&&folderForFile.get(fileId)?.folder===parentId&&
-          folderKindOf(owner,client,parentId)===parentKind;
+        const contentId=row.content_id??row.id;
+        const rendering=dashboard&&['thumbnail','preview','document','vector'].some(key=>url.searchParams.has(key));
+        const original=rendering?transfers.byId.get(owner,contentId)?.metadata:null;
+        const canRender=async()=>{
+          if(!original||!await allowed()||res.destroyed||res.writableEnded||
+             folderForFile.get(fileId)?.folder!==parentId||folderKindOf(owner,client,parentId)!==parentKind)return false;
+          const current=transfers.byId.get(owner,contentId);
+          return !!current?.committed&&Buffer.compare(current.metadata,original)===0;
+        };
         if(url.searchParams.get('thumbnail')==='1'){
           if(!dashboard||!isLibraryKind(parentKind)||['library','photos'].includes(parentKind)||row.size>16*1024*1024)
             return respond(404,hidden);
@@ -388,7 +393,8 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining,reserveRender
             const detected=detectLibraryFile(firstBytes(row),metadata.name,parentKind);
             if(detected?.kind!==parentKind)return respond(404,hidden);
             const data=await transfers.readForRendering(transfer,res);
-            const image=await thumbnail(data,metadata.name,parentKind,detected.mime);
+            const image=supportsDocument(parentKind)?await renderDocument(data,{kind:parentKind,name:metadata.name,thumb:true,mime:detected.mime},res):
+              await thumbnail(data,metadata.name,parentKind,detected.mime);
             if(!image||!await canRender())return respond(404,hidden);
             return respond(200,{preview:image.toString('base64')});
           }catch{return respond(422,{error:'Thumbnail unavailable.'});}
@@ -423,32 +429,21 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining,reserveRender
           if(!await live())return respond(403,{error:'File authorization changed.'});
           return respond(200,{content:content.toString('utf8'),mime:detected.mime,kind:detected.kind,sha256:libraryTextDigest(content)});
         }
-        if(dashboard&&url.searchParams.get('document')==='1'&&['spreadsheets','presentations','models'].includes(parentKind)){
-          if(row.size>(parentKind==='models'?modelPreviewLimit:officePreviewLimit))return respond(422,{error:'This file exceeds the preview limit.'});
+        const doc=dashboard&&documentRequest(url.searchParams,parentKind);
+        if(doc){
+          if(row.size>doc.limit)return respond(422,{error:doc.tooLarge});
+          const release=await reserveRender(row,res);
+          if(!release)return busyRender(res,respond);
           try{
+            if(!await canRender())return respond(404,hidden);
             const {transfer,metadata}=committed(row);
-            const content=Buffer.concat([...transfers.read(transfer)]);
-            const page=Number(url.searchParams.get('page')??0);
-            const data=parentKind==='models'?await renderModel(content,metadata.name):
-              parentKind==='spreadsheets'?workbookPreview(content,metadata.name,page):await presentationPreview(content,page,metadata.name);
-            if(!await live())return respond(404,hidden);
-            const onlyVisible=browseableOnly||canReadPrivate?.()===false;
-            const current=file.get(owner,client,fileId,Number(onlyVisible));
-            if(!current||(current.content_id??current.id)!==transfer.id||(onlyVisible&&!visibleFolderPath(current)))return respond(404,hidden);
+            const content=await transfers.readForRendering(transfer,res);
+            if(res.destroyed||res.writableEnded)return;
+            const data=await renderDocument(content,{...doc.options,name:metadata.name},res);
+            if(!await canRender())return respond(404,hidden);
             return respond(200,data);
-          }catch{return respond(422,{error:'This document cannot be previewed. Use Download to open the original.'});}
-        }
-        if(dashboard&&url.searchParams.get('vector')==='1'&&parentKind==='vector'){
-          if(row.size>vectorLimit)return respond(422,{error:'Vector preview is limited to 1 MB.'});
-          try{
-            const {transfer}=committed(row);
-            const preview=await vectorPreview(Buffer.concat([...transfers.read(transfer)]),url.searchParams.get('raster')==='1');
-            if(!await live())return respond(404,hidden);
-            const onlyVisible=browseableOnly||canReadPrivate?.()===false;
-            const current=file.get(owner,client,fileId,Number(onlyVisible));
-            if(!current||(current.content_id??current.id)!==transfer.id||(onlyVisible&&!visibleFolderPath(current)))return respond(404,hidden);
-            return respond(200,preview);
-          }catch{return respond(422,{error:'This drawing uses unsupported features or cannot be previewed safely. The original file is available for download.'});}
+          }catch{return respond(422,{error:doc.failure});}
+          finally{release();}
         }
         if(dashboard&&url.searchParams.get('appInfo')==='1'&&parentKind==='apps'){
           const {transfer,metadata}=committed(row);

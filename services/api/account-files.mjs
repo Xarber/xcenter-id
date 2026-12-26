@@ -3,10 +3,8 @@ import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
 import {lyricsLimit,openLyrics,parseLyrics} from './music-lyrics.mjs';
 import {exportLibraryArchive,importLibraryArchive,libraryArchiveEntries,libraryArchiveLimit} from './library-archive.mjs';
-import {renderModel} from './textured-model.mjs';
-import {modelPreviewLimit} from './model-library.mjs';
-import {wordPreview,officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
-import {vectorLimit,vectorPreview} from './vector-library.mjs';
+import {wordPreview} from './office-library.mjs';
+import {documentRequest,renderDocument,supportsDocument} from './document-renderer.mjs';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { statfsSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -1677,7 +1675,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           const detected=detectLibraryFile(firstBytes(row),name,kind);
           if(detected?.kind!==kind)return json(res,404,{error:'No thumbnail.'});
           const data=await renderSource(row,res);
-          const image=await thumbnail(data,name,kind,detected.mime);
+          const image=supportsDocument(kind)?await renderDocument(data,{kind,name,thumb:true,mime:detected.mime},res):
+            await thumbnail(data,name,kind,detected.mime);
           if(!image||!await stillAuthorized()||guardFile(id)||!unchanged()||
             folderKindOf(owner,folderForFile.get(id)?.folder)!==kind)
             return json(res,404,{error:'No thumbnail.'});
@@ -1713,32 +1712,23 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       }
       if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&parentKind==='photos')return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
       if(!delegated&&!mount&&!finderView&&query.get('text')==='1'&&supportsLibraryText(parentKind,unpack(row,false).name))return textPreview(res,row,stillAuthorized,()=>guardFile(id),parentKind);
-      if(!delegated&&!mount&&!finderView&&query.get('document')==='1'&&['spreadsheets','presentations','models'].includes(parentKind)){
-        if(row.size>(parentKind==='models'?modelPreviewLimit:officePreviewLimit))return json(res,422,{error:'This file exceeds the preview limit.'});
+      const doc=!delegated&&!mount&&!finderView&&documentRequest(query,parentKind);
+      if(doc){
+        if(row.size>doc.limit)return json(res,422,{error:doc.tooLarge});
+        const unchanged=watchFile(row);
+        const permitted=async()=>await stillAuthorized()&&!guardFile(id)&&unchanged()&&
+          folderKindOf(owner,folderForFile.get(id)?.folder)===libraryKind;
+        const release=await reserveRender(row,res);
+        if(!release)return previewBusy(res);
         try{
-          const transfer=transfers.byId.get(row.owner,id);
-          const content=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
-          const page=Number(query.get('page')??0);
-          const filename=unpack(row,false).name;
-          const data=parentKind==='models'?await renderModel(content,filename):
-            parentKind==='spreadsheets'?workbookPreview(content,filename,page):await presentationPreview(content,page,filename);
-          if(!await stillAuthorized()||guardFile(id))return json(res,404,{error:'File unavailable.'});
-          const current=select.get(owner,id);
-          if(!current||revision(current)!==revision(row))return json(res,404,{error:'File unavailable.'});
+          if(!await permitted())return json(res,404,{error:'File unavailable.'});
+          const content=await renderSource(row,res);
+          if(res.destroyed||res.writableEnded)return;
+          const data=await renderDocument(content,{...doc.options,name:unpack(row,false).name},res);
+          if(!await permitted())return json(res,404,{error:'File unavailable.'});
           return json(res,200,data);
-        }catch{return json(res,422,{error:'This document cannot be previewed. Use Download to open the original.'});}
-      }
-      if(!delegated&&!mount&&!finderView&&query.get('vector')==='1'&&parentKind==='vector'){
-        if(row.size>vectorLimit)return json(res,422,{error:'Vector preview is limited to 1 MB.'});
-        try{
-          const transfer=transfers.byId.get(row.owner,row.id);
-          const content=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
-          const preview=await vectorPreview(content,query.get('raster')==='1');
-          if(!await stillAuthorized()||guardFile(id))return json(res,404,{error:'File unavailable.'});
-          const current=select.get(owner,id);
-          if(!current||revision(current)!==revision(row))return json(res,404,{error:'File unavailable.'});
-          return json(res,200,preview);
-        }catch{return json(res,422,{error:'This drawing uses unsupported features or cannot be previewed safely. The original file is available for download.'});}
+        }catch{return json(res,422,{error:doc.failure});}
+        finally{release();}
       }
       if(!delegated&&!mount&&!finderView&&query.get('appInfo')==='1'&&parentKind==='apps'){
         const bytes=firstBytes(row);

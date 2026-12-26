@@ -528,7 +528,9 @@ test('app data containers support folders, auto-detected libraries, conversion, 
       [notesToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_note_libraries']},
       [musicToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_music_libraries']},
     };
-    const waiting=Promise.withResolvers(),permit=Promise.withResolvers();
+    let waiting=Promise.withResolvers(),permit=Promise.withResolvers();
+    const sheetToken='s'.repeat(24);
+    tokens[sheetToken]={owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_spreadsheet_libraries']};
     let released=0;
     const data=openApplicationData({
       path:join(dir,'data.sqlite'),key:randomBytes(32),registry,
@@ -744,6 +746,42 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     assert.equal((await portal('/'+noteId,'PATCH',{text:'Edited by the account holder'})).status,200);
     assert.equal((await app('/'+noteId,'PUT',notesToken,{browseable:true,editable:true,writable:false})).status,200);
     assert.equal((await portal('/'+noteId,'PATCH',{text:'Denied edit'})).status,403);
+
+    // A portal request cannot deliver a document under stale visibility or
+    // metadata even if its transfer id survives the change.
+    const sheets=await app('/folders','POST',sheetToken,{name:'Sheets',kind:'spreadsheets'});
+    assert.equal(sheets.status,201);
+    const table=Buffer.from('name,number\nvalue,3');
+    const sheet=await app('/uploads','POST',sheetToken,{
+      name:'private.csv',size:table.length,folder:sheets.json().id,browseable:true,editable:true
+    });
+    assert.equal(sheet.status,201);
+    const sheetId=sheet.json().id,path='/uploads/'+sheetId;
+    assert.equal((await app(path,'PUT',sheetToken,{position:0,content:table.toString('base64')})).status,200);
+    assert.equal((await app(path,'POST',sheetToken,{})).status,201);
+    const documentUrl='/'+sheetId+'?document=1';
+    for(const visibility of [{browseable:true,editable:false},{browseable:false}]){
+      waiting=Promise.withResolvers();
+      permit=Promise.withResolvers();
+      const pending=portal(documentUrl);
+      const before=released;
+      try{
+        assert.equal(await Promise.race([waiting.promise,pending.then(r=>r.status)]),undefined);
+        assert.equal((await app('/'+sheetId,'PUT',sheetToken,visibility)).status,200);
+      }finally{permit.resolve(()=>{released++;});}
+      assert.equal((await pending).status,404);
+      assert.equal(released,before+1);
+    }
+    assert.equal((await app('/'+sheetId,'PUT',sheetToken,{browseable:true})).status,200);
+    const page=await portal(documentUrl);
+    assert.equal(page.status,200);
+    assert.deepEqual(page.json().rows,[['name','number'],['value','3']]);
+    assert.equal((await portal(documentUrl+'&page=8')).status,422);
+    assert.ok((await portal('/'+sheetId+'?thumbnail=1')).json().preview.startsWith('/9j/'));
+    // A linked app still receives the original authorized file, never the portal viewer.
+    const raw=await fetch(base+'/v1/apps/gallery-app/files'+documentUrl,{headers:{authorization:'Bearer '+sheetToken}});
+    assert.equal(raw.status,200);
+    assert.deepEqual(Buffer.from(await raw.arrayBuffer()),table);
 
     // Library folders honour Browseable for account holders: hidden folders and
     // their files stay unreachable until the app or dashboard exposes them.

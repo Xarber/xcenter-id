@@ -18,6 +18,8 @@ For sustained traffic use `node scripts/measure-capacity.mjs --stress --soak das
 
 Use `node scripts/measure-capacity.mjs --transfers` for concurrent encrypted files. Eight authenticated synthetic owners each upload an 8 MiB + 721 byte file with a PDF signature. The fixture checks chunk acknowledgments, owner isolation, full downloads against per-user SHA-256 and 96 cross-chunk suffix or open-ended byte ranges against the expected bytes. The smoke variant uses two owners and smaller files. Times include the client, loopback and storage. The files are representative byte streams, not a document rendering test.
 
+Use `node scripts/measure-capacity.mjs --documents` to open 32 authenticated SpreadsheetML previews belonging to eight synthetic users while a separate account lists devices. Compare the number of completed reads, their maximum elapsed time and cold and warm preview latency. The CI smoke variant checks response contents and account separation. See [measurements](reports/capacity-2026-12-26.md#large-document-previews).
+
 Use `node scripts/measure-capacity.mjs --admin` for administrator search. This encrypts all synthetic profiles and gives the first synthetic session access inside the isolated fixture. It checks broad, name-only and narrow searches while a second account requests its device list. The report includes total search time and the longest concurrent read.
 
 ## Isolated issuer checks
