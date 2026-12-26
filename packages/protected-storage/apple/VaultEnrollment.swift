@@ -60,9 +60,15 @@ struct VaultEnrollment<Store: DeviceCustody> {
         return (root, authority)
     }
 
-    // Ask for the saved recovery code again. A boolean acknowledgement alone
-    // cannot complete setup. The only serializable result is the public request.
-    func prepare(issuer: String, account: String, confirm: (String) throws -> String) throws -> VaultRegistration {
+    struct Setup {
+        fileprivate let binding: VaultBinding
+        fileprivate let info: VaultRecoveryInfo
+        fileprivate let rootDigest: String
+    }
+
+    // Between screens retain only the wrapped envelopes and a local verifier.
+    // The recovery key is shown once, never serialized into the setup state.
+    func begin(issuer: String, account: String) throws -> (Setup, String) {
         let vault = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).wire }
         let binding = try VaultBinding(issuer: issuer, account: account, vault: vault)
         try check(binding)
@@ -77,17 +83,27 @@ struct VaultEnrollment<Store: DeviceCustody> {
         let wrapped = try VaultEnvelope(sealing: encoded, key: key,
                                         aad: context("recovery signer", binding.scope + [signer]))
         let info = VaultRecoveryInfo(id: vault, recovery: recovery, authority: .init(signer: signer, wrapped: wrapped))
-        let entered = try confirm(key.withUnsafeBytes { Data($0).wire })
+        try check(binding)
+        return (Setup(binding: binding, info: info, rootDigest: digest(root)), key.withUnsafeBytes { Data($0).wire })
+    }
+
+    func finish(_ setup: Setup, entered: String) throws -> VaultRegistration {
+        let binding = setup.binding, info = setup.info
         try check(binding)
         var (restored, _) = try open(info, binding: binding, code: entered)
         defer { restored.resetBytes(in: 0..<restored.count) }
-        try ensure(restored == root, .changed)
+        try ensure(digest(restored) == setup.rootDigest, .changed)
         let device = try Store.Signer()
-        try ensure(device.publicPoint != signer)
+        try ensure(device.publicPoint != info.authority.signer)
         try check(binding)
-        try LocalVaultRecord.enroll(root: root, signing: device, binding: binding, store: store, nonce: vault)
+        try LocalVaultRecord.enroll(root: restored, signing: device, binding: binding, store: store, nonce: info.id)
         try check(binding)
-        return VaultRegistration(id: vault, device: device.publicPoint, recovery: recovery, authority: info.authority)
+        return VaultRegistration(id: info.id, device: device.publicPoint, recovery: info.recovery, authority: info.authority)
+    }
+
+    func prepare(issuer: String, account: String, confirm: (String) throws -> String) throws -> VaultRegistration {
+        let (setup, code) = try begin(issuer: issuer, account: account)
+        return try finish(setup, entered: confirm(code))
     }
 
     // This is a replacement, not pairing. A retry reopens only this device's

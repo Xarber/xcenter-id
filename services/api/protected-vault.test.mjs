@@ -107,6 +107,7 @@ test('pilot HTTP routes require an authenticated account, mutation intent and re
   const service=openProtectedVault({database:':memory:',issuer,canProtectAppData:()=>false});
   const route=protectedVaultRoute({vault:service,accounts:{
     current:req=>req.headers.authorization==='fixture'?{owner:'test-owner',hash:'test-session'}:null,
+    username:owner=>owner==='test-owner'?'owner.test':undefined,
     allowsMutation:req=>req.headers.origin===issuer,recentlyConfirmed:req=>req.headers['x-fixture-step-up']==='1',
   }});
   const server=createServer((req,res)=>void route(req,res,new URL(req.url,issuer))).listen(0,'127.0.0.1');
@@ -127,6 +128,25 @@ test('pilot HTTP routes require an authenticated account, mutation intent and re
   assert.equal((await start({...mutation,'x-fixture-step-up':'1'})).status,409);
   const response=await fetch(base,{headers:cookie});
   assert.deepEqual(await response.json(),{vault:{id,recovery:sealed.recoveryEnvelope}});
+  const {account}=await (await fetch(base+'/binding',{headers:cookie})).json();
+  const review=(headers,body={})=>fetch(base+'/review-state',{method:'POST',headers:{...mutation,...headers},body:JSON.stringify(body)});
+  const bound={'x-xid-vault-account':account,'x-fixture-step-up':'1'};
+  assert.equal((await review({'x-xid-vault-account':account})).status,403);
+  assert.equal((await review({'x-fixture-step-up':'1'})).status,400);
+  assert.equal((await review({...bound,'x-xid-vault-account':'other'})).status,409);
+  assert.equal((await review(bound,{owner:'test-owner'})).status,400);
+  assert.equal((await review(bound,{device:'wrong'})).status,409);
+  const target=await createHandoffKey();
+  const read=service.requestWeb('test-owner','private','web',target.publicKey);
+  const first=await (await review(bound)).json();
+  assert.equal(first.username,'owner.test');
+  assert.equal(first.account,account);
+  assert.equal(first.vault.id,id);
+  assert.deepEqual(first.requests,[]);
+  assert.deepEqual(first.devices.map(entry=>entry.signer),[device.publicKey]);
+  const decision=await review(bound,{device:device.publicKey});
+  assert.equal(decision.headers.get('cache-control'),'no-store');
+  assert.deepEqual((await decision.json()).requests,[{...read,mode:'web'}]);
   assert.equal(response.headers.get('cache-control'),'no-store');
 });
 

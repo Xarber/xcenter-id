@@ -48,8 +48,22 @@ export function protectedVaultRoute({vault,accounts,authenticateApp}){
       }
       const active=accounts.current(req);
       if(active?.owner!==owner||active.hash!==hash)return reply(403,{error:'Your session changed.'});
-      if((stagedActions.has(action)||['prepare-recovery','recover-device','rotation-source','rotate','initialize','approve','decline','request-device','receive-device','pending','prepare-revoke','revoke-device'].includes(action))&&!accounts.recentlyConfirmed(req)){
+      if((stagedActions.has(action)||['review-state','prepare-recovery','recover-device','rotation-source','rotate','initialize','approve','decline','request-device','receive-device','pending','prepare-revoke','revoke-device'].includes(action))&&!accounts.recentlyConfirmed(req)){
         return reply(403,{error:'Confirm your identity for this protected storage action.'});
+      }
+      if(action==='review-state'){
+        // One authenticated snapshot for trusted native UI. Never take the
+        // display name, owner or active signer from the calling renderer.
+        if(!expected||!input||typeof input!=='object'||Array.isArray(input)||
+          Object.keys(input).some(key=>key!=='device'))return reply(400,{error:'Bind the protected account first.'});
+        const username=accounts.username(owner);
+        if(!username)return reply(409,{error:'Account unavailable.'});
+        const devices=vault.devices(owner);
+        if(input.device!==undefined&&!devices.some(row=>row.signer===input.device)){
+          return reply(409,{error:'Device unavailable.'});
+        }
+        return reply(200,{account,username,vault:vault.info(owner),devices,
+          requests:input.device===undefined?[]:vault.pending(owner,input.device)});
       }
       if(stagedActions.has(action)){
         const result=vault.staged(owner,hash,action,input);

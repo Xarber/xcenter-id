@@ -57,7 +57,7 @@ struct VaultBinding {
     let keyID: String
     var scope: [String] { [issuer, vault, "device-root"] }
 
-    init(issuer: String, account: String, vault: String) throws {
+    static func validate(issuer: String) throws {
         // Require an explicit, canonical HTTPS origin supplied by the trusted host.
         guard let origin = URLComponents(string: issuer), let host = origin.host,
               origin.scheme == "https", !host.isEmpty, host == host.lowercased(),
@@ -65,6 +65,10 @@ struct VaultBinding {
               origin.port != 443, (1...65535).contains(origin.port ?? 443),
               "https://" + host + (origin.port.map { ":" + String($0) } ?? "") == issuer
         else { throw VaultFailure.binding }
+    }
+
+    init(issuer: String, account: String, vault: String) throws {
+        try Self.validate(issuer: issuer)
         _ = try Data(wire: account, count: 32)
         _ = try Data(wire: vault, count: 32)
         self.issuer = issuer
@@ -112,10 +116,14 @@ struct VaultRequest: Codable, Equatable {
 
     func fingerprint(approver: String) throws -> String {
         let bytes = try wireJSON(["xid-device-pairing-v1", id, scope, target, expires, approver])
-        return SHA256.hash(data: bytes).prefix(16).enumerated().map {
-            ($0.offset > 0 && $0.offset % 2 == 0 ? " " : "") + String(format: "%02x", $0.element)
-        }.joined()
+        return comparisonGroups(bytes)
     }
+}
+
+func comparisonGroups(_ data: Data) -> String {
+    SHA256.hash(data: data).prefix(16).enumerated().map {
+        ($0.offset > 0 && $0.offset % 2 == 0 ? " " : "") + String(format: "%02x", $0.element)
+    }.joined()
 }
 
 struct VaultPacket: Codable {

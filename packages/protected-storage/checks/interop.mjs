@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {createHash,randomBytes} from 'node:crypto';
 import {once} from 'node:events';
+import {exerciseHost} from './native-host.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -24,6 +25,7 @@ function harness(){
     const executable=join(build,'check');
     compile('swiftc',['-swift-version','6','-warnings-as-errors','apple/VaultProtocol.swift',
       'apple/VaultCustody.swift','apple/VaultPairing.swift','apple/VaultEnrollment.swift','apple/VaultManager.swift','apple/VaultReview.swift','apple/VaultRevision.swift',
+      'apple/VaultHost.swift','apple/VaultChannel.swift','apple/VaultText.swift',
       'checks/AppleCheck.swift','-o',executable]);
     return [executable];
   }
@@ -92,6 +94,13 @@ async function exercise([executable,...args],scenario){
   const send=(...parts)=>child.stdin.write(parts.join('\n')+'\n');
   const readEnvelope=async()=>({version:1,iv:await next(),data:await next()});
   try{
+    if(scenario==='host'){
+      await exerciseHost({service,issuer,owner,next,send});
+      child.stdin.end();
+      assert.deepEqual(await exited,[0,null]);
+      console.log(platform+': trusted host round trip, membership, recovery, cancellation and lost replies passed.');
+      return;
+    }
     if(scenario==='setup'||scenario==='recover'){
       await enrollment({scenario,issuer,owner,service,send,next,readEnvelope});
       child.stdin.end();
@@ -206,7 +215,9 @@ async function exercise([executable,...args],scenario){
 }
 
 try{
+  compile(process.execPath,['native-text.mjs','--check']);
   const command=harness();
+  if(platform==='apple')await exercise(command,'host');
   for(const scenario of ['wrong-approval','logout','ok','recover','setup'])await exercise(command,scenario);
 }finally{
   rmSync(build,{recursive:true,force:true});

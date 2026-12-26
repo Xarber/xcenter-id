@@ -121,8 +121,87 @@ struct PairingCheck {
         send(digest(data))
     }
 
+    private final class Pipe: VaultChannel {
+        let label, issuer, account: String
+        var live = true
+        init(_ tag: String, _ origin: String, _ owner: String) {
+            label = tag
+            issuer = origin
+            account = owner
+        }
+        func close() { live = false }
+        func check() throws { try ensure(live, .expired) }
+        func post(_ action: VaultEndpoint, body: Data) throws -> Data {
+            send(label, action.rawValue, body.wire)
+            let reply = try next()
+            if reply == "lost" { throw VaultFailure.unavailable }
+            if reply == "pending" { throw VaultFailure.missing }
+            return try Data(wire: reply)
+        }
+    }
+
+    private static func checkHost() throws {
+        let issuer = try next(), account = try next()
+        func host(_ id: String) -> VaultHost<FixtureStore> {
+            VaultHost(remote: Pipe(id, issuer, account), store: FixtureStore())
+        }
+        let first = host("a"), phone = host("b"), last = host("c")
+        try ensure(try first.open().access == .start)
+        _ = try first.begin()
+        first.cancel()
+        rejects { try first.finish(code: "discarded") }
+        let code = try first.begin()
+        rejects { try first.finish(code: "mistyped") }
+        // The server accepted setup, but this device lost its final reply.
+        rejects { try first.finish(code: code) }
+        let a = try first.open()
+        try ensure(a.username == "demo" && a.access == .trusted && a.devices.count == 1)
+        let pin = a.devices[0].code
+        try ensure(try phone.open().access == .connect)
+        rejects { try phone.connect(code: "another device") }
+        let comparison = try phone.connect(code: pin)
+        rejects { try phone.accept(confirmed: false) }
+        rejects { try phone.accept(confirmed: true) }
+        let firstReview = try first.open().requests[0]
+        try ensure(firstReview.comparison == comparison.comparison)
+        rejects { try first.decide(firstReview, approve: true, finalGroup: "z") }
+        _ = try first.decide(firstReview, approve: true, finalGroup: String(comparison.comparison.suffix(4)))
+        let b = try phone.accept(confirmed: true)
+        try ensure(b.me != a.me && b.access == .trusted && b.devices.count == 2)
+        rejects { try phone.accept(confirmed: true) }
+        try ensure(try last.open().access == .connect)
+        let sender = b.devices.first { $0.signer == b.me }!
+        _ = try last.connect(code: sender.code)
+        let rejection = try phone.open().requests[0]
+        try ensure(try phone.decide(rejection, approve: false, finalGroup: "").requests.isEmpty)
+        rejects { try last.accept(confirmed: true) }
+        last.cancel()
+        let request = try last.connect(code: sender.code)
+        let fresh = try phone.open().requests[0]
+        _ = try phone.decide(fresh, approve: true, finalGroup: String(request.comparison.suffix(4)))
+        let c = try last.accept(confirmed: true)
+        try ensure(c.devices.count == 3)
+        rejects { try last.remove(target: c.me!) }
+        let reduced = try phone.remove(target: c.me!)
+        try ensure(reduced.devices.count == 2)
+        try ensure(try last.open().access == .replaceLocal)
+        rejects { try last.recover(code: code, confirmed: false) }
+        rejects { try last.recover(code: "wrong", confirmed: true) }
+        rejects { try last.recover(code: code, confirmed: true) }
+        let recovered = try last.open()
+        try ensure(recovered.access == .trusted && recovered.devices.count == 1)
+        try ensure(try first.open().access == .replaceLocal)
+        try ensure(try phone.open().access == .replaceLocal)
+        first.lock()
+        phone.lock()
+        last.lock()
+        rejects { try last.open() }
+        send("locked")
+    }
+
     static func main() throws {
         let operation = try next()
+        if operation == "host" { return try checkHost() }
         if operation == "setup" { return try checkSetup() }
         if operation == "recover" { return try checkRestore() }
         try ensure(operation == "pair")
