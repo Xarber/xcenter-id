@@ -9864,3 +9864,7 @@ AUTHN-365 records the inactive iPhone calendar report and pull-to-refresh attemp
 ### AUTHN-366 · 26 December 2026 · API capacity
 
 The [capacity report](reports/capacity-2026-12-26.md) records synthetic measurements, comparison revisions and limitations. `a3b9331` and `9b9364e` add repeatable fixtures. `f786b6b`, `a4f3598`, `73179e4`, `5a84e58`, `a6e844c`, `c97da4b`, `92f03fb`, `8706e3a` and `0901e85` address mail, DAV, files, sessions, administrator search and expired state. Counts remain distinct from simultaneous production users. Deployment needs the [trusted proxy setting](operations/XCENTER_ID_PRODUCTION.md#account-request-sources). The current main release predates these changes.
+
+### 26 December 2026 · AUTHN-178, 348, 364–366
+
+[Retry readiness](reports/queue-2026-12-25.md#26-december--retry-readiness) covers recoverable space, staged OIDC verification, gallery capacity, the signed 1.13.0 web export, candidate isolation, screenshot checks and DAV safeguards. Main remains distinct from subsequent work on testing. A successful simulator build, signed receipts and operator verification are prerequisites to replacing the current release.
