@@ -71,6 +71,12 @@ Use **Choose photo** or **Remove photo** in the editor. **More details** include
 
 `DirectoryPage` sends changes to the signed-in account routes. The hosted service uses the same DAV writes and quota checks as external clients. Only changed fields are sent. Updates and deletes require the current resource tag. On a conflict, keep the draft until you choose to discard it and load the newer entry. An imported note longer than 2,048 characters has a read-only preview. Newline escaping and UTF-8 line folding prevent a note from introducing an extra calendar or contact property. The existing account-scoped offline snapshot includes the displayed fields, including notes, so avoid using them for secrets. Offline browsing remains read-only. An event opened offline stays read-only until reopened. A contact card offers Edit once the current address book has loaded online.
 
+## Retrieval costs and missing objects
+
+The server reads each owner’s collection in resource order. The dashboard streams rows from a single query. Metadata-only unfiltered reports skip decryption. When a filter and a requested property both need the content, the handler decrypts that object once for the current response. Initial sync resumes with an indexed name cursor. Incremental rendering uses a read snapshot after the journal is initialized.
+
+Multiget accepts direct collection paths and absolute HTTPS links to the configured identity host. Each distinct valid resource gets a response, including a 404 for a missing object. A different host or a path outside the collection is rejected. No client-supplied URL is fetched. See [CalDAV section 7.9](https://www.rfc-editor.org/rfc/rfc4791.html#section-7.9) and [CardDAV section 8.7](https://www.rfc-editor.org/rfc/rfc6352.html#section-8.7).
+
 ## Incremental refresh
 
 The default address book and calendar advertise `DAV:sync-collection` and an opaque `DAV:sync-token` in collection properties. The CalendarServer collection tag is derived from that token. [RFC 6578](https://www.rfc-editor.org/rfc/rfc6578.html) clients can submit a depth-zero REPORT to either default collection. Use an empty token initially and the returned token on subsequent requests. Request `getetag` and optionally `address-data` or `calendar-data`. The two collections are flat, so both level 1 and infinite cover their immediate resources.

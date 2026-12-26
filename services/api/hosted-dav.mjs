@@ -10,7 +10,8 @@ import {openMailCredentials} from './mail-credentials.mjs';
 import {CredentialWorkBusy} from './internet-credential-work.mjs';
 import {matchesFilter,UnsupportedFilter} from './dav-query.mjs';
 import {calendarSummary} from './calendar-summary.mjs';
-import {davProperties} from './dav-properties.mjs';
+import {davProperties,escapeXML} from './dav-properties.mjs';
+import {identityDomain} from './service-domains.mjs';
 import {createDavSync} from './dav-sync.mjs';
 
 const formats={
@@ -20,6 +21,25 @@ const formats={
     home:'addressbook-home-set',resource:'addressbook',data:'address-data',suffix:'vcf',name:'Contacts'},
 };
 const objectLimit=512*1024;
+const reportLimit=8*1024*1024;
+const resourceName=(name,format)=>/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,180}$/.test(name)&&name.toLowerCase().endsWith('.'+format.suffix);
+const missing=target=>'<d:response><d:href>'+escapeXML(target)+'</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>';
+// Resolve only direct resources below this collection. Never fetch a client URL.
+function requestedResources(root,collection,format){
+  const found=new Set();
+  for(const node of root.children){
+    if(node.uri!=='DAV:'||node.local!=='href')continue;
+    const target=node.text.trim();
+    const origin='https://'+identityDomain;
+    const path=target.startsWith(origin+'/')?target.slice(origin.length):target;
+    if(node.children.length||!path.startsWith(collection))return null;
+    let name;
+    try{name=decodeURIComponent(path.slice(collection.length));}catch{return null;}
+    if(!resourceName(name,format))return null;
+    found.add(name);
+  }
+  return found.size?[...found].sort():null;
+}
 const etag=()=>'"'+randomBytes(32).toString('hex')+'"';
 
 async function readBounded(req,max){
@@ -34,38 +54,32 @@ async function readBounded(req,max){
 }
 
 function requestXML(source){
-  if(!source.trim())return {root:null,tags:[],hrefs:[]};
+  if(!source.trim())return {root:null};
   const parser=new SaxesParser({xmlns:true});
-  const tags=[];
-  const hrefs=[];
   const open=[];
-  let root,depth=0,href;
+  let root,depth=0,tags=0;
   parser.on('doctype',()=>{throw Error('DTD is unsupported');});
   parser.on('opentag',tag=>{
-    if(++depth>16||tags.length>=512)throw Error('XML request exceeds limits');
+    if(++depth>16||++tags>512)throw Error('XML request exceeds limits');
     // Unprefixed attributes only: filters use name, start, end, collation and similar.
     const node={uri:tag.uri,local:tag.local,attributes:{},children:[],text:''};
     for(const value of Object.values(tag.attributes))if(!value.prefix)node.attributes[value.local]=value.value;
     open.at(-1)?.children.push(node);
     open.push(node);
     root??=node;
-    tags.push(node);
-    if(tag.uri==='DAV:'&&tag.local==='href')href='';
   });
   const append=text=>{
-    if(href!==undefined)href+=text;
     const node=open.at(-1);
     if(node&&node.text.length<4096)node.text+=text;
   };
   parser.on('text',append);
   parser.on('cdata',append);
-  parser.on('closetag',tag=>{
-    if(tag.uri==='DAV:'&&tag.local==='href'){hrefs.push(href.trim());href=undefined;}
+  parser.on('closetag',()=>{
     open.pop();
     depth--;
   });
   parser.write(source).close();
-  return {root,tags,hrefs};
+  return {root};
 }
 
 function basic(value){
@@ -87,7 +101,8 @@ export function createHostedDav({database,key}){
     ) STRICT;`);
   const item=db.prepare('SELECT * FROM hosted_dav_objects WHERE owner=? AND kind=? AND name=?');
   const metadata=db.prepare('SELECT name,tag,size,modified FROM hosted_dav_objects WHERE owner=? AND kind=? AND name=?');
-  const list=db.prepare('SELECT name,tag,size,modified FROM hosted_dav_objects WHERE owner=? AND kind=? ORDER BY name');
+  const list=db.prepare('SELECT name,tag,size,modified FROM hosted_dav_objects WHERE owner=? AND kind=? AND name>? ORDER BY name');
+  const objects=db.prepare('SELECT * FROM hosted_dav_objects WHERE owner=? AND kind=? ORDER BY name');
   const quota=db.prepare('SELECT count(*) AS count,coalesce(sum(size),0) AS bytes FROM hosted_dav_objects WHERE owner=?');
   const put=db.prepare(`INSERT INTO hosted_dav_objects VALUES(?,?,?,?,?,?,?)
     ON CONFLICT(owner,kind,name) DO UPDATE SET encrypted=excluded.encrypted,tag=excluded.tag,size=excluded.size,modified=excluded.modified`);
@@ -102,7 +117,7 @@ export function createHostedDav({database,key}){
     return Buffer.concat([iv,cipher.getAuthTag(),data]);
   }
   function decrypt(row){
-    const bytes=Buffer.from(row.encrypted);
+    const bytes=Buffer.from(row.encrypted.buffer,row.encrypted.byteOffset,row.encrypted.byteLength);
     const cipher=createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));
     cipher.setAAD(aad(row.owner,row.kind,row.name));
     cipher.setAuthTag(bytes.subarray(12,28));
@@ -144,15 +159,14 @@ export function createHostedDav({database,key}){
     let name;
     if(!principal&&!isHome&&!isCollection){
       try{name=decodeURIComponent(tail.startsWith('default/')?tail.slice(8):'');}catch{return send(400);}
-      if(typeof name!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,180}$/.test(name)||
-         !name.toLowerCase().endsWith('.'+format.suffix))return send(404);
+      if(!resourceName(name,format))return send(404);
     }
     const href=name?collection+encodeURIComponent(name):isHome?base:collection;
-    const existing=()=>name?item.get(owner,kind,name):null;
+    const existing=(read=item)=>name?read.get(owner,kind,name):null;
     const media={'Content-Type':format?.media+'; charset=utf-8'};
 
     if(req.method==='GET'||req.method==='HEAD'){
-      const row=existing();
+      const row=existing(req.method==='HEAD'?metadata:item);
       if(!row)return send(404);
       if(req.headers['if-none-match']===row.tag)return send(304,{ETag:row.tag});
       return send(200,{...media,ETag:row.tag,'Content-Length':row.size},req.method==='HEAD'?undefined:decrypt(row));
@@ -208,25 +222,26 @@ export function createHostedDav({database,key}){
     if(!(internal?await internal.stillAllowed():credentials.valid(owner,id)))return send(403);
     const depth=req.headers.depth??'0';
     if(req.method==='PROPFIND'&&depth!=='0'&&depth!=='1')return send(403);
-    if(name&&!existing())return send(404);
-
-    let rowsForRequest;
-    const inventory=()=>rowsForRequest??=list.all(owner,kind);
+    const resource=existing(metadata);
+    if(name&&!resource)return send(404);
+    const inventory=(after='')=>list.iterate(owner,kind,after);
     if(req.method==='PROPFIND'&&xml.root&&(xml.root.uri!=='DAV:'||xml.root.local!=='propfind'))return send(400);
     let projection;
     try{
       projection=davProperties({root:xml.root,format,kind,username:identity.username,report:req.method==='REPORT',
-        token:()=>sync.latest(owner,kind),content:row=>decrypt(item.get(owner,kind,row.name))});
+        token:()=>sync.latest(owner,kind),content:row=>row.body??decrypt(row.encrypted?row:item.get(owner,kind,row.name))});
     }catch(error){if(error instanceof RangeError)return send(413);throw error;}
     const {response,start}=projection;
     let output='';
     if(req.method==='PROPFIND'){
-      output=principal?response(base,'principal'):response(href,name?'item':isHome?'home':'collection',name?metadata.get(owner,kind,name):null);
+      output=principal?response(base,'principal'):response(href,name?'item':isHome?'home':'collection',resource);
       if(depth==='1'&&isHome)output+=response(collection,'collection');
       if(depth==='1'&&isCollection)for(const row of inventory())output+=response(collection+encodeURIComponent(row.name),'item',row);
     }else if(isCollection&&xml.root?.uri==='DAV:'&&xml.root.local==='sync-collection'){
-      // Read changes and rendered resource versions from one snapshot.
-      db.exec('BEGIN IMMEDIATE');
+      // Seed an empty collection before opening a read-only snapshot. Readers
+      // do not need to hold the writer reservation across XML rendering.
+      sync.latest(owner,kind);
+      db.exec('BEGIN');
       try{
         const page=sync.report({owner,kind,root:xml.root,depth,inventory,data:format,
           item:resource=>metadata.get(owner,kind,resource)});
@@ -237,8 +252,7 @@ export function createHostedDav({database,key}){
         }
         for(const row of page.rows){
           const target=collection+encodeURIComponent(row.name);
-          output+=row.removed?'<d:response><d:href>'+escape(target)+'</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>':
-            response(target,'item',row);
+          output+=row.removed?missing(target):response(target,'item',row);
         }
         if(page.more)output+='<d:response><d:href>'+collection+'</d:href><d:status>HTTP/1.1 507 Insufficient Storage</d:status>'+
           '<d:error><d:number-of-matches-within-limits/></d:error></d:response>';
@@ -248,30 +262,51 @@ export function createHostedDav({database,key}){
     }else{
       if(!isCollection||xml.root?.uri!==format.namespace||
         ![format.resource+'-multiget',format.resource+'-query'].includes(xml.root.local))return send(403);
-      let rows=inventory();
+      let bytes=0;
       if(xml.root.local.endsWith('-multiget')){
-        const wanted=new Set(xml.hrefs);
-        rows=rows.filter(row=>wanted.has(collection+encodeURIComponent(row.name)));
+        const resources=requestedResources(xml.root,collection,format);
+        if(!resources)return send(400);
+        const read=projection.includeBody?item:metadata;
+        db.exec('BEGIN');
+        try{
+          for(const resource of resources){
+            const target=collection+encodeURIComponent(resource);
+            const row=read.get(owner,kind,resource);
+            if(!row){output+=missing(target);continue;}
+            bytes+=row.size;
+            if(bytes>reportLimit)break;
+            output+=response(target,'item',row);
+          }
+          db.exec('COMMIT');
+        }catch(error){db.exec('ROLLBACK');throw error;}
       }else{
-        // expand and limit-recurrence-set are not applied: objects are returned whole,
-        // which clients that ask for expansion handle by expanding locally.
+        // Return whole objects for clients that expand recurrence locally.
         const filter=xml.root.children.find(child=>child.uri===format.namespace&&child.local==='filter');
-        try{rows=rows.filter(row=>matchesFilter(kind,filter,decrypt(item.get(owner,kind,row.name))));}
-        catch(error){
+        const rows=filter||projection.includeBody?objects.iterate(owner,kind):inventory();
+        try{
+          for(const row of rows){
+            if(filter){
+              row.body=decrypt(row);
+              if(!matchesFilter(kind,filter,row.body))continue;
+            }
+            bytes+=row.size;
+            if(bytes>reportLimit)break;
+            output+=response(collection+encodeURIComponent(row.name),'item',row);
+          }
+        }catch(error){
           if(!(error instanceof UnsupportedFilter))throw error;
           return send(403,{'Content-Type':'application/xml; charset=utf-8'},'<d:error xmlns:d="DAV:" xmlns:x="'+format.namespace+'"><x:supported-filter/></d:error>');
         }
       }
-      if(rows.reduce((size,row)=>size+row.size,0)>8*1024*1024)return send(507);
-      for(const row of rows)output+=response(collection+encodeURIComponent(row.name),'item',row);
+      if(bytes>reportLimit)return send(507);
     }
     return send(207,{'Content-Type':'application/xml; charset=utf-8'},
       '<?xml version="1.0" encoding="utf-8"?>'+start+output+'</d:multistatus>');
   }
   function dashboard(owner,kind){
     const cards=[];
-    for(const row of list.all(owner,kind)){
-      const body=decrypt(item.get(owner,kind,row.name)).replace(/\r?\n[ \t]/g,'');
+    for(const row of objects.iterate(owner,kind)){
+      const body=decrypt(row).replace(/\r?\n[ \t]/g,'');
       if(kind==='contacts'){
         // Contact groups (vCard 4 KIND, Apple's X-ADDRESSBOOKSERVER-KIND) are not people.
         if(/^(?:KIND|X-ADDRESSBOOKSERVER-KIND):group\s*$/mi.test(body))continue;

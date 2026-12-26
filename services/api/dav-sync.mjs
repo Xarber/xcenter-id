@@ -77,8 +77,7 @@ export function createDavSync({db,encrypt,decrypt,retention=4096}){
         if(encrypted.toString('base64url')!==cursor)return invalid;
         try{after=decrypt({owner,kind:'cursor/'+kind,name:token,encrypted});}catch{return invalid;}
       }
-      for(const row of inventory()){
-        if(row.name<=after)continue;
+      for(const row of inventory(after)){
         if(!fits(row)){
           const page=encrypt(owner,'cursor/'+kind,token,rows.at(-1).name).toString('base64url');
           return {rows,token:token+'.'+page,more:true};

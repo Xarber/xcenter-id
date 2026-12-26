@@ -10,6 +10,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {openMailCredentials} from './mail-credentials.mjs';
 import {createHostedDav} from './hosted-dav.mjs';
+import {identityDomain} from './service-domains.mjs';
 
 test('hosted DAV discovers collections, isolates owners and shares revocable app passwords',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'xid-dav-'));
@@ -117,6 +118,30 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   assert.equal((await call('/dav/contacts/default/card.vcf','PUT',a,'alice',card,{'Content-Type':'text/vcard'})).status,201);
   assert.equal(dav.dashboard('a','calendar')[0].title,'Lunch');
   assert.equal(dav.dashboard('a','contacts')[0].title,'Alice');
+  await t.test('batch reports use direct paths and return one status per requested object',async()=>{
+    for(const [kind,type,data,suffix,file,marker] of [
+      ['calendar','calendar','calendar','ics','one','UID:one'],
+      ['contacts','addressbook','address','vcf','card','UID:card']
+    ]){
+      const base='/dav/'+kind+'/default/';
+      const target=base+file+'.'+suffix;
+      const get=(hrefs,user='alice',secret=a)=>call(base,'REPORT',secret,user,
+        '<c:'+type+'-multiget xmlns:c="urn:ietf:params:xml:ns:'+(kind==='calendar'?'caldav':'carddav')+'" xmlns:d="DAV:">'+
+        '<d:prop><d:getetag/><c:'+data+'-data/></d:prop>'+hrefs.map(href=>'<d:href>'+href+'</d:href>').join('')+
+        '</c:'+type+'-multiget>');
+      const reply=await get(['https://'+identityDomain+target,target,base+'missing.'+suffix]);
+      assert.equal(reply.status,207);
+      const xml=await reply.text();
+      assert.ok(xml.includes(marker));
+      assert.equal(xml.split('<d:response>').length-1,2);
+      assert.ok(xml.includes('missing.'+suffix+'</d:href><d:status>HTTP/1.1 404'));
+      const other=await (await get([target],'bob',b)).text();
+      assert.ok(other.includes('404 Not Found'));
+      assert.ok(!other.includes(marker));
+      assert.equal((await get(['https://foreign.invalid'+target])).status,400);
+      assert.equal((await get([base+'child%2F'+file+'.'+suffix])).status,400);
+    }
+  });
   for(const kind of ['calendar','contacts']){
     const create={action:'create',title:'Preview',notes:'Line one, two; three\\n\nNext line',...(kind==='calendar'?{start:'20261009T090000Z',end:'20261009T100000Z',frequency:'WEEKLY'}:{phone:'1234',company:'Example; Ltd.'})};
     const save=(data,allow=true)=>dav.saveDashboard('a',kind,data,()=>allow);
