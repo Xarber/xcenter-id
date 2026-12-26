@@ -66,16 +66,27 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
     const row=setting(client);
     return row?.capacity_override?row.capacity:storageDefaults.at(db.prepare('SELECT since FROM app_storage_resets WHERE client=?').get(client)?.since??registry.storageCreated?.(client));
   };
-  const allowedClient=(client,needsVerification)=>{
-    const app=registry.activeState?registry.activeState(client):registry.has(client)&&registry.brand(client);
-    return !!app&&(!needsVerification||!!app.verified)&&accounts.available(app.owner);
-  };
+  const badge=client=>registry.permissionBadge?registry.permissionBadge(client):registry.brand(client);
+  const stateOf=client=>registry.activeState?registry.activeState(client):registry.has(client)&&registry.brand(client);
+  const available=(app,needsVerification)=>!!app&&(!needsVerification||!!app.verified)&&accounts.available(app.owner);
+  const allowedClient=(client,needsVerification)=>available(stateOf(client),needsVerification);
   const registered=client=>allowedClient(client,false);
   const verified=client=>allowedClient(client,true);
   const {serviceUsage,accountUsage,containers}=recordUsage(db);
   const visible=db.prepare('SELECT 1 FROM app_file_visibility WHERE client=?');
-  const containerPrefs=owner=>{const row=db.prepare('SELECT * FROM account_container_preferences WHERE owner=?').get(owner);return {showAll:row?.show_all!==0,developerRecords:row?!!row.developer_records:(accounts.linkGrants?.(owner)??registry.published()).some(app=>visible.get(app.client)&&registry.brand(app.client)?.owner===owner)};};
-  const developerContainer=(owner,client)=>registered(client)&&sourceLinked(owner,client)&&registry.brand(client)?.owner===owner&&containerPrefs(owner).developerRecords;
+  const preferences=db.prepare('SELECT * FROM account_container_preferences WHERE owner=?');
+  const containerPrefs=owner=>{
+    const row=preferences.get(owner);
+    return {
+      showAll:row?.show_all!==0,
+      developerRecords:row?!!row.developer_records:(accounts.linkGrants?.(owner)??registry.published())
+        .some(app=>visible.get(app.client)&&stateOf(app.client)?.owner===owner),
+    };
+  };
+  const developerContainer=(owner,client)=>{
+    const app=stateOf(client);
+    return app?.owner===owner&&available(app,false)&&sourceLinked(owner,client)&&containerPrefs(owner).developerRecords;
+  };
   const usage=client=>{
     const records=serviceUsage.get(client);
     return {...records,used:records.used+binary.bytes(serviceOwner,client)};
@@ -237,7 +248,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
     trackingTargets(owner,reader){
       return db.prepare('SELECT target,mode FROM tracked_targets WHERE owner=? AND reader=?').all(owner,reader)
         .filter(row=>row.target==='@dashboard'||sourceLinked(owner,row.target))
-        .map(row=>({...row,label:row.target==='@dashboard'?'X-Center ID':registry.brand(row.target)?.name??row.target}));
+        .map(row=>({...row,label:row.target==='@dashboard'?'X-Center ID':badge(row.target)?.name??row.target}));
     },
     requestsForOwner:(owner,client)=>requestsForOwner(owner,client),
     accountUsage:accountBytes,
@@ -253,16 +264,19 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
       for(const client of [...fileTotals.keys(),...folderClients,...rootClients]){
         if(!rows.has(client)&&(fileTotals.has(client)||sourceLinked(owner,client)&&registered(client)))rows.set(client,{client,bytes:0,records:0});
       }
+      if(!rows.size)return [];
+      const prefs=containerPrefs(owner);
       return [...rows.values()].map(row=>{
-        const brand=registry.brand(row.client);
+        const brand=badge(row.client);
         const files=fileTotals.get(row.client);
-        const canManage=!!developerContainer(owner,row.client);
-        const linked=sourceLinked(owner,row.client)&&registered(row.client);
+        const app=stateOf(row.client);
+        const linked=available(app,false)&&sourceLinked(owner,row.client);
+        const canManage=!!(linked&&app.owner===owner&&prefs.developerRecords);
         const rootWritable=!!linked&&rootClients.has(row.client);
         const browseFiles=!!linked&&(!!files?.browseable||folderClients.has(row.client)||rootWritable);
         const hasData=row.trackingBytes>0||row.records>0||(files?.files??0)>0||browseFiles;
         return {...row,bytes:row.bytes+(files?.bytes??0),name:row.client==='@dashboard'?'X-Center ID':brand?.name??'App storage',
-          showInFiles:hasData&&(containerPrefs(owner).showAll||canManage||browseFiles),canManage,canBrowse:hasData&&(canManage||browseFiles),rootWritable,visibleBytes:canManage?row.bytes+(files?.bytes??0):files?.visibleBytes??0,
+          showInFiles:hasData&&(prefs.showAll||canManage||browseFiles),canManage,canBrowse:hasData&&(canManage||browseFiles),rootWritable,visibleBytes:canManage?row.bytes+(files?.bytes??0):files?.visibleBytes??0,
           icon:brand?.iconUrl??brand?.icon??null};
       });
     },
@@ -284,7 +298,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
       if(linked?.length===0)return [];
       // Reuse presentation data only during this synchronous response. A
       // restriction, unlink, grant or icon change is observed on the next read.
-      const brand=oncePerClient(client=>registry.permissionBadge?registry.permissionBadge(client):registry.brand(client));
+      const brand=oncePerClient(badge);
       const linkedTo=oncePerClient(client=>sourceLinked(owner,client));
       const exportsFor=oncePerClient(sharedBy);
       return registry.published(linked).flatMap(app=>{
@@ -468,9 +482,10 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
           const client=app?.client??(all&&registry.clientForId(management));
           if(!client||!registry.has(client))fail(409,'Activate this app first.');
           const serviceEnabled=verified(client);
-          const unsecure=!!registry.brand(client)?.local;
+          const brand=badge(client);
+          const unsecure=!!brand?.local;
           db.prepare('INSERT OR IGNORE INTO app_storage(client) VALUES(?)').run(client);
-          if(req.method==='GET')return answer(200,{name:registry.brand(client)?.name??'App storage',icon:registry.brand(client)?.iconUrl??registry.brand(client)?.icon??null,...usage(client),capacity:capacity(client),storageOverride:!!setting(client).capacity_override,hasKey:!!setting(client).secret,verified:serviceEnabled,unsecure,
+          if(req.method==='GET')return answer(200,{name:brand?.name??'App storage',icon:brand?.iconUrl??brand?.icon??null,...usage(client),capacity:capacity(client),storageOverride:!!setting(client).capacity_override,hasKey:!!setting(client).secret,verified:serviceEnabled,unsecure,
             ...sharing(client),backupPolicy:snapshots.policy(client)?{...snapshots.policy(client),selection:JSON.parse(snapshots.policy(client).selection)}:null,canSetBackupPolicy:!!owned,protectedStorageSupport:registry.supportsProtectedStorage(client),canSetProtectedStorageSupport:!!owned&&!unsecure,sources:this.sharingSources(client,session.owner),showInFiles:!!containerPrefs(session.owner).showAll,canShowInFiles:false,canBrowseService:!!(owned&&serviceEnabled)});
           if(req.method!=='POST'||!accounts.allowsMutation(req)||!accounts.recentlyConfirmed(req))fail(403,'Confirm your identity before changing app storage.');
           const input=await body(req);

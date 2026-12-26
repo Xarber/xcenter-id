@@ -12,14 +12,15 @@ export function openTrackedPermissions({db,accounts,registry,linked,scopes,notif
   const active=(owner,id)=>id===dashboard||linked(owner,id);
   const allowed=(source,destination)=>source===dashboard||registry.crossReadAllowed(source,destination);
 
+  const badge=client=>registry.permissionBadge?registry.permissionBadge(client):registry.brand(client);
   function rows(owner,source,destination,requested){
     if(source===destination||destination===dashboard||!active(owner,source)||!linked(owner,destination))return [];
     const mode=existing.get(owner,destination,source)?.mode;
     const enabled=scope=>requested.some(row=>row.scope===scope&&row.enabled);
     const permitted=allowed(source,destination);
     if(!mode&&(!permitted||!requested.some(row=>row.scope===read)))return [];
-    const from=source===dashboard?{name:'X-Center ID',iconUrl:'/authnjs-192.png'}:registry.brand(source);
-    const to=registry.brand(destination);
+    const from=source===dashboard?{name:'X-Center ID',iconUrl:'/authnjs-192.png'}:badge(source);
+    const to=badge(destination);
     const globalRead=enabled('tracked_read_all');
     const info={source,destination,sourceName:from?.name??source,sourceIcon:from?.iconUrl,
       destinationName:to?.name??destination,destinationIcon:to?.iconUrl,unsecure:!!to?.local};

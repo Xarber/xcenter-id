@@ -84,6 +84,7 @@ if(process.argv[4]==='directory'){
   assert.equal(response.status,201);
 }
 const files=createAccountFiles({database:join(work,'user-files.sqlite'),key:randomBytes(32),origin,
+  appContainers:owner=>permissions?.containers(owner)??[],
   accounts:dashboard?.accounts??{current:req=>({owner:req.sessionOwner,expires:Date.now()+3600000})}});
 const permissions=process.argv[4]==='permissions'?
   (await import('./permission-capacity.mjs')).permissionFixture({work,users,dimensions,accounts:dashboard.accounts,small}):null;

@@ -3,13 +3,15 @@
 import {randomBytes,randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {join} from 'node:path';
+import {fixtureWriter} from './app-record-capacity.mjs';
 import {openRegistry} from '../registry.mjs';
 import {openApplicationData} from '../application-data.mjs';
 
 export function permissionFixture({work,accounts,users,dimensions,small}){
   const registration=join(work,'registry.sqlite'),path=join(work,'containers.sqlite');
   const registry=openRegistry(registration);
-  const api=openApplicationData({path,key:randomBytes(32),accounts,registry});
+  const key=randomBytes(32);
+  const api=openApplicationData({path,key,accounts,registry});
   const catalog=new DatabaseSync(registration),db=new DatabaseSync(path);
   const add=catalog.prepare("INSERT INTO clients(id,developer,name,callback,client,status) VALUES(?,?,?,?,?,'active')");
   const profile=catalog.prepare("INSERT INTO app_profiles VALUES(?, 'A test app', '', '[]', 1)");
@@ -31,12 +33,14 @@ export function permissionFixture({work,accounts,users,dimensions,small}){
     const requests=i<16?[]:linked?exports.map((collection,j)=>({collection,source:'app-'+j,label:'Read '+collection})):[];
     storage.run(client,JSON.stringify(i<4?exports:[]),JSON.stringify(requests));
     if(!linked)continue;
+    const write=fixtureWriter(db,key,client);
     for(const [n,user] of users.entries()){
+      write(user.owner,'fixtures','personal',0,null,user.username);
       accounts.rememberApp(user.owner,client,user.username+' app '+i,randomUUID());
       if(n%2===0)for(const r of requests)grant.run(user.owner,r.source,client,r.collection);
     }
   }
   catalog.exec('COMMIT');db.exec('COMMIT');
   db.close();catalog.close();
-  return {serve:(...args)=>api.handle(...args),close(){api.close();registry.close();}};
+  return {serve:(...args)=>api.handle(...args),containers:api.containers,close(){api.close();registry.close();}};
 }

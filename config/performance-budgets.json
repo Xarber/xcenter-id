@@ -42,7 +42,8 @@
         "userWrite": 150,
         "allGrants": 250,
         "singleGrant": 100,
-        "sharingSources": 150
+        "sharingSources": 150,
+        "appFolders": 200
       },
       "minRequestsPerSecond": {"mixed": 500, "dashboard": 500}
     }

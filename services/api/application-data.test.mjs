@@ -915,3 +915,35 @@ test('permission icons follow committed registry updates from another connection
   registry.moderate('developer',app.id,'restrict');
   assert.equal(badge(),undefined);
 });
+
+test('Files resolves legacy container preferences once per owner, without widening developer access',async t=>{
+  const {DatabaseSync}=await import('node:sqlite');
+  const {fixtureWriter}=await import('./scripts/app-record-capacity.mjs');
+  const dir=mkdtempSync(join(tmpdir(),'container-preferences-'));
+  const key=randomBytes(32),path=join(dir,'apps.sqlite'),registry=openRegistry(':memory:');
+  let scans=0;
+  const clients=['music','photos','elsewhere'];
+  const accounts={available:()=>true,linkedGrant:()=>true,linkGrants:()=>{
+    scans++;
+    return clients.map(client=>({client}));
+  }};
+  const data=openApplicationData({path,key,registry,accounts});
+  const external=new DatabaseSync(path);
+  t.after(()=>{external.close();data.close();registry.close();rmSync(dir,{recursive:true,force:true});});
+  for(const client of clients){
+    const row=registry.submit(client==='elsewhere'?'other':'dev',client,'https://fixture.example.test/callback');
+    registry.approve(row.id,client);
+    const add=fixtureWriter(external,key,client);
+    for(const owner of ['dev','reader'])add(owner,'example','note',0,null,owner);
+  }
+  external.exec("INSERT INTO app_file_visibility VALUES('photos')");
+  const own=data.containers('dev');
+  assert.equal(scans,1);
+  assert.deepEqual(own.filter(row=>row.canManage).map(row=>row.client).sort(),['music','photos']);
+  assert.ok(own.every(row=>row.showInFiles&&row.canManage===row.canBrowse));
+  assert.ok(data.containers('reader').every(row=>row.showInFiles&&!row.canManage&&!row.canBrowse));
+  assert.equal(scans,2);
+  external.exec("INSERT INTO account_container_preferences VALUES('dev',0,0)");
+  assert.ok(data.containers('dev').every(row=>!row.showInFiles&&!row.canBrowse&&!row.canManage));
+  assert.equal(scans,2);
+});

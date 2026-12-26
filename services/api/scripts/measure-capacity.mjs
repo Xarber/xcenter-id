@@ -73,7 +73,7 @@ try{
     fixture:dimensions,sessionMode,soakSeconds:soak?8:0,setupSeconds:round((Date.now()-issued)/1000),results:[]};
   const recordRoutes=permissions?{
     allGrants:'/account/app-data-permissions',singleGrant:'/account/app-data-permissions?client=app-19',
-    sharingSources:'/account/app-storage/'+dimensions.registration
+    sharingSources:'/account/app-storage/'+dimensions.registration,appFolders:'/account/files'
   }:appWrites?{serviceWrite:'/v1/apps/capacity/data/feed/',userWrite:'/v1/apps/capacity/data/personal/'}:{appPage:'/v1/apps/capacity/data/posts',appShared:'/v1/apps/capacity/data/letters',
     appPublic:'/public/apps/capacity/data/posts',appPoint:'/public/apps/capacity/data/posts/'+dimensions.publicSample};
   if(permissions||appRecords||appWrites)Object.assign(paths,recordRoutes);
@@ -123,6 +123,12 @@ try{
         assert.equal(data.permissions.length,type==='singleGrant'?4:16);
         assert.ok(data.permissions.every(p=>p.enabled===(n%2===0)&&p.linked&&p.destinationIcon&&p.sourceIcon&&
           (type!=='singleGrant'||p.destination==='app-19')));
+      }
+      if(type==='appFolders'){
+        assert.equal(data.appContainers.length,dimensions.linked);
+        assert.equal(new Set(data.appContainers.map(row=>row.client)).size,dimensions.linked);
+        assert.ok(data.appContainers.every(row=>row.icon&&row.records===1&&row.bytes>0&&row.showInFiles&&
+          !row.canManage&&!row.canBrowse&&row.visibleBytes===0));
       }
       if(type==='sharingSources'){
         assert.equal(data.sources.length,4);
