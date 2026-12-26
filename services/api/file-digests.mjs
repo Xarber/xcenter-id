@@ -1,7 +1,7 @@
 import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
 import {setImmediate} from 'node:timers/promises';
 
-export function openFileDigests(db,key,parent) {
+export function openFileDigests(db,key,parent,mayPersist=()=>true) {
   if(!['user_files','file_transfers'].includes(parent))throw Error('Unknown file digest owner.');
   const source=parent==='user_files'?'envelope':'metadata';
   db.exec(`CREATE TABLE IF NOT EXISTS file_content_digests(
@@ -28,6 +28,7 @@ export function openFileDigests(db,key,parent) {
     }
     if(!isCurrent())return null;
     const digest=hash.digest();
+    if(!mayPersist())return digest.toString('hex');
     const nonce=randomBytes(12);
     const cipher=createCipheriv('aes-256-gcm',key,nonce);
     cipher.setAAD(context(row));

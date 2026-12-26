@@ -15,7 +15,7 @@ import { pipeline } from 'node:stream/promises';
 import {fileName as nameOf, readFileInput as readInput, fileDownloadHeaders} from './file-input.mjs';
 import {appendTransferChunk, authorizedChunks, mediaHeaders, mediaRange, openFileTransfers, uploadChunkSize} from './file-transfers.mjs';
 import {openFileDigests} from './file-digests.mjs';
-import {openUserFileIndex} from './user-file-index.mjs';
+import {fileRevision,openUserFileIndex} from './user-file-index.mjs';
 import {setImmediate as yieldToIO} from 'node:timers/promises';
 import {openSecureFolders} from './secure-folders.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
@@ -32,7 +32,7 @@ import {createFinderAccess} from './finder-access.mjs';
 const fileLimit = 2 * 1024 * 1024;
 const storageLimit = 10 * 1024 * 1024;
 const fileId = /^[0-9a-f]{8}-[0-9a-f-]{27}$/;
-export function createAccountFiles({ database, key, accounts, origin, friends, usage = () => ({}), appContainers = () => [], fileAccess, lyricsCatalog, secureFoldersEnabled=()=>true }) {
+export function createAccountFiles({ database, key, accounts, origin, friends, usage = () => ({}), appContainers = () => [], fileAccess, lyricsCatalog, secureFoldersEnabled=()=>true, diskStats=statfsSync }) {
   if (!key || key.length !== 32) return null;
   const db = new DatabaseSync(database);
   db.exec(`PRAGMA busy_timeout = 3000; PRAGMA foreign_keys = ON;
@@ -100,12 +100,12 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     clearFolderShares.run(owner,JSON.stringify(subtree.all(owner,folder,owner).map(row=>row.id)))});
   const transfers=openFileTransfers(db,key);
   const lyrics=openLyrics(db,key);
-  const digests=openFileDigests(db,key,'user_files');
   const hasDiskRoom=()=>{
     if(database===':memory:')return true;
-    try{const status=statfsSync(dirname(database));return status.bavail*status.bsize>=256*1024**2;}
+    try{const status=diskStats(dirname(database));return status.bavail*status.bsize>=256*1024**2;}
     catch{return false;}
   };
+  const digests=openFileDigests(db,key,'user_files',hasDiskRoom);
   const subtree=db.prepare(`WITH RECURSIVE tree(id,depth) AS (
     SELECT id,1 FROM user_folders WHERE owner=? AND id=? UNION ALL
     SELECT f.id,t.depth+1 FROM user_folders f JOIN tree t ON f.parent=t.id WHERE f.owner=? AND t.depth<8
@@ -306,7 +306,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     throw error;
   }
 
-  const fileIndex=openUserFileIndex(db,key);
+  const fileIndex=openUserFileIndex(db,key,hasDiskRoom);
   const getLibraryFavorite=db.prepare(`
     SELECT 1 FROM user_library_favorites
     WHERE owner=? AND library=? AND file=? AND kind=?
@@ -411,7 +411,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   }
 
   const unchangedFile=db.prepare('SELECT 1 FROM user_files WHERE owner=? AND id=? AND size=? AND created=? AND envelope=?');
-  async function describe(owner,id,folder=undefined) {
+  async function describe(owner,id,folder=undefined,transient) {
     const row=select.get(owner,id);
     if(!row)return null;
     const transfer=transfers.byId.get(owner,id);
@@ -429,7 +429,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(!sha256||!sameContent())return null;
     if(folder!==undefined){
       const libraryKind=detectLibraryFile(first??firstBytes(row),entry.name)?.kind??null;
-      fileIndex.save(row,folder,{name:entry.name,sha256,libraryKind,revision:fileRevision(row,folder)});
+      fileIndex.save(row,folder,{name:entry.name,sha256,libraryKind,revision:fileRevision(row,folder)},transient);
     }
     return {...entry,sha256};
   }
@@ -703,7 +703,6 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     return folder===null?[]:typeof folder==='string'&&fileId.test(folder)?ancestry(owner,folder):null;
   }
   const finder=createFinderAccess({secure,accounts,trail:ancestry,folderName:(owner,id)=>unpack(folderById.get(owner,id),false).name});
-  const fileRevision=(row,folder)=>createHash('sha256').update(row.envelope).update(JSON.stringify(folder)).digest('hex');
   const revision=row=>fileRevision(row,row.parent??folderForFile.get(row.id)?.folder??null);
   function matching(owner,folder,name,except,mount){
     const folded=name.normalize('NFC').toLowerCase();
@@ -1599,9 +1598,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const folder=location||null;
         let files,folderKind;
         for(let attempt=0;attempt<3&&!files;attempt++){
+          const transient=new Map();
           let bytes=0,processed=0;
           for(const {id} of fileIndex.missing(owner,folder)){
-            const entry=await describe(owner,id,folder);
+            const entry=await describe(owner,id,folder,transient);
             bytes+=entry?.size??0;
             if(++processed%64===0||bytes>=8*1024*1024){
               await yieldToIO();
@@ -1617,7 +1617,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           folderKind=folder?folderKindOf(owner,folder):null;
           // One final owner + exact folder query reads only current members,
           // after checking the whole folder chain. No per-file async gap.
-          files=fileIndex.list(owner,folder,supportsLibraryFavorites(folderKind)?folderKind:null,{mount,finderView,delegated});
+          files=fileIndex.list(owner,folder,supportsLibraryFavorites(folderKind)?folderKind:null,{mount,finderView,delegated,transient});
         }
         if(!files)return json(res,503,{error:'Folder changed during listing. Please retry.'});
         const excludeProtected=Number(delegated||finderView||offlineIndex||!!mount);
@@ -1649,9 +1649,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         .filter(row=>!guardFolder(row.id)).map(row=>({...folderEntry(row),parent:row.parent}))});
       if(individual&&metadata&&[...query.keys()].every(name=>name==='metadata')){
         if(guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
-        if(!fileIndex.item(owner,id))await describe(owner,id,folderForFile.get(id)?.folder??null);
+        const transient=new Map();
+        if(!fileIndex.item(owner,id))await describe(owner,id,folderForFile.get(id)?.folder??null,transient);
         if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
-        const entry=fileIndex.item(owner,id);
+        const entry=fileIndex.item(owner,id,transient);
         if(!entry||guardFile(id))return json(res,404,{error:'File unavailable.'});
         const folder=folderForFile.get(id)?.folder;
         const kind=folderKindOf(owner,folder);
@@ -1870,6 +1871,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     try{input=await readInput(req,rename&&folderItem?4096:3*1024*1024);}
     catch{return json(res,422,{error:'Invalid file request.'});}
     if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
+    if(((create&&!foldersRoute)||(rename&&!folderItem&&(Object.hasOwn(input??{},'text')||Object.hasOwn(input??{},'mediaEdit'))))&&!hasDiskRoom())
+      return json(res,503,{error:'File storage is temporarily unavailable.'});
     if(rename&&!folderItem&&Object.hasOwn(input??{},'mediaEdit')){
       if(mount||(delegated&&!delegatedScopes.has('manage_photo_libraries'))||Object.keys(input).length!==1||!['crop','trim','frame'].includes(input.mediaEdit?.kind)){
         return json(res,403,{error:delegated?'Manage photo libraries permission is required.':'Use the account manager to edit media.'});
@@ -1885,6 +1888,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const result=await processMedia(original,input.mediaEdit,mediaType(firstBytes(row),oldName));
         if(!await stillAuthorized()||guardFile(id)||!select.get(owner,id)||revision(select.get(owner,id))!==revision(row))return json(res,403,{error:'Media access changed.'});
         return transaction(()=>{
+          if(!hasDiskRoom())return json(res,503,{error:'File storage is temporarily unavailable.'});
           if(result.bytes.length>remaining(owner))return json(res,409,{error:'Account storage is full.'});
           const next=randomUUID(),name=oldName.replace(/\.[^.]+$/,'').slice(0,130)+(input.mediaEdit.kind==='frame'?' frame':' edited')+result.extension;
           insert.run(next,owner,Date.now(),result.bytes.length,pack(owner,next,name,result.bytes));

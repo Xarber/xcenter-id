@@ -11,13 +11,13 @@ import {test} from 'node:test';
 import {createAccountFiles} from './account-files.mjs';
 
 const origin='https://files.example.test';
-async function fixture(t){
+async function fixture(t,diskStats){
   const dir=mkdtempSync(join(tmpdir(),'xid-files-'));
   const database=join(dir,'files.db'),key=randomBytes(32);
   const external=new DatabaseSync(database);
   const accounts={current:req=>({owner:req.headers.cookie,hash:'test'})};
   let work,requests=0;
-  const open=()=>createAccountFiles({database,key,origin,accounts,fileAccess:async()=>{
+  const open=()=>createAccountFiles({database,key,origin,accounts,diskStats,fileAccess:async()=>{
     if(work&&++requests===2){const mutate=work;work=null;mutate();}
     return {owner:'alice',client:'demo',scopes:new Set(['files_read'])};
   }});
@@ -95,4 +95,34 @@ test('a concurrent move into a protected folder withdraws warm entries before re
   assert.equal((await call('GET','/'+id+'?metadata=1',undefined,'client')).status,404);
   assert.equal((await call('GET','?view=offline-index&folder='+folder)).status,404);
   assert.deepEqual((await (await call('GET','?view=offline-index')).json()).files,[]);
+});
+
+test('disk pressure leaves uncached files readable without growing derived indexes or trusting stale metadata',async t=>{
+  let low=false;
+  const {call,put,external,mutateAtRecheck}=await fixture(t,()=>({bsize:4096,bavail:low?30:1024*1024}));
+  const id=await put('cold.txt','bytes');
+  const second=await put('other.txt','another');
+  low=true;
+  const counts=()=>['user_file_index','file_content_digests'].map(table=>
+    external.prepare('SELECT count(*) AS n FROM '+table).get().n);
+  assert.deepEqual(counts(),[0,0]);
+  const list=async(user='alice')=>(await (await call('GET','',undefined,user)).json()).files;
+  const item=async()=>await (await call('GET','/'+id+'?metadata=1')).json();
+  const entry=(await list()).find(file=>file.id===id);
+  assert.equal(entry.name,'cold.txt');
+  assert.equal(entry.sha256,createHash('sha256').update('bytes').digest('hex'));
+  assert.equal((await item()).sha256,entry.sha256);
+  assert.equal((await list('client')).length,2);
+  assert.deepEqual(await list('bob'),[]);
+  assert.deepEqual(counts(),[0,0]);
+  assert.equal((await call('POST','',{name:'new.txt',content:'YQ=='})).status,503);
+  assert.equal((await call('POST','/uploads',{name:'new.txt',size:1})).status,503);
+  assert.equal((await call('PATCH','/'+id,{text:'overwritten'})).status,503);
+  assert.equal(await (await call('GET','/'+id)).text(),'bytes');
+  mutateAtRecheck(()=>external.prepare('DELETE FROM user_files WHERE id=?').run(second));
+  assert.deepEqual((await list('client')).map(file=>file.id),[id]);
+  assert.deepEqual(counts(),[0,0]);
+  low=false;
+  assert.deepEqual((await list())[0],entry);
+  assert.deepEqual(counts(),[1,1]);
 });

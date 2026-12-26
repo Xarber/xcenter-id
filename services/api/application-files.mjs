@@ -22,7 +22,7 @@ export const serviceOwner = '~app';
 export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
   db.exec('PRAGMA foreign_keys=ON');
   const transfers=openFileTransfers(db,key);
-  const digests=openFileDigests(db,key,'file_transfers');
+  const digests=openFileDigests(db,key,'file_transfers',hasDiskRoom);
   db.exec(`CREATE TABLE IF NOT EXISTS app_files(
     id TEXT PRIMARY KEY REFERENCES file_transfers(id) ON DELETE CASCADE,
     client TEXT NOT NULL,owner TEXT NOT NULL,size INTEGER NOT NULL,created INTEGER NOT NULL,

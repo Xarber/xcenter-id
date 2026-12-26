@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {createHash} from 'node:crypto';
 import {accountMetadata} from './account-metadata.mjs';
+
+export const fileRevision=(row,folder)=>createHash('sha256').update(row.envelope).update(JSON.stringify(folder)).digest('hex');
 
 // A rebuildable server-side projection. No access decisions or favorite flags
 // live here. Moving or replacing a file invalidates its entry in the same SQL
 // transaction, including writes by another process or the prior application.
-export function openUserFileIndex(db,key){
+export function openUserFileIndex(db,key,mayPersist){
   const metadata=accountMetadata(key);
   const scope='user-file-index-v1';
   const binding=(row,folder)=>JSON.stringify([row.id,row.size,row.created,folder??null]);
@@ -46,7 +49,18 @@ export function openUserFileIndex(db,key){
     WHERE f.owner=? AND f.id=? AND f.size=? AND f.created=? AND f.envelope=? AND l.folder IS ?`);
   const expire=db.prepare('DELETE FROM user_file_index WHERE file=? AND summary=?');
   const single=db.prepare('SELECT f.id,f.created,f.size,x.summary,l.folder'+root+
-    ' JOIN user_file_index x ON x.file=f.id WHERE f.owner=? AND f.id=?');
+    ' LEFT JOIN user_file_index x ON x.file=f.id WHERE f.owner=? AND f.id=?');
+  // When disk headroom is low do not grow the database just to serve a
+  // listing. Recheck the encrypted source and folder against the request-local
+  // descriptor after the last await. Never retain whole files in the fallback.
+  const source=db.prepare('SELECT f.envelope'+root+
+    ' WHERE f.owner=? AND f.id=? AND f.created=? AND f.size=? AND l.folder IS ?');
+  function fallback(owner,folder,row,transient){
+    const value=transient?.get(row.id);
+    if(!value)return null;
+    const current=source.get(owner,row.id,row.created,row.size,folder);
+    return current&&fileRevision(current,folder)===value.revision?value:null;
+  }
   function open(owner,folder,row){
     const value=metadata.readLabel(scope,owner,binding(row,folder),row.summary);
     if(!value||typeof value.name!=='string'||!/^[a-f0-9]{64}$/.test(value.sha256)||!/^[a-f0-9]{64}$/.test(value.revision)){
@@ -55,11 +69,13 @@ export function openUserFileIndex(db,key){
     return value;
   }
   return {
-    item(owner,id){
+    item(owner,id,transient){
       const row=single.get(owner,id);
       if(!row)return null;
       try{
-        const {name,sha256}=open(owner,row.folder,row);
+        const fields=row.summary?open(owner,row.folder,row):fallback(owner,row.folder,row,transient);
+        if(!fields)return null;
+        const {name,sha256}=fields;
         return {id,name,sha256,created:row.created,size:row.size};
       }catch{
         expire.run(row.id,row.summary);
@@ -67,19 +83,25 @@ export function openUserFileIndex(db,key){
       }
     },
     missing:(owner,folder)=>inventory[Number(folder!=null)].missing.all(owner,folder),
-    save(row,folder,fields){
+    save(row,folder,fields,transient){
+      if(!mayPersist()){
+        transient.set(row.id,fields);
+        return false;
+      }
       const summary=metadata.label(scope,row.owner,binding(row,folder),fields);
       return put.run(summary,row.owner,row.id,row.size,row.created,row.envelope,folder).changes===1;
     },
-    list(owner,folder,kind,{mount,finderView,delegated}){
+    list(owner,folder,kind,{mount,finderView,delegated,transient}){
       const result=[];
       let incomplete=false;
       for(const row of inventory[Number(folder!=null)].members.all(kind,owner,folder)){
         // A newly arrived or changed file needs another pass. Never return
         // an incomplete list or reuse an earlier membership across an await.
-        if(!row.summary){incomplete=true;continue;}
         let fields;
-        try{fields=open(owner,folder,row);}
+        try{
+          fields=row.summary?open(owner,folder,row):fallback(owner,folder,row,transient);
+          if(!fields){incomplete=true;continue;}
+        }
         catch{
           // Remove only the broken projection. The authoritative encrypted
           // file remains untouched and is authenticated again on retry.
