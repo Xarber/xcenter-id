@@ -40,7 +40,8 @@ import {
   createMobileUpdateRoutes,
   mobileUpdateNamespace
 } from './mobile-updates.mjs';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createDashboardAssets } from './dashboard-assets.mjs';
 import { join, resolve } from 'node:path';
 import { createAccountFiles } from './account-files.mjs';
 import { configureLyricsCatalog } from './lyrics-catalog.mjs';
@@ -320,11 +321,7 @@ const consentApi = provider && store ? createApiHandler({
   },
 }) : null;
 const oidcRoutes = /^\/(?:\.well-known\/openid-configuration|auth(?:\/[^/]+)?|device(?:\/[A-Za-z0-9_-]+)?|token|jwks|me|session\/end(?:\/[^/]+)?)$/;
-const types = new Map(Object.entries({
-  html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8',
-  webmanifest: 'application/manifest+json', json: 'application/json', png: 'image/png',
-  svg: 'image/svg+xml', css:'text/css; charset=utf-8', ttf: 'font/ttf', txt: 'text/plain',
-}));
+const serveDashboard=createDashboardAssets(root);
 
 const admitDeviceVerification=minuteBudget({perSource:16,sources:2048});
 const developerLookupAttempts=new Map();
@@ -873,25 +870,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
   if(path==='/docs'&&req.method==='GET'){
     res.writeHead(308,{Location:'/docs/sdk'+target.search}).end();return;
   }
-  const webPages = new Set(['/passkey-cleanup','/mail-clients','/changelog','/docs','/docs/encryption','/','/signin','/signup','/native-session','/dashboard','/profile','/profile/visibility','/profile/username','/profile/developer','/security','/permissions','/settings','/developer','/apps','/devices','/storage','/files','/friends','/items','/calendar','/contacts','/mail','/admin','/support','/reauth','/offline-downloads']);
-  const relative = /^\/apps\/[A-Za-z0-9_-]{1,100}\/backups$/.test(path) || webPages.has(path)||/^\/docs\/sdk(?:\/[a-z0-9-]{1,60})?$/.test(path)||/^\/changelog\/(?:authnjs-)?\d+\.\d+\.\d+$/.test(path)||/^\/developer\/storage\/[0-9a-f-]{36}$/.test(path)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(path)||
-    /^\/(?:mail\/[0-9a-f-]{36}|admin\/users\/[a-z0-9._-]{3,24})$/.test(path) ? 'index.html' : path.slice(1);
-  const valid = /^(?:index\.html|offline\.html|revision\.txt|manifest\.webmanifest|service-worker\.js|authnjs-[\w-]+\.(?:svg|png)|(?:_expo|assets)\/[\w@./-]+)$/.test(relative);
-  if (!valid || relative.split('/').some((part) => part === '.' || part === '..') ||
-      (req.method !== 'GET' && req.method !== 'HEAD')) {
-    res.writeHead(404).end();
-    return;
-  }
-  const file = join(root, relative);
-  const stat = statSync(file, { throwIfNoEntry: false });
-  if (!stat?.isFile()) { res.writeHead(404).end(); return; }
-  res.writeHead(200, {
-    'Content-Type': types.get(file.split('.').at(-1)) ?? 'application/octet-stream',
-    'Content-Length': stat.size, 'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': /^(?:assets|_expo)\//.test(relative) ? 'public, max-age=31536000, immutable' : 'no-cache',
-  });
-  if (req.method === 'HEAD') res.end();
-  else createReadStream(file).on('error', () => res.destroy()).pipe(res);
+  serveDashboard(req,res,path);
 });
 peerjsGateway.attach(accountServer);
 accountServer.listen(8080, '0.0.0.0');
