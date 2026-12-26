@@ -10,11 +10,17 @@ const invalid={status:403,error:'valid-sync-token'};
 const malformed={status:400};
 
 function options(root,depth){
-  if(depth!=='0'||root.text.trim())return null;
+  if(root.text.trim())return null;
   const nodes=(parent,name)=>parent.children.filter(node=>node.uri===dav&&node.local===name);
   const tokens=nodes(root,'sync-token'),levels=nodes(root,'sync-level'),props=nodes(root,'prop'),limits=nodes(root,'limit');
-  if(tokens.length!==1||levels.length!==1||props.length!==1||limits.length>1||
-    tokens[0].children.length||levels[0].children.length||!['1','infinite'].includes(levels[0].text.trim()))return null;
+  // RFC 6578 appendix A: older clients put scope in Depth instead of
+  // sync-level. Collections are flat. Either form still applies to one
+  // authenticated owner and one kind. Never combine conflicting forms.
+  if(tokens.length!==1||props.length!==1||limits.length>1||tokens[0].children.length)return null;
+  if(levels.length===0){
+    if(depth!=='1'&&depth!=='infinity')return null;
+  }else if(depth!=='0'||levels.length!==1||levels[0].children.length||
+    !['1','infinite'].includes(levels[0].text.trim()))return null;
   const token=tokens[0].text.trim();
   let limit=4096;
   if(limits.length){
@@ -77,8 +83,7 @@ export function createDavSync({db,encrypt,decrypt,retention=4096}){
         if(encrypted.toString('base64url')!==cursor)return invalid;
         try{after=decrypt({owner,kind:'cursor/'+kind,name:token,encrypted});}catch{return invalid;}
       }
-      for(const row of inventory()){
-        if(row.name<=after)continue;
+      for(const row of inventory(after)){
         if(!fits(row)){
           const page=encrypt(owner,'cursor/'+kind,token,rows.at(-1).name).toString('base64url');
           return {rows,token:token+'.'+page,more:true};
@@ -103,5 +108,5 @@ export function createDavSync({db,encrypt,decrypt,retention=4096}){
     }
     return {rows,token,more:false};
   }
-  return {latest,record,report,purge:owner=>purge.run(owner)};
+  return {latest,record,report,revision:(owner,kind)=>head.get(owner,kind)?.token??'',purge:owner=>purge.run(owner)};
 }

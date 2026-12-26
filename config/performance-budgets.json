@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "measurementStatus": "pending",
+  "measurementStatus": "partial",
   "web": {
     "lcpMs": 2500,
     "inpMs": 200,
@@ -11,7 +11,42 @@
     "hostedRequestMaxBytes": 65536,
     "pageMaxRecords": 100,
     "privateReadersMax": 50,
-    "storageWriteHeadroomMinBytes": 268435456
+    "storageWriteHeadroomMinBytes": 268435456,
+    "isolatedCapacity": {
+      "concurrency": 32,
+      "maximumErrors": 0,
+      "maxResidentMiB": 1200,
+      "maxP95Ms": {
+        "dav": 100,
+        "report": 150,
+        "calendar": 150,
+        "inbox": 100,
+        "mailbox": 200,
+        "search": 250,
+        "files": 100,
+        "write": 100,
+        "mixed": 200,
+        "profile": 100,
+        "devices": 100,
+        "switcher": 100,
+        "activity": 100,
+        "apps": 100,
+        "records": 150,
+        "edit": 100,
+        "dashboard": 200,
+        "appPage": 150,
+        "appShared": 150,
+        "appPublic": 150,
+        "appPoint": 100,
+        "serviceWrite": 200,
+        "userWrite": 150,
+        "allGrants": 250,
+        "singleGrant": 100,
+        "sharingSources": 150,
+        "appFolders": 200
+      },
+      "minRequestsPerSecond": {"mixed": 500, "dashboard": 500}
+    }
   },
   "native": {
     "navigationFeedbackTargetMs": 100,

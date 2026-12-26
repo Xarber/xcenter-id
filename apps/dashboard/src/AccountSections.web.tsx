@@ -46,14 +46,14 @@ import Reauthenticate,{confirmIdentity} from './Reauthenticate.web';
 import { AdminAccounts, IconAction } from './AdminUsers.web';
 import { AdminUsernameChanges } from './UsernameChange.web';
 import { AdminSupport } from './Support.web';
-import { accountMessage } from './account-locale';
+import { accountMessage,localizedProblem } from './account-locale';
 import type { Friend } from './friends-model';
 import { formatBytes, storageCategories } from './storage-summary';
 import { HardDriveDownload, Archive, BookOpen, Code2, FileText, Image as PhotoIcon, Library, Mic, Music, Ellipsis, Share2, Star, StarOff, ChevronLeft, ChevronRight, Database, Download, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, EyeOff, LockKeyhole, Settings2, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
 import { Fragment as FileTableRows, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent, type MouseEvent } from 'react';
 import {webOffline, AccountApiError, api, fileAsBase64, type Account } from './web-account';
 
-function notice(error:unknown) { return error instanceof Error ? error.message : accountMessage('fiActionFailed','Could not complete this action.'); }
+function notice(error:unknown) { return error instanceof Error ? localizedProblem(error.message) : accountMessage('fiActionFailed','Could not complete this action.'); }
 const date = (value:number)=>new Date(value).toLocaleDateString(undefined,{dateStyle:'medium'});
 function storageLabel(id:string,label:string){
   switch(id){
@@ -98,7 +98,7 @@ export function DevicesPage() {
         {confirm===device.id?accountMessage('dvConfirmSignOut','Confirm sign-out'):accountMessage('shSignOut','Sign out')}</button>}
     </div>)}
     {status && <p role="status">{status}</p>}
-    <ListPages state={page} label="Devices"/>
+    <ListPages state={page} label={accountMessage('devices',"Devices")}/>
   </section>;
 }
 
@@ -1080,42 +1080,42 @@ function AdminContent() {
       .catch(error=>setStatus(notice(error))).finally(()=>setBusy(false));
   }
   return <>
-    {!inventoryReady&&!status&&<Skeleton label="Loading developer inventory"/>}
+    {!inventoryReady&&!status&&<Skeleton label={accountMessage('uiLoadingDeveloperInventory',"Loading developer inventory")}/>}
     <AdminSearch/>
     <AdminAccounts/>
     <AdminUsernameChanges refreshAccounts={refresh}/>
     <AdminSupport/>
     <AdminStorageDefaults/>
     <AdminStorageVolumes/>
-    <section className="xc-card xc-pad"><div className="xc-row-head"><BadgeCheck size={21}/><h2>Developer verification</h2></div>
-      {developers.length===0&&<p className="xc-empty">No developer reviews.</p>}
+    <section className="xc-card xc-pad"><div className="xc-row-head"><BadgeCheck size={21}/><h2>{accountMessage('uiDeveloperVerification',"Developer verification")}</h2></div>
+      {developers.length===0&&<p className="xc-empty">{accountMessage('uiNoDeveloperReviews',"No developer reviews.")}</p>}
       {developers.slice(developerPage.start,developerPage.end).map(developer=><div className="xc-list-row xc-permission-row" key={developer.owner}>
-        <div><strong>{developer.name}</strong><p>{developer.status==='verified'?'Verified':developer.status==='requested'?'Review requested':'Unverified'}</p>
-          {developer.githubProfile&&<a href={developer.githubProfile} target="_blank" rel="noreferrer">Review GitHub profile</a>}</div>
-        <IconAction label={developer.status==='verified'?'Remove verification':'Verify developer'} disabled={busy} onClick={()=>
+        <div><strong>{developer.name}</strong><p>{developer.status==='verified'?accountMessage('uiVerified',"Verified"):developer.status==='requested'?accountMessage('uiReviewRequested',"Review requested"):accountMessage('uiUnverified',"Unverified")}</p>
+          {developer.githubProfile&&<a href={developer.githubProfile} target="_blank" rel="noreferrer">{accountMessage('uiReviewGitHubProfile',"Review GitHub profile")}</a>}</div>
+        <IconAction label={developer.status==='verified'?accountMessage('uiRemoveVerification',"Remove verification"):accountMessage('auVerifyDeveloper',"Verify developer")} disabled={busy} onClick={()=>
           save('admin/apps',{type:'developer',id:developer.owner,verified:developer.status!=='verified'},'Developer verification updated.')}><BadgeCheck size={20}/></IconAction>
       </div>)}
-      <ListPages state={developerPage} label="Developers"/>
+      <ListPages state={developerPage} label={accountMessage('uiDevelopers',"Developers")}/>
     </section>
-    <section className="xc-card xc-pad"><div className="xc-row-head"><BadgeCheck size={21}/><h2>Registered apps</h2></div>
-      {apps.length===0&&<p className="xc-empty">No registered developer apps.</p>}
+    <section className="xc-card xc-pad"><div className="xc-row-head"><BadgeCheck size={21}/><h2>{accountMessage('dpRegisteredApps',"Registered apps")}</h2></div>
+      {apps.length===0&&<p className="xc-empty">{accountMessage('uiNoRegisteredDeveloperApps',"No registered developer apps.")}</p>}
       {registered.slice(appPage.start,appPage.end).map(app=><div className="xc-list-row xc-permission-row" key={app.id}>
-        <div className="xc-row-head"><AppIcon icon={app.icon}/><div><strong className="xc-identity-label">{app.name}<TrustBadges compact kind="app" verified={app.verified}/></strong><p>{app.developerName??'Developer'} · {app.status}</p>
-          <p>{new URL(app.callback).hostname}</p>{app.repository&&<a href={app.repository} rel="noreferrer" target="_blank">Review repository</a>}</div></div>
-        <div className="xc-actions xc-registration-actions">{app.status==='active'&&app.verified&&<a className="xc-button xc-secondary" href={'/developer/storage/'+app.id+'?from=admin'}><Database size={17}/> Manage app storage</a>}
+        <div className="xc-row-head"><AppIcon icon={app.icon}/><div><strong className="xc-identity-label">{app.name}<TrustBadges compact kind="app" verified={app.verified}/></strong><p>{app.developerName??accountMessage('uiDeveloperRole','Developer')} · {app.status}</p>
+          <p>{new URL(app.callback).hostname}</p>{app.repository&&<a href={app.repository} rel="noreferrer" target="_blank">{accountMessage('uiReviewRepository',"Review repository")}</a>}</div></div>
+        <div className="xc-actions xc-registration-actions">{app.status==='active'&&app.verified&&<a className="xc-button xc-secondary" href={'/developer/storage/'+app.id+'?from=admin'}><Database size={17}/> {accountMessage('dpManageStorage',"Manage app storage")}</a>}
         {!app.local&&app.status==='active'&&(app.verified||app.administration)&&<IconAction
-          label={app.administration?'Remove Administration app trust':'Enable Administration app'} disabled={busy}
+          label={app.administration?accountMessage('uiRemoveAdministrationAppTrust',"Remove Administration app trust"):accountMessage('uiEnableAdministrationApp',"Enable Administration app")} disabled={busy}
           onClick={async()=>{
             const label=app.administration?'Remove Administration app trust':'Enable Administration app';
-            if(await confirm(label+'?',label,'Users must separately approve account access. Trusted apps can request storage totals and manage public profile visibility and optional linked permissions.',!!app.administration)){
+            if(await confirm(label+'?',label,accountMessage('uiTrustedAppsHint','Users must separately approve account access. Trusted apps can request storage totals and manage public profile visibility and optional linked permissions.'),!!app.administration)){
               save('admin/apps',{type:'administration',id:app.id,verified:!app.administration},'Administration app trust updated.');
             }
           }}><Shield size={20}/></IconAction>}
         <CallbackApproval app={app} disabled={busy} save={body=>save('admin/apps',body,'Callback approval updated.')}/>
-        {app.status!=='revoked'&&<IconAction label={app.verified?'Remove verification':'Verify app'} disabled={busy}
+        {app.status!=='revoked'&&<IconAction label={app.verified?accountMessage('uiRemoveVerification',"Remove verification"):accountMessage('auVerifyApp',"Verify app")} disabled={busy}
           onClick={()=>save('admin/apps',{type:'app',id:app.id,verified:!app.verified},'App verification updated.')}><BadgeCheck size={20}/></IconAction>}</div>
       </div>)}
-      <ListPages state={appPage} label="Registered apps"/>
+      <ListPages state={appPage} label={accountMessage('dpRegisteredApps',"Registered apps")}/>
     </section>
     {status&&<p className="xc-notice" role="status">{status}</p>}
   </>;
@@ -1149,7 +1149,7 @@ export function ConnectedApps() {
         }}>{accountMessage('caConfirmUnlink','Confirm unlink')}</button><button className="xc-button xc-secondary" disabled={busy} onClick={()=>setConfirm('')}>{accountMessage('cancel','Cancel')}</button></>
           :<button className="xc-button xc-secondary" disabled={busy} onClick={()=>setConfirm(item.client)}>{accountMessage('caUnlink','Unlink app')}</button>}
       </div></div>)}
-    <ListPages state={page} label="Authorized apps"/>
+    <ListPages state={page} label={accountMessage('caTitle',"Authorized apps")}/>
     {!!apps?.length&&<button type="button" className="xc-button xc-secondary" disabled={busy} onClick={async()=>{
       if(busy||!await confirmAction(accountMessage('caSignOutTitle','Sign out of all connected apps?'),accountMessage('shSignOut','Sign out'),accountMessage('caSignOutBody','Your links, permissions and stored data are kept. Apps may ask you to sign in again.'),false))return;
       setBusy(true);
@@ -1169,7 +1169,7 @@ export function AdminPage(){
   const [authorized,setAuthorized]=useState(false);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
-  useEffect(()=>{void api('admin/access').then(result=>setAuthorized(result.authorized)).catch(error=>setError(error.message)).finally(()=>setLoading(false));},[]);
-  if(loading)return <Skeleton label="Checking administrator access"/>;
+  useEffect(()=>{void api('admin/access').then(result=>setAuthorized(result.authorized)).catch(error=>setError(localizedProblem(error.message))).finally(()=>setLoading(false));},[]);
+  if(loading)return <Skeleton label={accountMessage('uiCheckingAdministratorAccess',"Checking administrator access")}/>;
   return authorized?(/^\/admin\/users\//.test(location.pathname)?<AdminAccounts/>:<AdminContent/>):<><Reauthenticate complete={()=>setAuthorized(true)}/>{error&&<p role="alert">{error}</p>}</>;
 }

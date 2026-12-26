@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 
 export type SelectionItem={id:string;name:string;folder?:boolean;secure?:boolean};
 export function useFileSelection(scope:string) {
@@ -24,7 +24,7 @@ export function useFileSelection(scope:string) {
     try {
       for(const item of items) {
         try {await action(item);}
-        catch(reason){failed.add(item.id);error=reason instanceof Error?reason.message:accountMessage('shActionFailed','Action failed.');}
+        catch(reason){failed.add(item.id);error=reason instanceof Error?localizedProblem(reason.message):accountMessage('shActionFailed','Action failed.');}
       }
       setSelection(previous=>previous===null?null:failed.size?failed:null);
       return failed.size?accountMessage('fiPartial','{done} of {total} completed. {error}').replace('{done}',String(items.length-failed.size)).replace('{total}',String(items.length)).replace('{error}',()=>error):'';

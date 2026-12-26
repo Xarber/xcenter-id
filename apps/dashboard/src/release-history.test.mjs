@@ -100,3 +100,11 @@ test('a shown fix counts once and omitted fixes still make the list partial',()=
   fixtures[0].fixes.pop();
   assert.deepEqual(coverage('2'),{complete:true,remaining:0});
 });
+
+test('the first highlight of a skipped release survives a full first card',()=>{
+  const skipped=model.releasesSince('1.10.0').filter(r=>r.features.length).slice(0,3);
+  assert.equal(skipped.length,3);
+  const rows=model.releaseAnnouncement('1.10.0');
+  assert.equal(rows.length,3);
+  skipped.forEach((release,index)=>assert.equal(rows[index],release.features[0]));
+});

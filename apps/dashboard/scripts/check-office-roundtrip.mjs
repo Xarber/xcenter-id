@@ -66,6 +66,9 @@ if(process.argv.includes('--libreoffice')){
     assert.ok(Math.abs(replay.aspect-4/3) < .001);
     if(process.env.DEBUG_OFFICE)console.log(JSON.stringify(replay).slice(0,800));
     assert.ok(replay.paragraphs.includes('Slide 2'));
+    assert.deepEqual(replay.speakerNotes,slides[1].speakerNotes);
+    const first=await presentationPreview(readFileSync(join(dir,'Slides.ppt')),0,'Slides.ppt');
+    assert.deepEqual(first.speakerNotes,slides[0].speakerNotes);
     assert.ok(replay.rectangles.some(r=>r.text?.includes('Slide 2')));
     assert.equal(workbookPreview(readFileSync(join(dir,'Book.xls')),'Book.xls',1).rows[0][3],rows[0][3]);
     console.log('LibreOffice rendered both pages of each copy and the API read the converted XLS and PPT.');

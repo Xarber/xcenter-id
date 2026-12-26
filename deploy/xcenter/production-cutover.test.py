@@ -20,6 +20,12 @@ class StaticAssetTests(unittest.TestCase):
         limit = 'limit_req zone=xcenter_id_web_assets_per_ip'
         (route, location), = [(pattern, body) for pattern, body in routes if limit in body]
         self.assertEqual(source.count(limit), 1)
+        self.assertEqual(source.count('gzip on;'), 1)
+        self.assertIn('gzip on;', location)
+        self.assertIn('gzip_vary on;', location)
+        self.assertIn('gzip_min_length 1024;', location)
+        self.assertIn('text/javascript', location)
+        self.assertNotIn('application/json', location)
         budget = re.search(r'burst=(\d+) delay=(\d+);', location)
         self.assertIsNotNone(budget)
         burst, delay = map(int, budget.groups())
@@ -73,6 +79,14 @@ class CutoverTests(unittest.TestCase):
             case "$*" in
               *openid-configuration*) echo '{{"issuer":"https://id.xcenter.it","code_challenge_methods_supported":["S256"]}}' ;;
               *account/files*) echo 401 ;;
+              *well-known/caldav*|*well-known/carddav*)
+                [[ "$*" == *"X-Forwarded-Host: id.xcenter.it"* && "$*" == *"-X PROPFIND"* ]] || exit 1
+                base="https://id.xcenter.it"
+                if [[ "$*" == *http://127.0.0.1:18801/* ]]; then base="http://127.0.0.1:18801"; fi
+                if [[ "$REJECT_PUBLIC" == bad-home && "$base" == http:* ]]; then echo 308:$base/dav/missing/; exit; fi
+                if [[ "$*" == *carddav* ]]; then echo "308:$base/dav/contacts/"; else echo "308:$base/dav/calendar/"; fi ;;
+              *dav/calendar/*|*dav/contacts/*)
+                if [[ "$REJECT_PUBLIC" == bad-auth && "$*" == *http://127.0.0.1:18801/* ]]; then echo 200; else echo 401; fi ;;
               *http://127.0.0.1:18801/revision.txt*) echo "{CANDIDATE}" ;;
               *https://id.xcenter.it/revision.txt*)
                 if [[ -z "$REJECT_PUBLIC" ]] && [[ "$(cat "$TEST_SITE")" == *:18801* ]]; then
@@ -123,6 +137,15 @@ class CutoverTests(unittest.TestCase):
         record, = self.release.glob("cutover.*")
         self.assertEqual((record / "result").read_text(), "cutover=rolled-back\n")
         self.assertEqual(self.log.read_text().count("reload nginx"), 2)
+
+    def test_wrong_dav_home_or_anonymous_access_prevents_switch(self):
+        for rejection in ("bad-home", "bad-auth"):
+            with self.subTest(rejection=rejection):
+                result = self.cutover(reject=rejection)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("staged loopback candidate failed", result.stderr)
+                self.assertFalse(self.log.exists())
+                self.assertEqual(self.site.read_text(), self.original)
 
     def test_unapproved_run_has_no_side_effects(self):
         self.assertNotEqual(self.cutover(run=9).returncode, 0)

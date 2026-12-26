@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {Airplay,LoaderCircle,PictureInPicture2,Play,Pause,Volume2,VolumeX} from 'lucide-react';
 import {durationLabel} from './media-library';
@@ -156,7 +157,7 @@ export default function MediaPlayer({
     void player.play().catch(error=>{
       if(request!==playRequest.current)return;
       cancelPlay();
-      if(error.name!=='AbortError')setError('Unable to play this video. Tap Play to try again.');
+      if(error.name!=='AbortError')setError(accountMessage('uiUnableToPlayThisVideoTapPlayToTryAgain',"Unable to play this video. Tap Play to try again."));
     });
   }
   const [time,setTime]=useState(0);
@@ -324,7 +325,7 @@ export default function MediaPlayer({
         if(!disposed&&!allowed){
           close();
           setPlaying(false);
-          setError('Video playback access changed.');
+          setError(accountMessage('uiVideoPlaybackAccessChanged',"Video playback access changed."));
         }
       }finally{
         checking=false;
@@ -520,7 +521,7 @@ export default function MediaPlayer({
       }
     }catch{
       setError(
-        'Picture-in-Picture is unavailable in this browser.'
+        accountMessage('uiPiPUnavailable',"Picture-in-Picture is unavailable in this browser.")
       );
     }
   }
@@ -581,7 +582,7 @@ export default function MediaPlayer({
           stopNativePlayback();
 
           setError(
-            'Native AirPlay playback is unavailable.'
+            accountMessage('uiNativeAirPlayPlaybackIsUnavailable',"Native AirPlay playback is unavailable.")
           );
 
           return;
@@ -617,7 +618,7 @@ export default function MediaPlayer({
           stopNativePlayback();
 
           setError(
-            'Native AirPlay playback is unavailable.'
+            accountMessage('uiNativeAirPlayPlaybackIsUnavailable',"Native AirPlay playback is unavailable.")
           );
         }
       }
@@ -636,7 +637,7 @@ export default function MediaPlayer({
         !(cause instanceof DOMException&&
           cause.name==='NotAllowedError')
       ){
-        setError('The selected video destination is unavailable.');
+        setError(accountMessage('uiVideoRouteUnavailable',"The selected video destination is unavailable."));
       }
     }
   }
@@ -658,8 +659,8 @@ export default function MediaPlayer({
       tabIndex={0}
       role="button"
       aria-label={immersive
-        ?"Show preview controls"
-        :"Hide preview controls"}
+        ?accountMessage('fiShowControls',"Show preview controls")
+        :accountMessage('fiHideControls',"Hide preview controls")}
       onKeyDown={event=>{
         if(event.key==="Enter"||event.key===" "){
           event.preventDefault();
@@ -701,16 +702,16 @@ export default function MediaPlayer({
       onError={()=>{
         cancelPlay();
         if(!revoked.current)
-          setError('This video format cannot be played on this device.');
+          setError(accountMessage('uiVideoFormatUnsupported',"This video format cannot be played on this device."));
       }}
     />
 
-    {buffering&&<div className="xc-video-buffering" role="status" aria-label="Buffering video">
+    {buffering&&<div className="xc-video-buffering" role="status" aria-label={accountMessage('uiBufferingVideo',"Buffering video")}>
       <LoaderCircle size={32} aria-hidden="true"/>
     </div>}
     <div className="xc-media-controls" hidden={immersive}>
       <button
-        aria-label={playing?'Pause':'Play'}
+        aria-label={playing?accountMessage('lvPause',"Pause"):accountMessage('lvPlay',"Play")}
         disabled={paused||nativeActive}
         onClick={togglePlayback}
       >
@@ -721,7 +722,7 @@ export default function MediaPlayer({
 
       <input
         className="xc-media-seek"
-        aria-label="Seek"
+        aria-label={accountMessage('uiSeek',"Seek")}
         type="range"
         min={0}
         max={duration||1}
@@ -742,8 +743,8 @@ export default function MediaPlayer({
 
       {pipSupported&&<button
         type="button"
-        aria-label="Picture-in-Picture"
-        title="Picture-in-Picture"
+        aria-label={accountMessage('uiPictureInPicture',"Picture-in-Picture")}
+        title={accountMessage('uiPictureInPicture',"Picture-in-Picture")}
         disabled={nativeActive}
         onClick={()=>void pictureInPicture()}
       >
@@ -753,15 +754,15 @@ export default function MediaPlayer({
       {routeSupported&&<button
         type="button"
         aria-label={
-          nativeActive?'Close native AirPlay player':
+          nativeActive?accountMessage('uiCloseNativeAirPlayPlayer',"Close native AirPlay player"):
           routeKind==='airplay'
-            ?'AirPlay video':'Remote playback'
+            ?accountMessage('uiAirPlayVideo',"AirPlay video"):accountMessage('uiRemotePlayback',"Remote playback")
         }
         aria-pressed={nativeActive||undefined}
         title={
-          nativeActive?'Close native AirPlay player':
+          nativeActive?accountMessage('uiCloseNativeAirPlayPlayer',"Close native AirPlay player"):
           routeKind==='airplay'
-            ?'AirPlay video':'Remote playback'
+            ?accountMessage('uiAirPlayVideo',"AirPlay video"):accountMessage('uiRemotePlayback',"Remote playback")
         }
         onClick={()=>void pickRoute()}
       >
@@ -769,7 +770,7 @@ export default function MediaPlayer({
       </button>}
 
       <button
-        aria-label={muted?'Unmute':'Mute'}
+        aria-label={muted?accountMessage('lvUnmute',"Unmute"):accountMessage('lvMute',"Mute")}
         onClick={()=>{
           if(video.current){
             video.current.muted=!muted;
@@ -782,7 +783,7 @@ export default function MediaPlayer({
     </div>
 
     {nativeActive&&<span role="status">
-      Playback is in the native macOS AirPlay window.
+      {accountMessage('uiAirPlayWindowHint',"Playback is in the native macOS AirPlay window.")}
     </span>}
 
     {error&&<span role="alert">{error}</span>}

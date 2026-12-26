@@ -8,6 +8,11 @@ checks the dashboard view of the same data. Nothing leaves the machine.
     python3 -m venv /tmp/davenv && /tmp/davenv/bin/pip install caldav vdirsyncer
     /tmp/davenv/bin/python services/api/scripts/check-dav-clients/check.py
 
+For the separate Apple networking check on macOS, use the installed Swift
+interpreter with the system frameworks, without third-party packages.
+
+    python3 services/api/scripts/check-dav-clients/check.py --apple-transport
+
 Exits non-zero on the first failed expectation.
 """
 import datetime as dt
@@ -21,7 +26,6 @@ import tempfile
 import time
 import urllib.request
 
-import caldav
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 API = os.path.normpath(os.path.join(HERE, '..', '..'))
@@ -41,13 +45,18 @@ def main():
     work = tempfile.mkdtemp(prefix='xid-dav-clients-')
     conn = os.path.join(work, 'conn.json')
     server = subprocess.Popen(['node', os.path.join(HERE, 'serve.mjs'), API, conn],
+                              env={**os.environ, 'TMPDIR': work},
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(100):
             if os.path.exists(conn) and os.path.getsize(conn):
                 break
             time.sleep(0.05)
-        c = json.load(open(conn))
+        if sys.argv[1:] == ['--apple-transport']:
+            subprocess.run(['swift', os.path.join(HERE, 'apple-transport.swift'), conn], check=True, timeout=90)
+            return
+        with open(conn, encoding='utf-8') as file:
+            c = json.load(file)
         caldav_library(c)
         if VDIRSYNCER:
             vdirsyncer(c, work)
@@ -56,6 +65,7 @@ def main():
         print(f'{checks} checks passed')
     finally:
         server.terminate()
+        server.wait(timeout=10)
         shutil.rmtree(work, ignore_errors=True)
 
 
@@ -69,6 +79,7 @@ def save(c, kind, body):
 
 
 def caldav_library(c):
+    import caldav
     client = caldav.DAVClient(url=c['url'] + '/.well-known/caldav', username=c['user'], password=c['password'])
     calendars = client.principal().calendars()
     expect([x.url.path for x in calendars] == ['/dav/calendar/default/'], 'caldav: discovery through .well-known')

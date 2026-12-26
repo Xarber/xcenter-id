@@ -1,10 +1,39 @@
 [
   {
+    "version": "1.14.0",
+    "date": "2026-12-26",
+    "revision": "3ab298b818ff69c9d82f05a5fa7ee1c1fd7fca7b",
+    "title": "Faster Files and better calendar sync",
+    "status": "Stable",
+    "features": [
+      [
+        "calendar",
+        "Connect Calendar and Contacts",
+        "Compatible clients can discover empty collections and save names and colors."
+      ],
+      [
+        "storage",
+        "Open Files faster",
+        "Browse app folders and seek through large videos with less waiting."
+      ],
+      [
+        "shield",
+        "Find every linked app",
+        "Review data sharing even when an app falls outside the public directory’s first page."
+      ]
+    ],
+    "fixes": [
+      "Backups and common error messages now use your chosen language.",
+      "Previews respond faster, and older PowerPoint files can show speaker notes again.",
+      "Unlocking secure folders with a PIN no longer makes other accounts wait in line."
+    ]
+  },
+  {
     "version": "1.13.0",
     "date": "2026-12-23",
     "revision": "e7f1951825a37b28faa6385ba94f049bd4df90b3",
     "title": "Connected permissions and richer contact cards",
-    "status": "Stable",
+    "status": "Release candidate",
     "features": [
       [
         "permissions",

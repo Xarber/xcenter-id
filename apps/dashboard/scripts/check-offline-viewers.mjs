@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Start a local Expo web dev server on port 8137 before running this check.
 // Only serves a loopback fixture in a disposable browser profile.
-// Downloads a spreadsheet library while connected, records what the online
-// viewer shows, then disconnects and requires the same viewer output.
+// Downloads a spreadsheet library or animated GLB (--model) while connected,
+// records the viewer output and requires the same interactions offline.
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
@@ -10,7 +10,29 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 
-async function exercise(){
+async function animatedModel(){
+  const {previewModel}=await import('../../../services/api/model-library.mjs');
+  const mesh={
+    asset:{version:'2.0'},buffers:[{byteLength:68}],
+    bufferViews:[{buffer:0,byteLength:36},{buffer:0,byteOffset:36,byteLength:8},{buffer:0,byteOffset:44,byteLength:24}],
+    accessors:[{bufferView:0,componentType:5126,count:3,type:'VEC3'},{bufferView:1,componentType:5126,count:2,type:'SCALAR'},{bufferView:2,componentType:5126,count:2,type:'VEC3'}],
+    scenes:[{nodes:[0]}],nodes:[{mesh:0}],meshes:[{primitives:[{attributes:{POSITION:0},material:0}]}],
+    materials:[{pbrMetallicRoughness:{baseColorFactor:[1,0,0,.8]}}],
+    animations:[{samplers:[{input:1,output:2}],channels:[{sampler:0,target:{node:0,path:'translation'}}]}],
+  };
+  const json=JSON.stringify(mesh),data=Buffer.from(json.padEnd(Math.ceil(json.length/4)*4,' '));
+  const binary=Buffer.alloc(68),header=Buffer.alloc(20),chunk=Buffer.alloc(8);
+  [0,0,0,1,0,0,0,1,0,0,1,0,0,0,1,0,0].forEach((value,i)=>binary.writeFloatLE(value,i*4));
+  header.write('glTF');header.writeUInt32LE(2,4);header.writeUInt32LE(28+data.length+binary.length,8);
+  header.writeUInt32LE(data.length,12);header.write('JSON',16);
+  chunk.writeUInt32LE(binary.length);chunk.write('BIN\0',4);
+  const bytes=Buffer.concat([header,data,chunk,binary]);
+  return {bytes:[...bytes],geometry:previewModel(bytes,'animation.glb')};
+}
+
+const model=process.argv.includes('--model')?await animatedModel():null;
+
+async function exercise(model){
   const folder='12345678-1234-4234-8234-123456789012';
   const owner='12345678-1234-4234-8234-123456789019';
   const errors=[];
@@ -19,20 +41,21 @@ async function exercise(){
   const encode=text=>new TextEncoder().encode(text);
   const digest=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
   const csv='name,note\n"Ann","said ""hi"", left"\nBob\n';
-  const fixtures=[
+  const kind=model?'models':'spreadsheets';
+  const fixtures=model?[{id:folder.slice(0,-1)+'5',name:'animation.glb',bytes:new Uint8Array(model.bytes)}]:[
     {id:folder.slice(0,-1)+'3',name:'book.xlsx',bytes:encode('synthetic workbook bytes')},
     {id:folder.slice(0,-1)+'4',name:'people.csv',bytes:encode(csv)},
   ];
-  for(const item of fixtures)Object.assign(item,{size:item.bytes.length,sha256:await digest(item.bytes),libraryKind:'spreadsheets',created:Date.now()});
+  for(const item of fixtures)Object.assign(item,{size:item.bytes.length,sha256:await digest(item.bytes),libraryKind:kind,created:Date.now()});
   const files=fixtures.map(({bytes,...file})=>file);
-  const pages={
+  const pages=model?{'animation.glb':[model.geometry]}:{
     'book.xlsx':[{sheets:['Budget','Totals'],sheet:0,rows:[['Item','Cost'],['Tea','4']],truncated:false},
       {sheets:['Budget','Totals'],sheet:1,rows:[['Total','4']],truncated:false,formulas:{'0,1':'=SUM(Budget!B2)'}}],
     'people.csv':[{sheets:['people.csv'],sheet:0,rows:[['name','note'],['Ann','said "hi", left'],['Bob']],truncated:false}],
   };
   const expires=Date.now()+180000;
   const account={id:owner,profile:{username:'synthetic',givenName:'Sample',surname:'Account',hasPicture:false},passkeys:[],emails:[]};
-  const library={id:folder,name:'Sheets',size:fixtures.reduce((sum,f)=>sum+f.size,0),kind:'spreadsheets'};
+  const library={id:folder,name:model?'Models':'Sheets',size:fixtures.reduce((sum,f)=>sum+f.size,0),kind};
   let online=true,blocked=0,downloads=0;
   const patches=[],copies=[];
   let upload;
@@ -67,7 +90,7 @@ async function exercise(){
     if(path==='files'){
       const child=target.searchParams.get('folder')===folder;
       return Response.json({indexOwner:owner,files:child?files:[],folders:child?[]:[library],breadcrumbs:child?[library]:[],
-        categories:{},total:2,limit:100000,used:library.size,secureFolders:true});
+        categories:{},total:fixtures.length,limit:100000,used:library.size,secureFolders:true});
     }
     const file=fixtures.find(f=>path==='files/'+f.id);
     if(file&&options?.method==='PATCH'){
@@ -83,7 +106,7 @@ async function exercise(){
     }
     if(file){
       const query=target.searchParams;
-      if(query.has('offlineDescriptor'))return Response.json({...files.find(f=>f.id===file.id),owner,folder,previewKind:'spreadsheets',leaseExpiresAt:expires});
+      if(query.has('offlineDescriptor'))return Response.json({...files.find(f=>f.id===file.id),owner,folder,previewKind:kind,leaseExpiresAt:expires});
       if(query.has('document')){
         const page=pages[file.name][Number(query.get('page'))];
         return page?Response.json(page):Response.json({error:'Worksheet unavailable.'},{status:400});
@@ -124,11 +147,47 @@ async function exercise(){
       sheets:[...(select()?.options??[])].map(option=>option.textContent),formulas:!!get('.xc-library-viewer input[type="checkbox"]')});
   }
   const views=[['people.csv',0],['book.xlsx',0],['book.xlsx',1]];
-  await row('people.csv');
+  await row(model?'animation.glb':'people.csv');
   (await button('Select')).click();
   (await button('Select All')).click();
   (await wait('bulk keep',()=>get('.xc-file-selection-bar button[aria-label="Keep downloaded"]:not([disabled])'))).click();
-  await wait('all downloads',()=>document.querySelectorAll('.xc-library-list [aria-label="Downloaded"]').length===2);
+  await wait('all downloads',()=>document.querySelectorAll('.xc-library-list [aria-label="Downloaded"]').length===fixtures.length);
+  if(model){
+    const source=()=>[...document.querySelectorAll('.xc-library-viewer img')].find(i=>i.complete&&i.naturalWidth&&i.src.startsWith('data:image/svg+xml'))?.src;
+    const control=label=>wait(label,()=>[...document.querySelectorAll('.xc-library-viewer [role=button]')].find(b=>b.textContent===label));
+    async function checkGeometry(){
+      (await row('animation.glb')).click();
+      const surface=await wait('orbit control',()=>get('.xc-library-viewer [aria-label="3D model"]'));
+      (await control('Reset view')).click();
+      const original=await wait('rendered GLB',source);
+      if(!atob(original.split(',')[1]).includes('opacity="0.8"'))throw Error('missing material');
+      for(const [type,x] of [['pointerdown',60],['pointermove',140],['pointerup',140]]){
+        surface.dispatchEvent(new PointerEvent(type,{bubbles:true,clientX:x,clientY:100,pointerId:1,buttons:1}));
+      }
+      const rotated=await wait('drag rotates GLB',()=>source()!==original&&source());
+      const scroll=new WheelEvent('wheel',{deltaY:-90,cancelable:true});
+      surface.dispatchEvent(scroll);
+      if(!scroll.defaultPrevented)throw Error('model wheel scrolled page');
+      const zoomed=await wait('wheel zooms GLB',()=>source()!==rotated&&source());
+      (await control('Reset view')).click();
+      await wait('reset restored original',()=>source()===original);
+      (await control('Play animation')).click();
+      await wait('keyframes render',()=>source()!==original&&source());
+      await control('Play animation');
+      const end=source();
+      if(!end||end===original)throw Error('animation did not advance');
+      (await control('Reset view')).click();
+      await wait('reset animation',()=>source()===original);
+      return [original,rotated,zoomed,end].join('|');
+    }
+    const before=await checkGeometry();
+    online=false;
+    window.dispatchEvent(new Event('offline'));
+    await wait('model offline banner',()=>document.body?.innerText.includes('Offline ·'));
+    const initial=blocked;
+    if(await checkGeometry()!==before||blocked!==initial)throw Error('offline model rendering differs or uses network');
+    return;
+  }
   const before=[];
   for(const [name,sheet] of views)before.push(await capture(name,sheet));
   online=false;
@@ -213,7 +272,7 @@ const server=createServer(async(req,res)=>{
     const upstream=await fetch(page?url.origin:url,{redirect:'error'});
     res.setHeader('content-type',upstream.headers.get('content-type')||'application/octet-stream');
     if(!page)return res.end(Buffer.from(await upstream.arrayBuffer()));
-    const script='<script>const post=body=>fetch("/result",{method:"POST",body});('+exercise+')().then(()=>post("ok"),error=>post(String(error)))</script>';
+    const script='<script>const post=body=>fetch("/result",{method:"POST",body});('+exercise+')('+JSON.stringify(model)+').then(()=>post("ok"),error=>post(String(error)))</script>';
     res.end((await upstream.text()).replace('</head>',()=>script+'</head>'));
   }catch{res.writeHead(502).end();}
 });
@@ -227,7 +286,8 @@ chrome.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),55000);
 try{
   await result.promise;
-  console.log('Chrome passed offline viewers: worksheets and CSV render the same tables offline without requests, and an edited workbook copy and CSV edit sync once with its base checksum after reconnecting, the open viewer saves again from the synced version, and the kept copy is refreshed for the next offline visit.');
+  if(model)console.log('Chrome passed GLB material rendering, drag rotation, wheel zoom, animation and reset online and offline.');
+  else console.log('Chrome passed offline viewers: worksheets and CSV render the same tables offline without requests, and an edited workbook copy and CSV edit sync once with its base checksum after reconnecting, the open viewer saves again from the synced version, and the kept copy is refreshed for the next offline visit.');
 }finally{
   clearTimeout(timer);
   chrome.kill();

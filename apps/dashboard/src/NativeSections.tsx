@@ -59,7 +59,7 @@ import IncomingEmail from './IncomingEmail';
 import NativeAdminUsers from './NativeAdminUsers';
 import NativeSupport from './NativeSupport';
 import type { SupportMessage, SupportRequest, UsernameRequest } from './support-model';
-import { accountMessage,accountLocale } from './account-locale';
+import {accountMessage,accountLocale,formatAccountMessage,localizedProblem} from './account-locale';
 import { placeLabel, type Friend, type SharedFile, type FriendRecordIndex, type ShareablePlace } from './friends-model';
 import { Ionicons } from '@expo/vector-icons';
 import { accountGreeting, accountShortcuts, accountStatus } from './account-overview';
@@ -118,7 +118,7 @@ export type NativeSectionsProps = {
   navigate:(id:NativeSection,client?:string)=>void;
 };
 
-const message = (error:unknown)=>error instanceof Error?error.message:'Could not complete the request.';
+const message = (error:unknown)=>error instanceof Error?localizedProblem(error.message):localizedProblem('Could not complete the request.');
 const date=(timestamp:number)=>new Date(timestamp).toLocaleDateString();
 const mailEntrance=FadeIn.duration(180).reduceMotion(ReduceMotion.System);
 
@@ -1110,7 +1110,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {folder&&icon(accountMessage('fiFolderSettings','Folder settings'),'settings-outline',folderSettings)}
         {folder&&anyLibrary&&files&&!files.breadcrumbs.some(item=>item.secure||item.hidden)&&
           icon(accountMessage('fiDownloadArchive','Download library archive'),'archive-outline',()=>void shareDownload(
-            'files/folders/'+folder+'?libraryArchive=1',(files.breadcrumbs.at(-1)?.name??'Library')+'.library',token
+            'files/folders/'+folder+'?libraryArchive=1',(files.breadcrumbs.at(-1)?.name??accountMessage('libLibrary','Library'))+'.library',token
           ).catch(report))}
         {icon(photoLibrary?accountMessage('fiAddPhotos','Add photos'):anyLibrary?accountMessage('libAddTo','Add to {library}').replace('{library}',libraryLabelInline(folderKind)):accountMessage('fiUploadFiles','Upload files'),photoLibrary?'images-outline':'cloud-upload-outline',()=>{setStatus('');void (photoLibrary?pickPhotosAsync():pickDocumentsAsync()).then(selected=>{
           acceptSources(selected);
@@ -1422,7 +1422,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const quote=(forward:boolean)=>{
         if(!openMail)return;
         const mail=openMail.message,prefix=forward?'Fwd: ':'Re: ';
-        startCompose({to:forward?'':mail.address??'',subject:(mail.subject.toLowerCase().startsWith(prefix.toLowerCase())?mail.subject:prefix+mail.subject).slice(0,120),text:'\n\n'+mail.from+' wrote:\n'+mail.text.split('\n').map(line=>'> '+line).join('\n').slice(0,27000)});
+        startCompose({to:forward?'':mail.address??'',subject:(mail.subject.toLowerCase().startsWith(prefix.toLowerCase())?mail.subject:prefix+mail.subject).slice(0,120),text:'\n\n'+formatAccountMessage('uiQuotedSender',{name:mail.from})+'\n'+mail.text.split('\n').map(line=>'> '+line).join('\n').slice(0,27000)});
       };
       const reader=openMail?<>
           {row(openMail.id,openMail.message.subject||accountMessage('noSubject','(No subject)'),[openMail.message.from,openMail.message.to?accountMessage('nfToAddress','To {address}').replace('{address}',openMail.message.to):'',date(openMail.message.received)].filter(Boolean).join(' · '))}
@@ -1766,9 +1766,9 @@ function NativePhotoViewer({offline,thumbnail,downloads,standalone,items,selecte
     else await nativeRequest('files/'+item.id,token,data,method);
     if(Object.hasOwn(data,'mediaEdit'))viewerCache.clear();
     if(dismiss)close();setAction(null);await refresh();
-  }catch(e){setError(e instanceof Error?e.message:accountMessage('nfActionFailed','Could not complete action.'));}finally{setBusy(false);}}
-  function fetchDestinations(){setAction('move');setTarget(folder);void nativeRequest('files/destinations',token).then(result=>setDestinations(result.folders)).catch(e=>setError(e.message));}
-  function fetchFriends(){setAction('friend');setPeople([]);void nativeRequest('friends',token).then(result=>setPeople(result.friends)).catch(e=>setError(e.message));}
+  }catch(e){setError(e instanceof Error?localizedProblem(e.message):accountMessage('nfActionFailed','Could not complete action.'));}finally{setBusy(false);}}
+  function fetchDestinations(){setAction('move');setTarget(folder);void nativeRequest('files/destinations',token).then(result=>setDestinations(result.folders)).catch(e=>setError(localizedProblem(e.message)));}
+  function fetchFriends(){setAction('friend');setPeople([]);void nativeRequest('friends',token).then(result=>setPeople(result.friends)).catch(e=>setError(localizedProblem(e.message)));}
   return <Modal visible presentationStyle="fullScreen" supportedOrientations={['portrait','landscape']} onRequestClose={()=>action?setAction(null):immersive?setImmersive(false):close()}>
     <StatusBar hidden={immersive&&action!=='edit'}/>
     <SafeAreaView edges={action==='edit'?['top','bottom','left','right']:immersive?[]:['top','bottom','left','right']} style={{flex:1,backgroundColor:'#0b1220'}}>

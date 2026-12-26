@@ -64,6 +64,8 @@ The signed-in browser can start a second login or signup by including `addAccoun
 
 `GET /account/admin/accounts?page=2&size=25&q=example` requires a recent administrator session and returns `{accounts,total,page}`. Sizes are 10, 25, 50 and 100. The optional filter matches part of a username, ignoring case. Out-of-range page numbers select the last available page. Older clients that omit paging fields still receive the previous capped response.
 
+Grouped administrator search keeps the requested page and a fallback last page while counting matches. It yields between directory, app and support batches so unrelated requests can run. A revoked, replaced or expired administrator session discards the results. Counts reflect a live directory that can change between batches. Refresh before acting on changes. Each administrative write still checks access independently.
+
 ## Administrator capacity and sign-in choices
 
 See [Storage defaults](STORAGE_DEFAULTS.md) for role and confirmation requirements, cohort behavior and reset operations. The two policy endpoints are first-party administrator APIs. Username sign-in and mail-code settings are described in [Identity](IDENTITY.md#username-sign-in-and-email-codes). Third-party apps use registered OAuth instead of collecting passkeys or email codes.
@@ -79,6 +81,12 @@ For an in-app photo viewer, first-party `GET /account/files/:id?preview=full` re
 See [Photo libraries](PHOTO_LIBRARIES.md) for `PATCH /account/files/folders/:id` with the exclusive `kind` field (photos/regular), atomic type validation and authenticated JPEG rendition behavior. These management operations are not delegated SDK permissions.
 
 Desktop management uses `POST /account/reauth/desktop` and `POST /account/reauth/desktop/status` for an account-bound, short-lived one-use confirmation. A folder-scoped proof may be issued for a desktop folder ticket; it cannot be redeemed as ordinary account reauthentication or transferred to a different folder/session. Existing native confirmation remains separate. Desktop folder requests/status/cancellation use the existing first-party `/account/files/finder` route; cross-account or stale tickets are rejected. Browser confirmation requires same-origin mutation intent, and no app or Finder credentials can redeem a scoped browser proof.
+
+## Encrypted server-side file listings
+
+`services/api/user-file-index.mjs` stores a derived name, format, digest and Finder revision in an authenticated envelope in the same server database as the file. The projection is bound to the owner, file, size, creation time and folder. It is populated from authenticated content on demand. A rename, replacement, move or removed digest invalidates the entry. Changing the detector requires invalidating the old projection or changing its binding version. Data, permissions and favorites remain authoritative in their own tables. Corrupt projections are rebuilt without modifying the original.
+
+The final listing rechecks the caller, the folder chain and current membership after asynchronous work. During continuing changes the API retries twice, then responds with a temporary error instead of returning a partial folder. The index never goes to the offline store. Secure folders remain unavailable to delegated clients and offline listings. Downloads still verify their own content. No SDK call or permission changed.
 
 ## Library favorites in development
 

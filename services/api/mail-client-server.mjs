@@ -1,3 +1,4 @@
+import {emailDirectoryKey} from './email-directory.mjs';
 import {configuredProfileKey} from './account-metadata.mjs';
 import {readFileSync} from 'node:fs';import {join} from 'node:path';import {pathToFileURL} from 'node:url';
 import {createAccounts} from './accounts.mjs';import {openMailStore} from './mail-store.mjs';import {openMailCredentials} from './mail-credentials.mjs';
@@ -6,7 +7,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const config=JSON.parse(readFileSync(process.env.AUTHNJS_MAIL_CONFIG)),directory=process.env.AUTHNJS_DATA_DIR;
  const database=join(directory,'accounts.sqlite'),credentials=openMailCredentials(database),limits=openMailLimits(database,config.externalLimits);
  const identity=JSON.parse(readFileSync(process.env.AUTHNJS_OIDC_CONFIG,'utf8'));
- const accounts=createAccounts({database,origin:process.env.AUTHNJS_ACCOUNT_ORIGIN,profileKey:configuredProfileKey(identity),inboundVerification:!!config.inboundVerification});
+ const accounts=createAccounts({database,directoryKey:emailDirectoryKey(config),origin:process.env.AUTHNJS_ACCOUNT_ORIGIN,profileKey:configuredProfileKey(identity),inboundVerification:!!config.inboundVerification});
  const mail=openMailStore({accountsPath:database,mailPath:join(directory,'mail.sqlite'),configuration:config,accountService:accounts});
  const outbound=createOutboundMail({...config,localDelivery:{host:process.env.AUTHNJS_LOCAL_SMTP_HOST??'172.17.0.1'}},{limits,
   senderName:owner=>{const person=accounts.identity(owner);return person&&[person.givenName,person.surname].join(' ');},

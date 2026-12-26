@@ -4,6 +4,34 @@
 
 Use Node 24 and install dependencies with `npm ci` in both `services/api` and `apps/dashboard`. Run `npm test` in each package. The API suite uses temporary SQLite stores and loopback services. Run `npm run typecheck` and `npx expo install --check` in the dashboard. Run `python3 scripts/validate-uads.py` from the repo root with the CI-pinned version of `jsonschema`. See `.github/workflows/uads-quality.yml` for the source checks and dependency audits.
 
+## Isolated capacity checks
+
+Use `node scripts/measure-capacity.mjs --check --permissions` from `services/api` to validate an account's full grant list, one app in both directions, eligible cross-app publishers and Files with 20 nonempty app containers across 10,000 registrations. The Files case checks the distinct icons and sizes, and denies browsing or management of the private records including for a developer with no record-visibility opt-in. The same `--check` flag works with `--app-records` and `--app-writes` in separate runs. Each full series must contain exactly the expected scenarios at the target concurrency, with zero errors and the limits in `config/performance-budgets.json`. Use `--smoke` instead of `--check` for short correctness tests in CI.
+
+From `services/api` run `node scripts/measure-capacity.mjs --smoke` for a small functional fixture. Omit the flag for the 100,000-profile dataset. Include scenario names to isolate work, for example `node scripts/measure-capacity.mjs inbox mailbox`. Use `--stress` for 64 and 128 concurrent operations. Run one measurement at a time on an idle machine with at least 2.5 GB temporary space. Standard output is a JSON report. Standard error shows progress. No external URL, account or database path is accepted.
+
+The test starts a separate Node 24 child on a random loopback port with disposable synthetic data. It exercises real Internet Account authentication on DAV requests. The default series gives the file and mailbox handlers a synthetic owner to isolate storage costs. Each scenario warms the fixture before measuring a fixed number of closed-loop operations.
+
+Run `node scripts/measure-capacity.mjs --check` and then `node scripts/measure-capacity.mjs --check --sessions` to enforce the local concurrency-32 [performance budgets](../config/performance-budgets.json) across both full series. Do not mix timing runs with other tests. The CI source workflow executes the small fixtures for response, isolation and error assertions without depending on runner speed.
+
+Use `--sessions` for the real account handlers and cookie session lookup with profiles, devices, account switching, linked apps and activity. The `dashboard` scenario mixes those requests with file listings, mailbox and calendar reads and record store reads and edits. The record driver checks the session and calls the encrypted store directly. It does not measure OAuth issuance or provider-side network time. The large fixture uses 200,000 session rows and synthetic active profiles with a 16 KiB avatar payload. Cold keys and profiles are index fixtures only.
+
+For sustained traffic use `node scripts/measure-capacity.mjs --stress --soak dashboard`. Each level warms its connection pool and then issues requests for eight seconds plus drain time. Use `--endurance dashboard` to repeat ten eight-second windows at concurrency 64 in a single process, recording memory and event-loop delay at each interval. Stop and investigate if resident memory exceeds the 1,200 MiB local fixture guard. Repeat under the same conditions and compare per-case times and error counts. The counts measure request concurrency, not simultaneous people or a production service limit. See [measurements and limitations](reports/capacity-2026-12-26.md).
+
+Use `node scripts/measure-capacity.mjs --transfers` for concurrent encrypted files. Eight authenticated synthetic owners each upload an 8 MiB + 721 byte file with a PDF signature. The fixture checks chunk acknowledgments, owner isolation, full downloads against per-user SHA-256 and 96 cross-chunk suffix or open-ended byte ranges against the expected bytes. The smoke variant uses two owners and smaller files. Times include the client, loopback and storage. The files are representative byte streams, not a document rendering test.
+
+Use `node scripts/measure-capacity.mjs --documents` to open 32 authenticated SpreadsheetML previews belonging to eight synthetic users while a separate account lists devices. Compare the number of completed reads, their maximum elapsed time and cold and warm preview latency. The CI smoke variant checks response contents and account separation. See [measurements](reports/capacity-2026-12-26.md#large-document-previews).
+
+Use `node scripts/measure-capacity.mjs --admin` for administrator search. This encrypts all synthetic profiles and gives the first synthetic session access inside the isolated fixture. It checks broad, name-only and narrow searches while a second account requests its device list. The report includes total search time and the longest concurrent read.
+
+Run `node scripts/measure-capacity.mjs --directories` from `services/api` to fill two calendars and two address books to their 2,000-item limits. It checks cold and repeat requests with an unrelated account reading its devices. Add `--smoke` for the smaller CI fixture. Compare [full directory measurements](reports/capacity-2026-12-26.md#full-calendars-and-photo-heavy-contacts).
+
+Run `node scripts/measure-capacity.mjs --app-records` to exercise encrypted collection lists, a shared inbox with 20,000 writers, public pages and a single published record. The full fixture adds 100,000 unrelated records plus 40 per active writer. It asserts the exact access boundaries, content hashes, ordering and cursor behavior on every request. It uses synthetic bearer identities and availability, so interpret it as a storage and HTTP benchmark. Use `--smoke --app-records` to verify the smaller case.
+
+Run `node scripts/measure-capacity.mjs --app-writes` to check quota-bound creation against a verified 100,000-record service and a single 20,000-record account container. Each request writes a unique non-public record using the real revision and storage checks. Use `--smoke --app-writes` to exercise this with the smaller fixture.
+
+Run `node scripts/measure-capacity.mjs --pins` from `services/api` to create and open secure folders on independent synthetic accounts while another account lists its devices. `--smoke --pins` reduces the owner count. The fixture never contacts a live account, email provider or authenticator.
+
 ## Isolated issuer checks
 
 Use an HTTPS staging origin, a generated staging identity configuration, a separate database directory and a separate mail encryption key. Use `services/api/generate-identity-config.mjs` to create the issuer configuration. Serve the Expo web export through `services/api/account-web.mjs` and terminate TLS for the staging hostname. Scope WebAuthn to the staging origin. Use virtual WebAuthn credentials for browser automation. Keep production keys, passkeys and data out of browser fixtures.
@@ -18,7 +46,7 @@ The 17 November continuation used an isolated HTTPS issuer and Chrome at 390 px.
 
 ## Open verification
 
-Run the account, privacy and mail flows separately on installed iOS and Android builds. A virtual WebAuthn credential does not establish physical FIDO2 compatibility. External mail needs an independent sender and inbox and verified public transport. Deployment must retain a checked recovery snapshot. The current production mount is below the backup job's space threshold. Changed-line and changed-branch coverage have yet to be measured.
+Run the account, privacy and mail flows separately on installed iOS and Android builds. A virtual WebAuthn credential does not establish physical FIDO2 compatibility. External mail needs an independent sender and inbox and verified public transport. Deployment must retain a checked recovery snapshot. Recheck both production volumes before every deployment, even after the [December recovery](reports/queue-2026-12-25.md). Changed-line and changed-branch coverage have yet to be measured.
 
 ## 18 November regression batch
 
@@ -54,3 +82,23 @@ For desktop source checks run `npm ci --ignore-scripts` in `apps/desktop` before
 ### Apple packaging dependencies
 
 The dashboard constrains the property-list reader under simple-plist. Desktop constrains the copy used by electron-builder, osx-sign and universal. Version 5.0.1 addresses [GHSA-rwwr-mcmf-whxp](https://github.com/advisories/GHSA-rwwr-mcmf-whxp). The packaging tests run with Node 24, as in the workflows. They exercise XML, binary data and the actual build helpers without packaging an app. Keep both tests when updating this dependency, since older Node versions may not load the module through the same CommonJS entry points.
+
+### Signed dashboard and release captures
+
+Run `python3 apps/dashboard/scripts/capture-release-web.py <verified-export-directory> <separate-output-directory>` with the existing Playwright environment. Set `CHROME_BIN` to an installed Chrome executable when using a system browser. The script cross-checks the export's revision against its HTML and reads version and history from that Git object. Verify the dashboard signature before using this check. A local development export without a revision remains unattributed.
+
+The fixture uses only a loopback server and synthetic contacts, accounts, apps and permissions. It checks the visible mounted section, confirmation and cancellation, account navigation, linked permission state, contact disclosure, release history for the platform and offline access after a real worker installation. Reload scenarios with injected fixtures run separately from the service worker to prevent it from replacing the test page with the original shell. Use both sets of checks. A successful mocked navigation alone cannot establish offline shell availability.
+
+On 26 December 2026 Chrome 159 passed the 1.13.0 `c119b53` dashboard at 1280 × 800 and 390 × 844. The local manifest contains 20 PNG files, each checked against the declared viewport, including the compact list, contact card and read/update switches. Manifest SHA-256 `692a3e5ec2558f1e874ec55410cb03a15a2f4eee1ff8294d8b856853539b771a`. The initial capture surfaced a missing fixture for linked permissions. After adding it the script also rejects the generic request-failure message. Browser exercise scripts also passed Calendar/Contacts in English and German, items, reconnection, offline workbook editing and 3D rendering against this signed source. These are browser results only. Native captures, touch interaction and third-party device interop still require compatible hardware or runtime.
+
+## Trusted storage screens
+
+From the repository root run `python3 services/api/scripts/check-trusted-panel.py` with the existing Playwright setup and Chrome (`CHROME_BIN` selects the executable), then `node services/api/scripts/check-trusted-restart.mjs`. The first starts a child fixture bound only to loopback with an in-memory database, synthetic identities and three isolated browser contexts. Neither test needs real accounts, a service deployment or a browser profile. Never publish or expose the test origin. Optional `XID_REVIEW_DIR` must be a private, existing local directory and captures only synthetic, idle device lists.
+
+On 26 December Chrome passed mismatched identity, key re-entry, pairing, refusal, temporary read, device removal, recovery, replacement, reload, keyboard lock, page exit and an expired action after simulated suspension. The check caught a stale screen on a delayed timeout and passed after the decision handler locked it. Layout checks covered 1180px light, 390px dark and 320px dark with larger type. The restart check, 20 protocol tests and the Swift/JVM synthetic interop checks passed separately. The [pilot boundaries](ADVANCED_DATA_PROTECTION.md#trusted-screen-pilot) still apply. Desktop browser results do not prove native key storage or device recovery.
+
+### Apple DAV transport
+
+On a Mac with Swift already available, run `python3 services/api/scripts/check-dav-clients/check.py --apple-transport`. This mode uses Foundation URLSession and XMLDocument with temporary synthetic credentials, no persistent cookie or credential store, a random loopback port and same-origin redirects. It checks a bare hostname, well-known discovery, Basic authentication, principal and home resolution, default collections, writable preferences, modern and older sync reports, two-way changes, stale ETags and deletions. The fixture and its databases live in the same disposable directory. This exercises the networking stack separately from Calendar, Contacts and iPhone account activation.
+
+For a real iPhone acceptance check, start with an empty calendar, let the account discover the home, check the existing calendar group and exchange one non-sensitive event in both directions. Check edit, deletion and revocation as separate operations. Do not copy device credentials into logs.

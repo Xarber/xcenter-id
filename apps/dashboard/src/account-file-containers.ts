@@ -1,3 +1,4 @@
+import {accountMessage,localizedProblem} from './account-locale.ts';
 import { useEffect, useState } from 'react';
 import type { LibraryKind } from './media-library';
 
@@ -34,7 +35,7 @@ export function useContainerFiles(path:string,enabled:boolean,request:(path:stri
     setPage(undefined);
     setFailure('');
     const target=path+(folderId?'?folder='+encodeURIComponent(folderId):'');
-    void request(target).then(result=>{if(active)setPage(result);}).catch(()=>{if(active)setFailure('Could not load files.');});
+    void request(target).then(result=>{if(active)setPage(result);}).catch(()=>{if(active)setFailure(accountMessage('uiLoadFilesError','Could not load files.'));});
     return ()=>{active=false;};
   },[path,folderId,enabled,request,revision]);
   async function moreFiles(){
@@ -48,7 +49,7 @@ export function useContainerFiles(path:string,enabled:boolean,request:(path:stri
       setPage(current=>current===loadingPage?{...result,files:[...page.files,...result.files]}:current);
     }catch{
       setPage(current=>current===loadingPage?page:current);
-      setFailure('Could not load more files.');
+      setFailure(accountMessage('uiLoadMoreFilesError','Could not load more files.'));
     }
   }
   return {page,folderId,setFolderId,failure,moreFiles,reload:()=>setRevision(value=>value+1)};
@@ -74,7 +75,7 @@ export function useAppFileContainer(root: string, enabled:boolean, request: (pat
       if (active) setFolder({
         collections: result.collections ?? [], records: result.records ?? [], nextCursor: result.nextCursor ?? null,
       });
-    }).catch(() => { if (active) setError('Could not open this app folder.'); })
+    }).catch(() => { if (active) setError(accountMessage('uiLoadAppFolderError','Could not open this app folder.')); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [path, request,revision,enabled]);
@@ -86,7 +87,7 @@ export function useAppFileContainer(root: string, enabled:boolean, request: (pat
     try {
       const result = await request(path + '?cursor=' + encodeURIComponent(folder.nextCursor));
       setFolder({ ...folder, records: [...folder.records, ...(result.records ?? [])], nextCursor: result.nextCursor ?? null });
-    } catch { setError('Could not load more records.'); }
+    } catch { setError(accountMessage('uiLoadMoreRecordsError','Could not load more records.')); }
     finally { setLoading(false); }
   }
 
@@ -110,7 +111,7 @@ export function useAppRecordEditor(client: string, request: Request, refresh: ()
     try {
       const record = await request(entryPath({collection,id}) + '?edit=1') as { revision: number; data: unknown };
       setDraft({collection,id,revision:record.revision,json:JSON.stringify(record.data,null,2)});
-    } catch { setMessage('Could not read this record.'); }
+    } catch { setMessage(accountMessage('uiReadRecordError','Could not read this record.')); }
     finally { setBusy(false); }
   }
 
@@ -122,22 +123,22 @@ export function useAppRecordEditor(client: string, request: Request, refresh: ()
   async function submit(remove = false) {
     if (busy || !draft) return;
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(draft.collection) || !/^[A-Za-z0-9_-]{1,80}$/.test(draft.id)) {
-      setMessage('Use 1–80 letters, numbers, hyphens or underscores for the collection and record ID.');
+      setMessage(accountMessage('uiRecordIdRules','Use 1–80 letters, numbers, hyphens or underscores for the collection and record ID.'));
       return;
     }
     let data: unknown;
     if (!remove) {
       try { data = JSON.parse(draft.json); }
-      catch { setMessage('Enter valid JSON.'); return; }
+      catch { setMessage(accountMessage('uiValidJsonHint','Enter valid JSON.')); return; }
     }
     setBusy(true);
     setMessage('');
     try {
       await request(entryPath(draft), remove ? {revision:draft.revision} : {revision:draft.revision,data}, remove ? 'DELETE' : 'PUT');
       setDraft(undefined);
-      setMessage(remove ? 'Record removed.' : 'Record saved.');
+      setMessage(remove ? accountMessage('uiRecordRemovedMessage','Record removed.') : accountMessage('uiRecordSavedMessage','Record saved.'));
       refresh();
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not save the record.'); }
+    } catch (error) { setMessage(error instanceof Error ? localizedProblem(error.message) : accountMessage('uiRecordSaveError','Could not save the record.')); }
     finally { setBusy(false); }
   }
 

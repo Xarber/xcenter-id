@@ -1,3 +1,4 @@
+import {accountMessage,accountLocale,accountLanguage} from './account-locale';
 import {oneLine,releaseHighlight,summaryInput,summaryBatches} from './release-summary';
 import {useEffect,useRef,useState} from 'react';
 import {currentRelease,type Release} from './release-info';
@@ -32,12 +33,13 @@ export default function ReleaseSummary({previous,releases,compact=false}:{compac
     return ()=>active.current?.abort();
   },[engine]);
   const fallback=releaseHighlight(releases);
+  const language=accountLanguage(accountLocale());
   const input=summaryInput(releases);
   useEffect(()=>{
     setSummary('');setBusy(false);setNotice('');
     if(compact&&engine&&releases.length)void summarize();
     return ()=>{active.current?.abort();active.current=null;};
-  },[compact,engine,previous,input]);
+  },[compact,engine,previous,input,language]);
   if(!releases.length)return null;
 
   async function summarize(){
@@ -53,11 +55,11 @@ export default function ReleaseSummary({previous,releases,compact=false}:{compac
     try{
       const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input));
       controller.signal.throwIfAborted();
-      const key='xid.release-summary.v5.'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+      const key='xid.release-summary.v6.'+language+'.'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
       let cached='';
       try{cached=localStorage.getItem(key)??'';}catch{}
       if(cached){setSummary(cached);return;}
-      const options={type:'tldr',format:'plain-text',length:'short',sharedContext:'Write one short complete sentence addressed to the user highlighting the most important user-facing features across all supplied X-Center ID releases.'};
+      const options={outputLanguage:language,type:'tldr',format:'plain-text',length:'short',sharedContext:'Write one short complete sentence addressed to the user highlighting the most important user-facing features across all supplied X-Center ID releases.'};
       const availability=await settleWithin(engine.availability(options),availabilityTimeout,controller.signal,'unavailable' as const);
       controller.signal.throwIfAborted();
       if(availability==='unavailable'||compact&&availability!=='available'){
@@ -78,7 +80,7 @@ export default function ReleaseSummary({previous,releases,compact=false}:{compac
       try{localStorage.setItem(key,result);}catch{}
       setSummary(result);
     }catch{
-      if(!controller.signal.aborted)setNotice('Showing a summary from the release notes. The browser model did not respond.');
+      if(!controller.signal.aborted)setNotice(accountMessage('uiSummaryFallbackHint',"Showing a summary from the release notes. The browser model did not respond."));
     }finally{
       session?.destroy();
       if(active.current===controller)active.current=null;
@@ -88,12 +90,17 @@ export default function ReleaseSummary({previous,releases,compact=false}:{compac
 
   if(compact)return <p>{summary||fallback}</p>;
   return <section className="xc-card xc-pad xc-stack">
-    <h2>{previous?'Summarize changes since '+previous:'Summarize '+currentRelease.version}</h2>
-    <p>Includes {releases.length===1?'the release':'all '+releases.length+' releases'} between these versions. {engine?'Your browser may download its on-device model on first use.':''}</p>
+    <h2>{previous
+      ?accountMessage('uiSummarizeChangesSinceVersion','Summarize changes since {version}').replace('{version}',previous)
+      :accountMessage('uiSummarizeVersion','Summarize {version}').replace('{version}',currentRelease.version)}</h2>
+    <p>{releases.length===1
+      ?accountMessage('uiIncludesOneRelease','Includes one release.')
+      :accountMessage('uiIncludedReleaseCount','Includes all {count} releases between these versions.').replace('{count}',String(releases.length))}
+      {engine&&' '+accountMessage('uiModelDownloadHint','Your browser may download its on-device model on first use.')}</p>
     <div><button className="xc-button xc-secondary" disabled={busy} onClick={()=>void summarize()}>
-      {busy?'Summarizing…':'Summarize on this device'}
+      {busy?accountMessage('uiSummarizing',"Summarizing…"):accountMessage('uiSummarizeOnThisDevice',"Summarize on this device")}
     </button></div>
     {!summary&&notice&&<p role="status">{notice}</p>}
-    {summary&&<div><p><strong>Changelog summary</strong></p><p style={{whiteSpace:'pre-wrap'}}>{summary}</p></div>}
+    {summary&&<div><p><strong>{accountMessage('uiChangelogSummary',"Changelog summary")}</strong></p><p style={{whiteSpace:'pre-wrap'}}>{summary}</p></div>}
   </section>;
 }

@@ -192,7 +192,7 @@ export async function recoveryReader(issuer,info,code,namespace){
 
 // A separate explicit action replaces all previous device writers. Never run
 // automatically from a read-only recovery, a web grant or a regular sign-in.
-export async function recoverWriter({issuer,account,info,code,store,send,confirmReplacement,resume=false}){
+export async function recoverWriter({issuer,account,info,code,store,send,confirmReplacement,resume=false,alreadyActive}){
   const {id,authority}=info;
   const root=rootScope(issuer,id);
   check(authority,'This vault supports read-only recovery.');
@@ -203,17 +203,23 @@ export async function recoverWriter({issuer,account,info,code,store,send,confirm
   const {deviceEnvelope}=await recoverVault(code,info.recovery,root,storage);
   check(await confirmReplacement()===true,'Recovery canceled.');
   const device=signing.publicKey;
+  const local={issuer,id,storage,deviceEnvelope,signing};
+  async function verifySaved(saved){
+    check(saved?.issuer===issuer&&saved.id===id&&saved.signing.publicKey===device);
+    const source=await protectedCollection(local,'private');
+    const probe=await source.write('recovery-check',1,crypto.getRandomValues(new Uint8Array(32)));
+    await (await protectedCollection(saved,'private')).read('recovery-check',probe);
+    return saved;
+  }
+  // A retry can lose the final HTTP response after the issuer has already
+  // retired the old signers. Recheck the re-entered secret and saved root,
+  // then only reuse a sole active replacement. Do not send a second reset.
+  if(prior&&await alreadyActive?.(device))return verifySaved(prior);
   const challenge=await send('prepare-recovery',{id,device});
   check(challenge.id===id&&challenge.device===device&&Number.isSafeInteger(challenge.expires)&&
     challenge.expires>Date.now()&&challenge.expires<=Date.now()+300000);
   const signatures=await proveRecovery(code,root,authority,challenge,signing);
-  const local={issuer,id,storage,deviceEnvelope,signing};
-  const saved=prior??await store.enroll(account,local);
-  check(saved?.issuer===issuer&&saved.id===id&&saved.signing.publicKey===device);
-  // Check that the reopened binding decrypts under this recovery root.
-  const source=await protectedCollection(local,'private');
-  const probe=await source.write('recovery-check',1,crypto.getRandomValues(new Uint8Array(32)));
-  await (await protectedCollection(saved,'private')).read('recovery-check',probe);
+  const saved=await verifySaved(prior??await store.enroll(account,local));
   const result=await send('recover-device',{id,device,nonce:challenge.nonce,...signatures});
   check(result?.id===id&&result.device===device,'Check the active device before continuing.');
   return saved;

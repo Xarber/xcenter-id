@@ -1,3 +1,4 @@
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {ArrowLeft, QrCode} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 
@@ -29,14 +30,14 @@ export default function SignInQr({continuation,back,browser}:{continuation:strin
     let timer:ReturnType<typeof setTimeout>;
     async function poll(expires:number){
       if(request.signal.aborted)return;
-      if(Date.now()>=expires){setMessage('This code expired. Start a new request to try again.');return;}
+      if(Date.now()>=expires){setMessage(accountMessage('uiSignInCodeExpired',"This code expired. Start a new request to try again."));return;}
       try{
         const response=await fetch(status,{cache:'no-store',signal:request.signal});
         const state=response.ok?(await response.json()).state:response.status===400?'expired':null;
         if(request.signal.aborted)return;
         if(state==='ready'){finish.current?.requestSubmit();return;}
-        if(state==='denied'){setMessage('Sign-in was declined on the other device.');return;}
-        if(state==='expired'){setMessage('This request expired. Start a new request to try again.');return;}
+        if(state==='denied'){setMessage(accountMessage('uiSignInWasDeclinedOnTheOtherDevice',"Sign-in was declined on the other device."));return;}
+        if(state==='expired'){setMessage(accountMessage('uiSignInRequestExpired',"This request expired. Start a new request to try again."));return;}
       }catch{if(request.signal.aborted)return;}
       timer=setTimeout(()=>void poll(expires),1800);
     }
@@ -53,7 +54,7 @@ export default function SignInQr({continuation,back,browser}:{continuation:strin
         setApproval(result);
         void poll(result.expires);
       }catch{
-        if(!request.signal.aborted)setMessage(browserMode?'Could not start browser sign-in. Try again.':'Could not show a QR code. Try again or sign in on this device.');
+        if(!request.signal.aborted)setMessage(browserMode?accountMessage('uiCouldNotStartBrowserSignInTryAgain',"Could not start browser sign-in. Try again."):accountMessage('uiQrDisplayFailed',"Could not show a QR code. Try again or sign in on this device."));
       }
     }
     void begin();
@@ -61,17 +62,17 @@ export default function SignInQr({continuation,back,browser}:{continuation:strin
   },[attempt,start,status,browserMode]);
   return <div className="xc-auth-qr">
     <span className="xc-symbol xc-lavender"><QrCode size={24}/></span>
-    <h1 ref={heading} tabIndex={-1}>{browser?.signup?'Create your account in your browser':browserMode?'Sign in with your browser':'Sign in on another device'}</h1>
-    <p>{browserMode?'Use your passkey in your browser and approve sign-in. The desktop app will continue automatically.':'Scan with X-Center ID or enter the code in Devices on a device where you’re already signed in.'}</p>
+    <h1 ref={heading} tabIndex={-1}>{browser?.signup?accountMessage('uiCreateYourAccountInYourBrowser',"Create your account in your browser"):browserMode?accountMessage('uiSignInWithYourBrowser',"Sign in with your browser"):accountMessage('shOtherDevice',"Sign in on another device")}</h1>
+    <p>{browserMode?accountMessage('uiBrowserPasskeyHint',"Use your passkey in your browser and approve sign-in. The desktop app will continue automatically."):accountMessage('uiDeviceScanHint',"Scan with X-Center ID or enter the code in Devices on a device where you’re already signed in.")}</p>
     {approval&&!message&&browserMode&&<a className="xc-button xc-secondary xc-full" href={approval.path}
-        target="_blank" rel="noopener noreferrer">Open browser</a>}
-    {approval&&!message&&!browserMode&&<><img className="xc-auth-qr-image" src={approval.image} width={220} height={220} alt="QR code for this sign-in request"/>
-      <p className="xc-auth-qr-code" aria-label={'Device code '+approval.code.split('').join(' ')}>{approval.code}</p>
+        target="_blank" rel="noopener noreferrer">{accountMessage('uiOpenBrowser',"Open browser")}</a>}
+    {approval&&!message&&!browserMode&&<><img className="xc-auth-qr-image" src={approval.image} width={220} height={220} alt={accountMessage('uiQRCodeForThisSignInRequest',"QR code for this sign-in request")}/>
+      <p className="xc-auth-qr-code" aria-label={formatAccountMessage('uiDeviceAccessibleCode',{code:approval.code.split('').join(' ')})}>{approval.code}</p>
       {isDesktopDashboard&&<a className="xc-button xc-secondary xc-full" href={'/device?code='+encodeURIComponent(approval.code)}
-        target="_blank" rel="noopener noreferrer">Open approval in your browser</a>}</>}
-    <p role="status">{message||(approval?'Waiting for approval…':browserMode?'Opening your browser…':'Creating your code…')}</p>
+        target="_blank" rel="noopener noreferrer">{accountMessage('uiOpenApprovalInYourBrowser',"Open approval in your browser")}</a>}</>}
+    <p role="status">{message||(approval?accountMessage('uiWaitingForApproval',"Waiting for approval…"):browserMode?accountMessage('uiOpeningYourBrowser',"Opening your browser…"):accountMessage('uiCreatingYourCode',"Creating your code…"))}</p>
     <form ref={finish} action={app?app+'?qr=finish':'/account-approval/finish'} method="post"/>
-    {message&&<button type="button" className="xc-button xc-primary xc-full" onClick={()=>{setMessage('');setApproval(null);setAttempt(attempt+1);}}>{browserMode?'Try again':'Generate a new code'}</button>}
-    <button type="button" className="xc-button xc-secondary xc-full" onClick={back}><ArrowLeft size={17}/> Back to sign-in</button>
+    {message&&<button type="button" className="xc-button xc-primary xc-full" onClick={()=>{setMessage('');setApproval(null);setAttempt(attempt+1);}}>{browserMode?accountMessage('tryAgain',"Try again"):accountMessage('uiGenerateANewCode',"Generate a new code")}</button>}
+    <button type="button" className="xc-button xc-secondary xc-full" onClick={back}><ArrowLeft size={17}/> {accountMessage('uiBackToSignIn',"Back to sign-in")}</button>
   </div>;
 }

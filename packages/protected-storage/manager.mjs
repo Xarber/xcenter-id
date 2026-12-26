@@ -2,9 +2,12 @@
 // Only the isolated manager has access to a device store. A browser grant never
 // touches that store and cannot become a writer or obtain another collection.
 import {
-  approveDevice,newDevice,pairingFingerprint,prepareVault,protectedCollection,temporaryReader
+  approveDevice,newDevice,pairingFingerprint,prepareVault,protectedCollection,temporaryReader,recoveryReader,recoverWriter
 } from './client.mjs';
-import {signDeviceRevocation} from './crypto.mjs';
+import {signDecline,signDeviceRevocation} from './crypto.mjs';
+import {migrateSnapshots,restoreSnapshot} from './migration.mjs';
+import {rotateVaultInPages} from './rotation.mjs';
+import {authorizeCollection} from './broker.mjs';
 
 function requireState(ok,message='Protected device state changed.'){
   if(!ok)throw Error(message);
@@ -17,9 +20,36 @@ const sameScope=(actual,expected)=>Array.isArray(actual)&&actual.length===expect
   expected.every((value,i)=>value===actual[i]);
 const current=expires=>Number.isSafeInteger(expires)&&expires>Date.now()&&expires<=Date.now()+300000;
 
+// Validate the review payload before presenting any operation or signing it.
+// Re-read on action so a pending card never authorizes a replacement scope.
+const publicId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{87}$/.test(value);
+async function pendingReviews(remote,id,device){
+  const rows=await remote.pending(device);
+  requireState(Array.isArray(rows)&&rows.length<=10);
+  const seen=new Set();
+  for(const row of rows){
+    const scope=row?.scope;
+    requireState(Array.isArray(scope)&&scope[0]===remote.issuer&&scope[1]===id&&
+      typeof row.id==='string'&&/^[A-Za-z0-9_-]{43}$/.test(row.id)&&!seen.has(row.id)&&
+      publicId(row.target)&&current(row.expires)&&(
+        row.mode==='device'&&scope.length===4&&scope[2]==='device-root'&&publicId(scope[3])&&scope[3]!==device||
+        row.mode==='web'&&scope.length===3&&typeof scope[2]==='string'&&scope[2]!=='device-root'&&/^[A-Za-z0-9_-]{1,100}$/.test(scope[2])
+      ),'Invalid protected request.');
+    seen.add(row.id);
+  }
+  return rows;
+}
+
 async function trusted(remote,id,signer){
   requireState((await remote.info())?.id===id);
   return (await remote.devices()).some(row=>row.signer===signer);
+}
+
+// Never publish a late read after a device is revoked, its session changes
+// accounts, local storage is forgotten, or a manager is closed.
+async function release(plain,validate){
+  try{await validate();return plain;}
+  catch(error){plain?.fill(0);throw error;}
 }
 
 async function persist(store,account,local){
@@ -72,18 +102,49 @@ export async function openManager(remote,store,expectedSigner){
     requireState(local&&await trusted(remote,info.id,device)&&local,'Device is no longer trusted.');
     return local;
   };
+  const close=()=>{local=null;};
+  const guarded=(namespace,api=remote.collection(namespace))=>{
+    const observe=(id,record)=>store.observe?.(issuer,account,info.id,namespace,id,device,
+      record?.revision??0,record?.envelope);
+    return Object.freeze({
+      async read(id,minimum=1){
+        const active=await valid();
+        const record=await api.get(id);
+        const plain=record?await (await protectedCollection(active,namespace)).read(id,record,minimum):null;
+        return release(plain,async()=>{
+          await observe(id,record);
+          await valid();
+        });
+      },
+      async write(id,revision,data){
+        const active=await valid();
+        await store.prepare?.(issuer,account,info.id,namespace,id,device,revision);
+        const record=await (await protectedCollection(active,namespace)).write(id,revision,data);
+        requireState(local===active&&await api.put(record));
+        await observe(id,record);
+        await valid();
+      }
+    });
+  };
   await valid();
   return Object.freeze({
     id:info.id,device,
-    close(){local=null;},
+    close,
     async requests(){
       await valid();
-      const requests=await remote.pending(device);
+      const requests=await pendingReviews(remote,info.id,device);
       return Promise.all(requests.map(async request=>({...request,fingerprint:await pairingFingerprint(request,device)})));
+    },
+    async decline(id){
+      const active=await valid();
+      const request=(await pendingReviews(remote,info.id,device)).find(row=>row.id===id);
+      requireState(request);
+      const signature=await signDecline(active.signing.privateKey,request);
+      requireState(local===active&&(await remote.decline({device,id,signature})).ok===true);
     },
     async approve(id,confirmedFingerprint){
       const active=await valid();
-      const pending=(await remote.pending(device)).find(request=>request.id===id);
+      const pending=(await pendingReviews(remote,info.id,device)).find(request=>request.id===id);
       requireState(pending&&current(pending.expires)&&confirmedFingerprint===await pairingFingerprint(pending,device),
         'Compare both devices before approving.');
       let proof;
@@ -103,25 +164,56 @@ export async function openManager(remote,store,expectedSigner){
       requireState(local===active&&(await remote.revoke({device,nonce:challenge.nonce,signature})).ok===true);
       requireState(!await trusted(remote,info.id,target));
     },
-    collection(namespace){
+    collection:namespace=>guarded(namespace),
+    authorizeApp:options=>authorizeCollection({remote,valid,guarded,options}),
+    async migrate({namespace,code,sources,checkpoint,signal}){
+      const active=await valid();
+      const scope=await protectedCollection(active,namespace);
+      const recovery=await recoveryReader(issuer,info,code,namespace);
       const api=remote.collection(namespace);
-      return Object.freeze({
-        async read(id,minimum=1){
-          const active=await valid();
-          const record=await api.get(id);
-          if(!record)return null;
-          const plain=await (await protectedCollection(active,namespace)).read(id,record,minimum);
-          if(local!==active){plain.fill(0);throw Error('Protected session closed.');}
-          return plain;
-        },
-        async write(id,revision,data){
-          const active=await valid();
-          const record=await (await protectedCollection(active,namespace)).write(id,revision,data);
-          requireState(local===active&&await api.put(record));
-        }
+      try{
+        return await migrateSnapshots({sources,writer:scope,reader:scope,recovery,signal,
+          transport:{
+            async get(id){requireState(local===active);return api.get(id);},
+            async put(record){requireState(local===active);return api.put(record);}
+          },
+          async checkpoint(result){await valid();return checkpoint(result);}
+        });
+      }finally{recovery.close();}
+    },
+    async restore({namespace,id,destination,maxBytes,signal}){
+      const active=await valid();
+      const scope=await protectedCollection(active,namespace);
+      return restoreSnapshot({id,reader:scope,transport:remote.collection(namespace),maxBytes,destination:{
+        async write(data){signal?.throwIfAborted();await valid();return destination.write(data);},
+        async commit(){await valid();signal?.throwIfAborted();return destination.commit();},
+        abort:()=>destination.abort()
+      }});
+    },
+    async rotate({confirmRecovery,signal,onProgress}){
+      const active=await valid();
+      const next=await rotateVaultInPages({account,local:active,store,confirmRecovery,signal,onProgress,
+        send(action,data){requireState(local===active);return remote.rotation(action,data);}
       });
+      requireState(local===active);
+      close();
+      return openManager(remote,store,next.signing.publicKey);
     }
   });
+}
+
+export async function recoverManager(remote,store,{code,confirmReplacement,resume=false}){
+  binding(remote);
+  const {issuer,account}=remote;
+  const info=await remote.info();
+  requireState(info?.authority,'Recovery is unavailable.');
+  const saved=await recoverWriter({issuer,account,info,code,store,send:remote.recovery,confirmReplacement,resume,
+    async alreadyActive(signer){
+      const current=await remote.devices();
+      return current.length===1&&current[0].signer===signer;
+    }
+  });
+  return openManager(remote,store,saved.signing.publicKey);
 }
 
 // trustedSigner is pinned independently on the two screens. Never accept a
@@ -184,7 +276,11 @@ export async function requestBrowserRead(remote,namespace,trustedSigner){
       requireState(open&&!closed&&current(request.expires),'Protected access expired.');
       if(!await trusted(remote,info.id,trustedSigner)){close();throw Error('Approval was revoked.');}
       const record=await remote.collection(namespace).get(id);
-      return record?reader.read(id,record,minimum):null;
+      const plain=record?await reader.read(id,record,minimum):null;
+      return release(plain,async()=>{
+        if(!await trusted(remote,info.id,trustedSigner)){close();throw Error('Approval was revoked.');}
+        requireState(!closed&&current(request.expires),'Protected access expired.');
+      });
     }
   });
 }

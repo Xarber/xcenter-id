@@ -39,15 +39,22 @@ probe() {
   local base="$1" path="$2"
   shift 2
   curl --noproxy '*' --silent --show-error --max-time 10 --max-filesize 32768 \
-    --resolve 'id.xcenter.it:443:127.0.0.1' -H 'Host: id.xcenter.it' -H 'X-Forwarded-Proto: https' \
+    --resolve 'id.xcenter.it:443:127.0.0.1' -H 'Host: id.xcenter.it' -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-Host: id.xcenter.it' \
     "$@" "$base/$path"
+}
+dav_ready() {
+  local base="$1" service="$2" collection="$3"
+  [[ "$(probe "$base" ".well-known/$service" -X PROPFIND -o /dev/null -w '%{http_code}:%{redirect_url}')" == "308:$base/dav/$collection/" ]] &&
+    [[ "$(probe "$base" "dav/$collection/" -X PROPFIND -o /dev/null -w '%{http_code}')" == 401 ]]
 }
 verify() {
   local base="$1" expected="$2"
   [[ "$(probe "$base" revision.txt --fail)" == "$expected" ]] &&
     probe "$base" .well-known/openid-configuration --fail |
       jq -e --arg issuer "$issuer" '.issuer == $issuer and (.code_challenge_methods_supported|index("S256")!=null)' >/dev/null &&
-    [[ "$(probe "$base" account/files -o /dev/null -w '%{http_code}')" == 401 ]]
+    [[ "$(probe "$base" account/files -o /dev/null -w '%{http_code}')" == 401 ]] &&
+    dav_ready "$base" caldav calendar &&
+    dav_ready "$base" carddav contacts
 }
 verify "$issuer" "$previous" || fail 'The live release changed after staging'
 verify "http://127.0.0.1:$port" "$revision" || fail 'The staged loopback candidate failed smoke checks'

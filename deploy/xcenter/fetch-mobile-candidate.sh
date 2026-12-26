@@ -111,8 +111,7 @@ SIGNING_ATTEMPT="$(jq -er \
 # A partial production retry may rebuild only the desktop or candidate.
 # Resolve successful producers from the same authenticated workflow run.
 if [[ "$BRANCH" == main ]]; then
-  gh api --paginate --slurp "repos/$REPO/actions/runs/$SIGNING_RUN/jobs?filter=all&per_page=100" \
-    | jq '{jobs: [.[].jobs[]]}' > "$WORK/producer-jobs.json"
+  python3 "$ROOT/scripts/workflow_jobs.py" "$REPO" "$SIGNING_RUN" > "$WORK/producer-jobs.json"
   python3 "$ROOT/scripts/release_attempts.py" "$WORK/producer-jobs.json" \
     "$SIGNING_RUN" "$SIGNING_SHA" "$SIGNING_ATTEMPT" signing > "$WORK/attempts.json"
   SIGNING_ATTEMPT="$(jq -er .signing "$WORK/attempts.json")"

@@ -1,4 +1,389 @@
 {
+  "1.14.0": {
+    "revision": "3ab298b818ff69c9d82f05a5fa7ee1c1fd7fca7b",
+    "commits": [
+      {
+        "id": "4cf123f91ce291700e14ff1d3a2d10648746f8dc",
+        "title": "chore(release): prepare 1.13.0 build 67",
+        "detail": "Align web, mobile, and desktop release identities and record the tracked-permission, contact-card, calendar, and offline update changes. Include the dashboard test fixture dependency in CI sparse checkout."
+      },
+      {
+        "id": "f37c78a4a529a54750d5b33221291ab92f28fb7f",
+        "title": "fix(ci): include dashboard permission fixtures",
+        "detail": "Changed areas: .github/workflows, docs/ACTIVE_TASKS.md, docs/reports."
+      },
+      {
+        "id": "c119b53064537b22beee2080806b3abe774c84dc",
+        "title": "chore(release): promote 1.13.0 build 67",
+        "detail": "Promote the quality-verified 1.13.0 release candidate. The main release workflow must finish the full platform matrix and candidate verification before production activation."
+      },
+      {
+        "id": "23147aba3fd7d6b4f1c9bc285263f00d3496b8bb",
+        "title": "docs(release): track 1.13 candidate workflow",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/reports."
+      },
+      {
+        "id": "326caadf646c25fd2760e678ee365c91eb642dc6",
+        "title": "fix(backup): preserve verified snapshots under runtime disk pressure",
+        "detail": "Changed areas: deploy/xcenter, docs/operations."
+      },
+      {
+        "id": "6e0b92601adb7440ba405b2db41e53bafc74ab8a",
+        "title": "fix(dav): distinguish principal and home and advertise writable calendars",
+        "detail": "Changed areas: docs/DAV.md, services/api."
+      },
+      {
+        "id": "feb85e5e3d38ec4df82bf02c0df242229f50aa63",
+        "title": "fix(office): recover speaker notes from converted PowerPoint decks",
+        "detail": "Changed areas: apps/dashboard, docs/features, services/api."
+      },
+      {
+        "id": "38f54b59bb39be2660addd31d308dad0119eab80",
+        "title": "test(offline): serve the hashed shell during browser restart checks",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "6b7372b7dd91765389f7704a88c15ae4cc1360a5",
+        "title": "feat(protection): bind app grants and recovery to the isolated manager",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "a2b491a3f28e77d9c84ac98fc39a9336c34ef074",
+        "title": "feat(storage): seal custom mail labels and protect audio fingerprints",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/reports, services/api."
+      },
+      {
+        "id": "2fa24a8422a724354c7c13a18669f1c6114413b6",
+        "title": "feat(i18n): localize dashboard controls and audit native actions",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "6fe1f14a59644a72c01052534369caa4c0bdb250",
+        "title": "test(viewers): compare animated GLB interactions online and offline",
+        "detail": "Changed areas: apps/dashboard, docs/features."
+      },
+      {
+        "id": "13b902c40a830a8cfde4f4465b2bb60558170f29",
+        "title": "docs(queue): record functional verification and appliance recovery",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "a3b9331b9a688a445137d41a40106f0dea4fda9e",
+        "title": "test(perf): measure isolated concurrent account workloads at large index sizes",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TESTING.md, docs/reports, services/api."
+      },
+      {
+        "id": "f786b6baa02c2c4c19956938e988deb6bb9d8710",
+        "title": "perf(mail): use owner-indexed delivery pages and preserve IMAP UIDs on reopen",
+        "detail": "Changed areas: docs/MAIL.md, services/api."
+      },
+      {
+        "id": "a4f359870c53b4b30d18abaac002efab35f50cb6",
+        "title": "perf(mail): reuse encrypted message previews after validating current contents",
+        "detail": "Changed areas: docs/MAIL.md, services/api."
+      },
+      {
+        "id": "73179e42b9291b3a13585ba7f3093d81ddede087",
+        "title": "perf(dav): bound Internet Account verification and recheck access on reuse",
+        "detail": "Changed areas: docs/MAIL.md, services/api."
+      },
+      {
+        "id": "5a84e583f8547e26af8fa5766540a875ca73117a",
+        "title": "perf(dav): stream directory reads and fetch requested resources by name",
+        "detail": "Changed areas: docs/DAV.md, services/api."
+      },
+      {
+        "id": "a6e844c8eeb420f2ff1716ebaa36b4ffb5ddfa7a",
+        "title": "perf(files): serve listings from owner-bound encrypted metadata",
+        "detail": "Changed areas: docs/API.md, docs/SECURITY.md, services/api."
+      },
+      {
+        "id": "9b9364ef5a6b6af1761a4a9d114b7c79db724319",
+        "title": "test(perf): exercise real dashboard sessions and sustained concurrent requests",
+        "detail": "Changed areas: docs/TESTING.md, services/api."
+      },
+      {
+        "id": "c97da4b785830a0792a67e169feffa935cc5854d",
+        "title": "perf(accounts): index owner and expiry lookups and avoid duplicate eligibility reads",
+        "detail": "Changed areas: docs/SECURITY.md, services/api."
+      },
+      {
+        "id": "92f03fb88a75eb7d216a85331ba845083ee5b05f",
+        "title": "perf(auth): isolate request budgets by trusted source with bounded admission",
+        "detail": "Changed areas: docs/SECURITY.md, docs/operations, services/api."
+      },
+      {
+        "id": "8706e3a3c99c7d868dabf4d30924df6ea38f7e6f",
+        "title": "perf(admin): page encrypted directory searches and yield between batches",
+        "detail": "Changed areas: docs/API.md, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "0901e85b77d1c67f3c5b7b2738c7f565bc16fc03",
+        "title": "perf(storage): bound session reclamation and index expiration queues",
+        "detail": "Changed areas: docs/SECURITY.md, services/api."
+      },
+      {
+        "id": "aa0b3199845f294eba015403cc9b2529943f1c4e",
+        "title": "test(perf): enforce synthetic request budgets and record capacity limits",
+        "detail": "Changed areas: .github/workflows, config/performance-budgets.json, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md, docs/reports and 2 more."
+      },
+      {
+        "id": "88e085adf18162a256ac85de9aa0d685722cd04b",
+        "title": "perf(dashboard): reuse system locale during rapid label rendering",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "3f21963d4d993052db1afe5752ee2ad449290627",
+        "title": "perf(proxy): compress immutable public dashboard assets only",
+        "detail": "Changed areas: deploy/xcenter, docs/operations, docs/reports."
+      },
+      {
+        "id": "049363e29c43547eaf80e9f3f0c7cf75ed981ef4",
+        "title": "test(storage): measure authenticated transfers and cross-chunk media seeks",
+        "detail": "Changed areas: .github/workflows, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "ca0fedbba50c843e54a532103da4cc7e3fbe0cd2",
+        "title": "perf(files): seek directly to authenticated media chunks and guard active streams",
+        "detail": "Changed areas: docs/PHOTO_LIBRARIES.md, docs/reports, services/api."
+      },
+      {
+        "id": "78a64e9985f4b37d18956d006ebd650a5d5f7a92",
+        "title": "fix(files): keep listings readable without consuming disk headroom",
+        "detail": "Changed areas: docs/reports, services/api."
+      },
+      {
+        "id": "9dc2fbdccb592b7a2ef593a087481b807bbe1f02",
+        "title": "fix(auth): seal short-lived native review codes and browser targets",
+        "detail": "Changed areas: docs/reports, services/api."
+      },
+      {
+        "id": "5907b6176ecc8e38bf805c246a6500b52b08900d",
+        "title": "fix(auth): protect opaque credential lookups and verify offline upgrades",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/SECURITY.md, docs/reports, services/api."
+      },
+      {
+        "id": "ec0f0b6f083763b777139e7e73a58ed67bde4604",
+        "title": "perf(files): schedule gallery previews fairly across accounts",
+        "detail": "Changed areas: .github/workflows, docs/SECURITY.md, docs/reports, services/api."
+      },
+      {
+        "id": "563f77b39d1dcb87fd6b368cf639a64593fea25c",
+        "title": "test(dashboard): validate signed releases and separate offline worker checks",
+        "detail": "Changed areas: apps/dashboard, docs/TESTING.md."
+      },
+      {
+        "id": "074c9e4e384e485b2891ca9bfe2596e9cccd3644",
+        "title": "fix(deploy): verify calendar and contact discovery before switching revisions",
+        "detail": "Changed areas: deploy/xcenter, docs/operations."
+      },
+      {
+        "id": "03e502295eb5afc623215088eb09fcf276e1014d",
+        "title": "docs(operations): record verified space recovery and release staging",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "6448904bd1e4a2da4e982228bd1ddcb5ca5465f7",
+        "title": "fix(ota): activate verified desktop bundles without a server signing key",
+        "detail": "Changed areas: apps/desktop, deploy/xcenter, docs/RELEASES.md."
+      },
+      {
+        "id": "36826ef365fc458248fd1226a6df57df8fde523a",
+        "title": "test(perf): measure active account latency during document previews",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "0cac7da94bb6eba5bd174c55425a162fc8a40382",
+        "title": "perf(previews): isolate document parsing and recheck access on completion",
+        "detail": "Changed areas: .github/workflows, docs/TESTING.md, docs/reports, services/api."
+      },
+      {
+        "id": "fa9e307010fbf82a088d269f297ae9fd6967886a",
+        "title": "fix(ci): read complete installer job history in smaller retryable pages",
+        "detail": "Changed areas: .github/workflows, deploy/xcenter, docs/RELEASES.md, scripts/workflow_jobs.py, scripts/workflow_jobs.test.py."
+      },
+      {
+        "id": "a98dc1c59d7f0bca8b6bb7065af0088c4f3cba0c",
+        "title": "perf(web): reuse compressed public assets with bounded memory and per-format validators",
+        "detail": "Changed areas: docs/operations, docs/reports, services/api."
+      },
+      {
+        "id": "ebb73eb9b40fa32baa599b43ed4bd75a30e35dab",
+        "title": "fix(dav): advertise calendar and contacts capabilities at the issuer root",
+        "detail": "Changed areas: docs/DAV.md, services/api."
+      },
+      {
+        "id": "8960b7189cca3777a9b090dc57aa4bf9bb439236",
+        "title": "chore(git): reconcile the release merge with testing",
+        "detail": ""
+      },
+      {
+        "id": "2c477312adcb1426521cf2320c841cf679e386b5",
+        "title": "docs(queue): record desktop recovery and the signing prerequisite",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "28fcb2d6caeddd41d704f972bab4b4f0bfff9e47",
+        "title": "feat(protection): pair isolated Apple and Android vault clients with the trusted manager",
+        "detail": "Changed areas: .github/workflows, docs/ADVANCED_DATA_PROTECTION.md, docs/INDEX.md, packages/protected-storage."
+      },
+      {
+        "id": "120eed78fa414c32ad8a547ef3ddfc422feb5020",
+        "title": "perf(proxy): bound upload memory and avoid private data spooling to disk",
+        "detail": "Changed areas: deploy/xcenter, docs/operations, docs/reports."
+      },
+      {
+        "id": "5327f6152d3cad1faeb4b08a9243d0ec0967e616",
+        "title": "feat(dav): protect calendar and contact resource names without changing sync paths",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/DAV.md, docs/reports, services/api."
+      },
+      {
+        "id": "69a50c5e066fadaaea3c96dfcb3e45e50fffc824",
+        "title": "fix(backup): reserve space for changing data and verify restored checksums",
+        "detail": "Changed areas: .github/workflows, deploy/xcenter, docs/INDEX.md, docs/operations, uads.json."
+      },
+      {
+        "id": "00d6da94ad33f994abf4c343293e02f9f26bd6a1",
+        "title": "feat(protection): persist authenticated revision history across device restarts",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "c47964f8121252489bfa5b502552dfb587b9f1ea",
+        "title": "test(perf): measure full calendars and photo-heavy address books under load",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "7d4ffab6ee2661e54e0beba307c768a1286bc9e4",
+        "title": "perf(dav): bound dashboard rendering and index calendar and contact quotas",
+        "detail": "Changed areas: .github/workflows, docs/DAV.md, docs/TESTING.md, docs/reports, services/api."
+      },
+      {
+        "id": "24f1c0c435c413f67dbe374719318666044e9ad7",
+        "title": "feat(protection): seal verification and sign-in addresses behind indexed routing",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/MAIL.md, docs/reports, services/api."
+      },
+      {
+        "id": "aa2670770f5693b544c816268cc5467202bedcf5",
+        "title": "fix(dav): support writable calendar discovery and private display settings",
+        "detail": "Changed areas: docs/DAV.md, docs/reports, services/api."
+      },
+      {
+        "id": "b71fc78d2e2ac676552a9455c75b498883a7224f",
+        "title": "test(perf): measure unrelated requests during concurrent secure folder unlocks",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "e7fa0b22158d847e2252147afb347ac7a213cf55",
+        "title": "perf(files): move secure folder verification to a bounded shared pool",
+        "detail": "Changed areas: .github/workflows, docs/SECURE_FOLDERS.md, docs/TESTING.md, docs/reports, services/api."
+      },
+      {
+        "id": "1fbd2ce3ddbb59f919c6ab5e69377f65679f16fb",
+        "title": "test(perf): exercise private, shared and published app data under load",
+        "detail": "Changed areas: .github/workflows, docs/TESTING.md, docs/reports, services/api."
+      },
+      {
+        "id": "8af7a10d64d1678e263dd857ab0aeec3794b1d77",
+        "title": "perf(storage): seek authorized app records without scanning other users",
+        "detail": "Changed areas: docs/HOSTED_DATA.md, docs/reports, services/api."
+      },
+      {
+        "id": "2b3a8e352b3e7279af28ec4fad1af552469df3e4",
+        "title": "test(perf): benchmark growing service and personal app containers",
+        "detail": "Changed areas: .github/workflows, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "3ffbe8a11abe04d89c914d78f48918a0abe989ae",
+        "title": "fix(perf): count concurrent response bytes after each request finishes",
+        "detail": "Changed areas: docs/reports, services/api."
+      },
+      {
+        "id": "d104df8fc6cdf4e60d18596874f4e1ce7a27b3a4",
+        "title": "perf(storage): keep app file and record quotas in the write transaction",
+        "detail": "Changed areas: docs/HOSTED_DATA.md, docs/reports, services/api."
+      },
+      {
+        "id": "abd6e619ed654256624627d29a7d24b85ecf17eb",
+        "title": "docs(queue): record capacity and recovery checks on the appliance",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "8800d1178fda73c915016c3c1f9f1be07e121233",
+        "title": "feat(protection): let a confirmed trusted device dismiss a pending request",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "8b7d4ea357eb00e670ac5725a1d9f4008c502f32",
+        "title": "feat(protection): add isolated trusted enrollment and recovery screens",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/TESTING.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "a1c8d5aa5919331eef827124a55d95439d0f8f6e",
+        "title": "test(perf): measure sharing and permissions across ten thousand registrations",
+        "detail": "Changed areas: .github/workflows, services/api."
+      },
+      {
+        "id": "4a97c7a59d011654538e12a1fea7e81eac5c82ae",
+        "title": "fix(permissions): resolve eligible sources outside the public directory page",
+        "detail": "Changed areas: docs/HOSTED_DATA.md, services/api."
+      },
+      {
+        "id": "b52f3a36add4dca30ba09c1b1f8d990491cd6465",
+        "title": "test(perf): enforce separate budgets for nine app storage and permission workloads",
+        "detail": "Changed areas: config/performance-budgets.json, docs/TESTING.md, docs/reports, services/api."
+      },
+      {
+        "id": "0773a9c5eb33df3709827598e290ab4f0042b9fb",
+        "title": "docs(queue): record trusted browser recovery and Linux permission workloads",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "25a2a500874514b88c149a0f6746a5684defb0ec",
+        "title": "fix(i18n): translate dynamic labels, backup scopes and confirmation dialogs",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "053313ddd180dd9a59275c179c546361c897afe0",
+        "title": "fix(dashboard): keep primary buttons legible across theme overrides",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "7d0530b9d6675b3aa1ec2cd995e24c34f67392f6",
+        "title": "fix(i18n): translate known errors when displaying dashboard feedback",
+        "detail": "Changed areas: apps/dashboard, docs/reports."
+      },
+      {
+        "id": "2b85f11dc834e4fce620c81687a994039d735598",
+        "title": "docs(i18n): record dashboard feedback and contrast checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "c7678719befa5da4626d16b61a16df840512eba3",
+        "title": "perf(permissions): resolve trust together and reuse public icon paths",
+        "detail": "Changed areas: docs/HOSTED_DATA.md, docs/reports, services/api."
+      },
+      {
+        "id": "48a142ca4e406cf449f834cac731b3b6883d1104",
+        "title": "perf(files): resolve container settings once per account listing",
+        "detail": "Changed areas: config/performance-budgets.json, docs/HOSTED_DATA.md, docs/TESTING.md, docs/reports, services/api."
+      },
+      {
+        "id": "9417441328210119eb741717de22b10b4b0e7170",
+        "title": "docs(perf): record authenticated file and permission budgets",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "1843e68ce3e0beda5a4b07ee32b63d60c6bdadf8",
+        "title": "fix(dav): accept older sync scope headers and exercise Apple networking",
+        "detail": "Changed areas: docs/DAV.md, docs/TESTING.md, docs/reports, services/api."
+      },
+      {
+        "id": "3ab298b818ff69c9d82f05a5fa7ee1c1fd7fca7b",
+        "title": "fix(changelog): localize update highlights and cover skipped versions",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/TASKS_ARCHIVE.md."
+      }
+    ]
+  },
   "1.13.0": {
     "revision": "e7f1951825a37b28faa6385ba94f049bd4df90b3",
     "commits": [

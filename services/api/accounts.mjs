@@ -7,9 +7,12 @@ import {
 import {openStorageDefaults,validDefaultScope,validStorageCapacity} from './storage-defaults.mjs';
 import {approvalTarget} from './account-approval.mjs';
 import {openMailCredentials} from './mail-credentials.mjs';
+import {CredentialWorkBusy} from './internet-credential-work.mjs';
+import { emailDirectory,initializeEmailDirectory,installEmailGuards } from './email-directory.mjs';
 import { openInboundVerification } from './inbound-verification.mjs';
 import { openEmailSignIn } from './email-signin.mjs';
-import {matchAdminQuery} from './admin-search.mjs';
+import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
+import {minuteBudget,requestAddress} from './request-budget.mjs';
 import {deviceCodePattern,deviceCookie,openNativeDeviceHandoff} from './native-device.mjs';
 import { openNativeSession } from './native-session.mjs';
 import {accountMetadata,profileEnvelope,readProfileEnvelope} from './account-metadata.mjs';
@@ -70,7 +73,7 @@ async function body(req, limit=65536) {
   throw new AccountError(400, 'Invalid request.');
 }
 
-export function createAccounts({ database, origin, sendVerification, profileKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false,folderCredentialIds=()=>[] }) {
+export function createAccounts({ database, origin, sendVerification, profileKey, directoryKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false,folderCredentialIds=()=>[],sourceAddress=requestAddress() }) {
   const metadata=accountMetadata(profileKey);
   const url = new URL(origin);
   const cleanupReceipts=new Map();
@@ -86,6 +89,12 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const rpID = url.hostname;
   const suggestLabel = createPasskeyLabelResolver();
   const db = new DatabaseSync(database);
+  db.exec('PRAGMA busy_timeout=3000');
+  let directory;
+  try{
+    initializeEmailDirectory(db,directoryKey);
+    directory=emailDirectory(db,directoryKey);
+  }catch(error){db.close();throw error;}
   db.exec(`
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 3000;
@@ -144,9 +153,16 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       expires INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS native_confirmations(code TEXT PRIMARY KEY, hash TEXT NOT NULL REFERENCES account_sessions(hash) ON DELETE CASCADE,
       expires INTEGER NOT NULL) STRICT;
+    CREATE INDEX IF NOT EXISTS passkeys_by_owner ON passkeys(owner,created,id);
+    CREATE INDEX IF NOT EXISTS verified_emails_by_owner ON verified_emails(owner,verified);
+    CREATE INDEX IF NOT EXISTS account_sessions_by_owner ON account_sessions(owner,created DESC);
+    CREATE INDEX IF NOT EXISTS account_sessions_expiry ON account_sessions(expires);
+    CREATE INDEX IF NOT EXISTS signup_usernames_expiry ON signup_usernames(expires);
+    CREATE INDEX IF NOT EXISTS native_confirmations_expiry ON native_confirmations(expires);
+    CREATE INDEX IF NOT EXISTS native_confirmations_session ON native_confirmations(hash);
   `);
   const mailCredentials=openMailCredentials(database,metadata);
-  const inbound=openInboundVerification(database,{enabled:inboundVerification});
+  const inbound=openInboundVerification(database,{enabled:inboundVerification,directoryKey});
   const native = openNativeSession(db);
 
   db.exec(`CREATE TABLE IF NOT EXISTS native_confirmation_callbacks(
@@ -156,7 +172,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       CHECK(scheme IN ('authnjs-dashboard','xcenter-id'))
   ) STRICT;`);
   db.exec('CREATE TABLE IF NOT EXISTS email_signin_disabled(owner TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE) STRICT');
-  const emailSignIn=openEmailSignIn(db,{send:sendVerification,incoming:inboundVerification,secret:profileKey,
+  const emailSignIn=openEmailSignIn(db,{directory,send:sendVerification,incoming:inboundVerification,secret:profileKey,
     eligible:(owner,address,method)=>available(owner)&&eligibleCodeAddress(owner,address)&&emailSignIn.selected(owner)===address&&emailSignIn.methodEnabled(owner,method),
     onLock:owner=>{
       q("INSERT OR IGNORE INTO account_restrictions VALUES(?,'locked')").run(owner);
@@ -165,21 +181,28 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   // Retired implementations must never use implicit email enrollment during a rollback.
   db.exec('INSERT OR IGNORE INTO email_signin_disabled SELECT id FROM accounts');
   db.exec('CREATE TRIGGER IF NOT EXISTS email_signin_session_cleanup AFTER DELETE ON account_sessions BEGIN DELETE FROM email_signin_sessions WHERE hash=OLD.hash; END');
-  const verification = openEmailVerification(db,{ send:sendVerification, origin });
+  const verification = openEmailVerification(db,{ send:sendVerification, origin, directory });
+  if(directory.sealed)installEmailGuards(db);
   const adminIds = new Set((process.env.AUTHNJS_ADMIN_ACCOUNT_IDS ?? '').split(',').map(item=>item.trim()).filter(Boolean));
-  const isAdmin = (active) => !!(active && (adminIds.has(active.owner)||db.prepare('SELECT admin FROM account_flags WHERE owner=?').get(active.owner)?.admin===1));
   const q = (sql) => db.prepare(sql);
+  const accountFlags=q('SELECT admin,verified FROM account_flags WHERE owner=?');
+  const isAdmin = (active) => !!(active && (adminIds.has(active.owner)||accountFlags.get(active.owner)?.admin===1));
   const restriction=q('SELECT status FROM account_restrictions WHERE owner=?');
   const available=owner=>!!account.get(owner)&&!restriction.get(owner);
-  const badges=owner=>({verified:q('SELECT verified FROM account_flags WHERE owner=?').get(owner)?.verified===1,admin:isAdmin({owner})});
+  const badges=owner=>{
+    const flags=accountFlags.get(owner);
+    return {verified:flags?.verified===1,admin:adminIds.has(owner)||flags?.admin===1};
+  };
   const linkedAppBrand=owner=>app=>{
     const brand=appBrand(app.client);
     return {...app,label:brand?.name??metadata.readLabel('connected-app',owner,app.client,app.label),icon:brand?.iconUrl??brand?.icon??null,verified:!!brand?.verified,description:brand?.description??''};
   };
   db.exec('CREATE TABLE IF NOT EXISTS account_storage_resets(owner TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,since INTEGER NOT NULL) STRICT');
   const storageDefaults=openStorageDefaults(db);
-  const storageOverride=owner=>q('SELECT bytes FROM account_storage_caps WHERE owner=?').get(owner);
-  const storageCapacity=owner=>storageOverride(owner)?.bytes??storageDefaults.at(q('SELECT since FROM account_storage_resets WHERE owner=?').get(owner)?.since??account.get(owner)?.created);
+  const storageCaps=q('SELECT bytes FROM account_storage_caps WHERE owner=?');
+  const storageResets=q('SELECT since FROM account_storage_resets WHERE owner=?');
+  const storageOverride=owner=>storageCaps.get(owner);
+  const storageCapacity=owner=>storageOverride(owner)?.bytes??storageDefaults.at(storageResets.get(owner)?.since??account.get(owner)?.created);
   const account = q('SELECT name,created FROM accounts WHERE id=?');
   const readProfile = q('SELECT username,given_name AS givenName,surname,age_range AS ageRange FROM identity_profiles WHERE owner=?');
   function profile(owner) {
@@ -201,7 +224,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   function accountUsage(owner) {
     const bytes=(query)=>q(query).get(owner).bytes;
     return {
-      account:(profileBytes.get(owner)?.bytes??0)+bytes('SELECT total(length(CAST(address AS BLOB))+8) AS bytes FROM verified_emails WHERE owner=?'),
+      account:(profileBytes.get(owner)?.bytes??0)+bytes(directory.sealed?
+        'SELECT total(d.bytes+8) AS bytes FROM verified_emails e JOIN account_email_directory d ON d.owner=e.owner AND d.token=e.address WHERE e.owner=?':
+        'SELECT total(length(CAST(address AS BLOB))+8) AS bytes FROM verified_emails WHERE owner=?'),
       security:bytes('SELECT total(length(id)+length(CAST(label AS BLOB))+length(publicKey)+length(transports)+16) AS bytes FROM passkeys WHERE owner=?'),
       apps:bytes('SELECT total(length(client)+length(CAST(label AS BLOB))+8) AS bytes FROM connected_apps WHERE owner=?'),
     };
@@ -240,32 +265,40 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const reservedNames = (process.env.AUTHNJS_RESERVED_USERNAMES ?? '').split(',').map((name) => name.trim().toLowerCase());
   const keys = q('SELECT id,label,created,transports FROM passkeys WHERE owner=? ORDER BY created,id');
   const key = q('SELECT * FROM passkeys WHERE id=?');
-  const emails = q('SELECT address,verified FROM verified_emails WHERE owner=? ORDER BY verified');
-  function eligibleCodeAddress(owner,address){
+  const verifiedAddresses=q('SELECT address,verified FROM verified_emails WHERE owner=? ORDER BY verified');
+  const emails={all:owner=>verifiedAddresses.all(owner).map(row=>directory.reveal(owner,row))};
+  const readUsername=q('SELECT username FROM identity_profiles WHERE owner=?');
+  const emailOwner=q('SELECT 1 FROM verified_emails WHERE address=? AND owner=? AND verified>0');
+  const aliasOwner=q('SELECT 1 FROM mailbox_aliases WHERE local=? AND owner=?');
+  function externalCodeAddress(owner,address,username){
     const normalized=address?.toLowerCase();
-    return !!normalized&&emails.all(owner).some(item=>item.address===address&&item.verified>0)&&
-      normalized!==profile(owner)?.username+('@'+mailboxHost)&&resolveMailRecipient(normalized)!==owner&&
-      !q('SELECT 1 FROM mailbox_aliases WHERE local=? AND owner=?').get(normalized.endsWith(('@'+mailboxHost))?normalized.split('@')[0]:'',owner);
+    return !!normalized&&normalized!==username+('@'+mailboxHost)&&resolveMailRecipient(normalized)!==owner&&
+      !(normalized.endsWith('@'+mailboxHost)&&aliasOwner.get(normalized.split('@')[0],owner));
   }
-  const eligibleCodeEmails=owner=>emails.all(owner).filter(item=>eligibleCodeAddress(owner,item.address)).map(item=>item.address);
+  function eligibleCodeAddress(owner,address){
+    if(typeof address!=='string')return false;
+    const token=directory.lookup(address);
+    return !!emailOwner.get(token,owner)&&directory.read(owner,token)===address&&
+      externalCodeAddress(owner,address,readUsername.get(owner)?.username);
+  }
   const eligibleCodeEmail=owner=>{
     const address=emailSignIn.selected(owner);
     return emailSignIn.enabled&&eligibleCodeAddress(owner,address)?address:undefined;
   };
   const lookupSession = q(`SELECT * FROM account_sessions WHERE hash=? AND expires>?
     AND owner NOT IN (SELECT owner FROM account_restrictions)`);
-  const lookupPreservedSession=q(`SELECT * FROM account_sessions WHERE hash=? AND expires>? AND
-    owner NOT IN (SELECT owner FROM account_restrictions WHERE status='deleted')`);
+  const lookupPreservedSession=q(`SELECT * FROM account_sessions s WHERE hash=? AND expires>? AND
+    NOT EXISTS (SELECT 1 FROM account_restrictions r WHERE r.owner=s.owner AND r.status='deleted')`);
   const insertSession = q('INSERT INTO account_sessions VALUES (?,?,?,?)');
   const extendSession = q('UPDATE account_sessions SET expires=? WHERE hash=? AND expires<?');
   const removeSession = q('DELETE FROM account_sessions WHERE hash=?');
-  const deviceHandoff=openNativeDeviceHandoff(db,now);
+  const expireSessions = q(`DELETE FROM account_sessions WHERE rowid IN
+    (SELECT rowid FROM account_sessions WHERE expires<=? ORDER BY expires LIMIT 128)`);
+  const deviceHandoff=openNativeDeviceHandoff(db,metadata,now);
   const challenges = new Map();
-  const deviceCodeAttempts = new Map();
-  let deviceCodeWindow = 0;
-  let windowStart = 0;
-  let attempts = 0;
-  let emailCheckWindow=0,emailChecks=0;
+  const admitDeviceCode=minuteBudget({perSource:16,sources:2048,now});
+  const admitSignIn=minuteBudget({perSource:120,total:7200,now});
+  const admitEmailCheck=minuteBudget({perSource:1800,total:54000,now});
 
   function nativeRequest(req) {
     return !req.headers.origin && !req.headers.cookie && req.headers['x-authnjs-native']==='account-manager';
@@ -379,7 +412,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     requireCondition(available(owner)||allowLocked&&restriction.get(owner)?.status==='locked',401,'Sign-in is unavailable.');
     const previous=nativeSource?[]:checkBrowserCapacity(req,owner);
     const value = token();
-    q('DELETE FROM account_sessions WHERE expires<=?').run(now());
+    expireSessions.run(now());
     const hash=digest(value);
     const created=now();
     const expires=nativeSource ? (nativeSource.expiresOverride ?? created+nativeSessionAge) : created+sessionAge;
@@ -400,8 +433,15 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   }
 
   function prepare(res, challenge, autofill=false) {
+    // All lifetimes are identical, so expired entries form an insertion-order prefix.
+    const time=now();
+    for(const [key,flow] of challenges){
+      if(flow.expires>time)break;
+      challenges.delete(key);
+    }
+    requireCondition(challenges.size<8192,429,'Too many requests. Try again shortly.');
     const ticket = token();
-    challenges.set(ticket, { ...challenge, expires: now() + 120_000 });
+    challenges.set(ticket, { ...challenge, expires: time + 120_000 });
     setCookie(res, autofill?'__Host-authnjs-autofill':'__Host-authnjs-flow', ticket, 120);
   }
 
@@ -414,18 +454,12 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     return challenge;
   }
 
-  function limitChallenges() {
-    if (now() - windowStart >= 60_000) { windowStart = now(); attempts = 0; }
-    requireCondition(++attempts <= 120, 429, 'Too many requests. Try again shortly.');
-    for (const [id, flow] of challenges) if (flow.expires <= now()) challenges.delete(id);
+  function limitChallenges(req) {
+    requireCondition(admitSignIn(sourceAddress(req)),429,'Too many requests. Try again shortly.');
   }
 
   function limitDeviceCodeLookup(owner) {
-    const minute=Math.floor(now()/60_000);
-    if(minute!==deviceCodeWindow){deviceCodeWindow=minute;deviceCodeAttempts.clear();}
-    const count=deviceCodeAttempts.get(owner)??0;
-    requireCondition(count<16&&(count>0||deviceCodeAttempts.size<2048),429,'Too many device code attempts. Try again shortly.');
-    deviceCodeAttempts.set(owner,count+1);
+    requireCondition(admitDeviceCode(owner),429,'Too many device code attempts. Try again shortly.');
   }
 
   const desktopConfirmations=new Map();
@@ -500,17 +534,22 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       }
       const saved = profile(active.owner);
       const { picture, ...details } = saved ?? {};
+      // Reuse only this response's verified rows. Login and changes always query current eligibility.
+      const verified=emails.all(active.owner);
+      const emailCodeAddresses=verified.filter(item=>item.verified>0&&externalCodeAddress(active.owner,item.address,saved?.username))
+        .map(item=>item.address);
+      const selected=emailSignIn.enabled?emailSignIn.selected(active.owner):undefined;
+      const emailCodeAddress=emailCodeAddresses.includes(selected)?selected:null;
       return { sessionExpiresAt: active.expires, account: {
         id:active.owner,
         name: account.get(active.owner).name,
         profile: saved ? { ...details, hasPicture:!!picture, ...(picture&&req.headers['x-xid-avatar']==='inline'?{avatar:'data:image/jpeg;base64,'+picture}:{}) } : null,
         pendingUsername: saved ? undefined : reservedUsername.get(active.owner,now())?.username,
         passkeys: keys.all(active.owner).map(({ id, label, created }) => ({ id, label:metadata.readLabel('passkey',active.owner,id,label), created })),
-        emails: [...emails.all(active.owner),...inbound.addresses(active.owner)],
-        emailCodeEnabled:!!eligibleCodeEmail(active.owner)&&emailSignIn.methodEnabled(active.owner,'code'),
-        emailIncomingEnabled:!!eligibleCodeEmail(active.owner)&&emailSignIn.methodEnabled(active.owner,'incoming'),
-        emailCodeAddress:eligibleCodeEmail(active.owner)??null,
-        emailCodeAddresses:eligibleCodeEmails(active.owner),
+        emails: [...verified,...inbound.addresses(active.owner)],
+        emailCodeEnabled:!!emailCodeAddress&&emailSignIn.methodEnabled(active.owner,'code'),
+        emailIncomingEnabled:!!emailCodeAddress&&emailSignIn.methodEnabled(active.owner,'incoming'),
+        emailCodeAddress,emailCodeAddresses,
         canSendMail: !!outboundMail,
         canReceiveMail,
         externalMail,
@@ -571,13 +610,18 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       const requested=Number(query.get('page')??1);
       const filter=(query.get('q')??'').trim().toLowerCase();
       if(paging)requireCondition([10,25,50,100].includes(size)&&Number.isSafeInteger(requested)&&requested>0&&filter.length<=24,422,'Choose a valid account page.');
-      const total=paging?q('SELECT count(*) AS total FROM identity_profiles WHERE instr(username,?)>0').get(filter).total:0;
+      const where=filter?' WHERE instr(username,?)>0':'';
+      const args=filter?[filter]:[];
+      const total=paging?q('SELECT count(*) AS total FROM identity_profiles'+where).get(...args).total:0;
       const page=paging?Math.min(requested,Math.max(1,Math.ceil(total/size))):1;
-      const rows=q(`SELECT p.username,p.owner,coalesce(e.premium_mail,0) AS premium FROM identity_profiles p
-        LEFT JOIN account_entitlements e ON e.owner=p.owner WHERE instr(p.username,?)>0
-        ORDER BY p.username LIMIT ? OFFSET ?`).all(filter,paging?size:500,paging?(page-1)*size:0);
-      return {accounts:rows.map(row=>({username:row.username,premium:!!row.premium,capacity:storageCapacity(row.owner),
-        locked:restriction.get(row.owner)?.status==='locked',protected:isAdmin({owner:row.owner}),...badges(row.owner),hasPicture:!!profile(row.owner)?.picture})),
+      const rows=q(`SELECT p.username,p.owner,coalesce(e.premium_mail,0) AS premium FROM
+        (SELECT username,owner FROM identity_profiles${where} ORDER BY username LIMIT ? OFFSET ?) p
+        LEFT JOIN account_entitlements e ON e.owner=p.owner ORDER BY p.username`).all(...args,paging?size:500,paging?(page-1)*size:0);
+      return {accounts:rows.map(row=>{
+        const flags=badges(row.owner);
+        return {username:row.username,premium:!!row.premium,capacity:storageCapacity(row.owner),
+          locked:restriction.get(row.owner)?.status==='locked',protected:flags.admin,...flags,hasPicture:!!profile(row.owner)?.picture};
+      }),
         ...(paging?{page,total}:{})};
     }
     if(req.method==='GET'&&pathname==='/account/username-change'){
@@ -608,10 +652,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     if (['/account/login/username','/account/login/request-code','/account/login/code','/account/login/incoming','/account/login/incoming/check'].includes(pathname)) {
       requireCondition(req.headers.origin===origin||nativeRequest(req),403,'Invalid origin.');
       if(pathname.endsWith('/check')){
-        const minute=Math.floor(now()/60_000);
-        if(minute!==emailCheckWindow){emailCheckWindow=minute;emailChecks=0;}
-        requireCondition(++emailChecks<=1800,429,'Too many sign-in checks. Try again shortly.');
-      }else limitChallenges();
+        requireCondition(admitEmailCheck(sourceAddress(req)),429,'Too many sign-in checks. Try again shortly.');
+      }else limitChallenges(req);
       const input=await body(req);
       allowNewSignIn(req,active,input);
       if(active)requireCondition(session(req),401,'Sign in first.');
@@ -643,7 +685,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     }
     if (pathname === '/account/native/exchange') {
       requireCondition(nativeRequest(req),403,'Use the X-Center ID app.');
-      limitChallenges();
+      limitChallenges(req);
       const input=await body(req);
       const source=native.exchange(input);
       const browser=source && lookupPreservedSession.get(source,now());
@@ -833,7 +875,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     if(pathname==='/account/native/authorize'){
       const source=active??session(req,true);
       requireCondition(source && req.headers.origin===origin,401,'Sign in to X-Center ID first.');
-      limitChallenges();
+      limitChallenges(req);
       const location=native.issue(
         source.hash,
         input.challenge,
@@ -903,18 +945,31 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       return result;
     }
     if(pathname==='/account/mail/clients'){requireCondition(active,401,'Sign in first.');recent(active);
-      if(input.action==='create')return mailCredentials.create(active.owner,input.label);
+      if(input.action==='create'){
+        try{
+          return await mailCredentials.createForSession(active.owner,input.label,()=>{
+            const current=session(req);
+            requireCondition(current&&active.hash===current.hash&&current.owner===active.owner,401,'Sign in first.');
+            recent(current);
+            return true;
+          });
+        }catch(error){
+          if(error instanceof CredentialWorkBusy)throw new AccountError(503,error.message);
+          throw error;
+        }
+      }
       requireCondition(input.action==='revoke'&&typeof input.id==='string',422,'Choose a mail client.');mailCredentials.revoke(active.owner,input.id);return {ok:true};}
     if(pathname==='/account/email/remove'){
       requireCondition(active,401,'Sign in first.');recent(active);
       requireCondition(typeof input.email==='string'&&input.email.length<=254,422,'Choose an email address.');
-      const address=input.email.trim().toLowerCase();
+      const address=directory.lookup(input.email.trim().toLowerCase());
       db.exec('BEGIN IMMEDIATE');
       try{
         q('DELETE FROM verified_emails WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM email_signin_preferences WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM account_email_addresses WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM inbound_verifications WHERE owner=? AND address=?').run(active.owner,address);
+        q('DELETE FROM inbound_verification_results WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM email_verifications WHERE owner=? AND address=?').run(active.owner,address);
         q('DELETE FROM email_signins WHERE owner=?').run(active.owner);
         db.exec('COMMIT');return {ok:true};
@@ -995,7 +1050,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     else if(action!=='reauth')allowNewSignIn(req,active,input);
     if (pathname.endsWith('/options')) {
       if(action==='signup')checkBrowserCapacity(req,undefined);
-      limitChallenges();
+      limitChallenges(req);
       if (action === 'login'||action==='reauth') {
         let nativeTarget;
         if(action==='reauth'){
@@ -1275,7 +1330,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     },
     profileBadges:owner=>available(owner)?badges(owner):{verified:false,admin:false},
     badgeForAddress(address) {
-      const user=q('SELECT owner FROM verified_emails WHERE address=?').get(address?.toLowerCase());
+      const token=directory.lookup(address?.toLowerCase());
+      const user=q('SELECT owner FROM verified_emails WHERE address=?').get(token);
+      if(user)directory.read(user.owner,token);
       const local=primaryAddress.exec(address?.toLowerCase()??'');
       const owner=user?.owner??(local?(usernameOwner.get(local[1])?.owner??q('SELECT owner FROM mailbox_aliases WHERE local=? AND active=1').get(local[1])?.owner):null);
       if(!owner||!available(owner))return {verified:false,admin:false};
@@ -1300,20 +1357,30 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     },
     available,
     ownerForUsername:username=>usernameOwner.get(username)?.owner,
-    username: (owner) => q('SELECT username FROM identity_profiles WHERE owner=?').get(owner)?.username,
+    username: (owner) => readUsername.get(owner)?.username,
     allowsMutation,
-    searchAdminUsers(query){
-      const found=[];
-      for(const row of q(`SELECT p.owner,p.username FROM identity_profiles p
-        WHERE p.owner NOT IN (SELECT owner FROM account_restrictions WHERE status='deleted')
-        ORDER BY p.username`).iterate()){
-        const person=profile(row.owner);
-        const name=[person?.givenName,person?.surname].filter(Boolean).join(' ');
-        if(matchAdminQuery(query,row.username,'@'+row.username,name)){
-          found.push({id:row.username,title:name||'@'+row.username,description:'@'+row.username,username:row.username});
+    async *searchAdminUsers(query,aborted){
+      const scan=q(`SELECT p.owner,p.username,p.given_name AS givenName,p.surname FROM identity_profiles p
+        WHERE p.username>? AND NOT EXISTS (SELECT 1 FROM account_restrictions r WHERE r.owner=p.owner AND r.status='deleted')
+        ORDER BY p.username LIMIT 128`);
+      let cursor='';
+      do{
+        let count=0,bytes=0;
+        const found=[];
+        for(const row of scan.iterate(cursor)){
+          const person=readProfileEnvelope(profileKey,row.owner,row.username,row.givenName)??row;
+          const name=[person.givenName,person.surname].filter(Boolean).join(' ');
+          if(matchAdminQuery(query,row.username,'@'+row.username,name)){
+            found.push({id:row.username,title:name||'@'+row.username,description:'@'+row.username,username:row.username});
+          }
+          cursor=row.username;
+          count++;
+          bytes+=row.givenName.length;
+          if(bytes>=512*1024)break;
         }
-      }
-      return found;
+        yield* found;
+        if(count<128&&bytes<512*1024)return;
+      }while(await nextSearchBatch(aborted));
     },
     searchAdminUsernameChanges(query){
       return q(`SELECT id,previous,proposed FROM username_change_requests WHERE confirmed=1 AND expires>?

@@ -430,7 +430,7 @@ Remaining limitations:
 - Historical Antigravity and NVIDIA contribution reviews remain
   deferred by user request.
 - Appliance root storage remains critically low.
-- Automatic backup timer scheduling requires attention.
+- The automatic backup timer was subsequently verified on 26 December. See [recovery evidence](INCIDENTS.md).
 
 ## Protected CI readiness
 
@@ -467,4 +467,38 @@ Keep the public asset location in `deploy/xcenter/id.xcenter.it.conf` on the sam
 
 A fresh browser requests the entire offline shell in one batch. The 1.12.0 worker fetches 53 entries. A single HTTP 429 rejects the entire cache installation. Public GET and HEAD requests under `/_expo/` and `/assets/` have a separate paced budget. They carry neither cookies nor authorization to the API. Account, update and file transfer limits stay independent. Review the burst allowance against the actual signed export as the number of assets grows.
 
+The same public location uses [gzip content negotiation](https://nginx.org/en/docs/http/ngx_http_gzip_module.html) for compressible assets of at least 1 KiB. Keep it scoped to these public paths. A client sending `Accept-Encoding: gzip` should receive `Content-Encoding: gzip` and `Vary: Accept-Encoding` on a large JavaScript asset. A client sending `gzip;q=0` must get the original. Compare the SHA-256 of both decoded responses with the signed asset. Never enable this rule for private responses.
+
 Check both browser states after deploying. In an empty profile, load the public version history, wait for an active worker and reload while offline. For an existing installation, the previous worker can continue serving open tabs while the new worker waits. Close every window and tab for the site, including the installed web app, and reopen it. The active cache and version should advance without deleting site data. The Electron desktop app and mobile apps have separate update feeds.
+
+### Backup when the system disk is full
+
+The scheduled backup normally uses the read-only container and mounted state. Below 128 MiB of free space on the runtime disk the same service uses the installed SQLite CLI online backup API directly on the data volume. It runs under the runtime UID without extra groups, capabilities, credentials or user startup scripts. Each source opens read-only, with a bounded wait. Both paths check the production revision, mount, inventory and minimum data space. A second read-only process checks every copied database before the receipt and atomic rename. Failure leaves an unpublished pending directory. Never use a filesystem copy of an active WAL database.
+
+An emergency backup does not restore capacity for a new service. Check system and data disks separately, confirm the timer's latest successful receipt, and ensure the runtime can create a container before staging. Retain the previous backup helper for rollback. The timer must use the installed helper after reboot. This path does not replace independent off-host recovery.
+
+### Account request sources
+
+When running the API behind the supplied reverse proxy, set `AUTHNJS_TRUSTED_PROXY` on the API container to the one address it sees as the immediate socket peer. On the bridge network verify the current gateway with Docker inspection during staging. Verify that only the host proxy can reach the loopback published port. Each proxied location must [replace the forwarded address](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header) with `$remote_addr`. Do not append a chain or accept a client-supplied value. For a direct listener leave the variable unset. A network change requires reviewing this value before the switch.
+
+The sign-in, device verification and hosted Internet Account endpoints use that same source decision. A missing setting behind a reverse proxy will group its users together, so check the staged environment explicitly. In the staging fixture validate two distinct sources and the single-source throttle. Keep the existing separate Nginx limits. No production load tests or address logging are needed.
+
+### DAV gates before and after a switch
+
+The issuer and loopback probes use the public host and forwarded HTTPS identity. Validate the public baseline before starting. The candidate must return the expected revision, OIDC discovery with S256, a 401 for anonymous files, and DAV discovery for both services. Each well-known PROPFIND must redirect with status 308 to the base's canonical collection home. An anonymous PROPFIND there must receive 401. A different target or anonymous success aborts the switch. Repeat the checks against the public origin after reload and the previous revision on automatic rollback.
+
+These checks do not authenticate, request personal records or prove a device enrolled. Verify principal, empty calendar discovery and read/write behavior separately. Six cutover tests ran on Linux, including rejection of an incorrect DAV location and anonymous collection access. The production 1.12.0 baseline passed these probes through the host and through loopback on 26 December 2026.
+
+### Immutable web assets
+
+Deploy each signed web tree read-only with its own API process. `services/api/dashboard-assets.mjs` walks only the public `_expo` and `assets` directories at startup. The cache holds at most 32 MiB of file and encoded bytes, with a 16 MiB per-file limit and bounded traversal. Larger or unindexed objects stream from the export. Scripts, styles, SVG and WebAssembly from 1 KiB can be precompressed with gzip and Brotli. Each encoding has its own validator and uses `Vary: Accept-Encoding`. The shell, manifest, service worker and revision continue to revalidate. Roll out a changed export with a fresh process. Do not edit its files in place.
+
+Keep the proxy’s public-only gzip fallback for uncached assets. At staging compare the identity, gzip and Brotli bodies with the canonical file after decompression. Check the browser can restart offline. Never enable compression on a proxy location handling private account responses.
+
+### Private proxy traffic
+
+Keep access logging disabled on both the HTTP redirect and HTTPS origin. No query strings or full resource paths belong in request logs. The ID site keeps the 3 MiB body envelope and waits for each complete upload request before forwarding it. A 3200 KiB buffer fits a normal maximum body. The appliance uses a dedicated worker-only directory under `/run` for spillover, verified as tmpfs. Check the directory owner and mode 0700 after validating configuration. Do not share that directory with another service. The runtime mount alone does not exclude system swap.
+
+Limit larger and chunked requests to 32 simultaneous requests per source and 80 overall, about 250 MiB of worst-case request buffers together. The limit excludes requests without a body and declared lengths under 10,000 bytes. Return 429 on saturation. Allow 30 seconds between client body reads. Each upload chunk still gets its own authorization check. Disable proxy caching and response temporary files at virtual host level. A slow reader will exert backpressure, so watch upstream connection counts alongside disk free space. Existing public distribution and temporary receiver rules still apply.
+
+Test with `python3 deploy/xcenter/nginx-private-streams.test.py` on a Linux host with nginx installed, as an unprivileged user in a separate network namespace with only loopback up. The test substitutes local listeners and temporary paths. Deploy only the corresponding virtual host changes, preserve all site-specific upstreams and the previous configuration, validate with `nginx -t`, reload gracefully and recheck revision, authentication, both DAV services and public assets. Restore the saved virtual host on failure. See the [request buffer](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_body_buffer_size), [response file](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_max_temp_file_size) and [concurrent request](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html) documentation.

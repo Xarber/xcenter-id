@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 
 type Contact={name:string;uid:string;label:string;ambiguous:boolean};
 type Info={collections:{id:string;label:string}[];link:{collection:string;uid:string}|null};
@@ -22,7 +22,7 @@ export function useDavContactLink(friend:string,request:Request){
     setBusy(true);
     setError('');
     try{await work();}
-    catch(error){setError(error instanceof Error?error.message:accountMessage('clFailed','Could not update the contact link.'));}
+    catch(error){setError(error instanceof Error?localizedProblem(error.message):accountMessage('clFailed','Could not update the contact link.'));}
     finally{setBusy(false);}
   }
   async function load(){

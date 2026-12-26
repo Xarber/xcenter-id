@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 
 export const uploadChunkSize=512*1024;
@@ -11,6 +12,7 @@ export function openFileTransfers(db,key) {
       committed INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     CREATE INDEX IF NOT EXISTS file_transfers_owner ON file_transfers(owner,committed);
+    CREATE INDEX IF NOT EXISTS file_transfers_idle ON file_transfers(updated) WHERE committed=0;
     CREATE TABLE IF NOT EXISTS file_transfer_chunks(
       id TEXT NOT NULL REFERENCES file_transfers(id) ON DELETE CASCADE,
       position INTEGER NOT NULL,content BLOB NOT NULL,PRIMARY KEY(id,position)
@@ -46,11 +48,28 @@ export function openFileTransfers(db,key) {
   function decrypt(row,position) {
     const payload=load.get(row.id,position);
     if(!payload)throw new Error('File content unavailable.');
-    const bytes=Buffer.from(payload.content);
+    const bytes=payload.content;
     const cipher=createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));
     cipher.setAAD(binding(row,position));
     cipher.setAuthTag(bytes.subarray(12,28));
-    return Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]);
+    const plaintext=cipher.update(bytes.subarray(28));
+    const tail=cipher.final(); // Validate the tag before exposing any plaintext.
+    return tail.length?Buffer.concat([plaintext,tail]):plaintext;
+  }
+  // Inclusive start, exclusive end. Always verify a whole authenticated chunk,
+  // even when a player asks for a few bytes at an arbitrary seek position.
+  function* read(row,start=0,end=row.size){
+    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>row.size)
+      throw new RangeError('Invalid file range.');
+    if(start===end)return;
+    const metadata=Buffer.from(row.metadata);
+    for(let position=start-start%uploadChunkSize;position<end;position+=uploadChunkSize){
+      const current=byId.get(row.owner,row.id);
+      if(!current||!metadata.equals(current.metadata))throw new Error('File changed while reading.');
+      const bytes=decrypt(row,position);
+      if(bytes.length!==Math.min(uploadChunkSize,row.size-position))throw new Error('Invalid file chunk.');
+      yield bytes.subarray(Math.max(0,start-position),end-position);
+    }
   }
   return {
     begin,byId,complete,cancel,remove,removeOwner,
@@ -71,26 +90,25 @@ export function openFileTransfers(db,key) {
       save.run(row.id,position,encrypt(row,position,bytes));
       advance.run(position+bytes.length,Date.now(),row.id);
     },
-    *read(row){
-      for(let position=0;position<row.size;position+=uploadChunkSize){
-        const current=byId.get(row.owner,row.id);
-        if(!current||!Buffer.from(current.metadata).equals(Buffer.from(row.metadata)))throw new Error('File changed while reading.');
-        yield decrypt(row,position);
+    read,
+    // Only for bounded, in-memory decoders. Don't retain a second full set of chunks.
+    async readForRendering(row,response){
+      if(!row.committed||!Number.isSafeInteger(row.size)||row.size<0||row.size>128*1024**2)
+        throw Error('Unsupported render size.');
+      const bytes=Buffer.allocUnsafeSlow(row.size);
+      let offset=0;
+      for(const chunk of read(row)){
+        if(response.destroyed||response.writableEnded)throw Error('Preview closed.');
+        offset+=chunk.copy(bytes,offset);
+        if(offset<row.size&&offset%(4*uploadChunkSize)===0)await new Promise(resolve=>setImmediate(resolve));
       }
+      if(offset!==row.size)throw Error('Incomplete file.');
+      return bytes;
     },
-    // Bytes [offset, offset+length) of a committed file, decrypting only the
-    // chunks that hold them (for metadata stored deep inside large files).
     readRange(row,offset,length){
       if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||length<0||offset+length>row.size)return null;
-      const parts=[];
-      const first=Math.floor(offset/uploadChunkSize)*uploadChunkSize;
-      for(let position=first;position<offset+length;position+=uploadChunkSize){
-        const current=byId.get(row.owner,row.id);
-        if(!current||!Buffer.from(current.metadata).equals(Buffer.from(row.metadata)))throw new Error('File changed while reading.');
-        parts.push(decrypt(row,position));
-      }
-      const joined=Buffer.concat(parts);
-      return joined.subarray(offset-first,offset-first+length);
+      const parts=[...read(row,offset,offset+length)];
+      return parts.length===1?parts[0]:Buffer.concat(parts,length);
     },
   };
 }
@@ -107,4 +125,29 @@ export function appendTransferChunk(transfers,row,input,hasDiskRoom) {
   if(!hasDiskRoom())return [503,{error:'File storage is temporarily unavailable.'}];
   transfers.append(row,position,bytes);
   return [200,{received:position+bytes.length}];
+}
+
+// Expose the half-open interval used by read(). Reject unsupported multipart
+// requests consistently on both account and app-container media routes.
+export function mediaRange(header,size){
+  if(header===undefined)return {start:0,end:size,status:200};
+  const match=typeof header==='string'&&/^bytes=(\d*)-(\d*)$/i.exec(header);
+  if(!match||!size||!(match[1]||match[2]))return null;
+  const from=Number(match[1]),to=Number(match[2]);
+  if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to))return null;
+  const start=match[1]?from:Math.max(0,size-to);
+  const end=match[1]&&match[2]?Math.min(to,size-1)+1:size;
+  return start<end?{start,end,status:206}:null;
+}
+
+export function mediaHeaders(type,size,{start,end,status}){
+  return {'Content-Type':type,'Content-Length':end-start,'Accept-Ranges':'bytes',
+    ...(status===206?{'Content-Range':'bytes '+start+'-'+(end-1)+'/'+size}:{})};
+}
+
+export async function* authorizedChunks(chunks,authorized){
+  for(const chunk of chunks){
+    if(!await authorized())throw new Error('File access changed.');
+    yield chunk;
+  }
 }

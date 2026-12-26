@@ -14,14 +14,18 @@ const hash=value=>createHash('sha256').update(value).digest('hex');
 const ticketLifetime=60_000;
 const browserLifetime=5*60_000;
 
-export function openNativeDeviceHandoff(db,now=Date.now){
+export function openNativeDeviceHandoff(db,metadata,now=Date.now){
   db.exec(`CREATE TABLE IF NOT EXISTS native_device_handoffs(
     hash TEXT PRIMARY KEY,session TEXT NOT NULL REFERENCES account_sessions(hash) ON DELETE CASCADE,
     code TEXT NOT NULL,expires INTEGER NOT NULL
   ) STRICT; CREATE TABLE IF NOT EXISTS native_device_browsers(
     hash TEXT PRIMARY KEY,session TEXT NOT NULL REFERENCES account_sessions(hash) ON DELETE CASCADE,
     expires INTEGER NOT NULL
-  ) STRICT;`);
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS handoffs_by_session ON native_device_handoffs(session);
+  CREATE INDEX IF NOT EXISTS handoffs_by_expiry ON native_device_handoffs(expires);
+  CREATE INDEX IF NOT EXISTS browsers_by_session ON native_device_browsers(session);
+  CREATE INDEX IF NOT EXISTS browsers_by_expiry ON native_device_browsers(expires);`);
   if(!db.prepare('PRAGMA table_info(native_device_browsers)').all().some(field=>field.name==='target')){
     db.exec('ALTER TABLE native_device_browsers ADD COLUMN target TEXT');
   }
@@ -54,23 +58,41 @@ export function openNativeDeviceHandoff(db,now=Date.now){
   const putTicket=db.prepare('INSERT INTO native_device_handoffs VALUES(?,?,?,?)');
   const takeTicket=db.prepare('DELETE FROM native_device_handoffs WHERE hash=? AND expires>? RETURNING session,code');
   const putBrowser=db.prepare('INSERT INTO native_device_browsers VALUES(?,?,?,?)');
-  const findBrowser=db.prepare(`SELECT b.session,
+  const findBrowser=db.prepare(`SELECT b.session,b.target,
     COALESCE(c.scheme,'authnjs-dashboard') AS callbackScheme
     FROM native_device_browsers b
     LEFT JOIN native_device_browser_callbacks c ON c.hash=b.hash
-    WHERE b.hash=? AND b.expires>? AND b.target IS ?`);
-  const cleanTickets=db.prepare('DELETE FROM native_device_handoffs WHERE expires<=? OR session=?');
-  const expireBrowsers=db.prepare('DELETE FROM native_device_browsers WHERE expires<=?');
+    WHERE b.hash=? AND b.expires>?`);
+  const cleanTickets=db.prepare('DELETE FROM native_device_handoffs WHERE session=?');
+  const purge=table=>db.prepare(`DELETE FROM ${table} WHERE rowid IN
+    (SELECT rowid FROM ${table} WHERE expires<=? ORDER BY expires LIMIT 128)`);
+  const expireTickets=purge('native_device_handoffs');
+  const expireBrowsers=purge('native_device_browsers');
+  function browserContext(key,target=null){
+    if(typeof key!=='string'||!secretPattern.test(key)||(target!==null&&
+      (typeof target!=='string'||!approvalTarget(target))))return null;
+    const id=hash(key);
+    const record=findBrowser.get(id,now());
+    if(!record)return null;
+    const {session,callbackScheme}=record;
+    // Legacy device-only browser entries had a NULL target. A protected
+    // target must match this exact session, cookie digest and approval path.
+    let saved;
+    try{saved=record.target===null?null:metadata.readLabel('device-browser',session,id,record.target);}
+    catch{return null;}
+    return target===saved?{session,callbackScheme}:null;
+  }
   return {
     issue(session,code,callbackScheme=legacyCallbackScheme){
       if(!isNativeCallbackScheme(callbackScheme)||
          !deviceCodePattern.test(code)&&!approvalTarget(code))
         return null;
       const key=secret(), time=now();
-      cleanTickets.run(time,session);
+      expireTickets.run(time);
+      cleanTickets.run(session);
       const ticketHash=hash(key);
 
-      putTicket.run(ticketHash,session,code,time+ticketLifetime);
+      putTicket.run(ticketHash,session,metadata.label('device-handoff',session,ticketHash,code),time+ticketLifetime);
 
       if(callbackScheme!==legacyCallbackScheme)
         putTicketCallback.run(ticketHash,callbackScheme);
@@ -89,6 +111,10 @@ export function openNativeDeviceHandoff(db,now=Date.now){
 
       const record=takeTicket.get(ticketHash,time);
       if(!record||!validSession(record.session))return null;
+      let code;
+      try{code=metadata.readLabel('device-handoff',record.session,ticketHash,record.code);}
+      catch{return null;}
+      if(typeof code!=='string'||(!deviceCodePattern.test(code)&&!approvalTarget(code)))return null;
       const key=secret();
       expireBrowsers.run(time);
       const browserHash=hash(key);
@@ -97,23 +123,16 @@ export function openNativeDeviceHandoff(db,now=Date.now){
         browserHash,
         record.session,
         time+browserLifetime,
-        approvalTarget(record.code)?record.code:null
+        metadata.label('device-browser',record.session,browserHash,approvalTarget(code)?code:null)
       );
 
       if(callbackScheme!==legacyCallbackScheme)
         putBrowserCallback.run(browserHash,callbackScheme);
 
-      return {code:record.code,key,maxAge:browserLifetime/1000};
+      return {code,key,maxAge:browserLifetime/1000};
     },
-    browserSession(key,target=null){
-      if(typeof key!=='string'||!secretPattern.test(key))return null;
-      return findBrowser.get(hash(key),now(),target)?.session??null;
-    },
-
-    browserContext(key,target=null){
-      if(typeof key!=='string'||!secretPattern.test(key))return null;
-      return findBrowser.get(hash(key),now(),target)??null;
-    },
+    browserSession:(key,target=null)=>browserContext(key,target)?.session??null,
+    browserContext,
   };
 }
 

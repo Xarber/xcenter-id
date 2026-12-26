@@ -1,3 +1,4 @@
+import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import {useEffect,useState,type ComponentType} from 'react';
 import {ActivityIndicator,Image,Pressable,ScrollView,Text,View,Platform,useWindowDimensions,type ViewStyle} from 'react-native';
 import {requireNativeModule,requireNativeView} from 'expo';
@@ -147,7 +148,7 @@ export default function NativePdfPreview({
       }catch(failure){
         dispose();
         if(!controller.signal.aborted){
-          setError(failure instanceof Error?failure.message:'PDF unavailable.');
+          setError(failure instanceof Error?localizedProblem(failure.message):accountMessage('uiPDFUnavailable',"PDF unavailable."));
         }
       }finally{
         if(!controller.signal.aborted)setLoading(false);
@@ -174,7 +175,7 @@ export default function NativePdfPreview({
       }
     }).catch(failure=>{
       if(!canceled)setError(
-        failure instanceof Error?failure.message:'Could not render this PDF.'
+        failure instanceof Error?localizedProblem(failure.message):accountMessage('uiCouldNotRenderThisPDF',"Could not render this PDF.")
       );
     }).finally(()=>{
       if(!canceled)setRendering(false);
@@ -203,13 +204,13 @@ export default function NativePdfPreview({
 
   return <View style={{gap:6,flex:1,minHeight:0,overflow:'hidden'}}>
     <View style={{flexShrink:0,alignItems:'flex-start'}}>
-      {button('Download or open externally',onDownload)}
+      {button(accountMessage('uiDownloadOrOpenExternally',"Download or open externally"),onDownload)}
     </View>
     {!pdf?<Text style={{color:colors.muted}}>
-      Inline PDF rendering is unavailable in this build.
+      {accountMessage('uiPdfUnsupported',"Inline PDF rendering is unavailable in this build.")}
     </Text>:null}
 
-    {loading?<ActivityIndicator accessibilityLabel="Downloading PDF"/>:null}
+    {loading?<ActivityIndicator accessibilityLabel={accountMessage('uiDownloadingPDF',"Downloading PDF")}/>:null}
 
     {uri&&NativeReader&&!error&&
       <NativeReader
@@ -221,21 +222,21 @@ export default function NativePdfPreview({
 
     {uri&&!NativeReader&&<>
       <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8}}>
-        {button('Previous',()=>setIndex(i=>Math.max(0,i-1)),rendering||index===0)}
+        {button(accountMessage('lvPrevious',"Previous"),()=>setIndex(i=>Math.max(0,i-1)),rendering||index===0)}
         <Text style={{color:colors.ink,fontWeight:'600'}}>
-          {count?`${index+1} / ${count}`:'Opening PDF'}
+          {count?`${index+1} / ${count}`:accountMessage('uiOpeningPDF',"Opening PDF")}
         </Text>
-        {button('Next',()=>setIndex(i=>Math.min(count-1,i+1)),rendering||!count||index>=count-1)}
+        {button(accountMessage('lvNext',"Next"),()=>setIndex(i=>Math.min(count-1,i+1)),rendering||!count||index>=count-1)}
         {button('−',()=>setZoom(z=>Math.max(1,z-.25)),zoom<=1)}
         {button('+',()=>setZoom(z=>Math.min(3,z+.25)),zoom>=3)}
       </View>
 
-      {rendering?<ActivityIndicator accessibilityLabel="Rendering PDF page"/>:null}
+      {rendering?<ActivityIndicator accessibilityLabel={accountMessage('uiRenderingPDFPage',"Rendering PDF page")}/>:null}
 
       {page&&!rendering&&!error&&
         <ScrollView horizontal={zoom>1} contentContainerStyle={{flexGrow:1,alignItems:'center'}}>
           <Image
-            accessibilityLabel={`PDF page ${index+1} of ${count}`}
+            accessibilityLabel={formatAccountMessage('uiPdfPageProgress',{index:index+1,total:count})}
             source={{uri:'data:image/jpeg;base64,'+page.jpeg}}
             resizeMode="contain"
             style={{width:pageWidth,height:pageHeight,backgroundColor:'#fff'}}

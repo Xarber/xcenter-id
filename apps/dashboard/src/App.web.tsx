@@ -56,7 +56,7 @@ import EncryptionDocumentation from './EncryptionDocumentation.web';
 import SdkReference from './SdkReference.web';
 import PreferenceControls from './PreferenceControls.web';
 import {parsePreferences,preferencesKey,type Preferences} from './preferences';
-import {setAccountLanguage} from './account-locale';
+import {setAccountLanguage,formatAccountMessage,localizedProblem} from './account-locale';
 import Reauthenticate from './Reauthenticate.web';
 import { SupportPage } from './Support.web';
 import FriendsPage from './FriendsPage.web';
@@ -114,17 +114,17 @@ function ScreenshotGallery({close}:{close:()=>void}){
   useEffect(()=>{dialog.current?.showModal();},[]);
   const asset='/assets/onboarding/'+selected.file;
   return <dialog ref={dialog} className="xc-intro xc-tour" aria-labelledby="screenshot-heading" onCancel={event=>{event.preventDefault();close();}}>
-    <h2 id="screenshot-heading">Screenshots</h2>
-    <p>Web captures from {screenshots.version} with sample data.</p>
-    <div className="xc-stack"><label>Screen and device <select value={selected.file} onChange={event=>{
+    <h2 id="screenshot-heading">{accountMessage('uiScreenshots',"Screenshots")}</h2>
+    <p>{accountMessage('uiWebCapturesFrom',"Web captures from")} {screenshots.version} {accountMessage('uiWithSampleData',"with sample data.")}</p>
+    <div className="xc-stack"><label>{accountMessage('uiScreenAndDevice',"Screen and device")} <select value={selected.file} onChange={event=>{
       const shot=screenshots.screenshots.find(item=>item.file===event.target.value);
       if(shot)setSelected(shot);
     }}>
       {screenshots.screenshots.map(shot=><option key={shot.file} value={shot.file}>{shot.feature} · {shot.deviceClass}</option>)}
     </select></label>
-    <picture className="xc-tour-screenshot"><img src={asset} alt={selected.feature+' web screenshot'}/></picture>
-    <div className="xc-actions"><a href={asset} download={selected.file}>Download screenshot</a>
-      <button className="xc-button xc-secondary" onClick={close}>Done</button></div></div>
+    <picture className="xc-tour-screenshot"><img src={asset} alt={formatAccountMessage('uiWebScreenshot',{name:selected.feature})}/></picture>
+    <div className="xc-actions"><a href={asset} download={selected.file}>{accountMessage('uiDownloadScreenshot',"Download screenshot")}</a>
+      <button className="xc-button xc-secondary" onClick={close}>{accountMessage('naDone',"Done")}</button></div></div>
   </dialog>;
 }
 
@@ -178,7 +178,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
       try{
         if(await pollIncoming(incoming.ticket,controller.signal))return;
       }catch(error){
-        if(!controller.signal.aborted)reportPoll(error instanceof Error?error.message:'Could not check sign-in.');
+        if(!controller.signal.aborted)reportPoll(error instanceof Error?localizedProblem(error.message):localizedProblem('Could not check sign-in.'));
         if(!(error instanceof TypeError))return;
       }
       if(!controller.signal.aborted)timer=setTimeout(check,4000);
@@ -248,7 +248,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
       completedAutofill();
     }
     void discover().catch(error=>{
-      if(pickedCredential&&!request.signal.aborted)onError(error instanceof Error?error.message:'Could not use this passkey.');
+      if(pickedCredential&&!request.signal.aborted)onError(error instanceof Error?localizedProblem(error.message):localizedProblem('Could not use this passkey.'));
     });
     return ()=>{request.abort();if(autofill.current===request)autofill.current=null;};
   },[adding,autofillAvailable,onError]);
@@ -364,7 +364,7 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
     setBusy(true);
     setStatus('');
     try { await task(); }
-    catch(error) { setStatus(error instanceof Error?error.message:accountMessage('shActionFailed','Action failed.')); }
+    catch(error) { setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('shActionFailed','Action failed.')); }
     finally { setBusy(false); }
   }
   const [choosingEmail,setChoosingEmail]=useState<'code'|'incoming'|null>(null);
@@ -777,7 +777,7 @@ function AccountWebApp(){
         (!(error instanceof AccountApiError)||[502,503,504].includes(error.status))){
         setServiceUnavailable(true);
         setDashboardOffline(true);
-      }else if(showSkeleton)setRouteFailure(error instanceof Error?error.message:'Could not load this page.');
+      }else if(showSkeleton)setRouteFailure(error instanceof Error?localizedProblem(error.message):accountMessage('uiPageLoadError','Could not load this page.'));
     }finally{
       clearTimeout(timeout);
       controller.signal.removeEventListener('abort',cancel);
@@ -899,7 +899,7 @@ function AccountWebApp(){
       setEmailToken(null);
       setNotice(accountMessage('shEmailVerified','Email verified.'));
       await load();
-    }).catch(error=>setNotice(error.message));
+    }).catch(error=>setNotice(localizedProblem(error.message)));
   },[path,emailToken,account,locked,adding]);
   useEffect(()=>{
     void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
@@ -964,13 +964,13 @@ function AccountWebApp(){
     void passkey(mode,value).then(()=>{
       const target=mode==='signup'?'/profile':(emailToken?'/profile':'/dashboard');
       window.location.assign(target+(continuation?'?continue='+encodeURIComponent(continuation):'')+window.location.hash);
-    }).catch(error=>setNotice(error?.name==='NotAllowedError'?accountMessage('shPasskeyCanceled','The passkey request was canceled. Try again when ready.'):error?.message??accountMessage('shSignInFailed','Sign-in could not be completed.')))
+    }).catch(error=>setNotice(error?.name==='NotAllowedError'?accountMessage('shPasskeyCanceled','The passkey request was canceled. Try again when ready.'):localizedProblem(error?.message??accountMessage('shSignInFailed','Sign-in could not be completed.'))))
       .finally(()=>setSignInAction(null));
   }
   async function beginUsername(username:string,method?:'code'|'incoming'){
     setSignInAction('username');setNotice('');
     try {return await api(method==='code'?'login/request-code':method==='incoming'?'login/incoming':'login/username',{username,addAccount:adding});}
-    catch(error){setNotice(error instanceof Error?error.message:accountMessage('shNoAccount','Could not find this account.'));}
+    catch(error){setNotice(error instanceof Error?localizedProblem(error.message):accountMessage('shNoAccount','Could not find this account.'));}
     finally{setSignInAction(null);}
   }
   async function checkIncoming(ticket:string,signal:AbortSignal){
@@ -984,7 +984,7 @@ function AccountWebApp(){
     codeSubmission.current=true;
     setSignInAction('code');setNotice('');
     void api('login/code',{ticket,code,addAccount:adding}).then(()=>window.location.replace(authDestination))
-      .catch(error=>setNotice(error.message)).finally(()=>{codeSubmission.current=false;setSignInAction(null);});
+      .catch(error=>setNotice(localizedProblem(error.message))).finally(()=>{codeSubmission.current=false;setSignInAction(null);});
   }
   const startupPanels=<>{intro&&<Intro close={dismissIntro}/>}
     {!intro&&!signInAction&&releaseRows.length>0&&<ReleaseNotes rows={releaseRows} previous={previousRelease} close={acknowledge} openFull={()=>{
@@ -1009,7 +1009,7 @@ function AccountWebApp(){
       <div className="xc-changelog-back"><a className="xc-button xc-secondary" href={back}><ArrowLeft size={16}/> {accountMessage('shBack','Back')}</a></div>
       {path==='changelog'?<ReleaseArchive previous={previous} changesOnly={changesOnly}/>:release?<FullRelease release={release}/>:<><h1>{accountMessage('shVersionUnavailable','Version unavailable')}</h1><a href="/changelog">{accountMessage('shVersionHistory','Version history')}</a></>}
       {!!account&&dev&&release&&<section className="xc-card xc-pad">
-        <button className="xc-button xc-secondary" type="button" aria-expanded={showTechnical} onClick={()=>setShowTechnical(!showTechnical)}>Developer notes</button>
+        <button className="xc-button xc-secondary" type="button" aria-expanded={showTechnical} onClick={()=>setShowTechnical(!showTechnical)}>{accountMessage('uiDeveloperNotes',"Developer notes")}</button>
         {showTechnical&&<DeveloperRelease version={releaseId(release)}/>}
       </section>}
     </main>;
@@ -1045,7 +1045,7 @@ function AccountWebApp(){
           state:params.get('state'),
           callback_scheme:params.get('callback_scheme')??undefined
         })
-          .then(result=>window.location.assign(result.location)).catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
+          .then(result=>window.location.assign(result.location)).catch(error=>setNotice(localizedProblem(error.message))).finally(()=>setBusy(false));
       }}>{accountMessage('shReturnApp','Return to the app')}</button>}
     <button className="xc-button xc-secondary" onClick={()=>window.location.reload()}>{accountMessage('shCheckAgain','Check again')}</button>
     <button className="xc-button xc-secondary" onClick={()=>{
@@ -1054,7 +1054,7 @@ function AccountWebApp(){
         selectOfflineVaultOwner();
         if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});
         window.location.assign('/signin');
-      }).catch(error=>setNotice(error.message));
+      }).catch(error=>setNotice(localizedProblem(error.message)));
     }}>{accountMessage('shSignOut','Sign out')}</button>
     {notice&&<p role="alert">{notice}</p>}</main>;
   if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice} onCancel={()=>window.location.replace(cancelAddAccount(continuation,new URLSearchParams(location.search).get('returnTo'),location.origin))}/>{startupPanels}</>;
@@ -1092,7 +1092,7 @@ function AccountWebApp(){
           challenge,state,
           callback_scheme:params.get('callback_scheme')??undefined
         }).then(({location})=>window.location.assign(location))
-          .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
+          .catch(error=>setNotice(localizedProblem(error.message))).finally(()=>setBusy(false));
       }}>{accountMessage('shReturnApp','Return to the app')} <ArrowRight size={17}/></button>:<p>{accountMessage('shStartFromApp','Start sign-in from the X-Center ID app.')}</p>}
       {valid&&!busy&&switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} destination={continuation??'/dashboard'} add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(continuation!):undefined} onError={setNotice}/>}
       <a className="xc-button xc-secondary" href="/dashboard">{accountMessage('cancel','Cancel')}</a>
@@ -1123,9 +1123,9 @@ function AccountWebApp(){
   } as const;
 
   const appsRoot=<><section className="xc-card"><ConnectedApps/></section><section className="xc-card xc-pad">
-    <div className="xc-row-head"><span className="xc-symbol xc-lavender"><Grid2X2 size={22}/></span><div><h2>Apps using X-Center ID</h2><p>Manage your connected apps or register your own integration.</p></div></div>
-    <div className="xc-list-row"><div><strong>Integration guide</strong><p>Set up sign-in and use the API from any platform.</p></div><a className="xc-button xc-secondary" href="/docs#manual"><Code2 size={16}/> Developer docs</a></div>
-    <div className="xc-list-row"><div><strong>Developer portal</strong><p>Register or review your applications.</p></div><a className="xc-button xc-secondary" href="/developer"><Code2 size={16}/> Developer apps</a></div>
+    <div className="xc-row-head"><span className="xc-symbol xc-lavender"><Grid2X2 size={22}/></span><div><h2>{accountMessage('uiAppsUsingXCenterID',"Apps using X-Center ID")}</h2><p>{accountMessage('uiManageAppsHint',"Manage your connected apps or register your own integration.")}</p></div></div>
+    <div className="xc-list-row"><div><strong>{accountMessage('ddGuideTitle',"Integration guide")}</strong><p>{accountMessage('uiSetUpSignInAndUseTheAPIFromAnyPlatform',"Set up sign-in and use the API from any platform.")}</p></div><a className="xc-button xc-secondary" href="/docs#manual"><Code2 size={16}/> {accountMessage('uiDeveloperDocs',"Developer docs")}</a></div>
+    <div className="xc-list-row"><div><strong>{accountMessage('ddNavPortal',"Developer portal")}</strong><p>{accountMessage('uiRegisterOrReviewYourApplications',"Register or review your applications.")}</p></div><a className="xc-button xc-secondary" href="/developer"><Code2 size={16}/> {accountMessage('dpDeveloperApps',"Developer apps")}</a></div>
   </section></>;
 
   let content:ReactNode;
@@ -1153,16 +1153,16 @@ function AccountWebApp(){
   else if(page==='mail')content=null;
   else if(page==='security')content=<><Security account={account} update={load} addPasskey={()=>passkey('add')}/><AccountActivity key={account.profile?.username}/></>;
   else if(page==='support')content=<SupportPage/>;
-  else if(page==='admin')content=account.admin?<AdminPage/>:<section className="xc-card xc-pad">Administrator access is required.</section>;
+  else if(page==='admin')content=account.admin?<AdminPage/>:<section className="xc-card xc-pad">{accountMessage('nfAdminRequired',"Administrator access is required.")}</section>;
   else if(page==='developer')content=<section className="xc-card xc-pad"><DeveloperPortal back={()=>{if(!navigateDashboard(new URL('/apps',location.origin)))window.location.assign('/apps');}}/></section>;
   else if(page==='apps')content=null;
   else if(page==='settings'&&dev&&developerPanel.open)content=<section className="xc-card xc-pad xc-stack">
-    <button className="xc-button xc-secondary xc-self-start" type="button" onClick={developerPanel.hide}><ArrowLeft size={16}/> Back to Settings</button>
-    <h2>Developer Options</h2><ContainerPreferences developer/>
-    <button className="xc-button xc-secondary xc-self-start" onClick={()=>setRenderScreenshots(true)}>Render screenshots</button>
-    <a href="/samples">Open sample integrations</a>
-    <button className="xc-button xc-secondary xc-self-start" onClick={()=>setSampleMode(!sampleMode)}>{sampleMode?'Exit sample dashboard':'Open sample dashboard'}</button>
-    {sampleMode&&<div className="xc-sample"><span className="xc-pill">Sample data</span><h2>Sample dashboard</h2>
+    <button className="xc-button xc-secondary xc-self-start" type="button" onClick={developerPanel.hide}><ArrowLeft size={16}/> {accountMessage('uiBackToSettings',"Back to Settings")}</button>
+    <h2>{accountMessage('uiDeveloperOptions',"Developer Options")}</h2><ContainerPreferences developer/>
+    <button className="xc-button xc-secondary xc-self-start" onClick={()=>setRenderScreenshots(true)}>{accountMessage('uiRenderScreenshots',"Render screenshots")}</button>
+    <a href="/samples">{accountMessage('uiOpenSampleIntegrations',"Open sample integrations")}</a>
+    <button className="xc-button xc-secondary xc-self-start" onClick={()=>setSampleMode(!sampleMode)}>{sampleMode?accountMessage('uiExitSampleDashboard',"Exit sample dashboard"):accountMessage('uiOpenSampleDashboard',"Open sample dashboard")}</button>
+    {sampleMode&&<div className="xc-sample"><span className="xc-pill">{accountMessage('uiSampleData',"Sample data")}</span><h2>{accountMessage('uiSampleDashboard',"Sample dashboard")}</h2>
       {Object.entries(sample).map(([section,items])=><div key={section}><h3>{section}</h3>{items.map(item=><p key={item.id}>{item.title} · {item.detail}</p>)}</div>)}</div>}
   </section>;
   else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><TrackedItems settings key={account.id} offline={!!offline} request={api} colors={{ink:'var(--ink)',muted:'var(--muted)',line:'var(--line)',accent:'#4167c4'}}/>{account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings key={account.id??account.profile?.username}/><section className="xc-card xc-pad">
@@ -1181,15 +1181,15 @@ function AccountWebApp(){
     <div className="xc-list-row"><div><strong>{accountMessage('diagVersion','App version')}</strong><p>{accountMessage('shWebApp','X-Center ID for web')}</p><WebBuildRevision/></div>
       <button type="button" className="xc-button xc-secondary" onClick={developerPanel.tap}>{currentRelease.version}</button></div>
     {developerPanel.revealed&&<>
-      <label className="xc-list-row"><span>Developer Mode</span><input type="checkbox" role="switch" checked={dev} onChange={event=>toggleDeveloper(event.target.checked)}/></label>
-      {dev&&<div className="xc-list-row"><span>Developer Options</span><button type="button" className="xc-button xc-secondary" onClick={developerPanel.show}>Open Developer Options</button></div>}
+      <label className="xc-list-row"><span>{accountMessage('uiDeveloperMode',"Developer Mode")}</span><input type="checkbox" role="switch" checked={dev} onChange={event=>toggleDeveloper(event.target.checked)}/></label>
+      {dev&&<div className="xc-list-row"><span>{accountMessage('uiDeveloperOptions',"Developer Options")}</span><button type="button" className="xc-button xc-secondary" onClick={developerPanel.show}>{accountMessage('uiOpenDeveloperOptions',"Open Developer Options")}</button></div>}
     </>}
     <div className="xc-list-row"><div><strong>{accountMessage('shDeleteAccount','Delete account')}</strong><p>{accountMessage('shDeleteHelp','Permanently remove your account and its data.')}</p></div>
       <button className="xc-button xc-secondary" type="button" onClick={()=>setDeleteText('')}>{accountMessage('shDeleteAccount','Delete account')}</button></div>
     {deleteText!==null&&<form className="xc-stack" onSubmit={event=>{
       event.preventDefault();setBusy(true);setNotice('');
       void (async()=>{await confirmIdentity();webAudio.stop();const result=await api('delete',{confirmation:deleteText});if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});const signaled=await removeFolderPasskeys(result.removedCredentials,result.credentialCleanup);window.location.replace(!signaled&&result.credentialCleanup?'/passkey-cleanup#'+result.credentialCleanup:'/signin');})()
-        .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
+        .catch(error=>setNotice(localizedProblem(error.message))).finally(()=>setBusy(false));
     }}>
       <p>{accountMessage('shDeleteWarning','This revokes your sessions and removes your profile, account files, mail, and linked app data.')}</p>
       <label>{accountMessage('shDeleteConfirm','Enter @{name} to confirm').replace('{name}',profile.username)} <input value={deleteText} onChange={event=>setDeleteText(event.target.value)} autoComplete="off"/></label>
@@ -1222,8 +1222,8 @@ function AccountWebApp(){
         <button
           type="button"
           className="xc-icon-link xc-now-playing"
-          aria-label={'Return to '+webPlayback.track.name}
-          title={'Now playing: '+webPlayback.track.name}
+          aria-label={formatAccountMessage('uiBackName',{name:webPlayback.track.name})}
+          title={formatAccountMessage('uiPlayingName',{name:webPlayback.track.name})}
           onClick={()=>{
             const libraryId=webAudio.requestReturn();
 
@@ -1235,7 +1235,7 @@ function AccountWebApp(){
                 location.origin
               )
             )){
-              setNotice('Could not return to the playing library.');
+              setNotice(accountMessage('uiCouldNotReturnToThePlayingLibrary',"Could not return to the playing library."));
             }
           }}
         >
@@ -1264,7 +1264,7 @@ function AccountWebApp(){
         selectOfflineVaultOwner();
         if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});
         window.location.assign('/signin');
-      }).catch(error=>setNotice(error.message));
+      }).catch(error=>setNotice(localizedProblem(error.message)));
     }}><LogOut size={18}/></button>
         </div>
       </div>
@@ -1298,7 +1298,7 @@ function AccountWebApp(){
       </Activity>
 
       {offline&&<p role="status">{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files">{accountMessage('shReconnect','Reconnect')}</a></>}</p>}
-      <Fragment key={account.id+':'+routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={'Loading '+title}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>{accountMessage('tryAgain','Try again')}</button></section>:<>{content}{page==='dashboard'&&!sampleMode&&<TrackedItems compact openItems={()=>navigateDashboard(new URL('/items',location.origin))} offline={!!offline} key={account.id+':'+offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
+      <Fragment key={account.id+':'+routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={formatAccountMessage('uiLoadingName',{name:title})}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>{accountMessage('tryAgain','Try again')}</button></section>:<>{content}{page==='dashboard'&&!sampleMode&&<TrackedItems compact openItems={()=>navigateDashboard(new URL('/items',location.origin))} offline={!!offline} key={account.id+':'+offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
     </main>
     <nav className="xc-bottom" aria-label={accountMessage('shMainScreens','Main screens')}>{[
       ['dashboard','Home',Home],['devices','Devices',Smartphone],['apps','Apps',Grid2X2],['files','Files',FolderOpen],['mail','Mail',Mail],

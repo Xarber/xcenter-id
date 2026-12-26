@@ -11,7 +11,7 @@ X-Center ID is a passkey-first identity and consent service with an Expo account
 - [Binary files in app storage](APP_CONTAINER_FILES.md) describes uploads, visibility, quotas and recursive folder sizes.
 - [Legacy code review](LEGACY_REVIEW.md) inventories the runtime, user flows, data model, integrations and findings.
 - [Replacement API](API.md) documents routes, deployment configuration and API gaps.
-- [Advanced Data Protection design and pilot](ADVANCED_DATA_PROTECTION.md) describes opt-in trusted-device keys, recovery, web approval and app compatibility.
+- [Advanced Data Protection design and pilot](ADVANCED_DATA_PROTECTION.md) describes opt-in trusted-device keys, recovery, web approval, app compatibility and the [native custody pilot](ADVANCED_DATA_PROTECTION.md#native-custody-pilot).
 - [Security findings](SECURITY.md) covers file boundaries and encryption.
 - [Redevelopment plan](AUTHNJS_REDEVELOPMENT_PLAN.md) describes the planned passwordless identity service, Expo SDK and data-sharing contract.
 - [Dashboard development and testing](DASHBOARD.md) explains the Expo entry point, data isolation and checks.
@@ -32,6 +32,7 @@ X-Center ID is a passkey-first identity and consent service with an Expo account
 - [Storage defaults](STORAGE_DEFAULTS.md) explains inherited quotas, manual overrides and administrator endpoints.
 
 - [Branding](BRANDING.md) describes the original identity-card icon.
+- [Monitoring](operations/MONITORING.md), [incidents](operations/INCIDENTS.md) and [database recovery](operations/DISASTER_RECOVERY.md) cover appliance checks and restore verification.
 - [Active tasks](ACTIVE_TASKS.md) records current work and pending verification.
 - [Publication review](reports/REPOSITORY_PUBLICATION_2026-11-19.md) records the historical cleanup, artifact audit and visibility status.
 - [UADS verification baseline](UADS_REQUIREMENTS.md) describes the current manifest and quality checks.

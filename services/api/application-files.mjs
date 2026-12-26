@@ -1,13 +1,13 @@
+import {fileUsage} from './app-container-usage.mjs';
+import {reserveRender as defaultReserve,busyRender} from './render-capacity.mjs';
 import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
-import {renderModel} from './textured-model.mjs';
-import {modelPreviewLimit} from './model-library.mjs';
-import {wordPreview,officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
-import {vectorLimit,vectorPreview} from './vector-library.mjs';
+import {wordPreview} from './office-library.mjs';
+import {documentRequest,renderDocument,supportsDocument} from './document-renderer.mjs';
 import {createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
-import {appendTransferChunk, openFileTransfers, uploadChunkSize, uploadIdleMs} from './file-transfers.mjs';
+import {appendTransferChunk, authorizedChunks, mediaHeaders, mediaRange, openFileTransfers, uploadChunkSize, uploadIdleMs} from './file-transfers.mjs';
 import {fileName, readFileInput, fileDownloadHeaders} from './file-input.mjs';
 import {openFileDigests} from './file-digests.mjs';
 import {appPackageDetails,appPackagePreviewLimit,detectLibraryFile,folderConversionTarget,isLibraryKind,libraryLabels,parseFolderSuffix,readZipDirectory,scopeForLibraryOperation} from './libraries.mjs';
@@ -19,10 +19,10 @@ import {processMedia} from './media-rendition.mjs';
 export const appFileRoute = '(?:/(uploads|folders)(?:/([0-9a-f-]{36}))?|/([0-9a-f-]{36})|/(access))?$';
 export const serviceOwner = '~app';
 
-export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
+export function openApplicationFiles({db,key,hasDiskRoom,remaining,reserveRender=defaultReserve}) {
   db.exec('PRAGMA foreign_keys=ON');
   const transfers=openFileTransfers(db,key);
-  const digests=openFileDigests(db,key,'file_transfers');
+  const digests=openFileDigests(db,key,'file_transfers',hasDiskRoom);
   db.exec(`CREATE TABLE IF NOT EXISTS app_files(
     id TEXT PRIMARY KEY REFERENCES file_transfers(id) ON DELETE CASCADE,
     client TEXT NOT NULL,owner TEXT NOT NULL,size INTEGER NOT NULL,created INTEGER NOT NULL,
@@ -88,9 +88,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
   const unlinkFromFolder=db.prepare('DELETE FROM app_file_folder_links WHERE file=?');
   const folderHasFiles=db.prepare('SELECT 1 FROM app_file_folder_links WHERE folder=? LIMIT 1');
   const pendingInFolder=db.prepare('SELECT 1 FROM file_transfers WHERE owner=? AND client=? AND folder=? AND committed=0 AND updated>=? LIMIT 1');
-  const aggregate=db.prepare(`SELECT client,count(*) AS files,sum(max(size,1)) AS bytes,
-    sum(browseable) AS browseable, sum(CASE WHEN browseable=1 THEN size ELSE 0 END) AS visibleBytes FROM app_files WHERE owner=? GROUP BY client`);
-  const used=db.prepare('SELECT total(max(1,size)) AS bytes FROM app_files WHERE owner=? AND (? IS NULL OR client=?)');
+  const {aggregate,used}=fileUsage(db);
   const materialize=db.prepare('INSERT INTO app_files(id,client,owner,size,created,browseable) VALUES(?,?,?,?,?,?)');
   const swap=db.prepare('UPDATE app_files SET content_id=?,size=? WHERE id=?');
   const retained=id=>!!db.prepare('SELECT 1 FROM app_snapshot_files WHERE id=? OR content=? LIMIT 1').get(id,id);
@@ -255,7 +253,6 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
     const {transfer}=committed(row);
     return transfers.read(transfer).next().value;
   }
-  let previewCount=0;
   function removeFile(row){
     const parent=folderForFile.get(row.id)?.folder;
     unlink.run(row.id);
@@ -283,7 +280,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
     totals:owner=>aggregate.all(owner),
     visibleFolders:owner=>visibleFolderClients.all(owner),
     writableRoots:owner=>writableRootClients.all(owner),
-    bytes:(owner,client=null)=>used.get(owner,client,client).bytes+reserve.get(owner,Date.now()-uploadIdleMs,client,client).bytes,
+    bytes:(owner,client=null)=>used(owner,client)+reserve.get(owner,Date.now()-uploadIdleMs,client,client).bytes,
     removeAccount:owner=>{db.prepare('DELETE FROM app_file_root_access WHERE owner=?').run(owner);db.prepare('DELETE FROM app_file_folders WHERE owner=?').run(owner);transfers.removeOwner.run(owner);},
     removeApp:(owner,client)=>{revokeRoot.run(owner,client);db.prepare('DELETE FROM app_file_folders WHERE owner=? AND client=?').run(owner,client);db.prepare('DELETE FROM file_transfers WHERE owner=? AND client=?').run(owner,client);},
     async handle(req,res,url,{owner,client,readOnly=false,dashboard=false,browseableOnly=false,scopes=null,live,canReadPrivate},route,headers) {
@@ -366,43 +363,61 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         }
         const row=file.get(owner,client,fileId,Number(browseableOnly));
         if(!row||(browseableOnly&&!visibleFolderPath(row)))return respond(404,hidden);
-        const parentKind=folderKindOf(owner,client,folderForFile.get(fileId)?.folder);
+        const parentId=folderForFile.get(fileId)?.folder;
+        const parentKind=folderKindOf(owner,client,parentId);
+        const allowed=async()=>{
+          if(!await live())return false;
+          const requireVisible=browseableOnly||canReadPrivate?.()===false;
+          const current=file.get(owner,client,fileId,Number(requireVisible));
+          return !!current&&(current.content_id??current.id)===(row.content_id??row.id)&&
+            (!requireVisible||visibleFolderPath(current));
+        };
+        const contentId=row.content_id??row.id;
+        const rendering=dashboard&&['thumbnail','preview','document','vector'].some(key=>url.searchParams.has(key));
+        const original=rendering?transfers.byId.get(owner,contentId)?.metadata:null;
+        const canRender=async()=>{
+          if(!original||!await allowed()||res.destroyed||res.writableEnded||
+             folderForFile.get(fileId)?.folder!==parentId||folderKindOf(owner,client,parentId)!==parentKind)return false;
+          const current=transfers.byId.get(owner,contentId);
+          return !!current?.committed&&Buffer.compare(current.metadata,original)===0;
+        };
         if(url.searchParams.get('thumbnail')==='1'){
           if(!dashboard||!isLibraryKind(parentKind)||['library','photos'].includes(parentKind)||row.size>16*1024*1024)
             return respond(404,hidden);
-          if(previewCount>=2)return respond(429,{error:'Preview busy.'});
-          previewCount++;
+          const release=await reserveRender(row,res);
+          if(!release)return busyRender(res,respond);
           try{
+            if(!await canRender())return respond(404,hidden);
             const {transfer,metadata}=committed(row);
             const detected=detectLibraryFile(firstBytes(row),metadata.name,parentKind);
             if(detected?.kind!==parentKind)return respond(404,hidden);
-            const data=Buffer.concat([...transfers.read(transfer)]);
-            const image=await thumbnail(data,metadata.name,parentKind,detected.mime);
-            if(!image||!await live())return respond(404,hidden);
-            const onlyVisible=browseableOnly||canReadPrivate?.()===false;
-            const current=file.get(owner,client,fileId,Number(onlyVisible));
-            if(!current||(current.content_id??current.id)!==transfer.id||(onlyVisible&&!visibleFolderPath(current))||
-              folderKindOf(owner,client,folderForFile.get(fileId)?.folder)!==parentKind)return respond(404,hidden);
+            const data=await transfers.readForRendering(transfer,res);
+            const image=supportsDocument(parentKind)?await renderDocument(data,{kind:parentKind,name:metadata.name,thumb:true,mime:detected.mime},res):
+              await thumbnail(data,metadata.name,parentKind,detected.mime);
+            if(!image||!await canRender())return respond(404,hidden);
             return respond(200,{preview:image.toString('base64')});
           }catch{return respond(422,{error:'Thumbnail unavailable.'});}
-          finally{previewCount--;}
+          finally{release();}
         }
         if(dashboard&&['1','full'].includes(url.searchParams.get('preview')??'')&&parentKind==='photos'){
           const full=url.searchParams.get('preview')==='full';
-          const type=mediaType(firstBytes(row),committed(row).metadata.name);
-          if(row.size>(type?.startsWith('video/')?128:32)*1024*1024||previewCount>=2)return respond(422,{error:'Photo preview unavailable.'});
-          previewCount++;
+          if(row.size>128*1024**2)return respond(422,{error:'Photo preview unavailable.'});
+          const release=await reserveRender(row,res);
+          if(!release)return busyRender(res,respond);
           try{
-            const {transfer}=committed(row);
-            const original=Buffer.concat([...transfers.read(transfer)]);
+            if(!await canRender())return respond(404,hidden);
+            const {transfer,metadata}=committed(row);
+            const type=mediaType(firstBytes(row),metadata.name);
             const video=type?.startsWith('video/');
-            const result=video?await processMedia(original,{kind:'preview',full}):null;
+            if(!video&&row.size>32*1024**2)return respond(422,{error:'Photo preview unavailable.'});
+            const original=await transfers.readForRendering(transfer,res);
+            const result=video?await processMedia(original,{kind:'preview',full},type):null;
             const content=result?.bytes??await photoRendition(original,full);
-            if(!await live())return respond(403,{error:'File authorization changed.'});
             const details=video?{duration:result.duration,mediaType:type}:full?await photoMetadata(original):{};
+            if(!await canRender())return respond(404,hidden);
             return respond(200,{preview:content.toString('base64'),...details});
           }catch{return respond(422,{error:'Photo preview unavailable.'});}
-          finally{previewCount--;}
+          finally{release();}
         }
         if(dashboard&&url.searchParams.get('text')==='1'&&supportsLibraryText(parentKind,committed(row).metadata.name)){
           const {transfer,metadata}=committed(row);
@@ -413,32 +428,21 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           if(!await live())return respond(403,{error:'File authorization changed.'});
           return respond(200,{content:content.toString('utf8'),mime:detected.mime,kind:detected.kind,sha256:libraryTextDigest(content)});
         }
-        if(dashboard&&url.searchParams.get('document')==='1'&&['spreadsheets','presentations','models'].includes(parentKind)){
-          if(row.size>(parentKind==='models'?modelPreviewLimit:officePreviewLimit))return respond(422,{error:'This file exceeds the preview limit.'});
+        const doc=dashboard&&documentRequest(url.searchParams,parentKind);
+        if(doc){
+          if(row.size>doc.limit)return respond(422,{error:doc.tooLarge});
+          const release=await reserveRender(row,res);
+          if(!release)return busyRender(res,respond);
           try{
+            if(!await canRender())return respond(404,hidden);
             const {transfer,metadata}=committed(row);
-            const content=Buffer.concat([...transfers.read(transfer)]);
-            const page=Number(url.searchParams.get('page')??0);
-            const data=parentKind==='models'?await renderModel(content,metadata.name):
-              parentKind==='spreadsheets'?workbookPreview(content,metadata.name,page):await presentationPreview(content,page,metadata.name);
-            if(!await live())return respond(404,hidden);
-            const onlyVisible=browseableOnly||canReadPrivate?.()===false;
-            const current=file.get(owner,client,fileId,Number(onlyVisible));
-            if(!current||(current.content_id??current.id)!==transfer.id||(onlyVisible&&!visibleFolderPath(current)))return respond(404,hidden);
+            const content=await transfers.readForRendering(transfer,res);
+            if(res.destroyed||res.writableEnded)return;
+            const data=await renderDocument(content,{...doc.options,name:metadata.name},res);
+            if(!await canRender())return respond(404,hidden);
             return respond(200,data);
-          }catch{return respond(422,{error:'This document cannot be previewed. Use Download to open the original.'});}
-        }
-        if(dashboard&&url.searchParams.get('vector')==='1'&&parentKind==='vector'){
-          if(row.size>vectorLimit)return respond(422,{error:'Vector preview is limited to 1 MB.'});
-          try{
-            const {transfer}=committed(row);
-            const preview=await vectorPreview(Buffer.concat([...transfers.read(transfer)]),url.searchParams.get('raster')==='1');
-            if(!await live())return respond(404,hidden);
-            const onlyVisible=browseableOnly||canReadPrivate?.()===false;
-            const current=file.get(owner,client,fileId,Number(onlyVisible));
-            if(!current||(current.content_id??current.id)!==transfer.id||(onlyVisible&&!visibleFolderPath(current)))return respond(404,hidden);
-            return respond(200,preview);
-          }catch{return respond(422,{error:'This drawing uses unsupported features or cannot be previewed safely. The original file is available for download.'});}
+          }catch{return respond(422,{error:doc.failure});}
+          finally{release();}
         }
         if(dashboard&&url.searchParams.get('appInfo')==='1'&&parentKind==='apps'){
           const {transfer,metadata}=committed(row);
@@ -471,30 +475,14 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           if(!detected||(!['music','recordings','pdfs'].includes(detected.kind)&&!(detected.kind==='photos'&&(type?.startsWith('video/')||type==='image/gif')))){
             return respond(415,{error:'Media playback unavailable.'});
           }
-          let start=0,end=row.size-1,status=200;
-          if(req.headers.range){
-            const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
-            if(match&&(match[1]||match[2])){
-              start=match[1]?Number(match[1]):Math.max(0,row.size-Number(match[2]));
-              end=match[1]&&match[2]?Math.min(row.size-1,Number(match[2])):row.size-1;
-            }
-            if(!match||!(match[1]||match[2])||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=row.size||end<start){
-              res.writeHead(416,{...headers,'Content-Range':'bytes */'+row.size});return res.end();
-            }
-            status=206;
+          const range=mediaRange(req.headers.range,row.size);
+          if(!range){
+            res.writeHead(416,{...headers,'Content-Range':'bytes */'+row.size});return res.end();
           }
-          if(!await live())return respond(403,{error:'File authorization changed.'});
-          res.writeHead(status,{...headers,'Content-Type':type,'Content-Length':end-start+1,'Accept-Ranges':'bytes',...(status===206?{'Content-Range':`bytes ${start}-${end}/${row.size}`}:{})});
-          async function* slice(){
-            let offset=0;
-            for(const chunk of transfers.read(transfer)){
-              if(!await live())throw Error('Access revoked.');
-              const next=offset+chunk.length;
-              if(next>start&&offset<=end)yield chunk.subarray(Math.max(0,start-offset),Math.min(chunk.length,end-offset+1));
-              offset=next;if(offset>end)break;
-            }
-          }
-          try{await pipeline(Readable.from(slice()),res);}catch{res.destroy();}
+          if(!await allowed())return respond(403,{error:'File authorization changed.'});
+          res.writeHead(range.status,{...headers,...mediaHeaders(type,row.size,range)});
+          const chunks=transfers.read(transfer,range.start,range.end);
+          try{await pipeline(Readable.from(authorizedChunks(chunks,allowed)),res);}catch{res.destroy();}
           return;
         }
         if(url.searchParams.get('metadata')==='1'){
@@ -510,7 +498,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         }
         const {transfer,metadata}=committed(row);
         res.writeHead(200,{...headers,...fileDownloadHeaders(metadata.name,row.size)});
-        try{await pipeline(Readable.from(transfers.read(transfer)),res);}
+        try{await pipeline(Readable.from(authorizedChunks(transfers.read(transfer),allowed)),res);}
         catch{res.destroy();}
         return;
       }
@@ -721,13 +709,22 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         const parent=row&&folderForFile.get(fileId)?.folder;
         if(!row||folderKindOf(owner,client,parent)!=='photos')return respond(404,hidden);
         if(!dashboard&&!checkScope('photos'))return respond(403,{error:'Manage photo libraries permission is required.'});
-        if(row.size>128*1024*1024||previewCount>=2||!['crop','trim','frame'].includes(input.mediaEdit?.kind))return respond(422,{error:'Media editing unavailable.'});
-        previewCount++;
+        if(row.size>128*1024**2||!['crop','trim','frame'].includes(input.mediaEdit?.kind))return respond(422,{error:'Media editing unavailable.'});
+        const permitted=async()=>{
+          if(!await live()||!checkScope('photos'))return false;
+          const current=file.get(owner,client,fileId,0);
+          return !!current&&(current.content_id??current.id)===(row.content_id??row.id)&&
+            current.browseable===row.browseable&&folderForFile.get(fileId)?.folder===parent&&
+            folderKindOf(owner,client,parent)==='photos';
+        };
+        const release=await reserveRender(row,res,true);
+        if(!release)return busyRender(res,respond);
         try{
+          if(!await permitted())return respond(403,{error:'File authorization changed.'});
           const {transfer,metadata}=committed(row);
-          const original=Buffer.concat([...transfers.read(transfer)]);
+          const original=await transfers.readForRendering(transfer,res);
           const result=await processMedia(original,input.mediaEdit,mediaType(firstBytes(row),metadata.name));
-          if(!await live())return respond(403,{error:'File authorization changed.'});
+          if(!await permitted())return respond(403,{error:'File authorization changed.'});
           const [status,value]=transaction(()=>{
             if(result.bytes.length>remaining(owner,client))return [409,{error:'Storage quota exceeded.'}];
             if(!hasDiskRoom())return [503,{error:'File storage temporarily unavailable.'}];
@@ -747,7 +744,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           });
           return respond(status,value);
         }catch{return respond(422,{error:'Unable to edit media.'});}
-        finally{previewCount--;}
+        finally{release();}
       }
       let expectedReplacement;
       if(dashboard&&uploading&&!uploadId&&Object.hasOwn(input??{},'revision')){

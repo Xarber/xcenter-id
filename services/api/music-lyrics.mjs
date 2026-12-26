@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
+import {createCipheriv,createDecipheriv,createHmac,hkdfSync,randomBytes} from 'node:crypto';
 import {SaxesParser} from 'saxes';
 
 export const lyricsLimit=128*1024;
@@ -155,10 +155,14 @@ export function openLyrics(db,key){
     ON CONFLICT(owner,file) DO UPDATE SET digest=excluded.digest,envelope=excluded.envelope`);
   const drop=db.prepare('DELETE FROM imported_lyrics WHERE owner=? AND file=?');
   const context=(owner,file,digest)=>Buffer.from(JSON.stringify(['xcenter.lyrics.v1',owner,file,digest]));
+  // Avoid linking recordings across accounts by a plaintext audio fingerprint.
+  // Keep the original digest in the authenticated context, never in the index.
+  const indexKey=hkdfSync('sha256',key,'','xcenter.lyrics.index.v1',32);
+  const index=(owner,file,digest)=>'v1:'+createHmac('sha256',indexKey).update(context(owner,file,digest)).digest('base64url');
   return {
     read(owner,file,digest){
       const row=select.get(owner,file);
-      if(!row||row.digest!==digest)return null;
+      if(!row||row.digest!==digest&&row.digest!==index(owner,file,digest))return null;
       const cipher=createDecipheriv('aes-256-gcm',key,row.envelope.subarray(0,12));
       cipher.setAAD(context(owner,file,digest));
       cipher.setAuthTag(row.envelope.subarray(12,28));
@@ -169,7 +173,7 @@ export function openLyrics(db,key){
       const cipher=createCipheriv('aes-256-gcm',key,nonce);
       cipher.setAAD(context(owner,file,digest));
       const data=Buffer.concat([cipher.update(JSON.stringify(value)),cipher.final()]);
-      save.run(owner,file,digest,Buffer.concat([nonce,cipher.getAuthTag(),data]));
+      save.run(owner,file,index(owner,file,digest),Buffer.concat([nonce,cipher.getAuthTag(),data]));
     },
     remove:(owner,file)=>drop.run(owner,file),
   };

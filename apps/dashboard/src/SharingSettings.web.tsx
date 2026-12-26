@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, Text, useColorScheme, View } from 'react-native';
 
@@ -24,7 +25,7 @@ export default function SharingSettings() {
   useEffect(() => {
     Promise.all([json('apps'), json('data-grants')]).then(
       ([listed, existing]) => { setApps(listed.apps); setGrants(existing.grants); },
-      () => setStatus('App permissions are unavailable right now.'),
+      () => setStatus(accountMessage('uiAppPermissionsAreUnavailableRightNow',"App permissions are unavailable right now.")),
     );
   }, []);
 
@@ -37,8 +38,8 @@ export default function SharingSettings() {
       }, body: JSON.stringify({source:from,destination:to,expires:before()}) });
       if (!response.ok) throw new Error();
       setGrants((await json('data-grants')).grants);
-      setStatus(method === 'PUT' ? 'Read access granted for one day.' : 'Access revoked.');
-    } catch { setStatus('Could not update the permission.'); }
+      setStatus(method === 'PUT' ? accountMessage('uiReadAccessGrantedForOneDay',"Read access granted for one day.") : accountMessage('nfAccessRevoked',"Access revoked."));
+    } catch { setStatus(accountMessage('uiCouldNotUpdateThePermission',"Could not update the permission.")); }
     finally { setPending(false); }
   }
 
@@ -51,24 +52,24 @@ export default function SharingSettings() {
   }
 
   return <View style={{gap:10}}>
-    <Text accessibilityRole="header" style={{color:text,fontSize:21,fontWeight:'800'}}>App data access</Text>
-    {apps && apps.length < 2 && <Text style={{color:text}}>Two verified apps are needed for a cross-app grant.</Text>}
+    <Text accessibilityRole="header" style={{color:text,fontSize:21,fontWeight:'800'}}>{accountMessage('uiAppDataAccess',"App data access")}</Text>
+    {apps && apps.length < 2 && <Text style={{color:text}}>{accountMessage('uiVerifiedPairHint',"Two verified apps are needed for a cross-app grant.")}</Text>}
     {apps && apps.length >= 2 && <>
-      <Text style={{color:text}}>Choose the app that owns the saved places</Text>
+      <Text style={{color:text}}>{accountMessage('uiChooseTheAppThatOwnsTheSavedPlaces',"Choose the app that owns the saved places")}</Text>
       <View style={{gap:8,flexDirection:'row',flexWrap:'wrap'}}>
         {apps.map((app) => <View key={app.client}>{button(app.name,() => setSource(app.client),pending,source===app.client)}</View>)}
       </View>
-      <Text style={{color:text}}>Choose the app that may read them</Text>
+      <Text style={{color:text}}>{accountMessage('uiChooseTheAppThatMayReadThem',"Choose the app that may read them")}</Text>
       <View style={{gap:8,flexDirection:'row',flexWrap:'wrap'}}>
         {apps.filter((app) => app.client !== source).map((app) => <View key={app.client}>{button(app.name,() => setDestination(app.client),pending,destination===app.client)}</View>)}
       </View>
-      {button('Allow read access for one day', () => { void change('PUT',source,destination); }, pending || !source || !destination || source===destination)}
+      {button(accountMessage('uiAllowReadAccessForOneDay',"Allow read access for one day"), () => { void change('PUT',source,destination); }, pending || !source || !destination || source===destination)}
     </>}
     {grants.filter(({dataset}) => dataset === 'saved-place.v1').map((grant) => <View key={grant.source+'/'+grant.destination} style={{gap:5}}>
       <Text style={{color:text}}>{apps?.find(({client}) => client===grant.source)?.name ?? grant.source} → {apps?.find(({client}) => client===grant.destination)?.name ?? grant.destination}</Text>
-      {button('Revoke access',() => { void change('DELETE',grant.source,grant.destination); },pending)}
+      {button(accountMessage('frRevoke',"Revoke access"),() => { void change('DELETE',grant.source,grant.destination); },pending)}
     </View>)}
     {!!status && <Text accessibilityLiveRegion="polite" style={{color:text}}>{status}</Text>}
-    {button('Try the sample apps', () => { void Linking.openURL(window.location.origin+'/samples'); })}
+    {button(accountMessage('uiTryTheSampleApps',"Try the sample apps"), () => { void Linking.openURL(window.location.origin+'/samples'); })}
   </View>;
 }

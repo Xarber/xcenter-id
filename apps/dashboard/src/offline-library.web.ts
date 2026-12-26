@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {onCopiesRefreshed} from './offline-copy-refresh';
 import {downloadOfflineTrack,listOfflineTracks,removeOfflineTrack,type OfflineTrack} from './offline-music.web';
 
@@ -50,7 +50,7 @@ export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'mus
     }catch(error){
       if(!controller.signal.aborted){
         setFailed(downloading);
-        setError(error instanceof Error?error.message:accountMessage('fiKeepFailed','Could not keep this file downloaded.'));
+        setError(error instanceof Error?localizedProblem(error.message):accountMessage('fiKeepFailed','Could not keep this file downloaded.'));
       }
     }finally{
       if(current.current===controller){

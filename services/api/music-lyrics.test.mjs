@@ -34,6 +34,18 @@ test('Imported lyrics only match the account and audio content digest',t=>{
   const storage=openLyrics(db,Buffer.alloc(32,8));
   const content=parseLyrics('Private lyrics','text');
   storage.write('account','track','digest',content);
+  const raw=()=>db.prepare('SELECT digest FROM imported_lyrics WHERE owner=?').get('account').digest;
+  assert.match(raw(),/^v1:[A-Za-z0-9_-]{43}$/);
+  const storedIndex=raw();
+  db.exec("INSERT INTO user_files VALUES('second')");
+  storage.write('other','second','digest',content);
+  assert.notEqual(storedIndex,db.prepare("SELECT digest FROM imported_lyrics WHERE owner='other'").get().digest);
+  // An old row remains usable. A normal edit upgrades just its lookup value.
+  db.exec("UPDATE imported_lyrics SET digest='digest' WHERE owner='account'");
+  assert.deepEqual(storage.read('account','track','digest'),content);
+  assert.equal(raw(),'digest');
+  storage.write('account','track','digest',content);
+  assert.equal(raw(),storedIndex);
   assert.deepEqual(storage.read('account','track','digest'),content);
   assert.equal(storage.read('account','track','new audio'),null);
   assert.equal(storage.read('other','track','digest'),null);

@@ -1,3 +1,4 @@
+import {accountMessage,localizedProblem} from './account-locale.ts';
 import {useEffect,useRef,useState} from 'react';
 import {pageWindow,type PageSize} from './list-page';
 
@@ -7,7 +8,12 @@ type SearchGroup={total:number;page:number;items:SearchItem[]};
 type SearchResult={groups:Partial<Record<AdminCategory,SearchGroup>>};
 
 export const adminCategories:Record<AdminCategory,string>={
-  users:'Users',apps:'Registered apps',developers:'Developers',support:'Support requests',usernames:'Username requests',storage:'Storage volumes',
+  get users(){return accountMessage('uiAdminUsersGroup',"Users");},
+  get apps(){return accountMessage('dpRegisteredApps',"Registered apps");},
+  get developers(){return accountMessage('uiDevelopers',"Developers");},
+  get support(){return accountMessage('nfSupportRequests',"Support requests");},
+  get usernames(){return accountMessage('nfUsernameRequests',"Username requests");},
+  get storage(){return accountMessage('uiAdminStorageGroup',"Storage volumes");},
 };
 
 export function useAdminSearch(load:(path:string,signal:AbortSignal)=>Promise<SearchResult>){
@@ -31,7 +37,7 @@ export function useAdminSearch(load:(path:string,signal:AbortSignal)=>Promise<Se
     void send.current('admin/search?'+params,controller.signal).then(response=>{
       if(!controller.signal.aborted)setResults(response.groups);
     }).catch(error=>{
-      if(!controller.signal.aborted){setResults({});setStatus(error.message);}
+      if(!controller.signal.aborted){setResults({});setStatus(localizedProblem(error.message));}
     }).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
     return ()=>controller.abort();
   },[query,group,size,requested,revision]);

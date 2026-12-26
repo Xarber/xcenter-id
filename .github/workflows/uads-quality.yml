@@ -61,6 +61,7 @@ jobs:
           sparse-checkout: |
             /services/api/
             /packages/protected-storage/
+            /config/performance-budgets.json
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -69,6 +70,27 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: node --test ../../packages/protected-storage/crypto.test.mjs
+      - name: Check Android device custody and protected record interoperability
+        working-directory: .
+        run: |
+          set -euo pipefail
+          jar="$(find "$ANDROID_HOME/platforms" -mindepth 2 -maxdepth 2 -name android.jar -print | sort -V | tail -n 1)"
+          test -f "$jar"
+          javac --release 17 -cp "$jar" -d "$RUNNER_TEMP/custody" packages/protected-storage/android/*.java
+          node packages/protected-storage/checks/interop.mjs android
+      - name: Exercise local account isolation under concurrency
+        run: |
+          node scripts/measure-capacity.mjs --smoke
+          node scripts/measure-capacity.mjs --smoke --sessions
+          node scripts/measure-capacity.mjs --smoke --admin
+          node scripts/measure-capacity.mjs --smoke --transfers
+          node scripts/measure-capacity.mjs --smoke --media
+          node scripts/measure-capacity.mjs --smoke --documents
+          node scripts/measure-capacity.mjs --smoke --directories
+          node scripts/measure-capacity.mjs --smoke --pins
+          node scripts/measure-capacity.mjs --smoke --app-records
+          node scripts/measure-capacity.mjs --smoke --app-writes
+          node scripts/measure-capacity.mjs --smoke --permissions
       - run: npm audit --audit-level=moderate
   desktop:
     runs-on: ubuntu-latest
@@ -92,10 +114,13 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
+          python3 scripts/workflow_jobs.test.py
           python3 scripts/collect-release-candidate.test.py
           python3 scripts/nightly-distribution.test.py
           python3 scripts/generate-altsource.test.py
           python3 deploy/xcenter/production-cutover.test.py
+          python3 deploy/xcenter/backup/verify-snapshot.test.py
+          bash -n deploy/xcenter/backup/xcenter-id-backup
           python3 apps/dashboard/scripts/verify-mobile-signing-revision.test.py
           bash -n scripts/publish-nightly.sh
           bash -n scripts/plan-production-deployment.sh

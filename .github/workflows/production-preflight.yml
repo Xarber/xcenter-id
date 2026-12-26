@@ -62,8 +62,7 @@ jobs:
           revision="$(jq -er .head_sha "$RUNNER_TEMP/production-run.json")"
           attempt="$(jq -er .run_attempt "$RUNNER_TEMP/production-run.json")"
           [[ "$revision" =~ ^[0-9a-f]{40}$ && "$attempt" =~ ^[1-9][0-9]*$ ]]
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN/jobs?filter=all&per_page=100" \
-            | jq '{jobs: [.[].jobs[]]}' > "$RUNNER_TEMP/producer-jobs.json"
+          python3 scripts/workflow_jobs.py "$GITHUB_REPOSITORY" "$CANDIDATE_RUN" > "$RUNNER_TEMP/producer-jobs.json"
           stage=dashboard
           matrix=()
           if [[ "$TARGET" == installers ]]; then

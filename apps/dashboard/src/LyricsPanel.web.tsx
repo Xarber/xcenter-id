@@ -1,4 +1,6 @@
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {useEffect,useRef} from 'react';
+import {useConfirmDialog} from './dialog-model';
 import {api} from './web-account';
 import {lyricFormat,lyricSegments,supplementalActive,useLyrics} from './lyrics-player';
 
@@ -7,6 +9,8 @@ export default function LyricsPanel({path,time,onSeek,offlineRead}:{
   path:string;time:number;onSeek:(seconds:number)=>void;
 }){
   const player=useLyrics(path,time,offlineRead??api);
+  const {catalog}=player;
+  const confirm=useConfirmDialog();
   const scroll=useRef<HTMLDivElement>(null);
   const rows=useRef(new Map<number,HTMLDivElement>());
   useEffect(()=>{
@@ -17,33 +21,34 @@ export default function LyricsPanel({path,time,onSeek,offlineRead}:{
       behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
   },[player.active,player.following]);
   const button=(label:string,action:()=>void)=><button type="button" className="xc-button xc-secondary" onClick={action}>{label}</button>;
-  return <section aria-label="Lyrics" className="xc-stack" style={{width:'100%'}} aria-busy={player.loading}>
+  return <section aria-label={accountMessage('uiLyrics',"Lyrics")} className="xc-stack" style={{width:'100%'}} aria-busy={player.loading}>
     <div className="xc-actions">
-      {!offlineRead&&<><label className="xc-button xc-secondary">Import lyrics<input type="file" hidden accept=".lrc,.ttml,.dfxp,.txt"
+      {!offlineRead&&<><label className="xc-button xc-secondary">{accountMessage('uiImportLyrics',"Import lyrics")}<input type="file" hidden accept=".lrc,.ttml,.dfxp,.txt"
         disabled={player.loading} onChange={event=>{
           const file=event.currentTarget.files?.[0];
           event.currentTarget.value='';
           if(!file)return;
-          if(file.size>128*1024){player.setError('Choose a lyrics file under 128 KB.');return;}
+          if(file.size>128*1024){player.setError(accountMessage('uiChooseALyricsFileUnder128KB',"Choose a lyrics file under 128 KB."));return;}
           void file.text().then(content=>player.importLyrics({format:lyricFormat(file.name),content})).catch(()=>{
-            player.setError('Could not read the lyrics file.');
+            player.setError(accountMessage('uiCouldNotReadTheLyricsFile',"Could not read the lyrics file."));
           });
         }}/></label>
-      {player.document?.source==='imported'&&button('Remove imported lyrics',()=>void player.removeImport())}
-      {player.catalog&&<button type="button" className="xc-button xc-secondary" disabled={player.loading}
-        onClick={()=>{if(window.confirm('Share this track title and artist with '+player.catalog+' to search for lyrics?'))void player.searchCatalog();}}>Search lyrics catalog</button>}</>}
-      {!player.following&&button('Follow playback',()=>player.setFollowing(true))}
+      {player.document?.source==='imported'&&button(accountMessage('uiRemoveImportedLyrics',"Remove imported lyrics"),()=>void player.removeImport())}
+      {catalog&&<button type="button" className="xc-button xc-secondary" disabled={player.loading}
+        onClick={async()=>{if(await confirm(accountMessage('uiTrackMetadataTitle','Share track metadata?'),
+          accountMessage('search','Search'),formatAccountMessage('uiTrackMetadataQuestion',{catalog}),false))void player.searchCatalog();}}>{accountMessage('uiSearchLyricsCatalog',"Search lyrics catalog")}</button>}</>}
+      {!player.following&&button(accountMessage('uiFollowPlayback',"Follow playback"),()=>player.setFollowing(true))}
     </div>
-    {!player.loading&&!player.document&&<p>No embedded or imported lyrics are available.</p>}
+    {!player.loading&&!player.document&&<p>{accountMessage('uiNoEmbeddedOrImportedLyricsAreAvailable',"No embedded or imported lyrics are available.")}</p>}
     {player.error&&<p role="alert">{player.error}</p>}
     {player.document&&<>
-      {player.document.provider&&<p>Lyrics from {player.document.provider}</p>}
+      {player.document.provider&&<p>{accountMessage('uiLyricsFrom',"Lyrics from")} {player.document.provider}</p>}
       {player.document.timing!=='plain'&&<div className="xc-actions">
-        {button('Lyrics 0.1 s later',()=>player.changeOffset(-.1))}
-        <span>Timing offset {player.offset.toFixed(1)} s</span>
-        {button('Lyrics 0.1 s earlier',()=>player.changeOffset(.1))}
+        {button(accountMessage('uiLyrics01SLater',"Lyrics 0.1 s later"),()=>player.changeOffset(-.1))}
+        <span>{accountMessage('uiTimingOffset',"Timing offset")} {player.offset.toFixed(1)} s</span>
+        {button(accountMessage('uiLyrics01SEarlier',"Lyrics 0.1 s earlier"),()=>player.changeOffset(.1))}
       </div>}
-      <div ref={scroll} aria-label="Lyrics lines" style={{position:'relative',overflowY:'auto',maxHeight:'min(45vh, 360px)'}}
+      <div ref={scroll} aria-label={accountMessage('uiLyricsLines',"Lyrics lines")} style={{position:'relative',overflowY:'auto',maxHeight:'min(45vh, 360px)'}}
         onWheel={()=>player.setFollowing(false)} onTouchMove={()=>player.setFollowing(false)}>
         {player.document.lines.map((line,index)=>{
           const active=player.active===index;

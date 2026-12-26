@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {useEffect, useRef, useState,type ComponentRef,type ReactNode} from 'react';
 import {Alert, BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Keyboard, Platform, useWindowDimensions} from 'react-native';
 import {
@@ -38,7 +38,7 @@ type Route = {
   collection?:string;
   preview?:LibraryPreviewArgs;
 };
-const root:Route = {key:'files',title:'Your files',folder:null};
+const root:Route = {key:'files',get title(){return accountMessage('fiYourFiles','Your files');},folder:null};
 
 export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'|'fileNavigation'>&{
   refreshSignal?:number;
@@ -278,9 +278,9 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
 
     function report(error:unknown){
       Alert.alert(
-        'Music library',
+        accountMessage('libMusic','Music library'),
         error instanceof Error
-          ?error.message:'Could not complete the action.'
+          ?localizedProblem(error.message):accountMessage('uiCouldNotCompleteTheAction','Could not complete the action.')
       );
     }
 
@@ -360,12 +360,12 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
 
         onDelete:item=>{
           Alert.alert(
-            'Remove file?',
-            'This permanently removes the file.',
+            accountMessage('nfRemoveFileTitle','Remove file?'),
+            accountMessage('nfRemoveFileBody','This permanently removes the file.'),
             [
-              {text:'Cancel',style:'cancel'},
+              {text:accountMessage('cancel','Cancel'),style:'cancel'},
               {
-                text:'Delete',
+                text:accountMessage('dirDelete','Delete'),
                 style:'destructive',
                 onPress:()=>{
                   void request(
@@ -484,7 +484,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
                 items,
                 folder?{
                   key:'folder:'+folder,
-                  title:name??'Folder',
+                  title:name??accountMessage('libFolder','Folder'),
                   folder,
                   ordinary:ordinary===true
                 }:root
@@ -561,7 +561,7 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
         else setDestinations(result.folders??[]);
       })
       .catch(error=>{
-        if(active)setError(error instanceof Error?error.message:'Could not load destinations.');
+        if(active)setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotLoadDestinations',"Could not load destinations."));
       })
       .finally(()=>{
         if(active)setLoading(false);
@@ -591,7 +591,7 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
         moved();
       }
     }catch(error){
-      setError(error instanceof Error?error.message:'Could not complete the action.');
+      setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotCompleteTheAction',"Could not complete the action."));
     }finally{
       setBusy(false);
     }
@@ -626,11 +626,11 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
         <View style={{padding:18,gap:12,flex:1}}>
           <View style={{flexDirection:'row',alignItems:'center',gap:12}}>
             <Text accessibilityRole="header" style={{flex:1,color:colors.ink,fontSize:21,fontWeight:'700'}}>
-              {kind==='share'?'Share with a friend':'Move file'}
+              {kind==='share'?accountMessage('uiShareWithAFriend',"Share with a friend"):accountMessage('uiMoveFile',"Move file")}
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Close dialog"
+              accessibilityLabel={accountMessage('uiCloseDialog',"Close dialog")}
               disabled={busy}
               onPress={close}
             >
@@ -639,8 +639,8 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
           </View>
           <Text numberOfLines={2} style={{color:colors.muted}}>{item.name}</Text>
           {kind==='share'&&<TextInput
-            accessibilityLabel="Search friends"
-            placeholder="Search friends"
+            accessibilityLabel={accountMessage('fiSearchFriends',"Search friends")}
+            placeholder={accountMessage('fiSearchFriends',"Search friends")}
             placeholderTextColor={colors.muted}
             autoCapitalize="none"
             autoCorrect={false}
@@ -670,7 +670,7 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
                       @{friend.username}
                     </Text>
                   </Pressable>
-                ):<Text style={{color:colors.muted}}>No matching friends.</Text>
+                ):<Text style={{color:colors.muted}}>{accountMessage('fiNoMatchingFriends',"No matching friends.")}</Text>
               ):(
                 <DestinationPicker
                   colors={colors}
@@ -685,7 +685,7 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
           {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
           {busy&&<ActivityIndicator/>}
           <Pressable accessibilityRole="button" disabled={busy} onPress={close} style={{padding:12,alignItems:'center'}}>
-            <Text style={{color:colors.accent}}>Cancel</Text>
+            <Text style={{color:colors.accent}}>{accountMessage('cancel',"Cancel")}</Text>
           </Pressable>
         </View>
       </KeyboardAvoidingView>

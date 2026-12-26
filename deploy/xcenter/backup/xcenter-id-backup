@@ -182,6 +182,21 @@ printf '%s\n' "$expected"
 
 echo "Databases to back up: $count"
 
+# Include uncheckpointed SQLite pages. A large snapshot must not consume
+# the service reserve when the inventory grows beyond yesterday's size.
+estimate=0
+while IFS= read -r file; do
+  for source in "$state/$file" "$state/$file-wal"; do
+    test ! -L "$source" || fail "Unexpected database link."
+    if test -f "$source"; then
+      bytes="$(stat -c %s -- "$source")"
+      estimate=$((estimate + (bytes+1023)/1024))
+    fi
+  done
+done <<< "$expected"
+test "$disk" -ge "$((2097152 + estimate))" ||
+  fail "Insufficient headroom for database inventory and recovery reserve."
+
 echo "=== CREATE ISOLATED SNAPSHOT STAGING DIRECTORY ==="
 
 name="snapshot-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -198,23 +213,47 @@ echo "Staging directory: $stage"
 
 echo "=== RUN ONLINE SQLITE BACKUP ==="
 
-docker run \
-  --rm \
-  --pull never \
-  --network none \
-  --user 1000:1000 \
-  --read-only \
-  --cap-drop ALL \
-  --security-opt no-new-privileges \
-  -v "$release:/app:ro" \
-  -v "$state:/state:ro" \
-  -v "$stage:/backup:rw" \
-  "$image" \
-  node /app/backup.mjs \
-    /state \
-    /backup/snapshot
-
 output="$stage/snapshot"
+# A full runtime disk can stop Docker creating even a read-only container.
+# SQLite's online backup API also runs in the host CLI. Restrict it to the
+# runtime uid, no capabilities, no startup file and read-only input. Never
+# copy live SQLite/WAL files as ordinary files or publish partial output.
+read_sqlite(){
+  timeout 180 setpriv --reuid=1000 --regid=1000 --clear-groups \
+    --no-new-privs --bounding-set=-all env -i HOME=/nonexistent \
+    PATH=/usr/bin:/bin SQLITE_TMPDIR="$stage" \
+    /usr/bin/sqlite3 -batch -bail -init /dev/null -readonly "$@"
+}
+runtime_free="$(df -Pk /var/lib | awk 'NR==2 {print $4}')"
+if [[ "$runtime_free" =~ ^[0-9]+$ && "$runtime_free" -lt 131072 ]]; then
+  echo "Low runtime storage. Using isolated SQLite online backup on the data volume."
+  install -d -m 0700 -o 1000 -g 1000 -- "$output"
+  while IFS= read -r file; do
+    [[ "$file" =~ ^[a-z][a-z-]*\.sqlite$ ]] ||
+      fail "Unexpected SQLite filename."
+    test ! -L "$state/$file" && test -f "$state/$file" ||
+      fail "Source changed during backup."
+    read_sqlite "$state/$file" ".timeout 3000" ".backup '$output/$file'"
+    test -s "$output/$file" && test ! -L "$output/$file" ||
+      fail "Missing SQLite backup."
+  done <<< "$expected"
+else
+  docker run \
+    --rm \
+    --pull never \
+    --network none \
+    --user 1000:1000 \
+    --read-only \
+    --cap-drop ALL \
+    --security-opt no-new-privileges \
+    -v "$release:/app:ro" \
+    -v "$state:/state:ro" \
+    -v "$stage:/backup:rw" \
+    "$image" \
+    node /app/backup.mjs \
+      /state \
+      /backup/snapshot
+fi
 
 test -d "$output" &&
   test ! -L "$output" ||
@@ -235,9 +274,7 @@ while IFS= read -r file; do
   test -s "$output/$file" ||
     fail "Empty snapshot: $file"
 
-  result="$(sqlite3 \
-    -readonly \
-    "$output/$file" \
+  result="$(read_sqlite "$output/$file" \
     'PRAGMA quick_check;')"
 
   test "$result" = ok ||
@@ -266,6 +303,14 @@ created_utc=$(date -u +%FT%TZ)
 databases=$count
 quick_check=passed
 RECEIPT
+
+# Keep format=1 for preflight readers. These checksums detect accidental
+# corruption. The receipt is not a trusted signature for external archives.
+while IFS= read -r file; do
+  digest="$(sha256sum -- "$output/$file" | cut -d' ' -f1)"
+  [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || fail "Could not checksum snapshot."
+  printf 'sha256.%s=%s\n' "$file" "$digest" >> "$output/backup-receipt.txt"
+done <<< "$expected"
 
 chown 1000:1000 "$output/backup-receipt.txt"
 chmod 0600 "$output/backup-receipt.txt"

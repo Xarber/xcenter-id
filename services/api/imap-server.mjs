@@ -67,8 +67,10 @@ export function createImapServer({tls,credentials,store}){
    snapshot=current;
   }
   async function command(line){
-   const authenticate=(tag,username,password)=>{
-    folder=null;identity=credentials.authenticate(username,password,socket.remoteAddress);
+   const authenticate=async(tag,username,password)=>{
+    folder=null;identity=null;
+    try{identity=await credentials.authenticateAsync(username,password,socket.remoteAddress);}
+    catch{return send(tag+' NO [UNAVAILABLE] Authentication temporarily unavailable');}
     send(tag+(identity?' OK Authenticated':' NO Authentication failed'));
    };
    if(pendingAuth){
@@ -81,10 +83,10 @@ export function createImapServer({tls,credentials,store}){
      pendingAuth={tag:exchange.tag,stage:'login-password',username:decoded};
      send('+ UGFzc3dvcmQ6');return;
     }
-    if(exchange.stage==='login-password'){authenticate(exchange.tag,exchange.username,decoded);return;}
+    if(exchange.stage==='login-password')return authenticate(exchange.tag,exchange.username,decoded);
     const fields=decoded.split('\0');
     if(fields.length!==3){send(exchange.tag+' NO Authentication failed');return;}
-    authenticate(exchange.tag,fields[1],fields[2]);return;
+    return authenticate(exchange.tag,fields[1],fields[2]);
    }
 
    if(idle){if(line.toUpperCase()==='DONE'){clearInterval(idle.timer);send(idle.tag+' OK IDLE completed');idle=null;return;}socket.end('* BYE Expected DONE\r\n');return;}
@@ -97,7 +99,7 @@ export function createImapServer({tls,credentials,store}){
    if(cmd==='LOGOUT'){send('* BYE Signed out');done();return socket.end();}
    if(cmd==='LOGIN'){
     const [username,password]=tokens(args);
-    authenticate(tag,username,password);return;
+    return authenticate(tag,username,password);
    }
    if(cmd==='AUTHENTICATE'){
     const [method,initial]=tokens(args);
@@ -115,7 +117,7 @@ export function createImapServer({tls,credentials,store}){
     if(!initial){pendingAuth={tag,stage:'plain'};send('+ ');return;}
     const fields=Buffer.from(initial,'base64').toString('utf8').split('\0');
     if(fields.length!==3)return done('NO','Authentication failed');
-    authenticate(tag,fields[1],fields[2]);return;
+    return authenticate(tag,fields[1],fields[2]);
    }
    if(!valid()){identity=null;return done('NO','Authenticate with a mail-client credential');}
    if(cmd==='NOOP'||cmd==='CHECK'){if(folder)updates();return done();}

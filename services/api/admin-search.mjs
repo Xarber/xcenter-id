@@ -1,7 +1,27 @@
+import {setImmediate as yieldToRequests} from 'node:timers/promises';
+
 const sections=['users','apps','developers','support','usernames','storage'];
 const allowedSizes=new Set([10,25,50,100]);
 
 export const matchAdminQuery=(query,...values)=>values.some(value=>typeof value==='string'&&value.toLowerCase().includes(query));
+
+// Clamp oversized page numbers to the last page, without collecting the entire
+// directory. Never hold an SQLite iterator or a write transaction over a yield.
+async function collectPage(entries,page,size){
+  let total=0,current=1,items=[],requested;
+  for await(const entry of entries){
+    if(items.length===size){items=[];current++;}
+    items.push(entry);
+    if(current===page)requested=items;
+    total++;
+  }
+  return {total,page:Math.min(page,current),items:requested??items};
+}
+
+export async function nextSearchBatch(aborted){
+  await yieldToRequests();
+  return !aborted();
+}
 
 export function createAdminSearch({accounts,registry,mail,volumes}){
   const pending=new Set();
@@ -21,26 +41,28 @@ export function createAdminSearch({accounts,registry,mail,volumes}){
     if(!session||pending.has(session.hash))return answer(429,{error:'A search is already running.'});
     pending.add(session.hash);
     try{
+      let lostAccess=false;
+      const aborted=()=>{
+        if(res.destroyed||lostAccess)return true;
+        lostAccess=accounts.adminStatus(req)!==200||accounts.current(req)?.hash!==session.hash;
+        return lostAccess;
+      };
       const sources={
-        users:()=>accounts.searchAdminUsers(query),
-        apps:()=>registry.searchAdminApps(query,owner=>accounts.username(owner)),
-        developers:()=>registry.searchAdminDevelopers(query,owner=>accounts.username(owner)),
-        support:()=>mail?.searchSupport(query,()=>res.destroyed)??[],
+        users:()=>accounts.searchAdminUsers(query,aborted),
+        apps:()=>registry.searchAdminApps(query,owner=>accounts.username(owner),aborted),
+        developers:()=>registry.searchAdminDevelopers(query,owner=>accounts.username(owner),aborted),
+        support:()=>mail?.searchSupport(query,aborted)??[],
         usernames:()=>accounts.searchAdminUsernameChanges(query),
         storage:()=>volumes().filter(item=>matchAdminQuery(query,item.id,item.label,item.status))
           .map(item=>({id:item.id,title:item.label,description:item.status})),
       };
       const groups=Object.create(null);
       for(const key of section?[section]:sections){
-        if(res.destroyed)return;
-        const entries=await sources[key]();
-        const total=entries.length;
-        const pages=Math.max(1,Math.ceil(total/size));
-        const selected=Math.min(page,pages);
-        groups[key]={total,page:selected,items:entries.slice((selected-1)*size,selected*size)};
+        if(aborted())break;
+        groups[key]=await collectPage(await sources[key](),page,size);
       }
       if(res.destroyed)return;
-      if(accounts.adminStatus(req)!==200||accounts.current(req)?.hash!==session.hash){
+      if(aborted()){
         return answer(403,{error:'The administrator session changed.'});
       }
       return answer(200,{groups});

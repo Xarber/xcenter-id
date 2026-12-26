@@ -9857,3 +9857,43 @@ Run 51287292345 attempt 3 completed all eight platform builds. Signing failed be
 - AUTHN-362 · a1f30d7 and SDK 6f84257. Read and update grants now use the same permission groups as other app data. Existing authorizations and the legacy endpoint remain valid. Checked with two synthetic linked apps.
 - AUTHN-363 · Follow-up request. Show one phone and one email plus a count of the rest. Selecting a person must open a full-page card with a separate Edit action. Preserve list search and swipe-back navigation. Implemented the contact and event changes on testing with API d268983, dashboard 20f99c7 and 6efcbb7, SDK 4ca272b and guide 2feaffd. See [verification](reports/testing-2026-12-23.md#authn-363--contact-cards-and-event-details). Native and external DAV client acceptance remains open.
 - Release boundary. The user has a separate build monitor for the [existing main candidate](https://github.com/Xarber/xcenter-id/actions/runs/51364722367/attempts/2) at 1e34172. These three follow-ups postdate that candidate. Retain the paired web, API and binary deployment requirement for the next release.
+## 25 December 2026 · Functional queue, appliance recovery and scale testing
+
+AUTHN-365 records the inactive iPhone calendar report and pull-to-refresh attempt. AUTHN-366 adds synthetic multi-user performance testing, optimization, guardrails and capacity planning after the functional queue. The [queue review](reports/queue-2026-12-25.md) records the low-space recovery, current release retry state, deployment comparison, protected pilot, metadata rehearsal, DAV discovery, localization and offline model checks (`326caad` through `6fe1f14`). The phone trace produced no matching DAV refresh and was removed. Production remained on `04d22ec` at this checkpoint. The user authorized recovery of storage space and waived weekly usage limits for this run. Preserve recoverability. Do not touch personal Mac data.
+
+### AUTHN-366 · 26 December 2026 · API capacity
+
+The [capacity report](reports/capacity-2026-12-26.md) records synthetic measurements, comparison revisions and limitations. `a3b9331` and `9b9364e` add repeatable fixtures. `f786b6b`, `a4f3598`, `73179e4`, `5a84e58`, `a6e844c`, `c97da4b`, `92f03fb`, `8706e3a` and `0901e85` address mail, DAV, files, sessions, administrator search and expired state. Counts remain distinct from simultaneous production users. Deployment needs the [trusted proxy setting](operations/XCENTER_ID_PRODUCTION.md#account-request-sources). The current main release predates these changes.
+
+### 26 December 2026 · AUTHN-178, 348, 364–366
+
+[Retry readiness](reports/queue-2026-12-25.md#26-december--retry-readiness) covers recoverable space, staged OIDC verification, gallery capacity, the signed 1.13.0 web export, candidate isolation, screenshot checks and DAV safeguards. Main remains distinct from subsequent work on testing. A successful simulator build, signed receipts and operator verification are prerequisites to replacing the current release.
+
+### 26 December 2026 · AUTHN-340, 364–366 · Signing prerequisite
+
+The simulator recovered, then the job history request failed twice before signing. [Recovery report](reports/queue-2026-12-25.md#26-december--installer-and-runtime-evidence) records the corrected pagination, staged Mac checks, root DAV capability regression and capacity measurements. Prepare a new candidate on the established release path. Do not mix receipts from different revisions.
+
+### 26 December 2026 · AUTHN-178, 348, 364–366 · Isolated rehearsal
+
+- Confirmed trusted-device pairing and revision history across Swift, Java and browser implementations in `28fcb2d` and `00d6da9`. Device prompts, OS custody, interrupted recovery and independent review remain separate requirements. Encrypted calendar and contact resource names (`5327f61`) and account address lookup (`24f1c0c`) passed a repeat conversion using an isolated copy with all sources unchanged. Live data was not converted.
+- The private proxy upload and log changes `120eed7` and backup reservations and verification `69a50c5` are in use. The appliance’s scheduled backup ran and a checksummed snapshot was restored. The application revision remained `04d22ec`. No Mac cleanup.
+- `aa26707` adds authenticated calendar and contact display preferences with atomic WebDAV status handling. `7d4ffab` reduces interference from large directories. Thirty-four focused tests passed. Real iPhone activation remains unconfirmed.
+- `e7fa0b2`, `8af7a10`, `3ffbe8a` and `d104df8` address PIN work, collection scans, measurement and repeated quota calculations. See [measurements](reports/capacity-2026-12-26.md). Seventeen app-store checks and the smaller growing-write suite passed. Verified isolation, quota and reader-order parity, then reopened the same seven copied stores using the live software. See [operator evidence](reports/queue-2026-12-25.md).
+
+## 2026-12-26 · AUTHN-178 / 348 and 366 · Recovery and larger app directories
+
+- `8800d11` and `8b7d4ea` cover signed refusal, enrollment, recovery and browser lock behavior on an isolated trusted origin. Twenty focused checks, Chromium restart, three-profile exercises and the Swift / Java exchange passed. Hardware key custody, independent review and field recovery remain release gates for the opt-in vault.
+- `a1c8d5a`, `4a97c7a` and `b52f3a3` remove the public directory page dependency from permissions and sharing. Fifty-three focused checks, nine additional budgets and eleven isolated Linux smoke workloads passed. [Performance report](reports/capacity-2026-12-26.md).
+
+### 26 December 2026 · AUTHN-346 · Dashboard localization follow-up
+
+`25a2a50`, `053313d` and `7d0530b` cover backup details, composed labels, permission switch semantics, contrast and known failures across the dashboard. The source audit completed for 137 screens. Chrome exercised six languages, widths from 320 to 1,180 px, light and dark settings, restore cancellation, grant changes and a rejected synthetic request. Type checking and 191 tests passed. See the [limits and results](reports/TRANSLATION_AUDIT.md). Native presentation remains an installed-device check.
+
+### 26 December 2026 · AUTHN-366 · Container and permission load
+
+`c767871` and `48a142c` reduced repeated access checks, icon work and repeated account preference queries. 27 full budgets, 14,400 requests with zero errors, and all 11 constrained Linux smoke suites passed. See the [capacity report](reports/capacity-2026-12-26.md) for before and after results and scope.
+
+### 26 December 2026 · Calendar and release notes
+
+- **AUTHN-365 · In Progress.** `1843e68` adds legacy sync depth compatibility after a reproduced 400 in the loopback client. All 38 targeted DAV cases and two-way Calendar and Contacts requests from ephemeral macOS Foundation sessions passed. The iPhone still needs its own post-deployment check. See [the queue report](reports/queue-2026-12-25.md).
+- **AUTHN-317 / 353 / 364 · In Progress.** One feature per skipped version is considered before adding more highlights. Recent changelog titles, fixes and fallback summaries follow the account language. The earlier build remains an unreleased candidate pending its successor.

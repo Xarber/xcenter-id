@@ -71,7 +71,15 @@ Use **Choose photo** or **Remove photo** in the editor. **More details** include
 
 `DirectoryPage` sends changes to the signed-in account routes. The hosted service uses the same DAV writes and quota checks as external clients. Only changed fields are sent. Updates and deletes require the current resource tag. On a conflict, keep the draft until you choose to discard it and load the newer entry. An imported note longer than 2,048 characters has a read-only preview. Newline escaping and UTF-8 line folding prevent a note from introducing an extra calendar or contact property. The existing account-scoped offline snapshot includes the displayed fields, including notes, so avoid using them for secrets. Offline browsing remains read-only. An event opened offline stays read-only until reopened. A contact card offers Edit once the current address book has loaded online.
 
+## Retrieval costs and missing objects
+
+The server reads each owner’s collection in resource order. The dashboard streams rows from a single query. Metadata-only unfiltered reports skip decryption. When a filter and a requested property both need the content, the handler decrypts that object once for the current response. Initial sync resumes with an indexed name cursor. Incremental rendering uses a read snapshot after the journal is initialized.
+
+Multiget accepts direct collection paths and absolute HTTPS links to the configured identity host. Each distinct valid resource gets a response, including a 404 for a missing object. A different host or a path outside the collection is rejected. No client-supplied URL is fetched. See [CalDAV section 7.9](https://www.rfc-editor.org/rfc/rfc4791.html#section-7.9) and [CardDAV section 8.7](https://www.rfc-editor.org/rfc/rfc6352.html#section-8.7).
+
 ## Incremental refresh
+
+For older clients, a sync report without a `DAV:sync-level` may put the scope in `Depth: 1` or `Depth: infinity`, as described in [RFC 6578 appendix A](https://www.rfc-editor.org/rfc/rfc6578.html#appendix-A). Both list exactly the same members because each collection is flat. Supplying an explicit sync level still requires depth zero. Duplicated and conflicting instructions return 400. These forms share the same authentication, collection scope, sync tokens, quota and expiry checks.
 
 The default address book and calendar advertise `DAV:sync-collection` and an opaque `DAV:sync-token` in collection properties. The CalendarServer collection tag is derived from that token. [RFC 6578](https://www.rfc-editor.org/rfc/rfc6578.html) clients can submit a depth-zero REPORT to either default collection. Use an empty token initially and the returned token on subsequent requests. Request `getetag` and optionally `address-data` or `calendar-data`. The two collections are flat, so both level 1 and infinite cover their immediate resources.
 
@@ -86,3 +94,31 @@ The calendar endpoint adds optional `timeZone`, `duration` and `repeat` fields t
 `calendar-month.ts` expands daily, weekly, monthly and yearly recurrence using rrule 2.8.1 on the visible month in the cached and live dashboard. Local wall times are resolved with the device's time-zone data for each occurrence. Multi-day events occupy each day before their exclusive end. The grid preserves the master resource identifier and ETag. Simple changes affect the whole series. Deletion asks about the whole series explicitly. The time editor is disabled when it cannot preserve the original rule. Cached details can be read offline.
 
 Projection limits bound untrusted calendar input. The parser accepts up to 64 overrides, 256 added dates and 256 excluded dates per resource. Expansion rejects sub-day frequencies, unsupported filters, invalid intervals and excessive iteration or result counts. The dashboard warns when it cannot project every occurrence. Complex time zones supplied solely by VTIMEZONE, period-valued RDATEs, conflicting recurrence rules, and editing individual instances remain client-side calendar tasks. Native device keyboards and third-party client acceptance remain separate checks.
+
+### Calendar discovery on iPhone
+
+A client beginning at the bare hostname can send `OPTIONS /` to discover both hosted protocols. `GET /` and `HEAD /` still serve the dashboard. `PROPFIND /` redirects to the shared principal at `/dav/`. The capability response grants no data access or cross-origin permissions. The well-known redirects and the explicit service URLs above remain supported.
+
+The shared principal is `/dav/`. Calendar and Contacts home collections point to this principal and expose a distinct default collection at depth one, even with no events or cards. The owner can read, add and remove members and edit their contents. An app grant never acts as an Internet Accounts password. Discovery separates requested properties from unknown properties (404 inside the multistatus) and only returns document contents for an explicit resource-data report. The calendar advertises VEVENT, not a reminders collection.
+
+An authenticated Internet Accounts client can read a stable, opaque resource ID for its principal, home and default collections. It can submit [PROPPATCH](https://www.rfc-editor.org/rfc/rfc4918#section-9.2) on the default collection to change its display name and description. Calendars also support the [Apple calendar color](https://sabre.io/dav/clients/ios/) and order properties. Removing overrides restores defaults. These preferences stay separate from the event or address card, are encrypted and bound to the owner and collection, and disappear on account deletion. Apps using delegated resource grants cannot read or change them.
+
+A property update is atomic. A protected field such as the collection owner returns 403 inside the multistatus, an invalid value returns 409 and other requested changes receive 424. Neither scheduling inboxes nor server reminders are advertised. This covers the hosted calendar only.
+
+For an account that iOS accepts but marks inactive, follow the principal URL to its calendar home, list the children at depth one, check the collection privileges, then try an empty sync and an incremental event change. A successful account validation alone does not establish that a calendar is visible on the phone. Record only the request method, route category and response status for any temporary diagnosis.
+
+Protocol references include [service discovery](https://www.rfc-editor.org/rfc/rfc6764#section-5), [CalDAV](https://www.rfc-editor.org/rfc/rfc4791#section-6) and [property status](https://www.rfc-editor.org/rfc/rfc4918#section-9.1).
+
+## Client-selected resource names
+
+A third-party client may put a contact or event description in a resource path. Fresh stores use an owner- and collection-scoped keyed lookup plus an authenticated encrypted label in `dav-resources.mjs`. Client-visible paths, tags, content, deleted-resource history and sync cursors stay unchanged. Initial listings still use ASCII filename order. A memory-only cache holds at most 4,096 authenticated labels for up to 30 seconds. Each hit requires a current row with the same owner, collection, token and label bytes. Direct reads and multiget stay indexed. List reads never materialize an entire large collection's bodies at once.
+
+Older schemas remain supported in their original format. Switch them only via the [offline preparation procedure](ADVANCED_DATA_PROTECTION.md#optional-dav-resource-name-migration). Server-managed encryption still permits authorized CalDAV and CardDAV clients to read their own records.
+
+## Calendar and Contacts dashboard reads
+
+`directory-dashboard.mjs` reads up to 32 entries at a time using the internal storage key. Once a page reaches 1 MiB it stops after the current entry. The dashboard yields between small batches and closes its database cursor before yielding. This lets unrelated accounts continue without holding a transaction while parsing address books with many photos. Both formats keep the existing presentation order, including filename order for ties. Uploads check the existing combined quota using a covering database index.
+
+The service shares an active read only within an owner and collection. It binds a short-lived encrypted response to the collection journal and an in-memory random key. Only dashboards of up to 2 MiB are cached, up to 256 entries and 16 MiB per process, for at most 30 seconds. Cache access requires the same current revision and database connection's external change counter. A changed revision during a read discards the partial result. The request retries once, then returns a temporary busy status. A save that already committed can still provide the direct list to avoid suggesting the user create a duplicate. The handler checks the active account before sending private bytes. Group cards and inline portraits are absent from this projection. No cache is written to client or server disk.
+
+All writers must append the collection change in the same transaction. Use the supported DAV or dashboard paths for writes. Direct database modification during a request is unsupported.

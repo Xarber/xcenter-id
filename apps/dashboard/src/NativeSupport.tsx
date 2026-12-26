@@ -1,3 +1,4 @@
+import {accountMessage,localizedProblem} from './account-locale';
 import {useEffect,useState} from 'react';
 import {Pressable,Text,TextInput,View,StyleSheet} from 'react-native';
 import {nativeRequest} from './native-account';
@@ -9,27 +10,27 @@ export default function NativeSupport({token,colors}:{token:string;colors:{ink:s
   const [busy,setBusy]=useState(false);
   const [requests,setRequests]=useState<{id:string;subject:string;reply:string|null}[]>([]);
   async function load(){setRequests((await nativeRequest('support',token)).requests);}
-  useEffect(()=>{void load().catch(error=>setStatus(error.message));},[token]);
+  useEffect(()=>{void load().catch(error=>setStatus(localizedProblem(error.message)));},[token]);
   return <View style={{gap:12}}>
-    <Text accessibilityRole="header" style={{fontSize:22,fontWeight:'700',color:colors.ink}}>Contact support</Text>
-    <Text style={{color:colors.muted}}>Administrators can read your request and reply here.</Text>
+    <Text accessibilityRole="header" style={{fontSize:22,fontWeight:'700',color:colors.ink}}>{accountMessage('shContactSupport',"Contact support")}</Text>
+    <Text style={{color:colors.muted}}>{accountMessage('uiSupportAccessHint',"Administrators can read your request and reply here.")}</Text>
     {requests.map(item=><View key={item.id}><Text style={{color:colors.ink,fontWeight:'600'}}>{item.subject}</Text>
-      <Text style={{color:colors.ink}}>{item.reply??'Awaiting a reply.'}</Text></View>)}
-    <Text style={{color:colors.ink}}>Subject</Text>
-    <TextInput accessibilityLabel="Subject" value={subject} onChangeText={setSubject} maxLength={120} editable={!busy}
+      <Text style={{color:colors.ink}}>{item.reply??accountMessage('uiAwaitingReply','Awaiting a reply.')}</Text></View>)}
+    <Text style={{color:colors.ink}}>{accountMessage('subject',"Subject")}</Text>
+    <TextInput accessibilityLabel={accountMessage('subject',"Subject")} value={subject} onChangeText={setSubject} maxLength={120} editable={!busy}
       style={[styles.input,{color:colors.ink,borderColor:colors.muted}]}/>
-    <Text style={{color:colors.ink}}>Message</Text>
-    <TextInput accessibilityLabel="Message" value={text} onChangeText={setText} maxLength={3000} multiline editable={!busy}
+    <Text style={{color:colors.ink}}>{accountMessage('message',"Message")}</Text>
+    <TextInput accessibilityLabel={accountMessage('message',"Message")} value={text} onChangeText={setText} maxLength={3000} multiline editable={!busy}
       style={[styles.input,{color:colors.ink,borderColor:colors.muted}]}/>
     <Pressable accessibilityRole="button" disabled={busy||!subject.trim()||!text.trim()} style={[styles.button,{backgroundColor:colors.soft}]}
       onPress={()=>{setBusy(true);setStatus('');
         void nativeRequest('support',token,{subject,text}).then(async()=>{
-          setText('');setSubject('');await load();setStatus('Request sent.');
-        }).catch(error=>setStatus(error.message)).finally(()=>setBusy(false));}}>
-      <Text style={{color:colors.accent}}>Send to support</Text>
+          setText('');setSubject('');await load();setStatus(accountMessage('uiRequestSent',"Request sent."));
+        }).catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setBusy(false));}}>
+      <Text style={{color:colors.accent}}>{accountMessage('uiSendToSupport',"Send to support")}</Text>
     </Pressable>
-    <Pressable accessibilityRole="button" style={[styles.button,{backgroundColor:colors.soft}]} onPress={()=>void load().catch(error=>setStatus(error.message))}>
-      <Text style={{color:colors.accent}}>Refresh replies</Text>
+    <Pressable accessibilityRole="button" style={[styles.button,{backgroundColor:colors.soft}]} onPress={()=>void load().catch(error=>setStatus(localizedProblem(error.message)))}>
+      <Text style={{color:colors.accent}}>{accountMessage('uiRefreshReplies',"Refresh replies")}</Text>
     </Pressable>
     {status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}
   </View>;

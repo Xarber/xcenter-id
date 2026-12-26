@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Test-only adapter. No Keychain operations or real identities. A fixed
+// conversation with the synthetic Node server, never a runtime command API.
+import CryptoKit
+import Foundation
+
+private struct FixtureSigner: DeviceSigner {
+    private let signing: P256.Signing.PrivateKey
+    init() { signing = P256.Signing.PrivateKey() }
+    init(reference: Data) throws { signing = try P256.Signing.PrivateKey(rawRepresentation: reference) }
+    var reference: Data { signing.rawRepresentation }
+    var publicPoint: String { signing.publicKey.x963Representation.wire }
+    func signature(_ message: Data) throws -> String {
+        try signing.signature(for: message).rawRepresentation.wire
+    }
+}
+
+private final class FixtureStore: DeviceCustody {
+    typealias Signer = FixtureSigner
+    var rows: [String: Data] = [:]
+    func add(_ id: String, data: Data) throws {
+        if rows[id] != nil { throw VaultFailure.duplicate }
+        rows[id] = data
+    }
+    func load(_ id: String) throws -> Data {
+        guard let item = rows[id] else { throw VaultFailure.missing }
+        return item
+    }
+    var floors: [String: Data] = [:]
+    var unavailable = false
+    func revision(_ id: String, index: String, check: VaultRevision) throws {
+        try ensure(!unavailable && rows[id] != nil)
+        if let result = try check.transition(from: floors[index]) { floors[index] = result }
+    }
+    func forget(_ id: String) { rows[id] = nil; floors.removeAll() }
+}
+
+private func next() throws -> String {
+    guard let value = readLine(), !value.isEmpty else { throw VaultFailure.malformed }
+    return value
+}
+private func send(_ values: String...) {
+    FileHandle.standardOutput.write(Data((values.joined(separator: "\n") + "\n").utf8))
+}
+private func deadline() throws -> Int64 {
+    guard let time = try Int64(next()) else { throw VaultFailure.malformed }
+    return time
+}
+private func rejects<T>(_ fn: () throws -> T) {
+    do { _ = try fn(); fatalError("unexpected success") } catch { }
+}
+private func envelope() throws -> VaultEnvelope {
+    try JSONDecoder().decode(VaultEnvelope.self, from: JSONSerialization.data(withJSONObject: ["version": 1, "iv": next(), "data": next()] as [String: Any]))
+}
+
+@main
+struct PairingCheck {
+    static func main() throws {
+        let binding = try VaultBinding(issuer: next(), account: next(), vault: next())
+        let approver = try next()
+        rejects { try VaultBinding(issuer: binding.issuer + "/extra", account: binding.account, vault: binding.vault) }
+        rejects { try binding.collection("device-root") }
+        let store = FixtureStore()
+        let pairing = try VaultPairing(binding: binding, pinnedSigner: approver, custody: store)
+        let signer = pairing.signer
+        send(pairing.target, signer)
+        let request = try VaultRequest(id: next(), target: pairing.target, scope: binding.scope + [signer],
+                                       expires: deadline())
+        let expired = VaultRequest(id: request.id, target: request.target, scope: request.scope, expires: 1)
+        rejects { try pairing.prepare(expired) }
+        let fingerprint = try pairing.prepare(request)
+        rejects { try pairing.prepare(request) }
+        rejects { try pairing.claim(confirmedFingerprint: "wrong") }
+        let proof = try pairing.claim(confirmedFingerprint: fingerprint)
+        rejects { try pairing.claim(confirmedFingerprint: fingerprint) }
+        send(fingerprint, proof)
+        let packet = try VaultPacket(sender: next(), envelope: envelope())
+        let signature = try next()
+        let grant = VaultGrant(scope: request.scope, requestId: request.id, target: request.target,
+                               mode: "device", expiry: request.expires, packet: packet)
+        let scenario = try next()
+        if scenario != "ok" {
+            rejects { try pairing.receive(grant, device: approver, signature: signature) { scenario != "logout" } }
+            try ensure(store.rows.isEmpty)
+            send("rejected")
+            return
+        }
+        try pairing.receive(grant, device: approver, signature: signature) { true }
+        rejects { try pairing.receive(grant, device: approver, signature: signature) { true } }
+        rejects { try store.add(binding.keyID, data: Data()) }
+        send("reopened")
+        let incoming = try envelope()
+        let reopened = FixtureStore()
+        reopened.rows = store.rows
+        let manager = VaultManager(binding: binding, signer: signer, custody: reopened, stillTrusted: { _, _ in true })
+        let denied = VaultManager(binding: binding, signer: approver, custody: reopened, stillTrusted: { _, _ in true })
+        rejects { try denied.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) }
+        let changed = try VaultBinding(issuer: binding.issuer, account: Data(repeating: 3, count: 32).wire,
+                                       vault: binding.vault)
+        let other = VaultManager(binding: changed, signer: signer, custody: reopened, stillTrusted: { _, _ in true })
+        rejects { try other.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) }
+        var trustChecks = 0
+        let late = VaultManager(binding: binding, signer: signer, custody: reopened) { _, _ in
+            trustChecks += 1
+            return trustChecks < 3
+        }
+        rejects { try late.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) }
+        rejects { try manager.read(namespace: "private", id: "other", revision: 1, envelope: incoming) }
+        rejects { try manager.read(namespace: "private", id: "sample", revision: 2, envelope: incoming) }
+        try manager.missing(namespace: "private", id: "sample")
+        rejects { try manager.write(namespace: "private", id: "sample", revision: 2, plaintext: Data()) }
+        reopened.unavailable = true
+        rejects { try manager.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) }
+        reopened.unavailable = false
+        rejects { try manager.write(namespace: "private", id: "sample", revision: 2, plaintext: Data(count: 96 * 1024)) }
+        let bytes = try manager.read(namespace: "private", id: "sample", revision: 1, envelope: incoming)
+        rejects { try manager.missing(namespace: "private", id: "sample") }
+        rejects { try manager.write(namespace: "private", id: "sample", revision: 1, plaintext: bytes) }
+        let alternate = try manager.write(namespace: "private", id: "sample", revision: 2, plaintext: bytes)
+        let update = try manager.write(namespace: "private", id: "sample", revision: 2, plaintext: bytes + Data([42]))
+        send(digest(bytes), update.envelope.iv, update.envelope.data, update.signature)
+        let committed = try envelope()
+        try ensure(try manager.read(namespace: "private", id: "sample", revision: 2, envelope: committed) == bytes + Data([42]))
+        let restored = FixtureStore()
+        restored.rows = reopened.rows
+        restored.floors = reopened.floors
+        let again = VaultManager(binding: binding, signer: signer, custody: restored, stillTrusted: { _, _ in true })
+        try ensure(try again.read(namespace: "private", id: "sample", revision: 2, envelope: committed) == bytes + Data([42]))
+        rejects { try again.read(namespace: "private", id: "sample", revision: 1, envelope: incoming) }
+        rejects { try again.read(namespace: "private", id: "sample", revision: 2, envelope: alternate.envelope) }
+        rejects { try again.missing(namespace: "private", id: "sample") }
+        try again.missing(namespace: "private", id: "another")
+        try again.missing(namespace: "second", id: "sample")
+        restored.floors[restored.floors.keys.first!] = Data([0])
+        rejects { try again.read(namespace: "private", id: "sample", revision: 2, envelope: committed) }
+        let web = try VaultRequest(id: next(), target: next(), scope: binding.collection("private"), expires: deadline())
+        rejects { try manager.approveBrowser(web, namespace: "different") { _ in true } }
+        rejects { try manager.approveBrowser(web, namespace: "private") { _ in false } }
+        let signed = try manager.approveBrowser(web, namespace: "private") { _ in true }
+        let wrapped = signed.approval.packet
+        send(wrapped.sender, wrapped.envelope.iv, wrapped.envelope.data, signed.signature)
+        reopened.forget(binding.keyID)
+        rejects { try manager.write(namespace: "private", id: "sample", revision: 3, plaintext: bytes) }
+        send("forgotten")
+    }
+}

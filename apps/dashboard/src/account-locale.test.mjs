@@ -1,6 +1,49 @@
 import assert from 'node:assert/strict';
+import {backupContents,backupFileModes} from './app-backups.ts';
 import { test } from 'node:test';
-import { accountMessage } from './account-locale.ts';
+import {readFileSync} from 'node:fs';
+import { accountMessage,accountLocale,setAccountLanguage,formatAccountMessage,verificationBadge,localizedProblem } from './account-locale.ts';
+
+test('system locale resolves once per render burst and updates on clock changes or language selection',t=>{
+  let time=100000,locale='it-IT',reads=0;
+  t.mock.method(Date,'now',()=>time);
+  t.mock.method(Intl,'DateTimeFormat',()=>({resolvedOptions:()=>{reads++;return {locale};}}));
+  t.after(()=>{setAccountLanguage('en');setAccountLanguage('system');});
+  setAccountLanguage('en');setAccountLanguage('system');
+  for(let i=0;i<500;i++){
+    setAccountLanguage('system');
+    assert.equal(accountMessage('uiRotateLeft',''),'Ruota a sinistra');
+  }
+  assert.equal(reads,1);
+  locale='de-DE';time+=1000;
+  assert.equal(accountLocale(),'de-DE');
+  locale='fr-FR';time-=10;
+  assert.equal(accountLocale(),'fr-FR');
+  setAccountLanguage('pt');
+  assert.equal(accountLocale(),'pt');
+  locale='es-ES';setAccountLanguage('system');
+  assert.equal(accountLocale(),'es-ES');
+  assert.equal(reads,4);
+});
+
+test('screen messages retain every placeholder in all supported languages',()=>{
+  const source=readFileSync(new URL('./account-locale.ts',import.meta.url),'utf8');
+  const keys=new Set(Array.from(source.matchAll(/^    (ui\w+):/gm),match=>match[1]));
+  const placeholders=text=>text.match(/\{[a-zA-Z]+\}/g)?.sort()??[];
+  assert.ok(keys.has('uiAdpRecoveryHint'));
+  for(const key of keys){
+    const original=accountMessage(key,'','en');
+    assert.ok(original,key);
+    for(const locale of ['it','es','de','fr','pt']){
+      const label=accountMessage(key,'',locale);
+      assert.ok(label.trim(),key+' '+locale);
+      assert.deepEqual(placeholders(label),placeholders(original),key+' '+locale);
+    }
+  }
+  assert.equal(accountMessage('uiRotateLeft','','it-IT'),'Ruota a sinistra');
+  assert.equal(accountMessage('uiIncludedReleaseCount','','de-DE'),'Enthält alle {count} Versionen in diesem Zeitraum.');
+  assert.equal(accountMessage('uiSaveSharing','','es-ES'),'Guardar uso compartido');
+});
 
 test('uses regional language catalogs and falls back to English', () => {
   assert.equal(accountMessage('birthday','Birthday','it-IT'),'Data di nascita');
@@ -197,4 +240,43 @@ test('calendar and contacts mini-app messages are translated',()=>{
       for(const slot of english.match(/\{\w+\}/g)??[])assert.ok(translated.includes(slot),key+' '+locale+' keeps '+slot);
     }
   }
+});
+
+test('dynamic labels respect locale, preserve literal names and replace only supplied tokens',()=>{
+  const name='report $& {name} {count}.txt';
+  assert.equal(formatAccountMessage('uiCopyField',{name},'de-DE'),name+' kopieren');
+  assert.equal(formatAccountMessage('uiDigitPosition',{index:4},'es-ES'),'Carácter 4 de 6');
+  assert.equal(formatAccountMessage('uiPdfPageProgress',{index:1,total:16},'it-IT'),'Pagina PDF 1 di 16');
+  assert.equal(formatAccountMessage('uiVersionNumber',{version:'1.0'},'unsupported'),'Version 1.0');
+  assert.equal(formatAccountMessage('uiCopyField',Object.create({name:'inherited'}),'en'),'Copy {name}');
+  assert.equal(verificationBadge('profile','fr-CA'),'Profil vérifié');
+  assert.equal(verificationBadge('app','pt-BR'),'App verificado');
+  assert.equal(verificationBadge('developer','it'),'Sviluppatore verificato');
+});
+
+test('backup labels update on language changes without translating scope identifiers',()=>{
+  try{
+    setAccountLanguage('en');
+    assert.equal(backupContents({records:2,files:1}),'2 records · 1 file');
+    setAccountLanguage('de');
+    assert.equal(backupContents({records:1,files:0}),'1 Datensatz · 0 Dateien');
+    assert.equal(backupFileModes.editable,'Sichtbare und bearbeitbare Dateien');
+    setAccountLanguage('it');
+    assert.equal(backupFileModes.editable,'File visibili e modificabili');
+    assert.deepEqual(Object.keys(backupFileModes),['none','all','browseable','editable']);
+  }finally{setAccountLanguage('system');}
+});
+
+test('known problems localize only for display and keep details or names literal',()=>{
+  const problem=new Error('The file changed during the download.');
+  assert.equal(localizedProblem(problem.message,'it-IT'),'Il file è cambiato durante il download.');
+  assert.equal(localizedProblem('The file changed during download.','de-AT'),'Die Datei wurde während des Downloads geändert.');
+  assert.equal(localizedProblem('Could not complete the request.','fr-CA'),'Impossible de terminer la demande.');
+  assert.equal(localizedProblem('Could not complete this action.','es'),'No se pudo completar esta acción.');
+  assert.equal(localizedProblem('Passkey request canceled.','pt-PT'),'Pedido de chave de acesso cancelado.');
+  assert.equal(localizedProblem(problem.message,'en-US'),problem.message);
+  assert.equal(localizedProblem(problem.message,'ja'),problem.message);
+  const detail='The file changed during download. {a}.pdf ($&)';
+  assert.equal(localizedProblem(detail,'it'),detail);
+  assert.equal(problem.message,'The file changed during the download.');
 });

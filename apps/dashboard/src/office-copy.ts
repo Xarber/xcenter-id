@@ -124,7 +124,7 @@ export function officeCopyBytes(copy:OfficeCopy):Uint8Array{
         }else if(r.ellipse)body+='<draw:ellipse'+bounds+'>'+paragraphs(r.text??'')+'</draw:ellipse>';
         else body+='<draw:frame'+bounds+'><draw:text-box>'+paragraphs(r.text??'')+'</draw:text-box></draw:frame>';
       }
-      if(page.speakerNotes?.length)body+='<presentation:notes><draw:frame svg:x="1cm" svg:y="1cm" svg:width="18cm" svg:height="15cm"><draw:text-box>'+
+      if(page.speakerNotes?.length)body+='<presentation:notes><draw:page-thumbnail draw:page-number="'+(index+1)+'" svg:x="1cm" svg:y="1cm" svg:width="18cm" svg:height="10cm" presentation:class="page"/><draw:frame presentation:class="notes" svg:x="1cm" svg:y="12cm" svg:width="18cm" svg:height="15cm"><draw:text-box>'+
         page.speakerNotes.map(paragraphs).join('')+'</draw:text-box></draw:frame></presentation:notes>';
       body+='</draw:page>';
       if(styles.length+body.length>1024*1024)throw Error('size');

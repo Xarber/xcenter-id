@@ -10,7 +10,7 @@ import { getDocumentAsync } from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { accountHost, nativeReauthenticate, nativeRequest } from './native-account';
 import { fileAsBase64 } from './web-account';
-import { accountMessage } from './account-locale';
+import { accountMessage,localizedProblem } from './account-locale';
 import { useEffect, useState } from 'react';
 import { Image, Linking, Pressable, StyleSheet, Switch, Text, TextInput, useColorScheme, View } from 'react-native';
 import Animated, { Easing, FadeIn, ReduceMotion } from 'react-native-reanimated';
@@ -87,7 +87,7 @@ export default function DeveloperPortal({token,colors,detail,openDetail,active}:
       const result=await response.json();
       if(!response.ok)throw new Error(result.error);
       setProfile(result);setProfileName(result.name);setGitHubProfile(result.githubProfile??'');setNotice(requestVerification?accountMessage('dpVerificationRequested','Verification request submitted.'):accountMessage('dpDeveloperSaved','Developer profile saved.'));
-    }catch(error){setNotice(error instanceof Error?error.message:accountMessage('dpDeveloperSaveFailed','Could not save the developer profile.'));}
+    }catch(error){setNotice(error instanceof Error?localizedProblem(error.message):accountMessage('dpDeveloperSaveFailed','Could not save the developer profile.'));}
     finally{setSaving(false);}
   }
 
@@ -99,7 +99,7 @@ export default function DeveloperPortal({token,colors,detail,openDetail,active}:
       if(!response.ok)throw new Error(result.error);
       setApps(previous=>previous?.map(app=>app.id===id?{...app,requirements:result.requirements}:app)??null);
       setPermissionApp('');setNotice(accountMessage('dpPermissionsSaved','App permissions saved.'));
-    }catch(error){setNotice(error instanceof Error?error.message:accountMessage('dpPermissionsSaveFailed','Could not save app permissions.'));}
+    }catch(error){setNotice(error instanceof Error?localizedProblem(error.message):accountMessage('dpPermissionsSaveFailed','Could not save app permissions.'));}
     finally{setSaving(false);}
   }
 
@@ -142,7 +142,7 @@ export default function DeveloperPortal({token,colors,detail,openDetail,active}:
         ? { ...app, status: 'active', client: issued.clientId } : app));
       setNotice(accountMessage('dpActivated','App activated.'));
     } catch(error) {
-      setNotice(error instanceof Error?error.message:accountMessage('dpActivateFailed','Could not activate this registration.'));
+      setNotice(error instanceof Error?localizedProblem(error.message):accountMessage('dpActivateFailed','Could not activate this registration.'));
     } finally { setSaving(false); }
   }
 
@@ -167,7 +167,7 @@ export default function DeveloperPortal({token,colors,detail,openDetail,active}:
       const file=asset.file?null:new File(asset.uri);
       try {setIcon(asset.file?await fileAsBase64(asset.file):await file!.base64());}
       finally {if(file?.exists)file.delete();}
-    }catch(error){setNotice(error instanceof Error?error.message:accountMessage('dpChooseImage','Choose a PNG or JPEG.'));}
+    }catch(error){setNotice(error instanceof Error?localizedProblem(error.message):accountMessage('dpChooseImage','Choose a PNG or JPEG.'));}
   }
   async function saveBrand(id:string){
     setSaving(true);

@@ -8,7 +8,7 @@ import TrustBadges from './TrustBadges.web';
 import {useEffect,useState,type ReactNode} from 'react';
 import {ArrowLeft,BadgeCheck,Check,Database,LockKeyhole,LogOut,Mail,Settings2,ShieldCheck,Trash2,Unlock,UserRound,X} from 'lucide-react';
 import {api} from './web-account';
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {formatBytes} from './storage-summary';
 import type {ManagedAccount} from './support-model';
 
@@ -46,7 +46,7 @@ export function AdminAccounts(){
   }
   function run(work:()=>Promise<void>){
     setBusy(true);setStatus('');
-    void work().catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
+    void work().catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setBusy(false));
   }
   useEffect(()=>{if(name)run(load);},[name]);
   async function mutate(path:string,data:{action?:string}&Record<string,unknown>){

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {View} from 'react-native';
 type Props={saved:boolean;color:string;overlay?:boolean;progress?:{received:number;size:number}};
 export default function DownloadMark({saved,color,progress,overlay}:Props){
@@ -6,7 +7,7 @@ export default function DownloadMark({saved,color,progress,overlay}:Props){
   const fraction=progress?Math.min(1,progress.received/Math.max(1,progress.size)):1;
   const weight=progress?1.5:2.6;
   const stroke={backgroundColor:color,borderRadius:2,position:'absolute'} as const;
-  return <View accessible accessibilityLabel={progress?'Downloading '+Math.floor(fraction*100)+'%':'Downloaded'}
+  return <View accessible accessibilityLabel={progress?formatAccountMessage('fiDownloading',{percent:Math.floor(fraction*100)}):accountMessage('fiDownloaded',"Downloaded")}
     pointerEvents="none" style={[{width:24,height:24,alignItems:'center',justifyContent:'center',flexShrink:0},
     overlay&&{position:'absolute',right:5,bottom:5,borderRadius:12,backgroundColor:'#0009'}]}>
     {progress&&Array.from({length:48},(_,i)=><View key={i} style={{width:2,height:24,position:'absolute',transform:[{rotate:i*7.5+'deg'}]}}>

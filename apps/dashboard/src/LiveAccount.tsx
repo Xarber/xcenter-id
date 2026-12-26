@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {identityOrigin} from './service-domains.ts';
 import { AccountEntry } from '@authnjs/expo';
 import { openBrowserAsync } from 'expo-web-browser';
@@ -12,7 +13,7 @@ export default function LiveAccount() {
     setPending(true);
     setError('');
     try { await openBrowserAsync(new URL(mode,accountUrl).href); }
-    catch { setError('Could not open the X-Center ID account site.'); }
+    catch { setError(accountMessage('uiCouldNotOpenTheXCenterIDAccountSite',"Could not open the X-Center ID account site.")); }
     finally { setPending(false); }
   }
   return <AccountEntry onSignIn={() => { void open('signin'); }} onCreateAccount={() => { void open('signup'); }} pending={pending} error={error} />;

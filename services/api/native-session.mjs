@@ -13,7 +13,9 @@ export function openNativeSession(db) {
     CREATE TABLE IF NOT EXISTS native_codes(
       hash TEXT PRIMARY KEY,challenge TEXT NOT NULL,state TEXT NOT NULL,
       session TEXT NOT NULL REFERENCES account_sessions(hash) ON DELETE CASCADE,expires INTEGER NOT NULL
-    ) STRICT;`);
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS native_codes_session ON native_codes(session);
+    CREATE INDEX IF NOT EXISTS native_codes_expiry ON native_codes(expires);`);
   const codes = db.prepare('DELETE FROM native_codes WHERE hash=? AND challenge=? AND state=? AND expires>? RETURNING session');
   const store = db.prepare('INSERT INTO native_codes VALUES (?,?,?,?,?)');
   const clear = db.prepare('DELETE FROM native_codes WHERE expires<=?');

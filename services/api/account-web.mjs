@@ -1,6 +1,9 @@
 import {configuredProfileKey} from './account-metadata.mjs';
 import {mailboxHost,identityDomain} from './service-domains.mjs';
 import {createHostedDav} from './hosted-dav.mjs';
+import {hostedDavKey} from './dav-resources.mjs';
+import {emailDirectoryKey} from './email-directory.mjs';
+import {DirectoryBusy} from './directory-dashboard.mjs';
 import {createNativeApproval} from './native-approval.mjs';
 import {createAppApprovals} from './app-approval.mjs';
 import {createAccountApprovalRoute} from './account-approval.mjs';
@@ -11,6 +14,7 @@ import {createPeerJsGateway} from './peerjs-gateway.mjs';
 import {createAdminSearch} from './admin-search.mjs';
 import {nativeDeviceEntry} from './native-device.mjs';
 import {createPeerSignaling} from './peer-signaling.mjs';
+import {minuteBudget,requestAddress} from './request-budget.mjs';
 import {appConfiguration} from './application-configuration.mjs';
 import {isUsername} from './identity-profile.mjs';
 import {createConsentTest} from './velunivo-consent-preview.mjs';
@@ -39,7 +43,8 @@ import {
   createMobileUpdateRoutes,
   mobileUpdateNamespace
 } from './mobile-updates.mjs';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createDashboardAssets } from './dashboard-assets.mjs';
 import { join, resolve } from 'node:path';
 import { createAccountFiles } from './account-files.mjs';
 import { configureLyricsCatalog } from './lyrics-catalog.mjs';
@@ -76,7 +81,10 @@ if(mailConfig&&process.env.AUTHNJS_LOCAL_SMTP_HOST){
 const mailLimits=openMailLimits(join(process.env.AUTHNJS_DATA_DIR,'accounts.sqlite'),mailConfig?.externalLimits);
 let protectedVault;
 const approvals=createAppApprovals();
+const sourceAddress=requestAddress(process.env.AUTHNJS_TRUSTED_PROXY);
 const accounts = createAccounts({
+  directoryKey:emailDirectoryKey(mailConfig),
+  sourceAddress,
   resolveMailRecipient:address=>mail?.resolveRecipient(address),
   resolveDeviceCode:code=>accountApproval.codePath(code),
   outboundMail:createOutboundMail(mailConfig,{limits:mailLimits,
@@ -116,8 +124,9 @@ const accountApproval=createAccountApprovalRoute({approvals,accounts,origin});
 let nativeApproval;
 const state = process.env.AUTHNJS_DATA_DIR;
 const hostedDav=configuration&&!sandbox?createHostedDav({
+  sourceAddress,
   database:join(state,'accounts.sqlite'),
-  key:Buffer.from(hkdfSync('sha256',profileKey,'','xcenter.hosted-dav.v1',32)),
+  key:hostedDavKey(profileKey),
 }):null;
 const storageVolumes=parseStorageVolumes(process.env.AUTHNJS_STORAGE_VOLUMES);
 const friends = configuration ? openFriends(join(state,'accounts.sqlite'),accounts.available) : null;
@@ -215,7 +224,8 @@ if(sandbox&&process.env.AUTHNJS_PROTECTED_VAULT_PILOT==='1'){
       -Object.values(otherStorage(owner)).reduce((sum,value)=>sum+value,0),
   });
 }
-const vaultRoute=protectedVault&&protectedVaultRoute({vault:protectedVault,accounts});
+const vaultRoute=protectedVault&&protectedVaultRoute({vault:protectedVault,accounts,
+  authenticateApp:token=>provider?.dataAccess(token,{native:true})});
 if(applicationData)registry.attachStorage(join(state,'app-data.sqlite'));
 const configurationRoute=appConfiguration({accounts,registry,applicationData});
 provider = configuration ? createIdentityProvider({
@@ -315,13 +325,9 @@ const consentApi = provider && store ? createApiHandler({
   },
 }) : null;
 const oidcRoutes = /^\/(?:\.well-known\/openid-configuration|auth(?:\/[^/]+)?|device(?:\/[A-Za-z0-9_-]+)?|token|jwks|me|session\/end(?:\/[^/]+)?)$/;
-const types = new Map(Object.entries({
-  html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8',
-  webmanifest: 'application/manifest+json', json: 'application/json', png: 'image/png',
-  svg: 'image/svg+xml', css:'text/css; charset=utf-8', ttf: 'font/ttf', txt: 'text/plain',
-}));
+const serveDashboard=createDashboardAssets(root);
 
-const deviceVerificationAttempts=new Map();
+const admitDeviceVerification=minuteBudget({perSource:16,sources:2048});
 const developerLookupAttempts=new Map();
 const appFriendRoutes=provider&&friends&&createAppFriendRoutes({
   accounts,friends,authorize:provider.friendAccess,subject:provider.friendSubject,
@@ -362,7 +368,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     return;
   }
   const externalSample=sampleOrigins.has(forwardedOrigin)&&req.headers['x-forwarded-proto']==='https';
-  if((path==='/'&&req.method==='PROPFIND')||path.startsWith('/dav/')||path==='/.well-known/caldav'||path==='/.well-known/carddav'){
+  if((path==='/'&&(req.method==='PROPFIND'||req.method==='OPTIONS'))||path==='/dav'||path.startsWith('/dav/')||/^\/\.well-known\/(caldav|carddav)\/?$/.test(path)){
     if(!hostedDav||externalSample||forwardedOrigin!==origin||req.headers['x-forwarded-proto']!=='https'){
       return res.writeHead(404,{'Cache-Control':'no-store'}).end();
     }
@@ -557,6 +563,25 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     }).catch(()=>res.writeHead(422).end());
     return;
   }
+  async function sendDirectory(session,kind){
+    res.setHeader('Cache-Control','no-store');
+    try{
+      let data;
+      try{data=await hostedDav.dashboardJson(session.owner,kind,res);}
+      catch(error){
+        // A save already committed. Avoid a retry response and a second
+        // create if another edit overtook both asynchronous snapshots.
+        if(req.method!=='POST'||!(error instanceof DirectoryBusy)||res.destroyed||
+          accounts.current(req)?.owner!==session.owner)throw error;
+        data=JSON.stringify(hostedDav.dashboard(session.owner,kind));
+      }
+      if(res.destroyed||res.writableEnded)return;
+      if(accounts.current(req)?.owner!==session.owner)return res.writeHead(401).end();
+      res.writeHead(200,{'Content-Type':'application/json'}).end('{"items":'+data+'}');
+    }catch(error){
+      if(!res.destroyed&&!res.headersSent)res.writeHead(error instanceof DirectoryBusy?429:503,{'Retry-After':'2'}).end();
+    }
+  }
   if(hostedDav&&req.method==='POST'&&(path==='/account/calendar'||path==='/account/contacts')){
     const answer=(status,result)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(result));
     const session=accounts.current(req);
@@ -569,7 +594,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
       if(!allowed())return answer(401,{error:'Sign in again.'});
       const status=await hostedDav.saveDashboard(session.owner,kind,input,allowed);
       if(status>=400)return answer(status,{error:status===412?'Changed elsewhere. Refresh before editing.':'Unable to save. Check the fields or use a DAV client for complex entries.'});
-      return answer(200,{items:hostedDav.dashboard(session.owner,kind)});
+      return sendDirectory(session,kind);
     })().catch(()=>answer(422,{error:'Could not save this entry.'}));
     return;
   }
@@ -577,10 +602,8 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     const session=accounts.current(req);
     res.setHeader('Cache-Control','no-store');
     if(!session)return res.writeHead(401).end();
-    try{
-      const items=hostedDav.dashboard(session.owner,path.slice('/account/'.length));
-      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({items}));
-    }catch{return res.writeHead(503).end();}
+    void sendDirectory(session,path.slice('/account/'.length));
+    return;
   }
   if(davRoutes&&(path==='/account/dav-accounts'||path.startsWith('/account/dav-accounts/'))){
     void davRoutes(req,res,path).catch(()=>{
@@ -683,6 +706,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
       const unlinked = await provider.unlink(identity.owner,client);
       if(!unlinked && !accounts.isDisconnected(identity.owner,client))return answer(404,{error:'App is already unlinked.'});
       store?.revokeApp(identity.owner,client);applicationData?.revokeApp(identity.owner,client);davAccounts?.revokeClient(identity.owner,client);
+      protectedVault?.unlink(identity.owner,client);
       if(unlinked)notifyAppChange(identity.owner,client,'unlinked');
       return answer(200,{ok:true});
     })().catch(()=>answer(400,{error:'Could not unlink the app.'}));
@@ -823,15 +847,9 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
   if (provider && oidcRoutes.test(path)) {
     if(path==='/device'){
       if(req.method==='POST'||req.method==='GET'&&target.searchParams.has('code')){
-        // The service is loopback-only. The reverse proxy appends the actual peer last.
-        const peer=String(req.headers['x-forwarded-for']??req.socket.remoteAddress).split(',').at(-1).trim();
-        const minute=Math.floor(Date.now()/60_000);
-        for(const [key,value] of deviceVerificationAttempts)if(value.minute!==minute)deviceVerificationAttempts.delete(key);
-        const previous=deviceVerificationAttempts.get(peer);
-        if((previous?.count??0)>=16||!previous&&deviceVerificationAttempts.size>=2048){
+        if(!admitDeviceVerification(sourceAddress(req))){
           return res.writeHead(429,{'Cache-Control':'no-store','Retry-After':'60'}).end('Try again in a minute.');
         }
-        deviceVerificationAttempts.set(peer,{minute,count:(previous?.count??0)+1});
       }
       if(req.method==='GET'){
         const code=target.searchParams.get('code')?.toUpperCase();
@@ -873,25 +891,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
   if(path==='/docs'&&req.method==='GET'){
     res.writeHead(308,{Location:'/docs/sdk'+target.search}).end();return;
   }
-  const webPages = new Set(['/passkey-cleanup','/mail-clients','/changelog','/docs','/docs/encryption','/','/signin','/signup','/native-session','/dashboard','/profile','/profile/visibility','/profile/username','/profile/developer','/security','/permissions','/settings','/developer','/apps','/devices','/storage','/files','/friends','/items','/calendar','/contacts','/mail','/admin','/support','/reauth','/offline-downloads']);
-  const relative = /^\/apps\/[A-Za-z0-9_-]{1,100}\/backups$/.test(path) || webPages.has(path)||/^\/docs\/sdk(?:\/[a-z0-9-]{1,60})?$/.test(path)||/^\/changelog\/(?:authnjs-)?\d+\.\d+\.\d+$/.test(path)||/^\/developer\/storage\/[0-9a-f-]{36}$/.test(path)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(path)||
-    /^\/(?:mail\/[0-9a-f-]{36}|admin\/users\/[a-z0-9._-]{3,24})$/.test(path) ? 'index.html' : path.slice(1);
-  const valid = /^(?:index\.html|offline\.html|revision\.txt|manifest\.webmanifest|service-worker\.js|authnjs-[\w-]+\.(?:svg|png)|(?:_expo|assets)\/[\w@./-]+)$/.test(relative);
-  if (!valid || relative.split('/').some((part) => part === '.' || part === '..') ||
-      (req.method !== 'GET' && req.method !== 'HEAD')) {
-    res.writeHead(404).end();
-    return;
-  }
-  const file = join(root, relative);
-  const stat = statSync(file, { throwIfNoEntry: false });
-  if (!stat?.isFile()) { res.writeHead(404).end(); return; }
-  res.writeHead(200, {
-    'Content-Type': types.get(file.split('.').at(-1)) ?? 'application/octet-stream',
-    'Content-Length': stat.size, 'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': /^(?:assets|_expo)\//.test(relative) ? 'public, max-age=31536000, immutable' : 'no-cache',
-  });
-  if (req.method === 'HEAD') res.end();
-  else createReadStream(file).on('error', () => res.destroy()).pipe(res);
+  serveDashboard(req,res,path);
 });
 peerjsGateway.attach(accountServer);
 accountServer.listen(8080, '0.0.0.0');

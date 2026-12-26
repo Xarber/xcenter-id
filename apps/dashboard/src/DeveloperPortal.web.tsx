@@ -8,7 +8,7 @@ import CopyButton from './CopyButton.web';
 import DeveloperAppAccess from './DeveloperAppAccess.web';
 import {confirmIdentity} from './Reauthenticate.web';
 import {api} from './web-account';
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import TrustBadges from './TrustBadges.web';
 import { ArrowLeft, Braces, ChevronRight, Database, Grid2X2, ImagePlus, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -27,14 +27,14 @@ function PeerSettings({registration}:{registration:string}){
     const controller=new AbortController();
     requests.current=controller;
     void developerApi(path,undefined,'GET',controller.signal).then(value=>{if(!controller.signal.aborted)setPolicy(value);})
-      .catch(error=>{if(!controller.signal.aborted)setFeedback(error.message);});
+      .catch(error=>{if(!controller.signal.aborted)setFeedback(localizedProblem(error.message));});
     return ()=>{controller.abort();};
   },[path]);
   async function save(change:{enabled:boolean;discovery:boolean}){
     setBusy(true);setFeedback('');
     const signal=requests.current?.signal;
     try{const saved=await developerApi(path,change,'POST',signal);if(!signal?.aborted)setPolicy(saved);}
-    catch(error){if(!signal?.aborted)setFeedback(error instanceof Error?error.message:accountMessage('dpPeerSaveFailed','Could not save peer settings.'));}
+    catch(error){if(!signal?.aborted)setFeedback(error instanceof Error?localizedProblem(error.message):accountMessage('dpPeerSaveFailed','Could not save peer settings.'));}
     finally{if(!signal?.aborted)setBusy(false);}
   }
   return <section className="xc-card xc-pad xc-stack">
@@ -69,7 +69,7 @@ function SandboxAppEvents({id}:{id:string}){
       void fetch('/account/developer/apps/'+encodeURIComponent(id)+'/sandbox-events',{cache:'no-store'}).then(async response=>{
         if(!response.ok)throw new Error('Could not load test requests.');
         setEvents((await response.json()).events);
-      }).catch(error=>setStatus(error.message));
+      }).catch(error=>setStatus(localizedProblem(error.message)));
     }}>{events?accountMessage('nfRefreshRequests','Refresh requests'):accountMessage('dpShowRequests','Show requests')}</button>
     {events?.length===0&&<p>{accountMessage('dpNoTestRequests','No recent test requests.')}</p>}
     {!!events?.length&&<ul>{events.map((item,index)=><li key={item.created+'-'+index}>{item.event} · {new Date(item.created).toLocaleString()}</li>)}</ul>}
@@ -99,7 +99,7 @@ export default function DeveloperPortal({back}:{back:()=>void}){
     const id=new URLSearchParams(location.search).get('app');
     const restored=available.find(app=>app.id===id);
     if(restored)edit(restored);
-  }).catch(error=>setNotice(error.message));},[]);
+  }).catch(error=>setNotice(localizedProblem(error.message)));},[]);
   function edit(item:AppRegistration|'create'|null){
     setSelection(item);setShowConfiguration(false);setDeleteConfirm(false);setNotice('');setSecret(null);
     setRequirements(item&&item!=='create'?permissionDraft(item.requirements):optionalClaims);
@@ -107,7 +107,7 @@ export default function DeveloperPortal({back}:{back:()=>void}){
   }
   function work(job:()=>Promise<void>){
     setBusy(true);setNotice('');
-    void job().catch(error=>setNotice(error instanceof Error?error.message:accountMessage('fiActionFailed','Could not complete this action.'))).finally(()=>setBusy(false));
+    void job().catch(error=>setNotice(error instanceof Error?localizedProblem(error.message):accountMessage('fiActionFailed','Could not complete this action.'))).finally(()=>setBusy(false));
   }
   function save(){
     work(async()=>{
@@ -138,7 +138,7 @@ export default function DeveloperPortal({back}:{back:()=>void}){
   const restrictedEmail=existing?.status==='active'&&existing.verified&&appEmailRestrictions.some(([key])=>requirements[key]);
   if(existing&&showConfiguration)return <AppConfiguration key={existing.id} id={existing.id} back={()=>{
     setShowConfiguration(false);
-    void load().then(items=>{const app=items.find(item=>item.id===existing.id);if(app)edit(app);}).catch(error=>setNotice(error.message));
+    void load().then(items=>{const app=items.find(item=>item.id===existing.id);if(app)edit(app);}).catch(error=>setNotice(localizedProblem(error.message)));
   }}/>;
   return <div key={existing?.id??'create-app'} className="xc-stack">
     <button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>{history.replaceState(history.state,'','/developer');edit(null);}} disabled={busy}><ArrowLeft size={16}/> {accountMessage('dpRegisteredApps','Registered apps')}</button>

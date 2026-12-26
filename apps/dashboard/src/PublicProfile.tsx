@@ -1,3 +1,4 @@
+import {accountMessage,localizedProblem} from './account-locale';
 import {useEffect,useState} from 'react';
 import {Pressable,Switch,Text,View} from 'react-native';
 import {nativeRequest} from './native-account';
@@ -16,7 +17,7 @@ export default function PublicProfile({token,colors,close}:{
     const request=new AbortController();
     void nativeRequest('profile/visibility',token,undefined,'GET',request.signal)
       .then(result=>{if(!request.signal.aborted)setFields(result.fields);})
-      .catch(error=>{if(!request.signal.aborted)setStatus(error.message);});
+      .catch(error=>{if(!request.signal.aborted)setStatus(localizedProblem(error.message));});
     return ()=>request.abort();
   },[token]);
   async function save(){
@@ -26,11 +27,11 @@ export default function PublicProfile({token,colors,close}:{
     try{
       await nativeRequest('profile/visibility',token,{fields});
       close();
-    }catch(error){setStatus(error instanceof Error?error.message:'Could not save visibility.');}
+    }catch(error){setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotSaveVisibility',"Could not save visibility."));}
     finally{setSaving(false);}
   }
   return <View style={{gap:12}}>
-    <Text style={{color:colors.muted}}>These fields can be read by anyone. Email and birthday remain private.</Text>
+    <Text style={{color:colors.muted}}>{accountMessage('uiPublicPrivacySummary',"These fields can be read by anyone. Email and birthday remain private.")}</Text>
     {fields&&options.map(([field,label])=><View key={field} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}>
       <Text style={{color:colors.ink}}>{label}</Text>
       <Switch accessibilityLabel={label} disabled={saving} value={fields.includes(field)} onValueChange={checked=>{
@@ -43,7 +44,7 @@ export default function PublicProfile({token,colors,close}:{
     </View>)}
     <Pressable accessibilityRole="button" disabled={!fields||saving} onPress={()=>void save()}
       style={{minHeight:44,padding:12,backgroundColor:colors.soft,borderRadius:10}}>
-      <Text style={{color:colors.accent}}>{saving?'Saving…':'Save visibility'}</Text>
+      <Text style={{color:colors.accent}}>{saving?accountMessage('lvSaving',"Saving…"):accountMessage('uiSaveVisibility',"Save visibility")}</Text>
     </Pressable>
     {status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}
   </View>;

@@ -1,11 +1,10 @@
+import {reserveRender,busyRender} from './render-capacity.mjs';
 import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
 import {lyricsLimit,openLyrics,parseLyrics} from './music-lyrics.mjs';
 import {exportLibraryArchive,importLibraryArchive,libraryArchiveEntries,libraryArchiveLimit} from './library-archive.mjs';
-import {renderModel} from './textured-model.mjs';
-import {modelPreviewLimit} from './model-library.mjs';
-import {wordPreview,officePreviewLimit,presentationPreview,workbookPreview} from './office-library.mjs';
-import {vectorLimit,vectorPreview} from './vector-library.mjs';
+import {wordPreview} from './office-library.mjs';
+import {documentRequest,renderDocument,supportsDocument} from './document-renderer.mjs';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { statfsSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -13,8 +12,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {fileName as nameOf, readFileInput as readInput, fileDownloadHeaders} from './file-input.mjs';
-import {appendTransferChunk, openFileTransfers,uploadChunkSize } from './file-transfers.mjs';
+import {appendTransferChunk, authorizedChunks, mediaHeaders, mediaRange, openFileTransfers, uploadChunkSize} from './file-transfers.mjs';
 import {openFileDigests} from './file-digests.mjs';
+import {fileRevision,openUserFileIndex} from './user-file-index.mjs';
+import {setImmediate as yieldToIO} from 'node:timers/promises';
 import {openSecureFolders} from './secure-folders.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
 import {photoRendition} from './photo-rendition.mjs';
@@ -30,7 +31,7 @@ import {createFinderAccess} from './finder-access.mjs';
 const fileLimit = 2 * 1024 * 1024;
 const storageLimit = 10 * 1024 * 1024;
 const fileId = /^[0-9a-f]{8}-[0-9a-f-]{27}$/;
-export function createAccountFiles({ database, key, accounts, origin, friends, usage = () => ({}), appContainers = () => [], fileAccess, lyricsCatalog, secureFoldersEnabled=()=>true }) {
+export function createAccountFiles({ database, key, accounts, origin, friends, usage = () => ({}), appContainers = () => [], fileAccess, lyricsCatalog, secureFoldersEnabled=()=>true, diskStats=statfsSync }) {
   if (!key || key.length !== 32) return null;
   const db = new DatabaseSync(database);
   db.exec(`PRAGMA busy_timeout = 3000; PRAGMA foreign_keys = ON;
@@ -67,7 +68,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     session TEXT NOT NULL,
     expires INTEGER NOT NULL,
     UNIQUE(owner,session)
-  ) STRICT`);
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS share_upload_expiry ON share_upload_grants(expires);`);
 
   const shareUploadGrant=db.prepare(
     'SELECT * FROM share_upload_grants WHERE digest=?'
@@ -97,12 +99,12 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     clearFolderShares.run(owner,JSON.stringify(subtree.all(owner,folder,owner).map(row=>row.id)))});
   const transfers=openFileTransfers(db,key);
   const lyrics=openLyrics(db,key);
-  const digests=openFileDigests(db,key,'user_files');
   const hasDiskRoom=()=>{
     if(database===':memory:')return true;
-    try{const status=statfsSync(dirname(database));return status.bavail*status.bsize>=256*1024**2;}
+    try{const status=diskStats(dirname(database));return status.bavail*status.bsize>=256*1024**2;}
     catch{return false;}
   };
+  const digests=openFileDigests(db,key,'user_files',hasDiskRoom);
   const subtree=db.prepare(`WITH RECURSIVE tree(id,depth) AS (
     SELECT id,1 FROM user_folders WHERE owner=? AND id=? UNION ALL
     SELECT f.id,t.depth+1 FROM user_folders f JOIN tree t ON f.parent=t.id WHERE f.owner=? AND t.depth<8
@@ -163,7 +165,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   const activeShare=share=>friends?.linked(share.owner,share.recipient)===share.friendship;
   const aad = (owner,id,size) => Buffer.from(JSON.stringify(['authnjs.file.v1',owner,id,size]));
   function unpack(row, includeFile) {
-    const envelope = Buffer.from(row.envelope);
+    const envelope = Buffer.from(row.envelope.buffer,row.envelope.byteOffset,row.envelope.byteLength);
     const cipher = createDecipheriv('aes-256-gcm',key,envelope.subarray(0,12));
     cipher.setAAD(aad(row.owner,row.id,row.size));
     cipher.setAuthTag(envelope.subarray(12,28));
@@ -303,6 +305,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     throw error;
   }
 
+  const fileIndex=openUserFileIndex(db,key,hasDiskRoom);
   const getLibraryFavorite=db.prepare(`
     SELECT 1 FROM user_library_favorites
     WHERE owner=? AND library=? AND file=? AND kind=?
@@ -365,24 +368,37 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const transfer=transfers.byId.get(row.owner,row.id);
     return transfer?.committed?transfers.read(transfer).next().value:unpack(row,true).data;
   }
-  let previewCount=0;
+  // Capture the original folder as well as the encrypted revision before a request waits.
+  function watchFile(row){
+    const original=revision(row);
+    return ()=>{
+      const current=select.get(row.owner,row.id);
+      return !!current&&revision(current)===original;
+    };
+  }
+  async function renderSource(row,res){
+    const transfer=transfers.byId.get(row.owner,row.id);
+    return transfer?.committed?transfers.readForRendering(transfer,res):unpack(row,true).data;
+  }
+  const previewBusy=res=>busyRender(res,(status,data)=>json(res,status,data));
   async function photoPreview(res,row,authorized,guard,full=false){
-    const type=mediaType(firstBytes(row),unpack(row,false).name);
-    if(row.size>(type?.startsWith('video/')?128:32)*1024*1024||previewCount>=2)return json(res,422,{error:'Photo preview unavailable.'});
-    previewCount++;
+    if(row.size>128*1024**2)return json(res,422,{error:'Photo preview unavailable.'});
+    const unchanged=watchFile(row);
+    const release=await reserveRender(row,res);
+    if(!release)return previewBusy(res);
     try{
-      const transfer=transfers.byId.get(row.owner,row.id);
-      const original=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+      if(!await authorized()||guard()||!unchanged())return json(res,404,{error:'Photo unavailable.'});
+      const type=mediaType(firstBytes(row),unpack(row,false).name);
       const video=type?.startsWith('video/');
+      if(!video&&row.size>32*1024**2)return json(res,422,{error:'Photo preview unavailable.'});
+      const original=await renderSource(row,res);
       const result=video?await processMedia(original,{kind:'preview',full},type):null;
       const content=result?.bytes??await photoRendition(original,full);
-      const current=select.get(row.owner,row.id);
-      if(!await authorized()||guard()||!current||revision(current)!==revision(row))return json(res,404,{error:'Photo unavailable.'});
       const details=video?{duration:result.duration,mediaType:type}:full?await photoMetadata(original):{};
-      if(!await authorized()||guard()||!select.get(row.owner,row.id)||revision(select.get(row.owner,row.id))!==revision(row))return json(res,404,{error:'Photo unavailable.'});
+      if(!await authorized()||guard()||!unchanged())return json(res,404,{error:'Photo unavailable.'});
       return json(res,200,{preview:content.toString('base64'),...details});
     }catch{return json(res,422,{error:'Photo preview unavailable.'});}
-    finally{previewCount--;}
+    finally{release();}
   }
   function trailRows(owner,id) {
     const ancestors=[];
@@ -406,15 +422,28 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     res.end(JSON.stringify(result));
   }
 
-  async function describe(owner,id) {
+  const unchangedFile=db.prepare('SELECT 1 FROM user_files WHERE owner=? AND id=? AND size=? AND created=? AND envelope=?');
+  async function describe(owner,id,folder=undefined,transient) {
     const row=select.get(owner,id);
     if(!row)return null;
     const transfer=transfers.byId.get(owner,id);
-    const getCurrent=()=>select.get(owner,id);
-    const sameContent=()=>{const current=getCurrent();return current&&current.size===row.size&&Buffer.from(current.envelope).equals(Buffer.from(row.envelope));};
-    const sha256=await digests.get(row,()=>transfer?.committed?transfers.read(transfer):[unpack(row,true).data],sameContent);
-    const current=getCurrent();
-    return current&&sha256&&sameContent()?{...unpack(current,false),sha256}:null;
+    const sameContent=()=>!!unchangedFile.get(owner,id,row.size,row.created,row.envelope);
+    const {data,...entry}=unpack(row,!transfer?.committed);
+    let first=data;
+    function* contents(){
+      if(!transfer?.committed){yield data;return;}
+      for(const chunk of transfers.read(transfer)){
+        first??=chunk;
+        yield chunk;
+      }
+    }
+    const sha256=await digests.get(row,contents,sameContent);
+    if(!sha256||!sameContent())return null;
+    if(folder!==undefined){
+      const libraryKind=detectLibraryFile(first??firstBytes(row),entry.name)?.kind??null;
+      fileIndex.save(row,folder,{name:entry.name,sha256,libraryKind,revision:fileRevision(row,folder)},transient);
+    }
+    return {...entry,sha256};
   }
 
   async function describeShares(shares,direction){
@@ -433,17 +462,16 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     return entries.filter(({share})=>activeShare(share)&&!protectedFile(share.owner,share.file)&&shareById.get(share.recipient,share.id)).map(({entry})=>entry);
   }
 
-  async function download(res,row) {
+  async function download(res,row,allowed) {
     const transfer=transfers.byId.get(row.owner,row.id);
     const file=unpack(row,!transfer?.committed);
     res.writeHead(200,fileDownloadHeaders(file.name,row.size));
     if(transfer?.committed){
-      try{await pipeline(Readable.from(transfers.read(transfer)),res);}
+      try{await pipeline(Readable.from(authorizedChunks(transfers.read(transfer),allowed)),res);}
       catch{res.destroy();}
     }else res.end(file.data);
   }
 
-  let audioMetadataCount=0;
 
   async function audioPreviewMetadata(res,row,authorized,guard,lyricsOnly=false,catalogMode=false){
     const detected=detectLibraryFile(
@@ -459,20 +487,15 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(row.size>audioMetadataLimit)
       return json(res,200,lyricsOnly?{lyrics:null}:{});
 
-    if(audioMetadataCount>=1)
-      return json(res,429,{error:'Audio metadata is temporarily busy.'});
-
-    audioMetadataCount++;
+    const unchanged=watchFile(row);
+    const release=await reserveRender(row,res);
+    if(!release)return previewBusy(res);
 
     try{
-      if(!await authorized()||guard())
+      if(!await authorized()||guard()||!unchanged())
         return json(res,404,{error:'File unavailable.'});
 
-      const transfer=transfers.byId.get(row.owner,row.id);
-
-      const original=transfer?.committed
-        ?Buffer.concat([...transfers.read(transfer)])
-        :unpack(row,true).data;
+      const original=await renderSource(row,res);
 
       const metadata=await readAudioMetadata(
         original,
@@ -481,19 +504,14 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         lyricsOnly
       ).catch(()=>({}));
 
-      const current=select.get(row.owner,row.id);
-
-      if(!await authorized()||
-         guard()||
-         !current||
-         revision(current)!==revision(row))
+      release();
+      if(!await authorized()||guard()||!unchanged())
         return json(res,404,{error:'File unavailable.'});
 
       if(catalogMode){
         try{
           const document=await lyricsCatalog.lookup(metadata);
-          const latest=select.get(row.owner,row.id);
-          if(!await authorized()||guard()||protectedFile(row.owner,row.id)||!latest||revision(latest)!==revision(row))
+          if(!await authorized()||guard()||protectedFile(row.owner,row.id)||!unchanged())
             return json(res,404,{error:'File unavailable.'});
           return json(res,200,{lyrics:document,catalog});
         }catch{return json(res,503,{error:'Lyrics catalog temporarily unavailable.'});}
@@ -507,7 +525,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       }
       return json(res,200,metadata);
     }finally{
-      audioMetadataCount--;
+      release();
     }
   }
 
@@ -561,7 +579,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
   }
 
-  function videoForAirplay(owner,id){
+  function airplayCandidate(owner,id){
     const row=select.get(owner,id);
 
     if(!row||protectedFile(owner,id))
@@ -570,7 +588,12 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(folderKindOf(
       owner,folderForFile.get(id)?.folder
     )!=='photos')return null;
+    return row;
+  }
 
+  function videoForAirplay(owner,id){
+    const row=airplayCandidate(owner,id);
+    if(!row)return null;
     const detected=detectLibraryFile(
       firstBytes(row),
       unpack(row,false).name
@@ -609,7 +632,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
            grant.owner,grant.session
          ))return false;
 
-      const current=videoForAirplay(
+      const current=airplayCandidate(
         grant.owner,grant.id
       );
 
@@ -637,7 +660,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       await streamMedia(
         req,res,row,
         authorized,
-        ()=>!authorized()
+        ()=>false
       );
     }finally{
       grant.active--;
@@ -645,40 +668,25 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
   }
 
-  async function streamMedia(req,res,row,authorized,guard){
-    const detected=detectLibraryFile(firstBytes(row),unpack(row,false).name);
+  async function streamMedia(req,res,row,authorized,guard,identified){
+    const detected=identified??detectLibraryFile(firstBytes(row),unpack(row,false).name);
     const type=detected?.mime;
     if(!detected||(!['music','recordings','pdfs'].includes(detected.kind)&&!(detected.kind==='photos'&&(type?.startsWith('video/')||type==='image/gif')))){
       return json(res,415,{error:'Media playback unavailable.'});
     }
-    let start=0,end=row.size-1,status=200;
-    if(req.headers.range){
-      const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
-      if(match&&(match[1]||match[2])){
-        start=match[1]?Number(match[1]):Math.max(0,row.size-Number(match[2]));
-        end=match[1]&&match[2]?Math.min(row.size-1,Number(match[2])):row.size-1;
-      }
-      if(!match||!(match[1]||match[2])||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=row.size||end<start){
-        res.writeHead(416,{'Content-Range':'bytes */'+row.size,'Cache-Control':'no-store'});return res.end();
-      }
-      status=206;
+    const range=mediaRange(req.headers.range,row.size);
+    if(!range){
+      res.writeHead(416,{'Content-Range':'bytes */'+row.size,'Cache-Control':'no-store'});return res.end();
     }
-    if(!await authorized()||guard())return json(res,404,{error:'Media unavailable.'});
-    res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(status===206?{'Content-Range':`bytes ${start}-${end}/${row.size}`}:{})});
+    const allowed=async()=>await authorized()&&!guard();
+    if(!await allowed())return json(res,404,{error:'Media unavailable.'});
+    res.writeHead(range.status,{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...mediaHeaders(type,row.size,range)});
     if(req.method==='HEAD')return res.end();
 
     const transfer=transfers.byId.get(row.owner,row.id);
-    const chunks=transfer?.committed?transfers.read(transfer):[unpack(row,true).data];
-    async function* slice(){
-      let offset=0;
-      for(const chunk of chunks){
-        if(!await authorized()||guard())throw Error('Media access changed.');
-        const next=offset+chunk.length;
-        if(next>start&&offset<=end)yield chunk.subarray(Math.max(0,start-offset),Math.min(chunk.length,end-offset+1));
-        offset=next;if(offset>end)break;
-      }
-    }
-    try{await pipeline(Readable.from(slice()),res);}catch{res.destroy();}
+    const chunks=transfer?.committed?transfers.read(transfer,range.start,range.end)
+      :[unpack(row,true).data.subarray(range.start,range.end)];
+    try{await pipeline(Readable.from(authorizedChunks(chunks,allowed)),res);}catch{res.destroy();}
   }
 
   function transaction(work){
@@ -696,7 +704,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     return folder===null?[]:typeof folder==='string'&&fileId.test(folder)?ancestry(owner,folder):null;
   }
   const finder=createFinderAccess({secure,accounts,trail:ancestry,folderName:(owner,id)=>unpack(folderById.get(owner,id),false).name});
-  const revision=row=>createHash('sha256').update(row.envelope).update(JSON.stringify(row.parent??folderForFile.get(row.id)?.folder??null)).digest('hex');
+  const revision=row=>fileRevision(row,row.parent??folderForFile.get(row.id)?.folder??null);
   function matching(owner,folder,name,except,mount){
     const folded=name.normalize('NFC').toLowerCase();
     return [...children.all(owner,folder),...forFolder.all(owner,folder).map(({id})=>select.get(owner,id))]
@@ -1370,7 +1378,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       try{
         const input=await readInput(req,32768);
         if(!input||typeof input!=='object'||!await stillAuthorized())return json(res,403,{error:'Sign in again.'});
-        const result=await secure.handle(req,identity,secureAction,input,folder=>ancestry(owner,folder));
+        const result=await secure.handle(req,identity,secureAction,input,folder=>ancestry(owner,folder),
+          ()=>!req.aborted&&!res.destroyed&&(secureAction!=='configure'||secureFoldersEnabled()));
         return json(res,200,{...result,...(accounts.credentialCleanup?.(result.folderCredentials)??{})});
       }catch(error){if(!error.status)throw error;return json(res,error.status,{error:error.message});}
     }
@@ -1399,7 +1408,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const share=shareById.get(owner,shareId);
         const row=share&&activeShare(share)&&!protectedFile(share.owner,share.file)&&select.get(share.owner,share.file);
         if(!row)return json(res,404,{error:'Shared file unavailable.'});
-        if(!metadata)return download(res,row);
+        if(!metadata)return download(res,row,async()=>await stillAuthorized()&&activeShare(share)&&
+          !protectedFile(share.owner,share.file)&&!!shareById.get(owner,shareId));
         const entry=await describe(share.owner,share.file);
         if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
         if(!entry||!activeShare(share)||protectedFile(share.owner,share.file)||!shareById.get(owner,shareId))return json(res,404,{error:'Shared file unavailable.'});
@@ -1588,21 +1598,30 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const denied=guardFolder(location,true,true);
         if(denied)return json(res,denied.status,denied);
         const folder=location||null;
-        const folderKind=folder?folderKindOf(owner,folder):null;
-        const files=[];
-        for(const {id} of forFolder.all(owner,folder)){
-          const entry=await describe(owner,id);
-          if(!entry)continue;
-          const row=select.get(owner,id);
-          const libraryKind=!mount&&!finderView&&!delegated?detectLibraryFile(firstBytes(row),entry.name)?.kind??null:undefined;
-          const favorite=supportsLibraryFavorites(folderKind)&&!!getLibraryFavorite.get(owner,folder,id,folderKind);
-          files.push(mount?{...entry,revision:revision(row)}:{
-            ...entry,...(!finderView?{favorite}:{}),...(libraryKind!==undefined?{libraryKind}:{})
-          });
+        let files,folderKind;
+        for(let attempt=0;attempt<3&&!files;attempt++){
+          const transient=new Map();
+          let bytes=0,processed=0;
+          for(const {id} of fileIndex.missing(owner,folder)){
+            const entry=await describe(owner,id,folder,transient);
+            bytes+=entry?.size??0;
+            if(++processed%64===0||bytes>=8*1024*1024){
+              await yieldToIO();
+              bytes=0;
+              if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
+              const deniedNow=guardFolder(location,true);
+              if(deniedNow)return json(res,deniedNow.status,deniedNow);
+            }
+          }
+          if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
+          const deniedAfter=guardFolder(location,true,true);
+          if(deniedAfter)return json(res,deniedAfter.status,deniedAfter);
+          folderKind=folder?folderKindOf(owner,folder):null;
+          // One final owner + exact folder query reads only current members,
+          // after checking the whole folder chain. No per-file async gap.
+          files=fileIndex.list(owner,folder,supportsLibraryFavorites(folderKind)?folderKind:null,{mount,finderView,delegated,transient});
         }
-        if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
-        const deniedAfter=guardFolder(location,true,true);
-        if(deniedAfter)return json(res,deniedAfter.status,deniedAfter);
+        if(!files)return json(res,503,{error:'Folder changed during listing. Please retry.'});
         const excludeProtected=Number(delegated||finderView||offlineIndex||!!mount);
         const sizes=new Map(folderSizes.all(owner,folder,excludeProtected,owner,excludeProtected,owner).map(row=>[row.root,row.size]));
         const folderItems=children.all(owner,folder).filter(visibleFolder).map(row=>({...folderEntry(row),size:sizes.get(row.id)??0,...(mount?{revision:revision(row)}:{})}));
@@ -1614,7 +1633,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           if(convError)breadcrumbs[breadcrumbs.length-1]={...breadcrumbs.at(-1),convertError:convError};
         }
         const listing={
-          files:files.filter(entry=>(folderForFile.get(entry.id)?.folder??null)===folder&&!guardFile(entry.id)),
+          files,
           folders:folderItems,
           breadcrumbs,
         };
@@ -1630,6 +1649,17 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       }
       if(!delegated&&path==='/account/files/destinations')return json(res,200,{folders:directory.all(owner)
         .filter(row=>!guardFolder(row.id)).map(row=>({...folderEntry(row),parent:row.parent}))});
+      if(individual&&metadata&&[...query.keys()].every(name=>name==='metadata')){
+        if(guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
+        const transient=new Map();
+        if(!fileIndex.item(owner,id))await describe(owner,id,folderForFile.get(id)?.folder??null,transient);
+        if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
+        const entry=fileIndex.item(owner,id,transient);
+        if(!entry||guardFile(id))return json(res,404,{error:'File unavailable.'});
+        const folder=folderForFile.get(id)?.folder;
+        const kind=folderKindOf(owner,folder);
+        return json(res,200,{...entry,favorite:supportsLibraryFavorites(kind)&&!!getLibraryFavorite.get(owner,folder,id,kind)});
+      }
       const row=individual&&select.get(owner,id);
       if(!row||guardFile(id,false,true))return json(res,404,{error:'File unavailable.'});
       if(query.get('thumbnail')==='1'){
@@ -1637,26 +1667,29 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(delegated||mount||finderView||!isLibraryKind(kind)||kind==='library'||row.size>16*1024*1024||
           !['pdfs','music','recordings','code','notes','models','zip','vector','presentations','spreadsheets','apps'].includes(kind))
           return json(res,404,{error:'No thumbnail.'});
-        if(previewCount>=2)return json(res,429,{error:'Preview busy.'});
-        previewCount++;
+        const unchanged=watchFile(row);
+        const release=await reserveRender(row,res);
+        if(!release)return previewBusy(res);
         try{
+          if(!await stillAuthorized()||guardFile(id)||!unchanged())return json(res,404,{error:'No thumbnail.'});
           const name=unpack(row,false).name;
           const detected=detectLibraryFile(firstBytes(row),name,kind);
           if(detected?.kind!==kind)return json(res,404,{error:'No thumbnail.'});
-          const transfer=transfers.byId.get(owner,id);
-          const data=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
-          const image=await thumbnail(data,name,kind,detected.mime);
-          const current=select.get(owner,id);
-          if(!image||!current||revision(current)!==revision(row)||!await stillAuthorized()||guardFile(id)||
+          const data=await renderSource(row,res);
+          const image=supportsDocument(kind)?await renderDocument(data,{kind,name,thumb:true,mime:detected.mime},res):
+            await thumbnail(data,name,kind,detected.mime);
+          if(!image||!await stillAuthorized()||guardFile(id)||!unchanged()||
             folderKindOf(owner,folderForFile.get(id)?.folder)!==kind)
             return json(res,404,{error:'No thumbnail.'});
           return json(res,200,{preview:image.toString('base64')});
         }catch{return json(res,422,{error:'Thumbnail unavailable.'});}
-        finally{previewCount--;}
+        finally{release();}
       }
       const previewRequested=['preview','text','document','vector','appInfo','zip','audioMetadata','lyrics','media'].some(key=>query.has(key));
-      const parentKind=folderKindOf(owner,folderForFile.get(id)?.folder)??
-        (!delegated&&!mount&&!finderView&&previewRequested?detectLibraryFile(firstBytes(row),unpack(row,false).name)?.kind:null);
+      const libraryKind=folderKindOf(owner,folderForFile.get(id)?.folder);
+      const identified=!libraryKind&&!delegated&&!mount&&!finderView&&previewRequested
+        ?detectLibraryFile(firstBytes(row),unpack(row,false).name):null;
+      const parentKind=libraryKind??identified?.kind??null;
       const offlineDescriptor=query.get('offlineDescriptor');
       if(!delegated&&!mount&&!finderView&&['1','2'].includes(offlineDescriptor)){
         if(protectedFile(owner,id))return json(res,404,{error:'This file is unavailable for managed offline storage.'});
@@ -1680,32 +1713,23 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       }
       if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&parentKind==='photos')return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
       if(!delegated&&!mount&&!finderView&&query.get('text')==='1'&&supportsLibraryText(parentKind,unpack(row,false).name))return textPreview(res,row,stillAuthorized,()=>guardFile(id),parentKind);
-      if(!delegated&&!mount&&!finderView&&query.get('document')==='1'&&['spreadsheets','presentations','models'].includes(parentKind)){
-        if(row.size>(parentKind==='models'?modelPreviewLimit:officePreviewLimit))return json(res,422,{error:'This file exceeds the preview limit.'});
+      const doc=!delegated&&!mount&&!finderView&&documentRequest(query,parentKind);
+      if(doc){
+        if(row.size>doc.limit)return json(res,422,{error:doc.tooLarge});
+        const unchanged=watchFile(row);
+        const permitted=async()=>await stillAuthorized()&&!guardFile(id)&&unchanged()&&
+          folderKindOf(owner,folderForFile.get(id)?.folder)===libraryKind;
+        const release=await reserveRender(row,res);
+        if(!release)return previewBusy(res);
         try{
-          const transfer=transfers.byId.get(row.owner,id);
-          const content=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
-          const page=Number(query.get('page')??0);
-          const filename=unpack(row,false).name;
-          const data=parentKind==='models'?await renderModel(content,filename):
-            parentKind==='spreadsheets'?workbookPreview(content,filename,page):await presentationPreview(content,page,filename);
-          if(!await stillAuthorized()||guardFile(id))return json(res,404,{error:'File unavailable.'});
-          const current=select.get(owner,id);
-          if(!current||revision(current)!==revision(row))return json(res,404,{error:'File unavailable.'});
+          if(!await permitted())return json(res,404,{error:'File unavailable.'});
+          const content=await renderSource(row,res);
+          if(res.destroyed||res.writableEnded)return;
+          const data=await renderDocument(content,{...doc.options,name:unpack(row,false).name},res);
+          if(!await permitted())return json(res,404,{error:'File unavailable.'});
           return json(res,200,data);
-        }catch{return json(res,422,{error:'This document cannot be previewed. Use Download to open the original.'});}
-      }
-      if(!delegated&&!mount&&!finderView&&query.get('vector')==='1'&&parentKind==='vector'){
-        if(row.size>vectorLimit)return json(res,422,{error:'Vector preview is limited to 1 MB.'});
-        try{
-          const transfer=transfers.byId.get(row.owner,row.id);
-          const content=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
-          const preview=await vectorPreview(content,query.get('raster')==='1');
-          if(!await stillAuthorized()||guardFile(id))return json(res,404,{error:'File unavailable.'});
-          const current=select.get(owner,id);
-          if(!current||revision(current)!==revision(row))return json(res,404,{error:'File unavailable.'});
-          return json(res,200,preview);
-        }catch{return json(res,422,{error:'This drawing uses unsupported features or cannot be previewed safely. The original file is available for download.'});}
+        }catch{return json(res,422,{error:doc.failure});}
+        finally{release();}
       }
       if(!delegated&&!mount&&!finderView&&query.get('appInfo')==='1'&&parentKind==='apps'){
         const bytes=firstBytes(row);
@@ -1734,8 +1758,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           res,row,stillAuthorized,()=>guardFile(id)
         );
 
-      if(!delegated&&!mount&&!finderView&&query.get('media')==='1'&&isLibraryKind(parentKind))return streamMedia(req,res,row,stillAuthorized,()=>guardFile(id));
-      if(!metadata)return download(res,row);
+      if(!delegated&&!mount&&!finderView&&query.get('media')==='1'&&isLibraryKind(parentKind))return streamMedia(req,res,row,stillAuthorized,()=>guardFile(id),identified);
+      if(!metadata)return download(res,row,async()=>await stillAuthorized()&&!guardFile(id));
       const entry=await describe(owner,id);
       if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
       if(!entry||guardFile(id))return json(res,404,{error:'File unavailable.'});
@@ -1841,21 +1865,27 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     try{input=await readInput(req,rename&&folderItem?4096:3*1024*1024);}
     catch{return json(res,422,{error:'Invalid file request.'});}
     if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
+    if(((create&&!foldersRoute)||(rename&&!folderItem&&(Object.hasOwn(input??{},'text')||Object.hasOwn(input??{},'mediaEdit'))))&&!hasDiskRoom())
+      return json(res,503,{error:'File storage is temporarily unavailable.'});
     if(rename&&!folderItem&&Object.hasOwn(input??{},'mediaEdit')){
       if(mount||(delegated&&!delegatedScopes.has('manage_photo_libraries'))||Object.keys(input).length!==1||!['crop','trim','frame'].includes(input.mediaEdit?.kind)){
         return json(res,403,{error:delegated?'Manage photo libraries permission is required.':'Use the account manager to edit media.'});
       }
       const row=select.get(owner,id),folder=folderForFile.get(id)?.folder;
       if(!row||guardFile(id,false,true)||!isPhotoFolder(owner,folder))return json(res,404,{error:'Media unavailable.'});
-      if(row.size>128*1024*1024||previewCount>=2)return json(res,422,{error:'Media editing requires an available editor and a file up to 128 MB.'});
-      previewCount++;
+      if(row.size>128*1024**2)return json(res,422,{error:'Media editing requires a file up to 128 MB.'});
+      const unchanged=watchFile(row);
+      const release=await reserveRender(row,res,true);
+      if(!release)return previewBusy(res);
+      const permitted=async()=>await stillAuthorized()&&!guardFile(id)&&unchanged()&&isPhotoFolder(owner,folder);
       try{
-        const transfer=transfers.byId.get(owner,id);
-        const original=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+        if(!await permitted())return json(res,403,{error:'Media access changed.'});
+        const original=await renderSource(row,res);
         const oldName=unpack(row,false).name;
         const result=await processMedia(original,input.mediaEdit,mediaType(firstBytes(row),oldName));
-        if(!await stillAuthorized()||guardFile(id)||!select.get(owner,id)||revision(select.get(owner,id))!==revision(row))return json(res,403,{error:'Media access changed.'});
+        if(!await permitted())return json(res,403,{error:'Media access changed.'});
         return transaction(()=>{
+          if(!hasDiskRoom())return json(res,503,{error:'File storage is temporarily unavailable.'});
           if(result.bytes.length>remaining(owner))return json(res,409,{error:'Account storage is full.'});
           const next=randomUUID(),name=oldName.replace(/\.[^.]+$/,'').slice(0,130)+(input.mediaEdit.kind==='frame'?' frame':' edited')+result.extension;
           insert.run(next,owner,Date.now(),result.bytes.length,pack(owner,next,name,result.bytes));
@@ -1863,7 +1893,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           return json(res,201,{id:next});
         });
       }catch{return json(res,422,{error:'Unable to edit this media. Check crop, trim and format.'});}
-      finally{previewCount--;}
+      finally{release();}
     }
     if(rename&&!folderItem&&Object.hasOwn(input??{},'favorite')){
       if(mount||finderView)
@@ -2145,7 +2175,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(!secureFoldersEnabled())return json(res,503,{error:'Secure folder creation is temporarily unavailable.'});
       try{protection=await secure.prepare(identity,input.secure);}
       catch(error){if(!error.status)throw error;return json(res,error.status,{error:error.message});}
-      if(!await stillAuthorized()||guardFolder(folder,false,true))return json(res,403,{error:'Folder access changed. Try again.'});
+      const current=accounts.current(req);
+      if(req.aborted||res.destroyed||current?.owner!==owner||current.hash!==identity.hash||!secureFoldersEnabled()||guardFolder(folder,false,true))
+        return json(res,403,{error:'Folder access changed. Try again.'});
     }
     db.exec('BEGIN IMMEDIATE');
     try{

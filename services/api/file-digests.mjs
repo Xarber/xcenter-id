@@ -1,14 +1,16 @@
 import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
 import {setImmediate} from 'node:timers/promises';
 
-export function openFileDigests(db,key,parent) {
+export function openFileDigests(db,key,parent,mayPersist=()=>true) {
+  if(!['user_files','file_transfers'].includes(parent))throw Error('Unknown file digest owner.');
+  const source=parent==='user_files'?'envelope':'metadata';
   db.exec(`CREATE TABLE IF NOT EXISTS file_content_digests(
     id TEXT PRIMARY KEY REFERENCES ${parent}(id) ON DELETE CASCADE,
     envelope BLOB NOT NULL
   ) STRICT`);
   const read=db.prepare('SELECT envelope FROM file_content_digests WHERE id=?');
   const save=db.prepare(`INSERT OR IGNORE INTO file_content_digests
-    SELECT id,? FROM ${parent} WHERE id=?`);
+    SELECT id,? FROM ${parent} WHERE id=? AND ${source}=?`);
   const remove=db.prepare('DELETE FROM file_content_digests WHERE id=?');
   const pending=new Map();
 
@@ -26,11 +28,15 @@ export function openFileDigests(db,key,parent) {
     }
     if(!isCurrent())return null;
     const digest=hash.digest();
+    if(!mayPersist())return digest.toString('hex');
     const nonce=randomBytes(12);
     const cipher=createCipheriv('aes-256-gcm',key,nonce);
     cipher.setAAD(context(row));
     const ciphertext=Buffer.concat([cipher.update(digest),cipher.final()]);
-    save.run(Buffer.concat([nonce,cipher.getAuthTag(),ciphertext]),row.id);
+    // A replacement may commit in another process after the last in-memory
+    // check. Publish the digest only if the encrypted source is still current.
+    const written=save.run(Buffer.concat([nonce,cipher.getAuthTag(),ciphertext]),row.id,row[source]);
+    if(!written.changes&&!isCurrent())return null;
     return digest.toString('hex');
   }
 

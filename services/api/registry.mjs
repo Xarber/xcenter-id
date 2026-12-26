@@ -1,5 +1,5 @@
 import {emailRestrictions,validClaimRequirements} from './app-email-policy.mjs';
-import {matchAdminQuery} from './admin-search.mjs';
+import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
 import { createHash,randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -37,6 +37,10 @@ export function openRegistry(path) {
     ) STRICT;
     CREATE TABLE IF NOT EXISTS developer_github_profiles(owner TEXT PRIMARY KEY, url TEXT NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS developer_profiles(owner TEXT PRIMARY KEY,name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'unverified') STRICT;
+    CREATE INDEX IF NOT EXISTS developer_profiles_name ON developer_profiles(name,owner);
+    CREATE INDEX IF NOT EXISTS clients_active_name ON clients(name,id) WHERE status<>'revoked';
+    CREATE INDEX IF NOT EXISTS clients_published ON clients(name,client,id) WHERE status='active';
+    CREATE INDEX IF NOT EXISTS clients_developer_status ON clients(developer,status);
   `);
   if(!db.prepare('PRAGMA table_info(app_peer_policy)').all().some(column=>column.name==='generation')){
     db.exec('ALTER TABLE app_peer_policy ADD COLUMN generation INTEGER NOT NULL DEFAULT 1');
@@ -50,7 +54,32 @@ export function openRegistry(path) {
     LEFT JOIN client_brand b ON b.id=c.id LEFT JOIN app_profiles p ON p.id=c.id WHERE c.developer=? ORDER BY c.name,c.id`);
   const lookup = db.prepare('SELECT c.*,p.description,p.repository,p.callbacks,p.verified,EXISTS(SELECT 1 FROM client_native n WHERE n.id=c.id) AS native FROM clients c LEFT JOIN app_profiles p ON p.id=c.id WHERE c.id=? AND c.developer=?');
   const storedIcon=db.prepare('SELECT icon FROM client_brand WHERE id=?');
-  const active = db.prepare("SELECT 1 FROM clients WHERE client = ? AND status = 'active' AND id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1)");
+  // Single-client checks must stay independent of the global restriction list.
+  const eligible=table=>`${table}.status='active' AND NOT EXISTS (SELECT 1 FROM app_restrictions x WHERE x.id=${table}.id AND x.restricted=1)`;
+  const allowed=eligible('c');
+  const active=db.prepare('SELECT 1 FROM clients c WHERE c.client=? AND '+allowed);
+  const state=db.prepare('SELECT c.developer AS owner,p.verified FROM clients c LEFT JOIN app_profiles p USING(id) WHERE c.client=? AND '+allowed);
+  const readBrand=db.prepare(`SELECT c.id,c.developer AS owner,c.name,coalesce(nullif(d.name,''),b.developer_name) AS developerName,
+      b.icon,p.description,p.repository,p.verified,EXISTS(SELECT 1 FROM app_local_registrations l WHERE l.id=c.id) AS local,d.status AS developerStatus,r.email AS requiresEmail,r.age_range AS requiresAgeRange
+      FROM clients c LEFT JOIN client_brand b ON b.id=c.id LEFT JOIN app_profiles p ON p.id=c.id
+      LEFT JOIN developer_profiles d ON d.owner=c.developer LEFT JOIN app_requirements r ON r.id=c.id WHERE c.client=? AND c.status='active' AND NOT EXISTS (SELECT 1 FROM app_restrictions x WHERE x.id=c.id AND x.restricted=1)`);
+  const readTrust=db.prepare('SELECT mode FROM app_reader_trust WHERE id=?');
+  // Resolve writer restrictions, reader restrictions and trust from a single
+  // snapshot. Do not retain the decision across requests.
+  const readPair=db.prepare(`SELECT t.mode, l.id AS local, p.verified FROM clients s
+    JOIN clients r ON r.client=?
+    LEFT JOIN app_reader_trust t ON t.id=s.id LEFT JOIN app_local_registrations l ON l.id=r.id
+    LEFT JOIN app_profiles p ON p.id=r.id WHERE s.client=? AND ${eligible('s')} AND ${eligible('r')}`);
+  const readBadge=db.prepare(`SELECT c.id,c.name,EXISTS(SELECT 1 FROM app_local_registrations l WHERE l.id=c.id) AS local,
+    (SELECT data_version FROM pragma_data_version) AS revision,total_changes() AS edits
+    FROM clients c WHERE c.client=? AND ${allowed}`);
+  const emailPolicy=db.prepare('SELECT * FROM app_email_policies WHERE id=?');
+  const publication='SELECT c.client,c.name,coalesce(p.verified,0) AS verified FROM ';
+  const publicationOrder=' LEFT JOIN app_profiles p ON p.id=c.id WHERE '+allowed+' ORDER BY c.name,c.client';
+  const directory=db.prepare(publication+'clients c'+publicationOrder+' LIMIT 200');
+  // Drive the join from the caller's linked or exporting clients. A directory
+  // page cannot tell us whether the requested client is available.
+  const selection=db.prepare(publication+'json_each(?) ids CROSS JOIN clients c ON c.client=ids.value'+publicationOrder);
   const approve = db.prepare("UPDATE clients SET client = ?, status = 'active' WHERE id = ? AND status = 'pending'");
   const revoke = db.prepare("UPDATE clients SET status = 'revoked' WHERE id = ? AND status IN ('pending','active')");
 
@@ -61,18 +90,38 @@ export function openRegistry(path) {
   const reviewed=db.prepare('SELECT callbacks FROM app_callback_approvals WHERE id=?');
   const matchesReview=(id,callbacks)=>reviewed.get(id)?.callbacks===JSON.stringify(callbacks);
   const iconPath=(id,icon)=>'/public/app-icons/'+id+'?v='+createHash('sha256').update(icon).digest('hex').slice(0,16);
+  // Keep only public icon URLs, never image bytes, names or permission decisions.
+  // Local and external changes invalidate the whole small cache. Never retain
+  // a result from a transaction that might roll back.
+  const iconUrls=new Map();
+  let iconRevision,iconEdits;
+  const badgeIcon=({id,revision,edits})=>{
+    if(iconRevision!==revision||iconEdits!==edits){
+      iconUrls.clear();
+      iconRevision=revision;iconEdits=edits;
+    }
+    const cacheable=db.isTransaction===false;
+    if(cacheable&&iconUrls.has(id))return iconUrls.get(id);
+    const icon=storedIcon.get(id)?.icon;
+    const url=icon?iconPath(id,icon):null;
+    if(cacheable){
+      if(iconUrls.size>=1024)iconUrls.delete(iconUrls.keys().next().value);
+      iconUrls.set(id,url);
+    }
+    return url;
+  };
   const appView=row=>row?{...row,...(row.status==='active'&&row.icon?{iconUrl:iconPath(row.id,row.icon)}:{}),description:row.description??'',repository:row.repository??'',
     callbacks:row.callbacks?JSON.parse(row.callbacks):[row.callback],verified:!!row.verified,...(row.id?{requirements:requirements(row.id),local:!!isLocal.get(row.id),callbackApproved:row.status==='pending'&&matchesReview(row.id,row.callbacks?JSON.parse(row.callbacks):[row.callback])}:{})}:undefined;
   const requirements=id=>{
     const row=readRequirements.get(id);
-    const policy=db.prepare('SELECT * FROM app_email_policies WHERE id=?').get(id);
+    const policy=emailPolicy.get(id);
     return {email:!!row?.email,age_range:!!row?.age_range,
       ...Object.fromEntries(emailRestrictions.filter(key=>policy?.[key]).map(key=>[key,true]))};
   };
   const verifiedPolicyAllowed=(app,input)=>!emailRestrictions.some(key=>input[key])||app.status==='active'&&
     db.prepare('SELECT verified FROM app_profiles WHERE id=?').get(app.id)?.verified===1;
   const detailByClient=db.prepare(`SELECT c.id,c.name,c.callback,p.callbacks FROM clients c LEFT JOIN app_profiles p ON p.id=c.id
-    WHERE c.client=? AND c.status='active' AND c.id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1)`);
+    WHERE c.client=? AND ${allowed}`);
   const removeAdministration=db.prepare('DELETE FROM app_administration_trust WHERE id=?');
   const writeAppProfile=db.prepare(`INSERT INTO app_profiles(id,description,repository,callbacks) VALUES(?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET description=excluded.description,repository=excluded.repository,callbacks=excluded.callbacks,verified=0`);
@@ -111,19 +160,17 @@ export function openRegistry(path) {
       }catch(error){db.exec('ROLLBACK');throw error;}
     },
     access,
-    readerTrust(id){return db.prepare('SELECT mode FROM app_reader_trust WHERE id=?').get(id)?.mode??'secure';},
+    readerTrust(id){return readTrust.get(id)?.mode??'secure';},
     setReaderTrust(owner,id,mode){
       if(lookup.get(id,owner)?.status==='revoked'||!lookup.get(id,owner))return false;
       db.prepare('INSERT INTO app_reader_trust VALUES(?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode').run(id,mode);
       return true;
     },
     crossReadAllowed(source,destination){
-      const from=accessByClient.get(source),to=accessByClient.get(destination);
-      if(!from||!to||!active.get(source)||!active.get(destination))return false;
-      const mode=this.readerTrust(from.id);
-      if(mode==='any')return true;
-      if(isLocal.get(to.id))return false;
-      return mode==='secure'||!!db.prepare('SELECT verified FROM app_profiles WHERE id=?').get(to.id)?.verified;
+      const row=readPair.get(destination,source);
+      if(!row)return false;
+      const mode=row.mode??'secure';
+      return mode==='any'||(row.local===null&&(mode==='secure'||(mode==='verified'&&!!row.verified)));
     },
     accessSettings(owner,id){
       const app=lookup.get(id,owner);
@@ -197,11 +244,15 @@ export function openRegistry(path) {
     storageCreated:client=>db.prepare('SELECT created FROM clients WHERE client=?').get(client)?.created??0,
     clientForId:id=>db.prepare('SELECT client FROM clients WHERE id=?').get(id)?.client,
     icon:id=>db.prepare(`SELECT b.icon FROM client_brand b JOIN clients c USING(id) WHERE c.id=? AND c.status='active' AND c.id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1)`).get(id)?.icon,
-    brand: (client) => db.prepare(`SELECT c.id,c.developer AS owner,c.name,coalesce(nullif(d.name,''),b.developer_name) AS developerName,
-      b.icon,p.description,p.repository,p.verified,EXISTS(SELECT 1 FROM app_local_registrations l WHERE l.id=c.id) AS local,d.status AS developerStatus,r.email AS requiresEmail,r.age_range AS requiresAgeRange
-      FROM clients c LEFT JOIN client_brand b ON b.id=c.id LEFT JOIN app_profiles p ON p.id=c.id
-      LEFT JOIN developer_profiles d ON d.owner=c.developer LEFT JOIN app_requirements r ON r.id=c.id WHERE c.client=? AND c.status='active' AND c.id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1)`).all(client)
-      .map(row=>({...row,requirements:requirements(row.id),iconUrl:row.icon?iconPath(row.id,row.icon):null}))[0],
+    activeState:client=>state.get(client),
+    permissionBadge(client){
+      const row=readBadge.get(client);
+      return row&&{name:row.name,iconUrl:badgeIcon(row),local:!!row.local};
+    },
+    brand(client){
+      const row=readBrand.get(client);
+      return row&&{...row,requirements:requirements(row.id),iconUrl:row.icon?iconPath(row.id,row.icon):null};
+    },
     publicDetails: client=>appView(detailByClient.get(client)),
     developer: developerView, hasDeveloper,
     canSaveRequirements(owner,id,input){
@@ -302,23 +353,47 @@ export function openRegistry(path) {
         return activated;
       } catch(error){ db.exec('ROLLBACK');throw error; }
     },
-    searchAdminApps(query,usernameForOwner){
-      return db.prepare(`SELECT c.id,c.client,c.developer,c.name,c.status,c.callback,p.repository,
+    async *searchAdminApps(query,usernameForOwner,aborted){
+      const scan=db.prepare(`SELECT c.id,c.client,c.developer,c.name,c.status,c.callback,p.repository,
         coalesce(nullif(d.name,''),b.developer_name) AS developerName FROM clients c
         LEFT JOIN app_profiles p ON c.id=p.id LEFT JOIN client_brand b ON c.id=b.id
-        LEFT JOIN developer_profiles d ON d.owner=c.developer WHERE c.status<>'revoked'
-        ORDER BY c.name,c.id`).all()
-        .filter(item=>matchAdminQuery(query,item.name,item.client,item.callback,item.repository,item.developerName))
-        .map(item=>({id:item.id,title:item.name,description:item.developerName||item.status,username:usernameForOwner(item.developer)}));
+        LEFT JOIN developer_profiles d ON d.owner=c.developer WHERE c.status<>'revoked' AND (c.name,c.id)>(?,?)
+        ORDER BY c.name,c.id LIMIT 128`);
+      let cursor={name:'',id:''};
+      do{
+        const rows=scan.all(cursor.name,cursor.id);
+        for(const item of rows){
+          if(matchAdminQuery(query,item.name,item.client,item.callback,item.repository,item.developerName))
+            yield {id:item.id,title:item.name,description:item.developerName||item.status,username:usernameForOwner(item.developer)};
+        }
+        if(rows.length<128)return;
+        cursor=rows.at(-1);
+      }while(await nextSearchBatch(aborted));
     },
-    searchAdminDevelopers(query,usernameForOwner){
-      return db.prepare(`WITH developer_owners(owner) AS (
-        SELECT owner FROM developer_profiles UNION SELECT developer FROM clients WHERE status<>'revoked'
-      ) SELECT o.owner,d.name,g.url,d.status FROM developer_owners o LEFT JOIN developer_profiles d ON d.owner=o.owner
-        LEFT JOIN developer_github_profiles g ON g.owner=o.owner ORDER BY d.name,o.owner`).all()
-        .map(item=>({...item,username:usernameForOwner(item.owner)}))
-        .filter(item=>matchAdminQuery(query,item.name,item.url,item.username,item.status))
-        .map(item=>({id:item.owner,title:item.name||item.username||'Developer',description:item.status??'unverified',username:item.username}));
+    async *searchAdminDevelopers(query,usernameForOwner,aborted){
+      // Owners without profiles sort first, as in the original left join.
+      const unlisted=db.prepare(`SELECT c.developer AS owner,g.url FROM clients c
+        LEFT JOIN developer_github_profiles g ON g.owner=c.developer
+        WHERE c.status<>'revoked' AND c.developer>? AND NOT EXISTS
+          (SELECT 1 FROM developer_profiles p WHERE p.owner=c.developer)
+        GROUP BY c.developer ORDER BY c.developer LIMIT 128`);
+      const profiles=db.prepare(`SELECT d.owner,d.name,g.url,d.status FROM developer_profiles d
+        LEFT JOIN developer_github_profiles g ON g.owner=d.owner
+        WHERE (d.name,d.owner)>(?,?) ORDER BY d.name,d.owner LIMIT 128`);
+      for(const scan of [unlisted,profiles]){
+        let cursor={owner:'',name:''};
+        for(;;){
+          const rows=scan===unlisted?unlisted.all(cursor.owner):profiles.all(cursor.name,cursor.owner);
+          for(const row of rows){
+            const username=usernameForOwner(row.owner);
+            if(matchAdminQuery(query,row.name,row.url,username,row.status))
+              yield {id:row.owner,title:row.name||username||'Developer',description:row.status??'unverified',username};
+          }
+          if(rows.length<128)break;
+          cursor=rows.at(-1);
+          if(!await nextSearchBatch(aborted))return;
+        }
+      }
     },
     administration:()=>({
       apps:db.prepare(`SELECT c.id,c.name,c.callback,c.status,p.description,p.repository,p.callbacks,p.verified,b.icon,d.name AS developerName
@@ -396,7 +471,10 @@ export function openRegistry(path) {
       return appView(app&&{...app,icon:storedIcon.get(id)?.icon??null});
     },
     list: (developer) => list.all(developer).map(appView),
-    published: () => db.prepare("SELECT client,name,coalesce(p.verified,0) AS verified FROM clients LEFT JOIN app_profiles p USING(id) WHERE status='active' AND id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1) ORDER BY name,client LIMIT 200").all().map(app=>({...app,verified:!!app.verified})),
+    published(clients){
+      const rows=clients===undefined?directory.all():selection.all(JSON.stringify([...new Set(clients)]));
+      return rows.map(app=>({...app,verified:!!app.verified}));
+    },
     revokeOwned: (owner,id) => db.prepare("UPDATE clients SET status='revoked' WHERE developer=? AND id=? AND status IN ('pending','active')").run(owner,id).changes === 1,
     has: (client) => Boolean(active.get(client)),
     approve: (id, client) => approve.run(client, id).changes === 1,

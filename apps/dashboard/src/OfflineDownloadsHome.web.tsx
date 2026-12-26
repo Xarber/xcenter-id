@@ -1,3 +1,4 @@
+import {accountMessage,localizedProblem} from './account-locale';
 import {useEffect,useRef,useState} from 'react';
 import {listOfflineTracks,migrateOfflineVault,offlineFileSource,offlineMusicSource,offlineSessionExpiry,
   offlineVaultOwner,offlineVaultStatus,readWebFileIndex,removeOfflineTrack,type OfflineTrack} from './offline-music.web';
@@ -16,19 +17,19 @@ export function OfflineVaultSettings({owner}:{owner:string}){
   },[owner]);
   if(!legacy)return null;
   return <section className="xc-card xc-pad xc-stack">
-    <h2>Migrate offline downloads</h2>
-    <p>Enter your previous offline passphrase once to keep your existing downloads. Future downloads open with your current session.</p>
+    <h2>{accountMessage('uiMigrateOfflineDownloads',"Migrate offline downloads")}</h2>
+    <p>{accountMessage('uiUpgradeOfflineHint',"Enter your previous offline passphrase once to keep your existing downloads. Future downloads open with your current session.")}</p>
     <form className="xc-stack" onSubmit={event=>{
       event.preventDefault();
       setBusy(true);
       setMessage('');
       void migrateOfflineVault(owner,passphrase).then(()=>{
         setLegacy(false);setPassphrase('');
-      }).catch(error=>setMessage(error.message)).finally(()=>setBusy(false));
+      }).catch(error=>setMessage(localizedProblem(error.message))).finally(()=>setBusy(false));
     }}>
-      <label>Previous offline passphrase<input type="password" required autoComplete="current-password"
+      <label>{accountMessage('uiPreviousOfflinePassphrase',"Previous offline passphrase")}<input type="password" required autoComplete="current-password"
         value={passphrase} onChange={event=>setPassphrase(event.currentTarget.value)}/></label>
-      <button className="xc-button xc-primary" disabled={busy}>Migrate downloads</button>
+      <button className="xc-button xc-primary" disabled={busy}>{accountMessage('uiMigrateDownloads',"Migrate downloads")}</button>
     </form>
     {message&&<p role="alert">{message}</p>}
   </section>;
@@ -67,7 +68,7 @@ export default function OfflineDownloadsHome(){
           setListing(index);
           setDownloads(rows.filter(file=>file.leaseExpiresAt>Date.now()));
         }
-      }).catch(()=>{if(current)setMessage('Could not read the file list stored on this device.');});
+      }).catch(()=>{if(current)setMessage(accountMessage('uiOfflineDirectoryFailed',"Could not read the file list stored on this device."));});
     }
     return ()=>{
       current=false;
@@ -98,28 +99,28 @@ export default function OfflineDownloadsHome(){
       const timer=setTimeout(()=>{source.dispose();setTrack(undefined);},Math.max(0,source.expires-Date.now()));
       release.current=()=>{clearTimeout(timer);source.dispose();};
       setTrack({name:track.name,url:source.url});
-    }catch(error){if(generation===operation.current)setMessage(error instanceof Error?error.message:'Could not open this download.');}
+    }catch(error){if(generation===operation.current)setMessage(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotOpenThisDownload',"Could not open this download."));}
   }
 
   return <main className="xc-setup xc-stack">
-    <h1>{listing?.name??'Your files'}</h1>
-    <p>Offline. Only files kept on this device can be opened.</p>
-    {path.length>1&&<button className="xc-button xc-secondary" onClick={()=>{setTrack(undefined);setPath(prior=>prior.slice(0,-1));}}>Back</button>}
+    <h1>{listing?.name??accountMessage('fiYourFiles','Your files')}</h1>
+    <p>{accountMessage('uiOfflineFilesHint',"Offline. Only files kept on this device can be opened.")}</p>
+    {path.length>1&&<button className="xc-button xc-secondary" onClick={()=>{setTrack(undefined);setPath(prior=>prior.slice(0,-1));}}>{accountMessage('shBack',"Back")}</button>}
     {listing?.folders.map(item=><button key={item.id} className="xc-button xc-secondary" onClick={()=>{setTrack(undefined);setPath(prior=>[...prior,item.id]);}}>{item.name}</button>)}
     {(listing?.files??downloads.filter(item=>item.folder===folder)).map(item=>{
       const download=downloads.find(value=>value.id===item.id);
       const downloaded=!!download&&offlineDownloadState(download,item)==='downloaded';
       return <div key={item.id} className="xc-list-row">
-        <span>{item.name} · {downloaded?'Downloaded':'Online only'}</span>
-        {downloaded&&<button className="xc-button xc-secondary" onClick={()=>void open(download)}>{download.storage==='file'?'Save a copy':'Play'}</button>}
+        <span>{item.name} · {downloaded?accountMessage('fiDownloaded',"Downloaded"):accountMessage('uiOnlineOnly2',"Online only")}</span>
+        {downloaded&&<button className="xc-button xc-secondary" onClick={()=>void open(download)}>{download.storage==='file'?accountMessage('saveCopy',"Save a copy"):accountMessage('lvPlay',"Play")}</button>}
         {owner&&download&&<button className="xc-button xc-secondary" onClick={()=>void removeOfflineTrack(owner,item.id).then(()=>{
           release.current();setTrack(undefined);setDownloads(rows=>rows.filter(value=>value.id!==item.id));
-        }).catch(()=>setMessage('Could not remove the download.'))}>Remove local download</button>}
+        }).catch(()=>setMessage(accountMessage('fiRemoveDownloadFailed',"Could not remove the download.")))}>{accountMessage('lvRemoveLocal',"Remove local download")}</button>}
       </div>;
     })}
     {track&&<audio aria-label={track.name} src={track.url} controls autoPlay/>}
-    {!listing&&!downloads.length&&<p>Open this folder while connected to see its file list offline.</p>}
+    {!listing&&!downloads.length&&<p>{accountMessage('uiOfflineFolderHint',"Open this folder while connected to see its file list offline.")}</p>}
     {message&&<p role="alert">{message}</p>}
-    <a href="/files">Reconnect to X-Center ID</a>
+    <a href="/files">{accountMessage('uiReconnectToXCenterID',"Reconnect to X-Center ID")}</a>
   </main>;
 }

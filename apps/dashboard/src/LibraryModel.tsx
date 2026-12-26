@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import InteractiveSurface from './InteractiveSurface';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {shadeMaterial,type Surface} from './model-material';
@@ -72,19 +73,19 @@ export default function LibraryModel({model,ink='#26384b',accent='#176c97'}:{
   }
   return <View style={{gap:8}}>
     <InteractiveSurface label="3D model" move={move} style={{width:'100%',aspectRatio:4/3,maxHeight:440,backgroundColor:'#eef4f7',borderRadius:8}}>
-      <Image source={{uri:image}} contentFit="contain" accessibilityLabel="3D model preview" style={{width:'100%',height:'100%'}}/>
+      <Image source={{uri:image}} contentFit="contain" accessibilityLabel={accountMessage('ui3DModelPreview',"3D model preview")} style={{width:'100%',height:'100%'}}/>
     </InteractiveSurface>
     <View style={{flexDirection:'row',flexWrap:'wrap'}}>
-      {animation&&action(playing?'Pause animation':'Play animation',()=>setPlaying(!playing))}
-      {action('Orbit',()=>setPanning(false),!panning)}
-      {action('Pan',()=>setPanning(true),panning)}
-      {action('Rotate left',()=>setCamera(value=>({...value,yaw:value.yaw-.28})))}
-      {action('Rotate right',()=>setCamera(value=>({...value,yaw:value.yaw+.28})))}
-      {action('Zoom in',()=>setCamera(value=>({...value,zoom:Math.min(5,value.zoom*1.25)})))}
-      {action('Zoom out',()=>setCamera(value=>({...value,zoom:Math.max(.25,value.zoom/1.25)})))}
-      {action('Reset view',()=>{setCamera(initial);setPanning(false);setPlaying(false);setFrame(-1);})}
+      {animation&&action(playing?accountMessage('uiPauseAnimation',"Pause animation"):accountMessage('uiPlayAnimation',"Play animation"),()=>setPlaying(!playing))}
+      {action(accountMessage('uiOrbit',"Orbit"),()=>setPanning(false),!panning)}
+      {action(accountMessage('uiPan',"Pan"),()=>setPanning(true),panning)}
+      {action(accountMessage('uiRotateLeft',"Rotate left"),()=>setCamera(value=>({...value,yaw:value.yaw-.28})))}
+      {action(accountMessage('uiRotateRight',"Rotate right"),()=>setCamera(value=>({...value,yaw:value.yaw+.28})))}
+      {action(accountMessage('lvZoomIn',"Zoom in"),()=>setCamera(value=>({...value,zoom:Math.min(5,value.zoom*1.25)})))}
+      {action(accountMessage('lvZoomOut',"Zoom out"),()=>setCamera(value=>({...value,zoom:Math.max(.25,value.zoom/1.25)})))}
+      {action(accountMessage('uiResetView',"Reset view"),()=>{setCamera(initial);setPanning(false);setPlaying(false);setFrame(-1);})}
     </View>
-    <Text style={{color:ink}}>{model.format} · {model.faces.toLocaleString()} faces · {model.dimensions.map(value=>Number(value.toPrecision(4))).join(' × ')}</Text>
-    {model.triangles.length<model.faces&&<Text style={{color:ink}}>Preview displays a subset of the original faces.</Text>}
+    <Text style={{color:ink}}>{model.format} · {model.faces.toLocaleString()} {accountMessage('uiFaces',"faces ·")} {model.dimensions.map(value=>Number(value.toPrecision(4))).join(' × ')}</Text>
+    {model.triangles.length<model.faces&&<Text style={{color:ink}}>{accountMessage('uiPartialMeshHint',"Preview displays a subset of the original faces.")}</Text>}
   </View>;
 }

@@ -162,12 +162,15 @@ for(const name of allowed){
 const fixture='<html><head></head><body><script type="module">const send=window.fetch.bind(window);const run=location.pathname==="/files"?('+coldStart+'):('+exercise+');run().then(()=>{if(location.pathname==="/files")return send("/ok")},error=>send("/error",{method:"POST",body:String(error.stack||error)}))</script></body></html>';
 await writeFile(join(shell,'index.html'),fixture);
 execFileSync(process.execPath,[fileURLToPath(new URL('prepare-web.mjs',import.meta.url)),shell]);
+// prepare-web injects the shell ID before hashing the public home page. Serve
+// those exact bytes or the real worker will reject this fixture as a mixed release.
+const prepared=await readFile(join(shell,'index.html'));
 const result=Promise.withResolvers();
 const server=createServer(async(req,res)=>{
   const name=req.url.slice(1);
   if(name===''){
     res.setHeader('content-type','text/html');
-    return res.end(fixture);
+    return res.end(prepared);
   }
   if(name==='files'){
     result.reject(Error('Navigation bypassed installed worker'));

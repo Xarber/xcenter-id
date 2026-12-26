@@ -87,7 +87,9 @@
     "Expo dependency alignment",
     "sample data tests",
     "dependency audit",
-    "API isolation and encryption tests"
+    "API isolation and encryption tests",
+    "Synthetic concurrent session, mail, DAV, file and administrator workloads",
+    "Private snapshot checksums and isolated SQLite restore verification"
   ],
   "requirements": [
     {
@@ -191,7 +193,9 @@
       "applicability": "required",
       "state": "pending",
       "references": [
-        "docs/DASHBOARD.md"
+        "docs/DASHBOARD.md",
+        "docs/reports/capacity-2026-12-26.md",
+        "config/performance-budgets.json"
       ]
     },
     {
@@ -215,7 +219,10 @@
       "applicability": "conditional",
       "state": "pending",
       "references": [
-        "docs/AUTHNJS_REDEVELOPMENT_PLAN.md"
+        "docs/operations/MONITORING.md",
+        "docs/operations/INCIDENTS.md",
+        "docs/operations/DISASTER_RECOVERY.md",
+        "docs/reports/queue-2026-12-25.md"
       ]
     }
   ],

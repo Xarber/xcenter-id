@@ -9,6 +9,18 @@ X-Center ID reserves a lowercase username at signup. Provisioning a usable addre
 - `email-verification.mjs` delivers one-time ownership links through an authenticated TLS SMTP submission service. An authenticated account must redeem its own unexpired link, and the address is unique. This mechanism verifies an email address and is separate from login. Runtime settings accept an authorized sender at mail.xcenter.it, xcenter.it, or management.xcenter.it. Do not use support@xcenter.it, xarber@xcenter.it or schoolmanager@xcenter.it. Optional mailbox composition uses a separate authenticated SMTP submission configuration and derives the sender from the signed-in user's provisioned mailbox. The appliance does not submit production mail until the provider is configured and verified.
 - Store the SMTP certificate and verification transport configuration under the appliance secrets directory with access restricted to the owning service. Do not expose credentials in, or copy existing project secrets into, release artifacts. Restore mail encryption keys along with the account and mailbox databases.
 
+## Mailbox storage and paging
+
+The delivery index starts with the owner, then the received time and message ID in page order. The API checks the requested folder by message ID. A mailbox page reads all folder counts and flags for that owner in one bounded query, including empty custom folders. The existing limit is 1,000 messages or 64 MiB per owner. The first open after upgrading restores missing IMAP UIDs from legacy deliveries once, in a transaction. Reopening retains both UIDVALIDITY and UIDNEXT. The old index can coexist with the new one during rollback. Allow space to create the new index when staging.
+
+The API rechecks ownership, authenticates the current envelope and hashes the message before reusing a MIME preview. A two-minute in-process cache stores parsed fields and bounded search text in encrypted envelopes under an ephemeral key. It has a limit of 4,096 entries and 8 MiB of encoded envelopes. Large entries are skipped. The cache never contains attachments, authorization decisions, sender trust, folders or flags. Those mutable properties stay in the database. Eviction or a restart simply causes a fresh parse. Searches yield to other requests between groups of messages.
+
+## Internet Account client bursts
+
+DAV, SMTP and IMAP use asynchronous scrypt verification. Each process runs at most four Internet Account derivations at once, with a queue of up to 128 waiting. Excess work receives a temporary service error. The existing per-peer and per-username failure limits still apply. New credentials require recent authorization again at the time of insertion. A conditional insert enforces the per-account maximum even when several requests finish together.
+
+Identical pending proofs share work. For up to 60 seconds the listener can recognize a previously verified random app password using a verifier-bound HMAC under a random, process-local key. The 2,048-entry limit and fixed deadline bound reuse. This contains no reusable plaintext password or bearer token. A match never grants access by itself. Each attempt rechecks the account, username, restriction, salt, hash and credential ID in the live database, including after asynchronous work. Revocation in a different process takes effect on the next check. Denials are never cached. Last-used timestamps are written at most once per minute in normal use and remain approximate. Restarting discards this optimization. See [Node 24 crypto](https://nodejs.org/docs/latest-v24.x/api/crypto.html#cryptoscryptpassword-salt-keylen-options-callback) and `services/api/internet-credential-work.test.mjs`.
+
 ## Observed routing on 16 November 2026
 
 The apex xcenter.it MX records point to iCloud. The mail, hme and management subdomains were CNAMEs to the existing X-Center address and did not publish separate MX records. A public TCP connection to mail.xcenter.it port 25 was refused before deployment. The root MX must keep serving existing mail until the complete recipient inventory and a tested coexistence or migration plan are approved.
@@ -128,3 +140,7 @@ The native client uses the existing authenticated native request adapter. The sh
 ### Automatic email confirmation
 
 Opening an email verification link completes confirmation once its owning account is signed in. Prepared verification messages are checked in the background while the profile shows an active request and immediately when returning from the mail client. Six-digit email sign-in codes submit when the sixth digit is entered or autofilled. Issuing a code alone does not establish mailbox ownership.
+
+## Email verification storage
+
+Keep the same private mail storage key available to the dashboard, mail submission and inbound SMTP processes. For new stores it protects the display addresses used by account verification and email sign-in. A database with protected addresses refuses to open when the shared key is missing or incorrect. Existing databases have a separate [offline migration and compatibility procedure](ADVANCED_DATA_PROTECTION.md#verification-and-email-sign-in-addresses). The external API, mailto format and verification rules are unchanged.

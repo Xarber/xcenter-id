@@ -1,3 +1,4 @@
+import {localizedProblem} from './account-locale.ts';
 import {useEffect,useState} from 'react';
 
 export const pageSizes=[10,25,50,100] as const;
@@ -43,7 +44,7 @@ export function useRemoteListPage<T>(
       void load(request,controller.signal).then(({accounts:items,total,page})=>{
         if(!controller.signal.aborted)setState({request,items,total,page,error:''});
       }).catch(error=>{
-        if(!controller.signal.aborted)setState({request,items:[],total:0,page:1,error:error.message});
+        if(!controller.signal.aborted)setState({request,items:[],total:0,page:1,error:localizedProblem(error.message)});
       });
     },180);
     return ()=>{clearTimeout(timer);controller.abort();};

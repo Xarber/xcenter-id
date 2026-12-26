@@ -212,10 +212,40 @@ Recovery implications:
 - The pilot's model fits here: a recovery-code-sealed root, device signers and read-only recovery. Its limits are stated in the doc: 2,048 objects/2 MiB per pilot rotation, 65,536 objects/256 MiB staged. These are far below file storage needs, so files need a separate key hierarchy that wraps per-file keys instead of re-encrypting content on rotation.
 - Server-side key rotation for the classes that stay server-encrypted still needs key ids in envelopes (gap 13).
 
+## Follow-up audit on 25 December 2026
+
+The tables above describe the original snapshot. New audio imports use a separate HKDF-derived HMAC lookup bound to owner, file and audio digest. Legacy digests remain readable until the next import. New hosted DAV ETags are random. These changes supersede finding 4 for new writes.
+
+Custom mail folders now have a dual reader. A keyed per-owner folder token replaces the name in folders, subscriptions and message membership, with a separate authenticated label in `mail_folder_labels`. System mailbox names and flags remain routable. Existing services need the staged rollout in [the protection guide](../ADVANCED_DATA_PROTECTION.md#mail-folder-rollout). This addresses part of finding 8.
+
+The production identity and mail configurations were verified as separate from the state mount, mounted read-only and using distinct storage keys. On an isolated, network-disabled copy of a verified appliance backup, account metadata staging found legacy passkey, device, connected-app, Internet Account and activity rows. The migration reopened and checked their replacements. Repeating on the staged copy required zero rewrites. Both copies passed SQLite integrity and foreign-key checks. The original snapshot digest was unchanged and temporary outputs were discarded. Live records were not rewritten. Container inspection found a writable root and no dedicated memory-backed temporary directory. Review transient file handling before deployment.
+
+## 26 December · Native review handoffs
+
+The native browser target is either absent for a device review or an exact account or app approval path. New review tickets store the code or path inside an account-metadata envelope. New browser sessions bind the optional target to the session digest, the browser cookie digest and a separate purpose. The reader accepts valid unexpired legacy values. The one-minute ticket and five-minute review session still require a live account session. On a rollback to code predating these envelopes, restart an in-flight handoff. No long-lived login or device key is changed. Tests cover code and path storage, cross-ticket substitution, one-time use, legacy entries, revocation and callback binding.
+
 ## Not yet reviewed
 
-- Whether production keeps `AUTHNJS_OIDC_CONFIG` and `AUTHNJS_MAIL_CONFIG` outside `AUTHNJS_DATA_DIR`, and whether the two `storageKey` values differ.
-- How many legacy plaintext profile, label and activity rows exist in production.
-- Contents of the `oidc_objects.payload` models (which claims are cached) and of `native_device_browsers.target`.
+- Third-party model-specific claim contents beyond the reviewed authorization adapter and device flow.
 - Server logs and the process `tmp` mount: plaintext could leak there outside SQLite.
 - The `*.test.mjs` files and the `fixtures/` directory were skipped as instructed.
+
+## 26 December · Authorization lookups
+
+Reviewed the installed opaque token format, the adapter, device approvals and grant joins. The original table above describes pre-migration databases. New stores and staged replacements protect identifiers used for token, interaction and session lookups, secondary UIDs and pairing codes via a model- and field-specific keyed index. Public client IDs and internal grant references remain direct. Expiry and consumption timestamps remain visible. Tests cover compatibility, incorrect keys, corrupted indexes, replay rejection, revocation and failure before promotion. On a network-isolated copy of a verified appliance snapshot the staging tool reopened and compared every row and passed SQLite integrity and foreign-key checks. The snapshot digest was unchanged. No live authorization data was rewritten.
+
+## 26 December · Transient content
+
+The HTTP redirect and TLS proxy now suppress access logs. Both avoid persistent request and response spool files under the [appliance configuration](../operations/XCENTER_ID_PRODUCTION.md#private-proxy-traffic). Checked the current API error sites in the account service and mail listeners. They use event names and failure classes or codes rather than raw request bodies. This does not cover every library, historic log, upstream provider or machine-level crash dump.
+
+Photo, audio and video tools still require transient decrypted input files in private temporary directories. The staged API has a read-only root, a 512 MiB private scratch tmpfs, no container swap and cleanup after conversions. Keep these controls for cutover. The older live instance does not inherit the stage configuration. Do not describe the whole host as swap-free or default server-side encryption as end-to-end protection.
+
+## 26 December · Hosted calendar and address book filenames
+
+For new stores and explicitly staged copies, `hosted_dav_objects.name` carries a per-owner, per-kind HMAC. The separate sealed resource label preserves the client path. Indexed reads, tags, ordering and existing sync journals survive. Existing hosts retain their old schema until both active and rollback software support the new format. A two-pass read-only snapshot rehearsal checked the operator path and original digest. Populated-row coverage came from 257 synthetic resources, including replay, wrong-key rejection and modified labels after a cache hit. Neither this rehearsal nor the additional-device pilot enabled production ADP.
+
+New `hosted_dav_preferences` documents seal display names, descriptions, colors, display order and language under a separate authenticated binding for the account and kind. The two collection preferences remain server-readable. Discovery IDs are owner-bound keyed values.
+
+## 26 December · Account email directory
+
+The seven address-bearing tables above describe the legacy layout. Fresh stores with mail storage configured, or offline copies staged with `--seal-email-addresses`, use one indexed token per normalized address plus one authenticated display value per owner and address. The mail storage root derives separate keys for these roles. See [field coverage and rollout](../ADVANCED_DATA_PROTECTION.md#verification-and-email-sign-in-addresses). The on-host 03:22 UTC backup passed two isolated conversion passes, integrity and foreign-key checks, including validation of all 28 write and cleanup guards. The second pass reported no changes and the source digest was unchanged. No live conversion was performed. Synthetic tests covered sender authentication, cross-account transfers, both sign-in methods, failed sends, plaintext rejection, moved labels and incorrect keys.

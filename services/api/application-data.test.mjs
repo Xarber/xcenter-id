@@ -528,8 +528,13 @@ test('app data containers support folders, auto-detected libraries, conversion, 
       [notesToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_note_libraries']},
       [musicToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_music_libraries']},
     };
+    let waiting=Promise.withResolvers(),permit=Promise.withResolvers();
+    const sheetToken='s'.repeat(24);
+    tokens[sheetToken]={owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_spreadsheet_libraries']};
+    let released=0;
     const data=openApplicationData({
       path:join(dir,'data.sqlite'),key:randomBytes(32),registry,
+      reserveRender:()=>{waiting.resolve();return permit.promise;},
       accounts:{current:req=>req.headers.cookie?{owner:req.headers.cookie}:null,available:()=>true,allowsMutation:()=>true,
         linkedGrant:(o,c)=>o==='user'&&c==='gallery-app'?'grant':null,storageCapacity:()=>20*1024*1024},
       authenticate:t=>tokens[t]??null,
@@ -557,8 +562,16 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     assert.equal((await app('/uploads/'+fid,'PUT',photoToken,{position:0,content:jpg.toString('base64')})).status,200);
     assert.equal((await app('/uploads/'+fid,'POST',photoToken,{})).status,201);
     assert.equal((await app('/folders/'+folderId,'PATCH',basicToken,{kind:'regular'})).status,403);
-    assert.equal((await app('/folders/'+folderId,'PATCH',photoToken,{kind:'regular'})).status,200);
+    const pendingPreview=portal('/'+fid+'?preview=1');
+    assert.equal(await Promise.race([waiting.promise,pendingPreview.then(r=>r.status)]),undefined);
+    try{
+      assert.equal((await app('/folders/'+folderId,'PATCH',photoToken,{kind:'regular'})).status,200);
+    }finally{permit.resolve(()=>{released++;});}
+    assert.equal((await pendingPreview).status,404);
+    assert.equal(released,1);
     assert.equal((await app('/folders/'+folderId,'PATCH',photoToken,{kind:'library'})).status,200);
+    assert.equal((await portal('/'+fid+'?preview=1')).status,200);
+    assert.equal(released,2);
     const browse=await portal('?folder='+folderId);
     assert.equal(browse.status,200);
     assert.equal(browse.json().breadcrumbs.at(-1).kind,'photos');
@@ -632,6 +645,15 @@ test('app data containers support folders, auto-detected libraries, conversion, 
 
     assert.equal(populated.status,200);
     assert.equal(populated.json().breadcrumbs.at(-1).kind,'pdfs');
+    const media=base+'/account/app-files/gallery-app/'+docId+'?media=1';
+    const tail=await fetch(media,{headers:{cookie:'user',range:'bytes=-5'}});
+    assert.equal(tail.status,206);
+    assert.equal(tail.headers.get('content-range'),'bytes '+(pdf.length-5)+'-'+(pdf.length-1)+'/'+pdf.length);
+    assert.deepEqual(Buffer.from(await tail.arrayBuffer()),pdf.subarray(-5));
+    const invalid=await fetch(media,{headers:{cookie:'user',range:'bytes=9-2'}});
+    assert.equal(invalid.status,416);
+    assert.equal(invalid.headers.get('content-range'),'bytes */'+pdf.length);
+    assert.equal((await fetch(media,{headers:{cookie:'stranger',range:'bytes=-5'}})).status,404);
 
     // Eligible existing files may still be deleted.
     assert.equal((await portal('/'+docId,'DELETE',{})).status,200);
@@ -725,6 +747,42 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     assert.equal((await app('/'+noteId,'PUT',notesToken,{browseable:true,editable:true,writable:false})).status,200);
     assert.equal((await portal('/'+noteId,'PATCH',{text:'Denied edit'})).status,403);
 
+    // A portal request cannot deliver a document under stale visibility or
+    // metadata even if its transfer id survives the change.
+    const sheets=await app('/folders','POST',sheetToken,{name:'Sheets',kind:'spreadsheets'});
+    assert.equal(sheets.status,201);
+    const table=Buffer.from('name,number\nvalue,3');
+    const sheet=await app('/uploads','POST',sheetToken,{
+      name:'private.csv',size:table.length,folder:sheets.json().id,browseable:true,editable:true
+    });
+    assert.equal(sheet.status,201);
+    const sheetId=sheet.json().id,path='/uploads/'+sheetId;
+    assert.equal((await app(path,'PUT',sheetToken,{position:0,content:table.toString('base64')})).status,200);
+    assert.equal((await app(path,'POST',sheetToken,{})).status,201);
+    const documentUrl='/'+sheetId+'?document=1';
+    for(const visibility of [{browseable:true,editable:false},{browseable:false}]){
+      waiting=Promise.withResolvers();
+      permit=Promise.withResolvers();
+      const pending=portal(documentUrl);
+      const before=released;
+      try{
+        assert.equal(await Promise.race([waiting.promise,pending.then(r=>r.status)]),undefined);
+        assert.equal((await app('/'+sheetId,'PUT',sheetToken,visibility)).status,200);
+      }finally{permit.resolve(()=>{released++;});}
+      assert.equal((await pending).status,404);
+      assert.equal(released,before+1);
+    }
+    assert.equal((await app('/'+sheetId,'PUT',sheetToken,{browseable:true})).status,200);
+    const page=await portal(documentUrl);
+    assert.equal(page.status,200);
+    assert.deepEqual(page.json().rows,[['name','number'],['value','3']]);
+    assert.equal((await portal(documentUrl+'&page=8')).status,422);
+    assert.ok((await portal('/'+sheetId+'?thumbnail=1')).json().preview.startsWith('/9j/'));
+    // A linked app still receives the original authorized file, never the portal viewer.
+    const raw=await fetch(base+'/v1/apps/gallery-app/files'+documentUrl,{headers:{authorization:'Bearer '+sheetToken}});
+    assert.equal(raw.status,200);
+    assert.deepEqual(Buffer.from(await raw.arrayBuffer()),table);
+
     // Library folders honour Browseable for account holders: hidden folders and
     // their files stay unreachable until the app or dashboard exposes them.
     const hidden=await app('/folders','POST',photoToken,{name:'Hidden library',kind:'library',browseable:false});
@@ -750,4 +808,142 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     assert.equal((await app('/folders/'+folderId+'?recursive=1','DELETE',photoToken)).status,200);
     }finally{await new Promise(resolve=>server.close(resolve));data.close();registry.close();}
   }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('linked permissions and eligible exporters survive an unrelated full public directory',async t=>{
+  const registry=openRegistry(':memory:');
+  const app=(name,client,owner='developer')=>{
+    const row=registry.submit(owner,name,'https://app.example.test/callback');
+    assert.ok(registry.approve(row.id,client));
+    registry.verifyApp(row.id,true);
+    return row.id;
+  };
+  for(let n=0;n<205;n++)app('A '+n,'cold-'+n,'other-'+n);
+  const a=app('Z source','a'),b=app('Z reader','b');
+  assert.equal(registry.published().length,200);
+  assert.ok(!registry.published().some(r=>r.client==='a'||r.client==='b'));
+  let linked=true,developerAvailable=true;
+  const accounts={current:()=>({owner:'developer'}),adminStatus:()=>403,allowsMutation:()=>true,recentlyConfirmed:()=>true,
+    linkedGrant:(owner,id)=>id==='a'&&!linked?null:id+'-1',
+    linkGrants:()=>[{client:'b'},{client:'a'},{client:'b'},{client:'unregistered'}],
+    available:owner=>owner!=='developer'||developerAvailable};
+  const api=openApplicationData({path:':memory:',key:Buffer.alloc(32,9),registry,accounts});
+  const server=createServer((req,res)=>void api.handle(req,res,new URL(req.url,'http://localhost'))).listen(0,'127.0.0.1');
+  t.after(()=>{server.close();api.close();registry.close();});
+  await once(server,'listening');
+  const request=async (id,input)=>{
+    const response=await fetch('http://127.0.0.1:'+server.address().port+'/account/app-storage/'+id,{method:'POST',
+      headers:{'content-type':'application/json'},body:JSON.stringify({action:'sharing',...input})});
+    assert.equal(response.status,200);
+  };
+  await request(a,{shared:['posts']});
+  await request(b,{shared:[],requests:[{source:'a',collection:'posts',label:'Read posts'}]});
+  const sources=()=>api.sharingSources('b','user').map(r=>r.client);
+  const grants=()=>api.permissions('user').map(p=>[p.source,p.destination,p.collection,p.enabled]);
+  assert.deepEqual(sources(),['a']);
+  assert.deepEqual(grants(),[['a','b','posts',false]]);
+  assert.ok(api.authorize('user','b',['a/posts']));
+  assert.deepEqual(grants(),[['a','b','posts',true]]);
+  assert.equal(api.requestsForOwner('user','b')[0].enabled,true);
+  assert.equal(api.permissions('user','a').length,1);
+  assert.equal(api.permissions('user','b').length,1);
+  assert.equal(api.permissions('user','cold-19').length,0);
+  assert.equal(registry.crossReadAllowed('missing','b'),false);
+  assert.equal(registry.crossReadAllowed('a','missing'),false);
+  assert.equal(api.permissions('user')[0].destinationIcon,null);
+  registry.setReaderTrust('developer',a,'verified');
+  registry.updateBrand('developer',b,{developerName:'Dev',icon:'data:image/png;base64,AA=='});
+  // A brand update removes the verified status of the reader immediately.
+  assert.deepEqual(grants(),[]);
+  registry.verifyApp(b,true);
+  assert.equal(api.permissions('user')[0].destinationIcon,registry.brand('b').iconUrl);
+  const old=registry.brand('b').iconUrl;
+  registry.setReaderTrust('developer',a,'secure');
+  registry.updateBrand('developer',b,{developerName:'Dev',icon:'data:image/png;base64,AQ=='});
+  const icon=api.permissions('user')[0].destinationIcon;
+  assert.notEqual(icon,old);
+  assert.equal(icon,registry.brand('b').iconUrl);
+  assert.deepEqual(Object.keys(registry.permissionBadge('b')).sort(),['iconUrl','local','name']);
+  registry.verifyApp(b,true);
+  linked=false;
+  assert.equal(api.requestsForOwner('user','b')[0].enabled,false);
+  assert.deepEqual(grants(),[]);
+  linked=true;
+  developerAvailable=false;
+  assert.deepEqual(sources(),[]);assert.deepEqual(grants(),[]);
+  developerAvailable=true;
+  registry.saveAccess('developer',a,{action:'settings',private:true,requests:false});
+  assert.deepEqual(sources(),[]);assert.deepEqual(grants(),[]);
+  registry.saveAccess('developer',a,{action:'approve',account:'user'});
+  assert.deepEqual(sources(),['a']);
+  assert.equal(grants().length,1);
+  registry.moderate('developer',b,'restrict');
+  assert.deepEqual(sources(),[]);assert.deepEqual(grants(),[]);
+  registry.moderate('developer',b,'restore');
+  assert.equal(grants().length,1);
+  registry.verifyApp(a,false);
+  assert.deepEqual(sources(),[]);assert.deepEqual(grants(),[]);
+  registry.verifyApp(a,true);
+  registry.revoke(a);
+  assert.deepEqual(sources(),[]);assert.deepEqual(grants(),[]);
+});
+
+test('permission icons follow committed registry updates from another connection without retaining access',async t=>{
+  const {DatabaseSync}=await import('node:sqlite');
+  const dir=mkdtempSync(join(tmpdir(),'permission-icons-'));
+  const path=join(dir,'registry.sqlite');
+  const registry=openRegistry(path);
+  const external=new DatabaseSync(path);
+  t.after(()=>{external.close();registry.close();rmSync(dir,{recursive:true,force:true});});
+  const app=registry.submit('developer','Example','https://fixture.example.test/callback',
+    {developerName:'Developer',icon:'data:image/png;base64,AA=='});
+  registry.approve(app.id,'example');
+  const badge=()=>registry.permissionBadge('example');
+  const initial=badge().iconUrl;
+  assert.ok(initial);assert.equal(initial,badge().iconUrl);
+  const setIcon=external.prepare('UPDATE client_brand SET icon=? WHERE id=?');
+  external.exec('BEGIN');
+  setIcon.run('data:image/png;base64,AQ==',app.id);
+  assert.equal(badge().iconUrl,initial);
+  external.exec('ROLLBACK');
+  assert.equal(badge().iconUrl,initial);
+  setIcon.run('data:image/png;base64,Ag==',app.id);
+  assert.notEqual(badge().iconUrl,initial);
+  assert.equal(badge().iconUrl,registry.brand('example').iconUrl);
+  setIcon.run(null,app.id);
+  assert.equal(badge().iconUrl,null);
+  registry.moderate('developer',app.id,'restrict');
+  assert.equal(badge(),undefined);
+});
+
+test('Files resolves legacy container preferences once per owner, without widening developer access',async t=>{
+  const {DatabaseSync}=await import('node:sqlite');
+  const {fixtureWriter}=await import('./scripts/app-record-capacity.mjs');
+  const dir=mkdtempSync(join(tmpdir(),'container-preferences-'));
+  const key=randomBytes(32),path=join(dir,'apps.sqlite'),registry=openRegistry(':memory:');
+  let scans=0;
+  const clients=['music','photos','elsewhere'];
+  const accounts={available:()=>true,linkedGrant:()=>true,linkGrants:()=>{
+    scans++;
+    return clients.map(client=>({client}));
+  }};
+  const data=openApplicationData({path,key,registry,accounts});
+  const external=new DatabaseSync(path);
+  t.after(()=>{external.close();data.close();registry.close();rmSync(dir,{recursive:true,force:true});});
+  for(const client of clients){
+    const row=registry.submit(client==='elsewhere'?'other':'dev',client,'https://fixture.example.test/callback');
+    registry.approve(row.id,client);
+    const add=fixtureWriter(external,key,client);
+    for(const owner of ['dev','reader'])add(owner,'example','note',0,null,owner);
+  }
+  external.exec("INSERT INTO app_file_visibility VALUES('photos')");
+  const own=data.containers('dev');
+  assert.equal(scans,1);
+  assert.deepEqual(own.filter(row=>row.canManage).map(row=>row.client).sort(),['music','photos']);
+  assert.ok(own.every(row=>row.showInFiles&&row.canManage===row.canBrowse));
+  assert.ok(data.containers('reader').every(row=>row.showInFiles&&!row.canManage&&!row.canBrowse));
+  assert.equal(scans,2);
+  external.exec("INSERT INTO account_container_preferences VALUES('dev',0,0)");
+  assert.ok(data.containers('dev').every(row=>!row.showInFiles&&!row.canBrowse&&!row.canManage));
+  assert.equal(scans,2);
 });

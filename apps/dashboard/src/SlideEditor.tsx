@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {accountMessage,formatAccountMessage} from './account-locale';
 import {useMemo,useState} from 'react';
 import {Pressable,ScrollView,Text,TextInput,View} from 'react-native';
 import {editSlides} from './sheet-data';
@@ -35,18 +36,18 @@ export default function SlideEditor({draft,change,ink,line}:{
   }
   return <View style={{gap:6,flexShrink:1,minHeight:140}}>
     <ScrollView horizontal keyboardShouldPersistTaps="handled" style={{flexGrow:0}}>
-      {button(raw?'Slides':'Source',()=>toggle(!source),!deck)}
-      {!raw&&pages.map((_,i)=>button('Slide '+(i+1),()=>select(i),false,i===index))}
+      {button(raw?accountMessage('uiSlides',"Slides"):accountMessage('uiSource',"Source"),()=>toggle(!source),!deck)}
+      {!raw&&pages.map((_,i)=>button(formatAccountMessage('uiSlideIndex',{index:i+1}),()=>select(i),false,i===index))}
     </ScrollView>
     <TextInput key={raw?'source':index} multiline scrollEnabled textAlignVertical="top"
-      accessibilityLabel={raw?'Presentation source':'Slide '+(index+1)+' text'}
+      accessibilityLabel={raw?accountMessage('uiPresentationSource',"Presentation source"):formatAccountMessage('uiSlideTextLabel',{index:index+1})}
       value={raw?draft:pages[index]} onChangeText={replace}
       style={{minHeight:100,height:250,flexShrink:1,color:ink,borderColor:line,borderWidth:1,borderRadius:10,padding:12}}/>
     {!raw&&<ScrollView horizontal keyboardShouldPersistTaps="handled" style={{flexGrow:0}}>
-      {button('Add slide',()=>update('add'),pages.length>=200)}
-      {button('Duplicate',()=>update('copy'),pages.length>=200)}
-      {button('Move earlier',()=>update('earlier'),index===0)}
-      {button('Move later',()=>update('later'),index===pages.length-1)}
+      {button(accountMessage('uiAddSlide',"Add slide"),()=>update('add'),pages.length>=200)}
+      {button(accountMessage('uiDuplicate',"Duplicate"),()=>update('copy'),pages.length>=200)}
+      {button(accountMessage('uiMoveEarlier',"Move earlier"),()=>update('earlier'),index===0)}
+      {button(accountMessage('uiMoveLater',"Move later"),()=>update('later'),index===pages.length-1)}
     </ScrollView>}
   </View>;
 }

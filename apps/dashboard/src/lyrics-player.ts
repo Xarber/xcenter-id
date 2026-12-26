@@ -1,3 +1,4 @@
+import {accountMessage,localizedProblem} from './account-locale.ts';
 import {useEffect,useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -64,7 +65,7 @@ export function useLyrics(path:string,time:number,request:Request){
     void request(path+'?lyrics=1',undefined,'GET',controller.signal).then(result=>{
       if(!controller.signal.aborted){setDocument(result.lyrics??null);setCatalog(result.catalog);}
     }).catch(error=>{
-      if(!controller.signal.aborted)setError(error instanceof Error?error.message:'Could not load lyrics.');
+      if(!controller.signal.aborted)setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiLyricsLoadError','Could not load lyrics.'));
     }).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
   },[path,request]);
@@ -73,7 +74,7 @@ export function useLyrics(path:string,time:number,request:Request){
     setLoading(true);
     setError('');
     try{setDocument((await request(path+'?lyrics=1',data,'PUT')).lyrics??null);}
-    catch(error){setError(error instanceof Error?error.message:'Could not import lyrics.');}
+    catch(error){setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiLyricsImportError','Could not import lyrics.'));}
     finally{setLoading(false);}
   }
   async function removeImport(){
@@ -82,7 +83,7 @@ export function useLyrics(path:string,time:number,request:Request){
     try{
       await request(path+'?lyrics=1',{},'DELETE');
       setDocument((await request(path+'?lyrics=1')).lyrics??null);
-    }catch(error){setError(error instanceof Error?error.message:'Could not remove the imported lyrics.');}
+    }catch(error){setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiLyricsRemoveError','Could not remove the imported lyrics.'));}
     finally{setLoading(false);}
   }
   async function searchCatalog(){
@@ -91,8 +92,8 @@ export function useLyrics(path:string,time:number,request:Request){
     try{
       const result=await request(path+'?lyricsCatalog=1',{shareMetadata:true},'POST');
       if(result.lyrics)setDocument(result.lyrics);
-      else setError('No matching catalog lyrics are available.');
-    }catch(error){setError(error instanceof Error?error.message:'Could not search the lyrics catalog.');}
+      else setError(accountMessage('uiLyricsNoMatch','No matching catalog lyrics are available.'));
+    }catch(error){setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiLyricsSearchError','Could not search the lyrics catalog.'));}
     finally{setLoading(false);}
   }
   function changeOffset(delta:number){

@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {emailDirectory} from './email-directory.mjs';
 import {generateKeyPairSync} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -15,11 +16,14 @@ import {openInboundVerification} from './inbound-verification.mjs';
 import {openEmailSignIn} from './email-signin.mjs';
 import {randomBytes} from 'node:crypto';
 
-test('inbound verification authenticates signed sender, code, full body and single use',async()=>{
+for(const protectedAddresses of [false,true])test('inbound verification authenticates signed sender, code, full body and single use (sealed='+protectedAddresses+')',async()=>{
+  const directoryKey=protectedAddresses?randomBytes(32):undefined;
   const directory=mkdtempSync(join(tmpdir(),'xcenter-inbound-'));
   const path=join(directory,'accounts.sqlite');
-  createAccounts({profileKey:Buffer.alloc(32,71),database:path,origin:'https://id.example.test'});
+  createAccounts({profileKey:Buffer.alloc(32,71),directoryKey,database:path,origin:'https://id.example.test'});
   const db=new DatabaseSync(path);
+  const addresses=emailDirectory(db,directoryKey);
+  const ownerOf=address=>db.prepare('SELECT owner FROM verified_emails WHERE address=?').get(addresses.lookup(address)).owner;
   db.exec("INSERT INTO accounts VALUES('owner','Fixture',0),('other','Other',0),('third','Third',0)");
   const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
   const key=publicKey.export({type:'spki',format:'der'}).toString('base64');
@@ -30,8 +34,8 @@ test('inbound verification authenticates signed sender, code, full body and sing
     if(type==='TXT'&&name==='example.net')return [['v=spf1 ip4:203.0.113.10 -all']];
     throw Object.assign(new Error('No record'),{code:'ENOTFOUND'});
   };
-  const inbox=openInboundVerification(path,{enabled:true,resolver:resolve});
-  const disabled=openInboundVerification(path);
+  const inbox=openInboundVerification(path,{enabled:true,resolver:resolve,directoryKey});
+  const disabled=openInboundVerification(path,{directoryKey});
   const transport=nodemailer.createTransport({streamTransport:true,buffer:true});
   const peer={ip:'203.0.113.10',helo:'smtp.example.net',sender:'sender@example.net'};
   try{
@@ -50,9 +54,9 @@ test('inbound verification authenticates signed sender, code, full body and sing
     assert.equal(await inbox.receive(message,peer),false);
     assert.equal(await inbox.receive(Buffer.concat([Buffer.from('Authentication-Results: mail.xcenter.it; dmarc=pass; dkim=pass\r\n'),message]),peer),false);
     const good=await signed(message);
-    db.prepare('INSERT INTO verified_emails VALUES(?,?,?)').run('owner','sender@example.net',Date.now());
+    addresses.write('owner','sender@example.net',value=>db.prepare('INSERT INTO verified_emails VALUES(?,?,?)').run('owner',value,Date.now()));
     db.prepare('INSERT INTO account_flags(owner,verified,admin) VALUES(?,?,?)').run('owner',1,1);
-    const trust=openMailSenderTrust(path,{resolver:resolve});
+    const trust=openMailSenderTrust(path,{resolver:resolve,directoryKey});
     assert.deepEqual(await trust(message,peer),{verified:false,admin:false});
     assert.deepEqual(await trust(Buffer.concat([Buffer.from('Authentication-Results: mail.xcenter.it; dmarc=pass; dkim=pass\r\n'),message]),peer),{verified:false,admin:false});
     assert.deepEqual(await trust(good,peer),{verified:true,admin:true});
@@ -65,11 +69,11 @@ test('inbound verification authenticates signed sender, code, full body and sing
     db.prepare('UPDATE inbound_verifications SET expires=? WHERE owner=?').run(expiration,'owner');
     assert.equal(db.prepare('SELECT count(*) AS n FROM verified_emails').get().n,0);
     assert.equal(await inbox.receive(good,peer),true);
-    assert.equal(db.prepare('SELECT owner FROM verified_emails WHERE address=?').get('sender@example.net').owner,'owner');
+    assert.equal(ownerOf('sender@example.net'),'owner');
     assert.equal(await inbox.receive(good,peer),false);
     assert.equal(inbox.pending('owner'),null);
     // Incoming sign-in has a distinct secret from the polling ticket and requires the selected, signed sender.
-    const login=openEmailSignIn(db,{incoming:true,secret:randomBytes(32)});
+    const login=openEmailSignIn(db,{incoming:true,secret:randomBytes(32),directory:addresses});
     login.configure('owner','sender@example.net','incoming');
     const pending=await login.start('owner','sender@example.net','web','incoming');
     const loginDraft=new URL(pending.mailto);
@@ -97,15 +101,17 @@ test('inbound verification authenticates signed sender, code, full body and sing
     assert.equal(login.finishIncoming(another.ticket,'web').status,401);
     // A fresh signed proof may transfer a verified address; requesting a code alone cannot.
     const transfer=inbox.start('other','sender@example.net');assert.equal(transfer.ok,true);
-    assert.equal(db.prepare('SELECT owner FROM verified_emails WHERE address=?').get('sender@example.net').owner,'owner');
+    assert.equal(ownerOf('sender@example.net'),'owner');
     const competing=inbox.start('third','sender@example.net');assert.equal(competing.ok,true);
     const transferUrl=new URL(transfer.mailto);
     const {message:transferMessage}=await transport.sendMail({from:'sender@example.net',to:transferUrl.pathname,
       subject:transferUrl.searchParams.get('subject'),text:transferUrl.searchParams.get('body')});
     assert.equal(await inbox.receive(await signed(transferMessage),peer),true);
-    assert.equal(db.prepare('SELECT owner FROM verified_emails WHERE address=?').get('sender@example.net').owner,'other');
+    assert.equal(ownerOf('sender@example.net'),'other');
     assert.equal(await inbox.receive(good,peer),false);
     assert.equal(inbox.pending('third'),null);assert.equal(inbox.result('third').status,'superseded');
+    assert.equal(inbox.result('third').address,'sender@example.net');
+    assert.equal(login.selected('owner'),undefined);
     db.prepare('UPDATE inbound_verification_rates SET created=0 WHERE owner=?').run('other');
     const second=new URL(inbox.start('other','other@example.net').mailto);
     const {message:raw}=await transport.sendMail({from:'other@example.net',to:second.pathname,
@@ -116,7 +122,7 @@ test('inbound verification authenticates signed sender, code, full body and sing
     try{
       const smtp=nodemailer.createTransport({host:'127.0.0.1',port:server.server.address().port,ignoreTLS:true});
       await smtp.sendMail({envelope:{from:'other@example.net',to:['verify@mail.xcenter.it']},raw:await signed(raw)});
-      assert.equal(db.prepare('SELECT owner FROM verified_emails WHERE address=?').get('other@example.net').owner,'other');
+      assert.equal(ownerOf('other@example.net'),'other');
     }finally{await new Promise(resolve=>server.close(resolve));}
   }finally{inbox.close();disabled.close();db.close();rmSync(directory,{recursive:true,force:true});}
 });

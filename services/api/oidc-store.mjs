@@ -1,19 +1,13 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { DatabaseSync } from 'node:sqlite';
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { oidcStorageCodec } from './oidc-storage-codec.mjs';
 
 export function openOidcStore(path, key) {
-  if (key.length !== 32) throw new Error('OIDC storage requires a 32-byte key');
   const db = new DatabaseSync(path);
-  db.exec(`
-    PRAGMA busy_timeout = 3000;
-    CREATE TABLE IF NOT EXISTS oidc_objects (
-      model TEXT NOT NULL, id TEXT NOT NULL, grant_id TEXT, uid TEXT, user_code TEXT,
-      expires INTEGER NOT NULL, consumed INTEGER, payload BLOB NOT NULL, PRIMARY KEY(model,id)
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS oidc_by_grant ON oidc_objects(grant_id);
-    CREATE INDEX IF NOT EXISTS oidc_by_uid ON oidc_objects(model,uid);
-    CREATE INDEX IF NOT EXISTS oidc_by_code ON oidc_objects(model,user_code);
-  `);
+  let codec;
+  try { codec=oidcStorageCodec(db,key,{initialize:true}); }
+  catch(error) { db.close(); throw error; }
+  const {lookup,encode,decode}=codec;
   const put = db.prepare(`INSERT INTO oidc_objects(model,id,grant_id,uid,user_code,expires,payload) VALUES (?,?,?,?,?,?,?)
     ON CONFLICT(model,id) DO UPDATE SET grant_id=excluded.grant_id,uid=excluded.uid,user_code=excluded.user_code,
     expires=excluded.expires,payload=excluded.payload`);
@@ -22,44 +16,35 @@ export function openOidcStore(path, key) {
   const byUid = db.prepare('SELECT * FROM oidc_objects WHERE model=? AND uid=? AND expires>?');
   const byCode = db.prepare('SELECT * FROM oidc_objects WHERE model=? AND user_code=? AND expires>?');
   const rm = db.prepare('DELETE FROM oidc_objects WHERE model=? AND id=?');
-  const consume = db.prepare('UPDATE oidc_objects SET consumed=? WHERE model=? AND id=? AND consumed IS NULL');
+  const consume = db.prepare('UPDATE oidc_objects SET consumed=? WHERE model=? AND id=? AND consumed IS NULL AND expires>?');
   const revoke = db.prepare('DELETE FROM oidc_objects WHERE model=? AND grant_id=?');
-  const purge = db.prepare('DELETE FROM oidc_objects WHERE expires<=?');
+  // Expiry is enforced on access. Drain physical rows in short transactions
+  // so an idle period cannot make a single token write clear the entire DB.
+  const purgeBatch=128;
+  const purge=db.prepare(`DELETE FROM oidc_objects WHERE rowid IN (
+    SELECT rowid FROM oidc_objects WHERE expires<=? ORDER BY expires LIMIT ?)`);
   const now = () => Math.floor(Date.now() / 1000);
-  let lastPurge = 0;
-
-  function encode(model, id, value) {
-    const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', key, iv);
-    cipher.setAAD(Buffer.from(JSON.stringify([model,id])));
-    const data = Buffer.concat([cipher.update(JSON.stringify(value)),cipher.final()]);
-    return Buffer.concat([iv,cipher.getAuthTag(),data]);
-  }
-
-  function decode(row) {
-    if (!row) return undefined;
-    const packed = Buffer.from(row.payload);
-    const cipher = createDecipheriv('aes-256-gcm', key, packed.subarray(0,12));
-    cipher.setAAD(Buffer.from(JSON.stringify([row.model,row.id])));
-    cipher.setAuthTag(packed.subarray(12,28));
-    const value = JSON.parse(Buffer.concat([cipher.update(packed.subarray(28)),cipher.final()]).toString());
-    if (row.consumed !== null) value.consumed = row.consumed;
-    return value;
-  }
+  let nextPurge = 0;
 
   return class Adapter {
     constructor(model) { this.model = model; }
-    async upsert(id, value, ttl) {
+    async upsert(input, value, ttl) {
+      const id=lookup(this.model,'id',input);
       const time = now();
-      if (time - lastPurge > 3600) { purge.run(time); lastPurge = time; }
+      if(time>=nextPurge){
+        const {changes}=purge.run(time,purgeBatch);
+        nextPurge=changes===purgeBatch?time:time+3600;
+      }
       if(this.model==='DeviceCode'){
         const old=decode(get.get(this.model,id,time));
         if(old?.nativeApproval||old?.nativeCompleted)throw new Error('Device authorization already handled');
       }
-      put.run(this.model, id, value.grantId ?? null, value.uid ?? null, value.userCode ?? null,
+      put.run(this.model, id, value.grantId ?? null,
+        lookup(this.model,'uid',value.uid),lookup(this.model,'user_code',value.userCode),
         ttl === undefined ? Number.MAX_SAFE_INTEGER : time + ttl, encode(this.model,id,value));
     }
-    nativeDevice(id,operation,details={}) {
+    nativeDevice(input,operation,details={}) {
+      const id=lookup('DeviceCode','id',input);
       const time=now();
       db.exec('BEGIN IMMEDIATE');
       try{
@@ -76,12 +61,13 @@ export function openOidcStore(path, key) {
         return !!allowed;
       }catch(error){db.exec('ROLLBACK');throw error;}
     }
-    async find(id) { return decode(get.get(this.model,id,now())); }
-    async findByUid(uid) { return decode(byUid.get(this.model,uid,now())); }
-    async findByUserCode(code) { return decode(byCode.get(this.model,code,now())); }
-    async consume(id) {
+    async find(id) { return decode(get.get(this.model,lookup(this.model,'id',id),now())); }
+    async findByUid(uid) { return decode(byUid.get(this.model,lookup(this.model,'uid',uid),now())); }
+    async findByUserCode(code) { return decode(byCode.get(this.model,lookup(this.model,'user_code',code),now())); }
+    async consume(input) {
+      const id=lookup(this.model,'id',input);
       const time=now();
-      if(consume.run(time,this.model,id).changes!==1){
+      if(consume.run(time,this.model,id,time).changes!==1){
         const prior=get.get(this.model,id,time);
         throw Object.assign(new Error('Authorization artifact already consumed'),{code:'already_consumed',grantId:prior?.grant_id});
       }
@@ -114,7 +100,7 @@ export function openOidcStore(path, key) {
         return true;
       }catch(error){db.exec('ROLLBACK');throw error;}
     }
-    async destroy(id) { rm.run(this.model,id); }
+    async destroy(id) { rm.run(this.model,lookup(this.model,'id',id)); }
     async revokeByGrantId(id) { revoke.run(this.model,id); }
   };
 }

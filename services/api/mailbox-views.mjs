@@ -1,7 +1,6 @@
-import {createHash} from 'node:crypto';
-import {simpleParser} from 'mailparser';
-import {convert} from 'html-to-text';
+// SPDX-License-Identifier: AGPL-3.0-only
 import nodemailer from 'nodemailer';
+import {setImmediate as yieldToIO} from 'node:timers/promises';
 import {composeContent} from './mail-compose.mjs';
 
 export const standardMailFolders=['INBOX','Archive','Sent','Drafts','Junk','Trash'];
@@ -9,28 +8,25 @@ export const mailboxFolders=(store,owner)=>[...standardMailFolders,...store.imap
 const filterNames=new Set(['all','unread','read','flagged','attachments']);
 const sorts=new Set(['newest','oldest','subject','sender','size']);
 export const validMailboxName=name=>typeof name==='string'&&name.length<=120&&/^[a-z0-9 &+_.-]+(?:\/[a-z0-9 &+_.-]+)*$/i.test(name);
-const parser={skipImageLinks:true,skipTextToHtml:true,skipHtmlToText:true};
 export async function describeMessage(store,owner,row,full=false){
-  const raw=store.retrieve(owner,row.id);
-  if(!raw)return null;
-  const parsed=await simpleParser(raw,parser).catch(()=>null);
-  if(!parsed)return {id:row.id,received:row.received,size:row.size,folder:row.folder,flags:row.flags,from:'',to:'',subject:'',preview:'',hasAttachments:false,sha256:createHash('sha256').update(raw).digest('hex')};
-  const text=parsed.text??(parsed.html?convert(parsed.html,{wordwrap:false,selectors:[{selector:'img',format:'skip'},{selector:'a',options:{ignoreHref:true}}]}):'');
-  const trust=store.trust(owner,row.id);
-  const result={id:row.id,received:row.received,size:row.size,folder:row.folder,flags:row.flags,
-    from:(parsed.from?.text??'').slice(0,500),to:(parsed.to?.text??'').slice(0,500),
-    address:parsed.from?.value?.[0]?.address??'',subject:(parsed.subject??'').slice(0,500),
-    preview:text.replace(/\s+/g,' ').trim().slice(0,180),hasAttachments:parsed.attachments.length>0,
-    badges:{verified:!!trust?.verified,admin:!!trust?.admin},sha256:createHash('sha256').update(raw).digest('hex')};
-  if(full)return {...result,text:text.slice(0,150000)};
+  const preview=await store.preview(owner,row.id);
+  if(!preview)return null;
+  const {text,...fields}=preview;
+  const result={id:row.id,received:row.received,size:row.size,folder:row.folder,flags:row.flags,...fields};
+  if(text!==undefined){
+    const trust=store.trust(owner,row.id);
+    result.badges={verified:!!trust?.verified,admin:!!trust?.admin};
+    if(full)result.text=text;
+  }
   return result;
 }
 
 export async function mailboxPage(store,owner,params){
-  const folders=mailboxFolders(store,owner),folder=params.get('folder')??'INBOX',filter=params.get('filter')??'all',sort=params.get('sort')??'newest';
+  const folder=params.get('folder')??'INBOX',filter=params.get('filter')??'all',sort=params.get('sort')??'newest';
   const search=(params.get('q')??'').trim().toLowerCase(),offset=Number(params.get('offset')??0);
-  if(!folders.includes(folder)&&folder!=='*'||!filterNames.has(filter)||!sorts.has(sort)||search.length>200||!Number.isInteger(offset)||offset<0||offset>1000)return null;
-  const index=folders.map(name=>({name,rows:store.imapList(owner,name)}));
+  if(!filterNames.has(filter)||!sorts.has(sort)||search.length>200||!Number.isInteger(offset)||offset<0||offset>1000)return null;
+  const index=store.mailboxIndex(owner,standardMailFolders);
+  if(folder!=='*'&&!index.some(group=>group.name===folder))return null;
   const summary=index.map(({name,rows})=>({name,total:rows.length,unread:rows.filter(row=>!row.flags.includes('\\Seen')).length}));
   const candidates=index.filter(group=>folder==='*'?group.name!=='Trash'&&group.name!=='Junk':group.name===folder)
     .flatMap(({name,rows})=>rows.map(row=>({...row,folder:name})))
@@ -41,7 +37,9 @@ export async function mailboxPage(store,owner,params){
   const needsContent=!!search||filter==='attachments'||sort==='subject'||sort==='sender';
   let items=[];
   const visible=needsContent?candidates:candidates.slice(offset,offset+50);
-  for(const row of visible){
+  for(const [index,row] of visible.entries()){
+    // Warm summaries can resolve entirely in microtasks. Give other sockets a turn.
+    if(index&&index%24===0)await yieldToIO();
     const item=await describeMessage(store,owner,row,!!search);
     if(!item)continue;
     if(filter==='attachments'&&!item.hasAttachments)continue;

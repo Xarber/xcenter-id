@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale';
 import {requireNativeView} from 'expo';
 import {Platform,View,Text,type ViewStyle} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -14,6 +15,6 @@ export default function NativeFileDrop({maxBytes,accept,report,color,line,childr
   if(!Drop||!enabled)return <>{children}</>;
   return <Drop style={{borderWidth:dragging?1:0,borderStyle:'dashed',borderColor:dragging?line:'transparent',borderRadius:9}} maxBytes={maxBytes} onDrag={event=>setDragging(event.nativeEvent.active)} onFile={event=>accept(event.nativeEvent.uri,event.nativeEvent.name)} onFailure={event=>report(event.nativeEvent.message)}>
     {children}
-    {dragging&&<View pointerEvents="none" style={{minHeight:45,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:7}}><Ionicons name="cloud-upload-outline" size={17} color={color}/><Text style={{color,fontSize:13}}>Drop files here</Text></View>}
+    {dragging&&<View pointerEvents="none" style={{minHeight:45,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:7}}><Ionicons name="cloud-upload-outline" size={17} color={color}/><Text style={{color,fontSize:13}}>{accountMessage('uiDropFilesHere',"Drop files here")}</Text></View>}
   </Drop>;
 }

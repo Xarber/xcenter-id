@@ -1,3 +1,4 @@
+import {accountMessage} from './account-locale.ts';
 import type {SavedPreview} from './saved-preview';
 import {scheduleOfflineExpiry} from './offline-file-index.ts';
 import {playbackStep,shufflePlaybackQueue,type PlaybackRepeat} from './audio-queue.ts';
@@ -295,7 +296,7 @@ export class WebAudioSession{
         !(error instanceof DOMException&&error.name==='NotAllowedError')
       ){
         this.publish({
-          error:'The selected audio destination is unavailable.'
+          error:accountMessage('uiDestinationAudioError','The selected audio destination is unavailable.')
         });
       }
     }
@@ -807,7 +808,7 @@ export class WebAudioSession{
       )return;
 
       this.publish({
-        error:'Playback could not start. Press Play again.'
+        error:accountMessage('uiPlaybackStartError','Playback could not start. Press Play again.')
       });
 
       this.markPaused();

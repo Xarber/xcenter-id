@@ -3,7 +3,7 @@ import DavContactLink from './DavContactLink.web';
 import Skeleton from './Skeleton.web';
 import CopyButton from './CopyButton.web';
 import TrustBadges from './TrustBadges.web';
-import { accountMessage } from './account-locale';
+import { accountMessage,localizedProblem } from './account-locale';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Link2, Trash2, UserRound, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { api } from './web-account';
@@ -43,7 +43,7 @@ export default function FriendsPage() {
   async function action(task:()=>Promise<void>) {
     setBusy(true);setStatus('');
     try { await task(); }
-    catch (error) { setStatus(error instanceof Error?error.message:accountMessage('frActionFailed','This action could not be completed.')); }
+    catch (error) { setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('frActionFailed','This action could not be completed.')); }
     finally { setBusy(false); }
   }
   useEffect(()=>{

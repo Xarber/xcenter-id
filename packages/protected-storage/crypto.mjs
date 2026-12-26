@@ -160,6 +160,13 @@ export async function deriveVaultScope(deviceKey, rootEnvelope, rootScope, names
   } finally { root.fill(0); }
 }
 
+export async function signDecline(privateKey,{scope,id,target,expires}){
+  checkScope([...scope,id,target]);
+  if(![3,4].includes(scope.length)||!Number.isSafeInteger(expires))throw new TypeError('Invalid request.');
+  return encode(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},privateKey,
+    context('decline request',...scope,id,target,String(expires))));
+}
+
 export async function signDeviceRevocation(privateKey, {scope,nonce,target,expires}) {
   checkScope([...scope,nonce,target]);
   if(scope.length!==2||!Number.isSafeInteger(expires))throw new TypeError('Invalid device revocation.');

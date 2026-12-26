@@ -1,6 +1,7 @@
 // The pilot stores only ciphertext. The account credential cannot decrypt or approve device keys.
 import {createHash,createPublicKey,randomBytes,verify} from 'node:crypto';
 import {stagedRotation} from './staged-rotation.mjs';
+import {protectedBroker} from './protected-broker.mjs';
 import {DatabaseSync} from 'node:sqlite';
 
 const identifier=/^[A-Za-z0-9_-]{1,100}$/;
@@ -52,6 +53,7 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
       namespace TEXT NOT NULL,session TEXT NOT NULL,target TEXT NOT NULL,expires INTEGER NOT NULL,approval TEXT,
       targetSigner TEXT) STRICT;
     CREATE INDEX IF NOT EXISTS protected_requests_owner ON protected_requests(owner);
+    CREATE INDEX IF NOT EXISTS protected_requests_expiry ON protected_requests(expires);
     CREATE TABLE IF NOT EXISTS protected_objects(owner TEXT NOT NULL REFERENCES protected_vaults(owner) ON DELETE CASCADE,
       namespace TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,envelope TEXT NOT NULL,
       PRIMARY KEY(owner,namespace,id)) STRICT;
@@ -70,7 +72,7 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
   const requestAllowed=(owner,namespace,targetSigner)=>targetSigner?namespace==='device-root':namespaceAllowed(owner,namespace);
   const scoped=(owner,row)=>[issuer,vault(owner).vault,row.namespace,...(row.targetSigner?[row.targetSigner]:[])];
   function request(owner,namespace,session,target,targetSigner=null){
-    if(!vault(owner)||!requestAllowed(owner,namespace,targetSigner)||!session||!publicKey(target)||targetSigner&&!publicKey(targetSigner))return null;
+    if(!vault(owner)||!requestAllowed(owner,namespace,targetSigner)||!session||!publicKey(target)||targetSigner&&(!publicKey(targetSigner)||signer(owner,targetSigner)))return null;
     return transaction(()=>{
       const time=now();
       query('DELETE FROM protected_requests WHERE expires<=?').run(time);
@@ -99,8 +101,19 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
   }
   const staged=stagedRotation({db,query,now,issuer,transaction,activate,signer,vault,usage,namespaceAllowed,validAuthority,
     publicKey,validEnvelope,bytes,matchesSignature,requestId,envelopeSize});
+  const broker=protectedBroker({db,query,issuer,now,vault,signer,requestId,namespaceAllowed,matchesSignature});
   return {
     staged,
+    broker(owner,session,client,action,input){return broker(owner,session,client,action,input,this);},
+    unlink(owner,client){
+      if(typeof client!=='string'||!identifier.test(client)||['private','device-root'].includes(client))return;
+      transaction(()=>{
+        query('DELETE FROM protected_leases WHERE owner=? AND client=?').run(owner,client);
+        query('DELETE FROM protected_requests WHERE owner=? AND namespace=?').run(owner,client);
+        query('DELETE FROM protected_objects WHERE owner=? AND namespace=?').run(owner,client);
+        query('DELETE FROM protected_stages WHERE owner=?').run(owner);
+      });
+    },
     prepareRecovery(owner,session,{id,device}){
       if(!session||!publicKey(device)||vault(owner)?.vault!==id||!currentAuthority(owner)||signer(owner,device))return null;
       const nonce=requestId(),expires=now()+lifetime;
@@ -143,6 +156,16 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
       if(!signer(owner,device))return [];
       return query('SELECT id,namespace,target,expires,targetSigner FROM protected_requests WHERE owner=? AND expires>? AND approval IS NULL ORDER BY expires')
         .all(owner,now()).map(row=>({id:row.id,target:row.target,expires:row.expires,scope:scoped(owner,row),mode:row.targetSigner?'device':'web'}));
+    },
+    decline(owner,{device,id,signature}){
+      if(typeof device!=='string'||typeof id!=='string')return false;
+      return transaction(()=>{
+        const key=signer(owner,device);
+        const row=query('SELECT * FROM protected_requests WHERE id=? AND owner=? AND expires>? AND approval IS NULL').get(id,owner,now());
+        if(!row||!key||!matchesSignature(key,signature,['xcenter-protected-v1','decline request',
+          ...scoped(owner,row),id,row.target,String(row.expires)]))return false;
+        return query('DELETE FROM protected_requests WHERE owner=? AND id=? AND approval IS NULL').run(owner,id).changes===1;
+      });
     },
     approve(owner,device,approval,signature){
       const key=signer(owner,device);
