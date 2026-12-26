@@ -10,6 +10,8 @@ Updated 26 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 **AUTHN-364 · Release 1.13.0 / build 67 · Failed.** [PR #21](https://github.com/Xarber/xcenter-id/pull/21) merged as `c119b53`. [Run 51385776380](https://github.com/Xarber/xcenter-id/actions/runs/51385776380) recovered the simulator on attempt 6. All installer producers succeeded. The job-history query returned 502 before signing on attempts 6 and 7. The corrected [pagination](RELEASES.md#retrieving-job-history-for-a-partial-retry) in `fa9e307` requires a new release revision. No partial cutover or installer publication.
 
+**AUTHN-364 · Replacement 1.14.0 / build 68 · In Progress.** [Candidate checks](reports/queue-2026-12-25.md#26-december--replacement-candidate-1140-build-68). Re-run the Linux suite with the existing verification target and the PDF test in the actual production target. Source checks precede any build-triggering promotion. No cutover from the failed run.
+
 ## Work in progress
 
 See the [25 December queue review](reports/queue-2026-12-25.md) for appliance recovery, source verification, limits and remaining acceptance checks. New testing commits are separate from the pending main release.

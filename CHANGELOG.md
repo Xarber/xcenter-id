@@ -3,9 +3,25 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
-## 1.13.0 · 2026-12-23
+## 1.14.0 · 2026-12-26
 
 Stable
+
+### Faster Files and better calendar sync
+
+- **Connect Calendar and Contacts**. Compatible clients can discover empty collections and save names and colors.
+- **Open Files faster**. Browse app folders and seek through large videos with less waiting.
+- **Find every linked app**. Review data sharing even when an app falls outside the public directory’s first page.
+
+### Fixes & Improvements
+
+- Backups and common error messages now use your chosen language.
+- Previews respond faster, and older PowerPoint files can show speaker notes again.
+- Unlocking secure folders with a PIN no longer makes other accounts wait in line.
+
+## 1.13.0 · 2026-12-23
+
+Release candidate
 
 ### Connected permissions and richer contact cards
 
