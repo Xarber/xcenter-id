@@ -1,0 +1,121 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.xid-trusted {
+  color-scheme: light dark;
+  --bg: #f3f5fa;
+  --sheet: #fff;
+  --fg: #161e34;
+  --muted: #4b5c77;
+  --border: #d3dbeb;
+  --accent: #2050bc;
+  --action: #244ec7;
+  --soft: #e8efff;
+  --warn: #7e3c04;
+  --danger: #a81b2e;
+  --tint: #fff1d8;
+  color: var(--fg);
+  background: var(--bg);
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  font: 1rem/1.45 system-ui, sans-serif;
+  padding: max(1rem,env(safe-area-inset-top)) 1rem max(1rem,env(safe-area-inset-bottom));
+}
+.xid-trusted, .xid-trusted * { box-sizing: border-box }
+.xid-trusted .trusted-screen {
+  display: grid;
+  gap: 1rem;
+  width: min(100%,29rem);
+  min-width: 0;
+  padding: clamp(1rem,4vw,1.8rem);
+  border-radius: 1.65rem;
+  border: 1px solid var(--border);
+  background: var(--sheet);
+  overflow-wrap: anywhere;
+}
+.xid-trusted header,.xid-trusted button { display:flex; align-items:center; gap: .75rem }
+.xid-trusted header { font-size:.875rem; font-weight:650; color:var(--accent) }
+.xid-trusted .trusted-mark { padding:.7rem; border-radius:1rem; background:var(--soft) }
+.xid-trusted svg { display:block; width:1.35rem; height:1.35rem; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
+.xid-trusted .trusted-mark svg { width:1.6rem; height:1.6rem }
+.xid-trusted :is(p,h1,h2) { margin:0 }
+.xid-trusted h1 { font-size:clamp(1.45rem,6.6vw,1.9rem); line-height:1.13; letter-spacing:-.03em; outline:0 }
+.xid-trusted h2 { font-size:.85rem; color:var(--muted); margin-block:.25rem -.5rem }
+.xid-trusted p { color:var(--muted) }
+.xid-trusted .trusted-warning { background:var(--tint); color:var(--warn); border-radius:.9rem; padding:.9rem; font-size:.93rem }
+.xid-trusted .trusted-group { border:1px solid var(--border); border-radius:1rem; padding-inline:.85rem }
+.xid-trusted .trusted-group > * + * { border-top:1px solid var(--border) }
+.xid-trusted .trusted-group p { padding:.75rem 0 }
+.xid-trusted button {
+  border:none;
+  font:inherit;
+  font-weight:620;
+  cursor:pointer;
+  justify-content:center;
+  padding:.65rem .8rem;
+  min-height:2.9rem;
+  width:100%;
+  border-radius:.9rem;
+  background:transparent;
+  color:var(--accent);
+  touch-action:manipulation;
+}
+.xid-trusted .choice { text-align:start; justify-content:start; color:var(--fg); padding:.75rem 0 }
+.xid-trusted .choice svg:first-child { color:var(--accent) }
+.xid-trusted .choice svg:last-child { color:var(--muted); margin-inline-start:auto; width:1rem }
+.xid-trusted .trusted-label { min-width:0 }
+.xid-trusted small { display:block; font-size:.875rem; font-weight:400; color:var(--muted); margin-top:.14rem }
+.xid-trusted .primary { color:white; background:var(--action) }
+.xid-trusted .danger { color:var(--danger); border:1px solid var(--border) }
+.xid-trusted .trusted-group button { border-radius:0 }
+.xid-trusted form { display:grid; gap:1rem }
+.xid-trusted :is(button,input):focus-visible { outline:3px solid var(--accent); outline-offset:3px }
+.xid-trusted label { font-size:.9rem; font-weight:630 }
+.xid-trusted input {
+  display:block;
+  width:100%;
+  min-width:0;
+  font:1rem/1.5 ui-monospace,monospace;
+  margin-top:.45rem;
+  border:1px solid var(--muted);
+  padding:.8rem;
+  color:var(--fg);
+  background:var(--bg);
+  border-radius:.9rem;
+}
+.xid-trusted .trusted-error { font-size:.9rem; color:var(--danger); margin-top:-.6rem }
+.xid-trusted .trusted-error:empty { display:none }
+.xid-trusted code {
+  display:block;
+  user-select:all;
+  font:600 1.05rem/1.6 ui-monospace,monospace;
+  color:var(--fg);
+  background:var(--soft);
+  border-radius:.95rem;
+  padding:1rem;
+  overflow-wrap:anywhere;
+  text-align:center;
+}
+@media (hover:hover) and (pointer:fine) {
+  .xid-trusted button:hover { text-decoration:underline; text-underline-offset:.2rem }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .xid-trusted button { transition:transform 100ms ease-out }
+  .xid-trusted button:active:not(:focus-visible) { transform:scale(.976) }
+}
+@media (prefers-color-scheme:dark) {
+  .xid-trusted {
+    --bg:#101522;
+    --sheet:#1a2333;
+    --fg:#f3f6fe;
+    --muted:#b3c2dc;
+    --border:#394760;
+    --accent:#a9c5ff;
+    --soft:#23355a;
+    --warn:#ffdc91;
+    --danger:#ffacb2;
+    --tint:#433319;
+  }
+}
+@media print {
+  .xid-trusted { display:none }
+}
