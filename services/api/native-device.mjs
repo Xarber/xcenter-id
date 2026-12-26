@@ -21,7 +21,11 @@ export function openNativeDeviceHandoff(db,now=Date.now){
   ) STRICT; CREATE TABLE IF NOT EXISTS native_device_browsers(
     hash TEXT PRIMARY KEY,session TEXT NOT NULL REFERENCES account_sessions(hash) ON DELETE CASCADE,
     expires INTEGER NOT NULL
-  ) STRICT;`);
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS handoffs_by_session ON native_device_handoffs(session);
+  CREATE INDEX IF NOT EXISTS handoffs_by_expiry ON native_device_handoffs(expires);
+  CREATE INDEX IF NOT EXISTS browsers_by_session ON native_device_browsers(session);
+  CREATE INDEX IF NOT EXISTS browsers_by_expiry ON native_device_browsers(expires);`);
   if(!db.prepare('PRAGMA table_info(native_device_browsers)').all().some(field=>field.name==='target')){
     db.exec('ALTER TABLE native_device_browsers ADD COLUMN target TEXT');
   }

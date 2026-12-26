@@ -145,6 +145,13 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       expires INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS native_confirmations(code TEXT PRIMARY KEY, hash TEXT NOT NULL REFERENCES account_sessions(hash) ON DELETE CASCADE,
       expires INTEGER NOT NULL) STRICT;
+    CREATE INDEX IF NOT EXISTS passkeys_by_owner ON passkeys(owner,created,id);
+    CREATE INDEX IF NOT EXISTS verified_emails_by_owner ON verified_emails(owner,verified);
+    CREATE INDEX IF NOT EXISTS account_sessions_by_owner ON account_sessions(owner,created DESC);
+    CREATE INDEX IF NOT EXISTS account_sessions_expiry ON account_sessions(expires);
+    CREATE INDEX IF NOT EXISTS signup_usernames_expiry ON signup_usernames(expires);
+    CREATE INDEX IF NOT EXISTS native_confirmations_expiry ON native_confirmations(expires);
+    CREATE INDEX IF NOT EXISTS native_confirmations_session ON native_confirmations(hash);
   `);
   const mailCredentials=openMailCredentials(database,metadata);
   const inbound=openInboundVerification(database,{enabled:inboundVerification});
@@ -168,11 +175,15 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   db.exec('CREATE TRIGGER IF NOT EXISTS email_signin_session_cleanup AFTER DELETE ON account_sessions BEGIN DELETE FROM email_signin_sessions WHERE hash=OLD.hash; END');
   const verification = openEmailVerification(db,{ send:sendVerification, origin });
   const adminIds = new Set((process.env.AUTHNJS_ADMIN_ACCOUNT_IDS ?? '').split(',').map(item=>item.trim()).filter(Boolean));
-  const isAdmin = (active) => !!(active && (adminIds.has(active.owner)||db.prepare('SELECT admin FROM account_flags WHERE owner=?').get(active.owner)?.admin===1));
   const q = (sql) => db.prepare(sql);
+  const accountFlags=q('SELECT admin,verified FROM account_flags WHERE owner=?');
+  const isAdmin = (active) => !!(active && (adminIds.has(active.owner)||accountFlags.get(active.owner)?.admin===1));
   const restriction=q('SELECT status FROM account_restrictions WHERE owner=?');
   const available=owner=>!!account.get(owner)&&!restriction.get(owner);
-  const badges=owner=>({verified:q('SELECT verified FROM account_flags WHERE owner=?').get(owner)?.verified===1,admin:isAdmin({owner})});
+  const badges=owner=>{
+    const flags=accountFlags.get(owner);
+    return {verified:flags?.verified===1,admin:adminIds.has(owner)||flags?.admin===1};
+  };
   const linkedAppBrand=owner=>app=>{
     const brand=appBrand(app.client);
     return {...app,label:brand?.name??metadata.readLabel('connected-app',owner,app.client,app.label),icon:brand?.iconUrl??brand?.icon??null,verified:!!brand?.verified,description:brand?.description??''};
@@ -242,21 +253,26 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const keys = q('SELECT id,label,created,transports FROM passkeys WHERE owner=? ORDER BY created,id');
   const key = q('SELECT * FROM passkeys WHERE id=?');
   const emails = q('SELECT address,verified FROM verified_emails WHERE owner=? ORDER BY verified');
-  function eligibleCodeAddress(owner,address){
+  const readUsername=q('SELECT username FROM identity_profiles WHERE owner=?');
+  const emailOwner=q('SELECT 1 FROM verified_emails WHERE address=? AND owner=? AND verified>0');
+  const aliasOwner=q('SELECT 1 FROM mailbox_aliases WHERE local=? AND owner=?');
+  function externalCodeAddress(owner,address,username){
     const normalized=address?.toLowerCase();
-    return !!normalized&&emails.all(owner).some(item=>item.address===address&&item.verified>0)&&
-      normalized!==profile(owner)?.username+('@'+mailboxHost)&&resolveMailRecipient(normalized)!==owner&&
-      !q('SELECT 1 FROM mailbox_aliases WHERE local=? AND owner=?').get(normalized.endsWith(('@'+mailboxHost))?normalized.split('@')[0]:'',owner);
+    return !!normalized&&normalized!==username+('@'+mailboxHost)&&resolveMailRecipient(normalized)!==owner&&
+      !(normalized.endsWith('@'+mailboxHost)&&aliasOwner.get(normalized.split('@')[0],owner));
   }
-  const eligibleCodeEmails=owner=>emails.all(owner).filter(item=>eligibleCodeAddress(owner,item.address)).map(item=>item.address);
+  function eligibleCodeAddress(owner,address){
+    return typeof address==='string'&&!!emailOwner.get(address,owner)&&
+      externalCodeAddress(owner,address,readUsername.get(owner)?.username);
+  }
   const eligibleCodeEmail=owner=>{
     const address=emailSignIn.selected(owner);
     return emailSignIn.enabled&&eligibleCodeAddress(owner,address)?address:undefined;
   };
   const lookupSession = q(`SELECT * FROM account_sessions WHERE hash=? AND expires>?
     AND owner NOT IN (SELECT owner FROM account_restrictions)`);
-  const lookupPreservedSession=q(`SELECT * FROM account_sessions WHERE hash=? AND expires>? AND
-    owner NOT IN (SELECT owner FROM account_restrictions WHERE status='deleted')`);
+  const lookupPreservedSession=q(`SELECT * FROM account_sessions s WHERE hash=? AND expires>? AND
+    NOT EXISTS (SELECT 1 FROM account_restrictions r WHERE r.owner=s.owner AND r.status='deleted')`);
   const insertSession = q('INSERT INTO account_sessions VALUES (?,?,?,?)');
   const extendSession = q('UPDATE account_sessions SET expires=? WHERE hash=? AND expires<?');
   const removeSession = q('DELETE FROM account_sessions WHERE hash=?');
@@ -501,17 +517,22 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       }
       const saved = profile(active.owner);
       const { picture, ...details } = saved ?? {};
+      // Reuse only this response's verified rows. Login and changes always query current eligibility.
+      const verified=emails.all(active.owner);
+      const emailCodeAddresses=verified.filter(item=>item.verified>0&&externalCodeAddress(active.owner,item.address,saved?.username))
+        .map(item=>item.address);
+      const selected=emailSignIn.enabled?emailSignIn.selected(active.owner):undefined;
+      const emailCodeAddress=emailCodeAddresses.includes(selected)?selected:null;
       return { sessionExpiresAt: active.expires, account: {
         id:active.owner,
         name: account.get(active.owner).name,
         profile: saved ? { ...details, hasPicture:!!picture, ...(picture&&req.headers['x-xid-avatar']==='inline'?{avatar:'data:image/jpeg;base64,'+picture}:{}) } : null,
         pendingUsername: saved ? undefined : reservedUsername.get(active.owner,now())?.username,
         passkeys: keys.all(active.owner).map(({ id, label, created }) => ({ id, label:metadata.readLabel('passkey',active.owner,id,label), created })),
-        emails: [...emails.all(active.owner),...inbound.addresses(active.owner)],
-        emailCodeEnabled:!!eligibleCodeEmail(active.owner)&&emailSignIn.methodEnabled(active.owner,'code'),
-        emailIncomingEnabled:!!eligibleCodeEmail(active.owner)&&emailSignIn.methodEnabled(active.owner,'incoming'),
-        emailCodeAddress:eligibleCodeEmail(active.owner)??null,
-        emailCodeAddresses:eligibleCodeEmails(active.owner),
+        emails: [...verified,...inbound.addresses(active.owner)],
+        emailCodeEnabled:!!emailCodeAddress&&emailSignIn.methodEnabled(active.owner,'code'),
+        emailIncomingEnabled:!!emailCodeAddress&&emailSignIn.methodEnabled(active.owner,'incoming'),
+        emailCodeAddress,emailCodeAddresses,
         canSendMail: !!outboundMail,
         canReceiveMail,
         externalMail,
@@ -1313,7 +1334,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     },
     available,
     ownerForUsername:username=>usernameOwner.get(username)?.owner,
-    username: (owner) => q('SELECT username FROM identity_profiles WHERE owner=?').get(owner)?.username,
+    username: (owner) => readUsername.get(owner)?.username,
     allowsMutation,
     searchAdminUsers(query){
       const found=[];

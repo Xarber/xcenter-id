@@ -657,3 +657,60 @@ test('revoked account and folder credentials produce one-use browser cleanup rec
     assert.equal(db.prepare('SELECT count(*) AS count FROM passkeys WHERE owner=?').get('member').count,0);
   }finally{await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test('indexed lookups re-evaluate session locks, revoked addresses, permissions and deleted owners',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'xid-index-'));
+  const database=join(dir,'accounts.sqlite'),origin='https://id.example.test';
+  const client='c'.repeat(43),backup='b'.repeat(43);
+  const digest=value=>createHash('sha256').update(value).digest('hex');
+  let deliveries=0;
+  const service=createAccounts({database,profileKey:Buffer.alloc(32,3),origin,sendVerification:()=>{},
+    resolveMailRecipient:address=>{deliveries++;return address==='alias@example.invalid'?'a':null;}});
+  const db=new DatabaseSync(database);
+  const now=Date.now();
+  db.exec(`INSERT INTO accounts VALUES ('a','A',0),('b','B',0);
+    INSERT INTO identity_profiles VALUES ('a','alice','A','Smith','adult'),('b','ben','B','Smith','adult');
+    INSERT INTO account_flags(owner,admin,verified) VALUES ('a',1,1);
+    INSERT INTO verified_emails VALUES ('a','alias@example.invalid',1),('a','a@example.invalid',2),
+      ('a','off@example.invalid',0),('a','alice@mail.xcenter.it',3),('a','oldalias@mail.xcenter.it',4),('b','b@example.invalid',5);
+    INSERT INTO mailbox_aliases VALUES ('oldalias','a',NULL,0,1);
+    INSERT INTO email_signin_preferences(owner,address) VALUES('a','a@example.invalid');`);
+  const add=db.prepare('INSERT INTO account_sessions VALUES(?,?,?,?)');
+  add.run(digest(client),'a',now,now+600000);
+  add.run(digest(backup),'b',now,now+600000);
+  const server=createServer((req,res)=>void service.handle(req,res,req.url)).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const get=path=>fetch('http://127.0.0.1:'+server.address().port+'/account/'+path,{headers:{
+    cookie:'__Host-authnjs='+client+'; __Host-authnjs-switcher='+backup+'.'+backup}}).then(res=>res.json());
+  try{
+    const me=(await get('me')).account;
+    assert.deepEqual(me.emailCodeAddresses,['a@example.invalid']);
+    assert.equal(deliveries,3);
+    assert.ok(me.emailCodeEnabled&&me.verified&&me.admin);
+    assert.deepEqual((await get('switcher')).accounts.map(item=>item.username),['alice','ben']);
+    db.exec(`DELETE FROM verified_emails WHERE address='a@example.invalid';
+      UPDATE account_flags SET verified=0,admin=0 WHERE owner='a';`);
+    const changed=(await get('me')).account;
+    assert.equal(changed.emailCodeAddress,null);
+    assert.deepEqual(changed.emailCodeAddresses,[]);
+    assert.equal(changed.emailCodeEnabled,false);
+    assert.equal(changed.admin,false);
+    assert.equal(changed.verified,false);
+    db.exec("INSERT INTO account_restrictions VALUES('a','locked'),('b','deleted')");
+    assert.deepEqual(await get('me'),{account:null,locked:true});
+    assert.deepEqual((await get('switcher')).accounts.map(item=>item.username),['alice']);
+    db.exec('DELETE FROM account_sessions');
+    assert.deepEqual((await get('switcher')).accounts,[]);
+    assert.deepEqual(await get('me'),{account:null});
+    for(const [sql,index] of [
+      ['SELECT hash FROM account_sessions WHERE owner=? AND expires>? ORDER BY created DESC','account_sessions_by_owner'],
+      ['SELECT * FROM passkeys WHERE owner=? ORDER BY created,id','passkeys_by_owner'],
+      ['SELECT address FROM verified_emails WHERE owner=? ORDER BY verified','verified_emails_by_owner'],
+      ['DELETE FROM account_sessions WHERE expires<=?','account_sessions_expiry'],
+    ]){
+      const plan=db.prepare('EXPLAIN QUERY PLAN '+sql).all();
+      assert.ok(plan.some(entry=>entry.detail.includes(index)),JSON.stringify(plan));
+      assert.ok(!plan.some(entry=>entry.detail.startsWith('SCAN ')),JSON.stringify(plan));
+    }
+  }finally{server.close();db.close();rmSync(dir,{recursive:true,force:true});}
+});
