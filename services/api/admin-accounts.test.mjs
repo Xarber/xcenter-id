@@ -207,6 +207,9 @@ test('admin moderation and support enforce role, ownership and one mailbox reply
   assert.equal(mail.resolveRecipient('support@xcenter.it'),null);
   assert.equal(mail.receive(['support@id.xcenter.it'],Buffer.from('From: fixture@mail.xcenter.it\r\nSubject: Synthetic inbound\r\n\r\nHello.')),true);
   const external=mail.listSupport().find(item=>item.external);
+  const supportPage=await Array.fromAsync(mail.searchSupport('synthetic inbound',()=>false));
+  assert.deepEqual(supportPage.map(item=>item.id),[external.id]);
+  assert.deepEqual(await Array.fromAsync(mail.searchSupport('synthetic inbound',()=>true)),[]);
   assert.equal((await mail.readSupport(external.id)).canReply,true);
   assert.equal((await post('admin/support/'+external.id,'old',{text:'Denied'})).status,403);
   assert.equal((await post('admin/support/'+external.id,'recent',{text:'External reply'})).status,200);

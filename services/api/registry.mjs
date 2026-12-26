@@ -1,5 +1,5 @@
 import {emailRestrictions,validClaimRequirements} from './app-email-policy.mjs';
-import {matchAdminQuery} from './admin-search.mjs';
+import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
 import { createHash,randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -37,6 +37,9 @@ export function openRegistry(path) {
     ) STRICT;
     CREATE TABLE IF NOT EXISTS developer_github_profiles(owner TEXT PRIMARY KEY, url TEXT NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS developer_profiles(owner TEXT PRIMARY KEY,name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'unverified') STRICT;
+    CREATE INDEX IF NOT EXISTS developer_profiles_name ON developer_profiles(name,owner);
+    CREATE INDEX IF NOT EXISTS clients_active_name ON clients(name,id) WHERE status<>'revoked';
+    CREATE INDEX IF NOT EXISTS clients_developer_status ON clients(developer,status);
   `);
   if(!db.prepare('PRAGMA table_info(app_peer_policy)').all().some(column=>column.name==='generation')){
     db.exec('ALTER TABLE app_peer_policy ADD COLUMN generation INTEGER NOT NULL DEFAULT 1');
@@ -302,23 +305,47 @@ export function openRegistry(path) {
         return activated;
       } catch(error){ db.exec('ROLLBACK');throw error; }
     },
-    searchAdminApps(query,usernameForOwner){
-      return db.prepare(`SELECT c.id,c.client,c.developer,c.name,c.status,c.callback,p.repository,
+    async *searchAdminApps(query,usernameForOwner,aborted){
+      const scan=db.prepare(`SELECT c.id,c.client,c.developer,c.name,c.status,c.callback,p.repository,
         coalesce(nullif(d.name,''),b.developer_name) AS developerName FROM clients c
         LEFT JOIN app_profiles p ON c.id=p.id LEFT JOIN client_brand b ON c.id=b.id
-        LEFT JOIN developer_profiles d ON d.owner=c.developer WHERE c.status<>'revoked'
-        ORDER BY c.name,c.id`).all()
-        .filter(item=>matchAdminQuery(query,item.name,item.client,item.callback,item.repository,item.developerName))
-        .map(item=>({id:item.id,title:item.name,description:item.developerName||item.status,username:usernameForOwner(item.developer)}));
+        LEFT JOIN developer_profiles d ON d.owner=c.developer WHERE c.status<>'revoked' AND (c.name,c.id)>(?,?)
+        ORDER BY c.name,c.id LIMIT 128`);
+      let cursor={name:'',id:''};
+      do{
+        const rows=scan.all(cursor.name,cursor.id);
+        for(const item of rows){
+          if(matchAdminQuery(query,item.name,item.client,item.callback,item.repository,item.developerName))
+            yield {id:item.id,title:item.name,description:item.developerName||item.status,username:usernameForOwner(item.developer)};
+        }
+        if(rows.length<128)return;
+        cursor=rows.at(-1);
+      }while(await nextSearchBatch(aborted));
     },
-    searchAdminDevelopers(query,usernameForOwner){
-      return db.prepare(`WITH developer_owners(owner) AS (
-        SELECT owner FROM developer_profiles UNION SELECT developer FROM clients WHERE status<>'revoked'
-      ) SELECT o.owner,d.name,g.url,d.status FROM developer_owners o LEFT JOIN developer_profiles d ON d.owner=o.owner
-        LEFT JOIN developer_github_profiles g ON g.owner=o.owner ORDER BY d.name,o.owner`).all()
-        .map(item=>({...item,username:usernameForOwner(item.owner)}))
-        .filter(item=>matchAdminQuery(query,item.name,item.url,item.username,item.status))
-        .map(item=>({id:item.owner,title:item.name||item.username||'Developer',description:item.status??'unverified',username:item.username}));
+    async *searchAdminDevelopers(query,usernameForOwner,aborted){
+      // Owners without profiles sort first, as in the original left join.
+      const unlisted=db.prepare(`SELECT c.developer AS owner,g.url FROM clients c
+        LEFT JOIN developer_github_profiles g ON g.owner=c.developer
+        WHERE c.status<>'revoked' AND c.developer>? AND NOT EXISTS
+          (SELECT 1 FROM developer_profiles p WHERE p.owner=c.developer)
+        GROUP BY c.developer ORDER BY c.developer LIMIT 128`);
+      const profiles=db.prepare(`SELECT d.owner,d.name,g.url,d.status FROM developer_profiles d
+        LEFT JOIN developer_github_profiles g ON g.owner=d.owner
+        WHERE (d.name,d.owner)>(?,?) ORDER BY d.name,d.owner LIMIT 128`);
+      for(const scan of [unlisted,profiles]){
+        let cursor={owner:'',name:''};
+        for(;;){
+          const rows=scan===unlisted?unlisted.all(cursor.owner):profiles.all(cursor.name,cursor.owner);
+          for(const row of rows){
+            const username=usernameForOwner(row.owner);
+            if(matchAdminQuery(query,row.name,row.url,username,row.status))
+              yield {id:row.owner,title:row.name||username||'Developer',description:row.status??'unverified',username};
+          }
+          if(rows.length<128)break;
+          cursor=rows.at(-1);
+          if(!await nextSearchBatch(aborted))return;
+        }
+      }
     },
     administration:()=>({
       apps:db.prepare(`SELECT c.id,c.name,c.callback,c.status,p.description,p.repository,p.callbacks,p.verified,b.icon,d.name AS developerName

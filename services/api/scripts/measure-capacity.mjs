@@ -8,6 +8,7 @@ import {Agent,request} from 'node:http';
 import {tmpdir,availableParallelism} from 'node:os';
 import {basename,dirname,resolve} from 'node:path';
 import {performance} from 'node:perf_hooks';
+import {setTimeout as delay} from 'node:timers/promises';
 const args=process.argv.slice(2);
 const smoke=args.includes('--smoke');
 const endurance=args.includes('--endurance');
@@ -15,11 +16,12 @@ const soak=args.includes('--soak')||endurance;
 const only=args.filter(a=>!a.startsWith('--'));
 const accountCases=['profile','devices','switcher','activity','apps','records','edit','dashboard'];
 const cases=['dav','report','calendar','inbox','mailbox','search','files','write','mixed',...accountCases];
-const sessionMode=args.includes('--sessions')||only.some(name=>accountCases.includes(name));
-if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance'].includes(a)))
-  throw Error('Use --smoke, --stress, --sessions, --soak or --endurance and optional scenarios '+cases.join(', '));
+const admin=args.includes('--admin');
+const sessionMode=admin||args.includes('--sessions')||only.some(name=>accountCases.includes(name));
+if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin'].includes(a)))
+  throw Error('Use --smoke, --stress, --sessions, --admin, --soak or --endurance and optional scenarios '+cases.join(', '));
 if(endurance&&(only.length!==1||['write','mixed'].includes(only[0])))throw Error('Choose a single non-growing workload such as dashboard for --endurance.');
-const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full',sessionMode?'sessions':'basic'],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
+const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full',sessionMode?'sessions':'basic',admin?'admin':'basic'],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
 let work;
 const agent=new Agent({keepAlive:true,maxSockets:160,maxFreeSockets:160});
 const messages=[],waiting=[];
@@ -135,7 +137,39 @@ try{
     if(result.rssMiB>1200)throw Error('Fixture memory limit reached.');
     if(result.errors)process.exitCode=1;
   }
-  for(const name of (only.length?only:sessionMode?accountCases:cases.filter(name=>!accountCases.includes(name)))){
+  if(admin){
+    // Measure both search time and the cost to an unrelated signed-in user
+    // during the search. No fixed production URL or admin access is used.
+    for(const query of ['user','person','user0']){
+      const start=performance.now(),pulses=[];
+      let done=false;
+      await signal('start');
+      const search=fetch(root+'/account/admin/search?section=users&q='+query,{
+        headers:{'x-fixture-user':'0','x-fixture-key':runKey},
+      }).then(async res=>{
+        assert.equal(res.status,200);
+        const {groups:{users:found}}=await res.json();
+        assert.equal(found.total,query==='user0'?1:dimensions.searchable);
+        assert.equal(found.items.length,Math.min(found.total,10));
+        assert.equal(found.items[0].username,'user0');
+      }).finally(()=>{done=true;});
+      const heartbeat=async()=>{
+        do{
+          await delay(5);
+          const before=performance.now();
+          await send('devices',1);
+          pulses.push(performance.now()-before);
+        }while(!done);
+      };
+      await Promise.all([search,heartbeat()]);
+      const metrics=await signal('measure');
+      const result={name:'admin-'+query,elapsedMs:round(performance.now()-start),
+        concurrentReads:pulses.length,maxReadMs:round(Math.max(...pulses)),...metrics};
+      meta.results.push(result);
+      console.error(result.name,result.elapsedMs,'ms',result.concurrentReads,'reads max',result.maxReadMs);
+    }
+  }
+  for(const name of (only.length?only:admin?[]:sessionMode?accountCases:cases.filter(name=>!accountCases.includes(name)))){
     await run(name,4,dimensions.active,false);
     for(const level of endurance?Array(10).fill(64):smoke?[1,8]:args.includes('--stress')?[1,8,32,64,128]:[1,8,32]){
       const size=smoke?16:Math.max(level*4,['mailbox','search','report','dav'].includes(name)?128:256);

@@ -1,5 +1,5 @@
 import {aliasAddress,mailboxHost,maskedHost,identityDomain} from './service-domains.mjs';
-import {matchAdminQuery} from './admin-search.mjs';
+import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
 import {mailFolderLabels} from './mail-folder-labels.mjs';
 import {createMailPreviewCache} from './mail-preview-cache.mjs';
 import { createCipheriv, createDecipheriv, randomBytes, randomInt, randomUUID } from 'node:crypto';
@@ -281,17 +281,24 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
         WHERE i.owner=? ORDER BY r.replied IS NOT NULL,i.received DESC,i.id LIMIT 100`);
       return [...listRequests.all(supportOwner),...listRequests.all(externalSupportOwner)];
     },
-    async searchSupport(query,aborted){
-      const list=db.prepare(`SELECT id,received FROM inbox WHERE owner IN (?,?) ORDER BY received DESC,id`).all(supportOwner,externalSupportOwner);
-      const result=[];
-      for(const row of list){
-        if(aborted())break;
-        const item=await this.readSupport(row.id);
-        if(item&&matchAdminQuery(query,item.subject,item.sender,item.text)){
-          result.push({id:row.id,title:item.subject||'(No subject)',description:item.sender});
+    async *searchSupport(query,aborted){
+      const scan=db.prepare(`SELECT id,received FROM inbox WHERE owner=? AND received<=? AND (received<? OR id>?)
+        UNION ALL SELECT id,received FROM inbox WHERE owner=? AND received<=? AND (received<? OR id>?)
+        ORDER BY received DESC,id LIMIT 32`);
+      let cursor={received:Number.MAX_SAFE_INTEGER,id:''};
+      do{
+        const key=[cursor.received,cursor.received,cursor.id];
+        const rows=scan.all(supportOwner,...key,externalSupportOwner,...key);
+        for(const row of rows){
+          if(aborted())return;
+          const item=await this.readSupport(row.id);
+          if(item&&matchAdminQuery(query,item.subject,item.sender,item.text)){
+            yield {id:row.id,title:item.subject||'(No subject)',description:item.sender};
+          }
         }
-      }
-      return result;
+        if(rows.length<32)return;
+        cursor=rows.at(-1);
+      }while(await nextSearchBatch(aborted));
     },
     async readSupport(id) {
       const raw=retrieve(supportOwner,id)??retrieve(externalSupportOwner,id);

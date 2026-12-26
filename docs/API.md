@@ -64,6 +64,8 @@ The signed-in browser can start a second login or signup by including `addAccoun
 
 `GET /account/admin/accounts?page=2&size=25&q=example` requires a recent administrator session and returns `{accounts,total,page}`. Sizes are 10, 25, 50 and 100. The optional filter matches part of a username, ignoring case. Out-of-range page numbers select the last available page. Older clients that omit paging fields still receive the previous capped response.
 
+Grouped administrator search keeps the requested page and a fallback last page while counting matches. It yields between directory, app and support batches so unrelated requests can run. A revoked, replaced or expired administrator session discards the results. Counts reflect a live directory that can change between batches. Refresh before acting on changes. Each administrative write still checks access independently.
+
 ## Administrator capacity and sign-in choices
 
 See [Storage defaults](STORAGE_DEFAULTS.md) for role and confirmation requirements, cohort behavior and reset operations. The two policy endpoints are first-party administrator APIs. Username sign-in and mail-code settings are described in [Identity](IDENTITY.md#username-sign-in-and-email-codes). Third-party apps use registered OAuth instead of collecting passkeys or email codes.

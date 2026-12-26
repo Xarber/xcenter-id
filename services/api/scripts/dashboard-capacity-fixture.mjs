@@ -5,6 +5,7 @@ import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {accountMetadata,profileEnvelope} from '../account-metadata.mjs';
 import {createAccounts} from '../accounts.mjs';
+import {createAdminSearch} from '../admin-search.mjs';
 import {openStore} from '../store.mjs';
 
 export function dashboardFixture({db,database,origin,work,users,dimensions}){
@@ -12,6 +13,7 @@ export function dashboardFixture({db,database,origin,work,users,dimensions}){
   const metadata=accountMetadata(profileKey);
   const accounts=createAccounts({database,profileKey,origin,sendVerification:()=>{throw Error('No external deliveries in the fixture.');}});
   const records=openStore(join(work,'records.sqlite'),randomBytes(32));
+  const search=process.argv[4]==='admin'?createAdminSearch({accounts}):null;
   const q=sql=>db.prepare(sql);
   const account=q('INSERT INTO accounts VALUES(?,?,?)');
   const profile=q('INSERT INTO identity_profiles VALUES(?,?,?,?,?)');
@@ -31,8 +33,8 @@ export function dashboardFixture({db,database,origin,work,users,dimensions}){
     const hot=i<active,owner=hot?users[i].owner:'index-'+i,username='user'+i;
     const label=(kind,id,text)=>hot?metadata.label(kind,owner,id,text):text;
     account.run(owner,username,now);
-    profile.run(owner,username,hot?profileEnvelope(profileKey,owner,username,
-      {givenName:username,surname:'Person',ageRange:'adult',picture}):'Inactive','','');
+    profile.run(owner,username,hot||search?profileEnvelope(profileKey,owner,username,
+      {givenName:username,surname:'Person',ageRange:'adult',picture:hot||i%100===1?picture:undefined}):'Inactive','','');
     const address=username+'@example.invalid';
     email.run(owner,address,now);
     if(hot)choice.run(owner,address);
@@ -53,6 +55,10 @@ export function dashboardFixture({db,database,origin,work,users,dimensions}){
       }
     }
   }
+  if(search){
+    q('INSERT INTO account_flags(owner,admin) VALUES(?,1)').run(users[0].owner);
+    dimensions.searchable=dimensions.accounts-q("SELECT COUNT(*) AS n FROM account_restrictions WHERE status='deleted'").get().n;
+  }
   db.exec('COMMIT');
   const source='app-0',dataset='sample';
   for(const u of users){
@@ -65,6 +71,7 @@ export function dashboardFixture({db,database,origin,work,users,dimensions}){
   return {
     accounts,
     async serve(req,res,url,u,send){
+      if(search&&url.pathname==='/account/admin/search')return search(req,res,url);
       if(url.pathname==='/records'||url.pathname==='/edit'){
         const current=accounts.current(req);
         assert.equal(current?.owner,u.owner);

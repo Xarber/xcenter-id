@@ -14,6 +14,8 @@ Use `--sessions` for the real account handlers and cookie session lookup with pr
 
 For sustained traffic use `node scripts/measure-capacity.mjs --stress --soak dashboard`. Each level warms its connection pool and then issues requests for eight seconds plus drain time. Use `--endurance dashboard` to repeat ten eight-second windows at concurrency 64 in a single process, recording memory and event-loop delay at each interval. Stop and investigate if resident memory exceeds the 1,200 MiB local fixture guard. Repeat under the same conditions and compare per-case times and error counts. The counts measure request concurrency, not simultaneous people or a production service limit. See [measurements and limitations](reports/capacity-2026-12-26.md).
 
+Use `node scripts/measure-capacity.mjs --admin` for administrator search. This encrypts all synthetic profiles and gives the first synthetic session access inside the isolated fixture. It checks broad, name-only and narrow searches while a second account requests its device list. The report includes total search time and the longest concurrent read.
+
 ## Isolated issuer checks
 
 Use an HTTPS staging origin, a generated staging identity configuration, a separate database directory and a separate mail encryption key. Use `services/api/generate-identity-config.mjs` to create the issuer configuration. Serve the Expo web export through `services/api/account-web.mjs` and terminate TLS for the staging hostname. Scope WebAuthn to the staging origin. Use virtual WebAuthn credentials for browser automation. Keep production keys, passkeys and data out of browser fixtures.

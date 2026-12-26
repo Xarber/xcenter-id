@@ -10,7 +10,7 @@ import {openMailCredentials} from './mail-credentials.mjs';
 import {CredentialWorkBusy} from './internet-credential-work.mjs';
 import { openInboundVerification } from './inbound-verification.mjs';
 import { openEmailSignIn } from './email-signin.mjs';
-import {matchAdminQuery} from './admin-search.mjs';
+import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
 import {minuteBudget,requestAddress} from './request-budget.mjs';
 import {deviceCodePattern,deviceCookie,openNativeDeviceHandoff} from './native-device.mjs';
 import { openNativeSession } from './native-session.mjs';
@@ -191,8 +191,10 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   };
   db.exec('CREATE TABLE IF NOT EXISTS account_storage_resets(owner TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,since INTEGER NOT NULL) STRICT');
   const storageDefaults=openStorageDefaults(db);
-  const storageOverride=owner=>q('SELECT bytes FROM account_storage_caps WHERE owner=?').get(owner);
-  const storageCapacity=owner=>storageOverride(owner)?.bytes??storageDefaults.at(q('SELECT since FROM account_storage_resets WHERE owner=?').get(owner)?.since??account.get(owner)?.created);
+  const storageCaps=q('SELECT bytes FROM account_storage_caps WHERE owner=?');
+  const storageResets=q('SELECT since FROM account_storage_resets WHERE owner=?');
+  const storageOverride=owner=>storageCaps.get(owner);
+  const storageCapacity=owner=>storageOverride(owner)?.bytes??storageDefaults.at(storageResets.get(owner)?.since??account.get(owner)?.created);
   const account = q('SELECT name,created FROM accounts WHERE id=?');
   const readProfile = q('SELECT username,given_name AS givenName,surname,age_range AS ageRange FROM identity_profiles WHERE owner=?');
   function profile(owner) {
@@ -593,13 +595,18 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       const requested=Number(query.get('page')??1);
       const filter=(query.get('q')??'').trim().toLowerCase();
       if(paging)requireCondition([10,25,50,100].includes(size)&&Number.isSafeInteger(requested)&&requested>0&&filter.length<=24,422,'Choose a valid account page.');
-      const total=paging?q('SELECT count(*) AS total FROM identity_profiles WHERE instr(username,?)>0').get(filter).total:0;
+      const where=filter?' WHERE instr(username,?)>0':'';
+      const args=filter?[filter]:[];
+      const total=paging?q('SELECT count(*) AS total FROM identity_profiles'+where).get(...args).total:0;
       const page=paging?Math.min(requested,Math.max(1,Math.ceil(total/size))):1;
-      const rows=q(`SELECT p.username,p.owner,coalesce(e.premium_mail,0) AS premium FROM identity_profiles p
-        LEFT JOIN account_entitlements e ON e.owner=p.owner WHERE instr(p.username,?)>0
-        ORDER BY p.username LIMIT ? OFFSET ?`).all(filter,paging?size:500,paging?(page-1)*size:0);
-      return {accounts:rows.map(row=>({username:row.username,premium:!!row.premium,capacity:storageCapacity(row.owner),
-        locked:restriction.get(row.owner)?.status==='locked',protected:isAdmin({owner:row.owner}),...badges(row.owner),hasPicture:!!profile(row.owner)?.picture})),
+      const rows=q(`SELECT p.username,p.owner,coalesce(e.premium_mail,0) AS premium FROM
+        (SELECT username,owner FROM identity_profiles${where} ORDER BY username LIMIT ? OFFSET ?) p
+        LEFT JOIN account_entitlements e ON e.owner=p.owner ORDER BY p.username`).all(...args,paging?size:500,paging?(page-1)*size:0);
+      return {accounts:rows.map(row=>{
+        const flags=badges(row.owner);
+        return {username:row.username,premium:!!row.premium,capacity:storageCapacity(row.owner),
+          locked:restriction.get(row.owner)?.status==='locked',protected:flags.admin,...flags,hasPicture:!!profile(row.owner)?.picture};
+      }),
         ...(paging?{page,total}:{})};
     }
     if(req.method==='GET'&&pathname==='/account/username-change'){
@@ -1334,18 +1341,28 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     ownerForUsername:username=>usernameOwner.get(username)?.owner,
     username: (owner) => readUsername.get(owner)?.username,
     allowsMutation,
-    searchAdminUsers(query){
-      const found=[];
-      for(const row of q(`SELECT p.owner,p.username FROM identity_profiles p
-        WHERE p.owner NOT IN (SELECT owner FROM account_restrictions WHERE status='deleted')
-        ORDER BY p.username`).iterate()){
-        const person=profile(row.owner);
-        const name=[person?.givenName,person?.surname].filter(Boolean).join(' ');
-        if(matchAdminQuery(query,row.username,'@'+row.username,name)){
-          found.push({id:row.username,title:name||'@'+row.username,description:'@'+row.username,username:row.username});
+    async *searchAdminUsers(query,aborted){
+      const scan=q(`SELECT p.owner,p.username,p.given_name AS givenName,p.surname FROM identity_profiles p
+        WHERE p.username>? AND NOT EXISTS (SELECT 1 FROM account_restrictions r WHERE r.owner=p.owner AND r.status='deleted')
+        ORDER BY p.username LIMIT 128`);
+      let cursor='';
+      do{
+        let count=0,bytes=0;
+        const found=[];
+        for(const row of scan.iterate(cursor)){
+          const person=readProfileEnvelope(profileKey,row.owner,row.username,row.givenName)??row;
+          const name=[person.givenName,person.surname].filter(Boolean).join(' ');
+          if(matchAdminQuery(query,row.username,'@'+row.username,name)){
+            found.push({id:row.username,title:name||'@'+row.username,description:'@'+row.username,username:row.username});
+          }
+          cursor=row.username;
+          count++;
+          bytes+=row.givenName.length;
+          if(bytes>=512*1024)break;
         }
-      }
-      return found;
+        yield* found;
+        if(count<128&&bytes<512*1024)return;
+      }while(await nextSearchBatch(aborted));
     },
     searchAdminUsernameChanges(query){
       return q(`SELECT id,previous,proposed FROM username_change_requests WHERE confirmed=1 AND expires>?
