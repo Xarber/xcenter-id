@@ -85,6 +85,8 @@ if(process.argv[4]==='directory'){
 }
 const files=createAccountFiles({database:join(work,'user-files.sqlite'),key:randomBytes(32),origin,
   accounts:dashboard?.accounts??{current:req=>({owner:req.sessionOwner,expires:Date.now()+3600000})}});
+const permissions=process.argv[4]==='permissions'?
+  (await import('./permission-capacity.mjs')).permissionFixture({work,users,dimensions,accounts:dashboard.accounts,small}):null;
 const appRecords=['app-records','app-writes'].includes(process.argv[4])?
   (await import('./app-record-capacity.mjs')).appRecordFixture({work,users,dimensions,writes:process.argv[4]==='app-writes'}):null;
 const runKey=randomBytes(32).toString('base64url');
@@ -99,6 +101,7 @@ const server=createServer((req,res)=>{
     if(url.pathname.startsWith('/dav/'))return dav.handle(req,res,url.pathname);
     if(dashboard){
       req.headers.cookie=u.cookie;
+      if(permissions&&(url.pathname==='/account/app-data-permissions'||url.pathname.startsWith('/account/app-storage/')))return permissions.serve(req,res,url);
       if(!url.pathname.startsWith('/account/')&&url.pathname!=='/records'&&url.pathname!=='/edit')
         assert.equal(dashboard.accounts.current(req)?.owner,u.owner);
     }
@@ -149,7 +152,7 @@ process.on('message',request=>{
       rssMiB:round(memory.rss/1048576),peakMiB:round(process.resourceUsage().maxRSS/1024)});
   }else if(request==='stop'){
     server.closeAllConnections();server.close();
-    appRecords?.close();dashboard?.close();mail.close();dav.close();credentials.close();db.close();maildb.close();
+    permissions?.close();appRecords?.close();dashboard?.close();mail.close();dav.close();credentials.close();db.close();maildb.close();
     process.exit(0);
   }
 });

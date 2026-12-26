@@ -21,6 +21,8 @@ const admin=args.includes('--admin');
 const transfers=args.includes('--transfers');
 const media=args.includes('--media');
 const documents=args.includes('--documents');
+const permissions=args.includes('--permissions');
+if(permissions&&args.some(a=>a!=='--permissions'&&a!=='--smoke'))throw Error('Use --permissions alone or with --smoke.');
 const appWrites=args.includes('--app-writes');
 if(appWrites&&args.some(a=>a!=='--app-writes'&&a!=='--smoke'))throw Error('Use --app-writes alone or with --smoke.');
 const appRecords=args.includes('--app-records');
@@ -32,13 +34,13 @@ if(directories&&args.some(a=>a!=='--directories'&&a!=='--smoke'))throw Error('Us
 if(documents&&args.some(a=>a!=='--documents'&&a!=='--smoke'))throw Error('Use --documents alone or with --smoke.');
 if(media&&args.some(a=>a!=='--media'&&a!=='--smoke'))throw Error('Use --media alone or with --smoke.');
 if(transfers&&args.some(a=>a!=='--transfers'&&a!=='--smoke'))throw Error('Use --transfers alone or with --smoke.');
-const sessionMode=pins||directories||documents||media||transfers||admin||args.includes('--sessions')||only.some(name=>accountCases.includes(name));
-if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin','--transfers','--media','--documents','--directories','--pins','--app-records','--app-writes','--check'].includes(a)))
-  throw Error('Use --check, --smoke, --stress, --sessions, --admin, --transfers, --media, --documents, --directories, --pins, --app-records, --app-writes, --soak or --endurance and optional scenarios '+cases.join(', '));
+const sessionMode=permissions||pins||directories||documents||media||transfers||admin||args.includes('--sessions')||only.some(name=>accountCases.includes(name));
+if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin','--transfers','--media','--documents','--directories','--pins','--app-records','--app-writes','--permissions','--check'].includes(a)))
+  throw Error('Use --check, --smoke, --stress, --sessions, --admin, --transfers, --media, --documents, --directories, --pins, --app-records, --app-writes, --permissions, --soak or --endurance and optional scenarios '+cases.join(', '));
 if(check&&(smoke||admin||endurance||only.length))throw Error('Use --check with a complete series, optionally --sessions or --stress.');
 const budgets=JSON.parse(readFileSync(new URL('../../../config/performance-budgets.json',import.meta.url),'utf8')).api.isolatedCapacity;
 if(endurance&&(only.length!==1||['write','mixed'].includes(only[0])))throw Error('Choose a single non-growing workload such as dashboard for --endurance.');
-const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full',sessionMode?'sessions':'basic',admin?'admin':directories?'directory':appRecords?'app-records':appWrites?'app-writes':'basic'],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
+const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full',sessionMode?'sessions':'basic',permissions?'permissions':admin?'admin':directories?'directory':appRecords?'app-records':appWrites?'app-writes':'basic'],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
 let work;
 const agent=new Agent({keepAlive:true,maxSockets:160,maxFreeSockets:160});
 const messages=[],waiting=[];
@@ -69,13 +71,16 @@ try{
   assert.match(root,/^http:\/\/127\.0\.0\.1:\d+$/);
   const meta={node:process.version,platform:process.platform,arch:process.arch,processors:availableParallelism(),
     fixture:dimensions,sessionMode,soakSeconds:soak?8:0,setupSeconds:round((Date.now()-issued)/1000),results:[]};
-  const recordRoutes=appWrites?{serviceWrite:'/v1/apps/capacity/data/feed/',userWrite:'/v1/apps/capacity/data/personal/'}:{appPage:'/v1/apps/capacity/data/posts',appShared:'/v1/apps/capacity/data/letters',
+  const recordRoutes=permissions?{
+    allGrants:'/account/app-data-permissions',singleGrant:'/account/app-data-permissions?client=app-19',
+    sharingSources:'/account/app-storage/'+dimensions.registration
+  }:appWrites?{serviceWrite:'/v1/apps/capacity/data/feed/',userWrite:'/v1/apps/capacity/data/personal/'}:{appPage:'/v1/apps/capacity/data/posts',appShared:'/v1/apps/capacity/data/letters',
     appPublic:'/public/apps/capacity/data/posts',appPoint:'/public/apps/capacity/data/posts/'+dimensions.publicSample};
-  if(appRecords||appWrites)Object.assign(paths,recordRoutes);
+  if(permissions||appRecords||appWrites)Object.assign(paths,recordRoutes);
   const basic={dav:['PROPFIND',xml],report:['REPORT',report]};
   let number=0;
   async function send(name,i){
-    const type=workload(name,i),n=type==='appShared'||type==='userWrite'?0:(i+Math.floor(i/dimensions.active)*7)%dimensions.active;
+    const type=workload(name,i),n=type==='sharingSources'||type==='appShared'||type==='userWrite'?0:(i+Math.floor(i/dimensions.active)*7)%dimensions.active;
     const user=users[n];
     const headers={'x-fixture-user':String(n),'x-fixture-key':runKey};
     let method='GET',body,suffix='';
@@ -114,6 +119,15 @@ try{
     if(type==='report')assert.equal(text.split('SUMMARY:'+user.username+' appointment ').length-1,dimensions.events);
     if(!basic[type]){
       const data=JSON.parse(text);
+      if(type==='allGrants'||type==='singleGrant'){
+        assert.equal(data.permissions.length,type==='singleGrant'?4:16);
+        assert.ok(data.permissions.every(p=>p.enabled===(n%2===0)&&p.linked&&p.destinationIcon&&p.sourceIcon&&
+          (type!=='singleGrant'||p.destination==='app-19')));
+      }
+      if(type==='sharingSources'){
+        assert.equal(data.sources.length,4);
+        assert.ok(data.sources.every((s,i)=>s.client==='app-'+i&&s.collections.length===4));
+      }
       if(appWrites)assert.ok(data.id===suffix&&data.sha256?.length===64&&data.revision===1&&!data.public);
       if(type==='appPage'){
         const source=users[(n+users.length-1)%users.length].username;
@@ -234,10 +248,10 @@ try{
       console.error(result.name,result.elapsedMs,'ms',result.concurrentReads,'reads max',result.maxReadMs);
     }
   }
-  for(const name of (appRecords||appWrites?Object.keys(recordRoutes):only.length?only:admin||transfers||media||documents||directories||pins?[]:sessionMode?accountCases:cases.filter(name=>!accountCases.includes(name)))){
+  for(const name of (permissions||appRecords||appWrites?Object.keys(recordRoutes):only.length?only:admin||transfers||media||documents||directories||pins?[]:sessionMode?accountCases:cases.filter(name=>!accountCases.includes(name)))){
     await run(name,4,dimensions.active,false);
     for(const level of endurance?Array(10).fill(64):smoke?[1,8]:args.includes('--stress')?[1,8,32,64,128]:[1,8,32]){
-      const size=smoke?16:appRecords||appWrites?96:Math.max(level*4,['mailbox','search','report','dav'].includes(name)?128:256);
+      const size=smoke?16:permissions||appRecords||appWrites?96:Math.max(level*4,['mailbox','search','report','dav'].includes(name)?128:256);
       if(soak)await run(name,level,level*2,false);
       await run(name,level,size,true);
     }
