@@ -52,6 +52,8 @@ The [test guide](TESTING.md) describes current regression checks and [active tas
 
 The first-party dashboard starts a transfer with `POST /account/files/uploads` and a JSON object with `name`, `size` in bytes, and optional `folder`. The response contains the transfer ID and `chunkSize`. Send consecutive chunks to `PUT /account/files/uploads/:id` with the byte `position` and base64 `content`. Commit with `POST /account/files/uploads/:id` after every byte is received. Cancel with `DELETE /account/files/uploads/:id`. Repeating an already accepted identical chunk or successful commit is safe. Idle reservations expire after one hour. A small storage floor is charged for an empty file. Existing inline uploads and downloads remain compatible.
 
+The first-party dashboard uses `GET /account/files/:id?offlineDescriptor=2` before and after each ordinary download. On reconnection `POST /account/files/offline-leases` checks `{owner, ids}` (1–64 distinct file IDs, 4 KiB input) with the dashboard session, normal mutation approval and account binding. It returns `{owner, leaseExpiresAt, items}` in request order. Each item contains `{id, available:false}` for missing, foreign, inaccessible or protected content, including unlocked secure folders. Accessible items add `folder`, `size`, `storage` (`music` or `file`) and indexed `sha256` to `{id, available:true}`. A null digest defers renewal. The endpoint does not read media or mint credentials. Delegated, shared and mounted access do not qualify. See [offline copies](OFFLINE_MUSIC.md#renewing-access-to-kept-downloads).
+
 `GET /account/files/destinations` lists owned folders and their parents for the move picker. `PATCH /account/files/:id` and `PATCH /account/files/folders/:id` accept a destination `folder`, with `null` for the root. Folder moves reject cycles and paths deeper than the existing folder limit.
 
 `GET /account/switcher` lists browser sessions available in that browser, and `POST /account/switcher` selects one of the protected cookie’s slots. `POST /account/delete` requires a recent authentication and the active profile username as `confirmation`. It immediately revokes access and schedules durable cleanup across stores. The appliance operator identity cannot be removed until its role is transferred.
@@ -103,7 +105,7 @@ Swift, Kotlin and Dart clients read the same JSON property from list entries and
 
 ## Dashboard reads
 
-Authenticated GET requests to `/account/calendar` and `/account/contacts` return `{items: […]}` with resource ID and title plus start and location or email and phone. GET `/account/me` accepts `X-XID-Avatar: inline` for the dashboard's account-scoped offline profile. These routes do not replace delegated app APIs.
+Authenticated GET requests to `/account/calendar`, `/account/reminders` and `/account/contacts` return `{owner, items: […]}` with resource IDs, tags and displayed fields. Their dashboard-only POSTs support conditional creation, edits and deletion. For journalled changes the dashboard can request a [compact acknowledgment](DAV.md#editing-and-privacy) containing only the owner and operation UUID. Delegated clients continue to use approved DAV collections. GET `/account/me` accepts `X-XID-Avatar: inline` for the dashboard's account-scoped offline profile. These routes do not replace delegated app APIs.
 
 ## Dashboard preview and queued upload changes in testing
 

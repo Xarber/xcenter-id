@@ -1,4 +1,209 @@
 {
+  "1.15.0": {
+    "revision": "d44b87c313a000722e0d2097d3b895306694acb1",
+    "commits": [
+      {
+        "id": "b5a6905771c6306eb59e50703d290ba0eee51ca9",
+        "title": "chore(release): prepare 1.14.0 build 68",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/reports."
+      },
+      {
+        "id": "f58f83c03367a3fa2df0669988047393915699c3",
+        "title": "chore(release): promote X-Center ID 1.14.0 build 68 (#22)",
+        "detail": "Include the unreleased contact and permission improvements with calendar discovery, faster account storage, and signed release job recovery. Keep the protected storage pilot isolated."
+      },
+      {
+        "id": "c8ad0ff95f7e38a2fecfe665c027c8c0b1678e11",
+        "title": "docs(quality): record signed dashboard staging and final capacity results",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "ca4f6f37acda29ea3b2eacf2cf14713dc82f3695",
+        "title": "feat(offline): reopen support and search saved mail in custom folders",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md, docs/reports."
+      },
+      {
+        "id": "95fcf3f7037907cecd9a6f2d41b06c184b74e2a7",
+        "title": "feat(protection): enroll the first native device and recover a lost writer",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "85852635691593f0abbbe0111cb00168aa8716d7",
+        "title": "docs(queue): record native recovery checks and saved mailbox coverage",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "e12206dadb31aee0a3eb0ca1f49a24abc883e64b",
+        "title": "test(ota): verify every signed installer runtime against production",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/TASKS_ARCHIVE.md, docs/reports, scripts/verify-live-updates.mjs."
+      },
+      {
+        "id": "f9c02d253cb7ed9f45c1b5b18813718b22750e7d",
+        "title": "fix(desktop): reopen a confirmed dashboard when the issuer is unreachable",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, apps/desktop, docs/DESKTOP.md, docs/reports."
+      },
+      {
+        "id": "c49707eddd8b5dd2dd3706c426aa555858f4f6f1",
+        "title": "feat(offline): stream and verify downloads against device storage",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md, docs/reports."
+      },
+      {
+        "id": "a75105aa0b93d810c0074b7a0a9afad45e5fb747",
+        "title": "docs(queue): record iPhone acceptance and calendar reminders",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "b70eb8b2c2367fcb12be2dfc512470d1d7068097",
+        "title": "fix(ci): nest desktop source acceptance under workflow jobs",
+        "detail": "Changed areas: .github/workflows."
+      },
+      {
+        "id": "cd5cb13bfd46bb1c1e227acd0cb03ece3fd1ba99",
+        "title": "test(desktop): exercise the production Chromium dashboard adapter in Electron",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "9e4532865e0a36882eecef96d293c88dffe48b27",
+        "title": "test(desktop): initialize the page before attaching interception",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "eecebd440d118799da91a9735eb368e20282e673",
+        "title": "test(desktop): drive connected interception through a real loopback network",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "b72d48a49196745aee189d0df0ed2e477ddecf88",
+        "title": "feat(calendar): sync reminders over a separately authorized CalDAV task collection",
+        "detail": "Changed areas: docs/DAV.md, services/api."
+      },
+      {
+        "id": "df1bf796557396693c2e56c1f6fe0270ad2ff2d0",
+        "title": "test(dav): cover reminder synchronization and scope calendar responses",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "50df58d2e2adcc1af03480cb3db918a1cce68379",
+        "title": "test(desktop): identify the loopback secure context in smoke results",
+        "detail": "Changed areas: apps/desktop."
+      },
+      {
+        "id": "5b7e3f316bb3ff84290792875ff811cc7cda97b1",
+        "title": "feat(calendar): check off reminders in the day view and replay offline edits",
+        "detail": "Changed areas: apps/dashboard, docs/DAV.md, docs/INDEX.md, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "65c06460517f30be342cf45abfceb50ddc569aaf",
+        "title": "docs(calendar): record reminder checks and installed client gates",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "943407c1bc2d346f622818fea54caf935e4015ad",
+        "title": "feat(protection): approve device transfers and sign refusals and revocations natively",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage."
+      },
+      {
+        "id": "559478d7f4141ad9406f74205ecc06a450a71f32",
+        "title": "feat(protection): add a session-bound native review state and Apple approval screens",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "2726dec6cefec56d8e1aa1d63e4babd7c7964b3c",
+        "title": "feat(protection): add a foreground Android enrollment and device approval screen",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage."
+      },
+      {
+        "id": "082682d615c11a041fe5c00b3ae8ea91556b1d3a",
+        "title": "ci(protection): check the trusted screen against iOS and macOS interfaces",
+        "detail": "Changed areas: .github/workflows."
+      },
+      {
+        "id": "7858718fe70e9fa5d36e035b87c8f8d3dc34ddaa",
+        "title": "docs(protection): record native review checks and hardware acceptance gates",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "ef64b5d7100e1f9a34b32c77fb1d8db443deb177",
+        "title": "feat(files): recheck ordinary offline access in bounded dashboard batches",
+        "detail": "Changed areas: docs/API.md, services/api."
+      },
+      {
+        "id": "56f9f2d58adfd94f32c36a2c5df70fc5ca19c78d",
+        "title": "feat(offline): preserve saved downloads across verified session renewals",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md."
+      },
+      {
+        "id": "44de40c3d892af3bd802a7c5d798dae31664aa93",
+        "title": "docs(offline): record access revalidation and reconnect checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "735866ae1287de1b10ce2e08f1100cb178b7e8f7",
+        "title": "perf(dav): acknowledge journalled writes without rebuilding each full directory",
+        "detail": "Changed areas: docs/API.md, docs/DAV.md, services/api."
+      },
+      {
+        "id": "e18da6c2d5d1170ca16f1c6e257ef0792f7f5606",
+        "title": "feat(offline): preserve calendar and contact edits across restarts and reconnects",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md."
+      },
+      {
+        "id": "b2475a37ac693e4fa9efa6a08fc262737630d531",
+        "title": "docs(offline): record directory synchronization evidence and remaining device checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "0d06a8928894163273c29178b4aff33447f59ef6",
+        "title": "feat(storage): seal developer identity labels in keyed app registries",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/reports, services/api."
+      },
+      {
+        "id": "15cf3f3e80a4c1812a106407951a88c607e8c2ee",
+        "title": "docs(protection): record registry migration and throughput checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "676144d27b56fe9edd4f1687f59c6c842e340aea",
+        "title": "feat(mail): save queued drafts once across reconnects and interrupted replies",
+        "detail": "Changed areas: docs/MAIL.md, services/api."
+      },
+      {
+        "id": "be66fa81f2d995365189dc4848e3b8678bf7d840",
+        "title": "feat(offline): compose encrypted mail drafts and sync them without sending",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md."
+      },
+      {
+        "id": "d6be02c4dc91c0a37a802624c4d76b7347818b31",
+        "title": "docs(offline): report draft receipt and second disconnect acceptance",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "4ef5513fd289d732043e1dd6524e993ac3756dd5",
+        "title": "fix(calendar): show checkable reminders above appointments in day view",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DAV.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "a2122beedda48d6424d51be7326c4aa42c692ef7",
+        "title": "fix(finder): preserve concurrent uploads when the first file sets the library type",
+        "detail": "Changed areas: apps/desktop, docs/DESKTOP.md, services/api."
+      },
+      {
+        "id": "b5fd47374e0f5dbe96a586845222157e47bd2189",
+        "title": "fix(finder): distinguish every library type on mounted folders",
+        "detail": "Changed areas: apps/desktop, docs/DESKTOP.md."
+      },
+      {
+        "id": "38822291e84aec4cfd22af636b50164acf468b82",
+        "title": "test(release): verify calendar order and record mounted Finder acceptance",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "d44b87c313a000722e0d2097d3b895306694acb1",
+        "title": "feat(changelog): localize the Calendar and offline release summary",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
   "1.14.0": {
     "revision": "3ab298b818ff69c9d82f05a5fa7ee1c1fd7fca7b",
     "commits": [

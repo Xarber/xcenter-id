@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {rekeyPendingUploads,type Store} from './pending-uploads.ts';
+import {rekeyDrafts} from './pending-mail.ts';
+import {rekeyDirectory} from './pending-directory.ts';
+import {rekeyReminders} from './pending-reminders.ts';
 import {rekeyPendingEdits} from './pending-edits.ts';
 
 type Binding={id:string;token:string};
@@ -13,5 +16,7 @@ export async function recoverSessionOutbox(
     !previous.token||!next.token)throw Error('The saved account does not match.');
   if(next.token===previous.token)return publish();
   const source=storage(next.id,previous.token),target=storage(next.id,next.token);
-  return rekeyPendingUploads(next.id,source,target,()=>rekeyPendingEdits(next.id,source,target,publish));
+  return rekeyPendingUploads(next.id,source,target,()=>rekeyPendingEdits(next.id,source,target,()=>
+    rekeyReminders(next.id,source,target,()=>rekeyDirectory(next.id,source,target,()=>
+      rekeyDrafts(next.id,source,target,publish)))));
 }

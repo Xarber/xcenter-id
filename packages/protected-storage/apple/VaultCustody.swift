@@ -74,7 +74,7 @@ struct AppleCustody: DeviceCustody {
     func load(_ id: String) throws -> Data {
         let prompt = LAContext()
         defer { prompt.invalidate() }
-        prompt.localizedReason = "Unlock your protected X-Center ID data on this device."
+        prompt.localizedReason = VaultText.unlock.localized()
         var request = query(id)
         request[kSecUseAuthenticationContext] = prompt
         request[kSecMatchLimit] = kSecMatchLimitOne

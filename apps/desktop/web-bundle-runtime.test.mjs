@@ -14,6 +14,7 @@ import {
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {generateKeyPairSync} from 'node:crypto';
+import {selectOfflineDashboard} from './web-bundle-offline.mjs';
 
 import {
   publishWebBundle
@@ -540,4 +541,28 @@ test('health loss at final state commit preserves unconfirmed trial',async t=>{
     (await f.store().state()).trial,
     null
   );
+});
+test('cold offline startup opens confirmed updates only and preserves trial and rollback pointers',async t=>{
+  const f=await fixture(t);
+  const offline=()=>selectOfflineDashboard({
+    root:f.root,packagedRoot:f.packagedRoot,publicKey:keys.publicKey,expectedVersion:'1.9.13',
+  });
+  const control=f.controller();
+  assert.equal((await offline()).digest,f.initial.digest);
+  const {candidate}=await control.prepareStartup();
+  const before=await f.store().state();
+  assert.equal(before.trial,candidate.digest);
+  assert.equal((await offline()).digest,f.initial.digest);
+  assert.deepEqual(await f.store().state(),before);
+  await control.confirmTrial(candidate.digest);
+  const count=f.calls.length;
+  const accepted=await offline();
+  assert.equal(accepted.source,'active');
+  assert.equal(accepted.digest,candidate.digest);
+  assert.match((await accepted.readAsset('index.html')).toString(),/Updated dashboard/);
+  const cached=await f.store().inspect(candidate.digest);
+  await writeFile(join(cached.directory,'index.html'),'broken');
+  assert.equal((await offline()).digest,f.initial.digest);
+  assert.equal((await f.store().state()).active,candidate.digest);
+  assert.equal(f.calls.length,count);
 });

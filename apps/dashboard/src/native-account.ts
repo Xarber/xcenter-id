@@ -1,5 +1,6 @@
 import {identityOrigin} from './service-domains.ts';
-import {messageCacheQueue,changedPortrait,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {directoryCache,messageCacheQueue,changedPortrait,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {mailChange,mailQuery,mergeMailbox,forgetMailRows} from './offline-mail-index';
 import {offlineFilesPage} from './offline-file-index';
 
 let accountCache:{token:string;owner:string;expires:number}|undefined;
@@ -30,10 +31,12 @@ export class AccountRequestError extends Error {
 
 const messages=messageCacheQueue();
 const portraits=messageCacheQueue();
+const directory=directoryCache();
 export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal,onlineOnly=false) {
   const revision=messages.revision(),portraitRevision=portraits.revision();
+  const directorySave=directory(path,method);
   const cacheRead=(method==='GET'||method==='PUT'&&path.startsWith('connected-apps/'))&&canCacheDashboardRead(path)||
-    method==='POST'&&['file-container-preferences','calendar','contacts'].includes(path);
+    method==='POST'&&['file-container-preferences','calendar','reminders','contacts'].includes(path);
   const scoped=accountCache?.token===token?accountCache:undefined;
   if(offlineMode&&!onlineOnly){
     if(method!=='GET')throw new Error(requiresConnection());
@@ -46,6 +49,9 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
         if(!stillValid())throw new Error(unavailableOffline());
         if(index)return offlineFilesPage(index);
         if(!files[1])return offlineFilesPage({folder:null,name:'Your files',folders:[],files:[]});
+      }else if(mailQuery(path)){
+        const page=await cache.readNativeMailbox(scoped.owner,token,path).catch(()=>null);
+        if(stillValid()&&page)return page;
       }else if(canCacheDashboardRead(path)){
         const result=await cache.readNativeDashboardRead(scoped.owner,token,path).catch(()=>null);
         if(stillValid()&&result!==null)return result;
@@ -67,8 +73,16 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
   const result=await response.json().catch(()=>null);
   const removed=deletedMessageViews(path,method,data,response.status);
   if(removed.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted)&&scoped&&token)
-    await messages.remove(()=>import('./native-offline-music').then(cache=>cache.forgetNativeMessages(scoped.owner,token,removed)));
+    await messages.remove(()=>import('./native-offline-music').then(async cache=>{
+      await Promise.all([cache.forgetNativeMessages(scoped.owner,token,removed),
+        cache.updateNativeMailbox(scoped.owner,token,index=>forgetMailRows(index,removed))]);
+    }));
   if(!response.ok)throw new AccountRequestError(response.status,result?.error??'X-Center ID could not complete this request.',result);
+  if(method==='PATCH'&&scoped&&token&&result?.updated&&scoped===accountCache){
+    const patch=mailChange(path,data,result.updated);
+    if(patch)await messages.remove(()=>import('./native-offline-music').then(cache=>cache.updateNativeMailbox(scoped.owner,token,patch)));
+  }
+  if(directorySave&&result?.owner&&scoped&&result.owner!==scoped.owner)throw new AccountRequestError(403,'Sign in again.');
   const photos=changedPortrait(path,method,data);
   if(scoped&&token&&photos.length)await portraits.remove(()=>import('./native-offline-music').then(cache=>cache.forgetNativeMessages(scoped.owner,token,photos)));
   if(path==='files/secure/configure'&&token&&scoped&&data&&'folder' in data&&typeof data.folder==='string'){
@@ -79,11 +93,13 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
     const value=sanitizeDashboardRead(path,result);
     const save=async()=>{
       const cache=await import('./native-offline-music');
-      if(scoped===accountCache&&scoped.expires>Date.now()&&!signal?.aborted)
-        await cache.saveNativeDashboardRead(scoped.owner,token,path,value);
+      if(scoped!==accountCache||scoped.expires<=Date.now()||signal?.aborted)return;
+      if(path.startsWith('inbox?'))await cache.updateNativeMailbox(scoped.owner,token,index=>mergeMailbox(index,path,result));
+      else await cache.saveNativeDashboardRead(scoped.owner,token,path,value);
     };
-    if(value&&path.startsWith('contacts/photo/'))void portraits.save(portraitRevision,save);
-    else if(value&&path.endsWith('/view'))void messages.save(revision,save);
+    if(directorySave&&value)await directorySave(save);
+    else if(value&&path.startsWith('contacts/photo/'))void portraits.save(portraitRevision,save);
+    else if(value&&(path.endsWith('/view')||path.startsWith('inbox?')))void messages.save(revision,save);
     else if(value)void save().catch(()=>{});
   }
   return result;

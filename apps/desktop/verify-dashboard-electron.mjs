@@ -22,6 +22,7 @@ import {
 } from 'node:crypto';
 
 import {issuer} from './navigation.mjs';
+import {openOfflineDashboard,offlineDownloadsURL} from './web-bundle-offline.mjs';
 
 import {
   publishWebBundle
@@ -31,10 +32,9 @@ import {
   preparePackagedDashboard
 } from './prepare-packaged-dashboard.mjs';
 
-import {
-  installElectronDashboard,
-  forwardElectronRequest
-} from './web-bundle-electron.mjs';
+import {forwardElectronRequest} from './web-bundle-electron.mjs';
+import {installLoopbackDashboardForTest} from './web-bundle-chromium.mjs';
+import {prepareLoopbackSessionForTest,shouldBlockLoopbackWorkerForTest} from './web-bundle-session.mjs';
 
 const root=process.env.XID_SMOKE_USER_DATA;
 
@@ -46,7 +46,7 @@ app.setPath('userData',root);
 
 let window;
 let installation;
-let server;
+let server,backend;
 let phase='waiting for Electron initialization';
 
 function checkpoint(value){
@@ -63,24 +63,6 @@ const watchdog=setTimeout(()=>{
 
   app.exit(1);
 },60000);
-
-function html(body){
-  return new Response(body,{
-    headers:{
-      'content-type':'text/html; charset=utf-8',
-      'cache-control':'no-store'
-    }
-  });
-}
-
-function javascript(body){
-  return new Response(body,{
-    headers:{
-      'content-type':'text/javascript; charset=utf-8',
-      'cache-control':'no-store'
-    }
-  });
-}
 
 function createWindow(accountSession){
   return new BrowserWindow({
@@ -122,37 +104,40 @@ async function main(){
     (_contents,_permission,finish)=>finish(false)
   );
 
-  // Seed simulated previous hosted dashboard state.
-  // No request from this handler contacts production.
-  accountSession.protocol.handle(
-    'https',
-    request=>{
-      const url=new URL(request.url);
-
-      if(url.origin!==issuer)
-        return new Response(null,{status:404});
-
-      if(url.pathname==='/service-worker.js')
-        return javascript(`
-          self.addEventListener('install',()=>{
-            self.skipWaiting();
-          });
-          self.addEventListener('activate',event=>{
-            event.waitUntil(self.clients.claim());
-          });
-        `);
-
-      return html(
-        '<html><body>Hosted fixture</body></html>'
-      );
-    }
-  );
+  // Use Chromium's real network stack for the connected adapter. A
+  // protocol.handle replacement intercepts navigation ahead of CDP and
+  // cannot supply its request identity. Bind only to a private fixture.
+  const forwarded=[];
+  backend=createServer(async(req,res)=>{
+    const parts=[];
+    for await(const part of req)parts.push(part);
+    forwarded.push({method:req.method,path:req.url});
+    const reply=(body,type='text/plain')=>res.writeHead(200,{
+      'Content-Type':type,'Cache-Control':'no-store'
+    }).end(body);
+    if(req.url==='/service-worker.js')return reply(
+      'self.addEventListener("install",()=>self.skipWaiting());','text/javascript');
+    if(req.url==='/signin')return reply(
+      '<html><body>Hosted fixture<script src="/assets/main.js"></script></body></html>','text/html');
+    if(req.url==='/assets/main.js')return reply('window.xidVerifiedAsset="hosted";','text/javascript');
+    if(req.url==='/account/environment')return reply('network fixture');
+    if(req.url==='/account/files'&&req.method==='POST')return reply(Buffer.concat(parts));
+    reply('<html><body>Network fallback fixture</body></html>','text/html');
+  });
+  backend.listen(0,'127.0.0.1');
+  await once(backend,'listening');
+  const origin='http://127.0.0.1:'+backend.address().port;
+  const restrict=block=>accountSession.webRequest.onBeforeRequest(
+    {urls:['http://*/*','https://*/*']},(details,finish)=>finish({
+      cancel:!details.url.startsWith(origin+'/')||block&&shouldBlockLoopbackWorkerForTest(details.url,origin)
+    }));
+  restrict(false);
 
   window=createWindow(accountSession);
 
   checkpoint('loading initial hosted fixture');
 
-  await window.loadURL(issuer+'/signin');
+  await window.loadURL(origin+'/signin');
 
   checkpoint('seeding service worker and cache');
 
@@ -206,8 +191,6 @@ async function main(){
 
   window.destroy();
   window=null;
-
-  accountSession.protocol.unhandle('https');
 
   console.log('Seeded previous service worker, cache and account storage.');
 
@@ -266,66 +249,21 @@ async function main(){
     publicKey:keys.publicKey
   });
 
-  const forwarded=[];
-
-  checkpoint('isolating caches and installing HTTPS handler');
-
-  installation=await installElectronDashboard({
-    accountSession,
-    candidate,
-
-    // Fixture-only network substitute. Never reach the
-    // real production HTTPS origin during this program.
-    async forward(request){
-      const url=new URL(request.url);
-
-      forwarded.push({
-        path:url.pathname,
-        method:request.method,
-        mode:request.mode,
-        destination:request.destination,
-        fetchMode:request.headers.get('sec-fetch-mode'),
-        fetchDestination:request.headers.get('sec-fetch-dest')
-      });
-
-      if(url.origin!==issuer)
-        return new Response(null,{status:404});
-
-      if(url.pathname==='/account/environment')
-        return new Response('network fixture');
-
-      if(url.pathname==='/account/files'&&
-         request.method==='POST')
-        return new Response(
-          await request.text()
-        );
-
-      if(url.pathname==='/signin')
-        return html(`
-          <html>
-          <body>Hosted sign-in fixture
-          <script src="/assets/main.js"></script>
-          </body>
-          </html>
-        `);
-
-      if(url.pathname==='/assets/main.js')
-        return javascript(
-          'window.xidVerifiedAsset="hosted";'
-        );
-
-      return html(
-        '<html><body>Network fallback fixture</body></html>'
-      );
-    }
+  checkpoint('isolating caches and installing Chromium adapter');
+  await prepareLoopbackSessionForTest(accountSession,origin);
+  restrict(true);
+  const dashboard=window=createWindow(accountSession);
+  checkpoint('initializing a neutral Chromium target before installing interception');
+  await dashboard.loadURL('about:blank');
+  installation=await installLoopbackDashboardForTest({
+    origin,
+    contents:dashboard.webContents,candidate,
+    destroy:()=>{if(!dashboard.isDestroyed())dashboard.destroy();}
   });
-
-  window=createWindow(accountSession);
-
   checkpoint('loading verified local dashboard');
 
   await window.loadURL(
-    issuer+'/dashboard'
+    origin+'/dashboard'
   );
 
   checkpoint('checking Chromium renderer and API behavior');
@@ -382,7 +320,7 @@ async function main(){
     JSON.stringify(forwarded,null,2)
   );
 
-  assert.equal(observed.origin,issuer);
+  assert.equal(observed.origin,origin);
   assert.equal(observed.secureContext,true);
   assert.equal(observed.title,'Verified local fixture');
   assert.equal(observed.asset,'verified');
@@ -419,13 +357,13 @@ async function main(){
   assert.equal(cookies[0].value,'preserve');
   assert.equal(cookies[0].httpOnly,true);
 
-  console.log('Verified HTTPS origin, renderer isolation and preserved account storage.');
+  console.log('Verified loopback secure context, renderer isolation and preserved account storage.');
   console.log('Verified local asset serving and API passthrough.');
 
   // Hosted sign-in must not accidentally use local JS.
   checkpoint('checking hosted authentication asset isolation');
 
-  await window.loadURL(issuer+'/signin');
+  await window.loadURL(origin+'/signin');
 
   const hostedAsset=await window.webContents
     .executeJavaScript(
@@ -436,11 +374,35 @@ async function main(){
 
   console.log('Hosted authentication asset isolation passed.');
 
+  installation.dispose();
+  assert.equal(dashboard.isDestroyed(),true);
+  window=null;
+  installation=null;
+  backend.closeAllConnections();
+  await new Promise(resolve=>backend.close(resolve));
+  backend=null;
+  accountSession.webRequest.onBeforeRequest(null);
+
+  checkpoint('checking isolated offline startup, account preservation and API denial');
+  const stop=await openOfflineDashboard({
+    packagedRoot:join(root,'fixture-packaged'),expectedVersion:'1.9.13',
+    root:join(root,'fixture-cache'),accountSession,isOnline:()=>false,
+    trust:{enabled:true,updatesEnabled:true,publicKey:keys.publicKey.export({type:'spki',format:'pem'})}
+  });
+  assert.equal(typeof stop,'function');
+  window=createWindow(accountSession);
+  await window.loadURL(offlineDownloadsURL);
+  assert.equal(await window.webContents.executeJavaScript('location.origin'),issuer);
+  assert.equal(await window.webContents.executeJavaScript('document.title'),'Verified local fixture');
+  assert.equal(await window.webContents.executeJavaScript('window.xidVerifiedAsset'),'verified');
+  assert.equal(await window.webContents.executeJavaScript(
+    "fetch('/account/me').then(()=>'unexpected',()=>'blocked')"
+  ),'blocked');
+  assert.equal((await accountSession.cookies.get({name:'xid-acceptance-cookie'})).length,1);
   window.destroy();
   window=null;
-
-  installation.dispose();
-  installation=null;
+  stop();
+  assert.equal(accountSession.protocol.isProtocolHandled('https'),false);
 
   // Separate real network forwarding test using only
   // an isolated loopback HTTP server. This verifies
@@ -547,6 +509,8 @@ try{
     window.destroy();
 
   installation?.dispose();
+  backend?.closeAllConnections();
+  backend?.close();
 
   if(server){
     server.closeAllConnections();

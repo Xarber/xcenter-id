@@ -6,6 +6,8 @@ import {createHash,verify,X509Certificate} from 'node:crypto';
 import {createBundleTransport,updateOrigin} from '../apps/desktop/web-bundle-transport.mjs';
 import {sha256,verifyBundleManifest} from '../apps/desktop/web-bundle.mjs';
 
+import {mobileRuntimeCoverage} from '../services/api/mobile-runtime-coverage.mjs';
+
 const publicKey=await readFile(new URL('../config/desktop-dashboard-signing-public.pem',import.meta.url));
 const certificate=await readFile(new URL('../apps/dashboard/certs/mobile-update-certificate.pem',import.meta.url));
 async function get(path,headers={}){
@@ -52,8 +54,7 @@ async function desktop(){
   }});
   assert.equal(result.action,'staged',result.reason);
 }
-async function mobile(path,platform){
-  const receipt=JSON.parse(await readFile(path,'utf8'));
+async function mobile(receipt,platform,release){
   assert.equal(receipt.platform,platform);
   assert.match(receipt.runtimeVersion,/^[a-f0-9]{40,64}$/);
   assert.equal(receipt.certificateSha256,sha256(certificate));
@@ -65,6 +66,13 @@ async function mobile(path,platform){
   console.log(platform,receipt.runtimeVersion,response.status);
   if(response.status===204)throw Error('No matching OTA published');
   const raw=await bytes(response,4*1024*1024);
+  // Only an explicit stable request or a legacy binary can receive this release.
+  assert.match(response.headers.get('vary')??'',/\bexpo-channel-name\b/i);
+  const stable=await get('/mobile-updates/manifest',{...headers,'Expo-Channel-Name':'stable'});
+  assert.deepEqual(await bytes(stable,4*1024*1024),raw,'Explicit stable manifest differs');
+  assert.equal(stable.headers.get('expo-signature'),response.headers.get('expo-signature'));
+  const other=await get('/mobile-updates/manifest',{...headers,'Expo-Channel-Name':'testing'});
+  assert.equal(other.status,204,'Stable release leaked to a different channel');
   const signature=/^sig="([a-zA-Z0-9+/=]+)", keyid="main", alg="rsa-v1_5-sha256"$/.exec(response.headers.get('expo-signature'));
   assert.ok(signature,'Missing mobile update signature');
   const cert=new X509Certificate(certificate);
@@ -75,6 +83,10 @@ async function mobile(path,platform){
   assert.equal(manifest.runtimeVersion,receipt.runtimeVersion);
   assert.equal(manifest.metadata.revision,expected,'Mobile feed differs from production');
   assert.ok(Array.isArray(manifest.assets)&&manifest.assets.length<=4096);
+  if(release){
+    assert.equal(manifest.id,release.id,'Wrong signed edition of this release');
+    assert.equal(manifest.assets.length,release.assets);
+  }
   let remaining=512*1024*1024;
   for(const entry of [manifest.launchAsset,...manifest.assets]){
     assert.match(entry.hash,/^[a-zA-Z0-9_-]{43}$/);
@@ -90,12 +102,33 @@ async function mobile(path,platform){
   console.log(platform,'signed feed and assets verified',manifest.id);
 }
 
-const [ios,android]=process.argv.slice(2);
-assert.ok(ios&&android,'Supply the iOS then Android runtime receipt paths');
-const results=await Promise.allSettled([desktop(),mobile(ios,'ios'),mobile(android,'android')]);
+const [ios,android,...extra]=process.argv.slice(2);
+assert.ok(ios&&android&&!extra.length,'Supply --signed signing-receipt.json or the iOS and Android export receipts');
+const read=async path=>JSON.parse(await readFile(path,'utf8'));
+const targets=[];
+if(ios==='--signed'){
+  const receipt=await read(android);
+  assert.equal(receipt.revision,expected);
+  assert.equal(receipt.allNativeRuntimes,true,'Incomplete installer matrix');
+  assert.equal(receipt.nativeInputsVerified,true,'Unverified installer matrix');
+  const coverage=mobileRuntimeCoverage(receipt);
+  assert.equal(receipt.releases.length,coverage.length);
+  for(const entry of coverage){
+    const {platform,runtimeVersion}=entry;
+    const matches=receipt.releases.filter(r=>r.runtimeVersion===runtimeVersion&&r.platform===platform);
+    assert.equal(matches.length,1,'Missing or ambiguous runtime in signing receipt');
+    const [release]=matches;
+    assert.equal(release.revision,expected);
+    assert.equal(release.rollback,false,'Use the separate rollback acceptance procedure');
+    targets.push({platform,receipt:{...entry,certificateSha256:receipt.certificateSha256},release});
+  }
+}else{
+  targets.push({platform:'ios',receipt:await read(ios)},{platform:'android',receipt:await read(android)});
+}
+const results=await Promise.allSettled([desktop(),...targets.map(t=>mobile(t.receipt,t.platform,t.release))]);
 for(const [index,result] of results.entries()){
   if(result.status==='rejected'){
-    console.error(['Desktop','iOS','Android'][index],result.reason.message);
+    console.error(index?targets[index-1].platform+' '+targets[index-1].receipt.runtimeVersion:'Desktop',result.reason.message);
     process.exitCode=1;
   }
 }

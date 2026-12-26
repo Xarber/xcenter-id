@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useMemo,useRef} from 'react';
-import {localPreviewFile,readNativeAudioDetails,nativeUploadStore,readNativeDashboardRead,type DeviceOfflineTrack} from './native-offline-music';
+import {allowedDownload,localPreviewFile,readNativeAudioDetails,nativeUploadStore,readNativeDashboardRead,type DeviceOfflineTrack} from './native-offline-music';
 import {offlineViewerAnswer,offlineMiss,parseViewerRead,parseViewerWrite,type OfflineViewerCopy} from './offline-viewer-reads';
 import {pendingEdits,queueEdit} from './pending-edits';
 import {requiresConnection} from './offline-dashboard-data';
@@ -47,7 +47,7 @@ export function useNativeOfflineViewer(token:string,owner:string|undefined,
             preview:!saved.storage
               ?{type:'music' as const,details:await readNativeAudioDetails(saved,token)??{},lyrics:saved.lyrics}
               :cached?.checksum===saved.sha256?cached.rendered:undefined,
-            thumbnail:thumb?.checksum===saved.sha256&&(thumb.expires??0)>Date.now()?thumb.jpeg:undefined}};
+            thumbnail:thumb?.checksum===saved.sha256&&saved.leaseExpiresAt>Date.now()?thumb.jpeg:undefined}};
         })();
         task.catch(()=>loads.delete(id));
         loads.set(id,task);
@@ -73,7 +73,7 @@ export function useNativeOfflineViewer(token:string,owner:string|undefined,
           // List thumbnails come from the saved JPEG; never open the file for them.
           const saved=lookup.current.track(read.id);
           const thumbnail=saved?.owner===owner?await readNativeDashboardRead(owner,token,'preview/thumb-'+read.id).catch(()=>null) as {checksum?:string;jpeg?:string;expires?:number}|null:null;
-          if(saved&&saved.leaseExpiresAt>Date.now()&&thumbnail?.jpeg&&(thumbnail.expires??0)>Date.now()&&thumbnail.checksum===saved.sha256)return {preview:thumbnail.jpeg};
+          if(saved&&thumbnail?.jpeg&&thumbnail.checksum===saved.sha256&&await allowedDownload(saved,token))return {preview:thumbnail.jpeg};
           throw offlineMiss();
         }
         const {copy}=await load(read.id);

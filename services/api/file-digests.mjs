@@ -44,17 +44,23 @@ export function openFileDigests(db,key,parent,mayPersist=()=>true) {
     return Buffer.from(JSON.stringify(['xcenter.file.sha256.v1',parent,row.owner,row.client??null,row.id,row.size]));
   }
 
+  // Read only a digest already bound to this owner and file. Background
+  // checks must never stream an entire payload on a cache miss.
+  function peek(row){
+    const cached=read.get(row.id);
+    if(!cached)return null;
+    const envelope=Buffer.from(cached.envelope);
+    const decipher=createDecipheriv('aes-256-gcm',key,envelope.subarray(0,12));
+    decipher.setAAD(context(row));
+    decipher.setAuthTag(envelope.subarray(12,28));
+    return Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString('hex');
+  }
+
   return {
-    remove:id=>remove.run(id),
+    remove:id=>remove.run(id),peek,
     async get(row,chunks,isCurrent){
-      const cached=read.get(row.id);
-      if(cached){
-        const envelope=Buffer.from(cached.envelope);
-        const decipher=createDecipheriv('aes-256-gcm',key,envelope.subarray(0,12));
-        decipher.setAAD(context(row));
-        decipher.setAuthTag(envelope.subarray(12,28));
-        return Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString('hex');
-      }
+      const cached=peek(row);
+      if(cached)return cached;
       const pendingKey=row.id+':'+createHash('sha256').update(row.envelope??row.metadata??Buffer.alloc(0)).digest('hex');
       if(pending.has(pendingKey))return pending.get(pendingKey);
       const result=calculate(row,chunks,isCurrent);

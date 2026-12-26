@@ -175,7 +175,7 @@ const accountFiles = configuration ? createAccountFiles({
   database:join(state,'user-files.sqlite'),accounts,origin,
   key:Buffer.from(hkdfSync('sha256',profileKey,'','authnjs.files.v1',32)),
 }) : null;
-const registry = openRegistry(join(state, 'apps.sqlite'));
+const registry = openRegistry(join(state, 'apps.sqlite'),profileKey);
 const reviewApps=createAdminAppRoutes({accounts,registry});
 const mail = mailConfig?.inboundDomains?.length ? openMailStore({ configuration:mailConfig,
   accountService:accounts,accountsPath:join(state,'accounts.sqlite'), mailPath:join(state,'mail.sqlite') }) : null;
@@ -577,12 +577,12 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
       }
       if(res.destroyed||res.writableEnded)return;
       if(accounts.current(req)?.owner!==session.owner)return res.writeHead(401).end();
-      res.writeHead(200,{'Content-Type':'application/json'}).end('{"items":'+data+'}');
+      res.writeHead(200,{'Content-Type':'application/json'}).end('{"owner":'+JSON.stringify(session.owner)+',"items":'+data+'}');
     }catch(error){
       if(!res.destroyed&&!res.headersSent)res.writeHead(error instanceof DirectoryBusy?429:503,{'Retry-After':'2'}).end();
     }
   }
-  if(hostedDav&&req.method==='POST'&&(path==='/account/calendar'||path==='/account/contacts')){
+  if(hostedDav&&req.method==='POST'&&(path==='/account/calendar'||path==='/account/reminders'||path==='/account/contacts')){
     const answer=(status,result)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(result));
     const session=accounts.current(req);
     if(!session)return answer(401,{error:'Sign in again.'});
@@ -592,13 +592,21 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
       const kind=path.slice('/account/'.length);
       const allowed=()=>accounts.current(req)?.owner===session.owner;
       if(!allowed())return answer(401,{error:'Sign in again.'});
+      // Only a journalled mutation can request an acknowledgment without
+      // rebuilding and returning the entire directory after every entry.
+      const minimal=input?.receiptOnly===true;
+      if(minimal&&!input.operation)return answer(422,{error:'Missing operation.'});
       const status=await hostedDav.saveDashboard(session.owner,kind,input,allowed);
       if(status>=400)return answer(status,{error:status===412?'Changed elsewhere. Refresh before editing.':'Unable to save. Check the fields or use a DAV client for complex entries.'});
+      if(minimal){
+        if(!allowed())return answer(401,{error:'Sign in again.'});
+        return answer(200,{owner:session.owner,operation:input.operation});
+      }
       return sendDirectory(session,kind);
     })().catch(()=>answer(422,{error:'Could not save this entry.'}));
     return;
   }
-  if(hostedDav&&req.method==='GET'&&(path==='/account/calendar'||path==='/account/contacts')){
+  if(hostedDav&&req.method==='GET'&&(path==='/account/calendar'||path==='/account/reminders'||path==='/account/contacts')){
     const session=accounts.current(req);
     res.setHeader('Cache-Control','no-store');
     if(!session)return res.writeHead(401).end();
@@ -626,7 +634,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     });
     return;
   }
-  if (accountFiles && (/^\/account\/files\/(?:finder|destinations|share-extension\/(?:credential|destinations|uploads(?:\/[0-9a-f-]{36})?)|uploads(?:\/[0-9a-f-]{36})?|secure\/(?:enroll|configure|reveal|unlock|options|hide|unhide|pin|leave|lock|reset))$/.test(path)||/^\/v1\/files\/uploads(?:\/[0-9a-f-]{36})?$/.test(path)||/^\/(?:account|v1)\/files(?:\/(?:folders|shared)(?:\/[0-9a-f-]{36})?|\/[0-9a-f-]{36})?$/.test(path))) {
+  if (accountFiles && (/^\/account\/files\/(?:finder|destinations|offline-leases|share-extension\/(?:credential|destinations|uploads(?:\/[0-9a-f-]{36})?)|uploads(?:\/[0-9a-f-]{36})?|secure\/(?:enroll|configure|reveal|unlock|options|hide|unhide|pin|leave|lock|reset))$/.test(path)||/^\/v1\/files\/uploads(?:\/[0-9a-f-]{36})?$/.test(path)||/^\/(?:account|v1)\/files(?:\/(?:folders|shared)(?:\/[0-9a-f-]{36})?|\/[0-9a-f-]{36})?$/.test(path))) {
     if(path.startsWith('/v1/')){
       res.setHeader('Access-Control-Allow-Origin','*');
       res.setHeader('Access-Control-Expose-Headers','Content-Disposition');

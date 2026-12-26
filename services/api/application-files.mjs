@@ -177,6 +177,9 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining,reserveRender
     cipher.setAuthTag(bytes.subarray(12,28));
     return JSON.parse(Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]));
   }
+  function folderRevision(row){
+    return createHash('sha256').update(row.envelope).update(JSON.stringify([row.parent,row.browseable])).digest('hex');
+  }
   function folderAccess(row,meta){
     const browseable=!!row.browseable;
     const editable=browseable&&meta.editable===true;
@@ -345,7 +348,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining,reserveRender
           const sizes=new Map(folderSizes.all(owner,client,location,owner,client,owner,client).map(r=>[r.root,r.size]));
           const folders=folderChildren.all(owner,client,location,Number(onlyVisible)).map(r=>{
             const meta=openFolder(r);
-            return {id:r.id,name:meta.name,...(meta.kind?{kind:meta.kind}:{}),...folderAccess(r,meta),created:r.created,size:sizes.get(r.id)??0};
+            return {id:r.id,name:meta.name,...(meta.kind?{kind:meta.kind}:{}),...folderAccess(r,meta),...(dashboard?{revision:folderRevision(r)}:{}),created:r.created,size:sizes.get(r.id)??0};
           });
           const breadcrumbs=trail.map(({row:_r,...item})=>item);
           let convertError;
@@ -968,9 +971,11 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining,reserveRender
         if(remaining(owner,client)<0)return [409,{error:'Storage quota exceeded.'}];
         materialize.run(uploadId,client,owner,row.size,Date.now(),Number(meta.browseable));
         if(destFolder)linkToFolder.run(uploadId,destFolder);
+        const before=adoptedKind&&dashboard?folderRevision(folderRow.get(owner,client,destFolder)):null;
         if(adoptedKind)setFolderKind(owner,client,destFolder,adoptedKind);
         transfers.complete.run(uploadId);
-        return [201,{id:uploadId,...(adoptedKind?{folderKind:adoptedKind}:{}) }];
+        return [201,{id:uploadId,...(adoptedKind?{folderKind:adoptedKind}:{}),
+          ...(before?{libraryAdoption:{before,after:folderRevision(folderRow.get(owner,client,destFolder))}}:{})}];
       });
       return respond(status,value);
     },

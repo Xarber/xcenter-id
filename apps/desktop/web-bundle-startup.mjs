@@ -19,6 +19,7 @@ export async function prepareDesktopDashboard({
   accountSession,
   signal,
   onRuntime=()=>{},
+  onCompatibilityUnavailable=()=>{},
   createRuntime=createDashboardRuntime,
   prepareSession=prepareDashboardSession
 }){
@@ -64,6 +65,12 @@ export async function prepareDesktopDashboard({
       pendingTrial=result.candidate.digest;
 
     signal?.throwIfAborted();
+
+    if(result.mode==='hosted'&&result.reason==='compatibility-unavailable'&&
+       result.backendVerified===false&&!result.trial){
+      onCompatibilityUnavailable();
+      return null;
+    }
 
     if(result.mode!=='local'||
        result.backendVerified!==true||

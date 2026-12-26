@@ -8,6 +8,10 @@ This inventory is step 1 of the Advanced Data Protection design in `docs/ADVANCE
 
 The table below records the earlier audit. The account service now refuses missing or malformed profile keys before opening account storage. New connected-app and Internet Account labels use the existing metadata envelope with separate authenticated record kinds. Identifier lookups, grant checks, credential verification and revocation do not depend on reading names. Legacy profile, app and credential labels can now be migrated on a copy along with passkey, device and activity rows. See [the staging procedure](../ADVANCED_DATA_PROTECTION.md#rehearsing-a-server-metadata-migration). Production row counts and migration remain unverified. These changes address parts of gaps 3, 6, 8 and 12. They do not change who holds the server keys.
 
+### 26 December follow-up
+
+The lower tables still describe the starting point. [The copy rehearsals](../ADVANCED_DATA_PROTECTION.md) cover existing custom mail folders, DAV resource names, the account email directory, OIDC lookups, and now the three identity labels in the app registry. The 26 December backup passed a separate registry copy and readback. This is measured staging evidence, not a production conversion. Fresh keyed registries use the sealed format. Production upgrades need compatible readers and rollback first.
+
 ## Keys
 
 | Key | Loaded from | Derivation | Protects |
@@ -127,14 +131,14 @@ All databases are in `AUTHNJS_DATA_DIR`:
 | `support_requests`, `support_replies`, `support_external_deliveries` (:44–48) | Support threads | bodies are stored as `inbox` messages | owner, ids, status, times | |
 | `mail_metadata` (:33) | uidvalidity | — | — | |
 
-### apps.sqlite (registry, no encryption)
+### apps.sqlite (original registry format)
 
 `clients`, `client_brand`, `app_profiles`, `app_callback_approvals`, `app_*` policy tables and `client_native` (registry.mjs:10–32) hold developer-published app metadata, not end-user content. The user-identifying parts are:
 - `app_access_members` (registry.mjs:35): account ids.
 - `developer_profiles.name` (:39) and `developer_github_profiles.url` (:38): developers' real names and GitHub URLs.
 - `clients.developer`: owner id.
 
-All are plaintext. The same schema is also created in `authnjs.sqlite` by server.mjs:251.
+All were plaintext at baseline. The separate `authnjs.sqlite` compatibility registry remains unkeyed. In a new keyed account registry, `registry-labels.mjs` protects names, GitHub URLs and `client_brand.developer_name` with a separate key derived from the profile key. IDs, app metadata and policy data remain visible.
 
 ### Other databases
 
@@ -178,7 +182,7 @@ These are user content and identifying data that remain plaintext, highest prior
    - `mail_folders.name` and `mail_subscriptions.name` (mail-store.mjs:31–32)
    - `hosted_dav_objects.name`: usually a UID, but clients may choose meaningful names (unverified)
    - `app_records.collection` and `id`: chosen by the app and may hold user data (unverified)
-9. **Developer identity.** [encrypt or minimize] `developer_profiles.name` and `developer_github_profiles.url` (registry.mjs:38–39).
+9. **Developer identity.** [sealed in new keyed registries and rehearsed copies only] `developer_profiles.name` and `developer_github_profiles.url` (registry.mjs:38–39).
 10. **Admin audit and activity metadata.** [keep] Plaintext: `account_admin_events` (actor, target, action) and `account_activity.kind/created`.
 11. **Traffic metadata everywhere.** [keep under server encryption] Owner ids, sizes, timestamps, revision counters, folder tree shape (`user_folders.parent`), mail folder and flags, received time.
 12. **Config-dependent plaintext.** As of 21 December, the profile, account labels and activity writers require a configured 32-byte key. Legacy rows remain readable pending staging. Audit configuration and historical records before migration.

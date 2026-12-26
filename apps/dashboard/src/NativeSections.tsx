@@ -1,7 +1,8 @@
 import {uploadOfficeCopy,type SaveOfficeCopy} from './office-copy';
 import {visibleFiles,viewerQueue} from './photo-queue';
 import {scheduleOfflineExpiry} from './offline-file-index';
-import {localPreviewFile,type DeviceOfflineTrack} from './native-offline-music';
+import {localPreviewFile,hasNativeOfflineStore,nativeUploadStore,type DeviceOfflineTrack} from './native-offline-music';
+import {LocalMailDrafts,useLocalMailDrafts} from './LocalMailDrafts';
 import DownloadMark from './DownloadMark';
 import SavedThumbnail from './SavedThumbnail';
 import {renderedMime} from './saved-preview';
@@ -533,12 +534,16 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     return ()=>subscription.remove();
   },[section,token,active]);
 
+  const storeReady=section==='mail'&&!!account.id&&!!account.canSendMail&&hasNativeOfflineStore();
+  const draftStore=useMemo(()=>storeReady?nativeUploadStore(account.id!,token):undefined,[storeReady,account.id,token]);
+  const [draftRevision,refreshDrafts]=useState(0);
+  const localDrafts=useLocalMailDrafts({owner:account.id,store:draftStore,offline,request:api,refresh:()=>refreshDrafts(x=>x+1)});
   function mailPath(offset=mailOffset){
     return 'inbox?'+new URLSearchParams({folder:mailFolder,filter:mailFilter,sort:mailSort,q:mailQuery,offset:String(offset)});
   }
-  function applyMailbox(result:MailboxResult){
+  function applyMailbox(result:MailboxResult,preview=false){
     setMessages(result.messages);setMailFolders(result.folders);setMailNext(result.nextOffset);setMailTotal(result.total);
-    if(mailOffset&&mailOffset>=result.total)setMailOffset(Math.max(0,Math.floor((result.total-1)/50)*50));
+    if(!preview&&mailOffset&&mailOffset>=result.total)setMailOffset(Math.max(0,Math.floor((result.total-1)/50)*50));
   }
   async function refreshMail(){
     const result:MailboxResult=await api(mailPath());
@@ -547,19 +552,19 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   useEffect(()=>{
     if(section!=='mail'||mailId||!active||!account.canReceiveMail&&!account.canSendMail)return;
     const request=new AbortController();
-    setMailLoading(true);setSelectedMail([]);
+    setMailLoading(true);setSelectedMail([]);if(offline)setSelectingMail(false);
     const path=mailPath();
     let settled=false;
     const owner=account.id;
-    if(owner&&!offline)void import('./native-offline-music').then(cache=>cache.readNativeDashboardRead(owner,token,path))
-      .then(saved=>{if(saved&&!settled&&!request.signal.aborted)applyMailbox(saved);}).catch(()=>{});
+    if(owner&&!offline)void import('./native-offline-music').then(cache=>cache.readNativeMailbox(owner,token,path))
+      .then(saved=>{if(saved&&!settled&&!request.signal.aborted&&(!mailOffset||saved.messages.length))applyMailbox(saved,true);}).catch(()=>{});
     void api(path,undefined,'GET',request.signal).then(result=>{
       settled=true;
       if(!request.signal.aborted)applyMailbox(result);
     }).catch(error=>{if(!request.signal.aborted)report(error);})
       .finally(()=>{if(!request.signal.aborted)setMailLoading(false);});
     return ()=>request.abort();
-  },[section,token,offline,mailId,active,mailFolder,mailFilter,mailSort,mailQuery,mailOffset,account.canReceiveMail,account.canSendMail]);
+  },[section,token,offline,mailId,active,mailFolder,mailFilter,mailSort,mailQuery,mailOffset,account.canReceiveMail,account.canSendMail,draftRevision]);
   useEffect(()=>{
     if(!mailId)return;
     const controller=new AbortController();
@@ -1339,7 +1344,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       </>;
       break;
     case 'support':
-      content=<NativeSupport token={token} colors={colors}/>;
+      content=<NativeSupport key={token} token={token} colors={colors} offline={!!offline}/>;
       break;
     case 'admin':
       if(!account.admin){content=paragraph(accountMessage('nfAdminRequired','Administrator access is required.'));break;}
@@ -1415,7 +1420,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         setReaderDelete(false);setSelectedMail([]);setSelectingMail(false);await refreshMail();
       },accountMessage('nfMailDeleted','Mail deleted.'));
       const deleteMail=(ids:string[])=>confirm(accountMessage('nfDeletePermanentlyTitle','Delete permanently?'),ids.length===1?accountMessage('nfDeleteMailOne','Permanently remove the selected email from Trash.'):accountMessage('nfDeleteMailOther','Permanently remove the selected emails from Trash.'),()=>permanentlyDelete(ids));
-      const startCompose=(values?:{to:string;subject:string;text:string},id='',file?:{name:string;content:string},format=false,from='')=>{
+      const startCompose=(values?:{to:string;subject:string;text:string},id='',file?:{name:string;content:string},format=false,from='',operation='')=>{
+        localDrafts.open(operation);
         setRecipient(values?.to??'');setSubject(values?.subject??'');setMailText(values?.text??'');setDraftId(id);
         setSender(from);setAttachment(file);setFormatted(format);setReaderMove(false);setReaderDelete(false);setStatus('');setCompose(true);
       };
@@ -1428,7 +1434,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           {row(openMail.id,openMail.message.subject||accountMessage('noSubject','(No subject)'),[openMail.message.from,openMail.message.to?accountMessage('nfToAddress','To {address}').replace('{address}',openMail.message.to):'',date(openMail.message.received)].filter(Boolean).join(' · '))}
           {openMail.message.badges?.verified&&paragraph('✓ '+accountMessage('nfVerifiedSender','Verified sender'))}{openMail.message.badges?.admin&&paragraph('◆ '+accountMessage('nfAdministrator','Administrator'))}
           <View style={styles.actions}>
-            {account.canSendMail&&(openMail.message.folder==='Drafts'?button(accountMessage('nfEditDraft','Edit draft'),()=>run(async()=>{
+            {account.canSendMail&&(!offline||localDrafts.enabled&&(openMail.message.folder!=='Drafts'||!openMail.message.attachments.length))&&(openMail.message.folder==='Drafts'?button(accountMessage('nfEditDraft','Edit draft'),()=>run(async()=>{
               const mail=openMail.message;
               if(mail.hasHtml&&!mail.formatted||mail.attachments.length>1||mail.attachments[0]?.size>256*1024)throw new Error('Finish this draft in your external mail client to preserve its formatting or attachments.');
               let file;
@@ -1443,25 +1449,27 @@ export default function NativeSections({ section,token,account,colors,reload,exp
               }
               startCompose({to:mail.toAddress??'',subject:mail.subject,text:mail.text},openMail.id,file,mail.formatted,aliases.some(item=>item.active&&item.premium&&item.address===mail.address)?mail.address:'');
             })): <>{button(accountMessage('nfReply','Reply'),()=>quote(false))}{button(accountMessage('nfForward','Forward'),()=>quote(true))}</>)}
-            {button(openMail.message.flags.includes('\\Flagged')?accountMessage('nfUnflag','Unflag'):accountMessage('nfFlag','Flag'),()=>run(()=>changeMail([openMail.id],{action:'flagged',enabled:!openMail.message.flags.includes('\\Flagged')})))}
+            {!offline&&<>{button(openMail.message.flags.includes('\\Flagged')?accountMessage('nfUnflag','Unflag'):accountMessage('nfFlag','Flag'),()=>run(()=>changeMail([openMail.id],{action:'flagged',enabled:!openMail.message.flags.includes('\\Flagged')})))}
             {button(openMail.message.flags.includes('\\Seen')?accountMessage('nfMarkUnread','Mark unread'):accountMessage('nfMarkRead','Mark read'),()=>run(()=>changeMail([openMail.id],{action:'read',enabled:!openMail.message.flags.includes('\\Seen')})))}
             {button(['Archive','Trash','Junk'].includes(openMail.message.folder)?accountMessage('nfMoveToInbox','Move to Inbox'):accountMessage('nfArchive','Archive'),()=>run(()=>changeMail([openMail.id],{action:'move',folder:['Archive','Trash','Junk'].includes(openMail.message.folder)?'INBOX':'Archive'})))}
             {button(accountMessage('nfMoveTo','Move to…'),()=>{setReaderMove(!readerMove);setReaderDelete(false);})}
             {button(openMail.message.folder==='Trash'?accountMessage('nfDeletePermanently','Delete permanently'):accountMessage('nfMoveToTrash','Move to Trash'),()=>openMail.message.folder==='Trash'?(setReaderDelete(true),setReaderMove(false)):run(()=>changeMail([openMail.id],{action:'move',folder:'Trash'})))}
+            </>}
           </View>
-          {readerMove&&<View style={[styles.row,{borderColor:colors.line}]}><Text style={{fontWeight:'700',color:colors.ink}}>{accountMessage('nfMoveToFolder','Move to folder')}</Text>
+          {!offline&&<>{readerMove&&<View style={[styles.row,{borderColor:colors.line}]}><Text style={{fontWeight:'700',color:colors.ink}}>{accountMessage('nfMoveToFolder','Move to folder')}</Text>
             {mailFolders.filter(item=>item.name!==openMail.message.folder&&item.name!=='Drafts'&&item.name!=='Sent').map(item=><View key={item.name}>{button(mailboxLabel(item.name),()=>run(()=>changeMail([openMail.id],{action:'move',folder:item.name})))}</View>)}
             {button(accountMessage('cancel','Cancel'),()=>setReaderMove(false))}
           </View>}
           {readerDelete&&<View style={[styles.row,{borderColor:colors.line}]}>{paragraph(accountMessage('nfRemoveFromTrash','Permanently remove this email from Trash?'))}
             <View style={styles.actions}>{button(accountMessage('confirmEmailDeletion','Confirm permanent deletion'),()=>permanentlyDelete([openMail.id]))}{button(accountMessage('cancel','Cancel'),()=>setReaderDelete(false))}</View>
           </View>}
+          </>}
           {paragraph(openMail.message.text)}
           {openMail.message.attachments.map(file=><View key={file.index}>
             {paragraph(file.name+' · '+formatBytes(file.size))}
-            {button(accountMessage('nfDownloadAttachment','Download attachment'),()=>run(()=>shareDownload('inbox/'+openMail.id+'/attachments/'+file.index,'attachment-'+(file.index+1),token)))}
+            {!offline&&button(accountMessage('nfDownloadAttachment','Download attachment'),()=>run(()=>shareDownload('inbox/'+openMail.id+'/attachments/'+file.index,'attachment-'+(file.index+1),token)))}
           </View>)}
-          {button(accountMessage('downloadEmail','Download original email'),()=>run(()=>shareDownload('inbox/'+openMail.id,'message.eml',token)))}
+          {!offline&&button(accountMessage('downloadEmail','Download original email'),()=>run(()=>shareDownload('inbox/'+openMail.id,'message.eml',token)))}
           {status&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{status}</Text>}
         </>:status?null:paragraph(accountMessage('nfLoadingMessage','Loading message…'));
 
@@ -1470,10 +1478,11 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             <Text accessibilityRole="header" style={[styles.overviewTitle,{color:colors.ink,flex:1}]}>{accountMessage('newEmail','New email')}</Text>
             {button(accountMessage('cancel','Cancel'),()=>{setStatus('');setCompose(false);})}
           </View>
-          {!account.externalMailSubmission&&paragraph(accountMessage('nfSendToXCenter','You can send to X-Center mailboxes.'))}
+          {localDrafts.local&&paragraph(accountMessage('draftSaveHint','Save a draft here. Send it from Drafts when online.'))}
+          {!localDrafts.local&&!account.externalMailSubmission&&paragraph(accountMessage('nfSendToXCenter','You can send to X-Center mailboxes.'))}
           {paragraph(accountMessage('nfFromAddress','From: {address}').replace('{address}',sender||account.mailbox||''))}
-          {aliases.some(item=>item.active&&item.premium)&&<>{button(accountMessage('nfUsePrimary','Use primary address'),()=>setSender(''))}{aliases.filter(item=>item.active&&item.premium).map(item=><View key={item.address}>{button(item.address,()=>setSender(item.address))}</View>)}</>}
-          {field(accountMessage('recipient','Recipient'),recipient,setRecipient,{keyboardType:'email-address',autoCapitalize:'none',editable:!busy})}
+          {(!!sender||aliases.some(item=>item.active&&item.premium))&&<>{button(accountMessage('nfUsePrimary','Use primary address'),()=>setSender(''))}{aliases.filter(item=>item.active&&item.premium).map(item=><View key={item.address}>{button(item.address,()=>setSender(item.address))}</View>)}</>}
+          {field(accountMessage('recipient','Recipient'),recipient,setRecipient,{maxLength:254,keyboardType:'email-address',autoCapitalize:'none',editable:!busy})}
           {field(accountMessage('subject','Subject'),subject,setSubject,{maxLength:120,editable:!busy})}
           {field(accountMessage('message','Message'),mailText,setMailText,{multiline:true,maxLength:30_000,editable:!busy})}
           {button(formatted?accountMessage('nfPlainText','Use plain text'):accountMessage('nfFormatMessage','Format message'),()=>setFormatted(value=>!value))}
@@ -1483,13 +1492,20 @@ export default function NativeSections({ section,token,account,colors,reload,exp
               const file=await pickDocumentAsync(256*1024);
               if(file)setAttachment(file);
             }))}
-          {button(accountMessage('nfSaveDraft','Save draft'),()=>run(async()=>{
-            const {id}=await api('inbox/drafts',{id:draftId||undefined,from:sender||undefined,to:recipient,subject,text:mailText,formatted,attachment});
+          {button(localDrafts.changed?accountMessage('draftAsCopy','Save as new draft'):accountMessage('nfSaveDraft','Save draft'),()=>run(async()=>{
+            const fields={id:draftId||undefined,from:sender||undefined,to:recipient,subject,text:mailText,formatted,attachment};
+            if(localDrafts.local){
+              await localDrafts.save(fields);
+              setDraftId('');setCompose(false);
+              if(mailId)closeDetail?.();
+              return;
+            }
+            const {id}=await api('inbox/drafts',fields);
             setDraftId(id);setCompose(false);
             if(mailId){closeDetail?.();return;}
             selectMailFolder('Drafts');setMailSearch('');setMailQuery('');setMailFilter('all');if(mailFolder==='Drafts')await refreshMail();
           },accountMessage('nfDraftSaved','Draft saved.')))}
-          {button(accountMessage('sendEmail','Send email'),()=>{
+          {!localDrafts.local&&button(accountMessage('sendEmail','Send email'),()=>{
             if(busy)return;
             setBusy(true);setStatus('');
             void api('mail/send',{from:sender||undefined,to:recipient,subject,text:mailText,formatted,attachment,draftId:draftId||undefined}).then(result=>{
@@ -1503,17 +1519,22 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         </MailScreen>;
       if(mailId){content=<>{reader}{composer}</>;break;}
       content=<>{paragraph(account.mailbox??accountMessage('nfNoMailbox','No mailbox has been reserved.'))}
+        {offline&&paragraph(accountMessage('offlineMailbox','Offline · Showing saved messages and searching their previews.'))}
         {account.canReceiveMail||account.canSendMail?<><View style={styles.actions}>
           {button(mailboxLabel(mailFolder)+' ▾',()=>chooseMailOption(accountMessage('nfMailFolders','Mail folders'),[...mailFolders.map(item=>({value:item.name,label:mailboxLabel(item.name)+(item.unread?' · '+accountMessage('nfUnreadCount','{count} unread').replace('{count}',String(item.unread)):'')})),{value:'*',label:accountMessage('nfAllMail','All mail')}],selectMailFolder))}
-          {account.canSendMail&&button(accountMessage('newEmail','New email'),()=>startCompose())}
+          {(!offline||localDrafts.enabled)&&account.canSendMail&&button(accountMessage('newEmail','New email'),()=>startCompose())}
           {button(accountMessage('nfRefresh','Refresh'),()=>run(refreshMail))}
         </View>
-        <View style={styles.actions}>
+        <LocalMailDrafts drafts={localDrafts} colors={colors} busy={busy}
+          edit={item=>startCompose(item,item.id,item.attachment,item.formatted,item.from,item.operation)}
+          remove={id=>confirm(accountMessage('draftDiscard','Discard local draft'),
+            accountMessage('draftDiscardBody','Delete this unsynced draft from this device?'),()=>run(()=>localDrafts.remove(id)))}/>
+        {!offline&&<View style={styles.actions}>
           {button(accountMessage('fiNewFolder','New folder'),()=>{setMailFolderName('');setMailFolderEdit('create');})}
           {custom&&button(accountMessage('nfRenameFolder','Rename folder'),()=>{setMailFolderName(mailFolder);setMailFolderEdit('rename');})}
           {custom&&mailFolders.find(item=>item.name===mailFolder)?.total===0&&button(accountMessage('nfDeleteEmptyFolder','Delete empty folder'),()=>confirm(accountMessage('nfDeleteEmptyFolderTitle','Delete empty folder?'),accountMessage('nfRemoveNameQuestion','Remove {name}?').replace('{name}',mailFolder),()=>run(async()=>{await api('inbox/folders',{action:'delete',name:mailFolder});selectMailFolder('INBOX');})))}
-        </View>
-        {mailFolderEdit&&<>{field(accountMessage('fiFolderName','Folder name'),mailFolderName,setMailFolderName,{maxLength:120})}<View style={styles.actions}>
+        </View>}
+        {!offline&&mailFolderEdit&&<>{field(accountMessage('fiFolderName','Folder name'),mailFolderName,setMailFolderName,{maxLength:120})}<View style={styles.actions}>
           {button(accountMessage('nfSaveFolder','Save folder'),()=>run(async()=>{
             const name=mailFolderName.trim();
             await api('inbox/folders',{action:mailFolderEdit,name:mailFolderEdit==='create'?name:mailFolder,next:name});
@@ -1528,8 +1549,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           {button((sorts.find(item=>item.value===mailSort)?.label??accountMessage('nfSort','Sort'))+' ▾',()=>chooseMailOption(accountMessage('nfSortMail','Sort mail'),sorts,value=>{setMailSort(value);setMailOffset(0);}))}
         </View>
         {mailLoading?paragraph(accountMessage('nfLoadingMail','Loading mail…')):!messages.length?paragraph(accountMessage('nfNoMessages','No messages in this view.')):null}
-        {!!messages.length&&button(selectingMail?accountMessage('nfCancelSelection','Cancel selection'):accountMessage('nfSelectMessages','Select messages'),()=>{setSelectingMail(!selectingMail);setSelectedMail([]);})}
-        {selectingMail&&<View style={styles.actions}>
+        {!offline&&!!messages.length&&button(selectingMail?accountMessage('nfCancelSelection','Cancel selection'):accountMessage('nfSelectMessages','Select messages'),()=>{setSelectingMail(!selectingMail);setSelectedMail([]);})}
+        {!offline&&selectingMail&&<View style={styles.actions}>
           {button(accountMessage('nfSelectAll','Select all'),()=>setSelectedMail(messages.map(item=>item.id)))}
           {button(accountMessage('nfMarkRead','Mark read'),()=>run(()=>changeMail(selectedMail,{action:'read',enabled:true})),busy||!selectedMail.length)}
           {button(accountMessage('nfMarkUnread','Mark unread'),()=>run(()=>changeMail(selectedMail,{action:'read',enabled:false})),busy||!selectedMail.length)}
@@ -1562,13 +1583,13 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         </View>}</>:paragraph(accountMessage('nfMailUnavailable','Mailbox delivery is unavailable.'))}
         {account.externalMailLimits&&paragraph(accountMessage('nfExternalLimits','External mail: {today} / {daily} today · {month} / {monthly} this month').replace('{today}',String(account.externalMailLimits.usedToday)).replace('{daily}',String(account.externalMailLimits.daily??accountMessage('nfUnlimited','unlimited'))).replace('{month}',String(account.externalMailLimits.usedMonth)).replace('{monthly}',String(account.externalMailLimits.monthly??accountMessage('nfUnlimited','unlimited'))))}
         <View style={styles.actions}>
-        {account.canReceiveMail&&button(accountMessage('nfCreateAlias','Create private email address'),()=>setCreatingAlias(!creatingAlias))}
+        {!offline&&account.canReceiveMail&&button(accountMessage('nfCreateAlias','Create private email address'),()=>setCreatingAlias(!creatingAlias))}
         {button(accountMessage('nfMailClients','Mail clients'),()=>navigate('mail-clients'))}
         </View>
-        {creatingAlias&&<>{premiumAliases&&account.admin&&field(accountMessage('nfAliasName','Address name (optional)'),aliasName,setAliasName,{autoCapitalize:'none',maxLength:24})}{button(accountMessage('nfCreateAddress','Create address'),()=>run(async()=>{await api('mail/aliases',{name:aliasName||undefined});setCreatingAlias(false);setAliasName('');await load();},accountMessage('nfAliasCreated','Private address created.')))}</>}
+        {!offline&&creatingAlias&&<>{premiumAliases&&account.admin&&field(accountMessage('nfAliasName','Address name (optional)'),aliasName,setAliasName,{autoCapitalize:'none',maxLength:24})}{button(accountMessage('nfCreateAddress','Create address'),()=>run(async()=>{await api('mail/aliases',{name:aliasName||undefined});setCreatingAlias(false);setAliasName('');await load();},accountMessage('nfAliasCreated','Private address created.')))}</>}
         {aliases.length>0&&<Text accessibilityRole="header" style={[styles.label,{color:colors.ink}]}>{accountMessage('privateAddresses','Hide My Email addresses')}</Text>}
         {aliases.map(item=>row(item.address,item.address,[item.active?(item.premium?accountMessage('nfAliasOnPremium','On · Premium address'):accountMessage('nfAliasOnPrivate','On · Private address')):accountMessage('nfAliasOff','Off · Not receiving mail'),item.clientLabel??(item.client.startsWith('dashboard')?accountMessage('nfCreatedByYou','Created by you'):item.client)].join(' · '),
-          item.active?button(accountMessage('disableAddress','Disable address'),()=>confirm(accountMessage('nfDisableAliasTitle','Disable this address?'),accountMessage('nfAliasRejectBody','Future messages to this address will be rejected.'),
+          offline?undefined:item.active?button(accountMessage('disableAddress','Disable address'),()=>confirm(accountMessage('nfDisableAliasTitle','Disable this address?'),accountMessage('nfAliasRejectBody','Future messages to this address will be rejected.'),
             ()=>run(async()=>{await api('mail/aliases/'+item.address,{},'DELETE');await load();},accountMessage('nfAliasDisabled','Private address disabled.')),
           )):<View style={styles.actions}>
             {button(accountMessage('nfTurnOn','Turn on'),()=>run(async()=>{await api('mail/aliases/'+item.address,{active:true},'PUT');await load();},accountMessage('nfAliasEnabled','Private address enabled.')))}

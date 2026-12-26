@@ -1,13 +1,18 @@
+import {isDirectoryListing,listingPageChars,readListing,writeListing} from './listing-pages';
+import {checkLeases,unchangedCopy} from './offline-leases';
+import {markStaleCopies,downloadsUpdated} from './offline-copy-refresh';
+import {receiveDownload,requireDownloadSpace} from './offline-download';
 import {collectPreview,collectThumbnail,fitsSavedPreview,maxPreviewBytes} from './saved-preview';
 import {purgeDirectoryIndex,type OfflineDirectory} from './offline-file-index';
 import {requireOptionalNativeModule} from 'expo-modules-core';
 import {Directory,File,Paths} from 'expo-file-system';
-import {AESEncryptionKey,AESSealedData,aesEncryptAsync,aesDecryptAsync,CryptoDigestAlgorithm,digest,digestStringAsync,randomUUID} from 'expo-crypto';
+import {AESEncryptionKey,AESSealedData,aesEncryptAsync,aesDecryptAsync,CryptoDigestAlgorithm,digestStringAsync,getRandomBytesAsync,randomUUID} from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import {getNetworkStateAsync,NetworkStateType} from 'expo-network';
 import {isAvailableAsync,shareAsync} from 'expo-sharing';
 import {fetch} from 'expo/fetch';
-import type {LyricDocument} from './lyrics-player';
+import {catalogQueue,readCatalogKey,downloadId,descriptorLimit,decodeDescriptor,encodeDescriptor,orphanDownload,
+  boundTrack,transferCatalog,type CatalogAccess,type CatalogKey,type DeviceOfflineTrack} from './native-download-catalog';
 import {accountHost,nativeOffline,nativeRequest} from './native-account';
 
 type Module={
@@ -16,18 +21,13 @@ type Module={
 };
 const bridge=()=>requireOptionalNativeModule<Module>('XIDFileDrop');
 const bindingPrefix='xid.offline-music.';
-const maximumFile=32*1024*1024;
-const maximumAccount=256*1024*1024;
-const maximumTracks=128;
-const uuid=/^[a-f0-9-]{36}$/;
+const uuid=downloadId;
 const hash=/^[a-f0-9]{64}$/;
 const formats:Record<string,string>={
   'audio/mpeg':'mp3','audio/mp4':'m4a','audio/aac':'aac','audio/ogg':'ogg','audio/flac':'flac','audio/aiff':'aiff',
 };
 const active=new Map<string,AbortController>();
-export type DeviceOfflineTrack={id:string;owner:string;folder:string|null;name:string;size:number;sha256:string;
-  leaseExpiresAt:number;file:string;storage?:'file';rendered?:boolean;previewBytes?:number;favorite?:boolean;title?:string;artist?:string;album?:string;
-  lyrics?:LyricDocument;artwork?:string};
+export type {DeviceOfflineTrack} from './native-download-catalog';
 const credentialHash=(token:string)=>digestStringAsync(CryptoDigestAlgorithm.SHA256,token);
 
 async function directory(owner:string){
@@ -50,8 +50,22 @@ async function snapshotKey(owner:string,token:string,path:string){
 
 export async function saveNativeDashboardRead(owner:string,token:string,path:string,value:unknown){
   const serialized=JSON.stringify(value);
+  if(serialized?.length>listingPageChars&&isDirectoryListing(path)){
+    const temporary=new File(await directory(owner),'pending-'+randomUUID());
+    const key=await snapshotKey(owner,token,path);
+    try{
+      temporary.create();
+      const writer=temporary.open();
+      try{
+        await writeListing(writer,serialized,randomUUID(),async (page,additionalData)=>
+          (await aesEncryptAsync(page,key,{additionalData})).combined('bytes'));
+      }finally{writer.close();}
+      await bridge()!.commitOfflineFile!(owner,temporary.name,await nativeCacheKey(token,path));
+    }finally{if(temporary.exists)temporary.delete();}
+    return;
+  }
   const rendition=path.startsWith('preview/')&&!path.startsWith('preview/thumb-');
-  const edits=path==='outbox/pending-edits-v1';
+  const edits=['pending-edits-v1','pending-mail-drafts-v1','pending-contacts-v1','pending-calendar-v1'].some(name=>path==='outbox/'+name);
   if(!rendition&&!edits&&(!serialized||serialized.length>1024*1024)){
     if(path.startsWith('outbox/'))throw new Error('Offline draft exceeds storage limit.');
     return;
@@ -73,6 +87,15 @@ export async function readNativeDashboardRead(owner:string,token:string,path:str
   const root=await directory(owner);
   const file=new File(root,await nativeCacheKey(token,path));
   if(!file.exists)return null;
+  if(isDirectoryListing(path)&&file.size>listingPageChars){
+    const reader=file.open();
+    try{
+      const key=await snapshotKey(owner,token,path);
+      const value=await readListing(reader,reader.size??file.size,(data,additionalData)=>
+        aesDecryptAsync(AESSealedData.fromCombined(data),key,{additionalData}));
+      if(value!==undefined)return value;
+    }finally{reader.close();}
+  }
   const raw=await file.text();
   if(raw.startsWith('xid1:')){
     const bytes=await aesDecryptAsync(AESSealedData.fromCombined(raw.slice(5)),await snapshotKey(owner,token,path));
@@ -81,15 +104,28 @@ export async function readNativeDashboardRead(owner:string,token:string,path:str
   }
   // Existing outbox and index entries predate sealed snapshots. They are
   // replaced on the next save, without racing a newer network response.
-  if(path.endsWith('/view')||path.startsWith('preview/'))return null;
+  if(path===mailIndexKey||path==='support'||path.endsWith('/view')||path.startsWith('preview/'))return null;
   return JSON.parse(raw);
+}
+
+import {mailIndexKey,legacyMailboxPath,offlineMailbox,type EditIndex,type MailIndex} from './offline-mail-index';
+export async function readNativeMailbox(owner:string,token:string,path:string){
+  const index=await readNativeDashboardRead(owner,token,mailIndexKey) as MailIndex|null;
+  if(index)return offlineMailbox(index,path);
+  return legacyMailboxPath(path)?readNativeDashboardRead(owner,token,path):null;
+}
+export async function updateNativeMailbox(owner:string,token:string,edit:EditIndex){
+  const saved=await readNativeDashboardRead(owner,token,mailIndexKey) as MailIndex|null;
+  const next=edit(saved);
+  if(next&&next!==saved)await saveNativeDashboardRead(owner,token,mailIndexKey,next);
 }
 
 export async function saveNativeFileIndex(owner:string,token:string,listing:OfflineDirectory){
   const {reconcileDirectory}=await import('./offline-file-index');
   const {markChangedCopies}=await import('./offline-copy-refresh');
   const previous=await readNativeFileIndex(owner,token,listing.folder);
-  const kept=await nativeOfflineTracks(owner,token);
+  const candidates=new Set([...(previous?.files??[]),...listing.files].map(item=>item.id));
+  const kept=candidates.size?await serialize(owner,()=>readTracks(owner,token,candidates)):[];
   if(previous)await reconcileDirectory(previous,listing,
     id=>eraseFolder(owner,token,id),id=>removeNativeTrack(owner,token,id),kept);
   markChangedCopies(owner,listing,kept);
@@ -106,39 +142,174 @@ export async function readNativeFileIndex(owner:string,token:string,folder:strin
   return listing?.folder===folder?listing:null;
 }
 
+const serialize=catalogQueue();
+const catalogStore={
+  stored:async(token:string)=>SecureStore.getItemAsync(bindingPrefix+await credentialHash(token)),
+  attach:async(token:string,value:string)=>SecureStore.setItemAsync(bindingPrefix+await credentialHash(token),
+    value,{keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY}),
+  detach:async(token:string)=>SecureStore.deleteItemAsync(bindingPrefix+await credentialHash(token))
+};
+
 export async function activeOfflineOwner(token:string){
   try{
-    const owner=await SecureStore.getItemAsync(bindingPrefix+await credentialHash(token));
-    return owner&&uuid.test(owner)?owner:null;
+    const encoded=await catalogStore.stored(token);
+    if(!encoded)return null;
+    if(downloadId.test(encoded))return encoded; // the original owner-only binding
+    return readCatalogKey(JSON.parse(encoded)?.owner,encoded).owner;
   }catch{return null;}
 }
 
-export async function nativeOfflineTracks(owner:string,token:string):Promise<DeviceOfflineTrack[]>{
-  if(await activeOfflineOwner(token)!==owner)return [];
+async function catalogKey(owner:string,token:string,create=false):Promise<CatalogKey|null>{
+  const encoded=await catalogStore.stored(token);
+  if(!encoded&&!create)return null;
+  if(!downloadId.test(owner))throw Error('The saved account does not match.');
+  if(encoded&&encoded!==owner)return readCatalogKey(owner,encoded);
+  const bytes=await getRandomBytesAsync(32);
+  try{
+    const value=JSON.stringify({version:1,owner,migrating:encoded===owner,
+      secret:Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('')});
+    await catalogStore.attach(token,value);
+    if(await catalogStore.stored(token)!==value)throw Error('Offline storage was cleared.');
+    return readCatalogKey(owner,value);
+  }finally{bytes.fill(0);}
+}
+
+function catalogAccess(key:CatalogKey):CatalogAccess{
+  const derive=(id:string)=>snapshotKey(key.owner,key.secret,'download/'+id);
+  return {
+    seal:async(id,plain)=>(await aesEncryptAsync(plain,await derive(id))).combined('base64'),
+    unseal:async(id,encrypted)=>aesDecryptAsync(AESSealedData.fromCombined(encrypted),await derive(id)),
+  };
+}
+
+async function replaceDescriptor(root:Directory,track:DeviceOfflineTrack,access:CatalogAccess){
+  const temp=new File(root,'pending-'+randomUUID());
+  try{
+    temp.create();
+    await temp.write(await encodeDescriptor(track,track.owner,access));
+    await bridge()!.commitOfflineFile!(track.owner,temp.name,track.id+'.json');
+  }finally{if(temp.exists)temp.delete();}
+}
+
+function manifests(root:Directory){
+  return root.list().filter((item):item is File=>item instanceof File&&
+    item.name.endsWith('.json')&&downloadId.test(item.name.slice(0,-5)));
+}
+
+async function readTracks(owner:string,token:string,candidates?:ReadonlySet<string>){
+  const key=await catalogKey(owner,token);
+  if(!key)return [];
   const root=await directory(owner);
-  return (await Promise.all(root.list().flatMap(item=>{
-    if(!(item instanceof File)||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json$/.test(item.name)||item.size>64*1024)return [];
-    return [(async()=>{
+  const entries=candidates&&candidates.size<=40&&!key.migrating
+    ?[...candidates].filter(id=>downloadId.test(id)).map(id=>new File(root,id+'.json'))
+      .filter(item=>item.exists&&item.size<=descriptorLimit)
+    :manifests(root).filter(item=>item.size<=descriptorLimit&&(!candidates||key.migrating||candidates.has(item.name.slice(0,-5))));
+  const tracks:DeviceOfflineTrack[]=[];
+  const access=catalogAccess(key);
+  let interrupted=false;
+  for(let offset=0;offset<entries.length;offset+=8){
+    const batch=await Promise.all(entries.slice(offset,offset+8).map(async item=>{
       try{
-        const track=JSON.parse(await item.text()) as DeviceOfflineTrack;
-        const extensions=track.storage==='file'?['bin']:Object.values(formats);
-        if(track.owner!==owner||!uuid.test(track.id)||track.folder!==null&&!uuid.test(track.folder)||!hash.test(track.sha256)||
-          item.name!==track.id+'.json'||!extensions.some(ext=>track.file===track.id+'-'+track.sha256+'.'+ext)||
-          !Number.isSafeInteger(track.size)||track.size<1||track.size>maximumFile||
-          !Number.isFinite(track.leaseExpiresAt)||typeof track.name!=='string')return null;
+        const {track,legacy}=await decodeDescriptor(await item.text(),owner,item.name.slice(0,-5),access,key.migrating);
+        if(legacy)await replaceDescriptor(root,track,access);
         const payload=new File(root,track.file);
-        return payload.exists&&payload.size===track.size?track:null;
-      }catch{return null;}
-    })()];
-  }))).flatMap(track=>track?[track]:[]);
+        return payload.exists&&payload.size===track.size?boundTrack(key,track):null;
+      }catch{interrupted=true;return null;}
+    }));
+    for(const entry of batch)if(entry)tracks.push(entry);
+  }
+  if(await activeOfflineOwner(token)!==owner)return [];
+  if(key.migrating&&!interrupted){
+    await catalogStore.attach(token,JSON.stringify({...key,migrating:false}));
+  }
+  return candidates&&key.migrating?tracks.filter(track=>candidates.has(track.id)):tracks;
+}
+
+// Multiple list and player requests may arrive in the same frame. Coalesce
+// live work only. Never cache resolved credentials or records in this map.
+const scans=new Map<string,Promise<DeviceOfflineTrack[]>>();
+export async function nativeOfflineTracks(owner:string,token:string):Promise<DeviceOfflineTrack[]>{
+  const scope=owner+':'+token;
+  const started=scans.get(scope);
+  if(started)return started;
+  const result=serialize(owner,()=>readTracks(owner,token));
+  scans.set(scope,result);
+  try{return await result;}
+  finally{if(scans.get(scope)===result)scans.delete(scope);}
+}
+
+async function applyLeases(owner:string,token:string,decisions:Awaited<ReturnType<typeof checkLeases<DeviceOfflineTrack>>>,
+  live:()=>boolean){
+  if(!decisions.length||!live())return [];
+  const key=await catalogKey(owner,token);
+  if(!key)return [];
+  const access=catalogAccess(key);
+  const root=await directory(owner);
+  let changed=false;
+  const kept:DeviceOfflineTrack[]=[];
+  for(const entry of decisions){
+    if(!live())break;
+    const {copy,expires,result}=entry;
+    const file=new File(root,copy.id+'.json');
+    if(!file.exists||file.size>descriptorLimit)continue;
+    const {track}=await decodeDescriptor(await file.text(),owner,copy.id,access);
+    if(!unchangedCopy(boundTrack(key,track),copy)||!live())continue;
+    if(result==='unavailable'){
+      await deleteTrack(owner,token,track);
+      changed=true;
+      continue;
+    }
+    if(result==='changed')markStaleCopies(owner,[track.id]);
+    if(result==='current'&&(expires!==track.leaseExpiresAt||track.leaseEpoch!==key.leaseEpoch)){
+      track.leaseEpoch=key.leaseEpoch;
+      track.leaseExpiresAt=expires;
+      await replaceDescriptor(root,track,access);
+      changed=true;
+    }
+    kept.push(track);
+  }
+  if(changed)downloadsUpdated(owner);
+  return kept;
+}
+
+export async function refreshNativeLeases(owner:string,token:string,signal:AbortSignal,live:()=>boolean){
+  if(!live())return;
+  const copies=await nativeOfflineTracks(owner,token);
+  const decisions=await checkLeases(owner,copies,
+    (path,data)=>nativeRequest(path,token,data,'POST',signal,true),live);
+  await serialize(owner,()=>applyLeases(owner,token,decisions.filter(entry=>
+    entry.result==='unavailable'||entry.result==='changed'||entry.result==='current'&&entry.expires!==entry.copy.leaseExpiresAt
+  ),live));
+}
+
+export async function replaceNativeDownloadSession(previous:{id:string;token:string},next:{id:string;token:string},
+  publish:()=>Promise<void>){
+  if(previous.id!==next.id||previous.token===next.token||!downloadId.test(next.id))
+    throw Error('The saved account does not match.');
+  const owner=next.id;
+  cancelNativeDownload(owner);
+  return serialize(owner,async()=>{
+    // Rewrap cached renditions under the replacement session. Never move
+    // session state, permissions or remote identity between accounts.
+    // Do not put network calls in the sign-in critical path. No inherited
+    // file will open until refreshNativeLeases validates its new epoch.
+    const tracks=await readTracks(owner,previous.token);
+    for(const track of tracks){
+      for(const path of ['preview/thumb-'+track.id,...(track.rendered?['preview/'+track.id]:[])]){
+        const value=await readNativeDashboardRead(owner,previous.token,path).catch(()=>null);
+        if(value?.checksum===track.sha256)await saveNativeDashboardRead(owner,next.token,path,value);
+      }
+    }
+    await transferCatalog(previous,next,catalogStore,publish,randomUUID());
+  });
 }
 
 function verifyDescriptor(value:any,owner:string,folder:string|null,id:string,storage:'music'|'file'){
   if(value?.owner!==owner||value.id!==id||value.folder!==folder||(value.kind==='music')!==(storage==='music')||
     !uuid.test(id)||folder!==null&&!uuid.test(folder)||typeof value.name!=='string'||value.name.length>200||
-    !hash.test(value.sha256??'')||!Number.isSafeInteger(value.size)||value.size<1||value.size>maximumFile||
+    !hash.test(value.sha256??'')||!Number.isSafeInteger(value.size)||value.size<1||
     !Number.isSafeInteger(value.leaseExpiresAt)||value.leaseExpiresAt<=Date.now()||value.leaseExpiresAt>Date.now()+31*24*60*60*1000){
-    throw new Error('This file is unavailable for offline storage or exceeds 32 MB.');
+    throw new Error('This file is unavailable for offline storage.');
   }
   return value;
 }
@@ -155,22 +326,21 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     const root=await directory(owner);
     const query='files/'+id+'?offlineDescriptor=2';
     const expected=verifyDescriptor(await nativeRequest(query,token,undefined,'GET',signal),owner,folder,id,storage);
-    const key=bindingPrefix+await credentialHash(token);
-    signal.throwIfAborted();
-    await SecureStore.setItemAsync(key,owner,{keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY});
+    const deviceKey=await serialize(owner,async()=>{
+      signal.throwIfAborted();
+      const kg=await catalogKey(owner,token,true);
+      if(!kg)throw Error('Offline storage was cleared.');
+      return kg;
+    });
     const tracks=await nativeOfflineTracks(owner,token);
     const previous=tracks.find(item=>item.id===id);
-    if(!previous&&tracks.length>=maximumTracks)throw new Error('Remove downloads to stay within the 128-file offline limit.');
-    const retained=new Set(tracks.flatMap(track=>[track.file,track.artwork]));
+    const published=new Set(manifests(root).map(item=>item.name.slice(0,-5)));
     for(const entry of root.list()){
-      if(entry instanceof File&&!retained.has(entry.name)&&
-        (!entry.name.startsWith('pending-')||!!entry.modificationTime&&Date.now()-entry.modificationTime>86400000)&&
-        /^(?:pending-[a-f0-9-]{36}|[a-f0-9-]{36}-[a-f0-9]{64}\.(?:mp3|m4a|aac|ogg|flac|aiff|jpg|bin))$/.test(entry.name)){
-        entry.delete();
-      }
+      if(entry instanceof File&&orphanDownload(entry.name,published,entry.modificationTime))entry.delete();
     }
-    const total=tracks.reduce((sum,item)=>sum+(item.id===id?0:item.size),0);
-    if(total+expected.size>maximumAccount)throw new Error('Remove downloads to stay within the 256 MB offline limit.');
+    signal.throwIfAborted();
+    if(await activeOfflineOwner(token)!==owner)throw new Error('Offline storage was cleared.');
+    requireDownloadSpace(expected.size,Paths.availableDiskSpace);
 
     const response=await fetch(accountHost+'/account/files/'+id+(storage==='music'?'?media=1':''),{
       method:'GET',credentials:'omit',signal,redirect:'error',
@@ -183,28 +353,19 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     media=new File(root,'pending-'+randomUUID());
     media.create();
     const writer=media.open();
-    const reader=response.body.getReader();
-    let received=0;
+    let received:number,checksum:string;
     try{
-      while(true){
-        const chunk=await reader.read();
-        if(chunk.done)break;
-        received+=chunk.value.byteLength;
-        if(received>expected.size)throw new Error('The file changed during download.');
-        await writer.writeBytes(chunk.value);
-        onProgress(received,expected.size);
-      }
+      const result=await receiveDownload(response.body.getReader(),expected,signal,
+        async chunk=>{await writer.writeBytes(chunk);},onProgress);
+      received=result.received;
+      checksum=result.digest;
     }finally{
       writer.close();
-      await reader.cancel().catch(()=>{});
     }
-    if(received!==expected.size)throw new Error('The file download is incomplete.');
-    const checksum=Array.from(new Uint8Array(await digest(CryptoDigestAlgorithm.SHA256,await media.bytes())),
-      value=>value.toString(16).padStart(2,'0')).join('');
-    if(checksum!==expected.sha256)throw new Error('The downloaded bytes did not match the file.');
+    if(media.size!==received)throw new Error('The file download is incomplete.');
     const file=id+'-'+checksum+'.'+suffix;
     const track:DeviceOfflineTrack={id,owner,folder,name:expected.name,size:received,sha256:checksum,
-      leaseExpiresAt:expected.leaseExpiresAt,file,favorite,...(storage==='file'?{storage}:{})};
+      leaseExpiresAt:expected.leaseExpiresAt,leaseEpoch:deviceKey.leaseEpoch,file,favorite,...(storage==='file'?{storage}:{})};
     const audio=storage==='music'?await nativeRequest('files/'+id+'?audioMetadata=1',token,undefined,'GET',signal).catch(()=>null):null;
     const label=(value:unknown)=>typeof value==='string'?value.slice(0,200):undefined;
     track.title=label(audio?.title);
@@ -226,7 +387,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     const jpeg=folder?await collectThumbnail(expected.previewKind,
       part=>nativeRequest('files/'+id+'?'+part,token,undefined,'GET',signal)):undefined;
     const latest=verifyDescriptor(await nativeRequest(query,token,undefined,'GET',signal),owner,folder,id,storage);
-    if(latest.sha256!==checksum)throw new Error('The file changed during download.');
+    if(latest.sha256!==checksum||latest.size!==received)throw new Error('The file changed during download.');
     track.name=latest.name;
     track.leaseExpiresAt=latest.leaseExpiresAt;
     if(jpeg){
@@ -243,16 +404,21 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     }
     descriptor=new File(root,'pending-'+randomUUID());
     descriptor.create();
-    await descriptor.write(JSON.stringify(track));
+    await descriptor.write(await encodeDescriptor(track,owner,catalogAccess(deviceKey)));
     const commit=bridge()?.commitOfflineFile;
     if(!commit)throw new Error('Offline music requires a compatible installed dashboard.');
-    signal.throwIfAborted();
-    if(await activeOfflineOwner(token)!==owner)throw new Error('Offline storage was cleared.');
-    signal.throwIfAborted();
-    await commit(owner,media.name,file);
-    if(art&&track.artwork)await commit(owner,art.name,track.artwork);
-    signal.throwIfAborted();
-    await commit(owner,descriptor.name,id+'.json');
+    await serialize(owner,async()=>{
+      signal.throwIfAborted();
+      const current=await catalogKey(owner,token);
+      if(!current||current.secret!==deviceKey.secret||current.leaseEpoch!==deviceKey.leaseEpoch||
+        latest.leaseExpiresAt<=Date.now())throw Error('Offline storage was cleared.');
+      signal.throwIfAborted();
+      // Publish all payloads and then the pointer under the same queue.
+      // A concurrent lease removal cannot delete a newly committed payload.
+      await commit(owner,media!.name,file);
+      if(art&&track.artwork)await commit(owner,art.name,track.artwork);
+      await commit(owner,descriptor!.name,id+'.json');
+    });
     if(previous?.rendered&&!track.rendered){
       const stale=new File(root,await nativeCacheKey(token,'preview/'+id));
       if(stale.exists)stale.delete();
@@ -275,15 +441,22 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
 export function cancelNativeDownload(owner:string){active.get(owner)?.abort();}
 export const nativeDownloadRunning=(owner:string)=>active.has(owner);
 
+export async function allowedDownload(track:DeviceOfflineTrack,token:string){
+  if(track.leaseExpiresAt<=Date.now()||!downloadId.test(track.id))return false;
+  const [current]=await serialize(track.owner,()=>readTracks(track.owner,token,new Set([track.id])));
+  return !!current&&current.id===track.id&&current.sha256===track.sha256&&current.folder===track.folder&&
+    current.file===track.file&&current.leaseExpiresAt>Date.now()&&track.leaseExpiresAt>Date.now();
+}
+
 export async function getNativeOfflineSource(track:DeviceOfflineTrack,token:string,kind:'music'|'recordings'='music'){
   if(kind==='recordings'?track.storage!=='file':!!track.storage)return null;
-  if(track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;
+  if(!await allowedDownload(track,token))return null;
   const file=new File(await directory(track.owner),track.file);
   return file.exists&&file.size===track.size?file.uri:null;
 }
 
 export async function exportNativeOfflineFile(track:DeviceOfflineTrack,token:string,signal:AbortSignal){
-  if(track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)
+  if(!await allowedDownload(track,token))
     throw new Error('Refresh this download while connected.');
   if(!await isAvailableAsync())throw new Error('Saving a copy is unavailable.');
   const network=await getNetworkStateAsync().catch(()=>null);
@@ -293,7 +466,7 @@ export async function exportNativeOfflineFile(track:DeviceOfflineTrack,token:str
     if(current.sha256!==track.sha256)throw new Error('Refresh this download while connected.');
   }
   const file=new File(await directory(track.owner),track.file);
-  if(!file.exists||file.size!==track.size||await activeOfflineOwner(token)!==track.owner||track.leaseExpiresAt<=Date.now())
+  if(!file.exists||file.size!==track.size||!await allowedDownload(track,token))
     throw new Error('Refresh this download while connected.');
   signal.throwIfAborted();
   const output=new Directory(Paths.cache,'xid-offline-export-'+randomUUID());
@@ -309,7 +482,7 @@ export async function exportNativeOfflineFile(track:DeviceOfflineTrack,token:str
 
 export async function getNativeOfflineArtwork(track:DeviceOfflineTrack,token:string){
   const filename=track.id+'-'+track.sha256+'.jpg';
-  if(track.artwork!==filename||track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;
+  if(track.artwork!==filename||!await allowedDownload(track,token))return null;
   const file=new File(await directory(track.owner),filename);
   return file.exists&&file.size>0&&file.size<=264000?file.uri:null;
 }
@@ -317,14 +490,20 @@ export async function getNativeOfflineArtwork(track:DeviceOfflineTrack,token:str
 export async function readNativeAudioDetails(track:DeviceOfflineTrack,token:string){
   const uri=await getNativeOfflineArtwork(track,token);
   const artwork=uri?await new File(uri).base64().catch(()=>undefined):undefined;
-  if(track.leaseExpiresAt<=Date.now()||await activeOfflineOwner(token)!==track.owner)return null;
+  if(!await allowedDownload(track,token))return null;
   return {title:track.title,artist:track.artist,album:track.album,artwork};
 }
 
 export async function removeNativeTrack(owner:string,token:string,id:string){
-  const track=(await nativeOfflineTracks(owner,token)).find(item=>item.id===id);
-  if(!track)return;
+  await serialize(owner,async()=>{
+    const [track]=await readTracks(owner,token,new Set([id]));
+    if(track&&track.id===id)await deleteTrack(owner,token,track);
+  });
+}
+
+async function deleteTrack(owner:string,token:string,track:DeviceOfflineTrack){
   const root=await directory(owner);
+  const id=track.id;
   const manifest=new File(root,id+'.json'),file=new File(root,track.file);
   const preview=new File(root,await nativeCacheKey(token,'preview/'+id));
   if(preview.exists)preview.delete();
@@ -338,9 +517,11 @@ export async function removeNativeTrack(owner:string,token:string,id:string){
 
 export async function clearNativeDownloads(owner:string,token:string){
   cancelNativeDownload(owner);
-  if(await activeOfflineOwner(token)===owner)await SecureStore.deleteItemAsync(bindingPrefix+await credentialHash(token));
-  const root=await directory(owner);
-  if(root.exists)root.delete();
+  await serialize(owner,async()=>{
+    if(await activeOfflineOwner(token)===owner)await catalogStore.detach(token);
+    const root=await directory(owner);
+    if(root.exists)root.delete();
+  });
 }
 
 export function hasNativeOfflineStore(){
@@ -377,11 +558,9 @@ async function eraseFolder(owner:string,token:string,folder:string){
 }
 
 export async function localPreviewFile(track:DeviceOfflineTrack,token:string){
-  const current=(await nativeOfflineTracks(track.owner,token)).find(item=>item.id===track.id);
-  if(!nativeOffline()||!current||current.folder!==track.folder||current.sha256!==track.sha256||
-    current.leaseExpiresAt<=Date.now()||current.leaseExpiresAt!==track.leaseExpiresAt)
+  if(!nativeOffline()||!await allowedDownload(track,token))
     throw new Error('Refresh this download while connected.');
-  return new File(await directory(current.owner),current.file);
+  return new File(await directory(track.owner),track.file);
 }
 
 export async function forgetNativeMessages(owner:string,token:string,paths:string[]){

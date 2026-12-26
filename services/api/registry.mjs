@@ -2,16 +2,23 @@ import {emailRestrictions,validClaimRequirements} from './app-email-policy.mjs';
 import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
 import { createHash,randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import {registryLabels,orderedProfiles} from './registry-labels.mjs';
 
-export function openRegistry(path) {
+export function openRegistry(path,profileKey) {
   const db = new DatabaseSync(path);
+  try{return prepareRegistry(db,registryLabels(db,profileKey));}
+  catch(error){db.close();throw error;}
+}
+
+function prepareRegistry(db,labels) {
+  const {field}=labels;
   db.exec(`
     PRAGMA busy_timeout = 3000;
     CREATE TABLE IF NOT EXISTS clients (
       id TEXT PRIMARY KEY, developer TEXT NOT NULL, name TEXT NOT NULL, callback TEXT NOT NULL,
       client TEXT UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','revoked'))
     ) STRICT;
-    CREATE TABLE IF NOT EXISTS client_brand(id TEXT PRIMARY KEY,developer_name TEXT NOT NULL,icon TEXT)
+    CREATE TABLE IF NOT EXISTS client_brand(id TEXT PRIMARY KEY,${field('developer_name')} TEXT NOT NULL,icon TEXT)
       STRICT;
     CREATE TABLE IF NOT EXISTS app_restrictions(id TEXT PRIMARY KEY, restricted INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS app_protected_storage_support(id TEXT PRIMARY KEY) STRICT;
@@ -35,9 +42,9 @@ export function openRegistry(path) {
     CREATE TABLE IF NOT EXISTS app_access_members (
       id TEXT NOT NULL, account TEXT NOT NULL, approved INTEGER NOT NULL, PRIMARY KEY(id,account)
     ) STRICT;
-    CREATE TABLE IF NOT EXISTS developer_github_profiles(owner TEXT PRIMARY KEY, url TEXT NOT NULL) STRICT;
-    CREATE TABLE IF NOT EXISTS developer_profiles(owner TEXT PRIMARY KEY,name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'unverified') STRICT;
-    CREATE INDEX IF NOT EXISTS developer_profiles_name ON developer_profiles(name,owner);
+    CREATE TABLE IF NOT EXISTS developer_github_profiles(owner TEXT PRIMARY KEY, ${field('url')} TEXT NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS developer_profiles(owner TEXT PRIMARY KEY,${field('name')} TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'unverified') STRICT;
+    ${labels.sealed?'':'CREATE INDEX IF NOT EXISTS developer_profiles_name ON developer_profiles(name,owner);'}
     CREATE INDEX IF NOT EXISTS clients_active_name ON clients(name,id) WHERE status<>'revoked';
     CREATE INDEX IF NOT EXISTS clients_published ON clients(name,client,id) WHERE status='active';
     CREATE INDEX IF NOT EXISTS clients_developer_status ON clients(developer,status);
@@ -50,7 +57,7 @@ export function openRegistry(path) {
   }
   const trustedApp=db.prepare('SELECT 1 FROM app_administration_trust WHERE id=?');
   const add = db.prepare("INSERT INTO clients (id, developer, name, callback, created) SELECT ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM clients WHERE developer = ? AND status <> 'revoked') < 30");
-  const list = db.prepare(`SELECT c.id,c.name,c.callback,c.client,c.status,b.developer_name AS developerName,b.icon,p.description,p.repository,p.callbacks,p.verified,EXISTS(SELECT 1 FROM client_native n WHERE n.id=c.id) AS native FROM clients c
+  const list = db.prepare(`SELECT c.id,c.name,c.callback,c.client,c.status,${labels.brand} AS developerName,b.icon,p.description,p.repository,p.callbacks,p.verified,EXISTS(SELECT 1 FROM client_native n WHERE n.id=c.id) AS native FROM clients c
     LEFT JOIN client_brand b ON b.id=c.id LEFT JOIN app_profiles p ON p.id=c.id WHERE c.developer=? ORDER BY c.name,c.id`);
   const lookup = db.prepare('SELECT c.*,p.description,p.repository,p.callbacks,p.verified,EXISTS(SELECT 1 FROM client_native n WHERE n.id=c.id) AS native FROM clients c LEFT JOIN app_profiles p ON p.id=c.id WHERE c.id=? AND c.developer=?');
   const storedIcon=db.prepare('SELECT icon FROM client_brand WHERE id=?');
@@ -59,7 +66,7 @@ export function openRegistry(path) {
   const allowed=eligible('c');
   const active=db.prepare('SELECT 1 FROM clients c WHERE c.client=? AND '+allowed);
   const state=db.prepare('SELECT c.developer AS owner,p.verified FROM clients c LEFT JOIN app_profiles p USING(id) WHERE c.client=? AND '+allowed);
-  const readBrand=db.prepare(`SELECT c.id,c.developer AS owner,c.name,coalesce(nullif(d.name,''),b.developer_name) AS developerName,
+  const readBrand=db.prepare(`SELECT c.id,c.developer AS owner,c.name,coalesce(nullif(${labels.name},''),${labels.brand}) AS developerName,
       b.icon,p.description,p.repository,p.verified,EXISTS(SELECT 1 FROM app_local_registrations l WHERE l.id=c.id) AS local,d.status AS developerStatus,r.email AS requiresEmail,r.age_range AS requiresAgeRange
       FROM clients c LEFT JOIN client_brand b ON b.id=c.id LEFT JOIN app_profiles p ON p.id=c.id
       LEFT JOIN developer_profiles d ON d.owner=c.developer LEFT JOIN app_requirements r ON r.id=c.id WHERE c.client=? AND c.status='active' AND NOT EXISTS (SELECT 1 FROM app_restrictions x WHERE x.id=c.id AND x.restricted=1)`);
@@ -84,7 +91,7 @@ export function openRegistry(path) {
   const revoke = db.prepare("UPDATE clients SET status = 'revoked' WHERE id = ? AND status IN ('pending','active')");
 
   const setBrand=db.prepare(`INSERT INTO client_brand VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET
-    developer_name=excluded.developer_name,icon=excluded.icon`);
+    ${field('developer_name')}=excluded.${field('developer_name')},icon=excluded.icon`);
   const readRequirements=db.prepare("SELECT email,age_range FROM app_requirements WHERE id=?");
   const isLocal=db.prepare("SELECT 1 FROM app_local_registrations WHERE id=?");
   const reviewed=db.prepare('SELECT callbacks FROM app_callback_approvals WHERE id=?');
@@ -125,10 +132,10 @@ export function openRegistry(path) {
   const removeAdministration=db.prepare('DELETE FROM app_administration_trust WHERE id=?');
   const writeAppProfile=db.prepare(`INSERT INTO app_profiles(id,description,repository,callbacks) VALUES(?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET description=excluded.description,repository=excluded.repository,callbacks=excluded.callbacks,verified=0`);
-  const readDeveloper=db.prepare('SELECT name,status FROM developer_profiles WHERE owner=?');
+  const readDeveloper=db.prepare(`SELECT ${labels.name} AS name,status FROM developer_profiles d WHERE owner=?`);
   const readOpenSource=db.prepare(`SELECT p.repository FROM app_profiles p JOIN clients c ON c.id=p.id
     WHERE c.developer=? AND c.status='active' AND p.repository<>'' LIMIT 1`);
-  const githubProfile=db.prepare('SELECT url FROM developer_github_profiles WHERE owner=?');
+  const githubProfile=db.prepare(`SELECT ${labels.github} AS url FROM developer_github_profiles g WHERE owner=?`);
   const registeredDeveloper=db.prepare("SELECT 1 FROM clients WHERE developer=? AND status<>'revoked' LIMIT 1");
   const hasDeveloper=owner=>!!(readDeveloper.get(owner)||registeredDeveloper.get(owner));
   const developerView=owner=>({...readDeveloper.get(owner)??{name:'',status:'unverified'},githubProfile:githubProfile.get(owner)?.url??''});
@@ -136,8 +143,8 @@ export function openRegistry(path) {
   function saveProfile(owner,id,profile){
     if(!matchesReview(id,profile.callbacks))db.prepare('DELETE FROM app_callback_approvals WHERE id=?').run(id);
     setAppName.run(profile.name,profile.callbacks[0],id,owner);
-    const oldBrand=db.prepare('SELECT developer_name FROM client_brand WHERE id=?').get(id);
-    setBrand.run(id,oldBrand?.developer_name??'',profile.icon);
+    const oldBrand=db.prepare(`SELECT ${field('developer_name')} AS developer_name FROM client_brand WHERE id=?`).get(id);
+    setBrand.run(id,oldBrand?.developer_name??labels.seal('brand',owner,id,''),profile.icon);
     removeAdministration.run(id);
     db.prepare('DELETE FROM app_email_policies WHERE id=?').run(id);
     writeAppProfile.run(id,profile.description,profile.repository,JSON.stringify(profile.callbacks));
@@ -284,8 +291,8 @@ export function openRegistry(path) {
       const url=github??previous.githubProfile;
       const changed=previous.name!==name||previous.githubProfile!==url;
       const status=request&&(previous.status!=='verified'||changed)?'requested':changed?'unverified':previous.status;
-      db.prepare(`INSERT INTO developer_profiles VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET name=excluded.name,status=excluded.status`).run(owner,name,status);
-      db.prepare('INSERT INTO developer_github_profiles VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET url=excluded.url').run(owner,url);
+      db.prepare(`INSERT INTO developer_profiles VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET ${field('name')}=excluded.${field('name')},status=excluded.status`).run(owner,labels.seal('profile',owner,owner,name),status);
+      db.prepare(`INSERT INTO developer_github_profiles VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET ${field('url')}=excluded.${field('url')}`).run(owner,labels.seal('github',owner,owner,url));
       const result=developerView(owner);
       db.exec('COMMIT');
       return result;
@@ -355,7 +362,7 @@ export function openRegistry(path) {
     },
     async *searchAdminApps(query,usernameForOwner,aborted){
       const scan=db.prepare(`SELECT c.id,c.client,c.developer,c.name,c.status,c.callback,p.repository,
-        coalesce(nullif(d.name,''),b.developer_name) AS developerName FROM clients c
+        coalesce(nullif(${labels.name},''),${labels.brand}) AS developerName FROM clients c
         LEFT JOIN app_profiles p ON c.id=p.id LEFT JOIN client_brand b ON c.id=b.id
         LEFT JOIN developer_profiles d ON d.owner=c.developer WHERE c.status<>'revoked' AND (c.name,c.id)>(?,?)
         ORDER BY c.name,c.id LIMIT 128`);
@@ -372,39 +379,65 @@ export function openRegistry(path) {
     },
     async *searchAdminDevelopers(query,usernameForOwner,aborted){
       // Owners without profiles sort first, as in the original left join.
-      const unlisted=db.prepare(`SELECT c.developer AS owner,g.url FROM clients c
+      const unlisted=db.prepare(`SELECT c.developer AS owner,${labels.github} AS url FROM clients c
         LEFT JOIN developer_github_profiles g ON g.owner=c.developer
         WHERE c.status<>'revoked' AND c.developer>? AND NOT EXISTS
           (SELECT 1 FROM developer_profiles p WHERE p.owner=c.developer)
         GROUP BY c.developer ORDER BY c.developer LIMIT 128`);
-      const profiles=db.prepare(`SELECT d.owner,d.name,g.url,d.status FROM developer_profiles d
-        LEFT JOIN developer_github_profiles g ON g.owner=d.owner
-        WHERE (d.name,d.owner)>(?,?) ORDER BY d.name,d.owner LIMIT 128`);
-      for(const scan of [unlisted,profiles]){
-        let cursor={owner:'',name:''};
-        for(;;){
-          const rows=scan===unlisted?unlisted.all(cursor.owner):profiles.all(cursor.name,cursor.owner);
-          for(const row of rows){
-            const username=usernameForOwner(row.owner);
-            if(matchAdminQuery(query,row.name,row.url,username,row.status))
-              yield {id:row.owner,title:row.name||username||'Developer',description:row.status??'unverified',username};
-          }
-          if(rows.length<128)break;
-          cursor=rows.at(-1);
-          if(!await nextSearchBatch(aborted))return;
+      function entry(row){
+        const username=usernameForOwner(row.owner);
+        if(matchAdminQuery(query,row.name,row.url,username,row.status))
+          return {id:row.owner,title:row.name||username||'Developer',description:row.status??'unverified',username};
+      }
+      let after='';
+      for(;;){
+        const rows=unlisted.all(after);
+        for(const row of rows){
+          const hit=entry(row);
+          if(hit)yield hit;
         }
+        if(rows.length<128)break;
+        after=rows.at(-1).owner;
+        if(!await nextSearchBatch(aborted))return;
+      }
+      const fields=`SELECT d.owner,${labels.name} AS name,${labels.github} AS url,d.status FROM developer_profiles d
+        LEFT JOIN developer_github_profiles g ON g.owner=d.owner`;
+      if(labels.sealed){
+        const scan=db.prepare(fields+' WHERE d.owner>? ORDER BY d.owner LIMIT 128');
+        const refresh=db.prepare(fields+' WHERE d.owner=?');
+        for await(const batch of orderedProfiles(scan,entry,aborted)){
+          for(const {owner} of batch){
+            // Recheck before yielding. The developer may have withdrawn a
+            // profile or removed a matching URL between search batches.
+            const current=refresh.get(owner);
+            const hit=current&&entry(current);
+            if(hit)yield hit;
+          }
+        }
+        return;
+      }
+      const profiles=db.prepare(fields+' WHERE (d.name,d.owner)>(?,?) ORDER BY d.name,d.owner LIMIT 128');
+      let cursor={owner:'',name:''};
+      for(;;){
+        const rows=profiles.all(cursor.name,cursor.owner);
+        for(const row of rows){
+          const hit=entry(row);
+          if(hit)yield hit;
+        }
+        if(rows.length<128||!await nextSearchBatch(aborted))return;
+        cursor=rows.at(-1);
       }
     },
     administration:()=>({
-      apps:db.prepare(`SELECT c.id,c.name,c.callback,c.status,p.description,p.repository,p.callbacks,p.verified,b.icon,d.name AS developerName
+      apps:db.prepare(`SELECT c.id,c.name,c.callback,c.status,p.description,p.repository,p.callbacks,p.verified,b.icon,${labels.name} AS developerName
         FROM clients c LEFT JOIN app_profiles p ON p.id=c.id LEFT JOIN client_brand b ON b.id=c.id LEFT JOIN developer_profiles d ON d.owner=c.developer
         ORDER BY c.status,c.name LIMIT 300`).all().map(app=>({...appView(app),icon:app.status==='active'&&app.icon?iconPath(app.id,app.icon):app.icon,verified:!!app.verified,local:!!isLocal.get(app.id),administration:!!trustedApp.get(app.id)})),
       developers:db.prepare(`WITH developer_owners(owner) AS (
           SELECT owner FROM developer_profiles UNION SELECT developer FROM clients WHERE status<>'revoked'
         )
-        SELECT o.owner,coalesce(nullif(d.name,''),(
-          SELECT nullif(b.developer_name,'') FROM clients c JOIN client_brand b ON b.id=c.id
-          WHERE c.developer=o.owner AND c.status<>'revoked' AND trim(b.developer_name)<>'' ORDER BY c.rowid DESC LIMIT 1
+        SELECT o.owner,coalesce(nullif(${labels.name},''),(
+          SELECT nullif(${labels.brand},'') FROM clients c JOIN client_brand b ON b.id=c.id
+          WHERE c.developer=o.owner AND c.status<>'revoked' AND trim(${labels.brand})<>'' ORDER BY c.rowid DESC LIMIT 1
         ),'') AS name,coalesce(d.status,'unverified') AS status
         FROM developer_owners o LEFT JOIN developer_profiles d ON d.owner=o.owner
         ORDER BY (d.status='requested') DESC, name, o.owner LIMIT 300`).all()
@@ -427,12 +460,12 @@ export function openRegistry(path) {
       if(!verified)return db.prepare("UPDATE developer_profiles SET status='unverified' WHERE owner=? AND status='verified'").run(owner).changes===1;
       if(!hasDeveloper(owner))return false;
       return db.prepare(`INSERT INTO developer_profiles VALUES(?,?,'verified') ON CONFLICT(owner) DO UPDATE SET status='verified'`)
-        .run(owner,previous.name||fallback).changes===1;
+        .run(owner,labels.seal('profile',owner,owner,previous.name||fallback)).changes===1;
     },
     updateBrand(owner,id,brand) {
       const item=lookup.get(id,owner);
       if(!item||item.status==='revoked')return false;
-      setBrand.run(id,brand.developerName,brand.icon);
+      setBrand.run(id,labels.seal('brand',owner,id,brand.developerName),brand.icon);
       db.prepare('UPDATE app_profiles SET verified=0 WHERE id=?').run(id);
       db.prepare('DELETE FROM app_email_policies WHERE id=?').run(id);
       removeAdministration.run(id);
@@ -443,7 +476,7 @@ export function openRegistry(path) {
       db.exec('BEGIN IMMEDIATE');
       try {
         if(!add.run(id,developer,name,callback,Date.now(),developer).changes){db.exec('COMMIT');return null;}
-        if(brand)setBrand.run(id,brand.developerName,brand.icon);
+        if(brand)setBrand.run(id,labels.seal('brand',developer,id,brand.developerName),brand.icon);
         if(profile)writeAppProfile.run(id,profile.description,profile.repository,JSON.stringify(profile.callbacks));
         if(native)db.prepare('INSERT INTO client_native VALUES(?)').run(id);
         if(local){

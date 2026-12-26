@@ -41,7 +41,7 @@ async function within(promise,ms=2000){
   }
 }
 
-async function fixture(t){
+async function fixture(t,library){
   let authorized=true;
 
   const files=new Map();
@@ -63,7 +63,8 @@ async function fixture(t){
 
     isAuthorized:()=>authorized,
 
-    list:async()=>{
+    list:async id=>{
+      if(library&&!id)return {folders:[{...library}],files:[]};
       observed.resolve();
 
       return {
@@ -102,6 +103,12 @@ async function fixture(t){
           revision:randomUUID(),
           created:Date.now()
         });
+        if(library&&library.kind==='library'){
+          const before=library.revision;
+          library.kind='music';
+          library.revision='b'.repeat(64);
+          return {folderKind:'music',libraryAdoption:{before,after:library.revision}};
+        }
       },
 
       async remove(entry){
@@ -471,3 +478,31 @@ test(
     assert.ok(!f.files.has('._slow.txt'));
   }
 );
+
+for(const scenario of ['sibling','external','renamed','hidden','locked','different-kind','replaced','moved-before-commit']){
+  test('concurrent first library uploads · '+scenario,async t=>{
+    const folder={id:randomUUID(),name:'Files',kind:'library',revision:'a'.repeat(64)};
+    const f=await fixture(t,folder);
+    const slow=f.begin('/Files/second.mp3',{'Content-Length':'6'});
+    slow.req.write('abc');
+    await within(f.observed.promise);
+    // Complete a second request to ensure preflight has finished.
+    if(scenario==='external'){
+      await within(f.call('/Files/other.txt','LOCK',{Depth:'0'},''));
+      folder.kind='music';folder.revision='b'.repeat(64);
+    }else{
+      if(scenario==='moved-before-commit')folder.revision='d'.repeat(64);
+      const first=await within(f.call('/Files/first.mp3','PUT',{},'one'));
+      assert.equal(first.status,201);
+      if(scenario==='renamed')folder.revision='c'.repeat(64);
+      if(scenario==='hidden')folder.hidden=true;
+      if(scenario==='locked')folder.secure=true;
+      if(scenario==='different-kind')folder.kind='notes';
+      if(scenario==='replaced')folder.id=randomUUID();
+    }
+    slow.req.end('def');
+    const result=await within(slow.result);
+    assert.equal(result.status,scenario==='sibling'?201:409);
+    assert.equal(f.files.has('second.mp3'),scenario==='sibling');
+  });
+}

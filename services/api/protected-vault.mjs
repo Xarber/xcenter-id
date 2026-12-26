@@ -83,8 +83,14 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
     });
   }
   const currentAuthority=owner=>JSON.parse(query('SELECT authority FROM protected_recovery WHERE owner=?').get(owner)?.authority??'null');
-  const validAuthority=value=>value&&Object.keys(value).length===2&&!!publicKey(value.signer)&&
-    validEnvelope(value.wrapped,512)&&bytes(value.wrapped.data,512).length>=96;
+  function validAuthority(value){
+    if(!value||Object.keys(value).length!==2||!publicKey(value.signer)||!validEnvelope(value.wrapped,512))return false;
+    const length=bytes(value.wrapped.data,512).length;
+    // The JCA P-256 PKCS#8 writer omits the optional public point. The
+    // authenticated envelope then contains 67 DER bytes and a 16-byte tag.
+    // The device still reopens and proves the matching public key.
+    return length===83||length>=96;
+  }
   function setAuthority(owner,authority){
     if(authority)query('INSERT OR REPLACE INTO protected_recovery VALUES(?,?)').run(owner,JSON.stringify(authority));
   }

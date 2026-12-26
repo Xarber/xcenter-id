@@ -43,6 +43,18 @@ function convertWall(ms:number,utc:boolean,zone?:string){
 }
 const zones=new Map<string,Intl.DateTimeFormat>();
 
+// Resolve a task's due day in the viewing device's time zone, preserving
+// floating dates even when the device is on the other side of midnight.
+export function calendarDate(value?:string,zone?:string){
+  const ms=wall(value);
+  if(!Number.isFinite(ms)||!value)return;
+  if(value.length===8)return new Date(+value.slice(0,4),+value.slice(4,6)-1,+value.slice(6),12);
+  try{
+    const converted=convertWall(ms,value.endsWith('Z'),zone);
+    return Number.isFinite(converted)?new Date(converted):undefined;
+  }catch{return;}
+}
+
 function length(entry:Occurrence){
   const duration=entry.duration?.match(/^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/);
   if(duration){

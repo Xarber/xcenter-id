@@ -3,7 +3,6 @@ package it.xcenter.pilot;
 
 import static it.xcenter.pilot.VaultWire.*;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.Arrays;
 import javax.crypto.SecretKey;
@@ -22,18 +21,24 @@ final class ProtectedDevice {
         void revision(String id,String index,long revision,Envelope observed) throws Exception;
         void forget(String id) throws Exception;
     }
+    // Must distinguish positive absence from denied or unavailable storage.
+    interface Local extends Custody {
+        String existing(String id) throws Exception;
+    }
     interface Trust {
         boolean current(String issuer, String account, String vault, String signer) throws Exception;
     }
-    interface Consent { boolean approves(String namespace, String id, String target, long expires); }
     static final class Bound {
         final String issuer, account, vault, id;
-        Bound(String issuer, String account, String vault) throws GeneralSecurityException {
+        static void validate(String issuer) {
             URI url = URI.create(issuer);
             String host = url.getHost();
             int port = url.getPort();
             require(host!=null && host.matches("[a-z0-9.-]+") && port != 443 && port != 0 && port <= 65535);
             require(("https://"+host+(port < 0 ? "" : ":"+port)).equals(issuer));
+        }
+        Bound(String issuer, String account, String vault) throws GeneralSecurityException {
+            validate(issuer);
             decode(account,32);
             decode(vault,32);
             this.issuer=issuer;
@@ -50,6 +55,25 @@ final class ProtectedDevice {
         void collection(String namespace) {
             require(!"device-root".equals(namespace) && namespace.matches("[a-zA-Z0-9_-]{1,100}"));
         }
+    }
+
+    // Do not register a remote writer until the authenticated local root and
+    // signer have been read back and checked against the expected values.
+    static KeyPair reopen(Bound b, Custody store, byte[] root, String nonce) throws Exception {
+        KeyPair opened=store.load(b.id);
+        String signer=point(opened.getPublic());
+        byte[] copy=store.read(b.id).open(store.wrappingKey(b.id),b.local(signer));
+        try { require(root.length==32 && MessageDigest.isEqual(root,copy)); }
+        finally { Arrays.fill(copy,(byte)0); }
+        byte[] check=context("local confirmation",b.id,nonce);
+        verify(opened.getPublic(),check,sign(opened.getPrivate(),check));
+        return opened;
+    }
+    static void enroll(Bound b, Custody store, KeyPair signing, byte[] root, String nonce) throws Exception {
+        String signer=point(signing.getPublic());
+        require(root.length==32);
+        store.add(b.id,seal(store.wrappingKey(b.id),root,b.local(signer)));
+        require(signer.equals(point(reopen(b,store,root,nonce).getPublic())));
     }
 
     static final class Pairing implements AutoCloseable {
@@ -80,17 +104,9 @@ final class ProtectedDevice {
             require(Arrays.equals(scope,new String[]{b.issuer,b.vault,"device-root",signer}));
             decode(requestId,32);
             current(deadline);
-            String json = "[\"xid-device-pairing-v1\","+quote(requestId)+","+array(scope)+","+quote(target)
-                +","+deadline+","+quote(point(approvedBy))+"]";
-            byte[] fingerprint=hash(json.getBytes(StandardCharsets.UTF_8));
-            StringBuilder result=new StringBuilder();
-            for(int i=0;i<16;i++){
-                if(i>0 && i%2==0) result.append(' ');
-                result.append(Integer.toHexString((fingerprint[i]&255)|256).substring(1));
-            }
             id=requestId;
             expires=deadline;
-            comparison=result.toString();
+            comparison=VaultReview.fingerprint(id,scope,target,expires,point(approvedBy));
             return comparison;
         }
 
@@ -119,14 +135,7 @@ final class ProtectedDevice {
                     try {
                         require(root.length==32 && session.current(b.issuer,b.account,b.vault,signer));
                         current(expires);
-                        store.add(b.id,seal(store.wrappingKey(b.id),root,b.local(signer)));
-                        byte[] copy=store.read(b.id).open(store.wrappingKey(b.id), b.local(signer));
-                        try { require(MessageDigest.isEqual(root,copy)); }
-                        finally { Arrays.fill(copy,(byte)0); }
-                        KeyPair opened=store.load(b.id);
-                        require(signer.equals(point(opened.getPublic())));
-                        byte[] check=context("local confirmation",b.id,id);
-                        verify(opened.getPublic(),check,sign(opened.getPrivate(),check));
+                        enroll(b,store,signing,root,id);
                         require(session.current(b.issuer,b.account,b.vault,signer));
                         current(expires);
                     } finally { Arrays.fill(root,(byte)0); }
@@ -155,25 +164,31 @@ final class ProtectedDevice {
         require(trust.current(binding.issuer,binding.account,binding.vault,signer));
     }
     private interface Operation<T> { T run(byte[] key, PrivateKey signer) throws Exception; }
-    private <T> T perform(String namespace, Operation<T> operation) throws Exception {
-        binding.collection(namespace);
+    private <T> T withDevice(Operation<T> operation) throws Exception {
         authorize();
         KeyPair keys=store.load(binding.id);
         require(point(keys.getPublic()).equals(signer));
         byte[] root=store.read(binding.id).open(store.wrappingKey(binding.id),binding.local(signer));
         try {
-            byte[] key=derive(root,context("collection key",binding.issuer,binding.vault,namespace));
-            try {
-                authorize();
-                T result=operation.run(key,keys.getPrivate());
-                try { authorize(); }
-                catch(Exception denied){
-                    if(result instanceof byte[]) Arrays.fill((byte[])result,(byte)0);
-                    throw denied;
-                }
-                return result;
-            } finally { Arrays.fill(key,(byte)0); }
+            require(root.length==32);
+            authorize();
+            T result=operation.run(root,keys.getPrivate());
+            try { authorize(); }
+            catch(Exception denied){
+                if(result instanceof byte[]) Arrays.fill((byte[])result,(byte)0);
+                throw denied;
+            }
+            return result;
         } finally { Arrays.fill(root,(byte)0); }
+    }
+
+    private <T> T perform(String namespace, Operation<T> operation) throws Exception {
+        binding.collection(namespace);
+        return withDevice((root,privateKey)->{
+            byte[] key=derive(root,context("collection key",binding.issuer,binding.vault,namespace));
+            try { return operation.run(key,privateKey); }
+            finally { Arrays.fill(key,(byte)0); }
+        });
     }
 
     private void check(byte[] key,String namespace,String id,long revision,Envelope observed) throws Exception {
@@ -219,24 +234,54 @@ final class ProtectedDevice {
         });
     }
 
-    Signed approveBrowser(String namespace, String id, String target, long expires, Consent confirm) throws Exception {
-        binding.collection(namespace);
-        current(expires);
-        decode(id,32);
-        publicKey(target);
-        require(confirm.approves(namespace,id,target,expires));
-        Signed result=perform(namespace,(key,device)->{
-            current(expires);
+    private void validate(VaultReview request) throws Exception {
+        request.matches(new VaultReview(binding,signer,request.mode,request.id,request.target,request.scope(),request.expires));
+        authorize();
+    }
+
+    Signed approve(VaultReview request,String compared,VaultReview.Refresh refresh) throws Exception {
+        validate(request);
+        require(request.comparison.equals(compared));
+        Operation<Signed> wrap=(key,device)->{
+            request.matches(refresh.pending());
+            current(request.expires);
             KeyPair sender=ec();
             String point=point(sender.getPublic());
-            String[] channel={binding.issuer,binding.vault,namespace,id,point,target};
-            byte[] transport=transfer(sender.getPrivate(),target,channel);
+            String[] channel=request.fields(request.id,point,request.target);
+            byte[] transport=transfer(sender.getPrivate(),request.target,channel);
             try {
                 Envelope value=seal(new SecretKeySpec(transport,"AES"),key,context("handoff",channel));
-                String signature=sign(device,context("signed approval",binding.issuer,binding.vault,namespace,id,
-                    target,"web",Long.toString(expires),point,value.iv,value.data));
+                String signature=sign(device,context("signed approval",request.fields(request.id,
+                    request.target,request.mode,Long.toString(request.expires),point,value.iv,value.data)));
                 return new Signed(point,value,signature);
             } finally { Arrays.fill(transport,(byte)0); }
+        };
+        // A temporary browser receives only the derived collection key.
+        Signed result=request.enrollsDevice()?withDevice(wrap):perform(request.purpose(),wrap);
+        current(request.expires);
+        return result;
+    }
+
+    String decline(VaultReview request,VaultReview.Refresh refresh) throws Exception {
+        validate(request);
+        String result=withDevice((ignored,device)->{
+            request.matches(refresh.pending());
+            current(request.expires);
+            return sign(device,context("decline request",request.fields(request.id,request.target,Long.toString(request.expires))));
+        });
+        current(request.expires);
+        return result;
+    }
+
+    String revoke(String[] scope,String target,String nonce,long expires,String confirmedTarget) throws Exception {
+        require(Arrays.equals(scope,new String[]{binding.issuer,binding.vault}));
+        require(target.equals(confirmedTarget) && !signer.equals(target));
+        current(expires);
+        decode(nonce,32);
+        publicKey(target);
+        String result=withDevice((ignored,device)->{
+            current(expires);
+            return sign(device,context("revoke device",binding.issuer,binding.vault,nonce,target,Long.toString(expires)));
         });
         current(expires);
         return result;

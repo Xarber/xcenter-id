@@ -2,6 +2,9 @@ import {sessionProbe} from './session-probe';
 import {recoverSessionOutbox} from './session-outbox';
 import {validOfflineSession} from './reset-file-scope';
 import {flush} from './pending-uploads';
+import {syncMailboxDrafts} from './pending-mail';
+import {flushReminders} from './pending-reminders';
+import {journalFor} from './pending-directory';
 import {flushEdits} from './pending-edits';
 import {offlineEditsSynced} from './offline-edit-events';
 import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
@@ -10,7 +13,7 @@ import DirectoryPage from './DirectoryPage';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import OfflineMusicHome from './OfflineMusicHome';
 import {addNetworkStateListener,getNetworkStateAsync} from 'expo-network';
-import {activeOfflineOwner,clearNativeDownloads,nativeOfflineTracks,readNativeDashboardRead,saveNativeDashboardRead,type DeviceOfflineTrack} from './native-offline-music';
+import {nativeUploadStore,hasNativeOfflineStore,activeOfflineOwner,clearNativeDownloads,nativeOfflineTracks,readNativeDashboardRead,saveNativeDashboardRead,type DeviceOfflineTrack} from './native-offline-music';
 import DavSettings from './DavSettings';
 import {isAuthenticationCallback} from './native-callback';
 import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links';
@@ -588,14 +591,15 @@ function NativeAccount() {
     const next=existing?storedRef.current.map(item=>item===existing?entry:item):[...storedRef.current,entry];
     if(existing&&existing.id!==id)throw new Error(accountMessage('naSwitchFailed','Could not switch accounts.'));
     if(existing&&existing.token!==value){
-      const {nativeUploadStore,hasNativeOfflineStore}=await import('./native-offline-music');
+      const {nativeUploadStore,hasNativeOfflineStore,replaceNativeDownloadSession}=await import('./native-offline-music');
       const current=storedRef.current;
       const publish=async()=>{
         if(current!==storedRef.current||signal?.aborted)throw Error('Account changed.');
         await remember(value,next);
       };
       try{
-        if(hasNativeOfflineStore())await recoverSessionOutbox(existing,{id:result.account.id,token:value},nativeUploadStore,publish);
+        if(hasNativeOfflineStore())await recoverSessionOutbox(existing,{id:result.account.id,token:value},nativeUploadStore,
+          ()=>replaceNativeDownloadSession(existing,entry,publish));
         else await publish();
       }catch{
         throw new Error(accountMessage('outboxRecoveryFailed','Could not transfer offline changes. Check free space and sign in again.'));
@@ -629,7 +633,8 @@ function NativeAccount() {
       (path,signal)=>nativeRequest(path,token,undefined,'GET',signal),
       async listing=>(await import('./native-offline-music')).saveNativeFileIndex(owner,token,listing),
       ()=>activeRef.current===token&&AppState.currentState==='active'&&
-        (storedRef.current.find(item=>item.token===token)?.sessionExpiresAt??0)>Date.now());
+        (storedRef.current.find(item=>item.token===token)?.sessionExpiresAt??0)>Date.now(),
+      async(signal,live)=>(await import('./native-offline-music')).refreshNativeLeases(owner,token,signal,live));
   },[account?.id,token,offline,locked]);
   useEffect(()=>{
     const owner=account?.id;
@@ -638,6 +643,13 @@ function NativeAccount() {
     async function replay(){
       if(!live||!owner||!token||activeRef.current!==token)return;
       const {nativeUploadStore}=await import('./native-offline-music');
+      const sendDirectory=(path:string,data?:object)=>{
+        if(!live||activeRef.current!==token)throw new Error('Account changed.');
+        return nativeRequest(path,token,data);
+      };
+      if(account?.canSendMail)void syncMailboxDrafts(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
+      void flushReminders(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
+      for(const kind of ['calendar','contacts'] as const)void journalFor(kind).flush(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
       const result=await flush(owner,nativeUploadStore(owner,token),(...args)=>{
         if(!live||activeRef.current!==token)throw new Error('Account changed.');
         return nativeRequest(args[0],token,args[1],args[2]);
@@ -949,7 +961,7 @@ function NativeAccount() {
               {text:accountMessage('cancel','Cancel'),style:'cancel'},{text:accountMessage('naDelete','Delete'),style:'destructive',onPress:()=>void deleteAccount()},
             ]))}
           </View>}
-        </View>:tab[0]==='calendar'||tab[0]==='contacts'?<DirectoryPage key={account.id+tab[0]} kind={tab[0]} colors={colors} offline={!!offline}
+        </View>:tab[0]==='calendar'||tab[0]==='contacts'?<DirectoryPage owner={account.id!} outbox={hasNativeOfflineStore()?()=>nativeUploadStore(account.id!,token):undefined} key={account.id+tab[0]} kind={tab[0]} colors={colors} offline={!!offline}
           navigation={{active:screenActive,current:screenRoute.detail?.kind==='contact'||screenRoute.detail?.kind==='contact-edit'?screenRoute.detail:undefined,
             push:detail=>{if(tabRef.current===owner)pushRoute({...screenRoute,detail},nativeRouteKey(screenRoute),owner);},
             back:count=>popTab(nativeRouteKey(screenRoute),count,owner)}}

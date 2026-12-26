@@ -43,6 +43,18 @@ test('account file uploads and downloads are owner-scoped and use attachment hea
       id,owner:'first',folder:null,sha256,
     });
     assert.equal(offline.leaseExpiresAt,expires);
+    const leases=(who,input)=>call(who,'POST','/offline-leases',input);
+    const check=await leases('first',{owner:'first',ids:[id]});
+    assert.equal(check.status,200);
+    assert.deepEqual(await check.json(),{owner:'first',leaseExpiresAt:expires,items:[
+      {id,available:true,folder:null,storage:'file',size:raw.length,sha256}
+    ]});
+    assert.deepEqual((await (await leases('second',{owner:'second',ids:[id]})).json()).items,[{id,available:false}]);
+    for(const input of [{owner:'first',ids:[]},{owner:'other',ids:[id]},{owner:'first',ids:[id,id]},
+      {owner:'first',ids:['bad']},{owner:'first',ids:Array.from({length:65},()=>crypto.randomUUID())}]){
+      assert.equal((await leases('first',input)).status,400);
+    }
+    assert.equal((await call('first','GET','/offline-leases')).status,403);
     const legacy=await (await call('first','GET','/'+id+'?offlineDescriptor=1')).json();
     assert.ok(legacy.leaseExpiresAt>Date.now()&&legacy.leaseExpiresAt<=Date.now()+86400_000);
     assert.equal((await call('second','GET','/'+id+'?offlineDescriptor=1')).status,404);
@@ -325,7 +337,7 @@ test('delegated chunked uploads are quota-limited, resumable and bound to the in
 
 test('secure file trees deny delegated tokens, keep browser unlocks separate, and hide storage and shares',async t=>{
   const sessions={
-    browser:{owner:'first',hash:'browser-hash'},
+    browser:{owner:'first',hash:'browser-hash',expires},
     other:{owner:'first',hash:'other-browser-hash'},
     native:{owner:'first',hash:'native-hash'},
     friend:{owner:'second',hash:'friend-hash'},
@@ -373,6 +385,10 @@ test('secure file trees deny delegated tokens, keep browser unlocks separate, an
   assert.equal((await call('browser','/secure/unlock','POST',{folder:converting,pin})).status,200);
   assert.equal((await call('browser','?view=offline-index&folder='+converting)).status,404);
   assert.equal((await call('app','?view=offline-index')).status,403);
+  const checkOffline=session=>call(session,'/offline-leases','POST',{owner:'first',ids:[beforeConversion]});
+  assert.equal((await checkOffline('app')).status,403);
+  assert.deepEqual((await (await checkOffline('browser')).json()).items,[{id:beforeConversion,available:false}]);
+  assert.equal((await checkOffline('other')).status,403);
   const offlineRoot=await (await call('browser','?view=offline-index')).json();
   assert.ok(!offlineRoot.folders.some(folder=>folder.id===converting));
   assert.equal((await call('browser','/secure/configure','POST',{folder:converting,method:'regular'})).status,200);
@@ -1135,6 +1151,7 @@ test('unified libraries auto-detect kind by bytes, reset when emptied, block mix
     assert.equal(committed.status,201);
     const committedBody=await committed.json();
     assert.equal(committedBody.folderKind,'pdfs');
+    assert.equal(committedBody.libraryAdoption,undefined,'Regular uploads do not get a mount receipt.');
     assert.equal((await call('/'+committedBody.id,'DELETE',{})).status,200);
 
     // Mixed regular folder blocks conversion with warning footprint and succeeds once clean.

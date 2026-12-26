@@ -5,30 +5,41 @@ import {useListPage} from './list-page';
 import { IconAction } from './AdminUsers.web';
 import { ArrowLeft, Check, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api } from './web-account';
+import { api,previewDashboardReads } from './web-account';
 import type { SupportMessage, SupportRequest } from './support-model';
 
-export function SupportPage() {
+export function SupportPage({offline=false}:{offline?:boolean}) {
   const [requests,setRequests]=useState<{id:string;subject:string;reply:string|null}[]>([]);
   const [ready,setReady]=useState(false);
-  useEffect(()=>{void api('support').then(result=>setRequests(result.requests)).catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setReady(true));},[]);
+  const [revision,reload]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    const paint=(result:{requests:typeof requests})=>{
+      if(!controller.signal.aborted){setRequests(result.requests);setReady(true);}
+    };
+    const stop=previewDashboardReads(['support'],([saved])=>paint(saved));
+    void api('support',undefined,'GET',controller.signal).then(paint)
+      .catch(error=>{if(!controller.signal.aborted)setStatus(localizedProblem(error.message));})
+      .finally(()=>{stop();if(!controller.signal.aborted)setReady(true);});
+    return ()=>{stop();controller.abort();};
+  },[offline,revision]);
   const [subject,setSubject]=useState('');
   const [text,setText]=useState('');
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
   return <form className="xc-card xc-pad xc-stack" onSubmit={event=>{
-    event.preventDefault();setBusy(true);setStatus('');
+    event.preventDefault();if(offline)return;setBusy(true);setStatus('');
     void api('support',{subject,text}).then(()=>{
-      setSubject('');setText('');setStatus(accountMessage('uiRequestSentCheckMailForAReply',"Request sent. Check Mail for a reply."));
+      reload(v=>v+1);setSubject('');setText('');setStatus(accountMessage('uiRequestSentCheckMailForAReply',"Request sent. Check Mail for a reply."));
     }).catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setBusy(false));
   }}>
     <h2>{accountMessage('shContactSupport',"Contact support")}</h2>
     {!ready&&<Skeleton card={false} count={2} label={accountMessage('uiLoadingSupportRequests',"Loading support requests")}/>}
     {requests.map(request=><div key={request.id}><strong>{request.subject}</strong><p style={{whiteSpace:'pre-wrap'}}>{request.reply??accountMessage('uiAwaitingReply','Awaiting a reply.')}</p></div>)}
-    <p>{accountMessage('uiFeedbackHint',"Send feedback or get help with your account. X-Center administrators can read your request.")}</p>
+    {!offline&&<><p>{accountMessage('uiFeedbackHint',"Send feedback or get help with your account. X-Center administrators can read your request.")}</p>
     <label>{accountMessage('subject',"Subject")}<input required maxLength={120} value={subject} onChange={event=>setSubject(event.target.value)}/></label>
     <label>{accountMessage('message',"Message")}<textarea required rows={5} maxLength={3000} value={text} onChange={event=>setText(event.target.value)}/></label>
-    <button className="xc-button xc-primary xc-self-start" disabled={busy||!subject.trim()||!text.trim()}>{accountMessage('uiSendToSupport',"Send to support")}</button>
+    <button className="xc-button xc-primary xc-self-start" disabled={busy||!subject.trim()||!text.trim()}>{accountMessage('uiSendToSupport',"Send to support")}</button></>}
     {status&&<p role="status">{status}</p>}
   </form>;
 }

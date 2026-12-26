@@ -9897,3 +9897,55 @@ The simulator recovered, then the job history request failed twice before signin
 
 - **AUTHN-365 · In Progress.** `1843e68` adds legacy sync depth compatibility after a reproduced 400 in the loopback client. All 38 targeted DAV cases and two-way Calendar and Contacts requests from ephemeral macOS Foundation sessions passed. The iPhone still needs its own post-deployment check. See [the queue report](reports/queue-2026-12-25.md).
 - **AUTHN-317 / 353 / 364 · In Progress.** One feature per skipped version is considered before adding more highlights. Recent changelog titles, fixes and fallback summaries follow the account language. The earlier build remains an unreleased candidate pending its successor.
+
+### 26 December 2026 · Build 68 and follow-through
+
+AUTHN-364 and 365 remain in progress. [PR 22](https://github.com/Xarber/xcenter-id/pull/22) integrated localized release notes `3ab298b` and `b5a6905` at `f58f83c`. Linux tests, verified signed web staging, offline dashboard checks and rollback rehearsal passed. AUTHN-366 passed isolated budgets on the release revision. See the [integration notes](reports/queue-2026-12-25.md#26-december--1140-integration-and-deployment-rehearsal). The follow-up request prioritizes all open work, especially AUTHN-178/348 (trusted protection), 317/343–346/353 (offline parity) and 340/348/352 (OTA validation). Work on the next changes on testing while retaining the signed release boundary.
+
+## 26 December 2026 · AUTHN-178 / 317 / 340 / 343–346 / 348 / 353 / 364
+
+Continue ADP, offline coverage and OTAs to closure. Saved custom mailbox views, encrypted local search and Support history in `ca4f6f3`. Native setup and lost-writer recovery in `95fcf3f`. Java, Swift and browser fixture checks passed. Verified local signed desktop acceptance and interrupted update recovery in a disposable profile. [Evidence and remaining gates](reports/queue-2026-12-25.md#26-december--recovery-saved-mail-and-ota-checks).
+
+### 26 December 2026 · AUTHN-340, 352, 364–365
+
+1.14.0 / 68 at `f58f83c` replaced 1.12.0 after installer and backup verification. [Receipts and live acceptance](reports/queue-2026-12-25.md#1140-production-and-activation) include the 1.11.0 installed Mac upgrade and signed production feeds for iOS device, Simulator, Android APK and App Bundle. The 1.13.0 attempt was superseded. Mobile hardware activation and iPhone Calendar remain unverified.
+
+### 26 December 2026 · Calendar confirmation, downloaded files and announcements
+
+The user confirmed the iPhone account for Calendar and Reminders after the switch (AUTHN-365). A dedicated reminders entry was superseded by checkboxes grouped separately in the existing Calendar day view (AUTHN-367). `e12206d` verified all four OTA runtimes. `f9c02d2` and `c49707e` address the unreachable issuer and large local downloads on testing. [Results and remaining hardware checks](reports/AUTHN-346.md#streaming-local-copies).
+
+### 26 December 2026 · AUTHN-367 on testing
+
+The day view now has an Events section and a Reminders section with checkboxes. Undated reminders expand separately. See [the report](reports/queue-2026-12-25.md#reminders-in-calendar--authn-367--26-december) for service, SDK, browser, offline and macOS transport evidence. The first Apple client account confirmation was for discovery only. Device writes through this version are still pending.
+
+### AUTHN-178 / 348 and 367 · 26 December 2026
+
+[Native protected-storage hosts](reports/queue-2026-12-25.md#device-approval-screens--authn-178-and-348--26-december) passed source checks and simulated transfers, including cancellation and lost replies. The Calendar day view with reminder checkboxes passed the testing branch checks. Device and live service evidence are tracked separately.
+
+### AUTHN-346 • 26 December 2026 • Saved download renewal
+
+`ef64b5d`, `56f9f2d` renew verified copies across a session change, preserve complete downloads and retire revoked copies. [Regression evidence](reports/AUTHN-346.md#access-renewal--26-december-2026). Installed-client checks remain open.
+
+### 2026-12-26 · AUTHN-343–346, 363 and 367 · Implemented on testing
+
+`735866a` and `e18da6c` extend the Reminders retry path to contact and event editing and remove the 1 MiB ordinary listing cutoff. [Coverage and remaining device checks](reports/AUTHN-346.md#calendar-contacts-and-reminders--26-december-2026). Production has the earlier 1.14.0 revision. Verify each physical account after deploying matching clients.
+
+### 26 December · AUTHN-178 / 348 · App registry
+
+`0d06a89` adds per-field authenticated encryption in fresh keyed registries. [All 19 values](reports/queue-2026-12-25.md#registry-copy-and-readback--authn-178-and-348--26-december) matched on private backup copies. Production data has not been converted.
+
+### 26 December · AUTHN-346 · Mail draft sync
+
+`676144d` and `be66fa8` support encrypted local drafts, duplicate-safe sync and disconnected readback on the first-party clients. [API, shared queue and browser results](reports/queue-2026-12-25.md#disconnected-draft-acceptance--authn-346--26-december). No offline delivery.
+
+### 26 December · AUTHN-367 · Day order
+
+Updated the request to put checkable Reminders above Events in the same day. Chrome verified the order and separate editors at 1280 px in English and 375 px in German. Seven viewport and language combinations passed the checkbox and horizontal fit check. Dashboard type checking and 233 tests passed. Native device validation is separate.
+
+### 26 December · AUTHN-318–325, 328 and 347 · Mounted WebDAV acceptance
+
+Verified named archive import, favorite and byte preservation, sealed-folder lifecycle and macOS mounts. `a2122be` addresses missing concurrent MP3s. `b5fd473` distinguishes the five newest kinds and checks AppKit icons. [Reproduction and results](reports/queue-2026-12-25.md#mounted-finder-acceptance--authn-318325--328--347--26-december).
+
+### 26 December · AUTHN-368 · 1.15.0 / 69
+
+Prepare a paired web, desktop, native and OTA update for day-view reminders, disconnected edits and Finder reliability. Builds follow source checks. Mobile installation and the separate protection review remain independent gates. [Release evidence](reports/queue-2026-12-25.md#1150-release-preparation).

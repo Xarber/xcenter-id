@@ -11,7 +11,7 @@ struct VaultManager<Store: DeviceCustody> {
     let custody: Store
     let stillTrusted: (VaultBinding, String) throws -> Bool
 
-    private func operate<T>(_ scope: [String], _ perform: (SymmetricKey, Store.Signer) throws -> T) throws -> T {
+    private func withDevice<T>(_ perform: (SymmetricKey, Store.Signer) throws -> T) throws -> T {
         try ensure(try stillTrusted(binding, signer), .denied)
         var data = try custody.load(binding.keyID)
         defer { data.resetBytes(in: 0..<data.count) }
@@ -19,13 +19,21 @@ struct VaultManager<Store: DeviceCustody> {
         try ensure(stored.binding == binding.keyID && stored.root.count == 32, .changed)
         let device = try Store.Signer(reference: stored.reference)
         try ensure(device.publicPoint == signer, .changed)
-        let key = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: stored.root),
-                                         salt: Data(count: 32), info: try context("collection key", scope),
-                                         outputByteCount: 32)
         try ensure(try stillTrusted(binding, signer), .denied)
-        let result = try perform(key, device)
+        let result = try perform(SymmetricKey(data: stored.root), device)
         try ensure(try stillTrusted(binding, signer), .denied)
         return result
+    }
+
+    private func collectionKey(_ root: SymmetricKey, _ scope: [String]) throws -> SymmetricKey {
+        try ensure(scope.count == 3)
+        try ensure(try scope == binding.collection(scope[2]))
+        return HKDF<SHA256>.deriveKey(inputKeyMaterial: root, salt: Data(count: 32),
+                                     info: try context("collection key", scope), outputByteCount: 32)
+    }
+
+    private func operate<T>(_ scope: [String], _ perform: (SymmetricKey, Store.Signer) throws -> T) throws -> T {
+        try withDevice { root, device in try perform(collectionKey(root, scope), device) }
     }
 
     private func check(_ key: SymmetricKey, _ namespace: String, _ id: String, _ change: VaultRevision) throws {
@@ -67,33 +75,72 @@ struct VaultManager<Store: DeviceCustody> {
         }
     }
 
-    // The host shows the exact collection and expiry in trusted UI. Only that
-    // collection is wrapped for the selected ephemeral browser key.
-    func approveBrowser(_ request: VaultRequest, namespace: String,
-                        confirm: (VaultRequest) throws -> Bool) throws -> DeviceApproval {
-        let scope = try binding.collection(namespace)
-        try ensure(request.scope == scope)
-        try current(request.expires)
-        _ = try Data(wire: request.id, count: 32)
-        _ = try P256.KeyAgreement.PublicKey(x963Representation: Data(wire: request.target, count: 65))
-        try ensure(try confirm(request), .denied)
-        let result = try operate(scope) { key, device in
+    private func validate(_ review: VaultReview) throws {
+        let fresh = try VaultReview(binding: binding, signer: signer, request: review.request, mode: review.mode)
+        try ensure(fresh == review, .changed)
+        try ensure(try stillTrusted(binding, signer), .denied)
+    }
+
+    // The comparison is typed locally, after comparing both displays. The
+    // request must still be identical on a fresh fetch at decision time.
+    func approve(_ review: VaultReview, compared: String,
+                 pending: () throws -> VaultReview) throws -> DeviceApproval {
+        try validate(review)
+        try ensure(compared == review.comparison, .denied)
+        let request = review.request
+        let result = try withDevice { root, device in
+            try ensure(try review == pending(), .changed)
             try current(request.expires)
+            let key: SymmetricKey
+            switch review.purpose {
+            case .temporaryRead: key = try collectionKey(root, request.scope)
+            case .enroll: key = root
+            }
             let sender = P256.KeyAgreement.PrivateKey()
             let point = sender.publicKey.x963Representation.wire
-            let channel = scope + [request.id, point, request.target]
+            let channel = request.scope + [request.id, point, request.target]
             let transport = try transferKey(sender, peer: request.target, binding: channel)
             let wrapped = try key.withUnsafeBytes { bytes in
                 var copy = Data(bytes)
                 defer { copy.resetBytes(in: 0..<copy.count) }
                 return try VaultEnvelope(sealing: copy, key: transport, aad: context("handoff", channel))
             }
-            let grant = VaultGrant(scope: scope, requestId: request.id, target: request.target, mode: "web",
+            let grant = VaultGrant(scope: request.scope, requestId: request.id, target: request.target, mode: review.mode,
                                    expiry: request.expires, packet: VaultPacket(sender: point, envelope: wrapped))
             return try DeviceApproval(device: signer, approval: grant,
                                       signature: device.signature(grant.signedMessage()))
         }
         try current(request.expires)
+        return result
+    }
+
+    func decline(_ review: VaultReview, pending: () throws -> VaultReview) throws -> VaultRefusal {
+        try validate(review)
+        let request = review.request
+        let result = try withDevice { _, device in
+            try ensure(try review == pending(), .changed)
+            try current(request.expires)
+            let fields = request.scope + [request.id, request.target, String(request.expires)]
+            return try VaultRefusal(device: signer, id: request.id,
+                                     signature: device.signature(context("decline request", fields)))
+        }
+        try current(request.expires)
+        return result
+    }
+
+    func revoke(_ challenge: VaultRevokeChallenge, confirmedTarget: String) throws -> VaultRemoval {
+        try ensure(challenge.scope == [binding.issuer, binding.vault] &&
+                   challenge.target == confirmedTarget && confirmedTarget != signer, .changed)
+        try current(challenge.expires)
+        _ = try Data(wire: challenge.nonce, count: 32)
+        _ = try P256.Signing.PublicKey(x963Representation: Data(wire: confirmedTarget, count: 65))
+        let result = try withDevice { _, device in
+            try current(challenge.expires)
+            let fields = challenge.scope + [challenge.nonce, confirmedTarget, String(challenge.expires)]
+            return try VaultRemoval(device: signer, nonce: challenge.nonce,
+                                     signature: device.signature(context("revoke device", fields)))
+        }
+        try current(challenge.expires)
         return result
     }
 }

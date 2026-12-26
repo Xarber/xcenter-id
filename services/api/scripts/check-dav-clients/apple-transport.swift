@@ -13,6 +13,8 @@ struct Entry: Codable {
     let id: String
     let tag: String
     let title: String
+    let completed: Bool?
+    let due: String?
 }
 
 struct Mismatch: Error, CustomStringConvertible {
@@ -103,19 +105,25 @@ func run() async throws {
     _ = try await request("OPTIONS", "/", status: 204)
     let root = try await props("/", "<D:current-user-principal/>")
     try check(try results(root, "current-user-principal") == ["/dav/"], "Bare hostname discovery failed")
-    for calendar in [true, false] {
+    for kind in ["calendar", "reminders", "contacts"] {
+        let reminders = kind == "reminders", calendar = kind != "contacts"
         let service = calendar ? "caldav" : "carddav"
-        let kind = calendar ? "calendar" : "contacts"
         let collection = calendar ? "calendar" : "addressbook"
-        let home = "/dav/\(kind)/"
-        let target = home + "default/"
+        let home = calendar ? "/dav/calendar/" : "/dav/contacts/"
+        let target = home + (reminders ? "reminders/" : "default/")
         let first = try await props("/.well-known/" + service, "<D:current-user-principal/>")
         let principals = try results(first, "current-user-principal")
         try check(principals == ["/dav/"], "Unexpected principal")
         let second = try await props(principals[0], "<C:calendar-home-set/><A:addressbook-home-set/>")
         try check(try results(second, collection + "-home-set") == [home], "Unexpected home")
-        let list = try await props(home, "<D:resourcetype/><D:current-user-privilege-set/><D:displayname/><D:sync-token/>", depth: 1)
+        let list = try await props(home, "<D:resourcetype/><D:current-user-privilege-set/><D:displayname/><D:sync-token/><C:supported-calendar-component-set/>", depth: 1)
         try check(try results(list, collection, inPath: target).count == 1, "Default collection missing")
+        if calendar {
+            let xml = try XMLDocument(data: list, options: [.nodeLoadExternalEntitiesNever])
+            let path = "//*[local-name()='response'][*[local-name()='href' and text()='\(target)']]"
+            let components = try xml.nodes(forXPath: path + "//*[local-name()='comp']/@name").compactMap { $0.stringValue }
+            try check(components == [reminders ? "VTODO" : "VEVENT"], "Incorrect advertised calendar component")
+        }
         for field in ["read", "write", "write-properties", "bind", "unbind"] {
             try check(try !results(list, field, inPath: target).isEmpty, "Missing " + field)
         }
@@ -127,10 +135,15 @@ func run() async throws {
         let initial = try await changes(target)
         guard let token = try results(initial, "sync-token").first, !token.isEmpty else { throw Mismatch("No sync token") }
         try check(try results(initial, "response").isEmpty, "Nonempty fixture")
-        print("\(service) discovery, Basic challenge, privileges and empty sync passed")
+        print("\(service) \(kind) discovery, Basic challenge, privileges and empty sync passed")
 
         let resource = target + (calendar ? "portable.ics" : "portable.vcf")
-        let contents = calendar
+        let contents = reminders
+            ? ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Test//DAV//EN","BEGIN:VTODO","UID:task",
+               "DTSTAMP:20261225T150000Z","DUE;VALUE=DATE:20261226","SUMMARY:Sample","STATUS:NEEDS-ACTION",
+               "BEGIN:VALARM","ACTION:DISPLAY","TRIGGER:-PT15M","DESCRIPTION:Original alert","END:VALARM",
+               "END:VTODO","END:VCALENDAR"]
+            : calendar
             ? ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Test//DAV//EN","BEGIN:VEVENT","UID:portable",
                "DTSTAMP:20261225T150000Z","DTSTART:20261226T080000Z","DTEND:20261226T090000Z",
                "SUMMARY:Sample","END:VEVENT","END:VCALENDAR"]
@@ -148,12 +161,24 @@ func run() async throws {
         let payload = try await request("GET", "/__dashboard?kind=" + kind, status: 200)
         let rows = try JSONDecoder().decode([Entry].self, from: payload)
         try check(rows.count == 1 && rows[0].title == "Sample" && rows[0].tag == tag, "Client edit missing")
-        let edit = ["action":"update", "id":rows[0].id, "tag":tag, "title":"Updated"]
-        let json = String(decoding: try JSONEncoder().encode(edit), as: UTF8.self)
+        var edit: [String:Any] = ["action":"update", "id":rows[0].id, "tag":tag, "title":"Updated"]
+        if reminders {
+            try check(rows[0].completed == false && rows[0].due == "20261226", "New reminder state missing")
+            edit["completed"] = true
+        }
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: edit), as: UTF8.self)
         let saved = try await request("POST", "/__save?kind=" + kind, status: 200, body: json, format: "application/json")
         try check(String(decoding: saved, as: UTF8.self) == "204", "Dashboard save failed")
         let data = try await request("GET", resource, status: 200)
         try check(String(decoding: data, as: UTF8.self).contains(calendar ? "SUMMARY:Updated" : "FN:Updated"), "Lost update")
+        if reminders {
+            let document = String(decoding: data, as: UTF8.self)
+            for field in ["STATUS:COMPLETED","COMPLETED:","PERCENT-COMPLETE:100","UID:task","DESCRIPTION:Original alert"] {
+                try check(document.contains(field), "Task completion missing or alarm lost")
+            }
+            let appointments = try await request("GET", "/__dashboard?kind=calendar", status: 200)
+            try check(try JSONDecoder().decode([Entry].self, from: appointments).isEmpty, "Task appeared in appointments")
+        }
         let edited = try await changes(target, nextToken)
         guard let latest = try results(edited, "getetag", inPath: resource).first, latest != tag,
               let after = try results(edited, "sync-token").first else { throw Mismatch("No dashboard edit token") }
@@ -161,7 +186,7 @@ func run() async throws {
         _ = try await request("DELETE", resource, status: 204, headers: ["If-Match":latest])
         let removal = try await changes(target, after)
         try check(try results(removal, "status", inPath: resource).contains { $0.contains("404") }, "Missing deletion")
-        print("\(service) two-way changes, stale edit protection and deletion sync passed")
+        print("\(service) \(kind) two-way changes, stale edit protection and deletion sync passed")
     }
 }
 

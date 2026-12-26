@@ -1,7 +1,7 @@
 import {accountMessage} from './account-locale';
 import {confirmIdentity} from './Reauthenticate.web';
 import {api} from './web-account';
-import {useDavSettings} from './dav-settings';
+import {collectionLabel,useDavSettings} from './dav-settings';
 
 export default function DavSettings(){
   const dav=useDavSettings(api,async()=>{
@@ -11,7 +11,7 @@ export default function DavSettings(){
   return <section className="xc-card xc-pad xc-stack">
     <h2>{accountMessage('uiCalendarAndContactsAccess',"Calendar and Contacts access")}</h2>
     {dav.entries.map(entry=><div key={entry.id} className="xc-stack"><div className="xc-list-row">
-      <div><strong>{entry.label}</strong><p>{entry.kind==='caldav'?'CalDAV':'CardDAV'} · {entry.enabled?accountMessage('uiEnabled',"Enabled"):accountMessage('uiDisabled',"Disabled")}</p></div>
+      <div><strong>{collectionLabel(entry)}</strong><p>{entry.kind==='caldav'?'CalDAV':'CardDAV'} · {entry.enabled?accountMessage('uiEnabled',"Enabled"):accountMessage('uiDisabled',"Disabled")}</p></div>
       <div className="xc-actions">
         <button type="button" className="xc-button xc-secondary" disabled={dav.busy} onClick={()=>void dav.showGrants(entry)}>{accountMessage('uiAppAccess',"App access")}</button>
       </div>

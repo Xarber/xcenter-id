@@ -48,7 +48,7 @@ Each mount's named PIN approval opens a temporary isolated desktop browser sessi
 
 Run `npm test` in `apps/desktop` and `npm test` in `services/api`. On a Mac with the existing command-line tools, run `npm --prefix apps/desktop run prepare:mac` and `node apps/desktop/macos/finder-smoke.mjs` from the repository root. The smoke test mounts an isolated in-memory account, performs real macOS filesystem writes and a secure-folder unlock, rename, deletion and hidden reveal, and ejects its synthetic volume. A separate Chrome virtual authenticator verified passkey approval in a different browser session. The corrected 1.1.0 Apple Silicon package mounted and listed the live account successfully. Physical folder credentials and the installed mobile drawer remain unverified.
 
-Run `node apps/desktop/macos/app-containers-smoke.mjs` after compiling both macOS helpers to verify native mounted app file access and the actual alias custom-icon flag.
+Run `node apps/desktop/macos/app-containers-smoke.mjs` after compiling both macOS helpers and installing the existing API dependencies. AppKit resolves actual folder icons on the disposable volume. Check the app file and distinct icons for the app, the generic library and every library kind. The two-account smoke test below should run without other X-Center ID volumes connected.
 
 Run `node apps/desktop/macos/multi-account-smoke.mjs` after compiling both native helpers. It uses two independent synthetic accounts, mounts them with their names, checks account and app isolation, real JSON creation/edit/delete and native custom icon flags, tests switch and sign-out, and ejects only its fixture volumes.
 
@@ -92,3 +92,17 @@ Finder does not expose a supported macOS API for an application to pin a server-
 - `mount.m` mounts via `NetFSMountURLSync` without `MNT_DONTBROWSE` (`volumeIsBrowsable = true`), so macOS surfaces mounted WebDAV shares under **Locations** / **Connected servers** only according to the user's Finder Sidebar preferences.
 - `CoreServices` `LSSharedFileList` (`kLSSharedFileListFavoriteVolumes`) is deprecated (`API_DEPRECATED("No longer supported", macos(10.5, 10.11))`), `~/Library/Application Support/com.apple.sharedfilelist/` is TCC-protected (`Operation not permitted`), and Finder's scripting dictionary exposes no sidebar or Locations API.
 - Direct top-level cloud locations in Finder remain the exclusive capability of a team-signed Apple File Provider extension (`NSFileProviderManager.add(_:)`, already implemented in `apps/desktop/macos/file-provider/` and `file-provider-host.mjs` and gated on signing).
+
+### Disconnected startup after an update
+
+Electron's [connectivity hint](https://www.electronjs.org/docs/latest/api/net#netisonline) does not establish that the issuer is reachable. Startup limits the compatibility probe to five seconds. A device known to be disconnected or an unavailable probe can open an isolated dashboard using the signed embedded release or a newer confirmed, compatible copy. Recheck signatures and all asset digests on disk. A staged or interrupted trial cannot activate here. An explicit protocol mismatch still follows hosted recovery.
+
+Offline documents have their own HTTPS handler and no connection permission. A reconnect click bypasses client routing so the trusted process can check reachability before replacing the window. A failed check leaves the offline view in place. The normal startup path verifies compatibility again before enabling a connected document. Only safe dashboard paths can resume. Do not equate browser proxy tests with an offline main process.
+
+### Concurrent uploads to an empty library
+
+Several macOS writes may have reserved their destinations before the first file determines the library type. For a Finder account upload, or a supported first-party app-folder upload, a successful type change returns `folderKind` plus a private `libraryAdoption` receipt containing the exact folder revisions before and after the change. Folder revision includes the encrypted folder envelope, parent and, for app folders, visibility. Clients with older servers retain the conservative conflict behavior.
+
+The WebDAV handler updates the expected revision only for sibling creates already pending on that mount, only if the before value matches their original folder and only for this known transition. Commit still requires the live folder ID, revision, kind, secure scope, file revision, authorization and lock. The server independently checks grants, quota and bytes. A concurrent rename, manual conversion, unrelated update or mixed format remains an error. Third-party APIs do not receive the receipt.
+
+The loopback `finder-smoke.mjs` check imports a renamed archive with a favorite, creates a Music library, writes three concurrent MP3s with no ID3 tags and checks every digest through the real volume and the API. It polls for the approved listing after verifying a locked directory starts empty. PIN approval uses a fixture. No desktop user state is involved.

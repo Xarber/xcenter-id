@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useMemo,useRef} from 'react';
-import {offlineFileSource,offlineMusicSource,readWebDashboardRead,webUploadStore} from './offline-music.web';
+import {allowedThumbnail,offlineFileSource,offlineMusicSource,readWebDashboardRead,webUploadStore} from './offline-music.web';
 import {offlineViewerAnswer,offlineMiss,parseViewerRead,parseViewerWrite,queuesTextEdits,type OfflineViewerCopy} from './offline-viewer-reads';
 import {pendingEdits,queueEdit} from './pending-edits';
 import {requiresConnection} from './offline-dashboard-data';
@@ -41,7 +41,7 @@ export function useOfflineViewerSource(owner:string|undefined,folder:string|null
           const text=readable?pending?.text??await saved.blob.text():undefined;
           const thumbnail=await readWebDashboardRead(owner,owner+'/thumbnail/'+id).catch(()=>null) as {jpeg?:string;checksum?:string;expires?:number}|null;
           return {url:saved.url,dispose:saved.dispose,copy:{name,sha256:saved.sha256,text,edited:!!pending,preview:saved.preview,
-            thumbnail:thumbnail?.checksum===saved.sha256&&(thumbnail.expires??0)>Date.now()?thumbnail.jpeg:undefined}};
+            thumbnail:thumbnail?.checksum===saved.sha256&&saved.expires>Date.now()?thumbnail.jpeg:undefined}};
         })();
         task.catch(()=>loads.delete(id));
         loads.set(id,task);
@@ -67,7 +67,7 @@ export function useOfflineViewerSource(owner:string|undefined,folder:string|null
           // List thumbnails come from the saved JPEG; never decrypt the file for them.
           const expected=entries.current.get(read.id)?.sha256;
           const thumbnail=await readWebDashboardRead(owner,owner+'/thumbnail/'+read.id).catch(()=>null) as {jpeg?:string;checksum?:string;expires?:number}|null;
-          if(expected&&thumbnail?.jpeg&&(thumbnail.expires??0)>Date.now()&&thumbnail.checksum===expected)return {preview:thumbnail.jpeg};
+          if(expected&&thumbnail?.jpeg&&thumbnail.checksum===expected&&await allowedThumbnail(owner,read.id,expected,folder))return {preview:thumbnail.jpeg};
           throw offlineMiss();
         }
         const {copy}=await load(read.id);

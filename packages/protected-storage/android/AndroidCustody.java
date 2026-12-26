@@ -22,7 +22,7 @@ import static it.xcenter.pilot.VaultWire.*;
 // Isolated pilot only. A trusted host serializes device operations and uses
 // the system BiometricPrompt or device credential before a wrap, unwrap or
 // signature. No fallback to a general-purpose key file or an emulated token.
-final class AndroidCustody implements ProtectedDevice.Custody {
+final class AndroidCustody implements ProtectedDevice.Local {
     private static final String PROVIDER="AndroidKeyStore";
     private static final String PREFIX="it.xcenter.id.pilot.v1.";
     private final KeyguardManager keyguard;
@@ -62,12 +62,27 @@ final class AndroidCustody implements ProtectedDevice.Custody {
         return builder;
     }
 
+    @Override public String existing(String id) throws Exception {
+        check(id);
+        if(Files.notExists(directory.resolve(id),LinkOption.NOFOLLOW_LINKS)) return null;
+        read(id);
+        wrappingKey(id);
+        return point(load(id).getPublic());
+    }
+
     @Override public KeyPair create(String id) throws Exception {
         check(id);
         KeyStore ks=keys();
         String sign=PREFIX+"sign."+id, wrap=PREFIX+"wrap."+id;
-        require(!ks.containsAlias(sign) && !ks.containsAlias(wrap)
-            && Files.notExists(directory.resolve(id),LinkOption.NOFOLLOW_LINKS));
+        require(Files.notExists(directory.resolve(id),LinkOption.NOFOLLOW_LINKS));
+        // A cancelled or declined attempt can leave this device with its
+        // own pending key pair. Reuse it for this binding only. A complete
+        // record or inaccessible file can never enter this path.
+        if(ks.containsAlias(sign)&&ks.containsAlias(wrap)){
+            wrappingKey(id);
+            return load(id);
+        }
+        require(!ks.containsAlias(sign) && !ks.containsAlias(wrap));
         KeyPairGenerator signing=KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC,PROVIDER);
         signing.initialize(spec(sign,KeyProperties.PURPOSE_SIGN).setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
             .setDigests(KeyProperties.DIGEST_SHA256).build());

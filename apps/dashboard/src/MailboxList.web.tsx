@@ -9,8 +9,8 @@ const builtIn={INBOX:['Inbox',Inbox],Archive:['Archive',Archive],Sent:['Sent',Se
 export const folderLabel=(name:string)=>Object.hasOwn(builtIn,name)?builtIn[name as keyof typeof builtIn][0]:name;
 const date=(value:number)=>new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric'});
 
-export function MailboxList({folder,data,loading,busy,offset,onFolder,onQuery,onOffset,onRefresh,onOpen,onChange,onDelete,onFolderEdit,failure}:{
-  folder:string;data:MailboxResult|null;loading:boolean;busy:boolean;offset:number;failure:string;
+export function MailboxList({offline=false,folder,data,loading,busy,offset,onFolder,onQuery,onOffset,onRefresh,onOpen,onChange,onDelete,onFolderEdit,failure}:{
+  offline?:boolean;folder:string;data:MailboxResult|null;loading:boolean;busy:boolean;offset:number;failure:string;
   onFolder:(name:string)=>void;onQuery:(query:Record<string,string>)=>void;onOffset:(offset:number)=>void;onRefresh:()=>void;
   onOpen:(item:MailSummary)=>void;onChange:(ids:string[],change:MailChange)=>Promise<boolean>;onDelete:(ids:string[])=>Promise<boolean>;
   onFolderEdit:(action:'create'|'rename'|'delete',name:string,next?:string)=>Promise<boolean>;
@@ -44,15 +44,15 @@ export function MailboxList({folder,data,loading,busy,offset,onFolder,onQuery,on
         const Icon=Object.hasOwn(builtIn,name)?builtIn[name as keyof typeof builtIn][1]:Folder;
         return <button key={name} type="button" className="xc-mail-folder" aria-current={folder===name?'page':undefined} onClick={()=>{setSelected([]);setFolderForm(null);onFolder(name);}}><Icon size={17}/><span>{folderLabel(name)}</span>{unread>0&&<small aria-label={formatAccountMessage('nfUnreadCount',{count:unread})}>{unread}</small>}</button>;
       })}
-      <button type="button" className="xc-mail-folder" onClick={()=>{setFolderName('');setFolderForm('create');}}><Folder size={17}/> {accountMessage('fiNewFolder',"New folder")}</button>
+      <button type="button" disabled={offline} className="xc-mail-folder" onClick={()=>{setFolderName('');setFolderForm('create');}}><Folder size={17}/> {accountMessage('fiNewFolder',"New folder")}</button>
     </nav>
     <div className="xc-mail-list-pane">
       <header className="xc-mail-pane-title"><h3>{folderLabel(folder)}</h3><div className="xc-actions">
-        {custom&&<><button className="xc-button xc-secondary" onClick={()=>{setFolderName(folder);setFolderForm('rename');}}>{accountMessage('pkRename',"Rename")}</button>
+        {custom&&!offline&&<><button className="xc-button xc-secondary" onClick={()=>{setFolderName(folder);setFolderForm('rename');}}>{accountMessage('pkRename',"Rename")}</button>
           <button className="xc-button xc-secondary" disabled={disabled||folders.find(item=>item.name===folder)?.total!==0} onClick={()=>void onFolderEdit('delete',folder)}>{accountMessage('nfDeleteEmptyFolder',"Delete empty folder")}</button></>}
         <button type="button" className="xc-button xc-secondary" aria-label={accountMessage('uiRefreshMail',"Refresh mail")} disabled={disabled} onClick={onRefresh}><RefreshCw size={17}/></button>
       </div></header>
-      {folderForm&&<form className="xc-mail-search" onSubmit={editFolder}>
+      {!offline&&folderForm&&<form className="xc-mail-search" onSubmit={editFolder}>
         <input aria-label={accountMessage('fiFolderName',"Folder name")} autoFocus maxLength={120} required value={folderName} onChange={event=>setFolderName(event.target.value)} />
         <button className="xc-button xc-primary" disabled={disabled}>{folderForm==='create'?accountMessage('uiCreateFolder',"Create folder"):accountMessage('fiSaveName',"Save name")}</button>
         <button type="button" className="xc-button xc-secondary" onClick={()=>setFolderForm(null)}>{accountMessage('cancel',"Cancel")}</button>
@@ -67,7 +67,7 @@ export function MailboxList({folder,data,loading,busy,offset,onFolder,onQuery,on
           <option value="newest">{accountMessage('nfNewest',"Newest first")}</option><option value="oldest">{accountMessage('nfOldest',"Oldest first")}</option><option value="subject">{accountMessage('subject',"Subject")}</option><option value="sender">{accountMessage('nfSender',"Sender")}</option><option value="size">{accountMessage('lvSize',"Size")}</option>
         </select>
       </form>
-      {messages.length>0&&<div className="xc-mail-selection">
+      {!offline&&messages.length>0&&<div className="xc-mail-selection">
         <label><input type="checkbox" checked={selection.length===messages.length} onChange={event=>setSelected(event.target.checked?messages.map(item=>item.id):[])}/> {selection.length?formatAccountMessage('fiSelectedOther',{count:selection.length}):accountMessage('nfSelectAll',"Select all")}</label>
         {selection.length>0&&<div className="xc-actions">
           <button className="xc-button xc-secondary" disabled={disabled} onClick={()=>void change({action:'read',enabled:true})}>{accountMessage('nfMarkRead',"Mark read")}</button>
@@ -85,7 +85,7 @@ export function MailboxList({folder,data,loading,busy,offset,onFolder,onQuery,on
           const unread=!item.flags.includes('\\Seen');
           const subject=item.subject||'(No subject)';
           return <li className={unread?'xc-mail-row xc-mail-unread':'xc-mail-row'} key={item.id}>
-            <input type="checkbox" aria-label={formatAccountMessage('uiSelectName',{name:subject})} checked={selected.includes(item.id)} disabled={disabled} onChange={event=>setSelected(current=>event.target.checked?[...current,item.id]:current.filter(id=>id!==item.id))}/>
+            <input type="checkbox" aria-label={formatAccountMessage('uiSelectName',{name:subject})} checked={!offline&&selected.includes(item.id)} disabled={offline||disabled} onChange={event=>setSelected(current=>event.target.checked?[...current,item.id]:current.filter(id=>id!==item.id))}/>
             <button type="button" className="xc-mail-open" onClick={()=>onOpen(item)}>
               <span className="xc-avatar" aria-hidden="true"><UserRound size={17}/></span>
               <span className="xc-mail-lines"><span className="xc-mail-address">{folder==='Sent'||folder==='Drafts'?item.to||accountMessage('uiNoRecipientLabel','No recipient'):item.from||accountMessage('nfUnknownSender','Unknown sender')}{item.badges?.verified&&<BadgeCheck size={15} aria-label={accountMessage('nfVerifiedSender',"Verified sender")}/>}{item.badges?.admin&&<ShieldCheck size={15} aria-label={accountMessage('nfAdministrator',"Administrator")}/>}</span>

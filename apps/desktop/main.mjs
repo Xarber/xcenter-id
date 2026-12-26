@@ -14,6 +14,7 @@ import {createFinderIntegration} from './finder.mjs';
 import {createProviderHost,nativeProviderControl} from './file-provider-host.mjs';
 import {desktopBundleTrust} from './web-bundle-trust.mjs';
 import {prepareDesktopDashboard} from './web-bundle-startup.mjs';
+import {createBundleTransport} from './web-bundle-transport.mjs';
 import {offlineDownloadsURL,openOfflineDashboard} from './web-bundle-offline.mjs';
 import {installChromiumDashboard} from './web-bundle-chromium.mjs';
 import {startDashboardWithTrial} from './web-bundle-trial.mjs';
@@ -656,8 +657,22 @@ function createWindow(accountSession,{
 
 // Local dashboard activation is startup-only.
 // Never hot-swap an existing document.
-function reopenConnectedDashboard(target){
-  if(target!==offlineDashboardWindow||!net.isOnline()||quitting||accountWindowStarting)return;
+let reconnecting=false;
+async function reopenConnectedDashboard(target){
+  if(reconnecting||target!==offlineDashboardWindow||!net.isOnline()||quitting||accountWindowStarting)return;
+  // Do not tear down the offline document on a captive portal or a dead link.
+  reconnecting=true;
+  try{
+    await createBundleTransport({}).readCompatibility({signal:AbortSignal.timeout(5000)});
+  }catch{
+    if(target===offlineDashboardWindow&&!target.isDestroyed()){
+      void target.webContents.executeJavaScript(
+        'window.dispatchEvent(new Event("xid:offline-unavailable"))'
+      ).catch(()=>{});
+    }
+    return;
+  }finally{reconnecting=false;}
+  if(target!==offlineDashboardWindow||target.isDestroyed()||quitting||accountWindowStarting)return;
   accountWindowStarting=true;
   const current=new URL(target.webContents.getURL());
   // Resume only dashboard locations. Never replay a sign-in or management query.
@@ -673,14 +688,17 @@ function reopenConnectedDashboard(target){
   });
 }
 
-async function startOfflineAccountWindow(hidden){
-  if(!app.isPackaged||net.isOnline())return false;
+async function startOfflineAccountWindow(hidden,unreachable=false){
+  if(!app.isPackaged||(!unreachable&&net.isOnline()))return false;
+  let candidate;
   const close=await openOfflineDashboard({
+    root:join(app.getPath('userData'),'desktop-web-bundles'),
+    onSelected:value=>{candidate=value;},
     packagedRoot:join(process.resourcesPath,'dashboard-bundle'),
     expectedVersion:app.getVersion(),
     trust:desktopBundleTrust,
     accountSession,
-    isOnline:()=>net.isOnline(),
+    isOnline:()=>!unreachable&&net.isOnline(),
   });
   if(!close)return false;
   if(quitting){close();return true;}
@@ -689,6 +707,8 @@ async function startOfflineAccountWindow(hidden){
     void target.loadFile(offlinePage).catch(()=>undefined);
   }});
   offlineDashboardWindow=target;
+  runningDashboard=describeDashboard(candidate);
+  lastDashboardEvent={stage:'offline',event:'complete'};
   const contents=target.webContents;
   contents.setUserAgent(contents.getUserAgent()+' XCenterIDOffline/1');
   target.once('closed',()=>{
@@ -696,9 +716,12 @@ async function startOfflineAccountWindow(hidden){
     close();
   });
   target.webContents.on('will-navigate',event=>{
-    if(event.url===issuer+'/files'&&net.isOnline()){
+    if(event.url===issuer+'/files'){
       event.preventDefault();
-      reopenConnectedDashboard(target);
+      if(net.isOnline())void reopenConnectedDashboard(target);
+      else void contents.executeJavaScript(
+        'window.dispatchEvent(new Event("xid:offline-unavailable"))'
+      ).catch(()=>{});
     }
   });
   target.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -718,7 +741,9 @@ async function startAccountWindow({hidden=false,resume=''}={}){
   dashboardRuntime=null;
   if(await startOfflineAccountWindow(hidden))return;
 
+  let unavailable=false;
   const prepared=await prepareDesktopDashboard({
+    onCompatibilityUnavailable:()=>{unavailable=true;},
     onRuntime:runtime=>{
       dashboardRuntime=runtime;
     },
@@ -745,6 +770,7 @@ async function startAccountWindow({hidden=false,resume=''}={}){
   }
 
   if(!prepared){
+    if(unavailable&&await startOfflineAccountWindow(hidden,true))return;
     console.info(
       'Desktop dashboard startup',
       'mode=hosted',

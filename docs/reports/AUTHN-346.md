@@ -115,3 +115,29 @@ Both clients use the live document page limits, UTF-8 byte accounting and a sepa
 ### 21 December · replacement session
 
 The earlier token replacement gap is addressed in source. Tests exercise full copy, interrupted publication and retry, disk failure, damaged chunks, concurrent enqueue, identity rejection and unknown commit outcomes. The full dashboard suite passed 164 tests and the dashboard type check and isolated browser storage test passed. Mobile OS secure storage interruption, account recovery on a physical device and transfer of a large real queue still require installed clients. The migration copies pending data only after authenticated identity equality. It never uses matching profile names as authorization.
+
+## 26 December 2026 · Mail and Support
+
+The dashboard type check and 199 tests passed on macOS, including long multilingual senders and previews, partial pages, filtering, move and flag updates, deletion and Support field selection. Both Chrome exercises passed. The service worker test recovered a custom mailbox and Support offline. The mounted dashboard navigated into Mail on a cold offline launch, selected a saved message and reconnected. These were synthetic fixtures. On-device encrypted storage, native backgrounding and cross-device mailbox refresh are unverified. See [retention and access boundaries](../OFFLINE_MUSIC.md#mail-and-support).
+
+### 26 December · Desktop cold startup and downloads
+
+On macOS, 427 Node cases passed, including unavailable discovery and a cold offline launch with a confirmed update, pending trial or damaged cache. Chrome passed offline navigation, mailbox, Support, bulk download and reconnect with the new route handling. The real 1.11.0 Mac shell accepted the production 1.14.0 signed dashboard, see [the separate receipt](queue-2026-12-25.md#1140-production-and-activation). The installed binary predates the new unreachable-server fallback.
+
+Attempting an HTTPS-only network restriction on the isolated app prevented Chromium renderer initialization. The dependency-only local checkout did not include the Electron executable. Stopped the automatic fetch and added a manual source-quality macOS step with Electron 45.6.1 and the existing synthetic session suite instead. Do not disable browser isolation for this test.
+
+### Streaming local copies
+
+201 dashboard tests and type checking passed. SHA-256, chunk ordering, account and folder binding, truncation, cancellation of a pending reader, write failure, zeroed scratch space and space reservation exercised in Node. Chrome stored and reopened 33 MiB plus 57 bytes, checked the sealed descriptor and kept the previous complete copy after cancellation. Repeated the browser offline and reconnection paths successfully. On-device space exhaustion and native storage restoration are still unverified.
+
+### Access renewal • 26 December 2026
+
+On testing, `ef64b5d` and `56f9f2d` add [bounded revalidation](../OFFLINE_MUSIC.md#renewing-access-to-kept-downloads). A dispatcher review caught an unregistered route. The real HTTP fixture then found a missing digest before the first directory listing. The endpoint now reads the encrypted digest index directly and never loads file bodies. The 24 checks in `account-files`, `callback-activation` and `file-digests` passed, including denial of delegated and secure access. A missing digest or incomplete response cannot renew access.
+
+Dashboard TypeScript and 216 tests passed, including failed session replacement, legacy descriptor migration, corruption and account isolation. Chrome with synthetic data passed worker relaunch, owner switching, interrupted 33 MiB replacement, renewal for old single-packet and current block formats, revocation, removal racing a delayed refresh, secure-folder purge, workbook and GLB viewers, and reminder replay. No production customer data was used. Native file protection, secure-storage binding, physical session renewal and upgrade of an installed desktop client still need matching binaries.
+
+### Calendar, Contacts and Reminders • 26 December 2026
+
+On testing, `735866a` and `e18da6c` use the normal dashboard forms with a first-party idempotent journal and [encrypted snapshots](../OFFLINE_MUSIC.md#calendar-contacts-and-reminders). The 26 focused HTTP and DAV tests exercised expired credentials, mismatched owners, repeated deliveries, conditional update, deletion and stale or changed operations. No cross-account resources appeared. A 20-entry client fixture requested 19 compact receipts and one full projection. A late conflict or missing final response retains affected local drafts. No additional delegated permissions are needed.
+
+Mac dashboard type checking and 229 tests passed. The string audit found no untranslated literals across 142 screens. Chrome exercised English desktop and 375 px German forms and friend linking. Disconnected event, contact and reminder edits survived restart and synced on reconnect. An independent Chrome fixture read the 1,100th contact offline after caching a list over 1 MiB. Offline workbooks, CSV and GLB editing or interactions passed their existing browser checks. The native page reader was tested with Web Crypto in Node, including an initial byte order mark at a page boundary, truncation, changed order and interrupted writes. Native disk I/O, Expo encryption, device memory pressure and physical DAV-client changes during replay still require installed clients.

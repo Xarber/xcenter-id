@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {createPublicKey} from 'node:crypto';
+import {dirname} from 'node:path';
 import {issuer} from './navigation.mjs';
+import {createBundleStore} from './web-bundle-store.mjs';
+import {selectLocalBundle} from './web-bundle-selection.mjs';
 import {inspectPackagedDashboard} from './web-bundle-packaged.mjs';
 import {createDashboardResponder} from './web-bundle-serving.mjs';
 import {prepareDashboardSession} from './web-bundle-session.mjs';
@@ -43,19 +46,45 @@ export function createOfflineDashboardHandler(candidate){
   };
 }
 
+// The API is unreachable. Use the embedded protocol as a local compatibility
+// constraint, never as proof that any server is safe to contact.
+export async function selectOfflineDashboard({packagedRoot,expectedVersion,root,publicKey}){
+  const packaged=await inspectPackagedDashboard({
+    root:packagedRoot,publicKey,expectedVersion,
+  });
+  if(!root)return packaged;
+  const runtime=packaged.manifest.compatibility;
+  const store=createBundleStore({root,publicKey,runtime});
+  try{
+    // Do not recover, stage or confirm a trial while offline.
+    const {active,trial}=await store.state();
+    if(!active||active===trial)return packaged;
+    const cached=await store.inspect(active);
+    const verified=await inspectPackagedDashboard({
+      root:dirname(cached.directory),publicKey,runtime,expectedDigest:active,
+    });
+    const selection=selectLocalBundle([packaged,{...verified,source:'active'}],runtime);
+    return selection.conflict?packaged:selection.selected??packaged;
+  }catch{
+    // Corrupt local state or a damaged asset cannot displace the package.
+    return packaged;
+  }
+}
+
 export async function openOfflineDashboard({
-  packagedRoot,expectedVersion,trust,accountSession,isOnline,
+  packagedRoot,expectedVersion,root,trust,accountSession,isOnline,onSelected=()=>{},
 }){
   if(trust?.enabled!==true||!trust.publicKey||isOnline())return null;
   try{
     const key=createPublicKey(trust.publicKey);
     if(key.asymmetricKeyType!=='ed25519')return null;
-    const candidate=await inspectPackagedDashboard({
-      root:packagedRoot,publicKey:key,expectedVersion,
+    const candidate=await selectOfflineDashboard({
+      packagedRoot,publicKey:key,expectedVersion,root:trust.updatesEnabled?root:null,
     });
     await prepareDashboardSession(accountSession);
     if(isOnline())return null;
     const handler=createOfflineDashboardHandler(candidate);
+    onSelected(candidate);
     accountSession.protocol.handle('https',handler);
     return ()=>{
       accountSession.protocol.unhandle('https');

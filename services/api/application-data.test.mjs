@@ -640,6 +640,7 @@ test('app data containers support folders, auto-detected libraries, conversion, 
 
     assert.equal(fin.status,201);
     assert.equal(fin.json().folderKind,'pdfs');
+    assert.equal(fin.json().libraryAdoption,undefined,'Mount receipts are private to the dashboard.');
 
     const populated=await portal('?folder='+docFolder);
 
@@ -686,7 +687,14 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     assert.equal(upload.status,201);
     const uploadPath='/uploads/'+upload.json().id;
     assert.equal((await writePdf(uploadPath)).status,200);
-    assert.equal((await portal(uploadPath,'POST',{})).json().folderKind,'pdfs');
+    const readRevision=async()=>(await portal('')).json().folders.find(item=>item.id===docFolder).revision;
+    const before=await readRevision();
+    const firstCommit=(await portal(uploadPath,'POST',{})).json();
+    assert.equal(firstCommit.folderKind,'pdfs');
+    const after=await readRevision();
+    assert.match(before,/^[a-f0-9]{64}$/);
+    assert.notEqual(before,after);
+    assert.deepEqual(firstCommit.libraryAdoption,{before,after});
     assert.equal((await portal(uploadPath,'POST',{})).status,200);
     assert.equal((await portal('?folder='+docFolder)).json().files[0].writable,true);
     assert.equal((await reserve('GRANTED.pdf',docFolder)).status,409);

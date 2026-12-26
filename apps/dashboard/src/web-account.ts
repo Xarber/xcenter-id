@@ -1,4 +1,5 @@
-import {messageCacheQueue,changedPortrait,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {directoryCache,messageCacheQueue,changedPortrait,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {mailChange,mailQuery,mergeMailbox,forgetMailRows} from './offline-mail-index';
 import {offlineFilesPage} from './offline-file-index';
 
 let serviceUnavailable=false;
@@ -16,10 +17,12 @@ export class AccountApiError extends Error {
 
 const messages=messageCacheQueue();
 const portraits=messageCacheQueue();
+const directory=directoryCache();
 export async function api(path:string, payload?:object, method = payload ? 'POST' : 'GET', signal?:AbortSignal,probe=false) {
   const revision=messages.revision(),portraitRevision=portraits.revision();
+  const directorySave=directory(path,method);
   const cacheRead=(method==='GET'||method==='PUT'&&path.startsWith('connected-apps/'))&&canCacheDashboardRead(path)||
-    method==='POST'&&['file-container-preferences','calendar','contacts'].includes(path);
+    method==='POST'&&['file-container-preferences','calendar','reminders','contacts'].includes(path);
   if(probe&&(path!=='me'||method!=='GET'||payload))throw new Error(requiresConnection());
   if(webOffline()&&!probe){
     if(method!=='GET')throw new Error(requiresConnection());
@@ -32,6 +35,9 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
         if(owner!==cache.offlineVaultOwner()||signal?.aborted)throw new Error(unavailableOffline());
         if(index)return offlineFilesPage(index);
         if(!files[1])return offlineFilesPage({folder:null,name:'Your files',folders:[],files:[]});
+      }else if(mailQuery(path)){
+        const page=await cache.readWebMailbox(owner,path).catch(()=>null);
+        if(owner===cache.offlineVaultOwner()&&!signal?.aborted&&cache.offlineSessionExpiry(owner)&&page)return page;
       }else if(canCacheDashboardRead(path)){
         const cached=await cache.readWebDashboardRead(owner,owner+'/screen/'+path).catch(()=>null);
         if(owner===cache.offlineVaultOwner()&&!signal?.aborted&&cached!==null)return cached;
@@ -40,7 +46,7 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
     throw new Error(unavailableOffline());
   }
   const removed=deletedMessageViews(path,method,payload);
-  const offlineBefore=removed.length||cacheRead&&path!=='me'
+  const offlineBefore=removed.length||method==='PATCH'&&path.startsWith('inbox')||cacheRead&&path!=='me'
     ?(await import('./offline-music.web')).offlineVaultOwner():null;
   const response = await fetch('/account/'+path,{ method, signal, cache:'no-store', ...(path==='me'?{headers:{'X-XID-Avatar':'inline'}}:{}), ...(payload ? {
     headers:{'Content-Type':'application/json','X-AuthNJS-Request':'account-consent'},body:JSON.stringify(payload),
@@ -49,8 +55,16 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
   signal?.throwIfAborted();
   const expired=response.status===404?deletedMessageViews(path,method,payload,response.status):removed;
   if(offlineBefore&&expired.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted))
-    await messages.remove(()=>import('./offline-music.web').then(cache=>cache.forgetWebMessages(offlineBefore,expired)));
+    await messages.remove(()=>import('./offline-music.web').then(async cache=>{
+      await Promise.all([cache.forgetWebMessages(offlineBefore,expired),
+        cache.updateWebMailbox(offlineBefore,index=>forgetMailRows(index,expired))]);
+    }));
   if (!response.ok) throw new AccountApiError(response.status,result);
+  if(method==='PATCH'&&offlineBefore&&result?.updated){
+    const patch=mailChange(path,payload,result.updated);
+    if(patch)await messages.remove(()=>import('./offline-music.web').then(cache=>cache.updateWebMailbox(offlineBefore,patch)));
+  }
+  if(directorySave&&result?.owner&&offlineBefore&&result.owner!==offlineBefore)throw new AccountApiError(403,{error:'Sign in again.'});
   const photos=changedPortrait(path,method,payload);
   if(offlineBefore&&photos.length)await portraits.remove(()=>import('./offline-music.web').then(cache=>cache.forgetWebMessages(offlineBefore,photos)));
   if(path==='files/secure/configure'&&payload&&'folder' in payload&&typeof payload.folder==='string'){
@@ -67,11 +81,13 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
     }else if(offlineBefore&&cache.offlineVaultOwner()===offlineBefore){
       const value=sanitizeDashboardRead(path,result);
       const save=async()=>{
-        if(value&&offlineBefore===cache.offlineVaultOwner()&&!signal?.aborted)
-          await cache.saveWebDashboardRead(offlineBefore,offlineBefore+'/screen/'+path,value);
+        if(!value||offlineBefore!==cache.offlineVaultOwner()||signal?.aborted)return;
+        if(path.startsWith('inbox?'))await cache.updateWebMailbox(offlineBefore,index=>mergeMailbox(index,path,result));
+        else await cache.saveWebDashboardRead(offlineBefore,offlineBefore+'/screen/'+path,value);
       };
-      if(path.startsWith('contacts/photo/'))void portraits.save(portraitRevision,save);
-      else if(path.endsWith('/view'))void messages.save(revision,save);
+      if(directorySave&&value)await directorySave(save);
+      else if(path.startsWith('contacts/photo/'))void portraits.save(portraitRevision,save);
+      else if((path.endsWith('/view')||path.startsWith('inbox?')))void messages.save(revision,save);
       else void save().catch(()=>{});
     }
   }
@@ -108,12 +124,12 @@ export async function profilePhoto(file: File, dimension=256) {
 // Never use a snapshot as the return value of an authorization check.
 export function previewDashboardReads(paths:string[],paint:(data:any[])=>void){
   let active=true;
-  if(!webOffline()&&paths.every(canCacheDashboardRead)){
+  if(!webOffline()&&paths.every(path=>canCacheDashboardRead(path)||!!mailQuery(path))){
     void import('./offline-music.web').then(async cache=>{
       const owner=cache.offlineVaultOwner();
       if(!owner)return;
-      const rows=await Promise.all(paths.map(path=>cache.readWebDashboardRead(owner,owner+'/screen/'+path)));
-      if(active&&cache.offlineSessionExpiry(owner)&&rows.every(row=>row!=null))paint(rows);
+      const rows=await Promise.all(paths.map(path=>path.startsWith('inbox?')?cache.readWebMailbox(owner,path):cache.readWebDashboardRead(owner,owner+'/screen/'+path)));
+      if(active&&cache.offlineVaultOwner()===owner&&cache.offlineSessionExpiry(owner)&&rows.every(row=>row!=null))paint(rows);
     }).catch(()=>{});
   }
   return ()=>{active=false;};

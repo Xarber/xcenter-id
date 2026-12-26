@@ -51,6 +51,15 @@ fixtures = {
         {"scope": key, "required": key in ("profile", "app_data"), "enabled": True, "canEnable": True}
         for key in ("profile", "app_data", "tracked_read", "tracked_write")
     ]},
+    "/account/calendar": {"items": [
+        {"id": "garden.ics", "tag": '"1"', "title": "Community garden",
+         "start": date.today().strftime("%Y%m%d") + "T093000", "location": "Greenhouse"},
+    ]},
+    "/account/reminders": {"items": [
+        {"id": "seeds.ics", "tag": '"2"', "title": "Pick up seeds", "due": date.today().strftime("%Y%m%d"), "completed": False},
+        {"id": "notes.ics", "tag": '"3"', "title": "Check the watering schedule", "due": date.today().strftime("%Y%m%d"), "completed": True},
+        {"id": "plan.ics", "tag": '"4"', "title": "Plan next season", "completed": False},
+    ]},
     "/account/contacts": {"items": [
         {"id": "river.vcf", "tag": '"1"', "title": "River Jordan", "email": "river@example.test",
          "phone": "+1 202 555 0119", "company": "Greenhouse",
@@ -122,7 +131,7 @@ class Preview(SimpleHTTPRequestHandler):
                 payload={**payload,"folders":[],"breadcrumbs":[{"id":folder_path.rsplit("/",1)[-1],"name":"Archive","secure":True,"method":"pin"}]}
             self.wfile.write(json.dumps(payload).encode())
         else:
-            if path in ("/", "/dashboard", "/apps", "/permissions", "/contacts", "/docs", "/settings", "/changelog") or path.startswith(("/changelog/", "/permissions/")) or path in ("/signin", "/signup", "/developer", "/files", "/profile/username") or path.startswith("/developer/storage/"):
+            if path in ("/", "/dashboard", "/apps", "/permissions", "/contacts", "/calendar", "/docs", "/settings", "/changelog") or path.startswith(("/changelog/", "/permissions/")) or path in ("/signin", "/signup", "/developer", "/files", "/profile/username") or path.startswith("/developer/storage/"):
                 self.path = "/index.html" if path != "/" else "/"
             super().do_GET()
 
@@ -314,6 +323,19 @@ with sync_playwright() as browser_tools:
         button(page, "Cancel").click()
         expect(write_items).to_have_attribute("aria-checked", "false")
         assert len(mutations) == writes
+        page.goto(origin+"/calendar")
+        expect(page.get_by_text("Community garden", exact=True)).to_be_visible()
+        first = page.get_by_role("checkbox", name="Pick up seeds")
+        last = page.get_by_role("checkbox", name="Check the watering schedule")
+        expect(first).to_have_attribute("aria-checked", "false")
+        expect(last).to_have_attribute("aria-checked", "true")
+        expect(page.get_by_role("checkbox", name="Community garden")).to_have_count(0)
+        events = page.get_by_role("heading", name="Events", exact=True)
+        expect(events).to_be_visible()
+        assert first.bounding_box()["y"] < events.bounding_box()["y"], "Reminders must appear above Events"
+        if kind == "mobile":
+            first.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+        capture("calendar")
         page.goto(origin+"/contacts")
         expect(page.get_by_text("River Jordan", exact=True)).to_be_visible()
         expect(page.get_by_text("+2", exact=True)).to_be_visible()

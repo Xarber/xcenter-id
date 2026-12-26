@@ -69,20 +69,25 @@ export async function handleMailAliases(req,res,path,accounts,mail) {
 
 export async function handleInbox(req, res, path, accounts, mail) {
   const match = itemPath.exec(path);
-  if (!mail || (path !== inbox && !match && ![inbox+'/folders',inbox+'/drafts'].includes(path))) return false;
+  // An older server must reject queued writes instead of ignoring their
+  // operation IDs and creating duplicates through the ordinary draft route.
+  const replay=path===inbox+'/draft-sync';
+  const draft=replay||path===inbox+'/drafts';
+  if (!mail || (path !== inbox && !match && !draft && path!==inbox+'/folders')) return false;
   const session = accounts.current(req);
   if (!session) { json(res, {error:'Sign in to access your inbox.'},401); return true; }
   try {
     const owner=session.owner;
     const params=new URL(req.url,'http://localhost').searchParams;
     const mutation=()=>accounts.current(req)?.owner===owner&&accounts.allowsMutation(req)&&req.headers['x-authnjs-request']==='account-consent';
-    if(path===inbox+'/folders'||path===inbox+'/drafts'||req.method==='PATCH'){
+    if(path===inbox+'/folders'||draft||req.method==='PATCH'){
+      if(replay&&req.method!=='POST')return json(res,{error:'Use POST to save a draft.'},405),true;
       if(!mutation())return json(res,{error:'Invalid origin.'},403),true;
       let input;
-      try{input=await readJson(req,path===inbox+'/drafts'?512*1024:16384);}catch{return json(res,{error:'Invalid mailbox request.'},422),true;}
+      try{input=await readJson(req,draft?512*1024:16384);}catch{return json(res,{error:'Invalid mailbox request.'},422),true;}
       if(!mutation())return json(res,{error:'Sign in again.'},403),true;
-      const folders=mailboxFolders(mail,owner);
       if(req.method==='POST'&&path===inbox+'/folders'){
+        const folders=mailboxFolders(mail,owner);
         const {name,next,action}=input;
         const custom=mail.imapFolders(owner);
         const ok=validMailboxName(name)&&(action==='create'?!folders.some(folder=>folder.toLowerCase()===name.toLowerCase())&&mail.imapCreate(owner,name):
@@ -90,12 +95,21 @@ export async function handleInbox(req, res, path, accounts, mail) {
           action==='delete'&&custom.includes(name)&&mail.imapFolderChange(owner,name,undefined));
         return json(res,ok?{ok:true}:{error:'Choose an available folder name. Delete only empty folders.'},ok?200:409),true;
       }
-      if(req.method==='POST'&&path===inbox+'/drafts'){
+      if(req.method==='POST'&&draft){
+        if(replay){
+          if(input.owner!==owner)return json(res,{error:'Account changed.'},403),true;
+          if(typeof input.operation!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(input.operation)||
+            !Number.isSafeInteger(input.issued)||typeof input.to!=='string'||typeof input.subject!=='string'||
+            typeof input.text!=='string'||typeof input.formatted!=='boolean'||input.action!==(input.id?'update':'create')||
+            (input.from!==undefined&&typeof input.from!=='string'))return json(res,{error:'Invalid draft.'},422),true;
+        }
         const from=input.from||accounts.username(owner)+('@'+mailboxHost);
         if(typeof from!=='string'||!accounts.mailboxSender(owner,from)||input.id!==undefined&&(typeof input.id!=='string'||!messageId.test(input.id)))return json(res,{error:'Invalid sender or draft.'},422),true;
         const raw=await draftMessage(input,from);
-        if(!mutation())return json(res,{error:'Sign in again.'},403),true;
-        const id=raw&&mail.saveDraft(owner,raw,input.id);
+        if(!mutation()||!accounts.mailboxSender(owner,from))return json(res,{error:'Sign in again.'},403),true;
+        if(replay&&!raw)return json(res,{error:'Invalid draft.'},422),true;
+        const id=raw&&mail.saveDraft(owner,raw,input.id,replay?input:undefined);
+        if(replay)return json(res,id?{owner,operation:input.operation,id}:{error:'Draft unavailable or mailbox full.'},id?201:412),true;
         return json(res,id?{id}:{error:'Draft unavailable or mailbox full.'},id?201:409),true;
       }
       if(req.method==='PATCH'&&(path===inbox||match&&!match[2])){
@@ -103,7 +117,7 @@ export async function handleInbox(req, res, path, accounts, mail) {
         const flag=input.action==='read'?'\\Seen':input.action==='flagged'?'\\Flagged':null;
         const folder=input.action==='move'&&input.folder;
         if(!Array.isArray(ids)||!ids.length||ids.length>100||ids.some(id=>typeof id!=='string'||!messageId.test(id))||
-          !(flag&&typeof input.enabled==='boolean'||folder&&folders.includes(folder)))return json(res,{error:'Choose valid messages and an action.'},422),true;
+          !(flag&&typeof input.enabled==='boolean'||folder&&mailboxFolders(mail,owner).includes(folder)))return json(res,{error:'Choose valid messages and an action.'},422),true;
         return json(res,{updated:mail.updateMessages(owner,[...new Set(ids)],{folder,flag,enabled:input.enabled})}),true;
       }
       return json(res,{error:'Method not allowed.'},405),true;

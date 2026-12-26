@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {randomUUID} from "node:crypto";
 import {contactPhoto,makePortrait} from './directory-attributes.mjs';
+import {isTaskCalendar,reminderSummary} from './calendar-reminders.mjs';
 import {editDirectoryBody} from "./directory-edit.mjs";
 import {randomBytes} from 'node:crypto';
+import {directoryReceipts} from './directory-receipts.mjs';
 import {davCollectionSettings} from './dav-collection-settings.mjs';
 import {davResources} from './dav-resources.mjs';
 import {Readable} from 'node:stream';
@@ -23,6 +25,7 @@ const formats={
   contacts:{root:'VCARD',media:'text/vcard',namespace:'urn:ietf:params:xml:ns:carddav',
     home:'addressbook-home-set',resource:'addressbook',data:'address-data',suffix:'vcf',name:'Contacts'},
 };
+formats.reminders={...formats.calendar,name:'Reminders'};
 const objectLimit=512*1024;
 const reportLimit=8*1024*1024;
 const resourceName=(name,format)=>/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,180}$/.test(name)&&name.toLowerCase().endsWith('.'+format.suffix);
@@ -98,14 +101,18 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
   const db=new DatabaseSync(database);
   const credentials=openMailCredentials(database);
   const {item,metadata,list,objects,summaries,quota,put,remove,purge,encrypt,decrypt,clear}=davResources(db,key);
+  const receipts=directoryReceipts(db,key);
   const preferences=davCollectionSettings(db,{key,encrypt,decrypt});
   const sync=createDavSync({db,encrypt,decrypt});
   const projections=directoryDashboard({db,revision:sync.revision,summaries,encrypt,decrypt});
   async function handle(req,res,path,internal){
     const principal=path==='/dav/'||path==='/dav';
     const route=/^\/dav\/(calendar|contacts)(?:\/(.*))?$/.exec(path);
-    const [,kind,tail='']=route??[];
-    const dav='1, '+(principal?'calendar-access, addressbook':kind==='calendar'?'calendar-access':'addressbook');
+    const [,service,tail='']=route??[];
+    const tasks=service==='calendar'&&/^reminders(?:\/|$)/.test(tail);
+    const kind=tasks?'reminders':service;
+    const directory=tasks?'reminders':'default';
+    const dav='1, '+(principal?'calendar-access, addressbook':service==='calendar'?'calendar-access':'addressbook');
     const send=(status,headers={},body)=>res.writeHead(status,{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
       ...(principal||route?{DAV:dav}:{}),...headers}).end(body);
     if(/^\/\.well-known\/(caldav|carddav)\/?$/.test(path)){
@@ -118,7 +125,7 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
     if(path==='/'&&req.method==='PROPFIND')return send(308,{Location:'/dav/'});
     if(!route&&!principal)return send(404);
     const isHome=!principal&&tail==='';
-    const isCollection=tail==='default/'||tail==='default';
+    const isCollection=tail===directory+'/'||tail===directory;
     const methods=principal||isHome?'OPTIONS, PROPFIND':isCollection?'OPTIONS, PROPFIND, PROPPATCH, REPORT':'OPTIONS, PROPFIND, GET, HEAD, PUT, DELETE';
     if(req.method==='OPTIONS')return send(204,{Allow:methods});
     if(principal&&req.method!=='PROPFIND')return send(405,{Allow:methods});
@@ -134,11 +141,11 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
     if(!identity)return send(401,{'WWW-Authenticate':'Basic realm="X-Center ID Internet Accounts", charset="UTF-8"'});
     const {owner,id}=identity;
     const format=formats[kind];
-    const base=principal?'/dav/':'/dav/'+kind+'/';
-    const collection=base+'default/';
+    const base=principal?'/dav/':'/dav/'+service+'/';
+    const collection=base+directory+'/';
     let name;
     if(!principal&&!isHome&&!isCollection){
-      try{name=decodeURIComponent(tail.startsWith('default/')?tail.slice(8):'');}catch{return send(400);}
+      try{name=decodeURIComponent(tail.startsWith(directory+'/')?tail.slice(directory.length+1):'');}catch{return send(400);}
       if(!resourceName(name,format))return send(404);
     }
     const href=name?collection+encodeURIComponent(name):isHome?base:collection;
@@ -162,15 +169,22 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
         const lines=body.replace(/\r\n/g,'\n').trim().split('\n');
         if(lines[0]?.toUpperCase()!=='BEGIN:'+format.root||lines.at(-1)?.toUpperCase()!=='END:'+format.root||
           !lines.some(line=>/^UID(?:;[^:]*)?:\S/i.test(line))||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(body))return send(422);
+        // Tasks have their own collection and independently approved sharing.
+        if(tasks?!isTaskCalendar(body):kind==='calendar'&&/^BEGIN:VTODO\s*$/im.test(body.replace(/\r?\n[ \t]/g,'')))return send(422);
       }
       if(!(internal?await internal.stillAllowed():credentials.valid(owner,id)))return send(403);
       db.exec('BEGIN IMMEDIATE');
       try{
+        const replay=internal?.receipt?.status();
+        if(replay){db.exec('ROLLBACK');return send(replay);}
         const row=existing();
         const match=req.headers['if-match'];
         const none=req.headers['if-none-match'];
         if(match&&(!row||match!=='*'&&match!==row.tag)||none&&row&&(none==='*'||none===row.tag)){
           db.exec('ROLLBACK');return send(412);
+        }
+        if(internal?.receipt&&!internal.receipt.record()){
+          db.exec('ROLLBACK');return send(507);
         }
         if(req.method==='DELETE'){
           if(row){
@@ -215,18 +229,20 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
     if(name&&!resource)return send(404);
     const inventory=(after='')=>list.iterate(owner,kind,after);
     if(req.method==='PROPFIND'&&xml.root&&(xml.root.uri!=='DAV:'||xml.root.local!=='propfind'))return send(400);
-    let projection;
-    try{
-      projection=davProperties({root:xml.root,format,kind,username:identity.username,report:req.method==='REPORT',
+    const project=kind=>davProperties({root:xml.root,format:formats[kind],kind,username:identity.username,report:req.method==='REPORT',
         preferences:internal?null:()=>preferences.read(owner,kind),
         identifier:internal?null:path=>preferences.resourceId(owner,path),
         token:()=>sync.latest(owner,kind),content:row=>row.body??decrypt(row.encrypted?row:item.get(owner,kind,row.name))});
-    }catch(error){if(error instanceof RangeError)return send(413);throw error;}
+    let projection;
+    try{projection=project(kind);}catch(error){if(error instanceof RangeError)return send(413);throw error;}
     const {response,start}=projection;
     let output='';
     if(req.method==='PROPFIND'){
       output=principal?response(base,'principal'):response(href,name?'item':isHome?'home':'collection',resource);
-      if(depth==='1'&&isHome)output+=response(collection,'collection');
+      if(depth==='1'&&isHome){
+        output+=response(collection,'collection');
+        if(kind==='calendar')output+=project('reminders').response(base+'reminders/','collection');
+      }
       if(depth==='1'&&isCollection)for(const row of inventory())output+=response(collection+encodeURIComponent(row.name),'item',row);
     }else if(isCollection&&xml.root?.uri==='DAV:'&&xml.root.local==='sync-collection'){
       // Seed an empty collection before opening a read-only snapshot. Readers
@@ -304,17 +320,17 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
   }
   // Delegate through the same parser, encrypted storage, quota and precondition checks.
   // The internal identity comes exclusively from the authenticated route closure.
-  async function transport(account,{name,method,headers={},body,limit,stillAllowed}){
+  async function transport(account,{name,method,headers={},body,limit,stillAllowed},receipt){
     if(!account.owner||!await stillAllowed())return {status:403};
     const req=Readable.from([Buffer.from(body??'')]);
     req.method=method;
     req.headers=Object.fromEntries(Object.entries(headers).map(([k,v])=>[k.toLowerCase(),v]));
-    const path='/dav/'+(account.kind==='caldav'?'calendar':'contacts')+'/default/'+encodeURIComponent(name??'');
+    const path=(account.kind==='caldav'?(account.component==='VTODO'?'/dav/calendar/reminders/':'/dav/calendar/default/'):'/dav/contacts/default/')+encodeURIComponent(name??'');
     const res={writeHead(status,fields){
       const headers=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k.toLowerCase(),v]));
       return {end(value){const body=Buffer.from(value??'');return body.length>limit?{status:507}:{status,headers,body};}};
     }};
-    return handle(req,res,path,{owner:account.owner,stillAllowed});
+    return handle(req,res,path,{owner:account.owner,stillAllowed,receipt});
   }
   async function portrait(owner,id){
     const row=item.get(owner,'contacts',id);
@@ -326,13 +342,22 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
   }
   async function saveDashboard(owner,kind,input,stillAllowed){
     const format=formats[kind];
-    const id=input.id??randomUUID()+'.'+format.suffix;
+    if(input.owner!==undefined&&input.owner!==owner)return 403;
+    const receipt=input.operation===undefined?undefined:receipts.forRequest(owner,kind,input);
+    if(input.operation!==undefined&&!receipt)return 422;
+    if(receipt){
+      if(!await stillAllowed())return 403;
+      const replay=receipt.status();
+      if(replay)return replay;
+    }
+    const id=input.id??(receipt?input.operation:randomUUID())+'.'+format.suffix;
     if(typeof id!=='string'||!['create','update','delete'].includes(input.action))return 422;
     const create=input.action==='create';
     if(create&&input.id!=null)return 422;
     const previous=create?null:item.get(owner,kind,id);
     if(!create&&(!previous||previous.tag!==input.tag))return 412;
     const remove=input.action==='delete';
+    if(previous&&kind==='reminders'&&reminderSummary(decrypt(previous))?.readOnly)return 422;
     let body;
     try{
       if(!remove){
@@ -341,15 +366,15 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
       }
     }
     catch{return 422;}
-    const result=await transport({owner,kind:kind==='contacts'?'carddav':'caldav'},{
+    const result=await transport({owner,kind:kind==='contacts'?'carddav':'caldav',component:kind==='reminders'?'VTODO':'VEVENT'},{
       name:id,method:remove?'DELETE':'PUT',body,stillAllowed,limit:objectLimit,
       headers:{'content-type':format.media,...(create?{'if-none-match':'*'}:{'if-match':previous.tag})}
-    });
+    },receipt);
     return result.status;
   }
   function removeOwner(owner){
     db.exec('BEGIN IMMEDIATE');
-    try{purge.run(owner);preferences.purge.run(owner);sync.purge(owner);db.exec('COMMIT');projections.forget(owner);}
+    try{purge.run(owner);preferences.purge.run(owner);receipts.purge.run(owner);sync.purge(owner);db.exec('COMMIT');projections.forget(owner);}
     catch(error){db.exec('ROLLBACK');throw error;}
   }
   return {saveDashboard,portrait,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,dashboardJson:projections.read,removeOwner,close(){projections.close();clear();credentials.close();db.close();}};

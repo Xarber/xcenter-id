@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {randomBytes} from 'node:crypto';
 import {setImmediate as yieldIO} from 'node:timers/promises';
+import {reminderSummary} from './calendar-reminders.mjs';
 import {calendarSummary} from './calendar-summary.mjs';
 import {contactSummary} from './directory-attributes.mjs';
 import {createRenderQueue} from './render-capacity.mjs';
@@ -14,7 +15,7 @@ export function directoryCard(row,decrypt){
     if(/^(?:KIND|X-ADDRESSBOOKSERVER-KIND):group\s*$/mi.test(body))return;
     return {id:row.name,tag:row.tag,...contactSummary(body)};
   }
-  const event=calendarSummary(body);
+  const event=row.kind==='reminders'?reminderSummary(body):calendarSummary(body);
   if(event)return {id:row.name,tag:row.tag,...event};
 }
 
@@ -89,7 +90,7 @@ export function directoryDashboard({db,revision,summaries,encrypt,decrypt,now=Da
   }
 
   async function read(owner,kind,response={}){
-    if(!owner||!['contacts','calendar'].includes(kind))throw Error('Missing directory scope.');
+    if(!owner||!['contacts','calendar','reminders'].includes(kind))throw Error('Missing directory scope.');
     const slot=JSON.stringify([owner,kind]);
     const entry=cache.get(slot);
     if(entry){
@@ -114,6 +115,6 @@ export function directoryDashboard({db,revision,summaries,encrypt,decrypt,now=Da
     }
   }
   return {read,forget(owner){
-    for(const kind of ['contacts','calendar'])drop(JSON.stringify([owner,kind]));
+    for(const kind of ['contacts','calendar','reminders'])drop(JSON.stringify([owner,kind]));
   },close(){closed=true;flush();secret.fill(0);}};
 }

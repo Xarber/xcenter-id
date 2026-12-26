@@ -30,7 +30,8 @@ export function davProperties({root,format,kind,username,token,content,report,pr
     if([...requested.values()].join('').length>8192)throw RangeError('Too many requested properties');
   }
   const wants=key=>!requested||requested.has(key);
-  const namespace=kind==='calendar'?'c':'a';
+  const tasks=kind==='reminders',calendar=kind==='calendar'||tasks;
+  const namespace=calendar?'c':'a';
   const dataKey=namespace+':'+format?.data;
   const includeBody=Boolean(report&&requested?.has(dataKey));
   const start='<d:multistatus '+Object.entries(namespaces).map(([k,v])=>'xmlns:'+k+'="'+v+'"').join(' ')+'>';
@@ -77,10 +78,10 @@ export function davProperties({root,format,kind,username,token,content,report,pr
       if(collection){
         if(preferences){
           const description=values.description;
-          add(kind==='calendar'?'c:calendar-description':'a:addressbook-description',escapeXML(description?.text??('X-Center ID '+format.name)),description?.lang);
-          if(kind==='calendar'){
-            add('i:calendar-color',escapeXML(values.color?.text??'#3666EBFF'));
-            add('i:calendar-order',escapeXML(values.order?.text??'0'));
+          add(calendar?'c:calendar-description':'a:addressbook-description',escapeXML(description?.text??('X-Center ID '+format.name)),description?.lang);
+          if(calendar){
+            add('i:calendar-color',escapeXML(values.color?.text??(tasks?'#9370DBFF':'#3666EBFF')));
+            add('i:calendar-order',escapeXML(values.order?.text??(tasks?'1':'0')));
           }
         }
         if(wants('cs:getctag')||wants('d:sync-token')){
@@ -90,8 +91,8 @@ export function davProperties({root,format,kind,username,token,content,report,pr
         }
         add('d:supported-report-set',['d:sync-collection',namespace+':'+format.resource+'-query',namespace+':'+format.resource+'-multiget']
           .map(report=>'<d:supported-report><d:report><'+report+'/></d:report></d:supported-report>').join(''));
-        if(kind==='calendar'){
-          add('c:supported-calendar-component-set','<c:comp name="VEVENT"/>');
+        if(calendar){
+          add('c:supported-calendar-component-set',tasks?'<c:comp name="VTODO"/>':'<c:comp name="VEVENT"/>');
           add('c:supported-calendar-data','<c:calendar-data content-type="text/calendar" version="2.0"/>');
         }else add('a:supported-address-data','<a:address-data-type content-type="text/vcard" version="3.0"/><a:address-data-type content-type="text/vcard" version="4.0"/>');
       }
