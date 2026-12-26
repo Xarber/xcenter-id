@@ -157,7 +157,10 @@ try{
     await Promise.all(Array.from({length:concurrency},async()=>{
       while(soak&&record?performance.now()-start<8000:issued<size){
         const i=issued++,began=performance.now();
-        try{bytes+=await send(name,i);}
+        try{
+          const received=await send(name,i);
+          bytes+=received;
+        }
         catch(error){
           if(!record||error.code==='ERR_ASSERTION')throw error;
           counters.set(error.message,(counters.get(error.message)??0)+1);
@@ -169,6 +172,7 @@ try{
     const elapsed=performance.now()-start;
     if(!record)return;
     const resources=await signal('measure');
+    if(appWrites)assert.ok(bytes>=samples.length*100,'Missing response bytes');
     samples.sort((a,b)=>a-b);
     const pct=p=>samples.length?round(samples[Math.ceil(p*samples.length)-1]):null;
     const result={name,concurrency,requests:issued,errors:issued-samples.length,failures:Object.fromEntries(counters),
