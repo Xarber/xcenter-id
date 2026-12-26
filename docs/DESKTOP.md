@@ -48,7 +48,7 @@ Each mount's named PIN approval opens a temporary isolated desktop browser sessi
 
 Run `npm test` in `apps/desktop` and `npm test` in `services/api`. On a Mac with the existing command-line tools, run `npm --prefix apps/desktop run prepare:mac` and `node apps/desktop/macos/finder-smoke.mjs` from the repository root. The smoke test mounts an isolated in-memory account, performs real macOS filesystem writes and a secure-folder unlock, rename, deletion and hidden reveal, and ejects its synthetic volume. A separate Chrome virtual authenticator verified passkey approval in a different browser session. The corrected 1.1.0 Apple Silicon package mounted and listed the live account successfully. Physical folder credentials and the installed mobile drawer remain unverified.
 
-Run `node apps/desktop/macos/app-containers-smoke.mjs` after compiling both macOS helpers to verify native mounted app file access and the actual alias custom-icon flag.
+Run `node apps/desktop/macos/app-containers-smoke.mjs` after compiling both macOS helpers and installing the existing API dependencies. AppKit resolves actual folder icons on the disposable volume. Check the app file and distinct icons for the app, the generic library and every library kind. The two-account smoke test below should run without other X-Center ID volumes connected.
 
 Run `node apps/desktop/macos/multi-account-smoke.mjs` after compiling both native helpers. It uses two independent synthetic accounts, mounts them with their names, checks account and app isolation, real JSON creation/edit/delete and native custom icon flags, tests switch and sign-out, and ejects only its fixture volumes.
 

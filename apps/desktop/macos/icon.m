@@ -101,10 +101,15 @@ int main(void) {
             NSDictionary *libraries = @{@"library":@"square.stack.3d.up.fill",@"library-photos":@"photo.fill",
                 @"library-music":@"music.note",@"library-recordings":@"waveform",@"library-notes":@"note.text",
                 @"library-pdfs":@"doc.text.fill",@"library-code":@"chevron.left.forwardslash.chevron.right",
-                @"library-zip":@"archivebox.fill"};
+                @"library-zip":@"archivebox.fill",@"library-apps":@"app.fill",@"library-vector":@"scribble",
+                @"library-spreadsheets":@"tablecells.fill",@"library-presentations":@"rectangle.on.rectangle.fill",
+                @"library-models":@"cube.fill"};
             NSString *fallback = request[@"fallback"] ?: @"";
             NSString *symbol = symbols[fallback];
-            if ([fallback hasPrefix:@"library"]) image = libraryFolderIcon(libraries[fallback] ?: @"square.stack.3d.up.fill", destination);
+            if ([fallback hasPrefix:@"library"]) {
+                image = libraryFolderIcon(libraries[fallback] ?: libraries[@"library"], destination);
+                if (!image) image = libraryFolderIcon(libraries[@"library"], destination);
+            }
             else if ([fallback isEqual:@"secure"] || [fallback isEqual:@"hidden"]) image = protectedFolderIcon(symbol, destination);
             else if (symbol) image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:@"Folder"];
         }

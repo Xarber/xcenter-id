@@ -12,7 +12,11 @@ import assert from 'node:assert/strict';
 import {createFinderIntegration} from '../finder.mjs';
 
 const run=promisify(execFile);
-const suffix=randomBytes(3).toString('hex');
+// The production reconciler retires stale WebDAV mounts. Never let this
+// local exercise interact with accounts that do not belong to the fixture.
+assert.doesNotMatch((await run('/sbin/mount',[])).stdout,/^http:\/\/127\.0\.0\.1:\d+\/X-Center-ID(?:\/| on )/m,
+  'Run this exercise without another X-Center ID mount.');
+const suffix=randomBytes(8).toString('hex');
 const alpha='xid-a-'+suffix,beta='xid-b-'+suffix;
 const tokenA='A'.repeat(43),tokenB='B'.repeat(43);
 const profile=(username,picture=false)=>({id:username,profile:{username,hasPicture:picture}});
