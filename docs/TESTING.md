@@ -24,6 +24,8 @@ Use `node scripts/measure-capacity.mjs --admin` for administrator search. This e
 
 Run `node scripts/measure-capacity.mjs --directories` from `services/api` to fill two calendars and two address books to their 2,000-item limits. It checks cold and repeat requests with an unrelated account reading its devices. Add `--smoke` for the smaller CI fixture. Compare [full directory measurements](reports/capacity-2026-12-26.md#full-calendars-and-photo-heavy-contacts).
 
+Run `node scripts/measure-capacity.mjs --pins` from `services/api` to create and open secure folders on independent synthetic accounts while another account lists its devices. `--smoke --pins` reduces the owner count. The fixture never contacts a live account, email provider or authenticator.
+
 ## Isolated issuer checks
 
 Use an HTTPS staging origin, a generated staging identity configuration, a separate database directory and a separate mail encryption key. Use `services/api/generate-identity-config.mjs` to create the issuer configuration. Serve the Expo web export through `services/api/account-web.mjs` and terminate TLS for the staging hostname. Scope WebAuthn to the staging origin. Use virtual WebAuthn credentials for browser automation. Keep production keys, passkeys and data out of browser fixtures.

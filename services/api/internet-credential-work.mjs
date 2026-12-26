@@ -24,7 +24,9 @@ export function boundedCredentialWork(work,{parallel=4,backlog=128}={}){
     }
   };
 }
-export const deriveInternetCredential=boundedCredentialWork(promisify(scrypt));
+// Folder and Internet Account requests share one native-work ceiling.
+export const deriveCredential=boundedCredentialWork(promisify(scrypt));
+export const deriveInternetCredential=deriveCredential;
 
 // Share a successful proof of the *same* random app password for a short DAV
 // burst. This neither authenticates a session nor grants an access decision.

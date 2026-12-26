@@ -1378,7 +1378,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       try{
         const input=await readInput(req,32768);
         if(!input||typeof input!=='object'||!await stillAuthorized())return json(res,403,{error:'Sign in again.'});
-        const result=await secure.handle(req,identity,secureAction,input,folder=>ancestry(owner,folder));
+        const result=await secure.handle(req,identity,secureAction,input,folder=>ancestry(owner,folder),
+          ()=>!req.aborted&&!res.destroyed&&(secureAction!=='configure'||secureFoldersEnabled()));
         return json(res,200,{...result,...(accounts.credentialCleanup?.(result.folderCredentials)??{})});
       }catch(error){if(!error.status)throw error;return json(res,error.status,{error:error.message});}
     }
@@ -2174,7 +2175,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(!secureFoldersEnabled())return json(res,503,{error:'Secure folder creation is temporarily unavailable.'});
       try{protection=await secure.prepare(identity,input.secure);}
       catch(error){if(!error.status)throw error;return json(res,error.status,{error:error.message});}
-      if(!await stillAuthorized()||guardFolder(folder,false,true))return json(res,403,{error:'Folder access changed. Try again.'});
+      const current=accounts.current(req);
+      if(req.aborted||res.destroyed||current?.owner!==owner||current.hash!==identity.hash||!secureFoldersEnabled()||guardFolder(folder,false,true))
+        return json(res,403,{error:'Folder access changed. Try again.'});
     }
     db.exec('BEGIN IMMEDIATE');
     try{
