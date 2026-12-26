@@ -61,6 +61,7 @@ jobs:
           sparse-checkout: |
             /services/api/
             /packages/protected-storage/
+            /config/performance-budgets.json
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -69,6 +70,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: node --test ../../packages/protected-storage/crypto.test.mjs
+      - name: Exercise local account isolation under concurrency
+        run: |
+          node scripts/measure-capacity.mjs --smoke
+          node scripts/measure-capacity.mjs --smoke --sessions
+          node scripts/measure-capacity.mjs --smoke --admin
       - run: npm audit --audit-level=moderate
   desktop:
     runs-on: ubuntu-latest

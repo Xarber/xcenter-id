@@ -9860,3 +9860,7 @@ Run 51287292345 attempt 3 completed all eight platform builds. Signing failed be
 ## 25 December 2026 · Functional queue, appliance recovery and scale testing
 
 AUTHN-365 records the inactive iPhone calendar report and pull-to-refresh attempt. AUTHN-366 adds synthetic multi-user performance testing, optimization, guardrails and capacity planning after the functional queue. The [queue review](reports/queue-2026-12-25.md) records the low-space recovery, current release retry state, deployment comparison, protected pilot, metadata rehearsal, DAV discovery, localization and offline model checks (`326caad` through `6fe1f14`). The phone trace produced no matching DAV refresh and was removed. Production remained on `04d22ec` at this checkpoint. The user authorized recovery of storage space and waived weekly usage limits for this run. Preserve recoverability. Do not touch personal Mac data.
+
+### AUTHN-366 · 26 December 2026 · API capacity
+
+The [capacity report](reports/capacity-2026-12-26.md) records synthetic measurements, comparison revisions and limitations. `a3b9331` and `9b9364e` add repeatable fixtures. `f786b6b`, `a4f3598`, `73179e4`, `5a84e58`, `a6e844c`, `c97da4b`, `92f03fb`, `8706e3a` and `0901e85` address mail, DAV, files, sessions, administrator search and expired state. Counts remain distinct from simultaneous production users. Deployment needs the [trusted proxy setting](operations/XCENTER_ID_PRODUCTION.md#account-request-sources). The current main release predates these changes.

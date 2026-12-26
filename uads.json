@@ -87,7 +87,8 @@
     "Expo dependency alignment",
     "sample data tests",
     "dependency audit",
-    "API isolation and encryption tests"
+    "API isolation and encryption tests",
+    "Synthetic concurrent session, mail, DAV, file and administrator workloads"
   ],
   "requirements": [
     {
@@ -191,7 +192,9 @@
       "applicability": "required",
       "state": "pending",
       "references": [
-        "docs/DASHBOARD.md"
+        "docs/DASHBOARD.md",
+        "docs/reports/capacity-2026-12-26.md",
+        "config/performance-budgets.json"
       ]
     },
     {

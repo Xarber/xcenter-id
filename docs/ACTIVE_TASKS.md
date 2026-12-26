@@ -32,7 +32,7 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 
 - **AUTHN-365 · In Progress · iPhone CalDAV stays inactive.** The account validates with no enable control or calendar group. `6e0b926` fixes discovery and exposes a writable default calendar even when empty. All 18 focused checks passed. On production `04d22ec` the authorized temporary trace recorded the operator probes but no corresponding phone request during the refresh. Original site configuration restored. Check initial setup, default calendar discovery and two-way event sync on an iPhone after deploying the fix. Cause on the phone remains unverified.
 
-- **AUTHN-366 · In Progress · Capacity and performance.** [Isolated baseline](reports/capacity-2026-12-26.md) on 13b902c completed 5,376 requests. Mixed p95 at concurrency 32 was 2,898 ms. Address global mailbox scans, repeated Internet Account authentication, content decoding and file metadata work. Check isolation, correctness and resource bounds, repeat under identical conditions and record scaling limits. Keep load off production.
+- **AUTHN-366 · In Progress · Capacity and performance.** [Tests and results](reports/capacity-2026-12-26.md). Through `0901e85` all 17 synthetic budgets passed. Local mixed p95 fell from 2,898 to 35 ms at 32 concurrent requests. Session, admin and expiry tests passed. Check dashboard rendering, file and memory limits and remaining resource hotspots. Production sizing requires an isolated matching host. Never stress the public service.
 
 ## Other acceptance dependencies
 

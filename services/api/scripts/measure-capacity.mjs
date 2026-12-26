@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {fork} from 'node:child_process';
 import {once} from 'node:events';
-import {rmSync} from 'node:fs';
+import {readFileSync,rmSync} from 'node:fs';
 import {Agent,request} from 'node:http';
 import {tmpdir,availableParallelism} from 'node:os';
 import {basename,dirname,resolve} from 'node:path';
@@ -11,6 +11,7 @@ import {performance} from 'node:perf_hooks';
 import {setTimeout as delay} from 'node:timers/promises';
 const args=process.argv.slice(2);
 const smoke=args.includes('--smoke');
+const check=args.includes('--check');
 const endurance=args.includes('--endurance');
 const soak=args.includes('--soak')||endurance;
 const only=args.filter(a=>!a.startsWith('--'));
@@ -18,8 +19,10 @@ const accountCases=['profile','devices','switcher','activity','apps','records','
 const cases=['dav','report','calendar','inbox','mailbox','search','files','write','mixed',...accountCases];
 const admin=args.includes('--admin');
 const sessionMode=admin||args.includes('--sessions')||only.some(name=>accountCases.includes(name));
-if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin'].includes(a)))
-  throw Error('Use --smoke, --stress, --sessions, --admin, --soak or --endurance and optional scenarios '+cases.join(', '));
+if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin','--check'].includes(a)))
+  throw Error('Use --check, --smoke, --stress, --sessions, --admin, --soak or --endurance and optional scenarios '+cases.join(', '));
+if(check&&(smoke||admin||endurance||only.length))throw Error('Use --check with a complete series, optionally --sessions or --stress.');
+const budgets=JSON.parse(readFileSync(new URL('../../../config/performance-budgets.json',import.meta.url),'utf8')).api.isolatedCapacity;
 if(endurance&&(only.length!==1||['write','mixed'].includes(only[0])))throw Error('Choose a single non-growing workload such as dashboard for --endurance.');
 const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full',sessionMode?'sessions':'basic',admin?'admin':'basic'],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
 let work;
@@ -134,7 +137,7 @@ try{
       rps:round(samples.length*1000/elapsed),p50:pct(.50),p95:pct(.95),p99:pct(.99),elapsedMs:round(elapsed),receivedBytes:bytes,...resources};
     meta.results.push(result);
     console.error(name,concurrency,'rps',result.rps,'p95',result.p95,'errors',result.errors,'rss',result.rssMiB);
-    if(result.rssMiB>1200)throw Error('Fixture memory limit reached.');
+    if(result.rssMiB>budgets.maxResidentMiB)throw Error('Fixture memory limit reached.');
     if(result.errors)process.exitCode=1;
   }
   if(admin){
@@ -175,6 +178,17 @@ try{
       const size=smoke?16:Math.max(level*4,['mailbox','search','report','dav'].includes(name)?128:256);
       if(soak)await run(name,level,level*2,false);
       await run(name,level,size,true);
+    }
+  }
+  if(check){
+    const evaluated=meta.results.filter(r=>r.concurrency===budgets.concurrency);
+    const violations=evaluated.filter(r=>r.errors>budgets.maximumErrors||!Number.isFinite(r.p95)||
+      !(r.p95<=budgets.maxP95Ms[r.name])||r.rps<(budgets.minRequestsPerSecond[r.name]??0));
+    if(evaluated.length!==(sessionMode?accountCases.length:cases.length-accountCases.length))throw Error('Missing budget measurements.');
+    meta.budget={concurrency:budgets.concurrency,assessed:evaluated.length,violations:violations.map(r=>r.name)};
+    if(violations.length){
+      process.exitCode=1;
+      console.error('Capacity budget exceeded',meta.budget.violations);
     }
   }
   console.log(JSON.stringify(meta,null,2));
