@@ -21,14 +21,16 @@ const admin=args.includes('--admin');
 const transfers=args.includes('--transfers');
 const media=args.includes('--media');
 const documents=args.includes('--documents');
+const pins=args.includes('--pins');
+if(pins&&args.some(a=>a!=='--pins'&&a!=='--smoke'))throw Error('Use --pins alone or with --smoke.');
 const directories=args.includes('--directories');
 if(directories&&args.some(a=>a!=='--directories'&&a!=='--smoke'))throw Error('Use --directories alone or with --smoke.');
 if(documents&&args.some(a=>a!=='--documents'&&a!=='--smoke'))throw Error('Use --documents alone or with --smoke.');
 if(media&&args.some(a=>a!=='--media'&&a!=='--smoke'))throw Error('Use --media alone or with --smoke.');
 if(transfers&&args.some(a=>a!=='--transfers'&&a!=='--smoke'))throw Error('Use --transfers alone or with --smoke.');
-const sessionMode=directories||documents||media||transfers||admin||args.includes('--sessions')||only.some(name=>accountCases.includes(name));
-if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin','--transfers','--media','--documents','--directories','--check'].includes(a)))
-  throw Error('Use --check, --smoke, --stress, --sessions, --admin, --transfers, --media, --documents, --directories, --soak or --endurance and optional scenarios '+cases.join(', '));
+const sessionMode=pins||directories||documents||media||transfers||admin||args.includes('--sessions')||only.some(name=>accountCases.includes(name));
+if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin','--transfers','--media','--documents','--directories','--pins','--check'].includes(a)))
+  throw Error('Use --check, --smoke, --stress, --sessions, --admin, --transfers, --media, --documents, --directories, --pins, --soak or --endurance and optional scenarios '+cases.join(', '));
 if(check&&(smoke||admin||endurance||only.length))throw Error('Use --check with a complete series, optionally --sessions or --stress.');
 const budgets=JSON.parse(readFileSync(new URL('../../../config/performance-budgets.json',import.meta.url),'utf8')).api.isolatedCapacity;
 if(endurance&&(only.length!==1||['write','mixed'].includes(only[0])))throw Error('Choose a single non-growing workload such as dashboard for --endurance.');
@@ -148,6 +150,10 @@ try{
     if(result.rssMiB>budgets.maxResidentMiB)throw Error('Fixture memory limit reached.');
     if(result.errors)process.exitCode=1;
   }
+  if(pins){
+    const {measurePins}=await import('./pin-capacity.mjs');
+    await measurePins({root,runKey,signal,meta,maxResidentMiB:budgets.maxResidentMiB,pulse:()=>send('devices',dimensions.active-1)});
+  }
   if(directories){
     const {measureDirectories}=await import('./directory-capacity.mjs');
     await measureDirectories({root,runKey,signal,meta,maxResidentMiB:budgets.maxResidentMiB,pulse:()=>send('devices',dimensions.active-1)});
@@ -196,7 +202,7 @@ try{
       console.error(result.name,result.elapsedMs,'ms',result.concurrentReads,'reads max',result.maxReadMs);
     }
   }
-  for(const name of (only.length?only:admin||transfers||media||documents||directories?[]:sessionMode?accountCases:cases.filter(name=>!accountCases.includes(name)))){
+  for(const name of (only.length?only:admin||transfers||media||documents||directories||pins?[]:sessionMode?accountCases:cases.filter(name=>!accountCases.includes(name)))){
     await run(name,4,dimensions.active,false);
     for(const level of endurance?Array(10).fill(64):smoke?[1,8]:args.includes('--stress')?[1,8,32,64,128]:[1,8,32]){
       const size=smoke?16:Math.max(level*4,['mailbox','search','report','dav'].includes(name)?128:256);
