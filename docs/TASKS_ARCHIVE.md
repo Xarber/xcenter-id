@@ -9933,3 +9933,7 @@ The day view now has an Events section and a Reminders section with checkboxes. 
 ### 26 December · AUTHN-178 / 348 · App registry
 
 `0d06a89` adds per-field authenticated encryption in fresh keyed registries. [All 19 values](reports/queue-2026-12-25.md#registry-copy-and-readback--authn-178-and-348--26-december) matched on private backup copies. Production data has not been converted.
+
+### 26 December · AUTHN-346 · Mail draft sync
+
+`676144d` and `be66fa8` support encrypted local drafts, duplicate-safe sync and disconnected readback on the first-party clients. [API, shared queue and browser results](reports/queue-2026-12-25.md#disconnected-draft-acceptance--authn-346--26-december). No offline delivery.
