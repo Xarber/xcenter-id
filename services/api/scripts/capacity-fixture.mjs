@@ -85,8 +85,8 @@ if(process.argv[4]==='directory'){
 }
 const files=createAccountFiles({database:join(work,'user-files.sqlite'),key:randomBytes(32),origin,
   accounts:dashboard?.accounts??{current:req=>({owner:req.sessionOwner,expires:Date.now()+3600000})}});
-const appRecords=process.argv[4]==='app-records'?
-  (await import('./app-record-capacity.mjs')).appRecordFixture({work,users,dimensions}):null;
+const appRecords=['app-records','app-writes'].includes(process.argv[4])?
+  (await import('./app-record-capacity.mjs')).appRecordFixture({work,users,dimensions,writes:process.argv[4]==='app-writes'}):null;
 const runKey=randomBytes(32).toString('base64url');
 const server=createServer((req,res)=>{
   async function respond(){

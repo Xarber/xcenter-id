@@ -26,6 +26,8 @@ Run `node scripts/measure-capacity.mjs --directories` from `services/api` to fil
 
 Run `node scripts/measure-capacity.mjs --app-records` to exercise encrypted collection lists, a shared inbox with 20,000 writers, public pages and a single published record. The full fixture adds 100,000 unrelated records plus 40 per active writer. It asserts the exact access boundaries, content hashes, ordering and cursor behavior on every request. It uses synthetic bearer identities and availability, so interpret it as a storage and HTTP benchmark. Use `--smoke --app-records` to verify the smaller case.
 
+Run `node scripts/measure-capacity.mjs --app-writes` to check quota-bound creation against a verified 100,000-record service and a single 20,000-record account container. Each request writes a unique non-public record using the real revision and storage checks. Use `--smoke --app-writes` to exercise this with the smaller fixture.
+
 Run `node scripts/measure-capacity.mjs --pins` from `services/api` to create and open secure folders on independent synthetic accounts while another account lists its devices. `--smoke --pins` reduces the owner count. The fixture never contacts a live account, email provider or authenticator.
 
 ## Isolated issuer checks

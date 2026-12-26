@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A private fixture for measure-capacity. No external credentials, accounts or databases.
-import {createCipheriv,createHmac,randomBytes} from 'node:crypto';
+import {createCipheriv,createHash,createHmac,randomBytes} from 'node:crypto';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {openApplicationData} from '../application-data.mjs';
 import {openRegistry} from '../registry.mjs';
 
-export function appRecordFixture({work,users,dimensions}){
+export function appRecordFixture({work,users,dimensions,writes}){
   const registry=openRegistry(':memory:');
   const client='capacity';
   const registration=registry.submit('developer',client,'https://capacity.invalid/callback');
@@ -15,7 +15,8 @@ export function appRecordFixture({work,users,dimensions}){
   const credentials=new Map(users.map(({owner})=>[randomBytes(32).toString('base64url'),{client,owner}]));
   const tokens=[...credentials.keys()];
   const path=join(work,'app.sqlite'),key=randomBytes(32);
-  const data=openApplicationData({path,key,registry,accounts:{available:()=>true},authenticate:t=>credentials.get(t)});
+  const service='xid-db-'+randomBytes(32).toString('base64url');
+  const data=openApplicationData({path,key,registry,accounts:{available:()=>true,storageCapacity:()=>1024**3},authenticate:t=>credentials.get(t)});
   const db=new DatabaseSync(path);
   const put=db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?)');
   const share=db.prepare('INSERT INTO app_readers VALUES(?,?,?,?,?)');
@@ -33,13 +34,21 @@ export function appRecordFixture({work,users,dimensions}){
   }
   dimensions.inboxShares=dimensions.accounts/5;
   db.exec('BEGIN IMMEDIATE');
-  for(let i=0;i<dimensions.accounts;i++){
+  if(writes){
+    db.prepare('INSERT INTO app_storage(client,capacity,capacity_override,secret) VALUES(?,?,1,?)').run(
+      client,1024**3,createHash('sha256').update(service).digest('hex'));
+    for(let i=0;i<dimensions.accounts;i++){
+      add('~app','feed','entry-'+i,0,null,'service');
+      if(i<dimensions.accounts/5)add(users[0].owner,'personal','story-'+i,0,null,'user0');
+    }
+    delete dimensions.inboxShares;
+  }else for(let i=0;i<dimensions.accounts;i++){
     const owner='author-'+i;
     const address=add(owner,'posts','post',Number(i%10===0),null,'external');
     if(i===0)dimensions.publicSample=address;
     if(i<dimensions.inboxShares)add(owner,'letters','post',0,users[0].owner,'external');
   }
-  for(const [index,u] of users.entries()){
+  if(!writes)for(const [index,u] of users.entries()){
     const recipient=users[(index+1)%users.length];
     for(let i=0;i<40;i++)add(u.owner,'posts','post-'+i,0,i<10?recipient.owner:null,u.username);
   }
@@ -47,7 +56,7 @@ export function appRecordFixture({work,users,dimensions}){
   db.close();
   return {
     respond(req,res,url,index){
-      req.headers.authorization='Bearer '+tokens[index];
+      req.headers.authorization='Bearer '+(writes&&url.pathname.startsWith('/v1/apps/capacity/data/feed/')?service:tokens[index]);
       return data.handle(req,res,url);
     },
     close(){data.close();registry.close();},
