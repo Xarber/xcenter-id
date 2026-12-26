@@ -6,6 +6,8 @@ Use Node 24 and install dependencies with `npm ci` in both `services/api` and `a
 
 ## Isolated capacity checks
 
+Use `node scripts/measure-capacity.mjs --check --permissions` from `services/api` to validate an account's full grant list, one app in both directions and eligible cross-app publishers across 10,000 registrations. The same `--check` flag works with `--app-records` and `--app-writes` in separate runs. Each full series must contain exactly the expected scenarios at the target concurrency, with zero errors and the limits in `config/performance-budgets.json`. Use `--smoke` instead of `--check` for short correctness tests in CI.
+
 From `services/api` run `node scripts/measure-capacity.mjs --smoke` for a small functional fixture. Omit the flag for the 100,000-profile dataset. Include scenario names to isolate work, for example `node scripts/measure-capacity.mjs inbox mailbox`. Use `--stress` for 64 and 128 concurrent operations. Run one measurement at a time on an idle machine with at least 2.5 GB temporary space. Standard output is a JSON report. Standard error shows progress. No external URL, account or database path is accepted.
 
 The test starts a separate Node 24 child on a random loopback port with disposable synthetic data. It exercises real Internet Account authentication on DAV requests. The default series gives the file and mailbox handlers a synthetic owner to isolate storage costs. Each scenario warms the fixture before measuring a fixed number of closed-loop operations.

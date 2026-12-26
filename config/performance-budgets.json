@@ -33,7 +33,16 @@
         "apps": 100,
         "records": 150,
         "edit": 100,
-        "dashboard": 200
+        "dashboard": 200,
+        "appPage": 150,
+        "appShared": 150,
+        "appPublic": 150,
+        "appPoint": 100,
+        "serviceWrite": 200,
+        "userWrite": 150,
+        "allGrants": 250,
+        "singleGrant": 100,
+        "sharingSources": 150
       },
       "minRequestsPerSecond": {"mixed": 500, "dashboard": 500}
     }

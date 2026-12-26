@@ -22,11 +22,11 @@ const transfers=args.includes('--transfers');
 const media=args.includes('--media');
 const documents=args.includes('--documents');
 const permissions=args.includes('--permissions');
-if(permissions&&args.some(a=>a!=='--permissions'&&a!=='--smoke'))throw Error('Use --permissions alone or with --smoke.');
+if(permissions&&args.some(a=>a!=='--permissions'&&a!=='--smoke'&&a!=='--check'))throw Error('Use --permissions alone or with --smoke or --check.');
 const appWrites=args.includes('--app-writes');
-if(appWrites&&args.some(a=>a!=='--app-writes'&&a!=='--smoke'))throw Error('Use --app-writes alone or with --smoke.');
+if(appWrites&&args.some(a=>a!=='--app-writes'&&a!=='--smoke'&&a!=='--check'))throw Error('Use --app-writes alone or with --smoke or --check.');
 const appRecords=args.includes('--app-records');
-if(appRecords&&args.some(a=>a!=='--app-records'&&a!=='--smoke'))throw Error('Use --app-records alone or with --smoke.');
+if(appRecords&&args.some(a=>a!=='--app-records'&&a!=='--smoke'&&a!=='--check'))throw Error('Use --app-records alone or with --smoke or --check.');
 const pins=args.includes('--pins');
 if(pins&&args.some(a=>a!=='--pins'&&a!=='--smoke'))throw Error('Use --pins alone or with --smoke.');
 const directories=args.includes('--directories');
@@ -260,7 +260,8 @@ try{
     const evaluated=meta.results.filter(r=>r.concurrency===budgets.concurrency);
     const violations=evaluated.filter(r=>r.errors>budgets.maximumErrors||!Number.isFinite(r.p95)||
       !(r.p95<=budgets.maxP95Ms[r.name])||r.rps<(budgets.minRequestsPerSecond[r.name]??0));
-    if(evaluated.length!==(sessionMode?accountCases.length:cases.length-accountCases.length))throw Error('Missing budget measurements.');
+    const expected=permissions||appRecords||appWrites?Object.keys(recordRoutes):sessionMode?accountCases:cases.filter(n=>!accountCases.includes(n));
+    assert.deepEqual(evaluated.map(r=>r.name).sort(),[...expected].sort(),'Missing or duplicate capacity measurements.');
     meta.budget={concurrency:budgets.concurrency,assessed:evaluated.length,violations:violations.map(r=>r.name)};
     if(violations.length){
       process.exitCode=1;
