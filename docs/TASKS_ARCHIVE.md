@@ -9929,3 +9929,7 @@ The day view now has an Events section and a Reminders section with checkboxes. 
 ### 2026-12-26 · AUTHN-343–346, 363 and 367 · Implemented on testing
 
 `735866a` and `e18da6c` extend the Reminders retry path to contact and event editing and remove the 1 MiB ordinary listing cutoff. [Coverage and remaining device checks](reports/AUTHN-346.md#calendar-contacts-and-reminders--26-december-2026). Production has the earlier 1.14.0 revision. Verify each physical account after deploying matching clients.
+
+### 26 December · AUTHN-178 / 348 · App registry
+
+`0d06a89` adds per-field authenticated encryption in fresh keyed registries. [All 19 values](reports/queue-2026-12-25.md#registry-copy-and-readback--authn-178-and-348--26-december) matched on private backup copies. Production data has not been converted.
