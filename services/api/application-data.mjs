@@ -163,18 +163,30 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
     client,verified,existing:sharing(client).requests,
     published:(source,collection)=>verified(source)&&sharing(source).shared.includes(collection),
   });
-  const requested=(client,subject=null)=>JSON.parse(readSharing.get(client)?.requests??'[]').filter(item=>
-    (subject===null||subject===client||item.source===subject)&&verified(item.source)&&registry.crossReadAllowed(item.source,client)&&
-    JSON.parse(readSharing.get(item.source)?.shared??'[]').includes(item.collection));
+  // Many destinations can request several collections from the same
+  // publisher. Only share lookups within one synchronous response.
+  const oncePerClient=read=>{
+    const values=new Map();
+    return client=>{
+      if(!values.has(client))values.set(client,read(client));
+      return values.get(client);
+    };
+  };
+  const sharedBy=source=>verified(source)?new Set(JSON.parse(readSharing.get(source)?.shared??'[]')):null;
+  const requested=(client,subject=null,exportsFor=oncePerClient(sharedBy))=>{
+    const mayRead=oncePerClient(source=>registry.crossReadAllowed(source,client));
+    return JSON.parse(readSharing.get(client)?.requests??'[]').filter(item=>
+      (subject===null||subject===client||item.source===subject)&&exportsFor(item.source)?.has(item.collection)&&mayRead(item.source));
+  };
   const sourceLinked=(owner,client)=>!!accounts.linkedGrant(owner,client)&&registry.access(owner,client).allowed;
   const tracking=openTracking({db,key,accounts,friends,access:trackingAccess,linked:sourceLinked,registry,body,remaining:remainingBackup,hasDiskRoom});
   const trackedPermissions=openTrackedPermissions({db,accounts,registry,linked:sourceLinked,scopes:trackingScopes,notify});
-  const requestsForOwner=(owner,client,subject=null)=>{
-    const requests=requested(client,subject);
+  const requestsForOwner=(owner,client,subject=null,linkedTo=oncePerClient(id=>sourceLinked(owner,id)),exportsFor)=>{
+    const requests=requested(client,subject,exportsFor);
     if(!requests.length)return [];
-    const connected=registry.has(client)&&sourceLinked(owner,client);
+    const connected=registry.has(client)&&linkedTo(client);
     return requests.map(item=>{
-      const linked=sourceLinked(owner,item.source);
+      const linked=linkedTo(item.source);
       return {...item,linked,enabled:!!(linked&&connected&&hasGrant.get(owner,item.source,client,item.collection))};
     });
   };
@@ -272,17 +284,12 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
       if(linked?.length===0)return [];
       // Reuse presentation data only during this synchronous response. A
       // restriction, unlink, grant or icon change is observed on the next read.
-      const brands=new Map();
-      const brand=client=>{
-        if(!brands.has(client)){
-          const {name,iconUrl,local}=registry.brand(client)??{};
-          brands.set(client,{name,iconUrl,local});
-        }
-        return brands.get(client);
-      };
+      const brand=oncePerClient(client=>registry.permissionBadge?registry.permissionBadge(client):registry.brand(client));
+      const linkedTo=oncePerClient(client=>sourceLinked(owner,client));
+      const exportsFor=oncePerClient(sharedBy);
       return registry.published(linked).flatMap(app=>{
-        if(!sourceLinked(owner,app.client))return [];
-        return requestsForOwner(owner,app.client,subject).filter(item=>item.linked).map(item=>{
+        if(!linkedTo(app.client))return [];
+        return requestsForOwner(owner,app.client,subject,linkedTo,exportsFor).filter(item=>item.linked).map(item=>{
           const source=brand(item.source),destination=brand(app.client);
           return {...item,destination:app.client,destinationName:app.name,unsecure:!!destination?.local,
             sourceName:source?.name??registry.publicDetails(item.source)?.name??item.source,sourceIcon:source?.iconUrl??null,

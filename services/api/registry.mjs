@@ -55,7 +55,8 @@ export function openRegistry(path) {
   const lookup = db.prepare('SELECT c.*,p.description,p.repository,p.callbacks,p.verified,EXISTS(SELECT 1 FROM client_native n WHERE n.id=c.id) AS native FROM clients c LEFT JOIN app_profiles p ON p.id=c.id WHERE c.id=? AND c.developer=?');
   const storedIcon=db.prepare('SELECT icon FROM client_brand WHERE id=?');
   // Single-client checks must stay independent of the global restriction list.
-  const allowed="c.status='active' AND NOT EXISTS (SELECT 1 FROM app_restrictions x WHERE x.id=c.id AND x.restricted=1)";
+  const eligible=table=>`${table}.status='active' AND NOT EXISTS (SELECT 1 FROM app_restrictions x WHERE x.id=${table}.id AND x.restricted=1)`;
+  const allowed=eligible('c');
   const active=db.prepare('SELECT 1 FROM clients c WHERE c.client=? AND '+allowed);
   const state=db.prepare('SELECT c.developer AS owner,p.verified FROM clients c LEFT JOIN app_profiles p USING(id) WHERE c.client=? AND '+allowed);
   const readBrand=db.prepare(`SELECT c.id,c.developer AS owner,c.name,coalesce(nullif(d.name,''),b.developer_name) AS developerName,
@@ -63,7 +64,16 @@ export function openRegistry(path) {
       FROM clients c LEFT JOIN client_brand b ON b.id=c.id LEFT JOIN app_profiles p ON p.id=c.id
       LEFT JOIN developer_profiles d ON d.owner=c.developer LEFT JOIN app_requirements r ON r.id=c.id WHERE c.client=? AND c.status='active' AND NOT EXISTS (SELECT 1 FROM app_restrictions x WHERE x.id=c.id AND x.restricted=1)`);
   const readTrust=db.prepare('SELECT mode FROM app_reader_trust WHERE id=?');
-  const readVerified=db.prepare('SELECT verified FROM app_profiles WHERE id=?');
+  // Resolve writer restrictions, reader restrictions and trust from a single
+  // snapshot. Do not retain the decision across requests.
+  const readPair=db.prepare(`SELECT t.mode, l.id AS local, p.verified FROM clients s
+    JOIN clients r ON r.client=?
+    LEFT JOIN app_reader_trust t ON t.id=s.id LEFT JOIN app_local_registrations l ON l.id=r.id
+    LEFT JOIN app_profiles p ON p.id=r.id WHERE s.client=? AND ${eligible('s')} AND ${eligible('r')}`);
+  const readBadge=db.prepare(`SELECT c.id,c.name,EXISTS(SELECT 1 FROM app_local_registrations l WHERE l.id=c.id) AS local,
+    (SELECT data_version FROM pragma_data_version) AS revision,total_changes() AS edits
+    FROM clients c WHERE c.client=? AND ${allowed}`);
+  const emailPolicy=db.prepare('SELECT * FROM app_email_policies WHERE id=?');
   const publication='SELECT c.client,c.name,coalesce(p.verified,0) AS verified FROM ';
   const publicationOrder=' LEFT JOIN app_profiles p ON p.id=c.id WHERE '+allowed+' ORDER BY c.name,c.client';
   const directory=db.prepare(publication+'clients c'+publicationOrder+' LIMIT 200');
@@ -80,11 +90,31 @@ export function openRegistry(path) {
   const reviewed=db.prepare('SELECT callbacks FROM app_callback_approvals WHERE id=?');
   const matchesReview=(id,callbacks)=>reviewed.get(id)?.callbacks===JSON.stringify(callbacks);
   const iconPath=(id,icon)=>'/public/app-icons/'+id+'?v='+createHash('sha256').update(icon).digest('hex').slice(0,16);
+  // Keep only public icon URLs, never image bytes, names or permission decisions.
+  // Local and external changes invalidate the whole small cache. Never retain
+  // a result from a transaction that might roll back.
+  const iconUrls=new Map();
+  let iconRevision,iconEdits;
+  const badgeIcon=({id,revision,edits})=>{
+    if(iconRevision!==revision||iconEdits!==edits){
+      iconUrls.clear();
+      iconRevision=revision;iconEdits=edits;
+    }
+    const cacheable=db.isTransaction===false;
+    if(cacheable&&iconUrls.has(id))return iconUrls.get(id);
+    const icon=storedIcon.get(id)?.icon;
+    const url=icon?iconPath(id,icon):null;
+    if(cacheable){
+      if(iconUrls.size>=1024)iconUrls.delete(iconUrls.keys().next().value);
+      iconUrls.set(id,url);
+    }
+    return url;
+  };
   const appView=row=>row?{...row,...(row.status==='active'&&row.icon?{iconUrl:iconPath(row.id,row.icon)}:{}),description:row.description??'',repository:row.repository??'',
     callbacks:row.callbacks?JSON.parse(row.callbacks):[row.callback],verified:!!row.verified,...(row.id?{requirements:requirements(row.id),local:!!isLocal.get(row.id),callbackApproved:row.status==='pending'&&matchesReview(row.id,row.callbacks?JSON.parse(row.callbacks):[row.callback])}:{})}:undefined;
   const requirements=id=>{
     const row=readRequirements.get(id);
-    const policy=db.prepare('SELECT * FROM app_email_policies WHERE id=?').get(id);
+    const policy=emailPolicy.get(id);
     return {email:!!row?.email,age_range:!!row?.age_range,
       ...Object.fromEntries(emailRestrictions.filter(key=>policy?.[key]).map(key=>[key,true]))};
   };
@@ -137,12 +167,10 @@ export function openRegistry(path) {
       return true;
     },
     crossReadAllowed(source,destination){
-      const from=accessByClient.get(source),to=accessByClient.get(destination);
-      if(!from||!to||!active.get(source)||!active.get(destination))return false;
-      const mode=this.readerTrust(from.id);
-      if(mode==='any')return true;
-      if(isLocal.get(to.id))return false;
-      return mode==='secure'||!!readVerified.get(to.id)?.verified;
+      const row=readPair.get(destination,source);
+      if(!row)return false;
+      const mode=row.mode??'secure';
+      return mode==='any'||(row.local===null&&(mode==='secure'||(mode==='verified'&&!!row.verified)));
     },
     accessSettings(owner,id){
       const app=lookup.get(id,owner);
@@ -217,6 +245,10 @@ export function openRegistry(path) {
     clientForId:id=>db.prepare('SELECT client FROM clients WHERE id=?').get(id)?.client,
     icon:id=>db.prepare(`SELECT b.icon FROM client_brand b JOIN clients c USING(id) WHERE c.id=? AND c.status='active' AND c.id NOT IN (SELECT id FROM app_restrictions WHERE restricted=1)`).get(id)?.icon,
     activeState:client=>state.get(client),
+    permissionBadge(client){
+      const row=readBadge.get(client);
+      return row&&{name:row.name,iconUrl:badgeIcon(row),local:!!row.local};
+    },
     brand(client){
       const row=readBrand.get(client);
       return row&&{...row,requirements:requirements(row.id),iconUrl:row.icon?iconPath(row.id,row.icon):null};

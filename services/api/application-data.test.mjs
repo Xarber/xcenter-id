@@ -848,6 +848,23 @@ test('linked permissions and eligible exporters survive an unrelated full public
   assert.equal(api.permissions('user','a').length,1);
   assert.equal(api.permissions('user','b').length,1);
   assert.equal(api.permissions('user','cold-19').length,0);
+  assert.equal(registry.crossReadAllowed('missing','b'),false);
+  assert.equal(registry.crossReadAllowed('a','missing'),false);
+  assert.equal(api.permissions('user')[0].destinationIcon,null);
+  registry.setReaderTrust('developer',a,'verified');
+  registry.updateBrand('developer',b,{developerName:'Dev',icon:'data:image/png;base64,AA=='});
+  // A brand update removes the verified status of the reader immediately.
+  assert.deepEqual(grants(),[]);
+  registry.verifyApp(b,true);
+  assert.equal(api.permissions('user')[0].destinationIcon,registry.brand('b').iconUrl);
+  const old=registry.brand('b').iconUrl;
+  registry.setReaderTrust('developer',a,'secure');
+  registry.updateBrand('developer',b,{developerName:'Dev',icon:'data:image/png;base64,AQ=='});
+  const icon=api.permissions('user')[0].destinationIcon;
+  assert.notEqual(icon,old);
+  assert.equal(icon,registry.brand('b').iconUrl);
+  assert.deepEqual(Object.keys(registry.permissionBadge('b')).sort(),['iconUrl','local','name']);
+  registry.verifyApp(b,true);
   linked=false;
   assert.equal(api.requestsForOwner('user','b')[0].enabled,false);
   assert.deepEqual(grants(),[]);
@@ -869,4 +886,32 @@ test('linked permissions and eligible exporters survive an unrelated full public
   registry.verifyApp(a,true);
   registry.revoke(a);
   assert.deepEqual(sources(),[]);assert.deepEqual(grants(),[]);
+});
+
+test('permission icons follow committed registry updates from another connection without retaining access',async t=>{
+  const {DatabaseSync}=await import('node:sqlite');
+  const dir=mkdtempSync(join(tmpdir(),'permission-icons-'));
+  const path=join(dir,'registry.sqlite');
+  const registry=openRegistry(path);
+  const external=new DatabaseSync(path);
+  t.after(()=>{external.close();registry.close();rmSync(dir,{recursive:true,force:true});});
+  const app=registry.submit('developer','Example','https://fixture.example.test/callback',
+    {developerName:'Developer',icon:'data:image/png;base64,AA=='});
+  registry.approve(app.id,'example');
+  const badge=()=>registry.permissionBadge('example');
+  const initial=badge().iconUrl;
+  assert.ok(initial);assert.equal(initial,badge().iconUrl);
+  const setIcon=external.prepare('UPDATE client_brand SET icon=? WHERE id=?');
+  external.exec('BEGIN');
+  setIcon.run('data:image/png;base64,AQ==',app.id);
+  assert.equal(badge().iconUrl,initial);
+  external.exec('ROLLBACK');
+  assert.equal(badge().iconUrl,initial);
+  setIcon.run('data:image/png;base64,Ag==',app.id);
+  assert.notEqual(badge().iconUrl,initial);
+  assert.equal(badge().iconUrl,registry.brand('example').iconUrl);
+  setIcon.run(null,app.id);
+  assert.equal(badge().iconUrl,null);
+  registry.moderate('developer',app.id,'restrict');
+  assert.equal(badge(),undefined);
 });
