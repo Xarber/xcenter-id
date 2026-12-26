@@ -9949,3 +9949,7 @@ Verified named archive import, favorite and byte preservation, sealed-folder lif
 ### 26 December · AUTHN-368 · 1.15.0 / 69
 
 Prepare a paired web, desktop, native and OTA update for day-view reminders, disconnected edits and Finder reliability. Builds follow source checks. Mobile installation and the separate protection review remain independent gates. [Release evidence](reports/queue-2026-12-25.md#1150-release-preparation).
+
+### 26 December · AUTHN-368 · Superseded build 69
+
+[Build 69](https://github.com/Xarber/xcenter-id/actions/runs/51932716220) failed before the iPhone installer. [Cause and recovery](reports/queue-2026-12-25.md#installer-recovery--authn-368--26-december) record the isolated rehearsal, rejected candidate, clean-checkout fix `f77232f` and replacement build 70 preparation. Keep the 1.14.0 deployment until the full replacement is verified.

@@ -12,7 +12,7 @@ Updated 26 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 **AUTHN-364 · Replacement 1.14.0 / build 68 · Verified build and deployment.** [PR 22](https://github.com/Xarber/xcenter-id/pull/22), [workflow attempt 2](https://github.com/Xarber/xcenter-id/actions/runs/51909015574), [preflight](https://github.com/Xarber/xcenter-id/actions/runs/51912960396) passed. Keep distribution and real client acceptance separate.
 
-**AUTHN-368 · In Progress · Production 1.15.0 / build 69.** Source checks, account and reminder editing, and local WebDAV acceptance recorded in the [release report](reports/queue-2026-12-25.md#1150-release-preparation). The next independent steps are source CI and the paired installer, production and OTA workflow. Physical platforms, the independent protected-key review and production data migration have separate dependencies. Keep the protected manager gated and do not rewrite existing stores in this release.
+**AUTHN-368 · In Progress · Production 1.15.0 / build 70.** [Build 69](https://github.com/Xarber/xcenter-id/actions/runs/51932716220) failed in the iPhone job before packaging. The [clean checkout correction and tests](reports/queue-2026-12-25.md#installer-recovery--authn-368--26-december) in `f77232f` passed both native harnesses. Prepare a matching replacement after source checks. Verify the signed dashboard, installed builds where available, database rehearsal and paired web/API and OTA cutover. Independent device and key review remain separate. Keep existing databases compatible and the protected manager gated.
 
 ## Work in progress
 

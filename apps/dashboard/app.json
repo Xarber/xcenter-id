@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "icon": "./assets/XCenterID.icon",
-      "buildNumber": "69",
+      "buildNumber": "70",
       "bundleIdentifier": "com.xarber.authnjs.dashboard",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Use your current location when you choose Mark as here for an item.",
@@ -38,7 +38,7 @@
       }
     },
     "android": {
-      "versionCode": 69,
+      "versionCode": 70,
       "package": "com.xarber.authnjs.dashboard",
       "blockedPermissions": [
         "android.permission.WRITE_CONTACTS"
