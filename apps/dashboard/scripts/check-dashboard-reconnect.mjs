@@ -124,6 +124,9 @@ const server=createServer(async(req,res)=>{
     }
     const url=new URL(req.url,'http://127.0.0.1:8137');
     if(url.origin!=='http://127.0.0.1:8137')return res.writeHead(400).end();
+    // The test injects a second script on reload. Test actual shell caching
+    // separately with the unmodified signed export in capture-release-web.py.
+    if(url.pathname==='/service-worker.js')return res.writeHead(404).end();
     const page=url.pathname==='/files';
     const upstream=await fetch(page?url.origin:url,{redirect:'error'});
     res.setHeader('content-type',upstream.headers.get('content-type')||'application/octet-stream');
