@@ -2,23 +2,25 @@
 import CalendarReminders from './CalendarReminders';
 import CalendarSectionHeading from './CalendarSectionHeading';
 import {useReminders,type DirectorySession} from './use-reminders';
-import EventSchedule,{frequency} from './EventSchedule';
+import EventSchedule from './EventSchedule';
+import DirectorySyncNotice from './DirectorySyncNotice';
+import {useDirectoryChanges} from './use-directory-changes';
+import type {DirectoryEntry as Entry} from './pending-directory';
 import {parseDate,canSchedule,eventDates,stamp,lastDay} from './directory-event';
 import {Ionicons} from '@expo/vector-icons';
 import DirectoryDetails from './DirectoryDetails';
 import ContactCard,{ContactAvatar} from './ContactCard';
 import {useContactNavigation,type ContactStack} from './use-contact-navigation';
-import {additionalMethods,completeFields,contactAction,detailPatch,searchDetails,type DirectoryContact} from './directory-fields';
+import {additionalMethods,completeFields,contactAction,searchDetails} from './directory-fields';
 import {useContactPortraits} from './use-contact-portraits';
 import {pickPortrait} from './item-photo';
 import CopyButton from './CopyButton';
-import {calendarMonth,localDay,type CalendarEntry} from './calendar-month';
+import {calendarMonth,localDay} from './calendar-month';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {ActivityIndicator,Linking,Platform,Pressable,Text,TextInput,View} from 'react-native';
 import {accountLocale,accountMessage,localizedProblem} from './account-locale';
 
 type Friend={id:string;username:string};
-type Entry=CalendarEntry&DirectoryContact&{frequency?:string};
 function folded(value:string){
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase();
 }
@@ -48,16 +50,19 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
   navigation?:ContactStack;
   kind:'calendar'|'contacts';colors:{ink:string;muted:string;line:string};
 }){
-  const [items,setItems]=useState<Entry[]>();
+  const [reload,retry]=useState(0);
   const calendar=kind==='calendar';
   const contacts=useContactNavigation(!calendar,navigation);
   const reminders=useReminders(calendar&&contacts.active,{owner,outbox,cached,request,offline});
   const [editingTask,editTask]=useState(false);
   const contact=contacts.current;
-  const portrait=useContactPortraits(contacts.active&&!calendar?items:undefined,offline,cached,request,contact?.id);
-  const [pending,setPending]=useState(true);
+  const changes=useDirectoryChanges(kind,contacts.active,{owner,offline,outbox,request,cached},reload,()=>retry(value=>value+1));
+  const {items,setItems}=changes;
+  const cachedPortrait=useContactPortraits(contacts.active&&!calendar?items:undefined,offline,cached,request,contact?.id);
+  const portrait=(item:Entry)=>item.photo===undefined?cachedPortrait(item):item.photo??undefined;
+  const [fetching,setPending]=useState(true);
+  const pending=fetching||!changes.ready;
   const [query,setQuery]=useState('');
-  const [reload,retry]=useState(0);
   const [error,setError]=useState('');
   useEffect(()=>{
     if(!contacts.active)return;
@@ -68,7 +73,7 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
     }).catch(()=>{});
     if(!stale)setError('');
     request(kind).then(result=>{if(live)setItems(result.items);})
-      .catch(reason=>{if(live){setError(localizedProblem(reason.message));if(reason.status===401||reason.status===403)setItems(undefined);}})
+      .catch(reason=>{if(live){setError(localizedProblem(reason.message));if(reason.status===401||reason.status===403)changes.clear();}})
       .finally(()=>{settled=true;if(live)setPending(false);});
     return ()=>{live=false;};
   },[kind,offline,reload,contacts.active]);
@@ -102,12 +107,13 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
     </Pressable>;
   }
   function edit(entry?:Entry,preview=false){
+    changes.cancel();
     setViewing(preview);setStale(false);
     baseline.current=entry;setDraft(entry);ask(false);setLinks(undefined);setChoosing(false);setNotice('');setError('');
     setLinkError(false);
   }
   useEffect(()=>{
-    if(draft?.id&&!calendar&&!offline&&!viewing&&contact?.kind==='contact-edit'&&contacts.active)void loadLinks(draft.id);
+    if(draft?.id&&!draft.local&&!calendar&&!offline&&!viewing&&contact?.kind==='contact-edit'&&contacts.active)void loadLinks(draft.id);
     return ()=>{linkRequest.current++;};
   },[draft?.id,calendar,offline,viewing,contact?.kind,contacts.active]);
   const selected=contact&&items?.find(i=>i.id===contact.id);
@@ -149,18 +155,11 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
       if(!remove&&calendar&&draft.start&&draft.end&&draft.end<=draft.start&&canSchedule(draft))throw Error(accountMessage('dirEndAfter','Choose an end after the start.'));
       if(!remove&&!completeFields(draft,baseline.current))throw Error(accountMessage('dxInvalid','Complete each field, give custom fields a label and use full web addresses.'));
       const previous=baseline.current?.id?baseline.current:undefined;
-      const data:Record<string,unknown>={owner,action:remove?'delete':draft.id?'update':'create',id:draft.id||undefined,tag:draft.tag};
-      if(!remove){
-        Object.assign(data,detailPatch(draft,previous));
-        for(const field of ['title','location','email','phone','company','notes'] as const)if(draft[field]!==previous?.[field])data[field]=draft[field];
-        if(calendar&&(draft.start!==previous?.start||draft.end!==previous?.end)){data.start=draft.start;data.end=draft.end;}
-        if(calendar&&draft.frequency!==undefined&&draft.frequency!==(previous?frequency(previous):''))data.frequency=draft.frequency;
-      }
-      const result=await request(kind,data).catch(reason=>{
+      await changes.save(draft,previous,remove).catch(reason=>{
         if(reason?.status===412){setStale(true);ask(false);}
         throw reason;
       });
-      setItems(result.items);closeEditor(remove);
+      closeEditor(remove);
     });
   }
   const linkPath=(friend:string)=>'friends/'+encodeURIComponent(friend)+'/contact-link';
@@ -237,13 +236,13 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
   const days=new Date(year,month+1,0).getDate();
   const view=useMemo(()=>calendarMonth(calendar&&items?items:[],year,month),[calendar,items,year,month]);
   const visible=!calendar||query.trim()?matches:items&&(view.days.get(localDay(day))??[]);
-  const readOnly=offline||viewing||!!draft?.repeat?.readOnly;
+  const readOnly=viewing||changes.blocked(draft);
   const partialMessage=accountMessage('dirRepeatPartial','Open your calendar app to see all occurrences of complex events.');
   if(contact&&(contact.kind==='contact'||contact.id&&(!draft||draft.id!==contact.id))){
     if(contact.kind==='contact'&&selected)return <View style={{gap:10}}>
       {!!error&&<Text accessibilityRole="alert" style={{color:'#df5555'}}>{error}</Text>}
       <ContactCard entry={selected} colors={colors} photo={portrait(selected)} back={()=>contacts.back(1)}
-        edit={offline||pending?undefined:()=>contacts.push({kind:'contact-edit',id:contact.id})}
+        edit={changes.blocked(selected)||pending?undefined:()=>contacts.push({kind:'contact-edit',id:contact.id})}
         failed={()=>setError(accountMessage('dirAppError','No app is available to open this link.'))}/>
     </View>;
     if(pending||selected)return <ActivityIndicator/>;
@@ -281,6 +280,10 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
       {!offline&&!busy&&!pending&&!draft&&button(accountMessage('dirRetry','Try again'),()=>retry(value=>value+1))}
     </View>}
     {!!notice&&<Text accessibilityLiveRegion="polite" style={{color:ink}}>{notice}</Text>}
+    {changes.storageFailed&&<View style={{...row,flexWrap:'wrap'}}>
+      <Text accessibilityRole="alert" style={{color:ink,flex:1}}>{accountMessage('todoStorage','Cannot open saved changes on this device.')}</Text>
+      {button(accountMessage('dirRetry','Try again'),()=>retry(value=>value+1))}
+    </View>}
     {draft&&readOnly?<View style={{gap:10,padding:14,borderWidth:1,borderColor:line,borderRadius:16}}>
       <Text accessibilityRole="header" selectable style={{color:ink,fontSize:18,fontWeight:'700'}}>{draft.title}</Text>
       {!!draft.start&&<Text selectable style={{color:muted}}>{eventLabel(draft)}</Text>}
@@ -309,15 +312,15 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
       </>:<>
           {field('company',accountMessage('dirCompany','Company'))}
           {field('email',accountMessage('dirEmail','Email'))}{field('phone',accountMessage('dirPhone','Phone'))}
-          {!!draft.id&&!links&&(linkError?<View style={{...row,flexWrap:'wrap'}}>
+          {!!draft.id&&!offline&&!draft.local&&!links&&(linkError?<View style={{...row,flexWrap:'wrap'}}>
             <Text style={{color:muted,flexGrow:1,flexShrink:1}}>{accountMessage('dirLinkError','Could not load friend links.')}</Text>
             {button(accountMessage('dirRetry','Try again'),()=>void loadLinks(draft.id))}
           </View>:<ActivityIndicator/>)}
-          {!!draft.id&&links?.owner&&<View style={{...row,flexWrap:'wrap'}}>
+          {!!draft.id&&!offline&&!draft.local&&links?.owner&&<View style={{...row,flexWrap:'wrap'}}>
             <Text style={{flex:1,minWidth:160,color:ink}}>{accountMessage('dirLinkedFriend','Linked to friend @{name}').replace('{name}',links.owner.username)}</Text>
             {button(accountMessage('dirUnlink','Unlink'),()=>unlink(links.owner!))}</View>}
-          {!!draft.id&&links&&!links.owner&&!choosing&&<View style={{alignSelf:'flex-start'}}>{button(accountMessage('dirLinkFriend','Link to friend'),()=>setChoosing(true))}</View>}
-          {choosing&&links&&<View style={{gap:8}}>
+          {!!draft.id&&!offline&&!draft.local&&links&&!links.owner&&!choosing&&<View style={{alignSelf:'flex-start'}}>{button(accountMessage('dirLinkFriend','Link to friend'),()=>setChoosing(true))}</View>}
+          {choosing&&!offline&&!draft.local&&links&&<View style={{gap:8}}>
             <Text style={{color:muted}}>{links.friends.length?accountMessage('dirPickFriend','Choose the friend this contact belongs to.'):accountMessage('dirNoFriends','No friends yet')}</Text>
             <View style={{...row,flexWrap:'wrap'}}>{links.friends.map(f=><View key={f.id}>{button('@'+f.username+(links.taken.has(f.id)?' · '+accountMessage('dirTaken','linked elsewhere'):''),()=>link(f))}</View>)}
               {button(accountMessage('cancel','Cancel'),()=>setChoosing(false))}</View>
@@ -334,13 +337,14 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
       {!editingTask&&<>
       <View style={row}><TextInput value={query} onChangeText={setQuery} accessibilityLabel={search} placeholder={search}
         placeholderTextColor={muted} style={{flex:1,minWidth:0,padding:12,borderWidth:1,borderRadius:12,borderColor:line,color:ink}}/>
-        {!calendar&&!offline&&!pending&&button(accountMessage('dirAddContact','+ Contact'),add,true)}</View>
+        {!calendar&&changes.writable&&!pending&&button(accountMessage('dirAddContact','+ Contact'),add,true)}</View>
       {pending&&<ActivityIndicator/>}
       {calendar&&!query.trim()&&<Text accessibilityRole="header" style={{color:ink,fontWeight:'700',fontSize:17}}>
         {day.toLocaleDateString(accountLocale(),{weekday:'long',day:'numeric',month:'long'})}
       </Text>}
       {calendar&&<CalendarSectionHeading colors={colors} icon="calendar-outline" title={accountMessage('todoEvents','Events')}
-        label={accountMessage('dirAddEvent','+ Event')} add={!offline&&!pending?add:undefined}/>}
+        label={accountMessage('dirAddEvent','+ Event')} add={changes.writable&&!pending?add:undefined}/>}
+      <DirectorySyncNotice rows={changes.queued} colors={colors} calendar={calendar} discard={changes.discard} eventLabel={eventLabel}/>
       {visible?.length===0&&<Text style={{color:muted}}>{query?accountMessage('noMatches','No results'):calendar?accountMessage('dirNoEvents','No events on this day'):accountMessage('dirNoContacts','No contacts yet')}</Text>}
       {visible?.map((item,i)=><View key={item.id+'-'+item.start}>
         {!calendar&&(!i||letter(visible[i-1])!==letter(item))&&
@@ -349,7 +353,8 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
         if(!calendar){contacts.push({kind:'contact',id:item.id});return;}
         if(calendar&&query.trim()&&eventDay(item))pick(parseDate(eventDay(item)));
         const source=items?.find(entry=>entry.id===item.id);
-        setQuery('');edit({...(!offline&&!item.repeat?.readOnly&&source?source:item)},offline);
+        const read=changes.blocked(source??item);
+        setQuery('');edit({...(!read&&source?source:item)},read);
       }} style={({pressed})=>({...row,opacity:pressed?0.68:1,paddingVertical:10,borderBottomWidth:1,borderColor:line})}>
         {calendar?<View style={{width:38,height:38,backgroundColor:'#657fd629',borderRadius:19,alignItems:'center',justifyContent:'center'}}>
           <Ionicons name={item.repeat?'repeat-outline':'calendar-outline'} color={ink} size={20}/></View>:
@@ -362,6 +367,7 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
             {!!item.email&&<Text numberOfLines={1} style={{color:muted}}>{item.email}</Text>}
           </>}
         </View>
+        {!!item.local&&<Ionicons name="cloud-upload-outline" color={muted} size={19} accessibilityLabel={accountMessage('todoPending','Waiting to sync')}/>}
         {!calendar&&additionalMethods(item)>0&&<Text accessibilityLabel={accountMessage('dxAdditional','{n} more phone numbers or emails').replace('{n}',String(additionalMethods(item)))}
           style={{paddingHorizontal:9,paddingVertical:4,backgroundColor:'#657fd626',color:ink,fontWeight:'600',borderRadius:16}}>+{additionalMethods(item)}</Text>}
         <Ionicons name="chevron-forward" color={muted} size={18}/>

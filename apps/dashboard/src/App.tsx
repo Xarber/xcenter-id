@@ -3,6 +3,7 @@ import {recoverSessionOutbox} from './session-outbox';
 import {validOfflineSession} from './reset-file-scope';
 import {flush} from './pending-uploads';
 import {flushReminders} from './pending-reminders';
+import {journalFor} from './pending-directory';
 import {flushEdits} from './pending-edits';
 import {offlineEditsSynced} from './offline-edit-events';
 import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
@@ -641,10 +642,12 @@ function NativeAccount() {
     async function replay(){
       if(!live||!owner||!token||activeRef.current!==token)return;
       const {nativeUploadStore}=await import('./native-offline-music');
-      void flushReminders(owner,nativeUploadStore(owner,token),(path,data)=>{
+      const sendDirectory=(path:string,data?:object)=>{
         if(!live||activeRef.current!==token)throw new Error('Account changed.');
         return nativeRequest(path,token,data);
-      }).catch(()=>{});
+      };
+      void flushReminders(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
+      for(const kind of ['calendar','contacts'] as const)void journalFor(kind).flush(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
       const result=await flush(owner,nativeUploadStore(owner,token),(...args)=>{
         if(!live||activeRef.current!==token)throw new Error('Account changed.');
         return nativeRequest(args[0],token,args[1],args[2]);

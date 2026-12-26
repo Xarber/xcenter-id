@@ -73,7 +73,7 @@ test('a lost reply and restart replay the exact operation, once per batch in one
     const send=async(path,data)=>{
       assert.equal(refresh,0);
       requests.push(data);
-      return {items:[]};
+      return {owner,items:[]};
     };
     await Promise.all([flushReminders(owner,reopened,send),flushReminders(owner,reopened,send)]);
     assert.equal(requests.length,3);

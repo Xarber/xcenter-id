@@ -1,3 +1,4 @@
+import {isDirectoryListing,listingPageChars,readListing,writeListing} from './listing-pages';
 import {checkLeases,unchangedCopy} from './offline-leases';
 import {markStaleCopies,downloadsUpdated} from './offline-copy-refresh';
 import {receiveDownload,requireDownloadSpace} from './offline-download';
@@ -49,8 +50,22 @@ async function snapshotKey(owner:string,token:string,path:string){
 
 export async function saveNativeDashboardRead(owner:string,token:string,path:string,value:unknown){
   const serialized=JSON.stringify(value);
+  if(serialized?.length>listingPageChars&&isDirectoryListing(path)){
+    const temporary=new File(await directory(owner),'pending-'+randomUUID());
+    const key=await snapshotKey(owner,token,path);
+    try{
+      temporary.create();
+      const writer=temporary.open();
+      try{
+        await writeListing(writer,serialized,randomUUID(),async (page,additionalData)=>
+          (await aesEncryptAsync(page,key,{additionalData})).combined('bytes'));
+      }finally{writer.close();}
+      await bridge()!.commitOfflineFile!(owner,temporary.name,await nativeCacheKey(token,path));
+    }finally{if(temporary.exists)temporary.delete();}
+    return;
+  }
   const rendition=path.startsWith('preview/')&&!path.startsWith('preview/thumb-');
-  const edits=path==='outbox/pending-edits-v1';
+  const edits=['pending-edits-v1','pending-contacts-v1','pending-calendar-v1'].some(name=>path==='outbox/'+name);
   if(!rendition&&!edits&&(!serialized||serialized.length>1024*1024)){
     if(path.startsWith('outbox/'))throw new Error('Offline draft exceeds storage limit.');
     return;
@@ -72,6 +87,15 @@ export async function readNativeDashboardRead(owner:string,token:string,path:str
   const root=await directory(owner);
   const file=new File(root,await nativeCacheKey(token,path));
   if(!file.exists)return null;
+  if(isDirectoryListing(path)&&file.size>listingPageChars){
+    const reader=file.open();
+    try{
+      const key=await snapshotKey(owner,token,path);
+      const value=await readListing(reader,reader.size??file.size,(data,additionalData)=>
+        aesDecryptAsync(AESSealedData.fromCombined(data),key,{additionalData}));
+      if(value!==undefined)return value;
+    }finally{reader.close();}
+  }
   const raw=await file.text();
   if(raw.startsWith('xid1:')){
     const bytes=await aesDecryptAsync(AESSealedData.fromCombined(raw.slice(5)),await snapshotKey(owner,token,path));

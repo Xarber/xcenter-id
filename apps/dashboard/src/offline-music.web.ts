@@ -1,3 +1,4 @@
+import {maxListingBytes,webListing} from './listing-pages';
 import {collectThumbnail,collectPreview,fitsSavedPreview,type SavedPreview} from './saved-preview';
 import {purgeDirectoryIndex,type OfflineDirectory} from './offline-file-index';
 import {api,webOffline} from './web-account';
@@ -193,9 +194,11 @@ export async function saveWebFileIndex(owner:string,listing:OfflineDirectory){
 export async function saveWebDashboardRead(owner:string,id:string,value:unknown,expected?:string){
   if(selectedOwner!==owner||!offlineSessionExpiry(owner))return;
   const serialized=JSON.stringify(value);
-  const edits=id===owner+'/outbox/pending-edits-v1';
-  if(!serialized||!edits&&serialized.length>1024*1024)return;
+  const edits=['pending-edits-v1','pending-contacts-v1','pending-calendar-v1'].some(name=>id===owner+'/outbox/'+name);
+  const listing=webListing(owner,id);
+  if(!serialized||!edits&&serialized.length>(listing?maxListingBytes:1024*1024))return;
   const bytes=new TextEncoder().encode(serialized);
+  if(listing&&bytes.length>maxListingBytes)throw Error('Offline listing is too large.');
   if(edits&&bytes.byteLength>8*1024*1024)throw Error('Offline draft storage is full.');
   const key=await keyFor(owner,true);
   if(!key)return;
@@ -525,7 +528,7 @@ export async function offlineMusicQueue(owner:string,folder:string,kind:'music'|
 export function webUploadStore(owner:string){
   const key=(id:string)=>owner+'/outbox/'+id;
   const revisions=new Map<string,string>();
-  const tracked=(id:string)=>id==='pending-edits-v1'||id==='pending-reminders-v1';
+  const tracked=(id:string)=>['pending-edits-v1','pending-reminders-v1','pending-contacts-v1','pending-calendar-v1'].includes(id);
   return {
     id:()=>crypto.randomUUID(),
     get:(id:string)=>readWebDashboardRead(owner,key(id),tracked(id)?v=>{revisions.set(id,v);}:undefined),

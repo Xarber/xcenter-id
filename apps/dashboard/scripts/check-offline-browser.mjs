@@ -135,11 +135,15 @@ async function exercise(){
     if(url.startsWith('/account/inbox?'))return Response.json({
       folders:[{name:custom,total:1,unread:1}],messages:[{id:mailId,subject:'A message',received:1,folder:custom,
         size:33,flags:[],preview:'A local saved summary'}],total:1,nextOffset:null});
+    if(url==='/account/contacts')return Response.json({owner,items:Array.from({length:1100},(_,i)=>({
+      id:i+'.vcf',title:'Contact '+i,notes:'A'.repeat(1040),
+    }))});
     if(url==='/account/support')return Response.json({requests:[{id:mailId,subject:'Hello',text:'hidden',reply:'Thanks'}]});
     throw Error('unexpected network request');
   };
   await api('inbox?folder='+encodeURIComponent(custom));
   await api('support');
+  await api('contacts');
   for(let n=0;n<40;n++){
     if(await storage.readWebDashboardRead(owner,owner+'/screen/support')&&
       await storage.readWebMailbox(owner,'inbox?folder=*'))break;
@@ -148,6 +152,7 @@ async function exercise(){
   window.fetch=async()=>{calls++;throw Error('offline network request');};
   const count=calls;
   setServiceUnavailable(true);
+  check((await api('contacts')).items[1099].title==='Contact 1099','complete large contact book');
   const copy=await storage.offlineFileSource(owner,folder,largeId);
   check(copy.blob.size===large.length&&(await copy.blob.slice(-1).arrayBuffer()).byteLength===1&&
     new Uint8Array(await copy.blob.slice(-1).arrayBuffer())[0]===91,'intact prior download');
@@ -263,7 +268,7 @@ async function coldStart(){
 }
 
 const hashes=['sha2.js','_md.js','_u64.js','utils.js'];
-const allowed=[...hashes,'offline-leases','offline-download','offline-download.ts','offline-blob.web','offline-mail-index','offline-mail-index.ts','offline-copy-refresh','account-locale.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
+const allowed=[...hashes,'listing-pages','offline-leases','offline-download','offline-download.ts','offline-blob.web','offline-mail-index','offline-mail-index.ts','offline-copy-refresh','account-locale.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
 const shell=await mkdtemp(join(tmpdir(),'xid-worker-'));
 await mkdir(join(shell,'assets'));
 for(const name of allowed){

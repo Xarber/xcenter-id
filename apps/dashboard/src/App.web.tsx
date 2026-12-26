@@ -2,6 +2,7 @@ import {identityDomain} from './service-domains.ts';
 import TrackedItems from './TrackedItems';
 import {flush} from './pending-uploads';
 import {flushReminders} from './pending-reminders';
+import {journalFor} from './pending-directory';
 import {flushEdits} from './pending-edits';
 import {offlineEditsSynced} from './offline-edit-events';
 import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
@@ -552,10 +553,12 @@ function AccountWebApp(){
     async function replay(){
       if(!live||!owner||webOffline()||offlineVaultOwner()!==owner)return;
       const {webUploadStore}=await import('./offline-music.web');
-      void flushReminders(owner,webUploadStore(owner),(path,data)=>{
+      const sendDirectory=(path:string,data?:object)=>{
         if(!live||webOffline()||offlineVaultOwner()!==owner)throw new Error('Account changed.');
         return api(path,data);
-      }).catch(()=>{});
+      };
+      void flushReminders(owner,webUploadStore(owner),sendDirectory).catch(()=>{});
+      for(const kind of ['calendar','contacts'] as const)void journalFor(kind).flush(owner,webUploadStore(owner),sendDirectory).catch(()=>{});
       const result=await flush(owner,webUploadStore(owner),(...args)=>{
         if(!live||offlineVaultOwner()!==owner)throw new Error('Account changed.');
         return api(...args);
