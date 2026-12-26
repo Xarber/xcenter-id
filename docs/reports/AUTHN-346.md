@@ -119,3 +119,9 @@ The earlier token replacement gap is addressed in source. Tests exercise full co
 ## 26 December 2026 · Mail and Support
 
 The dashboard type check and 199 tests passed on macOS, including long multilingual senders and previews, partial pages, filtering, move and flag updates, deletion and Support field selection. Both Chrome exercises passed. The service worker test recovered a custom mailbox and Support offline. The mounted dashboard navigated into Mail on a cold offline launch, selected a saved message and reconnected. These were synthetic fixtures. On-device encrypted storage, native backgrounding and cross-device mailbox refresh are unverified. See [retention and access boundaries](../OFFLINE_MUSIC.md#mail-and-support).
+
+### 26 December · Desktop cold startup and downloads
+
+On macOS, 427 Node cases passed, including unavailable discovery and a cold offline launch with a confirmed update, pending trial or damaged cache. Chrome passed offline navigation, mailbox, Support, bulk download and reconnect with the new route handling. The real 1.11.0 Mac shell accepted the production 1.14.0 signed dashboard, see [the separate receipt](queue-2026-12-25.md#1140-production-and-activation). The installed binary predates the new unreachable-server fallback.
+
+Attempting an HTTPS-only network restriction on the isolated app prevented Chromium renderer initialization. The dependency-only local checkout did not include the Electron executable. Stopped the automatic fetch and added a manual source-quality macOS step with Electron 45.6.1 and the existing synthetic session suite instead. Do not disable browser isolation for this test.

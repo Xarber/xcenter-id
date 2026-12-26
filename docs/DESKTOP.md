@@ -92,3 +92,9 @@ Finder does not expose a supported macOS API for an application to pin a server-
 - `mount.m` mounts via `NetFSMountURLSync` without `MNT_DONTBROWSE` (`volumeIsBrowsable = true`), so macOS surfaces mounted WebDAV shares under **Locations** / **Connected servers** only according to the user's Finder Sidebar preferences.
 - `CoreServices` `LSSharedFileList` (`kLSSharedFileListFavoriteVolumes`) is deprecated (`API_DEPRECATED("No longer supported", macos(10.5, 10.11))`), `~/Library/Application Support/com.apple.sharedfilelist/` is TCC-protected (`Operation not permitted`), and Finder's scripting dictionary exposes no sidebar or Locations API.
 - Direct top-level cloud locations in Finder remain the exclusive capability of a team-signed Apple File Provider extension (`NSFileProviderManager.add(_:)`, already implemented in `apps/desktop/macos/file-provider/` and `file-provider-host.mjs` and gated on signing).
+
+### Disconnected startup after an update
+
+Electron's [connectivity hint](https://www.electronjs.org/docs/latest/api/net#netisonline) does not establish that the issuer is reachable. Startup limits the compatibility probe to five seconds. A device known to be disconnected or an unavailable probe can open an isolated dashboard using the signed embedded release or a newer confirmed, compatible copy. Recheck signatures and all asset digests on disk. A staged or interrupted trial cannot activate here. An explicit protocol mismatch still follows hosted recovery.
+
+Offline documents have their own HTTPS handler and no connection permission. A reconnect click bypasses client routing so the trusted process can check reachability before replacing the window. A failed check leaves the offline view in place. The normal startup path verifies compatibility again before enabling a connected document. Only safe dashboard paths can resume. Do not equate browser proxy tests with an offline main process.

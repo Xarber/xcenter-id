@@ -336,3 +336,21 @@ test('production trust pins the approved identity',async()=>{
     'aec62495cb8fb36c23cb2136b7b505d7c88627d0bd229f3737912887b4da2f41'
   );
 });
+test('unreachable discovery signals a disconnected launch, never live access',async()=>{
+  for(const [reason,backendVerified,allow] of [
+    ['compatibility-unavailable',false,true],
+    ['incompatible',true,false],
+    ['persistent-state-unavailable',true,false],
+    ['compatibility-unavailable',true,false],
+  ]){
+    const f=fixture();
+    f.runtime.prepareStartup=async()=>({mode:'hosted',reason,backendVerified,candidate:null});
+    let fallback=false;
+    const value=await prepareDesktopDashboard({
+      ...f.options,onCompatibilityUnavailable:()=>{fallback=true;},
+    });
+    assert.equal(value,null);
+    assert.equal(fallback,allow);
+    assert.ok(!f.events.includes('session'));
+  }
+});

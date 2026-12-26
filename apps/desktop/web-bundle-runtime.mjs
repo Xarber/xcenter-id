@@ -181,8 +181,11 @@ export function createDashboardRuntime({
         let compatibility;
 
         try{
+          // A connected interface does not guarantee a route to the issuer.
+          // Bound only discovery. Asset downloads retain their own budget.
+          const deadline=AbortSignal.timeout(5000);
           compatibility=await probe.readCompatibility({
-            signal
+            signal:signal?AbortSignal.any([signal,deadline]):deadline
           });
         }catch{
           signal?.throwIfAborted();
@@ -190,8 +193,8 @@ export function createDashboardRuntime({
           // An unavailable endpoint is not proof of
           // offline status or backend compatibility.
           //
-          // Supply a verified packaged candidate only
-          // for future strictly offline rendering.
+          // The caller may enter strictly offline rendering. It must
+          // never attach live API access to this candidate.
           // Do not activate it against the live API.
           return result(
             'hosted',

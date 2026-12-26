@@ -22,6 +22,7 @@ import {
 } from 'node:crypto';
 
 import {issuer} from './navigation.mjs';
+import {openOfflineDashboard,offlineDownloadsURL} from './web-bundle-offline.mjs';
 
 import {
   publishWebBundle
@@ -441,6 +442,25 @@ async function main(){
 
   installation.dispose();
   installation=null;
+
+  checkpoint('checking isolated offline startup, account preservation and API denial');
+  const stop=await openOfflineDashboard({
+    packagedRoot:join(root,'fixture-packaged'),expectedVersion:'1.9.13',
+    root:join(root,'fixture-cache'),accountSession,isOnline:()=>false,
+    trust:{enabled:true,updatesEnabled:true,publicKey:keys.publicKey.export({type:'spki',format:'pem'})}
+  });
+  assert.equal(typeof stop,'function');
+  window=createWindow(accountSession);
+  await window.loadURL(offlineDownloadsURL);
+  assert.equal(await window.webContents.executeJavaScript('window.xidVerifiedAsset'),'verified');
+  assert.equal(await window.webContents.executeJavaScript(
+    "fetch('/account/me').then(()=>'unexpected',()=>'blocked')"
+  ),'blocked');
+  assert.equal((await accountSession.cookies.get({name:'xid-acceptance-cookie'})).length,1);
+  window.destroy();
+  window=null;
+  stop();
+  assert.equal(accountSession.protocol.isProtocolHandled('https'),false);
 
   // Separate real network forwarding test using only
   // an isolated loopback HTTP server. This verifies

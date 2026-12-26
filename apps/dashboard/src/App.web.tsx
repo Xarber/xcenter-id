@@ -429,6 +429,12 @@ function AccountWebApp(){
   const [sidebar,setSidebar]=useState(false);
   const [refreshing,setRefreshing]=useState(false);
   const [offline,setDashboardOffline]=useState(webOffline);
+  const [retryOffline,setRetryOffline]=useState(false);
+  useEffect(()=>{
+    const unavailable=()=>setRetryOffline(true);
+    window.addEventListener('xid:offline-unavailable',unavailable);
+    return ()=>window.removeEventListener('xid:offline-unavailable',unavailable);
+  },[]);
   useEffect(()=>{
     const update=()=>{
       if(!navigator.onLine)setServiceUnavailable(true);
@@ -830,7 +836,7 @@ function AccountWebApp(){
     const click=(event:MouseEvent)=>{
       if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey||!(event.target instanceof Element))return;
       const link=event.target.closest<HTMLAnchorElement>('a[href]');
-      if(!link||link.hasAttribute('download')||link.target&&link.target!=='_self')return;
+      if(!link||link.hasAttribute('data-xid-reconnect')||link.hasAttribute('download')||link.target&&link.target!=='_self')return;
       const tab=link.dataset.xidTab;
 
       if(tab&&(webTabIds as readonly string[]).includes(tab)){
@@ -1297,7 +1303,7 @@ function AccountWebApp(){
         <MailPage account={account}/>
       </Activity>
 
-      {offline&&<p role="status">{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files">{accountMessage('shReconnect','Reconnect')}</a></>}</p>}
+      {offline&&<p role="status">{retryOffline?accountMessage('naStillOffline','Still offline. Reconnect and try again.'):accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}{(/\bXCenterIDOffline\/1\b/.test(navigator.userAgent))&&<> · <a href="/files" data-xid-reconnect="" onClick={()=>setRetryOffline(false)}>{accountMessage('shReconnect','Reconnect')}</a></>}</p>}
       <Fragment key={account.id+':'+routeSnapshot}>{routePending?<Skeleton kind={skeletonKind(page)} label={formatAccountMessage('uiLoadingName',{name:title})}/>:routeFailure?<section className="xc-card xc-pad xc-stack"><p role="alert">{routeFailure}</p><button type="button" className="xc-button xc-secondary xc-self-start" onClick={()=>navigateDashboard(new URL(location.href),false)}>{accountMessage('tryAgain','Try again')}</button></section>:<>{content}{page==='dashboard'&&!sampleMode&&<TrackedItems compact openItems={()=>navigateDashboard(new URL('/items',location.origin))} offline={!!offline} key={account.id+':'+offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>}</>}</Fragment>
     </main>
     <nav className="xc-bottom" aria-label={accountMessage('shMainScreens','Main screens')}>{[

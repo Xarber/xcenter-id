@@ -128,3 +128,28 @@ jobs:
           bash -n deploy/xcenter/fetch-mobile-candidate.sh
           node --check scripts/verify-production-dashboard.mjs
       - run: npm audit --audit-level=moderate
+desktop-runtime:
+    # Exercise Electron from the existing dependency lock, without packaging an installer.
+    if: github.event_name == 'workflow_dispatch' && github.workflow == 'UADS source quality'
+    runs-on: macos-26
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/desktop
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Check connected and isolated offline dashboard sessions
+        shell: bash
+        run: |
+          set -euo pipefail
+          export XID_SMOKE_USER_DATA="$(mktemp -d "$RUNNER_TEMP/xid-desktop-acceptance.XXXXXXXX")"
+          ./node_modules/.bin/electron verify-dashboard-electron.mjs
