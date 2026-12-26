@@ -10,11 +10,16 @@ import {basename,dirname,resolve} from 'node:path';
 import {performance} from 'node:perf_hooks';
 const args=process.argv.slice(2);
 const smoke=args.includes('--smoke');
+const endurance=args.includes('--endurance');
+const soak=args.includes('--soak')||endurance;
 const only=args.filter(a=>!a.startsWith('--'));
-const cases=['dav','report','calendar','inbox','mailbox','search','files','write','mixed'];
-if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress'].includes(a)))
-  throw Error('Use --smoke or --stress and optional scenario names '+cases.join(', '));
-const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full'],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
+const accountCases=['profile','devices','switcher','activity','apps','records','edit','dashboard'];
+const cases=['dav','report','calendar','inbox','mailbox','search','files','write','mixed',...accountCases];
+const sessionMode=args.includes('--sessions')||only.some(name=>accountCases.includes(name));
+if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance'].includes(a)))
+  throw Error('Use --smoke, --stress, --sessions, --soak or --endurance and optional scenarios '+cases.join(', '));
+if(endurance&&(only.length!==1||['write','mixed'].includes(only[0])))throw Error('Choose a single non-growing workload such as dashboard for --endurance.');
+const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full',sessionMode?'sessions':'basic'],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
 let work;
 const agent=new Agent({keepAlive:true,maxSockets:160,maxFreeSockets:160});
 const messages=[],waiting=[];
@@ -32,7 +37,10 @@ const counters=new Map();
 const xml='<D:propfind xmlns:D="DAV:"><D:prop><D:displayname/><D:resourcetype/><D:current-user-privilege-set/></D:prop></D:propfind>';
 const report='<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/><C:calendar-data/></D:prop></C:calendar-query>';
 const paths={dav:'/dav/calendar/',report:'/dav/calendar/default/',calendar:'/calendar',inbox:'/inbox',mailbox:'/mailbox',search:'/mailbox?q=status',files:'/account/files',write:'/account/files'};
+Object.assign(paths,{profile:'/account/me',devices:'/account/devices',apps:'/account/connected-apps',activity:'/account/activity',
+  switcher:'/account/switcher',records:'/records',edit:'/edit'});
 function workload(name,i){
+  if(name==='dashboard')return ['profile','devices','files','apps','activity','records','mailbox','calendar','switcher','edit'][i%10];
   return name==='mixed'?['files','mailbox','dav','calendar','inbox','report','write','files'][i%8]:name;
 }
 const round=n=>Number(n.toFixed(2));
@@ -41,7 +49,7 @@ try{
   const {root,users,runKey,dimensions}=await receive();
   assert.match(root,/^http:\/\/127\.0\.0\.1:\d+$/);
   const meta={node:process.version,platform:process.platform,arch:process.arch,processors:availableParallelism(),
-    fixture:dimensions,setupSeconds:round((Date.now()-issued)/1000),results:[]};
+    fixture:dimensions,sessionMode,soakSeconds:soak?8:0,setupSeconds:round((Date.now()-issued)/1000),results:[]};
   const basic={dav:['PROPFIND',xml],report:['REPORT',report]};
   let number=0;
   async function send(name,i){
@@ -52,6 +60,8 @@ try{
     if(basic[type]){
       [method,body]=basic[type];
       headers.authorization=user.basic;headers.depth='1';headers['content-type']='application/xml';
+    }else if(type==='edit'){
+      method='POST';
     }else if(type==='write'){
       method='POST';body=JSON.stringify({name:user.username+'-add-'+(++number)+'.txt',content:'ZmlsZQ=='});
       headers['content-type']='application/json';headers.origin='https://capacity.invalid';
@@ -76,6 +86,17 @@ try{
     if(type==='report')assert.equal(text.split('SUMMARY:'+user.username+' appointment ').length-1,dimensions.events);
     if(!basic[type]){
       const data=JSON.parse(text);
+      if(type==='profile'){
+        assert.equal(data.account?.profile?.username,user.username);
+        assert.equal(data.account?.emailCodeAddress,user.username+'@example.invalid');
+        assert.equal(data.account?.passkeys?.[0]?.label,user.username+' key');
+      }
+      if(type==='devices')assert.ok(data.devices.length===2&&data.devices.filter(d=>d.current).length===1);
+      if(type==='apps')assert.ok(data.apps.length===20&&data.apps.every(app=>app.label.startsWith(user.username+' app ')));
+      if(type==='activity')assert.ok(data.events.length===20&&data.events.every(e=>e.subject===user.username));
+      if(type==='switcher')assert.ok(data.accounts.length===1&&data.accounts[0].current&&data.accounts[0].username===user.username);
+      if(type==='records')assert.ok(data.records.length===dimensions.records&&data.records.every(r=>r.value.user===user.username&&r.sha256.length===64));
+      if(type==='edit')assert.ok(data.revision>1);
       if(type==='calendar')assert.ok(data.length===dimensions.events&&data.every(item=>item.title.startsWith(user.username+' appointment ')));
       if(type==='files')assert.ok(data.files.length>=dimensions.files&&data.files.every(item=>item.name.startsWith(user.username+'-')&&item.sha256?.length===64));
       if(type==='inbox')assert.equal(data.messages.length,dimensions.messages);
@@ -91,7 +112,7 @@ try{
     if(record)await signal('start');
     const start=performance.now();
     await Promise.all(Array.from({length:concurrency},async()=>{
-      while(issued<size){
+      while(soak&&record?performance.now()-start<8000:issued<size){
         const i=issued++,began=performance.now();
         try{bytes+=await send(name,i);}
         catch(error){
@@ -107,16 +128,18 @@ try{
     const resources=await signal('measure');
     samples.sort((a,b)=>a-b);
     const pct=p=>samples.length?round(samples[Math.ceil(p*samples.length)-1]):null;
-    const result={name,concurrency,requests:size,errors:size-samples.length,failures:Object.fromEntries(counters),
+    const result={name,concurrency,requests:issued,errors:issued-samples.length,failures:Object.fromEntries(counters),
       rps:round(samples.length*1000/elapsed),p50:pct(.50),p95:pct(.95),p99:pct(.99),elapsedMs:round(elapsed),receivedBytes:bytes,...resources};
     meta.results.push(result);
-    console.error(name,concurrency,'rps',result.rps,'p95',result.p95,'errors',result.errors);
+    console.error(name,concurrency,'rps',result.rps,'p95',result.p95,'errors',result.errors,'rss',result.rssMiB);
+    if(result.rssMiB>1200)throw Error('Fixture memory limit reached.');
     if(result.errors)process.exitCode=1;
   }
-  for(const name of (only.length?only:cases)){
+  for(const name of (only.length?only:sessionMode?accountCases:cases.filter(name=>!accountCases.includes(name)))){
     await run(name,4,dimensions.active,false);
-    for(const level of smoke?[1,8]:args.includes('--stress')?[1,8,32,64,128]:[1,8,32]){
+    for(const level of endurance?Array(10).fill(64):smoke?[1,8]:args.includes('--stress')?[1,8,32,64,128]:[1,8,32]){
       const size=smoke?16:Math.max(level*4,['mailbox','search','report','dav'].includes(name)?128:256);
+      if(soak)await run(name,level,level*2,false);
       await run(name,level,size,true);
     }
   }

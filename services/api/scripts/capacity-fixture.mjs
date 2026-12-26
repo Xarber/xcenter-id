@@ -19,6 +19,8 @@ import {mailboxHost} from '../service-domains.mjs';
 
 assert.ok(process.send,'Use measure-capacity.mjs');
 const small=process.argv[2]==='smoke';
+const sessionMode=process.argv[3]==='sessions';
+const origin='https://capacity.invalid';
 const dimensions=small
   ?{accounts:1000,active:8,indexRows:5000,events:8,messages:12,files:5,fileBytes:2048}
   :{accounts:100000,active:32,indexRows:250000,events:80,messages:80,files:32,fileBytes:32768};
@@ -29,22 +31,22 @@ const work=mkdtempSync(join(tmpdir(),'xid-capacity-'));
 process.send({work});
 const database=join(work,'accounts.sqlite'),mailPath=join(work,'mail.sqlite');
 const db=new DatabaseSync(database);
-db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;'+
-  'CREATE TABLE accounts(id TEXT PRIMARY KEY);'+
+db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;');
+const users=Array.from({length:dimensions.active},(_,i)=>({owner:randomUUID(),username:'user'+i}));
+const dashboard=sessionMode?(await import('./dashboard-capacity-fixture.mjs')).dashboardFixture({db,database,origin,work,users,dimensions}):null;
+if(!dashboard)db.exec('CREATE TABLE accounts(id TEXT PRIMARY KEY);'+
   'CREATE TABLE identity_profiles(username TEXT UNIQUE NOT NULL, owner TEXT PRIMARY KEY);'+
   'CREATE TABLE account_restrictions(owner TEXT PRIMARY KEY);');
 const credentials=openMailCredentials(database,accountMetadata(randomBytes(32)));
-const add=db.prepare('INSERT INTO accounts VALUES(?)');
-const profile=db.prepare('INSERT INTO identity_profiles VALUES(?,?)');
+const add=!dashboard&&db.prepare('INSERT INTO accounts VALUES(?)');
+const profile=!dashboard&&db.prepare('INSERT INTO identity_profiles VALUES(?,?)');
 const place=db.prepare('INSERT INTO mail_credentials VALUES(?,?,?,?,?,?,NULL)');
-const users=[];
 db.exec('BEGIN');
 for(let i=0;i<dimensions.accounts;i++){
-  const username='user'+i,owner=i<dimensions.active?randomUUID():'index-'+i;
-  add.run(owner);profile.run(username,owner);
-  if(i<dimensions.active)users.push({owner,username});
+  const username='user'+i,owner=users[i]?.owner??'index-'+i;
+  if(!dashboard){add.run(owner);profile.run(username,owner);}
   // Inactive rows exercise the same indexes, never content, credentials or decryption.
-  else place.run('cold-'+i,owner,'index only',randomBytes(16),randomBytes(32),i);
+  if(!users[i])place.run('cold-'+i,owner,'index only',randomBytes(16),randomBytes(32),i);
 }
 db.exec('COMMIT');
 for(const u of users){
@@ -78,9 +80,8 @@ for(const u of users)for(let i=0;i<dimensions.events;i++){
     headers:{'content-type':'text/calendar','if-none-match':'*'},stillAllowed:()=>true,limit:64*1024});
   assert.equal(response.status,201);
 }
-const origin='https://capacity.invalid';
 const files=createAccountFiles({database:join(work,'user-files.sqlite'),key:randomBytes(32),origin,
-  accounts:{current:req=>({owner:req.sessionOwner,expires:Date.now()+3600000})}});
+  accounts:dashboard?.accounts??{current:req=>({owner:req.sessionOwner,expires:Date.now()+3600000})}});
 const runKey=randomBytes(32).toString('base64url');
 const server=createServer((req,res)=>{
   async function respond(){
@@ -90,6 +91,11 @@ const server=createServer((req,res)=>{
     const url=new URL(req.url,origin);
     const send=value=>res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(value));
     if(url.pathname.startsWith('/dav/'))return dav.handle(req,res,url.pathname);
+    if(dashboard){
+      req.headers.cookie=u.cookie;
+      if(!url.pathname.startsWith('/account/')&&url.pathname!=='/records'&&url.pathname!=='/edit')
+        assert.equal(dashboard.accounts.current(req)?.owner,u.owner);
+    }
     if(url.pathname==='/inbox')return send(mail.page(u.owner));
     if(url.pathname==='/mailbox')return send(await mailboxPage(mail,u.owner,url.searchParams));
     if(url.pathname==='/calendar')return send(dav.dashboard(u.owner,'calendar'));
@@ -97,6 +103,7 @@ const server=createServer((req,res)=>{
       req.sessionOwner=u.owner;
       return files(req,res,url.pathname);
     }
+    if(dashboard)return dashboard.serve(req,res,url,u,send);
     res.writeHead(404).end();
   }
   void respond().catch(error=>{console.error(error);if(!res.headersSent)res.writeHead(500);res.end();});
@@ -125,12 +132,14 @@ process.on('message',request=>{
     const elu=performance.eventLoopUtilization(active);
     latency.disable();
     const round=n=>Number(n.toFixed(2));
+    const memory=process.memoryUsage();
     process.send({cpuMs:round((usage.user+usage.system)/1000),eventLoopBusy:round(elu.utilization),
       loopDelayP99Ms:latency.count?round(latency.percentile(99)/1e6):null,loopDelayMaxMs:latency.count?round(latency.max/1e6):null,
-      rssMiB:round(process.memoryUsage.rss()/1048576),peakMiB:round(process.resourceUsage().maxRSS/1024)});
+      heapMiB:round(memory.heapUsed/1048576),externalMiB:round(memory.external/1048576),
+      rssMiB:round(memory.rss/1048576),peakMiB:round(process.resourceUsage().maxRSS/1024)});
   }else if(request==='stop'){
     server.closeAllConnections();server.close();
-    mail.close();dav.close();credentials.close();db.close();maildb.close();
+    dashboard?.close();mail.close();dav.close();credentials.close();db.close();maildb.close();
     process.exit(0);
   }
 });
