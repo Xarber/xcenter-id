@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {Readable} from 'node:stream';
+import {handleInbox} from './mail-routes.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -130,4 +132,67 @@ test('preview parser work is shared, owner-bound, expiring, size and entry limit
   for(let i=0;i<2;i++)await read('2','a','a'.repeat(2000));
   assert.equal(count,7);
   cache.close();
+});
+
+function draftSync(store,mutation,owner='a',allowed=true,endpoint='draft-sync',method='POST'){
+  const req=Readable.from([Buffer.from(JSON.stringify(mutation))]);
+  req.headers={'content-type':'application/json','x-authnjs-request':'account-consent'};
+  req.url='/account/inbox/'+endpoint;
+  req.method=method;
+  const session={current:()=>({owner}),allowsMutation:()=>allowed,username:()=>owner,
+    mailboxSender:(account,from)=>from===account+'@mail.xcenter.it'};
+  const result={};
+  const res={writeHead(code){result.status=code;return this;},end(text){result.body=JSON.parse(text);}};
+  return handleInbox(req,res,req.url,session,store).then(()=>result);
+}
+const pendingDraft=()=>({owner:'a',operation:randomUUID(),issued:Date.now(),action:'create',subject:'Plan for tomorrow',to:'',
+  formatted:true,text:'**Keep this content in a draft**',attachment:{name:'notes.txt',content:'SGk='}});
+
+test('draft sync is owner-bound, idempotent after a lost response and never re-creates sent or deleted mail',async t=>{
+  const {store,inspect,reopen}=fixture(t);
+  const draft=pendingDraft();
+  const saved=await draftSync(store,draft);
+  assert.equal(saved.status,201);
+  assert.equal(saved.body.operation,draft.operation);
+  assert.equal(saved.body.owner,draft.owner);
+  const next=reopen();
+  assert.deepEqual(await draftSync(next,draft),saved);
+  assert.equal(next.imapList('a','Drafts').length,1);
+  assert.equal(next.imapList('a','INBOX').length,0);
+  assert.equal(next.imapList('a','Sent').length,0);
+  assert.equal((await draftSync(next,{...draft,text:'substitution'})).status,412);
+  assert.equal((await draftSync(next,{...draft,attachment:{name:'other',content:'AA=='}})).status,412);
+  assert.equal((await draftSync(next,draft,'b')).status,403);
+  const change={...pendingDraft(),action:'update',subject:'Revised',id:saved.body.id};
+  const replaced=await draftSync(next,change);
+  assert.equal(replaced.status,201);
+  assert.notEqual(replaced.body.id,saved.body.id);
+  assert.deepEqual(await draftSync(next,draft),saved);
+  assert.deepEqual(await draftSync(next,change),replaced);
+  assert.equal((await draftSync(next,{...change,operation:randomUUID()})).status,412);
+  assert.equal(next.imapList('a','Drafts').length,1);
+  assert.ok(next.saveSent('a',Buffer.from('From: a@example.invalid\r\n\r\nSent copy'),replaced.body.id));
+  assert.deepEqual(await draftSync(next,change),replaced);
+  assert.equal(next.imapList('a','Drafts').length,0);
+  assert.equal(next.imapList('a','Sent').length,1);
+  const receipts=()=>inspect.prepare('SELECT * FROM mail_draft_receipts').all();
+  assert.equal(receipts().length,2);
+  assert.ok(!JSON.stringify(receipts()).includes(draft.subject));
+  next.removeAccount('a');
+  assert.equal(receipts().length,0);
+});
+
+test('queued drafts reject invalid ownership, origin, sender, operation, dates, attachments and unsupported methods',async t=>{
+  const {store,inspect}=fixture(t);
+  const draft=pendingDraft();
+  assert.equal((await draftSync(store,draft,'a',false)).status,403);
+  assert.equal((await draftSync(store,draft,'a',true,'draft-sync','GET')).status,405);
+  for(const change of [{operation:''},{action:'delete'},{id:randomUUID()},{text:0},{from:'b@mail.xcenter.it'},
+    {subject:'line\nbreak'},{attachment:{name:'abc',content:'?'}}])
+    assert.equal((await draftSync(store,{...draft,...change})).status,422);
+  for(const issued of [Date.now()-91*86400000,Date.now()+2*86400000])
+    assert.equal((await draftSync(store,{...draft,issued})).status,412);
+  assert.equal(store.imapList('a','Drafts').length,0);
+  assert.equal((await draftSync(store,{subject:'Online',text:'Hi'},'a',true,'drafts')).status,201);
+  assert.equal(inspect.prepare('SELECT count(*) n FROM mail_draft_receipts').get().n,0);
 });

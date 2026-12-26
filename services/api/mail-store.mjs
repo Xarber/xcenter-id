@@ -2,7 +2,7 @@ import {aliasAddress,mailboxHost,maskedHost,identityDomain} from './service-doma
 import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
 import {mailFolderLabels} from './mail-folder-labels.mjs';
 import {createMailPreviewCache} from './mail-preview-cache.mjs';
-import { createCipheriv, createDecipheriv, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { simpleParser } from 'mailparser';
 import { convert } from 'html-to-text';
@@ -34,6 +34,11 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
     CREATE TABLE IF NOT EXISTS mail_folders(owner TEXT NOT NULL,name TEXT NOT NULL,PRIMARY KEY(owner,name)) STRICT;
     CREATE TABLE IF NOT EXISTS mail_subscriptions(owner TEXT NOT NULL,name TEXT NOT NULL,subscribed INTEGER NOT NULL,PRIMARY KEY(owner,name)) STRICT;
     CREATE TABLE IF NOT EXISTS mail_metadata(name TEXT PRIMARY KEY,value INTEGER NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS mail_draft_receipts(
+      owner TEXT NOT NULL,operation TEXT NOT NULL,issued INTEGER NOT NULL,proof BLOB NOT NULL,id TEXT NOT NULL,
+      PRIMARY KEY(owner,operation)
+    ) STRICT, WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS draft_receipts_by_age ON mail_draft_receipts(issued);
     INSERT OR IGNORE INTO mail_metadata VALUES('uidvalidity',CAST(strftime('%s','now') AS INTEGER));
     CREATE TABLE IF NOT EXISTS inbox_trust(id TEXT PRIMARY KEY,verified INTEGER NOT NULL,admin INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS aliases (id TEXT PRIMARY KEY, owner TEXT NOT NULL, client TEXT NOT NULL,
@@ -161,6 +166,7 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
       try{
         db.prepare('DELETE FROM mail_items WHERE id IN (SELECT id FROM inbox WHERE owner=?)').run(owner);
         db.prepare('DELETE FROM mail_folders WHERE owner=?').run(owner);
+        db.prepare('DELETE FROM mail_draft_receipts WHERE owner=?').run(owner);
         db.prepare('DELETE FROM mail_folder_labels WHERE owner=?').run(owner);
         db.prepare('DELETE FROM mail_subscriptions WHERE owner=?').run(owner);
         db.prepare('DELETE FROM inbox_trust WHERE id IN (SELECT id FROM inbox WHERE owner=?)').run(owner);
@@ -379,8 +385,23 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
         return {updated};
       }).updated;
     },
-    saveDraft(owner,raw,prior){
+    saveDraft(owner,raw,prior,pending){
       return transaction(()=>{
+        let proof;
+        if(pending){
+          const {issued,operation,from,to,subject,text,formatted,attachment}=pending;
+          const now=Date.now(),cutoff=now-90*86400000;
+          if(!Number.isSafeInteger(issued)||issued<cutoff||issued>now+86400000)return false;
+          // MIME boundaries, dates and Message-ID differ on retry. Bind the
+          // submitted fields, not those transport details. Never store a
+          // second draft body or searchable plaintext digest.
+          proof=createHmac('sha256',key).update(JSON.stringify(['mail.draft.receipt.v1',owner,operation,issued,
+            prior,from,to,subject,text,formatted,attachment?.name,attachment?.content])).digest();
+          const saved=db.prepare('SELECT proof,id FROM mail_draft_receipts WHERE owner=? AND operation=?').get(owner,operation);
+          if(saved)return proof.equals(saved.proof)?saved.id:false;
+          db.prepare('DELETE FROM mail_draft_receipts WHERE issued<?').run(cutoff);
+          if(db.prepare('SELECT count(*) n FROM mail_draft_receipts WHERE owner=?').get(owner).n>=10000)return false;
+        }
         if(prior){
           if(!db.prepare("SELECT 1 FROM inbox i JOIN mail_items m ON m.id=i.id WHERE i.owner=? AND i.id=? AND m.folder='Drafts'").get(owner,prior))return false;
           remove.run(owner,prior);
@@ -388,6 +409,8 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
         const id=deliver(owner,raw);
         if(!id)return false;
         db.prepare("UPDATE mail_items SET folder='Drafts',flags=? WHERE id=?").run(JSON.stringify(['\\Draft']),id);
+        if(pending)db.prepare('INSERT INTO mail_draft_receipts VALUES(?,?,?,?,?)')
+          .run(owner,pending.operation,pending.issued,proof,id);
         return id;
       });
     },
