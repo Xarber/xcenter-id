@@ -75,6 +75,7 @@ jobs:
           node scripts/measure-capacity.mjs --smoke
           node scripts/measure-capacity.mjs --smoke --sessions
           node scripts/measure-capacity.mjs --smoke --admin
+          node scripts/measure-capacity.mjs --smoke --transfers
       - run: npm audit --audit-level=moderate
   desktop:
     runs-on: ubuntu-latest

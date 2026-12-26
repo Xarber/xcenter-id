@@ -99,7 +99,7 @@ const server=createServer((req,res)=>{
     if(url.pathname==='/inbox')return send(mail.page(u.owner));
     if(url.pathname==='/mailbox')return send(await mailboxPage(mail,u.owner,url.searchParams));
     if(url.pathname==='/calendar')return send(dav.dashboard(u.owner,'calendar'));
-    if(url.pathname==='/account/files'){
+    if(url.pathname==='/account/files'||url.pathname.startsWith('/account/files/')){
       req.sessionOwner=u.owner;
       return files(req,res,url.pathname);
     }

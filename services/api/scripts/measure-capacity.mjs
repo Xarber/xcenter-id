@@ -18,9 +18,11 @@ const only=args.filter(a=>!a.startsWith('--'));
 const accountCases=['profile','devices','switcher','activity','apps','records','edit','dashboard'];
 const cases=['dav','report','calendar','inbox','mailbox','search','files','write','mixed',...accountCases];
 const admin=args.includes('--admin');
-const sessionMode=admin||args.includes('--sessions')||only.some(name=>accountCases.includes(name));
-if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin','--check'].includes(a)))
-  throw Error('Use --check, --smoke, --stress, --sessions, --admin, --soak or --endurance and optional scenarios '+cases.join(', '));
+const transfers=args.includes('--transfers');
+if(transfers&&args.some(a=>a!=='--transfers'&&a!=='--smoke'))throw Error('Use --transfers alone or with --smoke.');
+const sessionMode=transfers||admin||args.includes('--sessions')||only.some(name=>accountCases.includes(name));
+if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin','--transfers','--check'].includes(a)))
+  throw Error('Use --check, --smoke, --stress, --sessions, --admin, --transfers, --soak or --endurance and optional scenarios '+cases.join(', '));
 if(check&&(smoke||admin||endurance||only.length))throw Error('Use --check with a complete series, optionally --sessions or --stress.');
 const budgets=JSON.parse(readFileSync(new URL('../../../config/performance-budgets.json',import.meta.url),'utf8')).api.isolatedCapacity;
 if(endurance&&(only.length!==1||['write','mixed'].includes(only[0])))throw Error('Choose a single non-growing workload such as dashboard for --endurance.');
@@ -140,6 +142,10 @@ try{
     if(result.rssMiB>budgets.maxResidentMiB)throw Error('Fixture memory limit reached.');
     if(result.errors)process.exitCode=1;
   }
+  if(transfers){
+    const {measureTransfers}=await import('./transfer-capacity.mjs');
+    await measureTransfers({root,runKey,signal,small:smoke,meta,maxResidentMiB:budgets.maxResidentMiB});
+  }
   if(admin){
     // Measure both search time and the cost to an unrelated signed-in user
     // during the search. No fixed production URL or admin access is used.
@@ -172,7 +178,7 @@ try{
       console.error(result.name,result.elapsedMs,'ms',result.concurrentReads,'reads max',result.maxReadMs);
     }
   }
-  for(const name of (only.length?only:admin?[]:sessionMode?accountCases:cases.filter(name=>!accountCases.includes(name)))){
+  for(const name of (only.length?only:admin||transfers?[]:sessionMode?accountCases:cases.filter(name=>!accountCases.includes(name)))){
     await run(name,4,dimensions.active,false);
     for(const level of endurance?Array(10).fill(64):smoke?[1,8]:args.includes('--stress')?[1,8,32,64,128]:[1,8,32]){
       const size=smoke?16:Math.max(level*4,['mailbox','search','report','dav'].includes(name)?128:256);
