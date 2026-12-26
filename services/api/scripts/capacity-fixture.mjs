@@ -73,7 +73,10 @@ for(const u of users)for(let i=0;i<dimensions.messages;i++){
   assert.ok(mail.notice(u.owner,Buffer.from(message),{verified:true}));
 }
 const dav=createHostedDav({database,key:randomBytes(32)});
-for(const u of users)for(let i=0;i<dimensions.events;i++){
+if(process.argv[4]==='directory'){
+  const {fillDirectories}=await import('./directory-capacity.mjs');
+  dimensions.directorySize=await fillDirectories(dav,users,small);
+}else for(const u of users)for(let i=0;i<dimensions.events;i++){
   const body=['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:'+i,'SUMMARY:'+u.username+' appointment '+i,
     'DTSTART:20270101T120000Z','DTEND:20270101T123000Z','END:VEVENT','END:VCALENDAR',''].join('\r\n');
   const response=await dav.transport({owner:u.owner,kind:'caldav'},{name:i+'.ics',method:'PUT',body,
@@ -98,7 +101,7 @@ const server=createServer((req,res)=>{
     }
     if(url.pathname==='/inbox')return send(mail.page(u.owner));
     if(url.pathname==='/mailbox')return send(await mailboxPage(mail,u.owner,url.searchParams));
-    if(url.pathname==='/calendar')return send(dav.dashboard(u.owner,'calendar'));
+    if(url.pathname==='/calendar'||url.pathname==='/contacts')return send(dav.dashboard(u.owner,url.pathname.slice(1)));
     if(url.pathname==='/account/files'||url.pathname.startsWith('/account/files/')){
       req.sessionOwner=u.owner;
       return files(req,res,url.pathname);
