@@ -42,6 +42,10 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 
 **AUTHN-369 · Queued · Offline downloads in temporary WebKit sessions · 26 December.** In macOS WebKit, saving three photos passed with persistent storage but stalled in a nonpersistent store. Handle failed Blob writes in `offline-music.web.ts`, settle every bulk progress indicator, and test a bounded encrypted binary fallback or explicit unavailable state. Retest both modes, device storage limits and reconnect. [Evidence](reports/queue-2026-12-25.md#build-70-handoff-and-webkit-storage)
 
+**AUTHN-370 · Queued · Authorization loading screen · 26 December.** Show an authorization skeleton from the first frame when linking an app, signing back in or requesting more permissions. Never flash the account home page. If the skeleton cannot render yet, show a dimmed screen with a labeled activity indicator. Check cold and warm starts on slow connections.
+
+**AUTHN-371 · Queued · Return to the app after cancellation · 26 December.** Cancel should return the user to the requesting app with a canceled result. If automatic return is unavailable, show “Authorization canceled” and a “Return to app” button when there is a validated destination. Verify the app stops waiting and no new permissions are granted.
+
 ## Other acceptance dependencies
 
 - **AUTHN-004–005 / 311–316 / 333 / 341 · In Progress.** Portal, distribution, SDK, signing and deployment checks depend on verified artifacts and release readiness. Check matching source, supported installation paths, icon modes, screenshots, handshakes and rollback. Pair every desktop or mobile build with same-revision production. No release from testing.

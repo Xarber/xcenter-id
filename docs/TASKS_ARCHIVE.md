@@ -9957,3 +9957,10 @@ Prepare a paired web, desktop, native and OTA update for day-view reminders, dis
 ### 26 December · AUTHN-368 and AUTHN-369 · Build 70 handoff
 
 The user requested saving work and starting builds before pausing. [PR 24](https://github.com/Xarber/xcenter-id/pull/24) merged at `3f95552` and triggered [build 70](https://github.com/Xarber/xcenter-id/actions/runs/51934296527). The day view places Reminders above Events. The [handoff](reports/queue-2026-12-25.md#build-70-handoff-and-webkit-storage) records the remaining release and WebKit work. No live switch from 1.14.0.
+
+### 26 December · AUTHN-370 and AUTHN-371 · App authorization transitions
+
+Queued in request order at normal priority for the next implementation run. No implementation or runtime verification yet.
+
+- **AUTHN-370.** The user sees Home briefly before app authorization. Check the initial route and session restoration with a delayed response. Prefer a skeleton matching the consent screen from the first frame, with a dimmed loading indicator as fallback. Cover linking, returning sign-in and additional permissions.
+- **AUTHN-371.** Cancel currently leaves the user on a canceled screen. Return automatically to the initiating app and deliver cancellation exactly once. Preserve the request state and use only a validated callback or the original session’s completion channel. If automatic return fails, offer “Authorization canceled” with “Return to app” when safe. Verify the app leaves its waiting state without issuing credentials or changing existing grants. Cover browser and native flows, including requests without a callback.
