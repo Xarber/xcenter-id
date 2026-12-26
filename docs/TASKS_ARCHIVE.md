@@ -9897,3 +9897,7 @@ The simulator recovered, then the job history request failed twice before signin
 
 - **AUTHN-365 · In Progress.** `1843e68` adds legacy sync depth compatibility after a reproduced 400 in the loopback client. All 38 targeted DAV cases and two-way Calendar and Contacts requests from ephemeral macOS Foundation sessions passed. The iPhone still needs its own post-deployment check. See [the queue report](reports/queue-2026-12-25.md).
 - **AUTHN-317 / 353 / 364 · In Progress.** One feature per skipped version is considered before adding more highlights. Recent changelog titles, fixes and fallback summaries follow the account language. The earlier build remains an unreleased candidate pending its successor.
+
+### 26 December 2026 · Build 68 and follow-through
+
+AUTHN-364 and 365 remain in progress. [PR 22](https://github.com/Xarber/xcenter-id/pull/22) integrated localized release notes `3ab298b` and `b5a6905` at `f58f83c`. Linux tests, verified signed web staging, offline dashboard checks and rollback rehearsal passed. AUTHN-366 passed isolated budgets on the release revision. See the [integration notes](reports/queue-2026-12-25.md#26-december--1140-integration-and-deployment-rehearsal). The follow-up request prioritizes all open work, especially AUTHN-178/348 (trusted protection), 317/343–346/353 (offline parity) and 340/348/352 (OTA validation). Work on the next changes on testing while retaining the signed release boundary.

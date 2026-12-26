@@ -10,7 +10,7 @@ Updated 26 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 **AUTHN-364 · Release 1.13.0 / build 67 · Failed.** [PR #21](https://github.com/Xarber/xcenter-id/pull/21) merged as `c119b53`. [Run 51385776380](https://github.com/Xarber/xcenter-id/actions/runs/51385776380) recovered the simulator on attempt 6. All installer producers succeeded. The job-history query returned 502 before signing on attempts 6 and 7. The corrected [pagination](RELEASES.md#retrieving-job-history-for-a-partial-retry) in `fa9e307` requires a new release revision. No partial cutover or installer publication.
 
-**AUTHN-364 · Replacement 1.14.0 / build 68 · In Progress.** [Candidate checks](reports/queue-2026-12-25.md#26-december--replacement-candidate-1140-build-68). Re-run the Linux suite with the existing verification target and the PDF test in the actual production target. Source checks precede any build-triggering promotion. No cutover from the failed run.
+**AUTHN-364 · Replacement 1.14.0 / build 68 · In Progress.** [PR 22](https://github.com/Xarber/xcenter-id/pull/22) merged at `f58f83c`. [Production workflow](https://github.com/Xarber/xcenter-id/actions/runs/51909015574). [Linux verification, staged rollback and browser checks](reports/queue-2026-12-25.md#26-december--1140-integration-and-deployment-rehearsal) passed. Keep the prior site until installer validation.
 
 ## Work in progress
 
@@ -28,13 +28,13 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 | AUTHN-361 | Implemented · 1f90d72. Old 1.11.0 worker reproduced. The updated installer passed two-tab upgrade, draft preservation and offline navigation in Chrome. | Verify Settings, installed Safari and next matching signed web deployment. |
 | AUTHN-362 | Implemented · a1f30d7 and SDK 6f84257. Tracked-item grants moved into Permissions. Server, SDK, dashboard checks and responsive Chrome toggles passed. | Check installed native switches, offline read-only state and deployed consent. |
 | AUTHN-363 | Implemented · [Contacts and Calendar](DAV.md#contacts), d268983, 20f99c7, 6efcbb7 and SDK 4ca272b. Compact list → card → Edit, labelled fields, photos and event details. Hosted round trips and responsive Chrome checks passed. | Verify native stack gestures, photo picker, display alarms and external Apple client sync on an installed build. |
-| AUTHN-364 | In Progress · [Staging](reports/queue-2026-12-25.md#26-december--retry-readiness), `563f77b`, `074c9e4`, `6448904`, `fa9e307`. Isolated web/API and signed Mac app startup verified. Reconciled main into testing at `8960b71` with no tree changes. | Run quality checks and prepare a replacement after independent work. Rebuild, sign, verify installers, stage the matching API/web, activate and check both feeds. |
+| AUTHN-364 | In Progress · Source checks passed, new Linux runtime passed 305/305 API checks and the staged release reopened all seven database copies with both versions. | Verify installer matrix, then switch web/API, verify rollback readiness and activate the matching desktop and mobile feeds. |
 
 ## Queued fixes
 
 - **AUTHN-365 · In Progress · iPhone CalDAV stays inactive.** The account validates with no enable control or calendar group. `6e0b926`, `ebb73eb`, `aa26707` separate the principal, home and writable calendar, advertise at the issuer root and persist collection preferences. `1843e68` also accepts the older Depth-only sync request. All 38 focused checks and a synthetic macOS Foundation two-way sync exercise passed. The earlier live trace saw only operator probes. Confirm discovery, an empty calendar and two-way event sync on the iPhone after cutover.
 
-- **AUTHN-366 · In Progress · Capacity and performance.** [Tests and results](reports/capacity-2026-12-26.md). `48a142c` passed 27 isolated budgets, 14,400 requests and eleven constrained Linux smoke suites without errors. Mixed p95 improved from 2,898 to 32 ms at concurrency 32. Directory, PIN and storage improvements in `7d4ffab`, `e7fa0b2`, `8af7a10`, `d104df8`. Permissions outside the first 200 apps and current icons `4a97c7a`, `c767871`. Seven database copies opened on both candidate and rollback. Validate the final release under isolated load, never against live accounts.
+- **AUTHN-366 · Verified in isolation · Capacity.** [Results](reports/capacity-2026-12-26.md#final-signed-candidate--f58f83c). Final `f58f83c` passed 27 budgets and 14,400 requests. Linux smoke runs passed 68 constrained cases with zero errors. Mixed p95 improved from 2,898 to 32 ms at concurrency 32. Keep production monitoring separate from isolated capacity estimates.
 
 ## Other acceptance dependencies
 
