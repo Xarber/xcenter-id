@@ -32,6 +32,7 @@ X-Center ID is a passkey-first identity and consent service with an Expo account
 - [Storage defaults](STORAGE_DEFAULTS.md) explains inherited quotas, manual overrides and administrator endpoints.
 
 - [Branding](BRANDING.md) describes the original identity-card icon.
+- [Monitoring](operations/MONITORING.md), [incidents](operations/INCIDENTS.md) and [database recovery](operations/DISASTER_RECOVERY.md) cover appliance checks and restore verification.
 - [Active tasks](ACTIVE_TASKS.md) records current work and pending verification.
 - [Publication review](reports/REPOSITORY_PUBLICATION_2026-11-19.md) records the historical cleanup, artifact audit and visibility status.
 - [UADS verification baseline](UADS_REQUIREMENTS.md) describes the current manifest and quality checks.

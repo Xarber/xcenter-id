@@ -182,6 +182,21 @@ printf '%s\n' "$expected"
 
 echo "Databases to back up: $count"
 
+# Include uncheckpointed SQLite pages. A large snapshot must not consume
+# the service reserve when the inventory grows beyond yesterday's size.
+estimate=0
+while IFS= read -r file; do
+  for source in "$state/$file" "$state/$file-wal"; do
+    test ! -L "$source" || fail "Unexpected database link."
+    if test -f "$source"; then
+      bytes="$(stat -c %s -- "$source")"
+      estimate=$((estimate + (bytes+1023)/1024))
+    fi
+  done
+done <<< "$expected"
+test "$disk" -ge "$((2097152 + estimate))" ||
+  fail "Insufficient headroom for database inventory and recovery reserve."
+
 echo "=== CREATE ISOLATED SNAPSHOT STAGING DIRECTORY ==="
 
 name="snapshot-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -288,6 +303,14 @@ created_utc=$(date -u +%FT%TZ)
 databases=$count
 quick_check=passed
 RECEIPT
+
+# Keep format=1 for preflight readers. These checksums detect accidental
+# corruption. The receipt is not a trusted signature for external archives.
+while IFS= read -r file; do
+  digest="$(sha256sum -- "$output/$file" | cut -d' ' -f1)"
+  [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || fail "Could not checksum snapshot."
+  printf 'sha256.%s=%s\n' "$file" "$digest" >> "$output/backup-receipt.txt"
+done <<< "$expected"
 
 chown 1000:1000 "$output/backup-receipt.txt"
 chmod 0600 "$output/backup-receipt.txt"

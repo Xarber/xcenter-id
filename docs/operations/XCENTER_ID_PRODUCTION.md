@@ -430,7 +430,7 @@ Remaining limitations:
 - Historical Antigravity and NVIDIA contribution reviews remain
   deferred by user request.
 - Appliance root storage remains critically low.
-- Automatic backup timer scheduling requires attention.
+- The automatic backup timer was subsequently verified on 26 December. See [recovery evidence](INCIDENTS.md).
 
 ## Protected CI readiness
 

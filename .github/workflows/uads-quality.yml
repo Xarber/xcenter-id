@@ -114,6 +114,8 @@ jobs:
           python3 scripts/nightly-distribution.test.py
           python3 scripts/generate-altsource.test.py
           python3 deploy/xcenter/production-cutover.test.py
+          python3 deploy/xcenter/backup/verify-snapshot.test.py
+          bash -n deploy/xcenter/backup/xcenter-id-backup
           python3 apps/dashboard/scripts/verify-mobile-signing-revision.test.py
           bash -n scripts/publish-nightly.sh
           bash -n scripts/plan-production-deployment.sh
