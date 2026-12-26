@@ -233,3 +233,9 @@ The native browser target is either absent for a device review or an exact accou
 ## 26 December · Authorization lookups
 
 Reviewed the installed opaque token format, the adapter, device approvals and grant joins. The original table above describes pre-migration databases. New stores and staged replacements protect identifiers used for token, interaction and session lookups, secondary UIDs and pairing codes via a model- and field-specific keyed index. Public client IDs and internal grant references remain direct. Expiry and consumption timestamps remain visible. Tests cover compatibility, incorrect keys, corrupted indexes, replay rejection, revocation and failure before promotion. On a network-isolated copy of a verified appliance snapshot the staging tool reopened and compared every row and passed SQLite integrity and foreign-key checks. The snapshot digest was unchanged. No live authorization data was rewritten.
+
+## 26 December · Transient content
+
+The HTTP redirect and TLS proxy now suppress access logs. Both avoid persistent request and response spool files under the [appliance configuration](../operations/XCENTER_ID_PRODUCTION.md#private-proxy-traffic). Checked the current API error sites in the account service and mail listeners. They use event names and failure classes or codes rather than raw request bodies. This does not cover every library, historic log, upstream provider or machine-level crash dump.
+
+Photo, audio and video tools still require transient decrypted input files in private temporary directories. The staged API has a read-only root, a 512 MiB private scratch tmpfs, no container swap and cleanup after conversions. Keep these controls for cutover. The older live instance does not inherit the stage configuration. Do not describe the whole host as swap-free or default server-side encryption as end-to-end protection.
