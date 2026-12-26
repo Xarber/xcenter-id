@@ -577,7 +577,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
       }
       if(res.destroyed||res.writableEnded)return;
       if(accounts.current(req)?.owner!==session.owner)return res.writeHead(401).end();
-      res.writeHead(200,{'Content-Type':'application/json'}).end('{"items":'+data+'}');
+      res.writeHead(200,{'Content-Type':'application/json'}).end('{"owner":'+JSON.stringify(session.owner)+',"items":'+data+'}');
     }catch(error){
       if(!res.destroyed&&!res.headersSent)res.writeHead(error instanceof DirectoryBusy?429:503,{'Retry-After':'2'}).end();
     }

@@ -82,7 +82,7 @@ export function editDirectoryBody(kind,input,original='',photo){
     patchContactFields(fields,input,put,fields.some(line=>/^VERSION:4\.0$/i.test(line)),photo,defaultName);
     put('REV',now);
   }else if(task){
-    patchReminder(fields,input,original,put,now,validDay,validTime);
+    patchReminder(input,original,put,now,validDay,validTime);
   }else{
     const editTime=!original||input.start!==undefined||input.end!==undefined;
     const rules=fields.filter(line=>/^RRULE[;:]/i.test(line));

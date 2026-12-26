@@ -77,7 +77,7 @@ export function reminderSummary(body){
   };
 }
 
-export function patchReminder(fields,input,original,put,now,validDay,validTime){
+export function patchReminder(input,original,put,now,validDay,validTime){
   const before=original?reminderSummary(original):undefined;
   if(original&&(!before||before.readOnly)||input.location!==undefined)throw Error('Use a CalDAV client to edit this task');
   if(input.due!==undefined){

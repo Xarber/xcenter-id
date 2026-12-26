@@ -10,7 +10,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {openRegistry} from './registry.mjs';
 
-test('admin callback approval allows only the confirmed owner to obtain credentials and skips DNS',async()=>{
+test('admin callback approval allows only the confirmed owner to obtain credentials and skips DNS',async t=>{
   const origin='https://id.example.test';
   const data=mkdtempSync(join(tmpdir(),'xcenter-callback-activation-'));
   const config=join(data,'config.json');
@@ -58,6 +58,31 @@ test('admin callback approval allows only the confirmed owner to obtain credenti
     const result=await reset({user:'owner'});
     assert.equal(result.status,200);
     assert.equal((await result.json()).ok,true);
+    await t.test('the signed-in dashboard exchanges isolated calendar tasks on the public dispatcher',async()=>{
+      const path='/account/reminders';
+      const operation='53540e5f-c336-4cea-bb9e-45c38b70428f';
+      const body={action:'create',owner:'owner',operation,title:'Deliver prints',due:'20261227'};
+      const save=(value,options)=>send(path,{method:'POST',user:'owner',headers:{'Content-Type':'application/json'},body:value,...options});
+      assert.equal((await send(path)).status,401);
+      assert.equal((await save(body,{intent:'developer-portal'})).status,403);
+      assert.equal((await save(body,{user:'other'})).status,403);
+      const response=await save(body);
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      const created=await response.json(),[entry]=created.items;
+      assert.equal(created.owner,'owner');
+      assert.equal(entry.id,operation+'.ics');
+      assert.equal(entry.title,body.title);
+      assert.deepEqual(await (await save(body)).json(),created);
+      const update={action:'update',id:entry.id,tag:entry.tag,completed:true};
+      const current=await (await save(update)).json();
+      assert.equal(current.items[0].completed,true);
+      assert.equal((await save(update)).status,412);
+      assert.deepEqual(await (await send(path,{user:'other'})).json(),{owner:'other',items:[]});
+      assert.deepEqual(await (await send('/account/calendar',{user:'owner'})).json(),{owner:'owner',items:[]});
+      const removed=await save({action:'delete',id:entry.id,tag:current.items[0].tag});
+      assert.deepEqual(await removed.json(),{owner:'owner',items:[]});
+    });
     const approve=app=>send('/account/admin/apps',{user:'admin',method:'POST',
       body:{type:'callback',id:app.id,verified:true,callbacks:[app.callback]}});
     const claim=(app,user)=>send('/account/developer/apps/'+app.id+'/verify',{user,method:'POST',intent:'developer-portal'});
