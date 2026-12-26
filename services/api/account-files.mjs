@@ -154,6 +154,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   const pendingTransferForFolder = db.prepare('SELECT 1 FROM file_transfers WHERE owner=? AND folder=? AND committed=0 LIMIT 1');
   const linkFile = db.prepare('INSERT INTO user_file_folders VALUES (?,?)');
   const select = db.prepare('SELECT * FROM user_files WHERE owner=? AND id=?');
+  const currentCopy=db.prepare(`SELECT f.size,l.folder FROM user_files f
+    LEFT JOIN user_file_folders l ON l.file=f.id WHERE f.owner=? AND f.id=?`);
   const count = db.prepare('SELECT total(max(1,size)) AS bytes,count(*) AS total FROM user_files WHERE owner=?');
   const insert = db.prepare('INSERT INTO user_files VALUES (?,?,?,?,?)');
   const remove = db.prepare('DELETE FROM user_files WHERE owner=? AND id=?');
@@ -1368,6 +1370,40 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       const lock=secure.lock(owner,row.id);
       const kind=folderKindOf(owner,row.id);
       return {...unpack(row,false),...(kind?{kind}:{}),...(lock?{secure:true,method:lock.method,...(lock.hidden_key?{hidden:true}:{})}:{})};
+    }
+    if(path==='/account/files/offline-leases'){
+      // Dashboard-only. Never inherit a folder unlock when extending a copy.
+      if(delegated||mount||finderView||req.method!=='POST'||!(accounts.allowsMutation?.(req)??req.headers.origin===origin)||
+          req.headers['x-authnjs-request']!=='account-consent')
+        return json(res,403,{error:'Use the account dashboard.'});
+      let input;
+      try{input=await readInput(req,4096);}
+      catch(error){if(!error.status)throw error;return json(res,error.status,{error:error.message});}
+      const {ids}=input??{};
+      if(input?.owner!==owner||!Array.isArray(ids)||ids.length===0||ids.length>64||new Set(ids).size!==ids.length||
+          ids.some(id=>typeof id!=='string'||!fileId.test(id)))
+        return json(res,400,{error:'Invalid offline file selection.'});
+      const session=accounts.current(req);
+      if(!session||session.owner!==owner||session.hash!==identity.hash||
+          !Number.isSafeInteger(session.expires)||session.expires<=Date.now())
+        return json(res,403,{error:'Sign in again.'});
+      // One synchronous snapshot. Reuse ancestor checks across siblings. Do
+      // not read file bytes or repair an index on this background path.
+      const parents=new Map();
+      const items=ids.map(id=>{
+        const row=currentCopy.get(owner,id);
+        if(!row)return {id,available:false};
+        const {folder,size}=row;
+        if(!parents.has(folder)){
+          const chain=ancestry(owner,folder);
+          parents.set(folder,chain&&!chain.some(node=>secure.lock(owner,node))
+            ?folderKindOf(owner,folder)==='music'?'music':'file':null);
+        }
+        const storage=parents.get(folder);
+        if(!storage)return {id,available:false};
+        return {id,available:true,storage,folder,size,sha256:digests.peek({owner,id,size})};
+      });
+      return json(res,200,{owner,leaseExpiresAt:session.expires,items});
     }
     const secureAction=/^\/account\/files\/secure\/(enroll|configure|reveal|unlock|options|hide|unhide|pin|leave|lock|reset)$/.exec(path)?.[1];
     if(secureAction){

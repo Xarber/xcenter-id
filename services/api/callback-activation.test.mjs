@@ -58,6 +58,35 @@ test('admin callback approval allows only the confirmed owner to obtain credenti
     const result=await reset({user:'owner'});
     assert.equal(result.status,200);
     assert.equal((await result.json()).ok,true);
+    await t.test('the account dispatcher rechecks private saved files without extending grants to apps',async()=>{
+      const payload=Buffer.from('Saved while connected');
+      const headers={'content-type':'application/json'};
+      const created=await send('/account/files',{user:'owner',method:'POST',headers,
+        body:{name:'Example.txt',content:payload.toString('base64')}});
+      assert.equal(created.status,201);
+      const {id}=await created.json();
+      const path='/account/files/offline-leases';
+      const renew=options=>send(path,{method:'POST',headers,body:{owner:'owner',ids:[id]},...options});
+      assert.equal((await renew({})).status,401);
+      assert.equal((await renew({user:'other'})).status,400);
+      assert.equal((await renew({user:'owner',intent:'developer-portal'})).status,403);
+      // A file saved for offline use has first had its descriptor checked.
+      // This route must work before the directory has ever been listed.
+      const descriptor=await send('/account/files/'+id+'?offlineDescriptor=2',{user:'owner'});
+      assert.equal(descriptor.status,200);
+      const entry=await descriptor.json();
+      assert.equal(entry.sha256,createHash('sha256').update(payload).digest('hex'));
+      const res=await renew({user:'owner'});
+      assert.equal(res.status,200);
+      assert.equal(res.headers.get('cache-control'),'no-store');
+      const current=await res.json();
+      assert.equal(current.owner,'owner');
+      assert.ok(current.leaseExpiresAt>Date.now());
+      assert.deepEqual(current.items,[{id,available:true,folder:null,storage:'file',size:payload.length,
+        sha256:createHash('sha256').update(payload).digest('hex')}]);
+      assert.notEqual((await send('/v1/files/offline-leases',{user:'owner',method:'POST',headers,
+        body:{owner:'owner',ids:[id]}})).status,200);
+    });
     await t.test('the signed-in dashboard exchanges isolated calendar tasks on the public dispatcher',async()=>{
       const path='/account/reminders';
       const operation='53540e5f-c336-4cea-bb9e-45c38b70428f';
