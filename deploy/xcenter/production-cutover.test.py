@@ -20,6 +20,12 @@ class StaticAssetTests(unittest.TestCase):
         limit = 'limit_req zone=xcenter_id_web_assets_per_ip'
         (route, location), = [(pattern, body) for pattern, body in routes if limit in body]
         self.assertEqual(source.count(limit), 1)
+        self.assertEqual(source.count('gzip on;'), 1)
+        self.assertIn('gzip on;', location)
+        self.assertIn('gzip_vary on;', location)
+        self.assertIn('gzip_min_length 1024;', location)
+        self.assertIn('text/javascript', location)
+        self.assertNotIn('application/json', location)
         budget = re.search(r'burst=(\d+) delay=(\d+);', location)
         self.assertIsNotNone(budget)
         burst, delay = map(int, budget.groups())

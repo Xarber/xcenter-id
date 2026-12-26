@@ -467,6 +467,8 @@ Keep the public asset location in `deploy/xcenter/id.xcenter.it.conf` on the sam
 
 A fresh browser requests the entire offline shell in one batch. The 1.12.0 worker fetches 53 entries. A single HTTP 429 rejects the entire cache installation. Public GET and HEAD requests under `/_expo/` and `/assets/` have a separate paced budget. They carry neither cookies nor authorization to the API. Account, update and file transfer limits stay independent. Review the burst allowance against the actual signed export as the number of assets grows.
 
+The same public location uses [gzip content negotiation](https://nginx.org/en/docs/http/ngx_http_gzip_module.html) for compressible assets of at least 1 KiB. Keep it scoped to these public paths. A client sending `Accept-Encoding: gzip` should receive `Content-Encoding: gzip` and `Vary: Accept-Encoding` on a large JavaScript asset. A client sending `gzip;q=0` must get the original. Compare the SHA-256 of both decoded responses with the signed asset. Never enable this rule for private responses.
+
 Check both browser states after deploying. In an empty profile, load the public version history, wait for an active worker and reload while offline. For an existing installation, the previous worker can continue serving open tabs while the new worker waits. Close every window and tab for the site, including the installed web app, and reopen it. The active cache and version should advance without deleting site data. The Electron desktop app and mobile apps have separate update feeds.
 
 ### Backup when the system disk is full
