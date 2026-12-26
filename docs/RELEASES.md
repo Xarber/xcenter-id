@@ -267,3 +267,20 @@ Production exports embed the source revision in the public HTML. Settings displa
 The worker downloads the public shell and assets without credentials or redirects, bypasses the HTTP cache and checks each SHA-256 against the export before taking control. Partial downloads and mixed-version responses fail installation. The incumbent continues serving its cache. A successful update takes effect on the next navigation even if another tab stays open. Open editors keep their memory. A notice offers an explicit reload with release highlights. The immediately preceding public cache can supply hash-named chunks to older tabs. Account responses, credential-bearing requests and authentication navigations remain outside this cache. The hash check detects mixed exports. Release authenticity still comes from signed staging and the HTTPS origin.
 
 For a client still running the old waiting-worker logic, close all tabs and standalone windows for the site before reopening, or open the homepage with a version query. Clearing site data can discard offline work and is unnecessary.
+
+### Activating the signed desktop feed on X-Center
+
+For a successful full main release, start with the authenticated installer preflight. Use the exact `candidate.json` it checked, record that file’s SHA-256, verify the canonical dashboard receipt with all producer attempts and keep the two manifest files byte for byte. The web/API cutover and the update feed are separate. A stable desktop update may follow only after the new public revision and its API passed smoke checks.
+
+The operator keeps a root-owned, non-writable release tree under the existing appliance release directory for that revision. Place the verified web tree in `stage/web`, and the verified `candidate.json`, `receipt.json`, `manifest.json` and `manifest.sig` in `proof`. Use a trusted operator checkout and the existing desktop feed directory. Under the same production file lock, run:
+
+```sh
+flock -xn /run/lock/xcenter-id-production.lock node deploy/xcenter/activate-desktop-update-cli.mjs \
+  --activate "$REVISION" "$RUN" "$ATTEMPT" "$MATRIX_SHA256" "$PREVIOUS_FEED_DIGEST"
+```
+
+Derive the previous digest from the verified live manifest. The CLI checks the data mount, ownership, explicit matrix approval, producer identity and TLS virtual host revision, then uses the desktop client's pinned public key. It never needs a private key. The publisher checks protocols, all signed assets and release order, preserves the prior immutable release and atomically replaces the pointer. A retry resumes an already published identical release. Unknown files, a changed current digest or invalid signatures require inspection. A later bad release needs a fresh signed release with a higher sequence for clients that already accepted it.
+
+After activation check the public feed, its signature and every referenced file with the live comparison procedure above. Recheck installed desktop activation, offline reopening and rollback independently. A successful feed verification cannot establish client-side activation.
+
+On 26 December 2026 a network-isolated, unprivileged rehearsal on the appliance used a disposable copy of the previous desktop feed. It rejected a stale digest and applied the real `c119b53` dashboard twice, verifying 56 assets each time. The live pointer was unchanged by this rehearsal.

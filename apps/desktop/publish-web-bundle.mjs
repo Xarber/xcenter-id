@@ -21,6 +21,7 @@ import {
   sha256,
   compareBundleVersions,
   compareBundleReleases,
+  compatibleBundle,
   validateReleaseSequence,
   verifyBundleManifest,
   verifyBundleAsset
@@ -304,7 +305,45 @@ function allocateSequence(version,entries){
   return validateReleaseSequence(sequence);
 }
 
-export async function publishWebBundle({
+export async function publishWebBundle(options){
+  return publish(options,null);
+}
+
+// A CI-signed bundle must reach the feed byte for byte. The caller supplies
+// the expected identity from the verified release matrix, not the manifest.
+export async function activateSignedWebBundle({
+  root,exportRoot,publicKey,compatibility,digest,previousDigest,
+  version,revision,sequence,manifestBytes,signature
+}){
+  if(!Buffer.isBuffer(manifestBytes)||manifestBytes.length>bundleLimits.manifestBytes||
+     !Buffer.isBuffer(signature)||signature.length!==64||
+     !validDigest(digest)||!(previousDigest===null||validDigest(previousDigest)))
+    throw new Error('Invalid signed activation input');
+
+  manifestBytes=Buffer.from(manifestBytes);
+  signature=Buffer.from(signature);
+  const manifest=verifyBundleManifest({manifestBytes,signature,publicKey});
+  if(sha256(manifestBytes)!==digest||manifest.revision!==revision||
+     manifest.version!==version||manifest.sequence!==sequence||
+     !compatibleBundle(manifest,compatibility))
+    throw new Error('Signed dashboard does not match approved release');
+
+  return publish({root,exportRoot,publicKey,version,requestedSequence:sequence},
+    {manifest,manifestBytes,signature,digest,previousDigest});
+}
+
+async function replaceCurrent(current,manifestBytes){
+  const next=join(current,'.manifest-'+randomUUID());
+  try{
+    await writeNew(next,manifestBytes);
+    await rename(next,join(current,'manifest.json'));
+    await syncDirectory(current);
+  }finally{
+    await rm(next,{force:true});
+  }
+}
+
+async function publish({
   root,
   exportRoot,
   version,
@@ -313,7 +352,7 @@ export async function publishWebBundle({
   privateKey,
   publicKey,
   requestedSequence
-}){
+},signed){
   root=resolve(root);
   exportRoot=resolve(exportRoot);
 
@@ -352,7 +391,6 @@ export async function publishWebBundle({
   }
 
   let staging=null;
-  let temporaryPointer=null;
 
   try{
     const releases=join(root,'releases');
@@ -366,7 +404,25 @@ export async function publishWebBundle({
       publicKey
     );
 
-    await readCurrent(current,entries);
+    const active=await readCurrent(current,entries);
+
+    if(signed){
+      const previous=active?.digest??null;
+      if(previous!==signed.previousDigest&&previous!==signed.digest)
+        throw new Error('Desktop feed changed after approval');
+      const latest=entries[0];
+      if(latest?.digest===signed.digest){
+        // Interrupted after the durable release rename, or already live.
+        const existing=await inspectPublishedRelease({
+          directory:latest.directory,digest:latest.digest,publicKey
+        });
+        if(!existing.manifestBytes.equals(signed.manifestBytes)||
+           !existing.signature.equals(signed.signature))
+          throw new Error('Published release differs from signed input');
+        if(previous!==signed.digest)await replaceCurrent(current,existing.manifestBytes);
+        return existing;
+      }
+    }
 
     // Allocate from the entire signed inventory,
     // including complete releases left behind by a
@@ -384,7 +440,7 @@ export async function publishWebBundle({
         'Requested publication sequence is not monotonic'
       );
 
-    const manifest=await buildBundleManifest(
+    const manifest=signed?.manifest??await buildBundleManifest(
       exportRoot,
       {
         version,
@@ -397,7 +453,7 @@ export async function publishWebBundle({
     const {
       manifestBytes,
       signature
-    }=signBundleManifest(
+    }=signed??signBundleManifest(
       manifest,
       privateKey
     );
@@ -491,24 +547,7 @@ export async function publishWebBundle({
 
     // The complete immutable release exists before
     // any client can discover it through "current".
-    temporaryPointer=join(
-      current,
-      '.manifest-'+randomUUID()
-    );
-
-    await writeNew(
-      temporaryPointer,
-      manifestBytes
-    );
-
-    await rename(
-      temporaryPointer,
-      join(current,'manifest.json')
-    );
-
-    temporaryPointer=null;
-
-    await syncDirectory(current);
+    await replaceCurrent(current,manifestBytes);
 
     return published;
   }finally{
@@ -518,9 +557,6 @@ export async function publishWebBundle({
           recursive:true,
           force:true
         });
-
-      if(temporaryPointer)
-        await rm(temporaryPointer,{force:true});
     }finally{
       await rmdir(lock);
       await syncDirectory(root);
