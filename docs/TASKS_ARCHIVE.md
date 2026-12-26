@@ -9925,3 +9925,7 @@ The day view now has an Events section and a Reminders section with checkboxes. 
 ### AUTHN-346 • 26 December 2026 • Saved download renewal
 
 `ef64b5d`, `56f9f2d` renew verified copies across a session change, preserve complete downloads and retire revoked copies. [Regression evidence](reports/AUTHN-346.md#access-renewal--26-december-2026). Installed-client checks remain open.
+
+### 2026-12-26 · AUTHN-343–346, 363 and 367 · Implemented on testing
+
+`735866a` and `e18da6c` extend the Reminders retry path to contact and event editing and remove the 1 MiB ordinary listing cutoff. [Coverage and remaining device checks](reports/AUTHN-346.md#calendar-contacts-and-reminders--26-december-2026). Production has the earlier 1.14.0 revision. Verify each physical account after deploying matching clients.
