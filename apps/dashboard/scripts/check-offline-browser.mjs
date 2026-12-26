@@ -45,6 +45,32 @@ async function exercise(){
     listing=>storage.saveWebFileIndex(owner,listing),()=>true,async()=>{});
   await storage.downloadOfflineTrack(owner,folder,id,new AbortController().signal,()=>{},'file');
   await storage.downloadOfflineTrack(owner,folder,song,new AbortController().signal,()=>{},'music');
+  // A file larger than the former whole-buffer cap, then an interrupted replacement.
+  const largeId=crypto.randomUUID();
+  const large=new Uint8Array(33*1024*1024+57);
+  large[0]=29;large[large.length-1]=91;
+  const largeHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',large)),
+    n=>n.toString(16).padStart(2,'0')).join('');
+  const oldFetch=window.fetch;
+  window.fetch=async url=>{
+    if(!url.includes(largeId))return oldFetch(url);
+    if(url.endsWith('offlineDescriptor=2'))return Response.json({owner,folder,id:largeId,name:'Private.bin',
+      size:large.length,sha256:largeHash,leaseExpiresAt:expires,previewKind:null});
+    return new Response(large);
+  };
+  let loaded=0;
+  await storage.downloadOfflineTrack(owner,folder,largeId,new AbortController().signal,bytes=>{loaded=bytes;},'file');
+  check(loaded===large.length,'multi-block progress');
+  const stop=new AbortController();
+  const canceled=await storage.downloadOfflineTrack(owner,folder,largeId,stop.signal,()=>stop.abort(),'file')
+    .then(()=>false,e=>e.name==='AbortError');
+  check(canceled,'partial replacement must fail');
+  const get=op=>new Promise((resolve,reject)=>{op.onsuccess=()=>resolve(op.result);op.onerror=()=>reject(op.error);});
+  const db=await get(indexedDB.open('xcenter-i-d-offline-music'));
+  const saved=await get(db.transaction('tracks').objectStore('tracks').get(owner+'/'+largeId));
+  check(saved.sealed&&saved.leaseExpiresAt===0&&!saved.sha256&&!saved.name&&!saved.size,'private metadata');
+  db.close();
+  window.fetch=oldFetch;
   const mailId=crypto.randomUUID();
   const custom='Travel & family';
   window.fetch=async url=>{
@@ -64,6 +90,11 @@ async function exercise(){
   window.fetch=async()=>{calls++;throw Error('offline network request');};
   const count=calls;
   setServiceUnavailable(true);
+  const copy=await storage.offlineFileSource(owner,folder,largeId);
+  check(copy.blob.size===large.length&&(await copy.blob.slice(-1).arrayBuffer()).byteLength===1&&
+    new Uint8Array(await copy.blob.slice(-1).arrayBuffer())[0]===91,'intact prior download');
+  copy.dispose();
+  await storage.removeOfflineTrack(owner,largeId);
   const music=await storage.offlineMusicSource(owner,folder,song);
   check(music.preview.details.title==='Synthetic song'&&music.preview.lyrics.lines[0].text==='First line','saved audio');
   music.dispose();
@@ -173,12 +204,18 @@ async function coldStart(){
   if((await api('me',undefined,'GET',undefined,true)).account.name!=='Refreshed')throw Error('Probe failed');
 }
 
-const allowed=['offline-mail-index','offline-mail-index.ts','offline-copy-refresh','account-locale.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
+const hashes=['sha2.js','_md.js','_u64.js','utils.js'];
+const allowed=[...hashes,'offline-download','offline-download.ts','offline-blob.web','offline-mail-index','offline-mail-index.ts','offline-copy-refresh','account-locale.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
 const shell=await mkdtemp(join(tmpdir(),'xid-worker-'));
 await mkdir(join(shell,'assets'));
 for(const name of allowed){
-  const source=await readFile(new URL('../src/'+name.replace(/\.ts$/,'')+'.ts',import.meta.url),'utf8');
-  await writeFile(join(shell,'assets',name),ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText);
+  if(hashes.includes(name)){
+    await writeFile(join(shell,'assets',name),await readFile(new URL('../node_modules/@noble/hashes/'+name,import.meta.url)));
+  }else{
+    const source=await readFile(new URL('../src/'+name.replace(/\.ts$/,'')+'.ts',import.meta.url),'utf8');
+    const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+    await writeFile(join(shell,'assets',name),js.replaceAll('@noble/hashes/sha2.js','./sha2.js'));
+  }
 }
 const fixture='<html><head></head><body><script type="module">const send=window.fetch.bind(window);const run=location.pathname==="/files"?('+coldStart+'):('+exercise+');run().then(()=>{if(location.pathname==="/files")return send("/ok")},error=>send("/error",{method:"POST",body:String(error.stack||error)}))</script></body></html>';
 await writeFile(join(shell,'index.html'),fixture);
@@ -212,9 +249,8 @@ const server=createServer(async(req,res)=>{
     return res.end(await readFile(new URL('../../../packages/protected-storage/'+name,import.meta.url)));
   }
   if(!allowed.includes(name))return res.writeHead(204).end();
-  const source=await readFile(new URL('../src/'+name.replace(/\.ts$/,'')+'.ts',import.meta.url),'utf8');
   res.setHeader('content-type','text/javascript');
-  res.end(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText);
+  res.end(await readFile(join(shell,'assets',name)));
 });
 const profile=await mkdtemp(join(tmpdir(),'xid-browser-'));
 server.listen(0,'127.0.0.1');

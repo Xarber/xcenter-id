@@ -125,3 +125,7 @@ The dashboard type check and 199 tests passed on macOS, including long multiling
 On macOS, 427 Node cases passed, including unavailable discovery and a cold offline launch with a confirmed update, pending trial or damaged cache. Chrome passed offline navigation, mailbox, Support, bulk download and reconnect with the new route handling. The real 1.11.0 Mac shell accepted the production 1.14.0 signed dashboard, see [the separate receipt](queue-2026-12-25.md#1140-production-and-activation). The installed binary predates the new unreachable-server fallback.
 
 Attempting an HTTPS-only network restriction on the isolated app prevented Chromium renderer initialization. The dependency-only local checkout did not include the Electron executable. Stopped the automatic fetch and added a manual source-quality macOS step with Electron 45.6.1 and the existing synthetic session suite instead. Do not disable browser isolation for this test.
+
+### Streaming local copies
+
+201 dashboard tests and type checking passed. SHA-256, chunk ordering, account and folder binding, truncation, cancellation of a pending reader, write failure, zeroed scratch space and space reservation exercised in Node. Chrome stored and reopened 33 MiB plus 57 bytes, checked the sealed descriptor and kept the previous complete copy after cancellation. Repeated the browser offline and reconnection paths successfully. On-device space exhaustion and native storage restoration are still unverified.
