@@ -128,7 +128,8 @@ jobs:
           bash -n deploy/xcenter/fetch-mobile-candidate.sh
           node --check scripts/verify-production-dashboard.mjs
       - run: npm audit --audit-level=moderate
-desktop-runtime:
+
+  desktop-runtime:
     # Exercise Electron from the existing dependency lock, without packaging an installer.
     if: github.event_name == 'workflow_dispatch' && github.workflow == 'UADS source quality'
     runs-on: macos-26
