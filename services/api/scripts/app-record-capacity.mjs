@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// A private fixture for measure-capacity. No external credentials, accounts or databases.
+import {createCipheriv,createHmac,randomBytes} from 'node:crypto';
+import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {openApplicationData} from '../application-data.mjs';
+import {openRegistry} from '../registry.mjs';
+
+export function appRecordFixture({work,users,dimensions}){
+  const registry=openRegistry(':memory:');
+  const client='capacity';
+  const registration=registry.submit('developer',client,'https://capacity.invalid/callback');
+  registry.approve(registration.id,client);
+  registry.verifyApp(registration.id,true);
+  const credentials=new Map(users.map(({owner})=>[randomBytes(32).toString('base64url'),{client,owner}]));
+  const tokens=[...credentials.keys()];
+  const path=join(work,'app.sqlite'),key=randomBytes(32);
+  const data=openApplicationData({path,key,registry,accounts:{available:()=>true},authenticate:t=>credentials.get(t)});
+  const db=new DatabaseSync(path);
+  const put=db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?)');
+  const share=db.prepare('INSERT INTO app_readers VALUES(?,?,?,?,?)');
+  function add(owner,collection,id,visible,recipient,writer){
+    const address=createHmac('sha256',key).update(JSON.stringify([client,owner])).digest('hex').slice(0,24)+'_'+id;
+    const readers=JSON.stringify(recipient?[recipient]:[]),nonce=randomBytes(12);
+    const plain=Buffer.from(JSON.stringify({writer,id,note:'capacity '.repeat(20)}));
+    const cipher=createCipheriv('aes-256-gcm',key,nonce);
+    cipher.setAAD(Buffer.from(JSON.stringify(['xcenter.appdata.v1',client,owner,collection,id,1,visible,readers])));
+    const encrypted=Buffer.concat([cipher.update(plain),cipher.final()]);
+    put.run(client,owner,collection,id,address,readers,visible,1,plain.length+1024+(recipient?256:0),
+      Buffer.concat([nonce,cipher.getAuthTag(),encrypted]));
+    if(recipient)share.run(client,owner,collection,id,recipient);
+    return address;
+  }
+  dimensions.inboxShares=dimensions.accounts/5;
+  db.exec('BEGIN IMMEDIATE');
+  for(let i=0;i<dimensions.accounts;i++){
+    const owner='author-'+i;
+    const address=add(owner,'posts','post',Number(i%10===0),null,'external');
+    if(i===0)dimensions.publicSample=address;
+    if(i<dimensions.inboxShares)add(owner,'letters','post',0,users[0].owner,'external');
+  }
+  for(const [index,u] of users.entries()){
+    const recipient=users[(index+1)%users.length];
+    for(let i=0;i<40;i++)add(u.owner,'posts','post-'+i,0,i<10?recipient.owner:null,u.username);
+  }
+  db.exec('COMMIT');
+  db.close();
+  return {
+    respond(req,res,url,index){
+      req.headers.authorization='Bearer '+tokens[index];
+      return data.handle(req,res,url);
+    },
+    close(){data.close();registry.close();},
+  };
+}

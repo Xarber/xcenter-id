@@ -85,6 +85,8 @@ if(process.argv[4]==='directory'){
 }
 const files=createAccountFiles({database:join(work,'user-files.sqlite'),key:randomBytes(32),origin,
   accounts:dashboard?.accounts??{current:req=>({owner:req.sessionOwner,expires:Date.now()+3600000})}});
+const appRecords=process.argv[4]==='app-records'?
+  (await import('./app-record-capacity.mjs')).appRecordFixture({work,users,dimensions}):null;
 const runKey=randomBytes(32).toString('base64url');
 const server=createServer((req,res)=>{
   async function respond(){
@@ -93,6 +95,7 @@ const server=createServer((req,res)=>{
     const u=users[n];
     const url=new URL(req.url,origin);
     const send=value=>res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(value));
+    if(appRecords&&/^\/(public|v1)\/apps\//.test(url.pathname))return appRecords.respond(req,res,url,n);
     if(url.pathname.startsWith('/dav/'))return dav.handle(req,res,url.pathname);
     if(dashboard){
       req.headers.cookie=u.cookie;
@@ -146,7 +149,7 @@ process.on('message',request=>{
       rssMiB:round(memory.rss/1048576),peakMiB:round(process.resourceUsage().maxRSS/1024)});
   }else if(request==='stop'){
     server.closeAllConnections();server.close();
-    dashboard?.close();mail.close();dav.close();credentials.close();db.close();maildb.close();
+    appRecords?.close();dashboard?.close();mail.close();dav.close();credentials.close();db.close();maildb.close();
     process.exit(0);
   }
 });

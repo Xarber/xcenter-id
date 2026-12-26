@@ -88,6 +88,7 @@ jobs:
           node scripts/measure-capacity.mjs --smoke --documents
           node scripts/measure-capacity.mjs --smoke --directories
           node scripts/measure-capacity.mjs --smoke --pins
+          node scripts/measure-capacity.mjs --smoke --app-records
       - run: npm audit --audit-level=moderate
   desktop:
     runs-on: ubuntu-latest

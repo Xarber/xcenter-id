@@ -24,6 +24,8 @@ Use `node scripts/measure-capacity.mjs --admin` for administrator search. This e
 
 Run `node scripts/measure-capacity.mjs --directories` from `services/api` to fill two calendars and two address books to their 2,000-item limits. It checks cold and repeat requests with an unrelated account reading its devices. Add `--smoke` for the smaller CI fixture. Compare [full directory measurements](reports/capacity-2026-12-26.md#full-calendars-and-photo-heavy-contacts).
 
+Run `node scripts/measure-capacity.mjs --app-records` to exercise encrypted collection lists, a shared inbox with 20,000 writers, public pages and a single published record. The full fixture adds 100,000 unrelated records plus 40 per active writer. It asserts the exact access boundaries, content hashes, ordering and cursor behavior on every request. It uses synthetic bearer identities and availability, so interpret it as a storage and HTTP benchmark. Use `--smoke --app-records` to verify the smaller case.
+
 Run `node scripts/measure-capacity.mjs --pins` from `services/api` to create and open secure folders on independent synthetic accounts while another account lists its devices. `--smoke --pins` reduces the owner count. The fixture never contacts a live account, email provider or authenticator.
 
 ## Isolated issuer checks
