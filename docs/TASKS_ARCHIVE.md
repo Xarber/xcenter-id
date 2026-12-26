@@ -9905,3 +9905,7 @@ AUTHN-364 and 365 remain in progress. [PR 22](https://github.com/Xarber/xcenter-
 ## 26 December 2026 · AUTHN-178 / 317 / 340 / 343–346 / 348 / 353 / 364
 
 Continue ADP, offline coverage and OTAs to closure. Saved custom mailbox views, encrypted local search and Support history in `ca4f6f3`. Native setup and lost-writer recovery in `95fcf3f`. Java, Swift and browser fixture checks passed. Verified local signed desktop acceptance and interrupted update recovery in a disposable profile. [Evidence and remaining gates](reports/queue-2026-12-25.md#26-december--recovery-saved-mail-and-ota-checks).
+
+### 26 December 2026 · AUTHN-340, 352, 364–365
+
+1.14.0 / 68 at `f58f83c` replaced 1.12.0 after installer and backup verification. [Receipts and live acceptance](reports/queue-2026-12-25.md#1140-production-and-activation) include the 1.11.0 installed Mac upgrade and signed production feeds for iOS device, Simulator, Android APK and App Bundle. The 1.13.0 attempt was superseded. Mobile hardware activation and iPhone Calendar remain unverified.

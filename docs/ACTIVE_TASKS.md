@@ -2,15 +2,15 @@
 
 Updated 26 December 2026 on `testing`. [Full ledger and original requests](TASKS_ARCHIVE.md) preserves order, acceptance criteria, history and superseded decisions. Append dated evidence to the ledger. [Previous report](reports/queue-2026-12-25.md). A successful source check does not imply installed or production acceptance.
 
-## Production and builds · 25 December 2026
+## Production and builds · 26 December 2026
 
-**Production 1.12.0 remains live** at `04d22ec`; rollback `e24b069` is retained. The [deployment report](reports/testing-2026-12-23.md#production-switch) records its signed web/API verification.
+**Production 1.14.0 is live** at `f58f83c`. Web, API, desktop OTA and all four mobile runtimes match. The [deployment report](reports/queue-2026-12-25.md#1140-production-and-activation) records the verified switch and rollback `04d22ec`.
 
 **The older 1.12.0 build candidate is incomplete.** [Run 51364722367](https://github.com/Xarber/xcenter-id/actions/runs/51364722367) at `1e34172` ended failed on attempt 3: its iOS device job was cancelled and the release candidate/signing jobs were skipped. Do not cut over from it. Its successful platform artifacts do not contain the newer `testing` changes.
 
 **AUTHN-364 · Release 1.13.0 / build 67 · Failed.** [PR #21](https://github.com/Xarber/xcenter-id/pull/21) merged as `c119b53`. [Run 51385776380](https://github.com/Xarber/xcenter-id/actions/runs/51385776380) recovered the simulator on attempt 6. All installer producers succeeded. The job-history query returned 502 before signing on attempts 6 and 7. The corrected [pagination](RELEASES.md#retrieving-job-history-for-a-partial-retry) in `fa9e307` requires a new release revision. No partial cutover or installer publication.
 
-**AUTHN-364 · Replacement 1.14.0 / build 68 · In Progress.** [PR 22](https://github.com/Xarber/xcenter-id/pull/22) merged at `f58f83c`. [Production workflow](https://github.com/Xarber/xcenter-id/actions/runs/51909015574). [Linux verification, staged rollback and browser checks](reports/queue-2026-12-25.md#26-december--1140-integration-and-deployment-rehearsal) passed. Keep the prior site until installer validation.
+**AUTHN-364 · Replacement 1.14.0 / build 68 · Verified build and deployment.** [PR 22](https://github.com/Xarber/xcenter-id/pull/22), [workflow attempt 2](https://github.com/Xarber/xcenter-id/actions/runs/51909015574), [preflight](https://github.com/Xarber/xcenter-id/actions/runs/51912960396) passed. Keep distribution and real client acceptance separate.
 
 ## Work in progress
 
@@ -23,12 +23,12 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 | AUTHN-335–339 / 348 / 359 | Implemented · Interactive previews and editable copies. Legacy notes recovered in `feb85e5` and verified with LibreOffice. `6fe1f14` checks GLB rendering and manipulation in Chrome online and offline. | Verify touch gestures, landscape, media controls, sharing and native layouts on installed clients. |
 | AUTHN-342 / 354–356 / 358 | Implemented · [DAV](DAV.md). Incremental sync in 3926a8d, recurring views in 18b7478. 85a3ede adds all-day and repeating event editing, notes, searchable contact details and friend links. API and responsive Chrome checks passed. | Verify keyboard, date pickers, accessibility, linked contacts and third-party DAV interoperability on installed clients. |
 | AUTHN-350 / 353 / 357 | Implemented · [Tracked items](TRACKED_ITEMS.md). 486f3bc, 48bec74 and 47a92ef connect one shared map to photo pins, compact details and confirmed removal. Browser and API checks passed. | Verify installed maps, granular grants, sharing, push and scheduled alerts. Assess consent-based device integration separately. Never export pairing credentials. |
-| AUTHN-340 / 348 / 352 | In Progress · [Release procedure](RELEASES.md). e5f302b preview receipts verified. Production 04d22ec differs from desktop feed b9bb02d. Both previously tested device runtimes returned 204. 80b1249 fixes provenance on future retries. | Recheck channel compatibility and staging. Validate exact live desktop and mobile activation, rejection and rollback with matching release assets. No blind partial retry of 50545400351. |
+| AUTHN-340 / 348 / 352 | Implemented · [Production activation](reports/queue-2026-12-25.md#1140-production-and-activation). All four runtime manifests, channel isolation, signatures, bytes and installed Mac upgrade from 1.11.0 verified. | Test accepted bundle selection and reconnection with no network. Verify device update and rollback on installed iOS and Android variants. |
 | AUTHN-348 / 353 | Implemented · [Domains](SERVICE_DOMAINS.md), one-line release summaries e8f63e0. Domain rehearsal, mail routing and Chrome model/fallback checks passed. | Check installed local models. Keep current domains and sandbox policy. |
 | AUTHN-361 | Implemented · 1f90d72. Old 1.11.0 worker reproduced. The updated installer passed two-tab upgrade, draft preservation and offline navigation in Chrome. | Verify Settings, installed Safari and next matching signed web deployment. |
 | AUTHN-362 | Implemented · a1f30d7 and SDK 6f84257. Tracked-item grants moved into Permissions. Server, SDK, dashboard checks and responsive Chrome toggles passed. | Check installed native switches, offline read-only state and deployed consent. |
 | AUTHN-363 | Implemented · [Contacts and Calendar](DAV.md#contacts), d268983, 20f99c7, 6efcbb7 and SDK 4ca272b. Compact list → card → Edit, labelled fields, photos and event details. Hosted round trips and responsive Chrome checks passed. | Verify native stack gestures, photo picker, display alarms and external Apple client sync on an installed build. |
-| AUTHN-364 | In Progress · Source checks passed, new Linux runtime passed 305/305 API checks and the staged release reopened all seven database copies with both versions. | Verify installer matrix, then switch web/API, verify rollback readiness and activate the matching desktop and mobile feeds. |
+| AUTHN-364 | Verified · 1.14.0 build 68, 9 installers, canonical export and public web/API release. Verified backup restore and prior deployment. | Distribution evidence and installed mobile trials tracked separately. |
 
 ## Queued fixes
 

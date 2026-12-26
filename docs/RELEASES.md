@@ -242,6 +242,10 @@ On 17 December 2026 the local macOS Electron acceptance probe used a disposable 
 
 ### Read-only live update comparison
 
+For a complete release use `node scripts/verify-live-updates.mjs --signed /path/to/signing-receipt.json` on Node 24 after validating the installer matrix, mobile staging receipt and signatures. The operator reads the local signing receipt and requests each distinct shipped runtime, including Simulator and Play builds that differ from device and APK. The check fails for missing native inputs, mismatched revisions, ambiguous release IDs, signed rollback directives, different default and explicit stable responses or a stable manifest offered to the testing channel. No receipt is uploaded. Only the signed manifest and verified bytes are trusted. A successful response for an unrelated runtime does not make an older binary compatible.
+
+See the [26 December activation report](reports/queue-2026-12-25.md#1140-production-and-activation) for the first four-runtime production check.
+
 On Node 24, run `node scripts/verify-live-updates.mjs ios/mobile-export-receipt.json android/mobile-export-receipt.json` with the two receipts from the verified native installer workflow. Keep the receipt paths in platform order. Use the same checkout and certificate that supplied the installer trust settings. The probe asks for the default stable channel, compares public web revisions before and after the probe, checks desktop API compatibility, and verifies signed manifests and content hashes in memory. It does not publish, install, activate or execute the downloaded assets.
 
 This is a **strict parity** check for a paired release. An older valid desktop bundle or no compatible update (204) fails parity even when the client can safely use its embedded copy. A rollback directive requires separate multipart and installed client validation. Independent probes do not establish device acceptance. A preview receipt does not authorize promotion to stable.
