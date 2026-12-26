@@ -8,11 +8,15 @@ function prepareIndexes(db){
     CREATE INDEX IF NOT EXISTS app_records_public_page ON app_records(client,collection,public_key) WHERE public=1;
     CREATE INDEX IF NOT EXISTS app_readers_owner ON app_readers(owner,client);
     CREATE INDEX IF NOT EXISTS app_readers_recipient ON app_readers(reader,client);`);
-  const installed=db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='app_reader_pages'");
-  if(installed.get())return;
+  const installed=db.prepare(`SELECT count(*) AS n FROM sqlite_schema
+    WHERE name IN ('app_reader_pages','app_reader_add','app_reader_remove','app_reader_page')`);
+  if(installed.get().n===4)return;
   db.exec('BEGIN IMMEDIATE');
   try{
-    if(!installed.get())db.exec(`
+    if(installed.get().n!==4)db.exec(`
+      DROP TRIGGER IF EXISTS app_reader_add;
+      DROP TRIGGER IF EXISTS app_reader_remove;
+      DROP TABLE IF EXISTS app_reader_pages;
       CREATE TABLE app_reader_pages(
         client TEXT NOT NULL, owner TEXT NOT NULL, collection TEXT NOT NULL,
         id TEXT NOT NULL, reader TEXT NOT NULL, public_key TEXT NOT NULL,
@@ -92,4 +96,12 @@ export function createRecordPages(db,key,accounts,decode){
       metadata.label('app-page',scope,1,rows[99].public_key);
     return {records:page.map(view),nextCursor};
   };
+}
+
+export function checkReaderPages(db){
+  if(db.prepare(`WITH expected AS (
+    SELECT client,owner,collection,id,reader,public_key FROM app_readers JOIN app_records USING(client,owner,collection,id)
+  ) SELECT EXISTS(SELECT * FROM expected EXCEPT SELECT * FROM app_reader_pages) OR
+      EXISTS(SELECT * FROM app_reader_pages EXCEPT SELECT * FROM expected) AS mismatch`).get().mismatch)
+    throw Error('App reader order mismatch');
 }

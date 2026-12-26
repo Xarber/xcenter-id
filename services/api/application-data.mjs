@@ -1,3 +1,4 @@
+import {recordUsage} from './app-container-usage.mjs';
 import {createRecordPages} from './app-record-pages.mjs';
 import {openTrackedPermissions} from './tracked-permissions.mjs';
 import {openTracking} from './tracked-items.mjs';
@@ -60,9 +61,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
   };
   const registered=client=>registry.has(client)&&accounts.available(registry.brand(client)?.owner);
   const verified=client=>registered(client)&&!!registry.brand(client)?.verified;
-  const serviceUsage=db.prepare("SELECT coalesce(sum(bytes),0) AS used,count(*) AS records FROM app_records WHERE client=? AND owner='~app'");
-  const accountUsage=db.prepare('SELECT coalesce(sum(bytes),0) AS used FROM app_records WHERE owner=?');
-  const containers=db.prepare('SELECT client,sum(bytes) AS bytes,count(*) AS records FROM app_records WHERE owner=? GROUP BY client ORDER BY bytes DESC,client');
+  const {serviceUsage,accountUsage,containers}=recordUsage(db);
   const visible=db.prepare('SELECT 1 FROM app_file_visibility WHERE client=?');
   const containerPrefs=owner=>{const row=db.prepare('SELECT * FROM account_container_preferences WHERE owner=?').get(owner);return {showAll:row?.show_all!==0,developerRecords:row?!!row.developer_records:(accounts.linkGrants?.(owner)??registry.published()).some(app=>registry.brand(app.client)?.owner===owner&&visible.get(app.client))};};
   const developerContainer=(owner,client)=>registered(client)&&sourceLinked(owner,client)&&registry.brand(client)?.owner===owner&&containerPrefs(owner).developerRecords;

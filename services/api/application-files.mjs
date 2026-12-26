@@ -1,3 +1,4 @@
+import {fileUsage} from './app-container-usage.mjs';
 import {reserveRender as defaultReserve,busyRender} from './render-capacity.mjs';
 import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
@@ -87,9 +88,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining,reserveRender
   const unlinkFromFolder=db.prepare('DELETE FROM app_file_folder_links WHERE file=?');
   const folderHasFiles=db.prepare('SELECT 1 FROM app_file_folder_links WHERE folder=? LIMIT 1');
   const pendingInFolder=db.prepare('SELECT 1 FROM file_transfers WHERE owner=? AND client=? AND folder=? AND committed=0 AND updated>=? LIMIT 1');
-  const aggregate=db.prepare(`SELECT client,count(*) AS files,sum(max(size,1)) AS bytes,
-    sum(browseable) AS browseable, sum(CASE WHEN browseable=1 THEN size ELSE 0 END) AS visibleBytes FROM app_files WHERE owner=? GROUP BY client`);
-  const used=db.prepare('SELECT total(max(1,size)) AS bytes FROM app_files WHERE owner=? AND (? IS NULL OR client=?)');
+  const {aggregate,used}=fileUsage(db);
   const materialize=db.prepare('INSERT INTO app_files(id,client,owner,size,created,browseable) VALUES(?,?,?,?,?,?)');
   const swap=db.prepare('UPDATE app_files SET content_id=?,size=? WHERE id=?');
   const retained=id=>!!db.prepare('SELECT 1 FROM app_snapshot_files WHERE id=? OR content=? LIMIT 1').get(id,id);
@@ -281,7 +280,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining,reserveRender
     totals:owner=>aggregate.all(owner),
     visibleFolders:owner=>visibleFolderClients.all(owner),
     writableRoots:owner=>writableRootClients.all(owner),
-    bytes:(owner,client=null)=>used.get(owner,client,client).bytes+reserve.get(owner,Date.now()-uploadIdleMs,client,client).bytes,
+    bytes:(owner,client=null)=>used(owner,client)+reserve.get(owner,Date.now()-uploadIdleMs,client,client).bytes,
     removeAccount:owner=>{db.prepare('DELETE FROM app_file_root_access WHERE owner=?').run(owner);db.prepare('DELETE FROM app_file_folders WHERE owner=?').run(owner);transfers.removeOwner.run(owner);},
     removeApp:(owner,client)=>{revokeRoot.run(owner,client);db.prepare('DELETE FROM app_file_folders WHERE owner=? AND client=?').run(owner,client);db.prepare('DELETE FROM file_transfers WHERE owner=? AND client=?').run(owner,client);},
     async handle(req,res,url,{owner,client,readOnly=false,dashboard=false,browseableOnly=false,scopes=null,live,canReadPrivate},route,headers) {

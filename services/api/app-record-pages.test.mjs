@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {openApplicationData} from './application-data.mjs';
-import {createRecordPages,sharedPage,publicRecords} from './app-record-pages.mjs';
+import {createRecordPages,sharedPage,publicRecords,checkReaderPages} from './app-record-pages.mjs';
 
 function fixture(t){
   const root=mkdtempSync(join(tmpdir(),'xid-app-pages-'));
@@ -54,6 +54,11 @@ test('existing shares are indexed once and legacy writers keep the ordered view 
   db.exec("DELETE FROM app_records WHERE owner='zed'; DELETE FROM app_readers WHERE owner='zed'");
   assert.equal(db.prepare("SELECT count(*) AS n FROM app_reader_pages WHERE owner='zed'").get().n,0);
   assert.deepEqual(connect()(member).records.map(r=>r.id),['alice_1','2']);
+  checkReaderPages(db);
+  db.exec("DROP TRIGGER app_reader_remove; DELETE FROM app_reader_pages WHERE owner='alice'");
+  assert.throws(()=>checkReaderPages(db),/reader order/);
+  assert.deepEqual(connect()(member).records.map(r=>r.id),['alice_1','2']);
+  checkReaderPages(db);
   // Neither a forged order entry nor an unbound grant can confer access.
   db.exec("INSERT INTO app_reader_pages VALUES('app','other','list','3','friend','other_3')");
   assert.equal(page({...member,id:'other_3'}),null);
