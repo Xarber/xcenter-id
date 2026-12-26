@@ -10,11 +10,17 @@ const invalid={status:403,error:'valid-sync-token'};
 const malformed={status:400};
 
 function options(root,depth){
-  if(depth!=='0'||root.text.trim())return null;
+  if(root.text.trim())return null;
   const nodes=(parent,name)=>parent.children.filter(node=>node.uri===dav&&node.local===name);
   const tokens=nodes(root,'sync-token'),levels=nodes(root,'sync-level'),props=nodes(root,'prop'),limits=nodes(root,'limit');
-  if(tokens.length!==1||levels.length!==1||props.length!==1||limits.length>1||
-    tokens[0].children.length||levels[0].children.length||!['1','infinite'].includes(levels[0].text.trim()))return null;
+  // RFC 6578 appendix A: older clients put scope in Depth instead of
+  // sync-level. Collections are flat. Either form still applies to one
+  // authenticated owner and one kind. Never combine conflicting forms.
+  if(tokens.length!==1||props.length!==1||limits.length>1||tokens[0].children.length)return null;
+  if(levels.length===0){
+    if(depth!=='1'&&depth!=='infinity')return null;
+  }else if(depth!=='0'||levels.length!==1||levels[0].children.length||
+    !['1','infinite'].includes(levels[0].text.trim()))return null;
   const token=tokens[0].text.trim();
   let limit=4096;
   if(limits.length){

@@ -46,6 +46,18 @@ test('sync tokens isolate principals, reject stale or malformed reports and incl
     assert.equal((await a.send('REPORT',request)).status,400);
   }
   assert.equal((await a.send('REPORT',sync(),undefined,{depth:'1'})).status,400);
+  const legacySync=sync().replace(/<d:sync-level>[^<]+<\/d:sync-level>/,'');
+  for(const depth of ['1','infinity']){
+    const legacy=await a.send('REPORT',legacySync,undefined,{depth});
+    assert.equal(legacy.status,207);
+    assert.ok(legacy.token);
+    const followup=legacySync.replace('<d:sync-token>', '<d:sync-token>'+legacy.token);
+    const unchanged=await a.send('REPORT',followup,undefined,{depth});
+    assert.equal(unchanged.status,207);
+    assert.doesNotMatch(unchanged.text,/<d:response>/);
+  }
+  for(const depth of ['0','2','infinite'])assert.equal((await a.send('REPORT',legacySync,undefined,{depth})).status,400);
+  assert.equal((await a.send('REPORT',sync().replace('<d:prop>','<d:sync-level>1</d:sync-level><d:prop>'))).status,400);
   let allowed=0;
   assert.equal((await a.send('REPORT',sync(),undefined,{},()=>++allowed===1)).status,403);
   assert.equal(await api.saveDashboard('one','contacts',{action:'create',title:'Synthetic'},()=>true),201);

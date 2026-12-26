@@ -26,4 +26,4 @@ const server=createServer((req,res)=>{
   if(u.pathname==='/__save'&&req.method==='POST'){let b='';req.on('data',c=>b+=c);req.on('end',async()=>{const status=await dav.saveDashboard('a',u.searchParams.get('kind'),JSON.parse(b),async()=>true);res.writeHead(200).end(String(status));});return;}
   dav.handle(req,res,u.pathname).catch(e=>{console.error(e);res.writeHead(500).end();});
 });
-server.listen(0,'127.0.0.1',()=>writeFileSync(out,JSON.stringify({url:'http://127.0.0.1:'+server.address().port,user:'alice@mail.xcenter.it',password:cred.password})));
+server.listen(0,'127.0.0.1',()=>writeFileSync(out,JSON.stringify({url:'http://127.0.0.1:'+server.address().port,user:'alice@mail.xcenter.it',password:cred.password}),{mode:0o600,flag:'wx'}));

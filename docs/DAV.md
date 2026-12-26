@@ -79,6 +79,8 @@ Multiget accepts direct collection paths and absolute HTTPS links to the configu
 
 ## Incremental refresh
 
+For older clients, a sync report without a `DAV:sync-level` may put the scope in `Depth: 1` or `Depth: infinity`, as described in [RFC 6578 appendix A](https://www.rfc-editor.org/rfc/rfc6578.html#appendix-A). Both list exactly the same members because each collection is flat. Supplying an explicit sync level still requires depth zero. Duplicated and conflicting instructions return 400. These forms share the same authentication, collection scope, sync tokens, quota and expiry checks.
+
 The default address book and calendar advertise `DAV:sync-collection` and an opaque `DAV:sync-token` in collection properties. The CalendarServer collection tag is derived from that token. [RFC 6578](https://www.rfc-editor.org/rfc/rfc6578.html) clients can submit a depth-zero REPORT to either default collection. Use an empty token initially and the returned token on subsequent requests. Request `getetag` and optionally `address-data` or `calendar-data`. The two collections are flat, so both level 1 and infinite cover their immediate resources.
 
 A 207 response contains changed resources once, a 404 for each removed path and the next token. A 507 response **inside** the multistatus on the collection means to continue from that token. Pages respect positive client result limits and an 8 MiB data budget. A full listing retains its initial checkpoint so concurrent writes are replayed by the next delta. A 403 with `valid-sync-token` means to restart synchronization. Discard tokens when changing accounts or collections.
