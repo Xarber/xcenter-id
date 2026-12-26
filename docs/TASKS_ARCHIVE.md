@@ -9937,3 +9937,7 @@ The day view now has an Events section and a Reminders section with checkboxes. 
 ### 26 December · AUTHN-346 · Mail draft sync
 
 `676144d` and `be66fa8` support encrypted local drafts, duplicate-safe sync and disconnected readback on the first-party clients. [API, shared queue and browser results](reports/queue-2026-12-25.md#disconnected-draft-acceptance--authn-346--26-december). No offline delivery.
+
+### 26 December · AUTHN-367 · Day order
+
+Updated the request to put checkable Reminders above Events in the same day. Chrome verified the order and separate editors at 1280 px in English and 375 px in German. Seven viewport and language combinations passed the checkbox and horizontal fit check. Dashboard type checking and 233 tests passed. Native device validation is separate.

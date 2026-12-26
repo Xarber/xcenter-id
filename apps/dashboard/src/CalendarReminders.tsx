@@ -140,7 +140,7 @@ export default function CalendarReminders({model,colors,day,query,choose,editing
       </View>
     </View>;
   }
-  return <View style={{gap:8,paddingTop:editor?0:8}}>
+  return <View style={{gap:8}}>
     <CalendarSectionHeading colors={colors} icon="list-circle-outline" title={title} busy={loading||saving}
       label={t('todoAdd','+ Reminder')} add={canWrite&&!editor?()=>open():undefined}/>
     {!!error&&<View style={{...row,flexWrap:'wrap'}}>

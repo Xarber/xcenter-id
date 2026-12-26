@@ -342,8 +342,14 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
       {calendar&&!query.trim()&&<Text accessibilityRole="header" style={{color:ink,fontWeight:'700',fontSize:17}}>
         {day.toLocaleDateString(accountLocale(),{weekday:'long',day:'numeric',month:'long'})}
       </Text>}
-      {calendar&&<CalendarSectionHeading colors={colors} icon="calendar-outline" title={accountMessage('todoEvents','Events')}
-        label={accountMessage('dirAddEvent','+ Event')} add={changes.writable&&!pending?add:undefined}/>}
+      </>}
+      {calendar&&<CalendarReminders model={reminders} colors={colors} day={day} query={query}
+        editing={editTask} choose={date=>{setQuery('');choose(date);}}/>}
+      {!editingTask&&<>
+      {calendar&&<View style={{borderTopWidth:1,borderColor:line,paddingTop:8}}>
+        <CalendarSectionHeading colors={colors} icon="calendar-outline" title={accountMessage('todoEvents','Events')}
+          label={accountMessage('dirAddEvent','+ Event')} add={changes.writable&&!pending?add:undefined}/>
+      </View>}
       <DirectorySyncNotice rows={changes.queued} colors={colors} calendar={calendar} discard={changes.discard} eventLabel={eventLabel}/>
       {visible?.length===0&&<Text style={{color:muted}}>{query?accountMessage('noMatches','No results'):calendar?accountMessage('dirNoEvents','No events on this day'):accountMessage('dirNoContacts','No contacts yet')}</Text>}
       {visible?.map((item,i)=><View key={item.id+'-'+item.start}>
@@ -373,8 +379,6 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
         <Ionicons name="chevron-forward" color={muted} size={18}/>
       </Pressable></View>)}
       </>}
-      {calendar&&<CalendarReminders model={reminders} colors={colors} day={day} query={query}
-        editing={editTask} choose={date=>{setQuery('');choose(date);}}/>}
     </>}
     </View>
   </View>;

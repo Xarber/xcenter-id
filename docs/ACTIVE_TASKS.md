@@ -36,7 +36,7 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 
 - **AUTHN-366 · Verified in isolation · Capacity.** [Results](reports/capacity-2026-12-26.md#final-signed-candidate--f58f83c). Final `f58f83c` passed 27 budgets and 14,400 requests. Linux smoke runs passed 68 constrained cases with zero errors. Mixed p95 improved from 2,898 to 32 ms at concurrency 32. Keep production monitoring separate from isolated capacity estimates.
 
-- **AUTHN-367 · Implemented on testing · Reminders.** Calendar day view groups events and checkable reminders separately, with no new navigation. `b72d48a`, `df1bf79`, `5b7e3f3`, SDK `cf6ccea`. [Verification](reports/queue-2026-12-25.md#reminders-in-calendar--authn-367--26-december) covers two-way CalDAV in isolation, desktop and narrow browser editing, keyboard and offline replay. Pair with the next production revision, then verify installed Calendar and Apple Reminders read/write sync.
+- **AUTHN-367 · Implemented on testing · Reminders.** Show checkable reminders above a separate Events section on the selected day. Keep both in Calendar. `b72d48a`, `df1bf79`, `5b7e3f3`, SDK `cf6ccea`. [Verification](reports/queue-2026-12-25.md#reminders-in-calendar--authn-367--26-december) covers two-way CalDAV in isolation, desktop and narrow browser editing, keyboard and offline replay. Pair with the next production revision, then verify installed Calendar and Apple Reminders read/write sync.
 
 ## Other acceptance dependencies
 

@@ -37,7 +37,7 @@ Writes return `{ok:true,etag}`. A conflict returns 409 and requires fetching the
 
 ## Reminders in Calendar
 
-Select a date in **Calendar**. Under **Events**, your appointments keep their times and locations. Use the round checkbox under **Reminders** to complete or reopen a task. Select the title to edit it or **+ Reminder** to add one. The selected day is the default. Turn off **Due date** to move an item to **No date**. Add a time when needed. Search finds tasks across dates. A second dot in the grid shows unfinished tasks.
+Select a date in **Calendar**. **Reminders** come first. The **Events** section below lists appointments with their times and locations. Use the round checkbox under **Reminders** to complete or reopen a task. Select the title to edit it or **+ Reminder** to add one. The selected day is the default. Turn off **Due date** to move an item to **No date**. Add a time when needed. Search finds tasks across dates. A second dot in the grid shows unfinished tasks.
 
 A previously opened calendar can queue reminder edits without a connection. Encrypted drafts are bound to the account, move only when the same account signs back in and sync on reconnect. A remote edit takes priority when the tag changes. The device retains the unsent version for review and copying until the user explicitly discards it. See `CalendarReminders.tsx`, `use-reminders.ts` and `pending-reminders.ts` in the dashboard.
 

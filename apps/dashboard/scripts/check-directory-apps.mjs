@@ -126,8 +126,13 @@ async function exercise(language){
     fits('calendar');
     const toggle=title=>main().querySelector('[role="checkbox"][aria-label="'+title+'"]');
     await wait('reminders loaded',()=>toggle('Post a letter'));
-    expect('day view separates tasks from events',text().includes(t('Events','Termine'))&&text().includes(t('Reminders','Erinnerungen'))&&
-      text().indexOf('Team standup')<text().indexOf('Post a letter')&&!toggle('Team standup'));
+    const headings=[...main().querySelectorAll('[role="heading"],h1,h2,h3,h4,h5,h6')];
+    const section=label=>headings.find(node=>node.textContent.trim()===label);
+    const tasks=section(t('Reminders','Erinnerungen')),events=section(t('Events','Termine'));
+    expect('day view groups checkable reminders above appointments',tasks&&events&&
+      tasks.getBoundingClientRect().top<toggle('Post a letter').getBoundingClientRect().top&&
+      toggle('Post a letter').getBoundingClientRect().bottom<=events.getBoundingClientRect().top&&
+      text().indexOf('Post a letter')<text().indexOf('Team standup')&&!toggle('Team standup'));
     const reminderPosts=()=>log.filter(r=>r.path==='reminders'&&r.method==='POST');
     await wait('enabled reminder',()=>enabled(toggle('Post a letter')));
     expect('web checkboxes support keyboard activation',toggle('Post a letter') instanceof HTMLButtonElement&&toggle('Post a letter').tabIndex===0);
