@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {useState} from 'react';
 import {Pressable,Text,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -15,7 +15,7 @@ export default function AccountActivity({token,colors}:{
     setError('');
     setEvents(null);
     try{setEvents((await nativeRequest('activity',token)).events);}
-    catch(error){setError(error instanceof Error?error.message:accountMessage('uiActivityUnavailable',"Activity unavailable."));}
+    catch(error){setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiActivityUnavailable',"Activity unavailable."));}
   }
   return <View style={{gap:10,borderTopWidth:1,borderColor:colors.line,paddingTop:8}}>
     <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} style={{flexDirection:'row',alignItems:'center',gap:8,minHeight:44}} onPress={()=>{

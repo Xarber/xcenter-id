@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import Skeleton from './Skeleton.web';
 import LinkedAppPermissions from './LinkedAppPermissions.web';
 import AppIcon from './AppIcon.web';
@@ -14,7 +14,7 @@ export default function PermissionsPage({client,offline}:{client?:string;offline
   const [legacy,setLegacy]=useState<Grant[]>([]);
   const [error,setError]=useState('');
   function load(){
-    return api('connected-apps').then(({apps})=>{setApps(apps);setError('');}).catch(error=>setError(error.message));
+    return api('connected-apps').then(({apps})=>{setApps(apps);setError('');}).catch(error=>setError(localizedProblem(error.message)));
   }
   function loadLegacy(){
     if(client)return api('data-grants').then(({grants})=>setLegacy(grants.filter((grant:Grant)=>grant.source===client||grant.destination===client))).catch(()=>{});
@@ -48,7 +48,7 @@ export default function PermissionsPage({client,offline}:{client?:string;offline
           const other=grant.source===client?grant.destination:grant.source;
           return <div className="xc-list-row" key={grant.source+':'+grant.destination+':'+grant.dataset}>
             <span>{apps.find(app=>app.client===other)?.label??accountMessage('nfAnotherApp','Another app')}</span>
-            <button type="button" className="xc-button xc-secondary" onClick={()=>void api('data-grants',grant,'DELETE').then(load).catch(error=>setError(error.message))}>{accountMessage('frRevoke',"Revoke access")}</button>
+            <button type="button" className="xc-button xc-secondary" onClick={()=>void api('data-grants',grant,'DELETE').then(load).catch(error=>setError(localizedProblem(error.message)))}>{accountMessage('frRevoke',"Revoke access")}</button>
           </div>;
         })}
       </section>}

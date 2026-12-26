@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {desktopConfirmIdentity,isDesktop} from './desktop-approval.web';
 import {useState} from 'react';
 import {startAuthentication} from '@simplewebauthn/browser';
@@ -30,7 +30,7 @@ export default function Reauthenticate({complete,request}:{complete?:()=>void;re
         if(result.desktopConfirmed){setDone(true);complete?.();return;}
         if(result.returnTo)window.location.assign(result.returnTo);
         else complete?.();
-      })().catch(error=>setError(error.name==='NotAllowedError'?accountMessage('uiConfirmationCanceled',"Confirmation canceled."):error.message)).finally(()=>setBusy(false));
+      })().catch(error=>setError(error.name==='NotAllowedError'?accountMessage('uiConfirmationCanceled',"Confirmation canceled."):localizedProblem(error.message))).finally(()=>setBusy(false));
     }}>{accountMessage('nfAuthenticate',"Authenticate")}</button>}
     {error&&<p role="alert">{error}</p>}
   </section>;

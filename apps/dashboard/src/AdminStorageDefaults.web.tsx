@@ -1,4 +1,4 @@
-import {accountMessage,formatAccountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import Skeleton from './Skeleton.web';
 import {useEffect,useState} from 'react';
 import {Database} from 'lucide-react';
@@ -13,11 +13,11 @@ function DefaultEditor({route,label}:{route:string;label:string}){
   const [scope,setScope]=useState('');
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
-  useEffect(()=>{void api(route).then(value=>{setCurrent(value.capacity);setAmount(String(value.capacity/1024**2));}).catch(error=>setStatus(error.message));},[route]);
+  useEffect(()=>{void api(route).then(value=>{setCurrent(value.capacity);setAmount(String(value.capacity/1024**2));}).catch(error=>setStatus(localizedProblem(error.message)));},[route]);
   return <form className="xc-stack" onSubmit={event=>{
     event.preventDefault();setBusy(true);
     void api(route,{capacity:Math.round(Number(amount)*1024**unit),scope}).then(value=>{setCurrent(value.capacity);setScope('');setStatus(accountMessage('uiDefaultSaved',"Default saved."));})
-      .catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
+      .catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setBusy(false));
   }}>
     <h3>{label}</h3>
     {current===null&&!status&&<Skeleton card={false} count={2} label={formatAccountMessage('uiLoadingName',{name:label})}/>}

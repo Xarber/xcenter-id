@@ -1,3 +1,4 @@
+import {localizedProblem} from './account-locale.ts';
 import {useEffect,useRef,useState} from 'react';
 
 export type Source = {name:string;size:number;read:(offset:number,size:number)=>Promise<string>;dispose?:()=>void};
@@ -46,7 +47,7 @@ export function useFileTransfers(){
       id=undefined;
       done();
     }catch(error){
-      if(!controller.signal.aborted)report(new Error(row.name+': '+(error instanceof Error?error.message:'Could not upload the file.')));
+      if(!controller.signal.aborted)report(new Error(row.name+': '+(error instanceof Error?localizedProblem(error.message):localizedProblem('Could not upload the file.'))));
     }finally{
       setRows(items=>items.filter(item=>item.key!==row.key));
       if(id)void request(target.path+'/'+id,{},'DELETE').catch(()=>{});

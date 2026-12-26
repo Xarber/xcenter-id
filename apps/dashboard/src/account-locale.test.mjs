@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {backupContents,backupFileModes} from './app-backups.ts';
 import { test } from 'node:test';
 import {readFileSync} from 'node:fs';
-import { accountMessage,accountLocale,setAccountLanguage,formatAccountMessage,verificationBadge } from './account-locale.ts';
+import { accountMessage,accountLocale,setAccountLanguage,formatAccountMessage,verificationBadge,localizedProblem } from './account-locale.ts';
 
 test('system locale resolves once per render burst and updates on clock changes or language selection',t=>{
   let time=100000,locale='it-IT',reads=0;
@@ -265,4 +265,18 @@ test('backup labels update on language changes without translating scope identif
     assert.equal(backupFileModes.editable,'File visibili e modificabili');
     assert.deepEqual(Object.keys(backupFileModes),['none','all','browseable','editable']);
   }finally{setAccountLanguage('system');}
+});
+
+test('known problems localize only for display and keep details or names literal',()=>{
+  const problem=new Error('The file changed during the download.');
+  assert.equal(localizedProblem(problem.message,'it-IT'),'Il file è cambiato durante il download.');
+  assert.equal(localizedProblem('The file changed during download.','de-AT'),'Die Datei wurde während des Downloads geändert.');
+  assert.equal(localizedProblem('Could not complete the request.','fr-CA'),'Impossible de terminer la demande.');
+  assert.equal(localizedProblem('Could not complete this action.','es'),'No se pudo completar esta acción.');
+  assert.equal(localizedProblem('Passkey request canceled.','pt-PT'),'Pedido de chave de acesso cancelado.');
+  assert.equal(localizedProblem(problem.message,'en-US'),problem.message);
+  assert.equal(localizedProblem(problem.message,'ja'),problem.message);
+  const detail='The file changed during download. {a}.pdf ($&)';
+  assert.equal(localizedProblem(detail,'it'),detail);
+  assert.equal(problem.message,'The file changed during the download.');
 });

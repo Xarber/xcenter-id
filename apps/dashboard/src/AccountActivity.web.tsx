@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import Skeleton from './Skeleton.web';
 import {useState} from 'react';
 import {History} from 'lucide-react';
@@ -13,7 +13,7 @@ export default function AccountActivity(){
     setError('');
     setEvents(null);
     try{setEvents((await api('activity')).events);}
-    catch(error){setError(error instanceof Error?error.message:accountMessage('uiActivityUnavailable',"Activity unavailable."));}
+    catch(error){setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiActivityUnavailable',"Activity unavailable."));}
   }
   return <section className="xc-card xc-pad xc-stack">
     <div className="xc-row-head"><History size={20} aria-hidden/><h2>{accountMessage('uiAccountActivity',"Account activity")}</h2></div>

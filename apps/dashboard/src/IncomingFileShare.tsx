@@ -1,4 +1,4 @@
-import {accountMessage,formatAccountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import {useEffect,useRef,useState} from 'react';
 import {requireNativeModule} from 'expo';
 import {ActivityIndicator,AppState,Platform,StyleSheet,Modal,Pressable,ScrollView,Text,View} from 'react-native';
@@ -247,7 +247,7 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
         if(!controller.signal.aborted)
           setFailure(
             error instanceof Error
-              ?error.message:accountMessage('uiUnavailableFile','File unavailable.')
+              ?localizedProblem(error.message):accountMessage('uiUnavailableFile','File unavailable.')
           );
       }finally{
         if(!controller.signal.aborted)setLoading(false);
@@ -373,7 +373,7 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
       );
     }catch(error){
       if(!controller.signal.aborted){
-        setFailure(error instanceof Error?error.message:accountMessage('uiShareUploadFailed','Upload failed.'));
+        setFailure(error instanceof Error?localizedProblem(error.message):accountMessage('uiShareUploadFailed','Upload failed.'));
       }
     }finally{
       if(id)void nativeRequest('files/uploads/'+id,token,{},'DELETE').catch(()=>{});
@@ -397,7 +397,7 @@ export default function IncomingFileShare({token,username,colors,onUploaded}:{
 
         {expoShare&&isResolving?<ActivityIndicator/>:
           !supported?<Text style={{color:colors.ink}}>
-            {localDocument?.error??resolveError?.message??accountMessage('uiShareLocalFileOnly','Share one local file at a time. Text and web links are not supported here.')}
+            {localizedProblem(localDocument?.error??resolveError?.message??accountMessage('uiShareLocalFileOnly','Share one local file at a time. Text and web links are not supported here.'))}
           </Text>:<>
             <View style={{flexDirection:'row',alignItems:'center',gap:12,padding:14,borderRadius:12,backgroundColor:colors.panel}}>
               <Ionicons name="document-outline" size={26} color={colors.accent}/>

@@ -1,4 +1,4 @@
-import {accountMessage,formatAccountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
@@ -33,7 +33,7 @@ export default function DeviceSignIn({token,colors,openReview,active}: {token:st
       const request=review.pathname==='/device'?{code:review.searchParams.get('code')}:{target:review.pathname};
       openReview(await nativeRequest('device/review',token,request));
     }
-    catch(error) { setStatus(error instanceof Error?error.message:accountMessage('uiCouldNotLoadThisSignInRequest',"Could not load this sign-in request.")); }
+    catch(error) { setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotLoadThisSignInRequest',"Could not load this sign-in request.")); }
     finally { opening.current = false;setBusy(false); }
   }
 
@@ -118,7 +118,7 @@ export function NativeDeviceReview({review,token,colors,close}:{review:DeviceRev
     try{
       const result=await nativeRequest('device/review',token,{...decision,review:review.review});
       setResolved(result.approved);
-    }catch(error){setStatus(error instanceof Error?error.message:accountMessage('uiCouldNotCompleteThisRequest',"Could not complete this request."));}
+    }catch(error){setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotCompleteThisRequest',"Could not complete this request."));}
     finally{submitting.current=false;setBusy(false);}
   }
   if(resolved===null)return <DeviceApprovalReview review={review} colors={colors} busy={busy} error={status} decide={value=>void decide(value)}/>;

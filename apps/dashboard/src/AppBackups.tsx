@@ -1,4 +1,4 @@
-import {accountLocale,accountMessage,formatAccountMessage} from './account-locale';
+import {accountLocale,accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import NativeActionButton from './NativeActionButton';
 import {useEffect,useState} from 'react';
 import {Pressable,Switch,Text,View} from 'react-native';
@@ -16,13 +16,13 @@ export default function AppBackups({offline=false,client,back,token,colors}:{off
   const path='app-backups/'+encodeURIComponent(client);
   const api=(route:string,body?:object,method?:string)=>nativeRequest(route,token,body,method);
   const load=async()=>{setData(await api(path));};
-  useEffect(()=>{void load().catch(error=>setStatus(error.message));},[client,token,offline]);
+  useEffect(()=>{void load().catch(error=>setStatus(localizedProblem(error.message)));},[client,token,offline]);
   async function run(work:()=>Promise<unknown>,success:string){
     if(busy||offline)return;
     setBusy(true);
     setStatus('');
     try{const result=await work();if(result===false)return;await load();setStatus(success);}
-    catch(error){setStatus(error instanceof Error?error.message:accountMessage('uiBackupUnavailable',"Backup unavailable."));}
+    catch(error){setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('uiBackupUnavailable',"Backup unavailable."));}
     finally{setBusy(false);}
   }
   function button(label:string,action:()=>void,icon?:'archive-outline'|'trash-outline'|'copy-outline'){return <NativeActionButton label={label} onPress={action} colors={colors} disabled={busy} icon={icon} iconOnly={!!icon}/>;}

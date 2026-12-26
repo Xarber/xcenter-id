@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import Skeleton from './Skeleton.web';
 import {useEffect,useState} from 'react';
 import {HardDrive,RefreshCw} from 'lucide-react';
@@ -15,7 +15,7 @@ export default function AdminStorageVolumes(){
   async function refresh(){
     setBusy(true);setError('');
     try{setVolumes((await api('admin/storage-volumes')).volumes);}
-    catch(failure){setError(failure instanceof Error?failure.message:accountMessage('uiStorageStatusUnavailable',"Storage status unavailable."));}
+    catch(failure){setError(failure instanceof Error?localizedProblem(failure.message):accountMessage('uiStorageStatusUnavailable',"Storage status unavailable."));}
     finally{setBusy(false);}
   }
   useEffect(()=>{void refresh();},[]);

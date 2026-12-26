@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {
   nativeCallbackURL,
   legacyCallbackScheme,
@@ -25,7 +25,7 @@ export default function FinderApproval({ticket,proof}:{ticket:string;proof?:stri
   useEffect(()=>{
     const controller=new AbortController();
     void api('files/finder',{action:'info',ticket,...auth},'POST',controller.signal).then(setApproval)
-      .catch(error=>{if(!controller.signal.aborted){if(proof&&error instanceof AccountApiError&&error.status===428)setNeedsProof(true);else setError(error.message);}});
+      .catch(error=>{if(!controller.signal.aborted){if(proof&&error instanceof AccountApiError&&error.status===428)setNeedsProof(true);else setError(localizedProblem(error.message));}});
     return ()=>controller.abort();
   },[ticket,proof,attempt]);
   async function confirm(){
@@ -51,7 +51,7 @@ export default function FinderApproval({ticket,proof}:{ticket:string;proof?:stri
           nativeCallbackURL('folder-approval',callbackScheme)+
           '?ticket='+encodeURIComponent(ticket);
       }
-    }catch(error){setError(error instanceof Error?error.message:accountMessage('uiCouldNotUnlockTheFolder',"Could not unlock the folder."));}
+    }catch(error){setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotUnlockTheFolder',"Could not unlock the folder."));}
     finally{setBusy(false);}
   }
   if(needsProof&&proof)return <main className="xc-setup"><Reauthenticate request={proof} complete={()=>{setNeedsProof(false);setAttempt(value=>value+1);}}/></main>;

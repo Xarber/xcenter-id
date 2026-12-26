@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import ListPages from './ListPages.web';
 import {useListPage} from './list-page';
 import { IconAction } from './AdminUsers.web';
@@ -18,11 +18,11 @@ export function UsernameChange() {
     setBusy(true);setStatus('');
     void (async()=>{if(action==='confirm'&&!(await api('session/access')).confirmed)await confirmIdentity();
       await api('username-change',{action,id:request?.id,username:name});await load();})()
-      .catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
+      .catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setBusy(false));
   }
   useEffect(()=>{
     const cancel=previewDashboardReads(['username-change'],([data])=>setRequest(data.request));
-    void load().catch(error=>setStatus(error.message)).finally(cancel);
+    void load().catch(error=>setStatus(localizedProblem(error.message))).finally(cancel);
     return cancel;
   },[]);
   return <section className="xc-card xc-pad xc-stack">
@@ -49,7 +49,7 @@ export function AdminUsernameChanges({refreshAccounts}:{refreshAccounts:()=>Prom
   async function load(){setRequests((await api('admin/username-changes')).requests);}
   function run(work:()=>Promise<void>){
     setBusy(true);setStatus('');
-    void work().catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
+    void work().catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setBusy(false));
   }
   useEffect(()=>{run(load);},[]);
   return <section id="username-requests" className="xc-card xc-pad xc-stack">

@@ -31,7 +31,7 @@ import {StatusBar} from 'react-native';
 import Animated, {Easing, FadeIn, ReduceMotion} from 'react-native-reanimated';
 import {introduction} from './introduction';
 import {languages,parsePreferences,preferencesKey} from './preferences';
-import {setAccountLanguage,formatAccountMessage} from './account-locale';
+import {setAccountLanguage,formatAccountMessage,localizedProblem} from './account-locale';
 import NativeSupport from './NativeSupport';
 import { accountMessage } from './account-locale';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -771,7 +771,7 @@ function NativeAccount() {
       return signIn(false,true,false,saved.username);
     setPending(true);setError('');
     try{await useSession(value);}
-    catch(error){setError(error instanceof Error?error.message:accountMessage('naSwitchFailed','Could not switch accounts.'));}
+    catch(error){setError(error instanceof Error?localizedProblem(error.message):accountMessage('naSwitchFailed','Could not switch accounts.'));}
     finally{setPending(false);}
   }
   async function signIn(signUp=false,adding=false,qr=false,username?:string){
@@ -781,7 +781,7 @@ function NativeAccount() {
       const value=await nativePasskeySession(signUp,adding,qr,username);
       if(value)await useSession(value);
     } catch(failure){
-      setError(failure instanceof Error?failure.message:accountMessage('naSignInFailed','Could not sign in.'));
+      setError(failure instanceof Error?localizedProblem(failure.message):accountMessage('naSignInFailed','Could not sign in.'));
     } finally {setPending(false);}
   }
   async function signOut(){
@@ -802,7 +802,7 @@ function NativeAccount() {
       const result=await nativeRequest('delete',token,{confirmation:deleteName});
       await cleanupNativePasskeys(result.credentialCleanup);
       await forget(token);setDeleteName(null);
-    }catch(failure){setError(failure instanceof Error?failure.message:accountMessage('naDeleteFailed','Could not delete the account.'));}
+    }catch(failure){setError(failure instanceof Error?localizedProblem(failure.message):accountMessage('naDeleteFailed','Could not delete the account.'));}
     finally{setPending(false);}
   }
   async function openPasskeyEnrollment(){

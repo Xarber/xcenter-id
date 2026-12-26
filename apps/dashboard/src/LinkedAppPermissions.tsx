@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {accountMessage as t} from './account-locale';
 import HostedDataPermissions from './HostedDataPermissions';
 import { useConfirmDialog } from './dialog-model';
@@ -22,7 +22,7 @@ export default function LinkedAppPermissions({client, token, colors,offline}: {
     let active = true;
     void nativeRequest(path, token).then(({permissions}) => {
       if (active) setItems(permissions);
-    }).catch(failure => { if (active) setError(failure.message); });
+    }).catch(failure => { if (active) setError(localizedProblem(failure.message)); });
     return () => { active = false; };
   }, [path, token,offline]);
 
@@ -34,7 +34,7 @@ export default function LinkedAppPermissions({client, token, colors,offline}: {
     setBusy(true);
     setError('');
     try { setItems((await nativeRequest(path, token, {scope, enabled, confirmed}, 'PUT')).permissions);reload(n=>n+1); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : accountMessage('uiCouldNotUpdatePermission',"Could not update permission.")); }
+    catch (failure) { setError(failure instanceof Error ? localizedProblem(failure.message) : accountMessage('uiCouldNotUpdatePermission',"Could not update permission.")); }
     finally { setBusy(false); }
   }
 

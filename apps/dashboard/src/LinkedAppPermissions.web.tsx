@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {accountMessage as t} from './account-locale';
 import HostedDataPermissions from './HostedDataPermissions.web';
 import Skeleton from './Skeleton.web';
@@ -20,7 +20,7 @@ export default function LinkedAppPermissions({client,offline}: {client:string;of
     let active = true;
     void api(path).then(({permissions}) => {
       if (active) setItems(permissions);
-    }).catch(failure => { if (active) setError(failure.message); });
+    }).catch(failure => { if (active) setError(localizedProblem(failure.message)); });
     return () => { active = false; };
   }, [path,offline]);
 
@@ -32,7 +32,7 @@ export default function LinkedAppPermissions({client,offline}: {client:string;of
     setBusy(true);
     setError('');
     try { setItems((await api(path, {scope, enabled, confirmed}, 'PUT')).permissions);reload(n=>n+1); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : accountMessage('uiCouldNotUpdatePermission',"Could not update permission.")); }
+    catch (failure) { setError(failure instanceof Error ? localizedProblem(failure.message) : accountMessage('uiCouldNotUpdatePermission',"Could not update permission.")); }
     finally { setBusy(false); }
   }
 

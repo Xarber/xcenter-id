@@ -1,4 +1,4 @@
-import {accountMessage,formatAccountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import {useEffect,useState} from 'react';
 import {Pressable,Text,TextInput,View} from 'react-native';
 import {Surface,SurfaceTitle,type DashboardTheme} from './native-surfaces';
@@ -13,11 +13,11 @@ function DefaultEditor({token,colors,route,label}:{token:string;colors:Dashboard
   const [unit,setUnit]=useState(2);
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
-  useEffect(()=>{void nativeRequest(route,token).then(value=>{setCurrent(value.capacity);setAmount(String(value.capacity/1024**2));}).catch(error=>setStatus(error.message));},[route,token]);
+  useEffect(()=>{void nativeRequest(route,token).then(value=>{setCurrent(value.capacity);setAmount(String(value.capacity/1024**2));}).catch(error=>setStatus(localizedProblem(error.message)));},[route,token]);
   function save(scope:'new'|'inherited'){
     setBusy(true);
     void nativeRequest(route,token,{capacity:Math.round(Number(amount.replace(',','.'))*1024**unit),scope})
-      .then(value=>{setCurrent(value.capacity);setStatus(accountMessage('uiDefaultSaved',"Default saved."));}).catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
+      .then(value=>{setCurrent(value.capacity);setStatus(accountMessage('uiDefaultSaved',"Default saved."));}).catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setBusy(false));
   }
   return <View style={{gap:8}}>
     <Text style={{color:colors.ink,fontWeight:'700'}}>{label}</Text>

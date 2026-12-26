@@ -59,7 +59,7 @@ import IncomingEmail from './IncomingEmail';
 import NativeAdminUsers from './NativeAdminUsers';
 import NativeSupport from './NativeSupport';
 import type { SupportMessage, SupportRequest, UsernameRequest } from './support-model';
-import {accountMessage,accountLocale,formatAccountMessage} from './account-locale';
+import {accountMessage,accountLocale,formatAccountMessage,localizedProblem} from './account-locale';
 import { placeLabel, type Friend, type SharedFile, type FriendRecordIndex, type ShareablePlace } from './friends-model';
 import { Ionicons } from '@expo/vector-icons';
 import { accountGreeting, accountShortcuts, accountStatus } from './account-overview';
@@ -118,7 +118,7 @@ export type NativeSectionsProps = {
   navigate:(id:NativeSection,client?:string)=>void;
 };
 
-const message = (error:unknown)=>error instanceof Error?error.message:'Could not complete the request.';
+const message = (error:unknown)=>error instanceof Error?localizedProblem(error.message):localizedProblem('Could not complete the request.');
 const date=(timestamp:number)=>new Date(timestamp).toLocaleDateString();
 const mailEntrance=FadeIn.duration(180).reduceMotion(ReduceMotion.System);
 
@@ -1766,9 +1766,9 @@ function NativePhotoViewer({offline,thumbnail,downloads,standalone,items,selecte
     else await nativeRequest('files/'+item.id,token,data,method);
     if(Object.hasOwn(data,'mediaEdit'))viewerCache.clear();
     if(dismiss)close();setAction(null);await refresh();
-  }catch(e){setError(e instanceof Error?e.message:accountMessage('nfActionFailed','Could not complete action.'));}finally{setBusy(false);}}
-  function fetchDestinations(){setAction('move');setTarget(folder);void nativeRequest('files/destinations',token).then(result=>setDestinations(result.folders)).catch(e=>setError(e.message));}
-  function fetchFriends(){setAction('friend');setPeople([]);void nativeRequest('friends',token).then(result=>setPeople(result.friends)).catch(e=>setError(e.message));}
+  }catch(e){setError(e instanceof Error?localizedProblem(e.message):accountMessage('nfActionFailed','Could not complete action.'));}finally{setBusy(false);}}
+  function fetchDestinations(){setAction('move');setTarget(folder);void nativeRequest('files/destinations',token).then(result=>setDestinations(result.folders)).catch(e=>setError(localizedProblem(e.message)));}
+  function fetchFriends(){setAction('friend');setPeople([]);void nativeRequest('friends',token).then(result=>setPeople(result.friends)).catch(e=>setError(localizedProblem(e.message)));}
   return <Modal visible presentationStyle="fullScreen" supportedOrientations={['portrait','landscape']} onRequestClose={()=>action?setAction(null):immersive?setImmersive(false):close()}>
     <StatusBar hidden={immersive&&action!=='edit'}/>
     <SafeAreaView edges={action==='edit'?['top','bottom','left','right']:immersive?[]:['top','bottom','left','right']} style={{flex:1,backgroundColor:'#0b1220'}}>

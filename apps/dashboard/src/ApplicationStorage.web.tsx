@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import Skeleton from './Skeleton.web';
 import {backupFileModes,backupSelectors,type BackupFileMode,type BackupPolicy} from './app-backups';
 import AppFileContainer from './AppFileContainer.web';
@@ -24,8 +24,8 @@ export default function ApplicationStorage({id,admin=false}:{id:string;admin?:bo
  async function load(){const data=await api('app-storage/'+id);setState(data);setBackupEnabled(!!data.backupPolicy);setBackupVersion(String(data.backupPolicy?.version??1));setBackupRestore(!!data.backupPolicy?.restore);
  setAllBackupRecords(data.backupPolicy?.selection?.records==null);setBackupRecords(data.backupPolicy?.selection?.records?.join(', ')??'');
  setBackupFiles(data.backupPolicy?.selection?.files??'all');setSharing({shared:data.shared,requests:data.requests});setCapacity(String(data.capacity/1024**2));}
- useEffect(()=>{void load().catch(error=>setStatus(error.message));return ()=>setSecret('');},[id]);
- function act(data:object){setBusy(true);setStatus('');void (async()=>{if(!(await api('session/access')).confirmed)await confirmIdentity();return api('app-storage/'+id,data);})().then(async result=>{if(result.secret)setSecret(result.secret);await load();setStatus(accountMessage('auSaved',"Saved."));}).catch(error=>setStatus(error.message)).finally(()=>setBusy(false));}
+ useEffect(()=>{void load().catch(error=>setStatus(localizedProblem(error.message)));return ()=>setSecret('');},[id]);
+ function act(data:object){setBusy(true);setStatus('');void (async()=>{if(!(await api('session/access')).confirmed)await confirmIdentity();return api('app-storage/'+id,data);})().then(async result=>{if(result.secret)setSecret(result.secret);await load();setStatus(accountMessage('auSaved',"Saved."));}).catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setBusy(false));}
  const query=new URLSearchParams(location.search);
  const account=query.get('account');
  const fromAdmin=admin&&query.get('from')==='admin';

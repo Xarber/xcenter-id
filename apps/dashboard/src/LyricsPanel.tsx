@@ -1,4 +1,4 @@
-import {accountMessage,formatAccountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import {useEffect,useRef,useState,type ComponentRef} from 'react';
 import {AccessibilityInfo,Alert,Pressable,ScrollView,Text,View} from 'react-native';
 import type {DashboardTheme} from './native-surfaces';
@@ -34,7 +34,7 @@ export default function LyricsPanel({path,time,onSeek,request,colors,offline=fal
     <View style={{flexDirection:'row',flexWrap:'wrap'}}>
       {!offline&&action(accountMessage('uiImportLyrics',"Import lyrics"),()=>void pickDocumentAsync(128*1024).then(file=>{
         if(file)return player.importLyrics({format:lyricFormat(file.name),base64:file.content});
-      }).catch(error=>player.setError(error instanceof Error?error.message:accountMessage('uiCouldNotReadTheLyricsFile',"Could not read the lyrics file."))))}
+      }).catch(error=>player.setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotReadTheLyricsFile',"Could not read the lyrics file."))))}
       {!offline&&player.document?.source==='imported'&&action(accountMessage('uiRemoveImportedLyrics',"Remove imported lyrics"),()=>void player.removeImport())}
       {!offline&&catalog&&action(accountMessage('uiSearchLyricsCatalog',"Search lyrics catalog"),()=>Alert.alert(accountMessage('uiTrackMetadataTitle','Share track metadata?'),
         formatAccountMessage('uiTrackMetadataQuestion',{catalog}),[

@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {useDialog} from './dialog-model';
 import {hasPendingDelivery,verificationStatus,type VerificationAddress,type VerificationStatus} from './email-verification-status';
 import {useEffect,useState} from 'react';
@@ -30,10 +30,10 @@ export default function IncomingEmail({token,updated,addresses,colors}:{token:st
       await check();await updated();
       setStatus(accountMessage('uiEmailAddressRemoved',"Email address removed."));
     }catch(error){
-      setStatus(error instanceof Error?error.message:accountMessage('uiCouldNotRemoveTheEmailAddress',"Could not remove the email address."));
+      setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotRemoveTheEmailAddress',"Could not remove the email address."));
     }finally{setBusy(false);}
   }
-  useEffect(()=>{void check().catch(error=>setStatus(error.message));},[token]);
+  useEffect(()=>{void check().catch(error=>setStatus(localizedProblem(error.message)));},[token]);
   useEffect(()=>{
     if(!info?.pending&&!info?.outgoing)return;
     const refresh=()=>void check().catch(()=>{});
@@ -43,7 +43,7 @@ export default function IncomingEmail({token,updated,addresses,colors}:{token:st
   },[info?.pending?.address,info?.outgoing?.address,draft,token]);
   function action(label:string,work:()=>Promise<void>){
     return <Pressable accessibilityRole="button" disabled={busy} style={{minHeight:44,padding:12,borderRadius:10,backgroundColor:colors.soft}}
-      onPress={()=>{setBusy(true);setStatus('');void work().catch(error=>setStatus(error.message)).finally(()=>setBusy(false));}}>
+      onPress={()=>{setBusy(true);setStatus('');void work().catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setBusy(false));}}>
       <Text style={{color:colors.accent}}>{label}</Text></Pressable>;
   }
   if(!info?.enabled&&!info?.canSendLink&&!status&&!addresses.length)return null;

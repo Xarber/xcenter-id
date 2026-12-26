@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useDialog,useConfirmDialog} from './dialog-model';
-import {accountLocale,accountMessage} from './account-locale';
+import {accountLocale,accountMessage,localizedProblem} from './account-locale';
 
 import {useEffect,useRef,useState} from 'react';
 import {Image,Switch,useWindowDimensions,View,Text,Pressable,TextInput,Linking,Platform,PermissionsAndroid} from 'react-native';
@@ -162,7 +162,7 @@ export default function TrackedItems({settings,compact,openItems,offline,account
       }
       if(response.id){focus(response.id);setEdit(undefined);}
       await refresh();
-    }catch(e){report(e instanceof Error?e.message:accountMessage('itemSaveFailed','Could not save changes.'));}
+    }catch(e){report(e instanceof Error?localizedProblem(e.message):accountMessage('itemSaveFailed','Could not save changes.'));}
     finally{setBusy(false);}
   }
   async function configureAlerts(enabled:boolean,payload:object){

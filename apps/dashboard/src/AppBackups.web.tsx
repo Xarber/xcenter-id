@@ -1,4 +1,4 @@
-import {accountLocale,accountMessage,formatAccountMessage} from './account-locale';
+import {accountLocale,accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import Skeleton from './Skeleton.web';
 import {useEffect,useId,useState} from 'react';
 import {ArchiveRestore,Archive,Copy,Trash2} from 'lucide-react';
@@ -20,13 +20,13 @@ export default function AppBackups({offline=false,client,back}:{offline?:boolean
     try{await navigator.clipboard.writeText(value);setStatus(formatAccountMessage('uiCopiedField',{name:label}));}
     catch{setStatus(formatAccountMessage('uiCopyFieldManually',{name:label}));}
   }
-  useEffect(()=>{void load().catch(error=>setStatus(error.message));},[client,offline]);
+  useEffect(()=>{void load().catch(error=>setStatus(localizedProblem(error.message)));},[client,offline]);
   async function run(work:()=>Promise<unknown>,success:string){
     if(busy||offline)return;
     setBusy(true);
     setStatus('');
     try{await work();await load();setStatus(success);}
-    catch(error){setStatus(error instanceof Error?error.message:accountMessage('uiBackupUnavailable',"Backup unavailable."));}
+    catch(error){setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('uiBackupUnavailable',"Backup unavailable."));}
     finally{setBusy(false);}
   }
   return <section className="xc-pad xc-stack">

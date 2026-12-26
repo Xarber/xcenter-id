@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {backupFileModes,backupSelectors,type BackupFileMode,type BackupPolicy} from './app-backups';
 import AppFileContainer from './AppFileContainer';
 import SharingEditor from './SharingEditor';
@@ -23,8 +23,8 @@ export default function ApplicationStorage({id,token,colors,admin=false,back,ope
  async function load(){const value=await nativeRequest('app-storage/'+id,token);setData(value);setBackupEnabled(!!value.backupPolicy);setBackupVersion(String(value.backupPolicy?.version??1));setBackupRestore(!!value.backupPolicy?.restore);
  setAllBackupRecords(value.backupPolicy?.selection?.records==null);setBackupRecords(value.backupPolicy?.selection?.records?.join(', ')??'');
  setBackupFiles(value.backupPolicy?.selection?.files??'all');setCapacity(String(value.capacity/1024**2));setSharing({shared:value.shared,requests:value.requests});}
- useEffect(()=>{void load().catch(e=>setStatus(e.message));},[id,token]);
- async function change(body:object){try{if(!(await nativeRequest('session/access',token)).confirmed)await nativeReauthenticate(token);const result=await nativeRequest('app-storage/'+id,token,body);if(result.secret)setSecret(result.secret);await load();setStatus(accountMessage('auSaved',"Saved."));}catch(e){setStatus(e instanceof Error?e.message:accountMessage('uiCouldNotSave',"Could not save."));}}
+ useEffect(()=>{void load().catch(e=>setStatus(localizedProblem(e.message)));},[id,token]);
+ async function change(body:object){try{if(!(await nativeRequest('session/access',token)).confirmed)await nativeReauthenticate(token);const result=await nativeRequest('app-storage/'+id,token,body);if(result.secret)setSecret(result.secret);await load();setStatus(accountMessage('auSaved',"Saved."));}catch(e){setStatus(e instanceof Error?localizedProblem(e.message):accountMessage('uiCouldNotSave',"Could not save."));}}
  const action=(label:string,onPress:()=>void)=><Pressable accessibilityRole="button" onPress={onPress} style={{minHeight:44,padding:12,borderRadius:10,backgroundColor:colors.soft}}><Text style={{color:colors.accent}}>{label}</Text></Pressable>;
  const field=(label:string,value:string,set:(value:string)=>void)=><View><Text style={{color:colors.ink}}>{label}</Text><TextInput accessibilityLabel={label} multiline value={value} onChangeText={set} style={{minHeight:48,color:colors.ink,borderWidth:1,borderColor:colors.muted,padding:10,borderRadius:10}}/></View>;
  if((browsing||openCollection)&&data?.canBrowseService)return <AppFileContainer app={{client:id,name:data.name??accountMessage('uiServiceStorage','Service storage'),bytes:data.used,icon:data.icon}} service={id} back={openCollection?undefined:()=>setBrowsing(false)} initialCollection={collection} openCollection={openCollection} token={token} colors={colors}/>;

@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale.ts';
+import {accountMessage,localizedProblem} from './account-locale.ts';
 import {useEffect, useRef, useState} from 'react';
 
 export type ConfigurationReceipt = {configuration: Record<string, unknown>; revision: string};
@@ -24,7 +24,7 @@ export function useAppConfiguration(request: ConfigurationRequest, confirm: Conf
     loading.current().then(result => {
       if (current) update(result);
     }).catch(error => {
-      if (current) setStatus(error.message);
+      if (current) setStatus(localizedProblem(error.message));
     }).finally(() => {
       if (current) setBusy(false);
     });
@@ -55,7 +55,7 @@ export function useAppConfiguration(request: ConfigurationRequest, confirm: Conf
       const next = await request({configuration,revision:receipt.revision,confirmUnsecure:warnAboutAccess});
       if (active.current) { update(next);setStatus(accountMessage('uiConfigurationSavedMessage','Configuration saved.')); }
     } catch (error) {
-      if (active.current) setStatus(error instanceof Error ? error.message : accountMessage('uiConfigurationSaveError','Could not save configuration.'));
+      if (active.current) setStatus(error instanceof Error ? localizedProblem(error.message) : accountMessage('uiConfigurationSaveError','Could not save configuration.'));
     } finally {
       if (active.current) setBusy(false);
     }

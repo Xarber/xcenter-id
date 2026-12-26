@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {desktopFolderApproval,isDesktop} from './desktop-approval.web';
 import {startAuthentication,startRegistration} from '@simplewebauthn/browser';
 import {ChevronRight,Eye,EyeOff,KeyRound,LockKeyhole,LockKeyholeOpen,Pencil,Settings2,Trash2} from 'lucide-react';
@@ -82,7 +82,7 @@ export default function SecureFolderDialog({task,complete,cancel}:{
         await complete();
       }
     }catch(error){
-      setFeedback(error instanceof Error?(error.name==='NotAllowedError'?'Passkey request canceled.':error.message):'Could not complete the request.');
+      setFeedback(error instanceof Error?(error.name==='NotAllowedError'?localizedProblem('Passkey request canceled.'):localizedProblem(error.message)):'Could not complete the request.');
     }finally{running.current=false;setBusy(false);}
   }
   function submit(event:FormEvent<HTMLFormElement>){

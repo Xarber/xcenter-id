@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale.ts';
+import {accountMessage,localizedProblem} from './account-locale.ts';
 import { useEffect, useState } from 'react';
 import type { LibraryKind } from './media-library';
 
@@ -138,7 +138,7 @@ export function useAppRecordEditor(client: string, request: Request, refresh: ()
       setDraft(undefined);
       setMessage(remove ? accountMessage('uiRecordRemovedMessage','Record removed.') : accountMessage('uiRecordSavedMessage','Record saved.'));
       refresh();
-    } catch (error) { setMessage(error instanceof Error ? error.message : accountMessage('uiRecordSaveError','Could not save the record.')); }
+    } catch (error) { setMessage(error instanceof Error ? localizedProblem(error.message) : accountMessage('uiRecordSaveError','Could not save the record.')); }
     finally { setBusy(false); }
   }
 

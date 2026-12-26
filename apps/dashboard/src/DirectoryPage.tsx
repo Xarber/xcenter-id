@@ -12,7 +12,7 @@ import CopyButton from './CopyButton';
 import {calendarMonth,localDay,type CalendarEntry} from './calendar-month';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {ActivityIndicator,Linking,Platform,Pressable,Text,TextInput,View} from 'react-native';
-import {accountLocale,accountMessage} from './account-locale';
+import {accountLocale,accountMessage,localizedProblem} from './account-locale';
 
 type Friend={id:string;username:string};
 type Entry=CalendarEntry&DirectoryContact&{frequency?:string};
@@ -64,7 +64,7 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
     }).catch(()=>{});
     if(!stale)setError('');
     request(kind).then(result=>{if(live)setItems(result.items);})
-      .catch(reason=>{if(live){setError(reason.message);if(reason.status===401||reason.status===403)setItems(undefined);}})
+      .catch(reason=>{if(live){setError(localizedProblem(reason.message));if(reason.status===401||reason.status===403)setItems(undefined);}})
       .finally(()=>{settled=true;if(live)setPending(false);});
     return ()=>{live=false;};
   },[kind,offline,reload,contacts.active]);
@@ -136,7 +136,7 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
   }
   async function run(task:()=>Promise<void>){
     lock(true);setError('');setNotice('');
-    try{await task();}catch(e){setError(e instanceof Error?e.message:accountMessage('dirFailed','Request failed.'));}finally{lock(false);}
+    try{await task();}catch(e){setError(e instanceof Error?localizedProblem(e.message):accountMessage('dirFailed','Request failed.'));}finally{lock(false);}
   }
   function save(remove=false){
     if(!draft||readOnly||busy||stale)return;

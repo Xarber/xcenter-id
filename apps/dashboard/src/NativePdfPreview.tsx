@@ -1,4 +1,4 @@
-import {accountMessage,formatAccountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import {useEffect,useState,type ComponentType} from 'react';
 import {ActivityIndicator,Image,Pressable,ScrollView,Text,View,Platform,useWindowDimensions,type ViewStyle} from 'react-native';
 import {requireNativeModule,requireNativeView} from 'expo';
@@ -148,7 +148,7 @@ export default function NativePdfPreview({
       }catch(failure){
         dispose();
         if(!controller.signal.aborted){
-          setError(failure instanceof Error?failure.message:accountMessage('uiPDFUnavailable',"PDF unavailable."));
+          setError(failure instanceof Error?localizedProblem(failure.message):accountMessage('uiPDFUnavailable',"PDF unavailable."));
         }
       }finally{
         if(!controller.signal.aborted)setLoading(false);
@@ -175,7 +175,7 @@ export default function NativePdfPreview({
       }
     }).catch(failure=>{
       if(!canceled)setError(
-        failure instanceof Error?failure.message:accountMessage('uiCouldNotRenderThisPDF',"Could not render this PDF.")
+        failure instanceof Error?localizedProblem(failure.message):accountMessage('uiCouldNotRenderThisPDF',"Could not render this PDF.")
       );
     }).finally(()=>{
       if(!canceled)setRendering(false);

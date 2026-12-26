@@ -2,7 +2,7 @@ import TrustBadges from './TrustBadges.web';
 import PublicProfile from './PublicProfile.web';
 import IncomingEmail from './IncomingEmail.web';
 import { UsernameChange } from './UsernameChange.web';
-import { accountMessage,accountLocale } from './account-locale';
+import { accountMessage,accountLocale,localizedProblem } from './account-locale';
 import { Camera, Check, ChevronRight, CircleHelp, Code2, Mail, Save, ShieldCheck, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import DeveloperIdentityPanel from './DeveloperIdentity.web';
@@ -25,7 +25,7 @@ export default function ProfilePage({ account, update, complete, section }: {
   async function perform(task:()=>Promise<void>) {
     setBusy(true); setNotice('');
     try { await task(); }
-    catch(error) { setNotice(error instanceof Error ? error.message : accountMessage('fiActionFailed',"Could not complete this action.")); }
+    catch(error) { setNotice(error instanceof Error ? localizedProblem(error.message) : accountMessage('fiActionFailed',"Could not complete this action.")); }
     finally { setBusy(false); }
   }
   if(profile&&section)return <><a className="xc-button xc-secondary xc-self-start" href="/profile">{accountMessage('uiBackToProfile',"Back to profile")}</a>{section==='visibility'?<PublicProfile/>:section==='username'?<UsernameChange/>:<DeveloperIdentityPanel/>}</>;

@@ -1,4 +1,4 @@
-import {accountMessage,formatAccountMessage,accountLocale} from './account-locale';
+import {accountMessage,formatAccountMessage,accountLocale,localizedProblem} from './account-locale';
 import Skeleton from './Skeleton.web';
 import {useConfirmDialog} from './dialog-model';
 import CopyButton from './CopyButton.web';
@@ -10,8 +10,8 @@ export default function MailClients({username}:{username?:string}){
  const [clients,setClients]=useState<Client[]>([]),[label,setLabel]=useState(''),[secret,setSecret]=useState(''),[editing,setEditing]=useState(false),[status,setStatus]=useState('');
  const [ready,setReady]=useState(false);
  const [profile,setProfile]=useState<{name:string;username:string;hasPicture:boolean}|null>(null);
- const load=()=>api('mail/clients').then(r=>{setClients(r.clients);setProfile(r.profile);setReady(true);});useEffect(()=>{void load().catch(e=>setStatus(e.message));},[]);
- function act(body:object){setStatus('');void (async()=>{if(!(await api('session/access')).confirmed)await confirmIdentity();return api('mail/clients',body);})().then(async result=>{if(result.password)setSecret(result.password);setEditing(false);setLabel('');await load();}).catch(e=>setStatus(e.message));}
+ const load=()=>api('mail/clients').then(r=>{setClients(r.clients);setProfile(r.profile);setReady(true);});useEffect(()=>{void load().catch(e=>setStatus(localizedProblem(e.message)));},[]);
+ function act(body:object){setStatus('');void (async()=>{if(!(await api('session/access')).confirmed)await confirmIdentity();return api('mail/clients',body);})().then(async result=>{if(result.password)setSecret(result.password);setEditing(false);setLabel('');await load();}).catch(e=>setStatus(localizedProblem(e.message)));}
  if(!ready&&!status)return <Skeleton kind="detail" label={accountMessage('uiLoadingInternetAccounts',"Loading Internet Accounts")}/>;
  return <section className="xc-card xc-pad xc-stack"><h2>{accountMessage('shInternetAccounts',"Internet Accounts")}</h2><p>{accountMessage('uiAppPasswordHint',"Use one app password for mail, calendars and contacts on each device. Revoking it disconnects those services for that password.")}</p>
  <button className="xc-button xc-secondary" onClick={()=>{setEditing(!editing);setSecret('');}}>{accountMessage('uiAddAppPassword',"Add app password")}</button>

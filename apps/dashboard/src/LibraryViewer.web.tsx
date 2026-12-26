@@ -15,7 +15,7 @@ import {onOfflineEditsSynced} from './offline-edit-events';
 import {buildZipTree,durationLabel,encodeWav,highlightCodeLine,hasLibraryTextEditor,libraryLabel,libraryLabelInline,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {api} from './web-account';
 import {formatBytes} from './storage-summary';
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {useWebAudio,useWebAudioState} from './web-audio-context.web';
 
 import {offlineDownloadState} from './offline-download-state';
@@ -60,7 +60,7 @@ export default function LibraryViewer({onOfficeCopy,standalone=false,kind,items,
     let live=true;
     const id=active.id;
     offline.media(id).then(url=>{if(live)setOfflineMedia({id,url});},
-      (error:unknown)=>{if(live)setOfflineMedia({id,error:error instanceof Error?error.message:accountMessage('lvUnavailableOffline','This file is unavailable offline.')});});
+      (error:unknown)=>{if(live)setOfflineMedia({id,error:error instanceof Error?localizedProblem(error.message):accountMessage('lvUnavailableOffline','This file is unavailable offline.')});});
     return ()=>{live=false;};
   },[offline,active?.id,kind]);
   const mediaSrc=!active?undefined:offline?offlineMedia?.id===active.id?offlineMedia.url:undefined:mediaBase+'/'+active.id+'?media=1';
@@ -238,7 +238,7 @@ export default function LibraryViewer({onOfficeCopy,standalone=false,kind,items,
     }catch(error){
       setStatus(
         error instanceof Error
-          ?error.message:accountMessage('lvFavoriteFailed','Could not update favorite.')
+          ?localizedProblem(error.message):accountMessage('lvFavoriteFailed','Could not update favorite.')
       );
     }finally{
       setFavoriteBusy(false);
@@ -376,7 +376,7 @@ export default function LibraryViewer({onOfficeCopy,standalone=false,kind,items,
     void viewerRead(apiPrefix+'/'+active.id+'?vector=1',undefined,'GET',controller.signal).then(data=>{
       if(!controller.signal.aborted)setVector({id,data});
     }).catch(error=>{
-      if(!controller.signal.aborted)setVector({id,error:error instanceof Error?error.message:accountMessage('lvVectorUnavailable','Vector preview unavailable.')});
+      if(!controller.signal.aborted)setVector({id,error:error instanceof Error?localizedProblem(error.message):accountMessage('lvVectorUnavailable','Vector preview unavailable.')});
     });
     return ()=>controller.abort();
   },[active?.id,kind,apiPrefix,previewVersion]);
@@ -418,7 +418,7 @@ export default function LibraryViewer({onOfficeCopy,standalone=false,kind,items,
         if(controller.signal.aborted)return;
         if(res.error)setZipError(res.error);else setZip({documentText:res.documentText,entries:res.entries??[],total:res.total??0});
       })
-      .catch(error=>{if(!controller.signal.aborted)setZipError(error instanceof Error?error.message:accountMessage('lvArchiveFailed','Could not read this archive.'));});
+      .catch(error=>{if(!controller.signal.aborted)setZipError(error instanceof Error?localizedProblem(error.message):accountMessage('lvArchiveFailed','Could not read this archive.'));});
     return ()=>controller.abort();
   },[active?.id,kind,apiPrefix]);
 
@@ -441,7 +441,7 @@ export default function LibraryViewer({onOfficeCopy,standalone=false,kind,items,
         setEditing(saved?.text!==undefined);
         if(saved&&'conflict' in saved)setStatus(accountMessage('lvDraftConflict','The file changed after the draft was made. Open the current version to edit it.'));
       })
-      .catch(e=>{if(!controller.signal.aborted)setStatus(e instanceof Error?e.message:accountMessage('lvLoadFailed','Could not load file.'));})
+      .catch(e=>{if(!controller.signal.aborted)setStatus(e instanceof Error?localizedProblem(e.message):accountMessage('lvLoadFailed','Could not load file.'));})
       .finally(()=>{if(!controller.signal.aborted)setLoadingText(false);});
     return ()=>controller.abort();
   },[active?.id,kind,apiPrefix,draftFolder,draftMemory]);
@@ -482,7 +482,7 @@ export default function LibraryViewer({onOfficeCopy,standalone=false,kind,items,
       const bytes=await rec.stop();
       const stamp=new Date().toISOString().replace(/[:T]/g,'-').slice(0,19);
       await onCreateFile('Recording '+stamp+'.wav',bytes);
-    }catch(e){setStatus(e instanceof Error?e.message:accountMessage('lvRecordingFailed','Could not save recording.'));}
+    }catch(e){setStatus(e instanceof Error?localizedProblem(e.message):accountMessage('lvRecordingFailed','Could not save recording.'));}
   }
 
   async function createNewNote(){
@@ -493,7 +493,7 @@ export default function LibraryViewer({onOfficeCopy,standalone=false,kind,items,
     try{
       await onCreateFile(name,new TextEncoder().encode('# '+raw.replace(/\.(txt|md|markdown)$/i,'')+'\n\n'));
       setCreatingNote(false);setNoteTitle('');
-    }catch(e){setStatus(e instanceof Error?e.message:accountMessage('lvNoteFailed','Could not create note.'));}
+    }catch(e){setStatus(e instanceof Error?localizedProblem(e.message):accountMessage('lvNoteFailed','Could not create note.'));}
     finally{setSaving(false);}
   }
 
@@ -507,7 +507,7 @@ export default function LibraryViewer({onOfficeCopy,standalone=false,kind,items,
       setPreviewVersion(value=>value+1);
       if(result.queued)setStatus(accountMessage('offlineEditQueued','Saved on this device. It will sync when you’re back online.'));
       await onRefresh();
-    }catch(e){setStatus(e instanceof Error?e.message:accountMessage('lvSaveChangesFailed','Could not save changes.'));}
+    }catch(e){setStatus(e instanceof Error?localizedProblem(e.message):accountMessage('lvSaveChangesFailed','Could not save changes.'));}
     finally{setSaving(false);}
   }
 
@@ -727,7 +727,7 @@ export default function LibraryViewer({onOfficeCopy,standalone=false,kind,items,
             setRenamingBusy(true);
             void Promise.resolve().then(()=>onRename(active,next))
               .then(()=>setRenamingInline(false))
-              .catch(error=>setStatus(error instanceof Error?error.message:accountMessage('lvRenameFailed','Could not rename file.')))
+              .catch(error=>setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('lvRenameFailed','Could not rename file.')))
               .finally(()=>setRenamingBusy(false));
           }}>
             <input autoFocus aria-label={accountMessage('lvFileName','File name')} maxLength={160} required value={renameDraft} onChange={e=>setRenameDraft(e.currentTarget.value)} onKeyDown={e=>{if(e.key==='Escape')setRenamingInline(false);}}/>

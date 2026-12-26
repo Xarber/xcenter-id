@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import Skeleton from './Skeleton.web';
 import ListPages from './ListPages.web';
 import {useListPage} from './list-page';
@@ -11,7 +11,7 @@ import type { SupportMessage, SupportRequest } from './support-model';
 export function SupportPage() {
   const [requests,setRequests]=useState<{id:string;subject:string;reply:string|null}[]>([]);
   const [ready,setReady]=useState(false);
-  useEffect(()=>{void api('support').then(result=>setRequests(result.requests)).catch(error=>setStatus(error.message)).finally(()=>setReady(true));},[]);
+  useEffect(()=>{void api('support').then(result=>setRequests(result.requests)).catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setReady(true));},[]);
   const [subject,setSubject]=useState('');
   const [text,setText]=useState('');
   const [status,setStatus]=useState('');
@@ -20,7 +20,7 @@ export function SupportPage() {
     event.preventDefault();setBusy(true);setStatus('');
     void api('support',{subject,text}).then(()=>{
       setSubject('');setText('');setStatus(accountMessage('uiRequestSentCheckMailForAReply',"Request sent. Check Mail for a reply."));
-    }).catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
+    }).catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setBusy(false));
   }}>
     <h2>{accountMessage('shContactSupport',"Contact support")}</h2>
     {!ready&&<Skeleton card={false} count={2} label={accountMessage('uiLoadingSupportRequests',"Loading support requests")}/>}
@@ -44,7 +44,7 @@ export function AdminSupport() {
   async function load(){setRequests((await api('admin/support')).requests);}
   function run(work:()=>Promise<void>){
     setBusy(true);setStatus('');
-    void work().catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
+    void work().catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setBusy(false));
   }
   useEffect(()=>{
     const id=new URLSearchParams(location.search).get('support');

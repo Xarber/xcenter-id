@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {useEffect,useRef,useState} from 'react';
 import {listOfflineTracks,migrateOfflineVault,offlineFileSource,offlineMusicSource,offlineSessionExpiry,
   offlineVaultOwner,offlineVaultStatus,readWebFileIndex,removeOfflineTrack,type OfflineTrack} from './offline-music.web';
@@ -25,7 +25,7 @@ export function OfflineVaultSettings({owner}:{owner:string}){
       setMessage('');
       void migrateOfflineVault(owner,passphrase).then(()=>{
         setLegacy(false);setPassphrase('');
-      }).catch(error=>setMessage(error.message)).finally(()=>setBusy(false));
+      }).catch(error=>setMessage(localizedProblem(error.message))).finally(()=>setBusy(false));
     }}>
       <label>{accountMessage('uiPreviousOfflinePassphrase',"Previous offline passphrase")}<input type="password" required autoComplete="current-password"
         value={passphrase} onChange={event=>setPassphrase(event.currentTarget.value)}/></label>
@@ -99,7 +99,7 @@ export default function OfflineDownloadsHome(){
       const timer=setTimeout(()=>{source.dispose();setTrack(undefined);},Math.max(0,source.expires-Date.now()));
       release.current=()=>{clearTimeout(timer);source.dispose();};
       setTrack({name:track.name,url:source.url});
-    }catch(error){if(generation===operation.current)setMessage(error instanceof Error?error.message:accountMessage('uiCouldNotOpenThisDownload',"Could not open this download."));}
+    }catch(error){if(generation===operation.current)setMessage(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotOpenThisDownload',"Could not open this download."));}
   }
 
   return <main className="xc-setup xc-stack">

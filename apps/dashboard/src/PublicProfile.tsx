@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {useEffect,useState} from 'react';
 import {Pressable,Switch,Text,View} from 'react-native';
 import {nativeRequest} from './native-account';
@@ -17,7 +17,7 @@ export default function PublicProfile({token,colors,close}:{
     const request=new AbortController();
     void nativeRequest('profile/visibility',token,undefined,'GET',request.signal)
       .then(result=>{if(!request.signal.aborted)setFields(result.fields);})
-      .catch(error=>{if(!request.signal.aborted)setStatus(error.message);});
+      .catch(error=>{if(!request.signal.aborted)setStatus(localizedProblem(error.message));});
     return ()=>request.abort();
   },[token]);
   async function save(){
@@ -27,7 +27,7 @@ export default function PublicProfile({token,colors,close}:{
     try{
       await nativeRequest('profile/visibility',token,{fields});
       close();
-    }catch(error){setStatus(error instanceof Error?error.message:accountMessage('uiCouldNotSaveVisibility',"Could not save visibility."));}
+    }catch(error){setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotSaveVisibility',"Could not save visibility."));}
     finally{setSaving(false);}
   }
   return <View style={{gap:12}}>

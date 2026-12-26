@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import Skeleton from './Skeleton.web';
 import TrustBadges from './TrustBadges.web';
 import { BadgeCheck, Code2 } from 'lucide-react';
@@ -12,7 +12,7 @@ export default function DeveloperIdentityPanel(){
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
   useEffect(()=>{
-    void developerApi('profile').then(result=>{setProfile(result);setName(result.name);setGitHubProfile(result.githubProfile??'');}).catch(error=>setNotice(error.message));
+    void developerApi('profile').then(result=>{setProfile(result);setName(result.name);setGitHubProfile(result.githubProfile??'');}).catch(error=>setNotice(localizedProblem(error.message)));
   },[]);
   const losesVerification=profile?.status==='verified'&&(profile.name!==name.trim()||(profile.githubProfile??'')!==githubProfile.trim().replace(/\/$/,'').toLowerCase());
   function save(requestVerification=false){
@@ -20,7 +20,7 @@ export default function DeveloperIdentityPanel(){
     void developerApi('profile',{name,githubProfile,requestVerification}).then(result=>{
       setProfile(result);setName(result.name);setGitHubProfile(result.githubProfile??'');
       setNotice(requestVerification?accountMessage('dpVerificationRequested',"Verification request submitted."):losesVerification?accountMessage('uiDeveloperReverify',"Developer profile saved. Request verification again."):accountMessage('dpDeveloperSaved',"Developer profile saved."));
-    }).catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
+    }).catch(error=>setNotice(localizedProblem(error.message))).finally(()=>setBusy(false));
   }
   if(!profile&&!notice)return <Skeleton kind="detail" label={accountMessage('uiLoadingDeveloperProfile',"Loading developer profile")}/>;
   return <section className="xc-card xc-pad" id="developer-profile">

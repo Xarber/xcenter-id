@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {AppState,Image,Pressable,ScrollView,Text,View} from 'react-native';
 import {createAudioPlaylist,setAudioModeAsync,type AudioPlaylist,type AudioPlaylistStatus} from 'expo-audio';
@@ -113,7 +113,7 @@ export default function OfflineMusicHome({token,owner,expires,tracks,colors,reco
     }catch(error){
       if(started===generation.current){
         stop();
-        setError(error instanceof Error?error.message:accountMessage('uiCouldNotPlayThisDownload',"Could not play this download."));
+        setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotPlayThisDownload',"Could not play this download."));
       }
     }
   }
@@ -129,7 +129,7 @@ export default function OfflineMusicHome({token,owner,expires,tracks,colors,reco
     exportRequest.current=operation;
     setError('');
     void exportNativeOfflineFile(track,token,operation.signal).catch(error=>{
-      if(!operation.signal.aborted)setError(error instanceof Error?error.message:accountMessage('uiCouldNotSaveAnOfflineCopy',"Could not save an offline copy."));
+      if(!operation.signal.aborted)setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotSaveAnOfflineCopy',"Could not save an offline copy."));
     });
   }
   return <ScrollView contentContainerStyle={{padding:18,gap:12}}>

@@ -19,7 +19,7 @@ import type {PersistentMusicController} from './native-music';
 import {onOfflineEditsSynced} from './offline-edit-events';
 import {durationLabel,highlightCodeLine,hasLibraryTextEditor,libraryLabel,libraryLabelInline,type CodeTokenType,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {formatBytes} from './storage-summary';
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import type {DashboardTheme} from './native-surfaces';
 import type {FileViewMemory} from './file-view-memory';
 
@@ -166,7 +166,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
       if(!abort.signal.aborted)
         setStatus(
           error instanceof Error
-            ?error.message
+            ?localizedProblem(error.message)
             :accountMessage('lvPrepareFailed','Could not prepare music playback.')
         );
     }).finally(()=>{
@@ -213,7 +213,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
     let live=true;
     const id=active.id;
     offlineMedia(id).then(uri=>{if(live)setLocalMedia({id,uri});},
-      (error:unknown)=>{if(live)setLocalMedia({id,error:error instanceof Error?error.message:accountMessage('lvUnavailableOffline','This file is unavailable offline.')});});
+      (error:unknown)=>{if(live)setLocalMedia({id,error:error instanceof Error?localizedProblem(error.message):accountMessage('lvUnavailableOffline','This file is unavailable offline.')});});
     return ()=>{live=false;};
   },[offlineMedia,active?.id,audio,kind]);
   const localUri=offlineMedia&&localMedia?.id===active?.id?localMedia?.uri:undefined;
@@ -281,7 +281,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
           undefined,queueFavoritesOnly
         ).catch(error=>setStatus(
           error instanceof Error
-            ?error.message:accountMessage('lvPlayFailed','Could not play music.')
+            ?localizedProblem(error.message):accountMessage('lvPlayFailed','Could not play music.')
         ));
       }
     }else{
@@ -426,7 +426,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
     }catch(error){
       setStatus(
         error instanceof Error
-          ?error.message
+          ?localizedProblem(error.message)
           :accountMessage('lvFavoriteFailed','Could not update favorite.')
       );
     }finally{
@@ -479,7 +479,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
     void requestRef.current(apiPathPrefix+'/'+active.id+'?vector=1&raster=1',undefined,'GET',controller.signal).then(data=>{
       if(!controller.signal.aborted)setVector({id,data});
     }).catch(error=>{
-      if(!controller.signal.aborted)setVector({id,error:error instanceof Error?error.message:accountMessage('lvVectorUnavailable','Vector preview unavailable.')});
+      if(!controller.signal.aborted)setVector({id,error:error instanceof Error?localizedProblem(error.message):accountMessage('lvVectorUnavailable','Vector preview unavailable.')});
     });
     return ()=>controller.abort();
   },[active?.id,kind,apiPathPrefix,previewVersion]);
@@ -515,7 +515,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
     void request(apiPathPrefix+'/'+active.id+'?zip=1').then((res:{entries?:ZipEntry[];total?:number;documentText?:string;error?:string})=>{
       if(cancelled)return;
       if(res.error)setZipError(res.error);else setZip({documentText:res.documentText,entries:res.entries??[],total:res.total??0});
-    }).catch(e=>{if(!cancelled)setZipError(e instanceof Error?e.message:accountMessage('lvArchiveFailed','Could not read this archive.'));});
+    }).catch(e=>{if(!cancelled)setZipError(e instanceof Error?localizedProblem(e.message):accountMessage('lvArchiveFailed','Could not read this archive.'));});
     return ()=>{cancelled=true;};
   },[active?.id,kind,apiPathPrefix]);
 
@@ -533,7 +533,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
       setEditing(!!saved&&'text' in saved);
       if(saved&&'conflict' in saved)setStatus(accountMessage('lvDraftConflict','The file changed after the draft was made. Open the current version to edit it.'));
     }).catch(e=>{
-      if(!canceled)setStatus(e instanceof Error?e.message:accountMessage('lvLoadFailed','Could not load file.'));
+      if(!canceled)setStatus(e instanceof Error?localizedProblem(e.message):accountMessage('lvLoadFailed','Could not load file.'));
     });
     return ()=>{canceled=true;};
   },[active?.id,kind,apiPathPrefix,draftFolder,draftMemory]);
@@ -541,7 +541,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
   function toggleShuffle(){
     if(managed){
       void musicRef.current?.toggleShuffle().catch(error=>{
-        setStatus(error instanceof Error?error.message:accountMessage('lvShuffleFailed','Could not shuffle tracks.'));
+        setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('lvShuffleFailed','Could not shuffle tracks.'));
       });
     }else if(active){
       setShuffleOrder(current=>current?null:shufflePlaybackQueue(visibleItems,active.id).map(item=>item.id));
@@ -630,7 +630,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
 
       setStatus(
         error instanceof Error
-          ?error.message
+          ?localizedProblem(error.message)
           :accountMessage('lvSaveFileFailed','Could not save file.')
       );
     }finally{
@@ -873,7 +873,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
           </Pressable>}
           {renamingInline?<>
             <TextInput autoFocus accessibilityLabel={accountMessage('lvFileName','File name')} maxLength={160} value={renameDraft} onChangeText={setRenameDraft} style={{flex:1,minWidth:0,color:colors.ink,borderWidth:1,borderColor:colors.line,borderRadius:8,paddingHorizontal:10,paddingVertical:8}}/>
-            <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('lvConfirmRename','Confirm rename')} disabled={renamingBusy||!renameDraft.trim()} onPress={()=>{const next=renameDraft.trim();if(!next||!onRename)return;setRenamingBusy(true);void Promise.resolve(onRename(active,next)).then(()=>setRenamingInline(false)).catch(e=>setStatus(e instanceof Error?e.message:accountMessage('lvRenameFailed','Could not rename file.'))).finally(()=>setRenamingBusy(false));}} style={{padding:8}}><Ionicons name="checkmark-outline" size={20} color={colors.accent}/></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('lvConfirmRename','Confirm rename')} disabled={renamingBusy||!renameDraft.trim()} onPress={()=>{const next=renameDraft.trim();if(!next||!onRename)return;setRenamingBusy(true);void Promise.resolve(onRename(active,next)).then(()=>setRenamingInline(false)).catch(e=>setStatus(e instanceof Error?localizedProblem(e.message):accountMessage('lvRenameFailed','Could not rename file.'))).finally(()=>setRenamingBusy(false));}} style={{padding:8}}><Ionicons name="checkmark-outline" size={20} color={colors.accent}/></Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('lvCancelRename','Cancel rename')} disabled={renamingBusy} onPress={()=>setRenamingInline(false)} style={{padding:8}}><Ionicons name="close-outline" size={20} color={colors.muted}/></Pressable>
           </>:<>
             <Text numberOfLines={1} style={{flex:1,color:colors.ink,fontWeight:'700'}}>{active.name}</Text>

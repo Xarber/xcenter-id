@@ -1,4 +1,4 @@
-import {accountMessage,formatAccountMessage,accountLocale} from './account-locale';
+import {accountMessage,formatAccountMessage,accountLocale,localizedProblem} from './account-locale';
 import SharingSettings from './SharingSettings';
 import { AccountEntry } from '@authnjs/expo';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
@@ -66,7 +66,7 @@ export default function LiveAccount() {
     catch (error) {
       setNotice(error instanceof Error && error.name === 'NotAllowedError'
         ? accountMessage('uiThePasskeyRequestWasCanceledOrTimedOut',"The passkey request was canceled or timed out.")
-        : error instanceof Error ? error.message : accountMessage('uiTheOperationCouldNotBeCompleted',"The operation could not be completed."));
+        : error instanceof Error ? localizedProblem(error.message) : accountMessage('uiTheOperationCouldNotBeCompleted',"The operation could not be completed."));
     } finally { setPending(false); }
   }
 

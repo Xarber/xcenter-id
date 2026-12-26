@@ -2,13 +2,13 @@ import Skeleton from './Skeleton.web';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Archive,BadgeCheck,Bold,ChevronLeft,Forward,Italic,Mail,MailPlus,Paperclip,Reply,ShieldCheck,Star,Trash2,X} from 'lucide-react';
 import {useConfirmDialog} from './dialog-model';
-import {accountMessage,formatAccountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import type {MailMessage,PrivateAddress} from './mail-message';
 import {formatBytes} from './storage-summary';
 import {api,webOffline,previewDashboardReads,fileAsBase64,type Account} from './web-account';
 import {MailboxList,folderLabel,type MailFolder,type MailSummary,type MailboxResult,type MailChange} from './MailboxList.web';
 
-const notice=(error:unknown)=>error instanceof Error?error.message:'Could not complete this action.';
+const notice=(error:unknown)=>error instanceof Error?localizedProblem(error.message):localizedProblem('Could not complete this action.');
 const date=(value:number)=>new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
 const mailLocation=()=>/^\/mail\/([0-9a-f-]{36})$/.exec(window.location.pathname)?.[1]??null;
 

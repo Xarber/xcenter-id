@@ -1,4 +1,4 @@
-import {accountMessage} from './account-locale';
+import {accountMessage,localizedProblem} from './account-locale';
 import {useEffect, useRef, useState,type ComponentRef,type ReactNode} from 'react';
 import {Alert, BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Keyboard, Platform, useWindowDimensions} from 'react-native';
 import {
@@ -280,7 +280,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
       Alert.alert(
         accountMessage('libMusic','Music library'),
         error instanceof Error
-          ?error.message:accountMessage('uiCouldNotCompleteTheAction','Could not complete the action.')
+          ?localizedProblem(error.message):accountMessage('uiCouldNotCompleteTheAction','Could not complete the action.')
       );
     }
 
@@ -561,7 +561,7 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
         else setDestinations(result.folders??[]);
       })
       .catch(error=>{
-        if(active)setError(error instanceof Error?error.message:accountMessage('uiCouldNotLoadDestinations',"Could not load destinations."));
+        if(active)setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotLoadDestinations',"Could not load destinations."));
       })
       .finally(()=>{
         if(active)setLoading(false);
@@ -591,7 +591,7 @@ function PreviewActionDialog({kind,item,preview,folder,colors,close,moved}:{
         moved();
       }
     }catch(error){
-      setError(error instanceof Error?error.message:accountMessage('uiCouldNotCompleteTheAction',"Could not complete the action."));
+      setError(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotCompleteTheAction',"Could not complete the action."));
     }finally{
       setBusy(false);
     }

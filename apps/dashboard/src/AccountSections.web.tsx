@@ -46,14 +46,14 @@ import Reauthenticate,{confirmIdentity} from './Reauthenticate.web';
 import { AdminAccounts, IconAction } from './AdminUsers.web';
 import { AdminUsernameChanges } from './UsernameChange.web';
 import { AdminSupport } from './Support.web';
-import { accountMessage } from './account-locale';
+import { accountMessage,localizedProblem } from './account-locale';
 import type { Friend } from './friends-model';
 import { formatBytes, storageCategories } from './storage-summary';
 import { HardDriveDownload, Archive, BookOpen, Code2, FileText, Image as PhotoIcon, Library, Mic, Music, Ellipsis, Share2, Star, StarOff, ChevronLeft, ChevronRight, Database, Download, UserRound, Grid2X2, BadgeCheck, File, FileUp, Folder, FolderInput, EyeOff, LockKeyhole, Settings2, FolderPlus, Pencil, Check, HardDrive, Laptop, Monitor, Shield, ShieldCheck, Trash2, X } from 'lucide-react';
 import { Fragment as FileTableRows, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent, type MouseEvent } from 'react';
 import {webOffline, AccountApiError, api, fileAsBase64, type Account } from './web-account';
 
-function notice(error:unknown) { return error instanceof Error ? error.message : accountMessage('fiActionFailed','Could not complete this action.'); }
+function notice(error:unknown) { return error instanceof Error ? localizedProblem(error.message) : accountMessage('fiActionFailed','Could not complete this action.'); }
 const date = (value:number)=>new Date(value).toLocaleDateString(undefined,{dateStyle:'medium'});
 function storageLabel(id:string,label:string){
   switch(id){
@@ -1169,7 +1169,7 @@ export function AdminPage(){
   const [authorized,setAuthorized]=useState(false);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
-  useEffect(()=>{void api('admin/access').then(result=>setAuthorized(result.authorized)).catch(error=>setError(error.message)).finally(()=>setLoading(false));},[]);
+  useEffect(()=>{void api('admin/access').then(result=>setAuthorized(result.authorized)).catch(error=>setError(localizedProblem(error.message))).finally(()=>setLoading(false));},[]);
   if(loading)return <Skeleton label={accountMessage('uiCheckingAdministratorAccess',"Checking administrator access")}/>;
   return authorized?(/^\/admin\/users\//.test(location.pathname)?<AdminAccounts/>:<AdminContent/>):<><Reauthenticate complete={()=>setAuthorized(true)}/>{error&&<p role="alert">{error}</p>}</>;
 }

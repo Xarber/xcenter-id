@@ -56,7 +56,7 @@ import EncryptionDocumentation from './EncryptionDocumentation.web';
 import SdkReference from './SdkReference.web';
 import PreferenceControls from './PreferenceControls.web';
 import {parsePreferences,preferencesKey,type Preferences} from './preferences';
-import {setAccountLanguage,formatAccountMessage} from './account-locale';
+import {setAccountLanguage,formatAccountMessage,localizedProblem} from './account-locale';
 import Reauthenticate from './Reauthenticate.web';
 import { SupportPage } from './Support.web';
 import FriendsPage from './FriendsPage.web';
@@ -178,7 +178,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
       try{
         if(await pollIncoming(incoming.ticket,controller.signal))return;
       }catch(error){
-        if(!controller.signal.aborted)reportPoll(error instanceof Error?error.message:'Could not check sign-in.');
+        if(!controller.signal.aborted)reportPoll(error instanceof Error?localizedProblem(error.message):localizedProblem('Could not check sign-in.'));
         if(!(error instanceof TypeError))return;
       }
       if(!controller.signal.aborted)timer=setTimeout(check,4000);
@@ -248,7 +248,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
       completedAutofill();
     }
     void discover().catch(error=>{
-      if(pickedCredential&&!request.signal.aborted)onError(error instanceof Error?error.message:'Could not use this passkey.');
+      if(pickedCredential&&!request.signal.aborted)onError(error instanceof Error?localizedProblem(error.message):localizedProblem('Could not use this passkey.'));
     });
     return ()=>{request.abort();if(autofill.current===request)autofill.current=null;};
   },[adding,autofillAvailable,onError]);
@@ -364,7 +364,7 @@ function Security({account,update,addPasskey}:{account:Account;update:()=>Promis
     setBusy(true);
     setStatus('');
     try { await task(); }
-    catch(error) { setStatus(error instanceof Error?error.message:accountMessage('shActionFailed','Action failed.')); }
+    catch(error) { setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('shActionFailed','Action failed.')); }
     finally { setBusy(false); }
   }
   const [choosingEmail,setChoosingEmail]=useState<'code'|'incoming'|null>(null);
@@ -777,7 +777,7 @@ function AccountWebApp(){
         (!(error instanceof AccountApiError)||[502,503,504].includes(error.status))){
         setServiceUnavailable(true);
         setDashboardOffline(true);
-      }else if(showSkeleton)setRouteFailure(error instanceof Error?error.message:accountMessage('uiPageLoadError','Could not load this page.'));
+      }else if(showSkeleton)setRouteFailure(error instanceof Error?localizedProblem(error.message):accountMessage('uiPageLoadError','Could not load this page.'));
     }finally{
       clearTimeout(timeout);
       controller.signal.removeEventListener('abort',cancel);
@@ -899,7 +899,7 @@ function AccountWebApp(){
       setEmailToken(null);
       setNotice(accountMessage('shEmailVerified','Email verified.'));
       await load();
-    }).catch(error=>setNotice(error.message));
+    }).catch(error=>setNotice(localizedProblem(error.message)));
   },[path,emailToken,account,locked,adding]);
   useEffect(()=>{
     void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
@@ -964,13 +964,13 @@ function AccountWebApp(){
     void passkey(mode,value).then(()=>{
       const target=mode==='signup'?'/profile':(emailToken?'/profile':'/dashboard');
       window.location.assign(target+(continuation?'?continue='+encodeURIComponent(continuation):'')+window.location.hash);
-    }).catch(error=>setNotice(error?.name==='NotAllowedError'?accountMessage('shPasskeyCanceled','The passkey request was canceled. Try again when ready.'):error?.message??accountMessage('shSignInFailed','Sign-in could not be completed.')))
+    }).catch(error=>setNotice(error?.name==='NotAllowedError'?accountMessage('shPasskeyCanceled','The passkey request was canceled. Try again when ready.'):localizedProblem(error?.message??accountMessage('shSignInFailed','Sign-in could not be completed.'))))
       .finally(()=>setSignInAction(null));
   }
   async function beginUsername(username:string,method?:'code'|'incoming'){
     setSignInAction('username');setNotice('');
     try {return await api(method==='code'?'login/request-code':method==='incoming'?'login/incoming':'login/username',{username,addAccount:adding});}
-    catch(error){setNotice(error instanceof Error?error.message:accountMessage('shNoAccount','Could not find this account.'));}
+    catch(error){setNotice(error instanceof Error?localizedProblem(error.message):accountMessage('shNoAccount','Could not find this account.'));}
     finally{setSignInAction(null);}
   }
   async function checkIncoming(ticket:string,signal:AbortSignal){
@@ -984,7 +984,7 @@ function AccountWebApp(){
     codeSubmission.current=true;
     setSignInAction('code');setNotice('');
     void api('login/code',{ticket,code,addAccount:adding}).then(()=>window.location.replace(authDestination))
-      .catch(error=>setNotice(error.message)).finally(()=>{codeSubmission.current=false;setSignInAction(null);});
+      .catch(error=>setNotice(localizedProblem(error.message))).finally(()=>{codeSubmission.current=false;setSignInAction(null);});
   }
   const startupPanels=<>{intro&&<Intro close={dismissIntro}/>}
     {!intro&&!signInAction&&releaseRows.length>0&&<ReleaseNotes rows={releaseRows} previous={previousRelease} close={acknowledge} openFull={()=>{
@@ -1045,7 +1045,7 @@ function AccountWebApp(){
           state:params.get('state'),
           callback_scheme:params.get('callback_scheme')??undefined
         })
-          .then(result=>window.location.assign(result.location)).catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
+          .then(result=>window.location.assign(result.location)).catch(error=>setNotice(localizedProblem(error.message))).finally(()=>setBusy(false));
       }}>{accountMessage('shReturnApp','Return to the app')}</button>}
     <button className="xc-button xc-secondary" onClick={()=>window.location.reload()}>{accountMessage('shCheckAgain','Check again')}</button>
     <button className="xc-button xc-secondary" onClick={()=>{
@@ -1054,7 +1054,7 @@ function AccountWebApp(){
         selectOfflineVaultOwner();
         if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});
         window.location.assign('/signin');
-      }).catch(error=>setNotice(error.message));
+      }).catch(error=>setNotice(localizedProblem(error.message)));
     }}>{accountMessage('shSignOut','Sign out')}</button>
     {notice&&<p role="alert">{notice}</p>}</main>;
   if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice} onCancel={()=>window.location.replace(cancelAddAccount(continuation,new URLSearchParams(location.search).get('returnTo'),location.origin))}/>{startupPanels}</>;
@@ -1092,7 +1092,7 @@ function AccountWebApp(){
           challenge,state,
           callback_scheme:params.get('callback_scheme')??undefined
         }).then(({location})=>window.location.assign(location))
-          .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
+          .catch(error=>setNotice(localizedProblem(error.message))).finally(()=>setBusy(false));
       }}>{accountMessage('shReturnApp','Return to the app')} <ArrowRight size={17}/></button>:<p>{accountMessage('shStartFromApp','Start sign-in from the X-Center ID app.')}</p>}
       {valid&&!busy&&switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} destination={continuation??'/dashboard'} add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(continuation!):undefined} onError={setNotice}/>}
       <a className="xc-button xc-secondary" href="/dashboard">{accountMessage('cancel','Cancel')}</a>
@@ -1189,7 +1189,7 @@ function AccountWebApp(){
     {deleteText!==null&&<form className="xc-stack" onSubmit={event=>{
       event.preventDefault();setBusy(true);setNotice('');
       void (async()=>{await confirmIdentity();webAudio.stop();const result=await api('delete',{confirmation:deleteText});if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});const signaled=await removeFolderPasskeys(result.removedCredentials,result.credentialCleanup);window.location.replace(!signaled&&result.credentialCleanup?'/passkey-cleanup#'+result.credentialCleanup:'/signin');})()
-        .catch(error=>setNotice(error.message)).finally(()=>setBusy(false));
+        .catch(error=>setNotice(localizedProblem(error.message))).finally(()=>setBusy(false));
     }}>
       <p>{accountMessage('shDeleteWarning','This revokes your sessions and removes your profile, account files, mail, and linked app data.')}</p>
       <label>{accountMessage('shDeleteConfirm','Enter @{name} to confirm').replace('{name}',profile.username)} <input value={deleteText} onChange={event=>setDeleteText(event.target.value)} autoComplete="off"/></label>
@@ -1264,7 +1264,7 @@ function AccountWebApp(){
         selectOfflineVaultOwner();
         if(account?.id)await clearOfflineTracks(account.id).catch(()=>{});
         window.location.assign('/signin');
-      }).catch(error=>setNotice(error.message));
+      }).catch(error=>setNotice(localizedProblem(error.message)));
     }}><LogOut size={18}/></button>
         </div>
       </div>

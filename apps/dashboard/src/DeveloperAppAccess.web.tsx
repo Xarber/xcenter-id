@@ -1,4 +1,4 @@
-import {accountMessage,formatAccountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import {useConfirmDialog} from './dialog-model';
 import {useEffect,useState} from 'react';
 import {developerApi} from './developer-web';
@@ -17,14 +17,14 @@ export default function DeveloperAppAccess({id}:{id:string}){
   const path='apps/'+id+'/access';
   useEffect(()=>{
     let active=true;
-    void developerApi(path).then(data=>{if(active)setAccess(data);}).catch(error=>{if(active)setStatus(error.message);});
+    void developerApi(path).then(data=>{if(active)setAccess(data);}).catch(error=>{if(active)setStatus(localizedProblem(error.message));});
     void api('friends').then(data=>{if(active)setFriends(data.friends);}).catch(()=>{});
     return ()=>{active=false;};
   },[path]);
   async function change(body:object){
     setBusy(true);setStatus('');
     try{setAccess(await developerApi(path,body,'PUT'));}
-    catch(error){setStatus(error instanceof Error?error.message:accountMessage('uiCouldNotUpdateAppAccess',"Could not update app access."));}
+    catch(error){setStatus(error instanceof Error?localizedProblem(error.message):accountMessage('uiCouldNotUpdateAppAccess',"Could not update app access."));}
     finally{setBusy(false);}
   }
   const query=username.trim().replace(/^@/,'').toLowerCase();
@@ -38,7 +38,7 @@ export default function DeveloperAppAccess({id}:{id:string}){
     const timer=window.setTimeout(()=>{
       void developerApi(path+'?username='+encodeURIComponent(query)).then(result=>{
         if(active)setMatch(result.username);
-      }).catch(error=>{if(active)setStatus(error.message);});
+      }).catch(error=>{if(active)setStatus(localizedProblem(error.message));});
     },300);
     return ()=>{active=false;window.clearTimeout(timer);};
   },[path,query,lookUp]);

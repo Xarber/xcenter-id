@@ -1,4 +1,4 @@
-import {accountMessage,formatAccountMessage} from './account-locale';
+import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import ListPages from './ListPages';
 import {useListPage,useRemoteListPage} from './list-page';
 import {useDialog} from './dialog-model';
@@ -51,13 +51,13 @@ export default function NativeAdminUsers({token,colors,openAccount,openApp,openS
     void request.then(result=>{
       if(!active)return;
       setDetails(result);
-    }).catch(error=>{if(active)setStatus(error.message);})
+    }).catch(error=>{if(active)setStatus(localizedProblem(error.message));})
       .finally(()=>{if(active)setLoading(false);});
     return ()=>{active=false;};
   },[selected,token,active]);
   function run(work:()=>Promise<void>,refresh=true){
     setBusy(true);setStatus('');
-    void work().then(()=>refresh?load():undefined).catch(error=>setStatus(error.message)).finally(()=>setBusy(false));
+    void work().then(()=>refresh?load():undefined).catch(error=>setStatus(localizedProblem(error.message))).finally(()=>setBusy(false));
   }
   function icon(label:string,name:React.ComponentProps<typeof Ionicons>['name'],press:()=>void,disabled=busy){
     return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={press}
