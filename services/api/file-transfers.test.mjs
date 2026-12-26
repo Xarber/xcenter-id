@@ -63,3 +63,19 @@ test('changing metadata or losing permission interrupts a partial read before th
   db.prepare('UPDATE file_transfers SET metadata=? WHERE id=?').run(randomBytes(24),row.id);
   assert.throws(()=>pending.next(),/changed while reading/);
 });
+
+test('render inputs authenticate chunks, respect limits, yield and stop on changes or disconnect',async t=>{
+  const {files,db,row,bytes}=fixture(t);
+  assert.deepEqual(await files.readForRendering(row,{}),bytes);
+  await assert.rejects(files.readForRendering({...row,committed:0},{}),/size/);
+  await assert.rejects(files.readForRendering({...row,size:129*1024**2},{}),/size/);
+  await assert.rejects(files.readForRendering(row,{destroyed:true}),/closed/);
+  const size=block*5;
+  files.begin.run('id2','owner',null,Date.now(),size,randomBytes(24),null);
+  const get=()=>files.byId.get('owner','id2');
+  for(let offset=0;offset<size;offset+=block)files.append(get(),offset,bytes.subarray(0,block));
+  files.complete.run('id2');
+  const reading=files.readForRendering(get(),{});
+  db.prepare("UPDATE file_transfers SET metadata=? WHERE id='id2'").run(randomBytes(24));
+  await assert.rejects(reading,/changed/);
+});

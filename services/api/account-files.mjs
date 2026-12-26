@@ -1,3 +1,4 @@
+import {reserveRender,busyRender} from './render-capacity.mjs';
 import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
 import {lyricsLimit,openLyrics,parseLyrics} from './music-lyrics.mjs';
@@ -369,24 +370,37 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const transfer=transfers.byId.get(row.owner,row.id);
     return transfer?.committed?transfers.read(transfer).next().value:unpack(row,true).data;
   }
-  let previewCount=0;
+  // Capture the original folder as well as the encrypted revision before a request waits.
+  function watchFile(row){
+    const original=revision(row);
+    return ()=>{
+      const current=select.get(row.owner,row.id);
+      return !!current&&revision(current)===original;
+    };
+  }
+  async function renderSource(row,res){
+    const transfer=transfers.byId.get(row.owner,row.id);
+    return transfer?.committed?transfers.readForRendering(transfer,res):unpack(row,true).data;
+  }
+  const previewBusy=res=>busyRender(res,(status,data)=>json(res,status,data));
   async function photoPreview(res,row,authorized,guard,full=false){
-    const type=mediaType(firstBytes(row),unpack(row,false).name);
-    if(row.size>(type?.startsWith('video/')?128:32)*1024*1024||previewCount>=2)return json(res,422,{error:'Photo preview unavailable.'});
-    previewCount++;
+    if(row.size>128*1024**2)return json(res,422,{error:'Photo preview unavailable.'});
+    const unchanged=watchFile(row);
+    const release=await reserveRender(row,res);
+    if(!release)return previewBusy(res);
     try{
-      const transfer=transfers.byId.get(row.owner,row.id);
-      const original=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+      if(!await authorized()||guard()||!unchanged())return json(res,404,{error:'Photo unavailable.'});
+      const type=mediaType(firstBytes(row),unpack(row,false).name);
       const video=type?.startsWith('video/');
+      if(!video&&row.size>32*1024**2)return json(res,422,{error:'Photo preview unavailable.'});
+      const original=await renderSource(row,res);
       const result=video?await processMedia(original,{kind:'preview',full},type):null;
       const content=result?.bytes??await photoRendition(original,full);
-      const current=select.get(row.owner,row.id);
-      if(!await authorized()||guard()||!current||revision(current)!==revision(row))return json(res,404,{error:'Photo unavailable.'});
       const details=video?{duration:result.duration,mediaType:type}:full?await photoMetadata(original):{};
-      if(!await authorized()||guard()||!select.get(row.owner,row.id)||revision(select.get(row.owner,row.id))!==revision(row))return json(res,404,{error:'Photo unavailable.'});
+      if(!await authorized()||guard()||!unchanged())return json(res,404,{error:'Photo unavailable.'});
       return json(res,200,{preview:content.toString('base64'),...details});
     }catch{return json(res,422,{error:'Photo preview unavailable.'});}
-    finally{previewCount--;}
+    finally{release();}
   }
   function trailRows(owner,id) {
     const ancestors=[];
@@ -460,7 +474,6 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }else res.end(file.data);
   }
 
-  let audioMetadataCount=0;
 
   async function audioPreviewMetadata(res,row,authorized,guard,lyricsOnly=false,catalogMode=false){
     const detected=detectLibraryFile(
@@ -476,20 +489,15 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     if(row.size>audioMetadataLimit)
       return json(res,200,lyricsOnly?{lyrics:null}:{});
 
-    if(audioMetadataCount>=1)
-      return json(res,429,{error:'Audio metadata is temporarily busy.'});
-
-    audioMetadataCount++;
+    const unchanged=watchFile(row);
+    const release=await reserveRender(row,res);
+    if(!release)return previewBusy(res);
 
     try{
-      if(!await authorized()||guard())
+      if(!await authorized()||guard()||!unchanged())
         return json(res,404,{error:'File unavailable.'});
 
-      const transfer=transfers.byId.get(row.owner,row.id);
-
-      const original=transfer?.committed
-        ?Buffer.concat([...transfers.read(transfer)])
-        :unpack(row,true).data;
+      const original=await renderSource(row,res);
 
       const metadata=await readAudioMetadata(
         original,
@@ -498,19 +506,14 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         lyricsOnly
       ).catch(()=>({}));
 
-      const current=select.get(row.owner,row.id);
-
-      if(!await authorized()||
-         guard()||
-         !current||
-         revision(current)!==revision(row))
+      release();
+      if(!await authorized()||guard()||!unchanged())
         return json(res,404,{error:'File unavailable.'});
 
       if(catalogMode){
         try{
           const document=await lyricsCatalog.lookup(metadata);
-          const latest=select.get(row.owner,row.id);
-          if(!await authorized()||guard()||protectedFile(row.owner,row.id)||!latest||revision(latest)!==revision(row))
+          if(!await authorized()||guard()||protectedFile(row.owner,row.id)||!unchanged())
             return json(res,404,{error:'File unavailable.'});
           return json(res,200,{lyrics:document,catalog});
         }catch{return json(res,503,{error:'Lyrics catalog temporarily unavailable.'});}
@@ -524,7 +527,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       }
       return json(res,200,metadata);
     }finally{
-      audioMetadataCount--;
+      release();
     }
   }
 
@@ -1665,22 +1668,22 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(delegated||mount||finderView||!isLibraryKind(kind)||kind==='library'||row.size>16*1024*1024||
           !['pdfs','music','recordings','code','notes','models','zip','vector','presentations','spreadsheets','apps'].includes(kind))
           return json(res,404,{error:'No thumbnail.'});
-        if(previewCount>=2)return json(res,429,{error:'Preview busy.'});
-        previewCount++;
+        const unchanged=watchFile(row);
+        const release=await reserveRender(row,res);
+        if(!release)return previewBusy(res);
         try{
+          if(!await stillAuthorized()||guardFile(id)||!unchanged())return json(res,404,{error:'No thumbnail.'});
           const name=unpack(row,false).name;
           const detected=detectLibraryFile(firstBytes(row),name,kind);
           if(detected?.kind!==kind)return json(res,404,{error:'No thumbnail.'});
-          const transfer=transfers.byId.get(owner,id);
-          const data=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+          const data=await renderSource(row,res);
           const image=await thumbnail(data,name,kind,detected.mime);
-          const current=select.get(owner,id);
-          if(!image||!current||revision(current)!==revision(row)||!await stillAuthorized()||guardFile(id)||
+          if(!image||!await stillAuthorized()||guardFile(id)||!unchanged()||
             folderKindOf(owner,folderForFile.get(id)?.folder)!==kind)
             return json(res,404,{error:'No thumbnail.'});
           return json(res,200,{preview:image.toString('base64')});
         }catch{return json(res,422,{error:'Thumbnail unavailable.'});}
-        finally{previewCount--;}
+        finally{release();}
       }
       const previewRequested=['preview','text','document','vector','appInfo','zip','audioMetadata','lyrics','media'].some(key=>query.has(key));
       const libraryKind=folderKindOf(owner,folderForFile.get(id)?.folder);
@@ -1879,14 +1882,17 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       }
       const row=select.get(owner,id),folder=folderForFile.get(id)?.folder;
       if(!row||guardFile(id,false,true)||!isPhotoFolder(owner,folder))return json(res,404,{error:'Media unavailable.'});
-      if(row.size>128*1024*1024||previewCount>=2)return json(res,422,{error:'Media editing requires an available editor and a file up to 128 MB.'});
-      previewCount++;
+      if(row.size>128*1024**2)return json(res,422,{error:'Media editing requires a file up to 128 MB.'});
+      const unchanged=watchFile(row);
+      const release=await reserveRender(row,res,true);
+      if(!release)return previewBusy(res);
+      const permitted=async()=>await stillAuthorized()&&!guardFile(id)&&unchanged()&&isPhotoFolder(owner,folder);
       try{
-        const transfer=transfers.byId.get(owner,id);
-        const original=transfer?.committed?Buffer.concat([...transfers.read(transfer)]):unpack(row,true).data;
+        if(!await permitted())return json(res,403,{error:'Media access changed.'});
+        const original=await renderSource(row,res);
         const oldName=unpack(row,false).name;
         const result=await processMedia(original,input.mediaEdit,mediaType(firstBytes(row),oldName));
-        if(!await stillAuthorized()||guardFile(id)||!select.get(owner,id)||revision(select.get(owner,id))!==revision(row))return json(res,403,{error:'Media access changed.'});
+        if(!await permitted())return json(res,403,{error:'Media access changed.'});
         return transaction(()=>{
           if(!hasDiskRoom())return json(res,503,{error:'File storage is temporarily unavailable.'});
           if(result.bytes.length>remaining(owner))return json(res,409,{error:'Account storage is full.'});
@@ -1896,7 +1902,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           return json(res,201,{id:next});
         });
       }catch{return json(res,422,{error:'Unable to edit this media. Check crop, trim and format.'});}
-      finally{previewCount--;}
+      finally{release();}
     }
     if(rename&&!folderItem&&Object.hasOwn(input??{},'favorite')){
       if(mount||finderView)

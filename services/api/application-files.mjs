@@ -1,3 +1,4 @@
+import {reserveRender as defaultReserve,busyRender} from './render-capacity.mjs';
 import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
 import {renderModel} from './textured-model.mjs';
@@ -19,7 +20,7 @@ import {processMedia} from './media-rendition.mjs';
 export const appFileRoute = '(?:/(uploads|folders)(?:/([0-9a-f-]{36}))?|/([0-9a-f-]{36})|/(access))?$';
 export const serviceOwner = '~app';
 
-export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
+export function openApplicationFiles({db,key,hasDiskRoom,remaining,reserveRender=defaultReserve}) {
   db.exec('PRAGMA foreign_keys=ON');
   const transfers=openFileTransfers(db,key);
   const digests=openFileDigests(db,key,'file_transfers',hasDiskRoom);
@@ -255,7 +256,6 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
     const {transfer}=committed(row);
     return transfers.read(transfer).next().value;
   }
-  let previewCount=0;
   function removeFile(row){
     const parent=folderForFile.get(row.id)?.folder;
     unlink.run(row.id);
@@ -366,7 +366,8 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         }
         const row=file.get(owner,client,fileId,Number(browseableOnly));
         if(!row||(browseableOnly&&!visibleFolderPath(row)))return respond(404,hidden);
-        const parentKind=folderKindOf(owner,client,folderForFile.get(fileId)?.folder);
+        const parentId=folderForFile.get(fileId)?.folder;
+        const parentKind=folderKindOf(owner,client,parentId);
         const allowed=async()=>{
           if(!await live())return false;
           const requireVisible=browseableOnly||canReadPrivate?.()===false;
@@ -374,42 +375,44 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           return !!current&&(current.content_id??current.id)===(row.content_id??row.id)&&
             (!requireVisible||visibleFolderPath(current));
         };
+        const canRender=async()=>await allowed()&&folderForFile.get(fileId)?.folder===parentId&&
+          folderKindOf(owner,client,parentId)===parentKind;
         if(url.searchParams.get('thumbnail')==='1'){
           if(!dashboard||!isLibraryKind(parentKind)||['library','photos'].includes(parentKind)||row.size>16*1024*1024)
             return respond(404,hidden);
-          if(previewCount>=2)return respond(429,{error:'Preview busy.'});
-          previewCount++;
+          const release=await reserveRender(row,res);
+          if(!release)return busyRender(res,respond);
           try{
+            if(!await canRender())return respond(404,hidden);
             const {transfer,metadata}=committed(row);
             const detected=detectLibraryFile(firstBytes(row),metadata.name,parentKind);
             if(detected?.kind!==parentKind)return respond(404,hidden);
-            const data=Buffer.concat([...transfers.read(transfer)]);
+            const data=await transfers.readForRendering(transfer,res);
             const image=await thumbnail(data,metadata.name,parentKind,detected.mime);
-            if(!image||!await live())return respond(404,hidden);
-            const onlyVisible=browseableOnly||canReadPrivate?.()===false;
-            const current=file.get(owner,client,fileId,Number(onlyVisible));
-            if(!current||(current.content_id??current.id)!==transfer.id||(onlyVisible&&!visibleFolderPath(current))||
-              folderKindOf(owner,client,folderForFile.get(fileId)?.folder)!==parentKind)return respond(404,hidden);
+            if(!image||!await canRender())return respond(404,hidden);
             return respond(200,{preview:image.toString('base64')});
           }catch{return respond(422,{error:'Thumbnail unavailable.'});}
-          finally{previewCount--;}
+          finally{release();}
         }
         if(dashboard&&['1','full'].includes(url.searchParams.get('preview')??'')&&parentKind==='photos'){
           const full=url.searchParams.get('preview')==='full';
-          const type=mediaType(firstBytes(row),committed(row).metadata.name);
-          if(row.size>(type?.startsWith('video/')?128:32)*1024*1024||previewCount>=2)return respond(422,{error:'Photo preview unavailable.'});
-          previewCount++;
+          if(row.size>128*1024**2)return respond(422,{error:'Photo preview unavailable.'});
+          const release=await reserveRender(row,res);
+          if(!release)return busyRender(res,respond);
           try{
-            const {transfer}=committed(row);
-            const original=Buffer.concat([...transfers.read(transfer)]);
+            if(!await canRender())return respond(404,hidden);
+            const {transfer,metadata}=committed(row);
+            const type=mediaType(firstBytes(row),metadata.name);
             const video=type?.startsWith('video/');
-            const result=video?await processMedia(original,{kind:'preview',full}):null;
+            if(!video&&row.size>32*1024**2)return respond(422,{error:'Photo preview unavailable.'});
+            const original=await transfers.readForRendering(transfer,res);
+            const result=video?await processMedia(original,{kind:'preview',full},type):null;
             const content=result?.bytes??await photoRendition(original,full);
-            if(!await live())return respond(403,{error:'File authorization changed.'});
             const details=video?{duration:result.duration,mediaType:type}:full?await photoMetadata(original):{};
+            if(!await canRender())return respond(404,hidden);
             return respond(200,{preview:content.toString('base64'),...details});
           }catch{return respond(422,{error:'Photo preview unavailable.'});}
-          finally{previewCount--;}
+          finally{release();}
         }
         if(dashboard&&url.searchParams.get('text')==='1'&&supportsLibraryText(parentKind,committed(row).metadata.name)){
           const {transfer,metadata}=committed(row);
@@ -712,13 +715,22 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
         const parent=row&&folderForFile.get(fileId)?.folder;
         if(!row||folderKindOf(owner,client,parent)!=='photos')return respond(404,hidden);
         if(!dashboard&&!checkScope('photos'))return respond(403,{error:'Manage photo libraries permission is required.'});
-        if(row.size>128*1024*1024||previewCount>=2||!['crop','trim','frame'].includes(input.mediaEdit?.kind))return respond(422,{error:'Media editing unavailable.'});
-        previewCount++;
+        if(row.size>128*1024**2||!['crop','trim','frame'].includes(input.mediaEdit?.kind))return respond(422,{error:'Media editing unavailable.'});
+        const permitted=async()=>{
+          if(!await live()||!checkScope('photos'))return false;
+          const current=file.get(owner,client,fileId,0);
+          return !!current&&(current.content_id??current.id)===(row.content_id??row.id)&&
+            current.browseable===row.browseable&&folderForFile.get(fileId)?.folder===parent&&
+            folderKindOf(owner,client,parent)==='photos';
+        };
+        const release=await reserveRender(row,res,true);
+        if(!release)return busyRender(res,respond);
         try{
+          if(!await permitted())return respond(403,{error:'File authorization changed.'});
           const {transfer,metadata}=committed(row);
-          const original=Buffer.concat([...transfers.read(transfer)]);
+          const original=await transfers.readForRendering(transfer,res);
           const result=await processMedia(original,input.mediaEdit,mediaType(firstBytes(row),metadata.name));
-          if(!await live())return respond(403,{error:'File authorization changed.'});
+          if(!await permitted())return respond(403,{error:'File authorization changed.'});
           const [status,value]=transaction(()=>{
             if(result.bytes.length>remaining(owner,client))return [409,{error:'Storage quota exceeded.'}];
             if(!hasDiskRoom())return [503,{error:'File storage temporarily unavailable.'}];
@@ -738,7 +750,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining}) {
           });
           return respond(status,value);
         }catch{return respond(422,{error:'Unable to edit media.'});}
-        finally{previewCount--;}
+        finally{release();}
       }
       let expectedReplacement;
       if(dashboard&&uploading&&!uploadId&&Object.hasOwn(input??{},'revision')){

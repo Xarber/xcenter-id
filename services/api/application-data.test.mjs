@@ -528,8 +528,11 @@ test('app data containers support folders, auto-detected libraries, conversion, 
       [notesToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_note_libraries']},
       [musicToken]:{owner:'user',client:'gallery-app',scopes:['openid','app_data','manage_music_libraries']},
     };
+    const waiting=Promise.withResolvers(),permit=Promise.withResolvers();
+    let released=0;
     const data=openApplicationData({
       path:join(dir,'data.sqlite'),key:randomBytes(32),registry,
+      reserveRender:()=>{waiting.resolve();return permit.promise;},
       accounts:{current:req=>req.headers.cookie?{owner:req.headers.cookie}:null,available:()=>true,allowsMutation:()=>true,
         linkedGrant:(o,c)=>o==='user'&&c==='gallery-app'?'grant':null,storageCapacity:()=>20*1024*1024},
       authenticate:t=>tokens[t]??null,
@@ -557,8 +560,16 @@ test('app data containers support folders, auto-detected libraries, conversion, 
     assert.equal((await app('/uploads/'+fid,'PUT',photoToken,{position:0,content:jpg.toString('base64')})).status,200);
     assert.equal((await app('/uploads/'+fid,'POST',photoToken,{})).status,201);
     assert.equal((await app('/folders/'+folderId,'PATCH',basicToken,{kind:'regular'})).status,403);
-    assert.equal((await app('/folders/'+folderId,'PATCH',photoToken,{kind:'regular'})).status,200);
+    const pendingPreview=portal('/'+fid+'?preview=1');
+    assert.equal(await Promise.race([waiting.promise,pendingPreview.then(r=>r.status)]),undefined);
+    try{
+      assert.equal((await app('/folders/'+folderId,'PATCH',photoToken,{kind:'regular'})).status,200);
+    }finally{permit.resolve(()=>{released++;});}
+    assert.equal((await pendingPreview).status,404);
+    assert.equal(released,1);
     assert.equal((await app('/folders/'+folderId,'PATCH',photoToken,{kind:'library'})).status,200);
+    assert.equal((await portal('/'+fid+'?preview=1')).status,200);
+    assert.equal(released,2);
     const browse=await portal('?folder='+folderId);
     assert.equal(browse.status,200);
     assert.equal(browse.json().breadcrumbs.at(-1).kind,'photos');

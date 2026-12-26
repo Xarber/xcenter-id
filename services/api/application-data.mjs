@@ -23,7 +23,7 @@ const responseHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosn
   'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Authorization, Content-Type, If-Match',
   'Access-Control-Allow-Methods':'GET, POST, PUT, PATCH, DELETE, OPTIONS'};
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
-export function openApplicationData({path,key,registry,accounts,authenticate,friends,trackingAccess,trackingScopes,otherUsage=()=>0,notify=()=>{}}){
+export function openApplicationData({path,key,registry,accounts,authenticate,friends,reserveRender,trackingAccess,trackingScopes,otherUsage=()=>0,notify=()=>{}}){
   if(key?.length!==32)throw new Error('Application data requires a 256-bit storage key');
   const db=new DatabaseSync(path);
   db.exec(`PRAGMA busy_timeout=3000;
@@ -74,7 +74,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
     const space=statfsSync(dirname(path));
     return Number(space.bavail)*Number(space.bsize)>=256*1024**2;
   };
-  const binary=openApplicationFiles({db,key,hasDiskRoom,remaining:(owner,client)=>owner===serviceOwner
+  const binary=openApplicationFiles({db,key,reserveRender,hasDiskRoom,remaining:(owner,client)=>owner===serviceOwner
     ?capacity(client)-usage(client).used
     :(accounts.storageCapacity?.(owner)??10485760)-accountBytes(owner)-otherUsage(owner)});
   const snapshots=openAppSnapshots(db,{editable:binary.editable,restoredFileMetadata:binary.restoredFileMetadata});

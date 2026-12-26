@@ -91,6 +91,20 @@ export function openFileTransfers(db,key) {
       advance.run(position+bytes.length,Date.now(),row.id);
     },
     read,
+    // Only for bounded, in-memory decoders. Don't retain a second full set of chunks.
+    async readForRendering(row,response){
+      if(!row.committed||!Number.isSafeInteger(row.size)||row.size<0||row.size>128*1024**2)
+        throw Error('Unsupported render size.');
+      const bytes=Buffer.allocUnsafeSlow(row.size);
+      let offset=0;
+      for(const chunk of read(row)){
+        if(response.destroyed||response.writableEnded)throw Error('Preview closed.');
+        offset+=chunk.copy(bytes,offset);
+        if(offset<row.size&&offset%(4*uploadChunkSize)===0)await new Promise(resolve=>setImmediate(resolve));
+      }
+      if(offset!==row.size)throw Error('Incomplete file.');
+      return bytes;
+    },
     readRange(row,offset,length){
       if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||length<0||offset+length>row.size)return null;
       const parts=[...read(row,offset,offset+length)];
