@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {readJson} from './server.mjs';
+import {readJson} from './request-json.mjs';
 
 const stagedActions=new Set(['rotation-begin','rotation-read','rotation-write','rotation-commit']);
 const requestPattern=/^[A-Za-z0-9_-]{43}$/;

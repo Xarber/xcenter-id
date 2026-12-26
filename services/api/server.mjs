@@ -8,18 +8,13 @@ import { pathToFileURL } from 'node:url';
 import { createRemoteJWKSet, jwtVerify, errors } from 'jose';
 import { openStore, untilRevoked } from './store.mjs';
 import { openRegistry } from './registry.mjs';
+import { HttpError, readJson } from './request-json.mjs';
+
+export { readJson };
 
 const dataset = 'saved-place.v1';
-const jsonLimit = 8192;
 const maxGrantMs = 30 * 24 * 60 * 60 * 1000;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
-class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
 
 function json(res, status, body) {
   res.writeHead(status, {
@@ -28,29 +23,6 @@ function json(res, status, body) {
     'X-Content-Type-Options': 'nosniff',
   });
   res.end(JSON.stringify(body));
-}
-
-export async function readJson(req,limit=jsonLimit) {
-  if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
-    throw new HttpError(415, 'expected_json');
-  }
-  let size = 0;
-  const chunks = [];
-  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-    size += chunk.length;
-    if (size > limit) {
-      req.resume();
-      throw new HttpError(413, 'payload_too_large');
-    }
-    chunks.push(chunk);
-  }
-  try {
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
-  } catch {
-    // Return the same error for malformed JSON and invalid top-level values.
-  }
-  throw new HttpError(400, 'invalid_json');
 }
 
 function savedPlace(body) {
