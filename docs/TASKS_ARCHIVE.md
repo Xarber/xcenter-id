@@ -9921,3 +9921,7 @@ The day view now has an Events section and a Reminders section with checkboxes. 
 ### AUTHN-178 / 348 and 367 · 26 December 2026
 
 [Native protected-storage hosts](reports/queue-2026-12-25.md#device-approval-screens--authn-178-and-348--26-december) passed source checks and simulated transfers, including cancellation and lost replies. The Calendar day view with reminder checkboxes passed the testing branch checks. Device and live service evidence are tracked separately.
+
+### AUTHN-346 • 26 December 2026 • Saved download renewal
+
+`ef64b5d`, `56f9f2d` renew verified copies across a session change, preserve complete downloads and retire revoked copies. [Regression evidence](reports/AUTHN-346.md#access-renewal--26-december-2026). Installed-client checks remain open.

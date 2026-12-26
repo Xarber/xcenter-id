@@ -129,3 +129,9 @@ Attempting an HTTPS-only network restriction on the isolated app prevented Chrom
 ### Streaming local copies
 
 201 dashboard tests and type checking passed. SHA-256, chunk ordering, account and folder binding, truncation, cancellation of a pending reader, write failure, zeroed scratch space and space reservation exercised in Node. Chrome stored and reopened 33 MiB plus 57 bytes, checked the sealed descriptor and kept the previous complete copy after cancellation. Repeated the browser offline and reconnection paths successfully. On-device space exhaustion and native storage restoration are still unverified.
+
+### Access renewal • 26 December 2026
+
+On testing, `ef64b5d` and `56f9f2d` add [bounded revalidation](../OFFLINE_MUSIC.md#renewing-access-to-kept-downloads). A dispatcher review caught an unregistered route. The real HTTP fixture then found a missing digest before the first directory listing. The endpoint now reads the encrypted digest index directly and never loads file bodies. The 24 checks in `account-files`, `callback-activation` and `file-digests` passed, including denial of delegated and secure access. A missing digest or incomplete response cannot renew access.
+
+Dashboard TypeScript and 216 tests passed, including failed session replacement, legacy descriptor migration, corruption and account isolation. Chrome with synthetic data passed worker relaunch, owner switching, interrupted 33 MiB replacement, renewal for old single-packet and current block formats, revocation, removal racing a delayed refresh, secure-folder purge, workbook and GLB viewers, and reminder replay. No production customer data was used. Native file protection, secure-storage binding, physical session renewal and upgrade of an installed desktop client still need matching binaries.
