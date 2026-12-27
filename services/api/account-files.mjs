@@ -16,6 +16,7 @@ import {appendTransferChunk, authorizedChunks, mediaHeaders, mediaRange, openFil
 import {openFileDigests} from './file-digests.mjs';
 import {fileRevision,openUserFileIndex} from './user-file-index.mjs';
 import {ensureFileInventory} from './user-file-inventory.mjs';
+import {fileListRepairs,FileListBusy} from './file-list-repairs.mjs';
 import {setImmediate as yieldToIO} from 'node:timers/promises';
 import {openSecureFolders} from './secure-folders.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
@@ -432,6 +433,25 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   }
 
   const unchangedFile=db.prepare('SELECT 1 FROM user_files WHERE owner=? AND id=? AND size=? AND created=? AND envelope=?');
+  const coldMember=db.prepare(`SELECT f.* FROM user_files f
+    LEFT JOIN user_file_folders l ON l.file=f.id
+    WHERE f.owner=? AND f.id=? AND f.size=? AND l.folder IS ?
+    AND NOT EXISTS(SELECT 1 FROM user_file_index x WHERE x.file=f.id)`);
+  const prepareListing=fileListRepairs({index:fileIndex,transaction,describe,mayPersist:hasDiskRoom,
+    inline(owner,id,size,folder,transient){
+      const row=coldMember.get(owner,id,size,folder);
+      if(!row)return true;
+      if(transfers.byId.get(owner,id)?.committed)return false;
+      const {name,data}=unpack(row,true);
+      const sha256=digests.inline(row,data);
+      if(sha256)indexFile(row,folder,name,sha256,data,transient);
+      return true;
+    }
+  });
+  function indexFile(row,folder,name,sha256,first,transient){
+    const libraryKind=detectLibraryFile(first,name)?.kind??null;
+    fileIndex.save(row,folder,{name,sha256,libraryKind,revision:fileRevision(row,folder)},transient);
+  }
   async function describe(owner,id,folder=undefined,transient) {
     const row=select.get(owner,id);
     if(!row)return null;
@@ -448,10 +468,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
     const sha256=await digests.get(row,contents,sameContent);
     if(!sha256||!sameContent())return null;
-    if(folder!==undefined){
-      const libraryKind=detectLibraryFile(first??firstBytes(row),entry.name)?.kind??null;
-      fileIndex.save(row,folder,{name:entry.name,sha256,libraryKind,revision:fileRevision(row,folder)},transient);
-    }
+    if(folder!==undefined)indexFile(row,folder,entry.name,sha256,first??firstBytes(row),transient);
     return {...entry,sha256};
   }
 
@@ -729,6 +746,24 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   function readFileBytes(row){
     const stored=transfers.byId.get(row.owner,row.id);
     return stored?.committed?Buffer.concat([...transfers.read(stored)]):unpack(row,true).data;
+  }
+  // Keep the entry/byte cap and content selection on one consistent
+  // snapshot. Do not retain a database lock during ZIP assembly or delivery.
+  function librarySnapshot(owner,id){
+    db.exec('BEGIN');
+    try{
+      const folder=folderById.get(owner,id),kind=folderKindOf(owner,id);
+      if(!folder||!isLibraryKind(kind)||!ordinaryFolder(owner,id)||children.get(owner,id))return null;
+      const rows=forFolder.all(owner,id,libraryArchiveEntries+1);
+      if(rows.length>libraryArchiveEntries||rows.reduce((total,row)=>total+row.size,0)>libraryArchiveLimit)
+        return {tooLarge:true};
+      const files=rows.map(({id:file})=>{
+        const row=select.get(owner,file);
+        const {name}=unpack(row,false);
+        return {name,data:readFileBytes(row),favorite:!!getLibraryFavorite.get(owner,id,file,kind)};
+      });
+      return {name:unpack(folder,false).name,kind,files};
+    }finally{db.exec('ROLLBACK');}
   }
   function importIntoFolder(owner,folder,bytes,filename,credit=0,folderId=randomUUID()){
     const name=nameOf(filename.slice(0,-'.library'.length));
@@ -1630,18 +1665,14 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(folderItem&&individual&&query.get('libraryArchive')==='1'){
         if(delegated||finderView||mount||!await stillAuthorized()||guardFolder(id)||!ordinaryFolder(owner,id))
           return json(res,404,{error:'Library unavailable.'});
-        const folder=folderById.get(owner,id),kind=folderKindOf(owner,id);
-        if(!folder||!isLibraryKind(kind)||children.get(owner,id))return json(res,404,{error:'Library unavailable.'});
-        // Cap metadata before reading even one file payload.
-        const rows=forFolder.all(owner,id,libraryArchiveEntries+1);
-        if(rows.length>libraryArchiveEntries||rows.reduce((total,row)=>total+row.size,0)>libraryArchiveLimit)
-          return json(res,413,{error:'The library exceeds the archive limits.'});
         try{
-          const name=unpack(folder,false).name;
-          const archive=exportLibraryArchive(name,kind,rows.map(entry=>{
-            const row=select.get(owner,entry.id);
-            return {name:unpack(row,false).name,data:readFileBytes(row),favorite:!!getLibraryFavorite.get(owner,id,row.id,kind)};
-          }));
+          const snapshot=librarySnapshot(owner,id);
+          if(!snapshot)return json(res,404,{error:'Library unavailable.'});
+          if(snapshot.tooLarge)return json(res,413,{error:'The library exceeds the archive limits.'});
+          const {name,kind,files}=snapshot;
+          const archive=exportLibraryArchive(name,kind,files);
+          if(!await stillAuthorized()||guardFolder(id)||!ordinaryFolder(owner,id))
+            return json(res,404,{error:'Library unavailable.'});
           res.writeHead(200,fileDownloadHeaders(name+'.library',archive.length));
           return res.end(archive);
         }catch{return json(res,422,{error:'Could not create the library archive.'});}
@@ -1653,19 +1684,16 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const folder=location||null;
         let files,folderKind;
         for(let attempt=0;attempt<3&&!files;attempt++){
-          const transient=new Map();
-          let bytes=0,processed=0;
-          for(const {id} of fileIndex.missing(owner,folder)){
-            const entry=await describe(owner,id,folder,transient);
-            bytes+=entry?.size??0;
-            if(++processed%64===0||bytes>=8*1024*1024){
-              await yieldToIO();
-              bytes=0;
-              if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
-              const deniedNow=guardFolder(location,true);
-              if(deniedNow)return json(res,deniedNow.status,deniedNow);
-            }
+          let transient;
+          try{
+            transient=await prepareListing(owner,folder,async()=>await stillAuthorized()&&!guardFolder(location,true),res);
+          }catch(error){
+            if(!(error instanceof FileListBusy))throw error;
+            if(res.destroyed||res.writableEnded)return;
+            res.setHeader('Retry-After','2');
+            return json(res,429,{error:'File listing busy. Please retry.'});
           }
+          if(res.destroyed||res.writableEnded)return;
           if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
           const deniedAfter=guardFolder(location,true,true);
           if(deniedAfter)return json(res,deniedAfter.status,deniedAfter);

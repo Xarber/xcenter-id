@@ -36,6 +36,7 @@ test('older Files databases backfill only with disk headroom and repair an incom
   db.exec("DELETE FROM user_root_files WHERE file='b1'");
   assert.throws(()=>checkFileInventory(db),/user_root_files/);
   db.exec("DROP TRIGGER file_inventory_v1_attach");
+  assert.throws(()=>checkFileInventory(db),/Missing file inventory trigger/);
   ensureFileInventory(db,()=>true);
   checkFileInventory(db);
   db.exec("UPDATE user_folder_totals SET charged=300");

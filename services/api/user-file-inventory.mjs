@@ -84,6 +84,10 @@ export function ensureFileInventory(db,mayPersist){
 
 // Used on isolated restore copies to check both missing and extra rows.
 export function checkFileInventory(db){
+  for(const event of Object.keys(triggers)){
+    if(!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name=?").get(name(event)))
+      throw Error('Missing file inventory trigger '+name(event));
+  }
   for(const [table,query] of [['user_root_files',roots],['user_folder_totals',totals]]){
     const row=db.prepare(`WITH expected AS (${query})
       SELECT EXISTS(SELECT * FROM expected EXCEPT SELECT * FROM ${table})

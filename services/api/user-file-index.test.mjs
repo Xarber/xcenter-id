@@ -165,3 +165,48 @@ test('both folder and root listing queries seek their respective membership inde
     assert.ok(steps.every(detail=>!detail.includes('SCAN ')));
   }
 });
+
+test('a concurrent cold listing authenticates each small file once and reflects a subsequent rename',async t=>{
+  const {call,put,external}=await fixture(t);
+  const ids=[];
+  for(let n=0;n<65;n++)ids.push(await put('entry-'+n+'.txt','item '+n));
+  const transactions=t.mock.method(DatabaseSync.prototype,'exec');
+  const reads=await Promise.all(Array.from({length:8},(_,n)=>call('GET','',undefined,n%2?'client':'alice').then(r=>r.json())));
+  const writes=transactions.mock.calls.filter(({arguments:[sql]})=>sql==='BEGIN IMMEDIATE');
+  transactions.mock.restore();
+  assert.equal(writes.length,3);
+  for(const [n,result] of reads.entries()){
+    assert.equal(result.files.length,ids.length);
+    for(const entry of result.files){
+      const i=ids.indexOf(entry.id);
+      assert.equal(entry.name,'entry-'+i+'.txt');
+      assert.equal(entry.sha256,createHash('sha256').update('item '+i).digest('hex'));
+      assert.equal(Object.hasOwn(entry,'libraryKind'),n%2===0);
+    }
+  }
+  assert.equal(external.prepare('SELECT count(*) n FROM user_file_index').get().n,65);
+  assert.equal((await call('PATCH','/'+ids[0],{name:'after.txt'})).status,200);
+  const file=(await (await call()).json()).files.find(v=>v.id===ids[0]);
+  assert.equal(file.name,'after.txt');
+});
+
+test('a capped library export rejects excessive metadata before opening any member payload',async t=>{
+  const {call,external}=await fixture(t);
+  const response=await call('POST','/folders',{name:'Archive',kind:'photos'});
+  assert.equal(response.status,201);
+  const {id}=await response.json();
+  // A deliberately unreadable envelope would return 422 if opened.
+  const insert=external.prepare("INSERT INTO user_files VALUES(?,'alice',0,?,zeroblob(32))");
+  const link=external.prepare('INSERT INTO user_file_folders VALUES(?,?)');
+  const download=()=>call('GET','/folders/'+id+'?libraryArchive=1');
+  insert.run('large',32*1024*1024+1);
+  link.run('large',id);
+  assert.equal((await download()).status,413);
+  external.exec("BEGIN; UPDATE user_files SET size=1 WHERE id='large'");
+  for(let i=0;i<256;i++){
+    insert.run('small'+i,0);
+    link.run('small'+i,id);
+  }
+  external.exec('COMMIT');
+  assert.equal((await download()).status,413);
+});

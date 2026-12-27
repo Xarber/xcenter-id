@@ -90,6 +90,10 @@ Desktop management uses `POST /account/reauth/desktop` and `POST /account/reauth
 
 The final listing rechecks the caller, the folder chain and current membership after asynchronous work. During continuing changes the API retries twice, then responds with a temporary error instead of returning a partial folder. The index never goes to the offline store. Secure folders remain unavailable to delegated clients and offline listings. Downloads still verify their own content. No SDK call or permission changed.
 
+Cold listings share only the repair of missing metadata for an identical owner and folder. The service processes up to 32 inline entries or 1 MiB per short transaction and yields between groups. Transfers use the existing asynchronous digest reader outside the transaction. Four repairs can run in parallel. At most 64 owners or folders wait, with up to 12 waiting jobs per owner and 64 simultaneous readers per repair. Saturation returns HTTP 429 with a two-second retry interval. Each reader constructs its own response. The low-space fallback validates the current encrypted revision before using temporary descriptors.
+
+Library export checks the entry count and byte limit against the same SQLite snapshot used to read the authorized files. The snapshot ends before packaging or transmission. The endpoint rechecks access before sending the archive.
+
 ### Large accounts and folder counts
 
 The file service derives two small SQLite tables in `user-file-inventory.mjs`. `user_root_files` indexes unfiled identifiers by owner. `user_folder_totals` holds the direct count, actual bytes and charged bytes for each nonempty folder, including the root. Empty files cost one byte while their displayed size stays zero. The service rolls up the current folder tree when listing it, with the original hidden-folder and client-specific exclusions. It reads names from authenticated storage and rechecks every candidate against its live owner and membership. No access grant, folder unlock, file body or name goes into either table.

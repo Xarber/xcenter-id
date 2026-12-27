@@ -43,7 +43,8 @@ export function openUserFileIndex(db,key,mayPersist,indexed=false){
     const from=source+' LEFT JOIN user_file_index x ON x.file=f.id WHERE f.owner=? AND l.folder '+(i?'=':'IS')+' ?';
     return {
       names:db.prepare('SELECT f.id,f.created,f.size,x.summary'+from+' ORDER BY f.created DESC,f.id'),
-      missing:db.prepare('SELECT f.id'+from+' AND x.file IS NULL'),
+      missing:db.prepare('SELECT f.id,f.size'+from+' AND x.file IS NULL'),
+      needsWork:db.prepare('SELECT 1'+from+' AND x.file IS NULL LIMIT 1'),
       members:db.prepare(`SELECT f.id,f.created,f.size,x.summary,
         EXISTS(SELECT 1 FROM user_library_favorites v
           WHERE v.owner=f.owner AND v.library=l.folder AND v.file=f.id AND v.kind=?) AS favorite`+
@@ -102,6 +103,7 @@ export function openUserFileIndex(db,key,mayPersist,indexed=false){
       }
     },
     missing:(owner,folder)=>inventory[Number(folder!=null)].missing.all(owner,folder),
+    needsWork:(owner,folder)=>!!inventory[Number(folder!=null)].needsWork.get(owner,folder),
     save(row,folder,fields,transient){
       if(!mayPersist()){
         transient.set(row.id,fields);
