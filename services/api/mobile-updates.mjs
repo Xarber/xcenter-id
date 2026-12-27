@@ -1,3 +1,4 @@
+import {updateDelivery} from './update-delivery.mjs';
 import {identityDomain} from './service-domains.mjs';
 import {
   createHash,
@@ -878,7 +879,66 @@ export function createMobileUpdateRoutes({
     ?trustedCertificate(certificate).publicKey
     :null;
 
-  let concurrent=0;
+  const delivery=updateDelivery(maximumConcurrent);
+
+  async function readPublication(platform,runtime){
+    const path='runtimes/'+platform+'/'+runtime;
+
+    let id;
+
+    try{
+      id=(
+        await readBounded(
+          root,path+'/current',128
+        )
+      ).toString('utf8').trim();
+
+    }catch(error){
+      if(error.code==='ENOENT')
+        return null;
+
+      throw error;
+    }
+
+    requireValue(
+      uuidPattern.test(id),
+      'Invalid update pointer'
+    );
+
+    const manifestBytes=await readBounded(
+      root,path+'/'+id+'/manifest.json',
+      maxManifestBytes
+    );
+
+    const signature=await readBounded(
+      root,path+'/'+id+'/manifest.sig',
+      16384
+    );
+
+    requireValue(
+      verify(
+        'RSA-SHA256',
+        manifestBytes,
+        key,
+        signature
+      ),
+      'Invalid published manifest signature'
+    );
+
+    const manifest=validatePublication(
+      JSON.parse(manifestBytes),
+      platform,
+      runtime
+    );
+
+    requireValue(
+      manifest.id===id,
+      'Manifest pointer identity mismatch'
+    );
+
+    return {id,manifestBytes,signature,manifest};
+  }
+
 
   return async function handle(req,res){
     const headers={
@@ -903,41 +963,15 @@ export function createMobileUpdateRoutes({
        req.url.includes('%'))
       return answer(404);
 
-    if(concurrent>=maximumConcurrent)
-      return answer(503,{'Retry-After':'1'});
-
-    concurrent++;
-
+    const check=req.url===prefix+'/manifest';
+    const finish=await delivery.begin(res,check);
+    if(!finish){
+      if(!res.destroyed&&!res.writableEnded)return answer(503,{'Retry-After':'1'});
+      return;
+    }
     let file;
-    let workFinished=false;
-    let responseFinished=false;
-    let released=false;
-
-    function releaseAdmission(){
-      if(
-        released||
-        !workFinished||
-        !responseFinished
-      )return;
-
-      released=true;
-
-      res.removeListener('finish',finishResponse);
-      res.removeListener('close',finishResponse);
-
-      concurrent--;
-    }
-
-    function finishResponse(){
-      responseFinished=true;
-      releaseAdmission();
-    }
-
-    res.once('finish',finishResponse);
-    res.once('close',finishResponse);
-
     try{
-      if(req.url===prefix+'/manifest'){
+      if(check){
         if(req.method!=='GET')
           return answer(405,{Allow:'GET'});
 
@@ -983,59 +1017,9 @@ export function createMobileUpdateRoutes({
         if(!multipart&&!expoJson&&!json)
           return answer(406,protocol);
 
-        const path='runtimes/'+platform+'/'+runtime;
-
-        let id;
-
-        try{
-          id=(
-            await readBounded(
-              root,path+'/current',128
-            )
-          ).toString('utf8').trim();
-
-        }catch(error){
-          if(error.code==='ENOENT')
-            return answer(204,protocol);
-
-          throw error;
-        }
-
-        requireValue(
-          uuidPattern.test(id),
-          'Invalid update pointer'
-        );
-
-        const manifestBytes=await readBounded(
-          root,path+'/'+id+'/manifest.json',
-          maxManifestBytes
-        );
-
-        const signature=await readBounded(
-          root,path+'/'+id+'/manifest.sig',
-          16384
-        );
-
-        requireValue(
-          verify(
-            'RSA-SHA256',
-            manifestBytes,
-            key,
-            signature
-          ),
-          'Invalid published manifest signature'
-        );
-
-        const manifest=validatePublication(
-          JSON.parse(manifestBytes),
-          platform,
-          runtime
-        );
-
-        requireValue(
-          manifest.id===id,
-          'Manifest pointer identity mismatch'
-        );
+        const publication=await delivery.read(platform+'/'+runtime,()=>readPublication(platform,runtime));
+        if(!publication)return answer(204,protocol);
+        const {id,manifestBytes,signature,manifest}=publication;
 
         if(manifest.rollback){
           if(!multipart)
@@ -1161,12 +1145,7 @@ export function createMobileUpdateRoutes({
       if(file)
         await file.handle.close().catch(()=>{});
 
-      workFinished=true;
-
-      if(res.destroyed||res.writableFinished)
-        responseFinished=true;
-
-      releaseAdmission();
+      finish();
     }
   };
 }

@@ -451,3 +451,25 @@ test('public compatibility responses never set account cookies',async t=>{
     apiProtocol:dashboardApiProtocol
   });
 });
+
+test('a desktop update burst preserves the manifest and per-client GET or HEAD response',async t=>{
+  const {get,manifestBytes,signature,base}=await fixture(t);
+  const responses=await Promise.all(Array.from({length:64},async(_,i)=>{
+    const head=i%3===0;
+    const result=await get(namespace+'/current/manifest.json',{method:head?'HEAD':'GET'});
+    const bytes=Buffer.from(await result.arrayBuffer());
+    if(result.ok){
+      assert.deepEqual(bytes,head?Buffer.alloc(0):manifestBytes);
+      assert.equal(Number(result.headers.get('content-length')),manifestBytes.length);
+    }
+    return result.status;
+  }));
+  assert.equal(responses.filter(status=>status===200).length,64);
+  const downloads=await Promise.all(Array.from({length:48},async()=>{
+    const result=await get(base+'/manifest.sig');
+    const bytes=Buffer.from(await result.arrayBuffer());
+    if(result.ok)assert.deepEqual(bytes,signature);
+    return result.status;
+  }));
+  assert.equal(downloads.filter(status=>status===200).length,48);
+});

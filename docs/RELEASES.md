@@ -296,3 +296,13 @@ On 26 December 2026 a network-isolated, unprivileged rehearsal on the appliance 
 The [Actions jobs endpoint](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run) returns the latest attempt by default. Use `python3 scripts/workflow_jobs.py OWNER/REPOSITORY RUN_ID` for the complete history used by signing, collection, preflight and mobile activation. It requests 25 jobs per page, retries only a timeout or temporary 500/502/503/504 response up to twice, and emits nothing unless job IDs are unique, the run matches and all pages cover the same declared total. An incomplete list, a permission failure or a changing total stops verification. Do not select an older attempt by hand.
 
 Run 51385776380 produced the simulator on attempt 6. Attempts 6 and 7 failed before signing on a GitHub HTTP 502 for the older 100-job request. The smaller-page reader retrieved all 112 jobs in that same run and verified native producers 3 (device), 6 (simulator) and 1 (both Android packages). This verifies provenance only. A change to the reader on a different commit cannot change the workflow definition used by a rerun of an existing commit.
+
+## Update bursts and delivery limits
+
+`services/api/update-delivery.mjs` uses the queue in `render-capacity.mjs`. Include both modules with the delivery routes whenever staging operator tools outside the full source tree. No publication format or API protocol changes.
+
+Each desktop feed admits four active transfers. The mobile service defaults to eight. Each waits for at most 128 additional requests for up to 2.5 seconds, alternating between manifest checks and assets when both are waiting. If capacity still runs out, clients receive HTTP 503 with a one-second retry hint. An active transfer reserves capacity until both I/O and response transmission finish. A disconnected waiter leaves the line.
+
+Overlapping desktop reads share verification only within one publication root and exact path. Mobile checks share signature verification only for a matching platform and runtime within one configured trust context. Channel checks, current and embedded update IDs, rollback rules, GET/HEAD and multipart negotiation remain per request. No result or failure survives completion of its read. The next check reads the current pointer again. Mobile asset streams retain their own handles.
+
+Run `node --test update-delivery.test.mjs desktop-bundle-routes.test.mjs mobile-updates.test.mjs` from `services/api`. The two loopback bursts use fixture signatures and concurrent device requests. Test live assets and runtimes separately after a release.

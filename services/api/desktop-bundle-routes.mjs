@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import {updateDelivery} from './update-delivery.mjs';
 import {lstat,open} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {join,resolve} from 'node:path';
@@ -190,9 +191,12 @@ export function createDesktopBundleRoutes({
     ?resolve(root)
     :null;
 
-  let concurrent=0;
+  const delivery=updateDelivery(limits.concurrent);
 
-  async function publishedManifest(releaseDigest){
+  const publishedManifest=releaseDigest=>delivery.read(
+    'manifest/'+releaseDigest,()=>readManifest(releaseDigest)
+  );
+  async function readManifest(releaseDigest){
     const bytes=await readReleaseFile(
       root,
       ['releases',releaseDigest,'manifest.json'],
@@ -238,67 +242,39 @@ export function createDesktopBundleRoutes({
     if(!root)
       return answer(req,res,404);
 
-    if(concurrent>=limits.concurrent)
-      return answer(req,res,503);
-
-    concurrent++;
-
-    // Keep admission reserved until both filesystem
-    // work and response transmission have settled.
-    //
-    // Releasing as soon as res.end() is called could
-    // allow slow clients to retain many large buffers.
-    let workFinished=false;
-    let responseFinished=false;
-    let released=false;
-
-    function release(){
-      if(released||
-         !workFinished||
-         !responseFinished)
-        return;
-
-      released=true;
-      concurrent--;
-
-      res.removeListener('finish',onResponseFinished);
-      res.removeListener('close',onResponseFinished);
-    }
-
-    function onResponseFinished(){
-      responseFinished=true;
-      release();
-    }
-
-    res.once('finish',onResponseFinished);
-    res.once('close',onResponseFinished);
+    const check=path===namespace+'/current/manifest.json';
+    const finish=await delivery.begin(res,check);
+    if(!finish)return answer(req,res,503);
 
     try{
-      if(path===namespace+'/current/manifest.json'){
-        const current=await readReleaseFile(
-          root,
-          ['current','manifest.json'],
-          limits.manifest
-        );
+      if(check){
+        const current=await delivery.read('current',async()=>{
+          const current=await readReleaseFile(
+            root,
+            ['current','manifest.json'],
+            limits.manifest
+          );
 
-        const releaseDigest=digest(current);
+          const releaseDigest=digest(current);
 
-        const published=await publishedManifest(
-          releaseDigest
-        );
+          const published=await publishedManifest(
+            releaseDigest
+          );
 
-        if(!published.bytes.equals(current))
-          throw new Error('Current release is inconsistent');
+          if(!published.bytes.equals(current))
+            throw new Error('Current release is inconsistent');
 
-        const signature=await readReleaseFile(
-          root,
-          ['releases',releaseDigest,'manifest.sig'],
-          64
-        );
+          const signature=await readReleaseFile(
+            root,
+            ['releases',releaseDigest,'manifest.sig'],
+            64
+          );
 
-        if(signature.length!==64)
-          throw new Error('Invalid published signature');
+          if(signature.length!==64)
+            throw new Error('Invalid published signature');
 
+          return current;
+        });
         return answer(req,res,200,current);
       }
 
@@ -317,11 +293,11 @@ export function createDesktopBundleRoutes({
       if(resource==='manifest.sig'){
         await publishedManifest(releaseDigest);
 
-        const signature=await readReleaseFile(
+        const signature=await delivery.read(path,()=>readReleaseFile(
           root,
           ['releases',releaseDigest,'manifest.sig'],
           64
-        );
+        ));
 
         if(signature.length!==64)
           throw new Error('Invalid published signature');
@@ -367,20 +343,24 @@ export function createDesktopBundleRoutes({
          !validDigest(entry.sha256))
         throw new Error('Invalid published asset metadata');
 
-      const bytes=await readReleaseFile(
-        root,
-        [
-          'releases',
-          releaseDigest,
-          'web',
-          ...pathParts
-        ],
-        entry.size
-      );
+      const bytes=await delivery.read(path,async()=>{
+        const bytes=await readReleaseFile(
+          root,
+          [
+            'releases',
+            releaseDigest,
+            'web',
+            ...pathParts
+          ],
+          entry.size
+        );
 
-      if(bytes.length!==entry.size||
-         digest(bytes)!==entry.sha256)
-        throw new Error('Published asset integrity failure');
+        if(bytes.length!==entry.size||
+           digest(bytes)!==entry.sha256)
+          throw new Error('Published asset integrity failure');
+
+        return bytes;
+      });
 
       return answer(req,res,200,bytes,{
         immutable:true
@@ -391,12 +371,7 @@ export function createDesktopBundleRoutes({
       else
         res.destroy();
     }finally{
-      workFinished=true;
-
-      if(res.destroyed||res.writableFinished)
-        responseFinished=true;
-
-      release();
+      finish();
     }
   };
 }
