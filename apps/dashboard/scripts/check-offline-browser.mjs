@@ -89,6 +89,83 @@ async function exercise(){
   const directory={name:'Folder',id:folder,size:content.length};
   const page={indexOwner:owner,files:[],folders:[directory],breadcrumbs:[]};
   const check=(condition,message)=>{if(!condition)throw Error(message);};
+  // A fresh tab can receive a directory, the profile and a screenful of
+  // portraits at once. They must use the same non-exportable storage key.
+  const add=IDBObjectStore.prototype.add;
+  let additions=0;
+  IDBObjectStore.prototype.add=function(value,...args){
+    if(this.name==='keys'){
+      check(value.key instanceof CryptoKey&&!value.key.extractable,'unexpected key format');
+      additions++;
+    }
+    return add.call(this,value,...args);
+  };
+  const cachePaths=Array.from({length:25},(_,n)=>owner+'/screen/avatar'+n);
+  try{
+    await Promise.all(cachePaths.map((path,i)=>storage.saveWebDashboardRead(owner,path,{i})));
+    check(additions===1,'concurrent writes queued '+additions+' new keys');
+    const saved=await Promise.all(cachePaths.map(path=>storage.readWebDashboardRead(owner,path)));
+    check(saved.every((row,i)=>row?.i===i),'concurrent write lost');
+  }finally{IDBObjectStore.prototype.add=add;}
+  const second=crypto.randomUUID();
+  const request=op=>new Promise((resolve,reject)=>{op.onsuccess=()=>resolve(op.result);op.onerror=()=>reject(op.error);});
+  const isolated=await request(indexedDB.open('xcenter-i-d-offline-music'));
+  const record=(store,key)=>request(isolated.transaction(store).objectStore(store).get(key));
+  const attempt=()=>storage.saveWebDashboardRead(second,second+'/screen/me',{name:'Fixture'});
+  storage.selectOfflineVaultOwner(second,expires);
+  // Record failures without ever copying an unprotected secret into storage.
+  IDBObjectStore.prototype.add=function(value,...args){
+    if(this.name==='keys')throw new DOMException('Unavailable','DataCloneError');
+    return add.call(this,value,...args);
+  };
+  try{
+    const failed=await Promise.allSettled([attempt(),attempt()]);
+    check(failed.every(r=>r.status==='rejected'&&r.reason.message.includes('private offline storage')),'unavailable key reported as saved');
+    check(!await record('keys',second)&&!await record('listings',second+'/screen/me'),'private data written after key failure');
+  }finally{IDBObjectStore.prototype.add=add;}
+  const generate=SubtleCrypto.prototype.generateKey;
+  const started=Promise.withResolvers(),resume=Promise.withResolvers();
+  SubtleCrypto.prototype.generateKey=async function(...args){
+    started.resolve();
+    await resume.promise;
+    return generate.apply(this,args);
+  };
+  try{
+    const saving=attempt();
+    await started.promise;
+    storage.selectOfflineVaultOwner(owner,expires);
+    storage.selectOfflineVaultOwner(second,expires);
+    resume.resolve();
+    await saving;
+    check(!await record('keys',second),'opened a key for a superseded session');
+  }finally{SubtleCrypto.prototype.generateKey=generate;}
+  await attempt();
+  check(!!await record('keys',second),'retry did not recover');
+  const encrypt=SubtleCrypto.prototype.encrypt;
+  const sealing=Promise.withResolvers(),complete=Promise.withResolvers();
+  SubtleCrypto.prototype.encrypt=async function(...args){
+    sealing.resolve();
+    await complete.promise;
+    return encrypt.apply(this,args);
+  };
+  try{
+    const saving=attempt();
+    await sealing.promise;
+    // Simulate deletion by another tab without bumping this tab's generation.
+    const tx=isolated.transaction(['keys','listings'],'readwrite');
+    tx.objectStore('keys').delete(second);
+    await request(tx.objectStore('listings').delete(second+'/screen/me'));
+    complete.resolve();
+    check(await saving.then(()=>false,err=>err.message.includes('cleared')),'stale write resolved');
+    check(!await record('listings',second+'/screen/me'),'cache resurrected after another tab cleared storage');
+  }finally{SubtleCrypto.prototype.encrypt=encrypt;isolated.close();}
+  storage.selectOfflineVaultOwner(owner,expires);
+  const journal='pending-reminders-v1',a=storage.webUploadStore(owner),b=storage.webUploadStore(owner);
+  await Promise.all([a.get(journal),b.get(journal)]);
+  await a.put(journal,[{title:'first'}]);
+  check(await b.put(journal,[]).then(()=>false,e=>e.message.includes('Another window')),'overwrote a concurrent reminder');
+  check((await b.get(journal))?.[0]?.title==='first','reminder lost after conflict');
+  await b.remove(journal);
   const transport=window.fetch;
   let calls=0;
   window.fetch=async url=>{

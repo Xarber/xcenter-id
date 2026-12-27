@@ -134,3 +134,5 @@ Run `node --test service-write-batch.test.mjs application-data.test.mjs` in the 
 ### Repeated grid reads
 
 Run `node scripts/measure-capacity.mjs --media` from `services/api` on an isolated development machine. Compare 32 simultaneous requests for one photo, a grid with 31 more distinct photos, a repeat visit, and full-size previews. Each decoded result must match the synthetic account color and expected width. Compare like-for-like runs on one machine. Never direct this test at the appliance. Run `node --test thumbnail-work.test.mjs account-files.test.mjs render-capacity.test.mjs` to check disconnects, changes in access during decoding, secure folder restrictions, admission, eviction and isolation.
+
+The same Chrome exercise checks that 25 parallel initial snapshots add one non-exportable key. It forces a rejected key write and recovery, account changes during generation, another tab clearing storage while an item is sealed, and a competing reminder edit. Run `node --test src/listing-pages.test.mjs src/pending-reminders.test.mjs` for the shared native and web journal policy. The reminder journal keeps its smaller application-level limit.
