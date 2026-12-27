@@ -1,4 +1,5 @@
 import {aliasRoute,mailboxHost} from './service-domains.mjs';
+import {MailboxBusy} from './mail-preview-batches.mjs';
 import {mailboxPage,mailboxFolders,validMailboxName,draftMessage} from './mailbox-views.mjs';
 import {readJson} from './server.mjs';
 import {createHash} from 'node:crypto';
@@ -123,7 +124,15 @@ export async function handleInbox(req, res, path, accounts, mail) {
       return json(res,{error:'Method not allowed.'},405),true;
     }
     if(req.method==='GET'&&path===inbox&&params.has('folder')){
-      const result=await mailboxPage(mail,owner,params);
+      let result;
+      try{result=await mailboxPage(mail,owner,params,res);}
+      catch(error){
+        if(!(error instanceof MailboxBusy))throw error;
+        if(res.destroyed||res.writableEnded)return true;
+        res.setHeader('Retry-After','2');
+        return json(res,{error:'Mailbox busy. Try again shortly.'},429),true;
+      }
+      if(res.destroyed||res.writableEnded)return true;
       if(accounts.current(req)?.owner!==owner)return json(res,{error:'Sign in again.'},403),true;
       return json(res,result??{error:'Invalid mailbox filters.'},result?200:422),true;
     }

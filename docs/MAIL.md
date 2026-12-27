@@ -13,7 +13,14 @@ X-Center ID reserves a lowercase username at signup. Provisioning a usable addre
 
 The delivery index starts with the owner, then the received time and message ID in page order. The API checks the requested folder by message ID. A mailbox page reads all folder counts and flags for that owner in one bounded query, including empty custom folders. The existing limit is 1,000 messages or 64 MiB per owner. The first open after upgrading restores missing IMAP UIDs from legacy deliveries once, in a transaction. Reopening retains both UIDVALIDITY and UIDNEXT. The old index can coexist with the new one during rollback. Allow space to create the new index when staging.
 
-The API rechecks ownership, authenticates the current envelope and hashes the message before reusing a MIME preview. A two-minute in-process cache stores parsed fields and bounded search text in encrypted envelopes under an ephemeral key. It has a limit of 4,096 entries and 8 MiB of encoded envelopes. Large entries are skipped. The cache never contains attachments, authorization decisions, sender trust, folders or flags. Those mutable properties stay in the database. Eviction or a restart simply causes a fresh parse. Searches yield to other requests between groups of messages.
+Mail list reads use two process-local caches. Each stores only encrypted MIME fields and bounded search text under a fresh random key.
+
+- A message miss reads the owner's current envelope, authenticates it and hashes the plaintext. Parsed fields keyed by owner, ID and content hash expire after two minutes, with a limit of 4,096 entries or 8 MiB.
+- Recurrent lists reuse groups of up to 25 summaries for at most 30 seconds, with a separate limit of 512 groups or 8 MiB. The key binds the owner, ordered message IDs and the owner's current content revision. Every insert, change or deletion on `inbox` updates that owner's opaque token in `mail_content_epoch` in the same transaction, including deliveries by other processes. No message backfill is required. An empty mailbox has a distinct revision from a legacy one. Restart the API after restoring a database.
+
+Every page reads live membership, flags and folders. Sender badges are resolved for the final results only. Attachments, permissions, search terms and decisions about access are never cached. A change to the owner's message contents during parsing causes one retry. A second change or overload returns HTTP 429 with a two-second retry interval. The endpoint checks the session again before delivery.
+
+A process expands at most 16 mailbox indexes at once. Up to 128 wait, with at most 40 waiting per account. Four parsing slots handle cold groups with up to 64 waiters, at most 12 per account. Concurrent reads of an identical group share work. Both queues expire after five seconds. Searches yield to other requests between groups, and a disconnected page stops requesting further groups.
 
 ## Internet Account client bursts
 
