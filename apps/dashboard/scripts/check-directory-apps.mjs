@@ -50,6 +50,10 @@ async function exercise(language){
     const path=target.pathname.slice(9),method=options.method??'GET';
     const body=typeof options.body==='string'?JSON.parse(options.body):undefined;
     log.push({method,path,body});
+    if(path==='switcher'&&method==='GET')return Response.json({accounts:[
+      {...account.profile,current:true,slot:0},
+      {slot:1,current:false,givenName:'A very long example',surname:'Contact',username:'sample',hasPicture:false}
+    ]});
     if(dense&&path.startsWith('contacts/photo/')){
       const id=parseInt(path.split('/').pop(),10);
       return Response.json({tag:'v'+id,photo:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='});
@@ -237,6 +241,26 @@ async function exercise(language){
   }
 
   if(dense){
+    await wait('large address book',()=>text().includes('Sample 0000'));
+    const drawer=document.querySelector('.xc-side');
+    const mobile=matchMedia('(max-width:900px)').matches;
+    const switches=()=>log.filter(r=>r.path==='switcher').length;
+    const profile=drawer.querySelector('.xc-sidebar-profile');
+    const escape=()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    expect('normal navigation skips account discovery',switches()===0);
+    if(mobile){document.querySelector('.xc-menu-toggle').click();await settle(250);}
+    profile.click();
+    const panel=await wait('saved accounts',()=>drawer.querySelector('#xc-other-accounts .xc-switcher-list'));
+    expect('account menu fetches once and fits',switches()===1&&panel.textContent.includes('@sample')&&
+      panel.getBoundingClientRect().right<=innerWidth&&panel.scrollWidth<=panel.clientWidth+1);
+    escape();await settle();
+    expect('Escape closes the menu and restores focus',document.activeElement===profile&&!drawer.querySelector('#xc-other-accounts'));
+    profile.click();
+    await wait('fresh account options',()=>switches()===2&&drawer.querySelector('#xc-other-accounts .xc-switcher-list'));
+    drawer.querySelector('nav').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+    await settle();
+    expect('tapping outside closes only the popover',!drawer.querySelector('#xc-other-accounts')&&(!mobile||drawer.dataset.open==='true'));
+    if(mobile){escape();await settle(250);}
     const portraits=()=>log.filter(r=>r.path.startsWith('contacts/photo/'));
     await wait('first page portraits',()=>portraits().length>=25);
     await settle();

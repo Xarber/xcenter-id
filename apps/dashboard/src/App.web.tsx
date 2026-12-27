@@ -47,7 +47,7 @@ async function reconcileLoginPasskeys(authenticatedId:string){
 
 import {developerModeKey,useDeveloperPanel} from './developer-panel';
 import SignInQr, {isDesktopDashboard,type SignInApp} from './SignInQr.web';
-import AccountSwitcher, {type BrowserAccount} from './AccountSwitcher.web';
+import AccountSwitcher, {SidebarAccounts,type BrowserAccount} from './AccountSwitcher.web';
 import {confirmIdentity} from './Reauthenticate.web';
 import ReleaseNotes, {DeveloperRelease, FullRelease, ReleaseArchive} from './ReleaseNotes.web';
 import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,releaseId,releaseBaselineKey,releaseBaselineSnapshot,savedReleaseBaseline,seenReleaseKey} from './release-info';
@@ -69,7 +69,7 @@ import { accountMessage } from './account-locale';
 import { accountGreeting, accountShortcuts, accountStatus } from './account-overview';
 import { browserSupportsWebAuthnAutofill, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import {
-  Menu, ArrowDownRight, ArrowLeft, ArrowRight, ChevronRight, CircleHelp, Code2, Fingerprint, FolderOpen,
+  Menu, ArrowDownRight, ArrowLeft, ArrowRight, ChevronRight, CircleHelp, Code2, Fingerprint, FolderOpen, LoaderCircle,
   Grid2X2, Home, Smartphone, HardDrive, IdCard, KeyRound, Laptop, LockKeyhole, LogOut, Mail, MapPin, QrCode, Settings, ShieldCheck, UserRound, X,
 } from 'lucide-react';
 import { Activity,Fragment,useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -110,7 +110,7 @@ const titles:Record<string,[string,string]> = {
 
 
 function Logo({href='/dashboard'}:{href?:string}){
-  return <a href={href} className="xc-brand"><img src="/authnjs-icon.svg" alt=""/><span>X-Center <b>ID</b></span></a>;
+  return <a href={href} className="xc-brand" aria-label="X-Center ID"><img src="/authnjs-icon.svg" alt=""/><span>X-Center <b>ID</b></span></a>;
 }
 
 function ScreenshotGallery({close}:{close:()=>void}){
@@ -464,8 +464,11 @@ function AccountWebApp(){
   useEffect(()=>{
     if(!sidebar)return;
     const previous=document.activeElement as HTMLElement|null;
-    const links=()=>Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a,button')??[]);
-    links()[0]?.focus();
+    const links=()=>Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a,button:not(:disabled)')??[]);
+    const layout=matchMedia('(max-width:900px)');
+    const resized=()=>{if(!layout.matches)setSidebar(false);};
+    layout.addEventListener('change',resized);
+    (sidebarRef.current?.querySelector<HTMLElement>('a[aria-current=page]')??links()[0])?.focus();
     const key=(event:KeyboardEvent)=>{
       if(event.key==='Escape'){event.preventDefault();setSidebar(false);}
       if(event.key==='Tab'){
@@ -475,7 +478,11 @@ function AccountWebApp(){
       }
     };
     document.addEventListener('keydown',key);
-    return ()=>{document.removeEventListener('keydown',key);previous?.focus();};
+    return ()=>{
+      layout.removeEventListener('change',resized);
+      document.removeEventListener('keydown',key);
+      previous?.focus({preventScroll:true});
+    };
   },[sidebar]);
   const [preferences,setPreferences]=useState(()=>{try{return parsePreferences(localStorage.getItem(preferencesKey));}catch{return parsePreferences(null);}});
   setAccountLanguage(preferences.language);
@@ -934,8 +941,16 @@ function AccountWebApp(){
       await load();
     }).catch(error=>setNotice(localizedProblem(error.message)));
   },[path,emailToken,account,locked,adding]);
+  const needSignInAccounts=path===''||!dashboardRoute(new URL(window.location.href),location.origin)||account===null||emailLock;
   useEffect(()=>{
-    void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
+    if(!needSignInAccounts)return;
+    const controller=new AbortController();
+    void api('switcher',undefined,'GET',controller.signal).then(result=>{
+      if(!controller.signal.aborted&&Array.isArray(result?.accounts))setBrowserAccounts(result.accounts);
+    }).catch(()=>{});
+    return ()=>controller.abort();
+  },[needSignInAccounts]);
+  useEffect(()=>{
     let settled=false;
     const owner=offlineVaultOwner();
     const eligible=owner&&offlineSessionExpiry(owner)&&!adding&&!continuation&&!emailToken&&
@@ -1255,7 +1270,7 @@ function AccountWebApp(){
   </>;
 
   return <WebAudioContext.Provider value={webAudio}><div className="xc-shell">
-    <header className="xc-topbar"><button className="xc-icon-link xc-menu-toggle" aria-label={sidebar?accountMessage('shCloseSidebar','Close page sidebar'):accountMessage('shOpenSidebar','Open page sidebar')} aria-expanded={sidebar} onClick={()=>setSidebar(!sidebar)}><Menu size={23}/></button><Logo href="/dashboard"/><div className="xc-top-actions">{refreshing&&<small role="status">{accountMessage('refreshing','Refreshing…')}</small>}
+    <header className="xc-topbar"><button className="xc-icon-link xc-menu-toggle" aria-label={sidebar?accountMessage('shCloseSidebar','Close page sidebar'):accountMessage('shOpenSidebar','Open page sidebar')} aria-expanded={sidebar} onClick={()=>setSidebar(!sidebar)}><Menu size={23}/></button><Logo href="/dashboard"/><div className="xc-top-actions">{refreshing&&<span role="status" className="xc-nav-refresh"><LoaderCircle size={17} aria-hidden="true"/><span className="xc-sr">{accountMessage('refreshing','Refreshing…')}</span></span>}
       {webPlayback.playing&&webPlayback.track&&
         <button
           type="button"
@@ -1290,11 +1305,11 @@ function AccountWebApp(){
         {account.admin&&<a href="/admin" aria-current={page==='admin'?'page':undefined}><ShieldCheck size={19}/><span>{accountMessage('shAdmin','Administration')}</span></a>}
       </nav>
       <div className="xc-sidebar-account">
-        {switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} add={browserAccounts.length<3?addAccountHref(location.href,location.origin):undefined} onError={setNotice}/>}
         <div className="xc-sidebar-account-row">
-          <button type="button" className="xc-sidebar-profile" aria-expanded={switching} onClick={()=>setSwitching(!switching)}>
+          <button type="button" className="xc-sidebar-profile" aria-expanded={switching} aria-controls={switching?'xc-other-accounts':undefined} onClick={()=>setSwitching(!switching)}>
             <span className="xc-avatar">{picture?<img src={picture} alt=""/>:<UserRound size={18}/>}</span><span>@{profile.username}</span>
           </button>
+          {switching&&<SidebarAccounts key={account.id} add={addAccountHref(location.href,location.origin)} close={setSwitching}/>}
           <button type="button" className="xc-icon-link" aria-label={accountMessage('shSignOut','Sign out')} title={accountMessage('shSignOut','Sign out')}
             onClick={()=>{
       webAudio.stop();
