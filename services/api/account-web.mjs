@@ -556,11 +556,16 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     const session=accounts.current(req);
     res.setHeader('Cache-Control','no-store');
     if(!session)return res.writeHead(401).end();
-    void hostedDav.portrait(session.owner,path.split('/').pop()).then(result=>{
+    void hostedDav.portrait(session.owner,path.split('/').pop(),res).then(result=>{
+      if(res.destroyed||res.writableEnded)return;
       if(accounts.current(req)?.owner!==session.owner)return res.writeHead(401).end();
       if(!result)return res.writeHead(404).end();
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(result));
-    }).catch(()=>res.writeHead(422).end());
+    }).catch(error=>{
+      if(res.destroyed||res.writableEnded||res.headersSent)return;
+      if(error instanceof DirectoryBusy)return res.writeHead(429,{'Retry-After':'2'}).end();
+      res.writeHead(422).end();
+    });
     return;
   }
   async function sendDirectory(session,kind){

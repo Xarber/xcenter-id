@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {randomUUID} from "node:crypto";
-import {contactPhoto,makePortrait} from './directory-attributes.mjs';
+import {makePortrait} from './directory-attributes.mjs';
+import {directoryPortraits} from './directory-portraits.mjs';
 import {isTaskCalendar,reminderSummary} from './calendar-reminders.mjs';
 import {editDirectoryBody} from "./directory-edit.mjs";
 import {randomBytes} from 'node:crypto';
@@ -104,6 +105,7 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
   const receipts=directoryReceipts(db,key);
   const preferences=davCollectionSettings(db,{key,encrypt,decrypt});
   const sync=createDavSync({db,encrypt,decrypt});
+  const portraits=directoryPortraits({item,encrypt,decrypt});
   const projections=directoryDashboard({db,revision:sync.revision,summaries,encrypt,decrypt});
   async function handle(req,res,path,internal){
     const principal=path==='/dav/'||path==='/dav';
@@ -332,14 +334,6 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
     }};
     return handle(req,res,path,{owner:account.owner,stillAllowed,receipt});
   }
-  async function portrait(owner,id){
-    const row=item.get(owner,'contacts',id);
-    if(!row)return;
-    const source=contactPhoto(decrypt(row));
-    if(!source)return;
-    const photo=await makePortrait(source,true);
-    if(row.tag===metadata.get(owner,'contacts',id)?.tag)return {tag:row.tag,photo};
-  }
   async function saveDashboard(owner,kind,input,stillAllowed){
     const format=formats[kind];
     if(input.owner!==undefined&&input.owner!==owner)return 403;
@@ -374,8 +368,8 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
   }
   function removeOwner(owner){
     db.exec('BEGIN IMMEDIATE');
-    try{purge.run(owner);preferences.purge.run(owner);receipts.purge.run(owner);sync.purge(owner);db.exec('COMMIT');projections.forget(owner);}
+    try{purge.run(owner);preferences.purge.run(owner);receipts.purge.run(owner);sync.purge(owner);db.exec('COMMIT');projections.forget(owner);portraits.forget(owner);}
     catch(error){db.exec('ROLLBACK');throw error;}
   }
-  return {saveDashboard,portrait,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,dashboardJson:projections.read,removeOwner,close(){projections.close();clear();credentials.close();db.close();}};
+  return {saveDashboard,portrait:portraits.read,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,dashboardJson:projections.read,removeOwner,close(){portraits.close();projections.close();clear();credentials.close();db.close();}};
 }
