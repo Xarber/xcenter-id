@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {accountMessage,localizedProblem} from './account-locale';
 import {onCopiesRefreshed} from './offline-copy-refresh';
 import {downloadOfflineTrack,listOfflineTracks,removeOfflineTrack,type OfflineTrack} from './offline-music.web';
@@ -71,7 +71,9 @@ export function useOfflineLibrary(owner?:string,folder?:string|null,storage:'mus
     setWifiOnly(value);
     if(owner)try{localStorage.setItem('xid.offline.wifi.'+owner,value?'yes':'no');}catch{}
   }
-  const scopedTracks=tracks.filter(track=>track.owner===owner&&track.folder===folder&&(track.storage??'music')===storage);
-  return {tracks:scopedTracks,progress,failed,downloadedOnly,setDownloadedOnly,wifiOnly,changeWifiOnly,error,download,remove,
+  const scopedTracks=useMemo(()=>tracks.filter(track=>track.owner===owner&&track.folder===folder&&(track.storage??'music')===storage),
+    [tracks,owner,folder,storage]);
+  const byId=useMemo(()=>new Map(scopedTracks.map(track=>[track.id,track])),[scopedTracks]);
+  return {tracks:scopedTracks,byId,progress,failed,downloadedOnly,setDownloadedOnly,wifiOnly,changeWifiOnly,error,download,remove,
     cancel:()=>current.current?.abort()};
 }

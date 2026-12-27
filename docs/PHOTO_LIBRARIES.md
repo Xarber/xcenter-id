@@ -52,3 +52,9 @@ Web video playback (`MediaPlayer.web.tsx` and `account-web.css`) resets default 
 
 ### Music playback queue controls
 The managed account music player on web and desktop supports shuffle and repeat. Shuffle keeps the current track and playback position, stays within the queue opened by the user, and restores the original order when turned off. Repeat off stops at the end, Repeat All wraps the queue, and Repeat One replays the current track on completion. Manual next and previous still navigate between tracks in Repeat One. The managed iOS and Android player uses Expo's native playlist repeat modes. Native shuffle and controls for local preview players remain pending.
+
+### Opening large libraries
+
+Web and desktop mount image requests close to the visible area of the grid, file list and filmstrip. Browsers without Intersection Observer still load previews with bounded concurrency. Full-size requests take the next free slot ahead of queued thumbnails. Leaving the visible area cancels queued work. The active thumbnail stays centered when the filmstrip resizes, including after a phone rotates. Selection and context actions work across the whole listing even while previews are pending.
+
+The grid and filmstrip can reuse up to 96 encoded thumbnails (three million encoded characters total) for the current ordinary online listing. Replacing the listing, changing accounts or leaving the view drops that map. Secure folders never enter this cache. Download badges use an index of files kept for the current account, storage and folder. Downloaded images still use the encrypted offline store.

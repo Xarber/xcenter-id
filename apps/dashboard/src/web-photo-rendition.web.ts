@@ -9,16 +9,15 @@ export type WebPhotoRendition={
   location?:string;
 };
 
-export type WebPhotoCache=Map<string,WebPhotoRendition>;
-
-const maxEntries=6;
-const maxEncodedCharacters=16*1024*1024;
+export type WebPhotoCache=Map<string,WebPhotoRendition>&{tiles?:true};
 
 function remember(
   cache:WebPhotoCache,
   key:string,
   value:WebPhotoRendition
 ){
+  const maxEntries=cache.tiles?96:6;
+  const maxEncodedCharacters=(cache.tiles?3:16)*1024*1024;
   if(value.preview.length>maxEncodedCharacters)return;
 
   cache.delete(key);
@@ -56,7 +55,7 @@ export function useWebPhotoRendition(
     rendition:WebPhotoRendition;
   }|null>(null);
 
-  const cached=cache?.get(key);
+  const cached=skip?undefined:cache?.get(key);
 
   const rendition=cached??(
     record?.key===key&&record.cache===cache
@@ -65,7 +64,11 @@ export function useWebPhotoRendition(
   );
 
   useEffect(()=>{
-    if(skip)return;
+    if(skip){
+      // Scrolling through thousands of tiles must not pin every decoded image.
+      if(!full)setRecord(null);
+      return;
+    }
     const controller=new AbortController();
 
     const available=cache?.get(key);
@@ -115,5 +118,5 @@ export function useWebPhotoRendition(
     return ()=>controller.abort();
   },[id,full,cache,key,skip]);
 
-  return rendition;
+  return skip?null:rendition;
 }
