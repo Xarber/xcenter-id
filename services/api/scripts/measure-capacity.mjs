@@ -19,7 +19,9 @@ const only=args.filter(a=>!a.startsWith('--'));
 const accountCases=['profile','devices','switcher','activity','apps','records','edit','dashboard'];
 const cases=['dav','report','calendar','inbox','mailbox','search','files','write','mixed',...accountCases];
 const large=args.includes('--large-accounts');
-if(large&&args.some(a=>!['--large-accounts','--smoke','--check','--stress'].includes(a)))throw Error('Use --large-accounts alone or with --smoke, --stress or --check.');
+const bursts=args.includes('--bursts');
+if(bursts&&(!large||check))throw Error('Use --bursts with --large-accounts and without warmed-run --check.');
+if(large&&args.some(a=>!['--large-accounts','--smoke','--check','--stress','--bursts'].includes(a)))throw Error('Use --large-accounts alone or with --smoke, --stress, --bursts or --check.');
 const admin=args.includes('--admin');
 const transfers=args.includes('--transfers');
 const media=args.includes('--media');
@@ -38,12 +40,12 @@ if(documents&&args.some(a=>a!=='--documents'&&a!=='--smoke'))throw Error('Use --
 if(media&&args.some(a=>a!=='--media'&&a!=='--smoke'))throw Error('Use --media alone or with --smoke.');
 if(transfers&&args.some(a=>a!=='--transfers'&&a!=='--smoke'))throw Error('Use --transfers alone or with --smoke.');
 const sessionMode=large||permissions||pins||directories||documents||media||transfers||admin||args.includes('--sessions')||only.some(name=>accountCases.includes(name));
-if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin','--transfers','--media','--documents','--directories','--pins','--app-records','--app-writes','--permissions','--large-accounts','--check'].includes(a)))
+if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin','--transfers','--media','--documents','--directories','--pins','--app-records','--app-writes','--permissions','--large-accounts','--bursts','--check'].includes(a)))
   throw Error('Use --check, --smoke, --stress, --sessions, --admin, --transfers, --media, --documents, --directories, --pins, --app-records, --app-writes, --permissions, --large-accounts, --soak or --endurance and optional scenarios '+cases.join(', '));
 if(check&&(smoke||admin||endurance||only.length))throw Error('Use --check with a complete series, optionally --sessions or --stress.');
 const budgets=JSON.parse(readFileSync(new URL('../../../config/performance-budgets.json',import.meta.url),'utf8')).api.isolatedCapacity;
 if(endurance&&(only.length!==1||['write','mixed'].includes(only[0])))throw Error('Choose a single non-growing workload such as dashboard for --endurance.');
-const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full',sessionMode?'sessions':'basic',large?'large':permissions?'permissions':admin?'admin':directories?'directory':appRecords?'app-records':appWrites?'app-writes':'basic'],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
+const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full',sessionMode?'sessions':'basic',large?'large':permissions?'permissions':admin?'admin':directories?'directory':appRecords?'app-records':appWrites?'app-writes':'basic',bursts?'bursts':'steady'],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
 let work;
 const agent=new Agent({keepAlive:true,maxSockets:160,maxFreeSockets:160,timeout:3000});
 // Independent traffic should never queue behind the benchmark driver's pool.
@@ -76,7 +78,8 @@ try{
   assert.match(root,/^http:\/\/127\.0\.0\.1:\d+$/);
   const meta={node:process.version,platform:process.platform,arch:process.arch,processors:availableParallelism(),
     fixture:dimensions,sessionMode,soakSeconds:soak?8:0,setupSeconds:round((Date.now()-issued)/1000),results:[]};
-  const recordRoutes=large?largeRoutes:permissions?{
+  const recordRoutes=bursts?{treeAlbum:'/account/files',mailSearch:'/account/inbox?folder=INBOX&q=receipt',
+    mailSort:'/account/inbox?folder=INBOX&sort=subject'}:large?largeRoutes:permissions?{
     allGrants:'/account/app-data-permissions',singleGrant:'/account/app-data-permissions?client=app-19',
     sharingSources:'/account/app-storage/'+dimensions.registration,appFolders:'/account/files'
   }:appWrites?{serviceWrite:'/v1/apps/capacity/data/feed/',userWrite:'/v1/apps/capacity/data/personal/'}:{appPage:'/v1/apps/capacity/data/posts',appShared:'/v1/apps/capacity/data/letters',
@@ -186,7 +189,7 @@ try{
     let issued=0,bytes=0;
     const samples=[];
     counters.clear();
-    if(record)await signal('start');
+    if(record)await signal(bursts&&name.startsWith('mail')?'burst':'start');
     const start=performance.now();
     let done=false,elapsed;
     const pulses=[];
@@ -282,6 +285,11 @@ try{
   }
   for(const name of scenarios){
     if(large)agent.destroy();
+    if(bursts){
+      const size=smoke?8:args.includes('--stress')?128:32;
+      await run(name,size,size,true);
+      continue;
+    }
     await run(name,4,dimensions.active,false);
     for(const level of endurance?Array(10).fill(64):smoke?[1,8]:args.includes('--stress')?[1,8,32,64,128]:[1,8,32]){
       const size=smoke?16:grouped?Math.max(96,level*3):Math.max(level*4,['mailbox','search','report','dav'].includes(name)?128:256);

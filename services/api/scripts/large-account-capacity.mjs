@@ -8,7 +8,26 @@ export const largeRoutes={
   mailPage:'/mailbox',mailSearch:'/mailbox?q=receipt',mailSort:'/mailbox?sort=subject'
 };
 
-export async function fillLargeAccounts({database,users,mail,dimensions,small,upload}){
+// Freshly seeded synthetic accounts only. While mail searches run, another
+// connection changes flags and an unrelated mailbox receives messages.
+export function burstFixture({users,mail,maildb,dimensions}){
+  const targets=users.slice(0,dimensions.large.owners).map(u=>mail.imapList(u.owner,'INBOX')[0].id);
+  const set=maildb.prepare("UPDATE mail_items SET flags=? WHERE id=?");
+  return ()=>{
+    let edits=0;
+    const change=()=>{
+      const flags=Math.floor(edits/targets.length)%2?[]:['\\Seen'];
+      assert.equal(set.run(JSON.stringify(flags),targets[edits%targets.length]).changes,1);
+      assert.ok(mail.notice(users.at(-2).owner,Buffer.from('Subject: Burst '+edits+'\r\n\r\nExample')));
+      edits++;
+    };
+    change();
+    const timer=setInterval(change,30);
+    return ()=>{clearInterval(timer);return edits;};
+  };
+}
+
+export async function fillLargeAccounts({database,users,mail,dimensions,small,upload,cold}){
   const large=dimensions.large={owners:small?2:4,folders:small?2:20,perFolder:small?5:400,
     leaf:small?2:8,album:small?8:256,letters:small?10:432,attachments:small?4:48,
     attachmentBytes:small?1536:49152};
@@ -47,6 +66,8 @@ export async function fillLargeAccounts({database,users,mail,dimensions,small,up
         assert.ok(mail.notice(u.owner,Buffer.from(header+mime),{verified:true}));
       }
     }
+    // Include a first listing with no derived metadata after an upgrade.
+    if(cold)db.exec('DELETE FROM user_file_index');
   }finally{db.close();}
 }
 

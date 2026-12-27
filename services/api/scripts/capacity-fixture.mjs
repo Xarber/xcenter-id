@@ -15,11 +15,14 @@ import {createHostedDav} from '../hosted-dav.mjs';
 import {openMailCredentials} from '../mail-credentials.mjs';
 import {openMailStore} from '../mail-store.mjs';
 import {mailboxPage} from '../mailbox-views.mjs';
+import {handleInbox} from '../mail-routes.mjs';
 import {mailboxHost} from '../service-domains.mjs';
 
 assert.ok(process.send,'Use measure-capacity.mjs');
 const small=process.argv[2]==='smoke';
 const sessionMode=process.argv[3]==='sessions';
+const cold=process.argv[5]==='bursts';
+let startEdits,finishEdits;
 const origin='https://capacity.invalid';
 const dimensions=small
   ?{accounts:1000,active:8,indexRows:5000,events:8,messages:12,files:5,fileBytes:2048}
@@ -106,6 +109,7 @@ const server=createServer((req,res)=>{
       if(!url.pathname.startsWith('/account/')&&url.pathname!=='/records'&&url.pathname!=='/edit')
         assert.equal(dashboard.accounts.current(req)?.owner,u.owner);
     }
+    if(cold&&url.pathname==='/account/inbox')return handleInbox(req,res,url.pathname,dashboard.accounts,mail);
     if(url.pathname==='/inbox')return send(mail.page(u.owner));
     if(url.pathname==='/mailbox')return send(await mailboxPage(mail,u.owner,url.searchParams));
     if(url.pathname==='/calendar'||url.pathname==='/contacts'){
@@ -139,13 +143,15 @@ for(const [n,u] of users.entries()){
   for(let i=0;i<dimensions.files;i++)await upload(n,'',{name:u.username+'-file-'+i+'.txt',content});
 }
 if(process.argv[4]==='large'){
-  const {fillLargeAccounts}=await import('./large-account-capacity.mjs');
-  await fillLargeAccounts({database:join(work,'user-files.sqlite'),users,mail,dimensions,small,upload});
+  const {fillLargeAccounts,burstFixture}=await import('./large-account-capacity.mjs');
+  await fillLargeAccounts({database:join(work,'user-files.sqlite'),users,mail,dimensions,small,upload,cold});
+  if(cold)startEdits=burstFixture({users,mail,maildb,dimensions});
 }
 const latency=monitorEventLoopDelay({resolution:10});
 let cpu,active;
 process.on('message',request=>{
-  if(request==='start'){
+  if(request==='start'||request==='burst'){
+    if(request==='burst')finishEdits=startEdits();
     latency.enable();latency.reset();
     cpu=process.cpuUsage();active=performance.eventLoopUtilization();
     process.send({ok:true});
@@ -155,7 +161,9 @@ process.on('message',request=>{
     latency.disable();
     const round=n=>Number(n.toFixed(2));
     const memory=process.memoryUsage();
-    process.send({cpuMs:round((usage.user+usage.system)/1000),eventLoopBusy:round(elu.utilization),
+    const concurrentWrites=finishEdits?.();
+    finishEdits=null;
+    process.send({concurrentWrites,cpuMs:round((usage.user+usage.system)/1000),eventLoopBusy:round(elu.utilization),
       loopDelayP99Ms:latency.count?round(latency.percentile(99)/1e6):null,loopDelayMaxMs:latency.count?round(latency.max/1e6):null,
       heapMiB:round(memory.heapUsed/1048576),externalMiB:round(memory.external/1048576),
       rssMiB:round(memory.rss/1048576),peakMiB:round(process.resourceUsage().maxRSS/1024)});
