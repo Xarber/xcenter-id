@@ -40,13 +40,13 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 
 - **AUTHN-367 · Implemented on testing · Reminders.** Show checkable reminders above a separate Events section on the selected day. Keep both in Calendar (`4ef5513`). `b72d48a`, `df1bf79`, `5b7e3f3`, SDK `cf6ccea`. [Verification](reports/queue-2026-12-25.md#reminders-in-calendar--authn-367--26-december) covers two-way CalDAV in isolation, desktop and narrow browser editing, keyboard and offline replay. Pair with the next production revision, then verify installed Calendar and Apple Reminders read/write sync.
 
-**AUTHN-369 · Queued · Offline downloads in temporary WebKit sessions · 26 December.** In macOS WebKit, saving three photos passed with persistent storage but stalled in a nonpersistent store. Handle failed Blob writes in `offline-music.web.ts`, settle every bulk progress indicator, and test a bounded encrypted binary fallback or explicit unavailable state. Retest both modes, device storage limits and reconnect. [Evidence](reports/queue-2026-12-25.md#build-70-handoff-and-webkit-storage)
+**AUTHN-369 · Implemented, WebKit key storage still open · Offline downloads in temporary WebKit sessions · 26 December.** In macOS WebKit, saving three photos passed with persistent storage but stalled in a nonpersistent store. Bounded encrypted fallback and progress deadlines in `7d6aaac`. [Chrome and WebKit results](reports/capacity-2026-12-27.md). Retest full temporary key persistence on an unlocked interactive Mac and storage limits on iOS. [Evidence](reports/queue-2026-12-25.md#build-70-handoff-and-webkit-storage)
 
 **AUTHN-370 · Verified in Chrome · Authorization loading screen · 26 December.** `2547e3e` keeps Home out of consent entry and sign-in return. The [delayed first-paint and session checks](reports/authorization-return-2026-12-26.md) passed for five scenarios. Awaiting a future production revision.
 
 **AUTHN-371 · Implemented on testing · Returning to the app after Cancel · 26 December.** `2547e3e`, SDK `a3ad905`. [Issuer, built-in callback, browser and SDK checks](reports/authorization-return-2026-12-26.md) passed. The user confirmed School Manager works. Verify the OS sheet on physical devices with the updated clients at release.
 
-**AUTHN-372 · In Progress · High traffic and large active accounts · 27 December.** Extend AUTHN-366 with dense file trees, attachment-heavy mail, search and concurrent unrelated requests. Compare the same isolated workloads before and after changes. Keep ownership, encrypted data, revocation and quota checks intact. No load on public endpoints.
+**AUTHN-372 · Verified on isolated fixtures · High traffic and large active accounts · 27 December.** [Measurements, regressions and scope](reports/capacity-2026-12-27.md). Files, mail, app writes, shell and update bursts passed. Keep workload sizing separate from release checks.
 
 ## Other acceptance dependencies
 

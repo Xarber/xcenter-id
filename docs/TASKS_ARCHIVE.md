@@ -9982,3 +9982,7 @@ Switched to `3f95552ff0b3407e93fbe62159bd3be071effc01` on 27 December around 02:
 ### 27 December · AUTHN-373 · Testing handoff
 
 The user requested testing builds with matching deployment when weekly usage reaches 70% remaining, then an immediate pause. SDK downloads and any local builds must stay entirely on the external SSD. Remote builds remain preferred. No promotion or new publication channel requested.
+
+## 27 December · AUTHN-372 · concurrent reads and writes
+
+[Capacity report](reports/capacity-2026-12-27.md). Measured active accounts and cold bursts in `a4d59d4` and `75df188`. Files `ac2c8a1`, `77e7fe8`, `add07e8`, mail `1fca06e`, update delivery `909a054` and `9e72c3e`, dashboard `712ed44`, service writes `48ae908`. All 33 budgeted scenarios passed on synthetic fixtures. Separate WebKit download work AUTHN-369 in `7d6aaac` leaves a real key-store check open.

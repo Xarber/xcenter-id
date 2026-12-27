@@ -118,3 +118,9 @@ The device job runs `node packages/protected-storage/checks/interop.mjs apple` o
 ### Public entry traffic
 
 After verifying a local signed export, run `node services/api/scripts/measure-dashboard-entry.mjs /path/to/release/web`. It serves only that public directory over a temporary loopback port. It compares decompressed content with local files, then checks repeated and conditional requests for eight public routes at concurrency 1, 32 and 128. It counts HTTP body bytes, excluding headers, TLS and unrelated assets. Repeat on the same export with the same runtime for comparisons. This is a local server benchmark, not a browser rendering measurement. Run `node --test services/api/dashboard-assets.test.mjs` to check cache lifetimes, replacement, symlink rejection, revision freshness and validators.
+
+### Temporary storage and concurrent writes
+
+Run `node scripts/check-offline-browser.mjs` from the dashboard with an installed Chrome. The isolated test makes IndexedDB reject Blob writes, checks a three-file save and offline readback, simulates a failed replacement, and asserts that oversized fallback files never request their body. Then it exercises normal Blob storage, including a 33 MiB download. Also check a fresh persistent and temporary WebKit store. Confirm a denied key store never results in a plaintext copy.
+
+Run `node --test service-write-batch.test.mjs application-data.test.mjs` in the API to check commit isolation and conflicting creates. Use `node scripts/measure-capacity.mjs --app-writes --check` with the same storage and background load across comparisons. Review the [27 December capacity report](reports/capacity-2026-12-27.md) for individual timings and test boundaries.
