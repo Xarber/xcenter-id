@@ -66,6 +66,8 @@ Open **Calendar** and **Contacts** from the sidebar on web, desktop or mobile. U
 
 ### Calendar
 
+The month controls keep the date and arrows together on narrow screens. Reminders stay above events. Each section pages independently on busy days. Search spans dates and pages.
+
 Select a day or search across dates. Dots mark dates with events. On a wide screen the calendar sits next to the agenda or event editor. On smaller screens the agenda is below the calendar. Select **+ Event** to schedule a timed or all-day event. You can set a location, write notes, and repeat daily, weekly, monthly or yearly. Changes to a series, including deletion, affect the whole series. Changes to individual occurrences, custom rules and external time zones require a calendar client.
 
 The editor shows the last included date for an all-day event. The API accepts a pair of date values as `YYYYMMDD` with the following day as the exclusive end, per [RFC 5545 section 3.6.1](https://www.rfc-editor.org/rfc/rfc5545#section-3.6.1). Timed edits send UTC `YYYYMMDDTHHMMSSZ`. The optional `frequency` maps to a simple FREQ rule. An empty string clears the rule. Omitting the field preserves the existing schedule.
@@ -73,6 +75,8 @@ The editor shows the last included date for an all-day event. The API accepts a 
 **Alert** controls the first supported display reminder. Choose the event start or an advance time. Existing email, repeating and unsupported alarms stay in the document. Delivery depends on the synced calendar client. **Show as** selects free or busy time. **More details** contains a website, tags, tentative or confirmed status, priority and classification. Classification is a calendar property and does not control sharing. **Custom field** adds a named value.
 
 ### Contacts
+
+Contacts starts with 25 people per page. Choose a different page size or search the whole saved address book, including fields on other pages. The person-plus button creates a contact. The portrait loader reads only the displayed page or card, reuses up to 100 current portraits within the open account and runs up to three reads at once. Leaving a page drops its pending queue. Offline, missing photos use initials.
 
 The list shows a photo or initials, name, one phone number and one email. The +N badge counts the remaining phone numbers and emails. Search also matches details hidden from the list. Select a person to open a full-page card with copy and contact actions. **Edit** opens the editor. Back returns to the card and then the original search. On mobile these are separate swipe-back screens. **+ Contact** opens the editor directly.
 

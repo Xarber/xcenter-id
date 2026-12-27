@@ -38,6 +38,9 @@ async function exercise(language){
       {id:'grace.vcf',tag:'"1"',title:'Grace Hopper',phone:'+1 000 0000'}],
     links:{},
   };
+  const dense=location.search==='?dense=1';
+  if(dense)state.contacts=Array.from({length:2000},(_,i)=>({id:i+'.vcf',title:'Sample '+String(i).padStart(4,'0'),tag:'v'+i,
+    email:'local'+i+'@example.test',phone:'+1 000 '+String(i).padStart(4,'0'),hasPhoto:true}));
   const uid=name=>'u-'+name;
   let failNextLinks=false;
   const transport=window.fetch.bind(window);
@@ -47,6 +50,10 @@ async function exercise(language){
     const path=target.pathname.slice(9),method=options.method??'GET';
     const body=typeof options.body==='string'?JSON.parse(options.body):undefined;
     log.push({method,path,body});
+    if(dense&&path.startsWith('contacts/photo/')){
+      const id=parseInt(path.split('/').pop(),10);
+      return Response.json({tag:'v'+id,photo:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='});
+    }
     if(path==='me')return Response.json({account,sessionExpiresAt:Date.now()+180000});
     if(path==='file-container-preferences')return Response.json({showAll:true,developerRecords:false});
     if(path==='friends/contact-links'){
@@ -229,6 +236,27 @@ async function exercise(language){
     return null;
   }
 
+  if(dense){
+    const portraits=()=>log.filter(r=>r.path.startsWith('contacts/photo/'));
+    await wait('first page portraits',()=>portraits().length>=25);
+    await settle();
+    expect('only the first page loads portraits',portraits().length===25&&text().includes('Sample 0024')&&!text().includes('Sample 0025'));
+    const arrows=main().querySelectorAll('.xc-list-page-stepper button');
+    expect('the page controls fit on one row',arrows.length===2&&Math.abs(arrows[0].getBoundingClientRect().top-arrows[1].getBoundingClientRect().top)<2);
+    fits('large address book');
+    arrows[1].click();
+    await wait('second page',()=>text().includes('Sample 0025')&&portraits().length>=50);
+    expect('the second page replaces the first',!text().includes('Sample 0024')&&portraits().length===50);
+    await type(t('Search','Suchen'),'local1999@');
+    await wait('distant match',()=>text().includes('Sample 1999'));
+    expect('search spans unloaded pages',!text().includes('Sample 0025')&&!main().querySelector('.xc-list-pages'));
+    await type(t('Search','Suchen'),'');
+    await wait('return to the address book',()=>!!main().querySelector('.xc-list-pages'));
+    await settle();
+    expect('loaded portraits can be reused',portraits().length===51);
+    if(errors.length)throw Error(errors.join(' '));
+    return steps;
+  }
   const editContact=()=>press(t('Edit','Bearbeiten'));
   const closeCard=async()=>{history.back();await wait('contacts directory',()=>!!findControl(t('+ Contact','+ Kontakt')));await settle();};
   await wait('contacts loaded',()=>text().includes('Grace Hopper'));
@@ -326,7 +354,9 @@ async function exercise(language){
   await wait('server refusal',()=>text().includes(t('Already linked to @alice.','Bereits mit @alice verknüpft.')));
   expect('a contact links to one friend, as the server enforces',!state.links[bob]);
   if(errors.length)throw Error(errors.join(' '));
-  return steps;
+  sessionStorage.setItem('steps',JSON.stringify(steps));
+  location.href='/contacts?dense=1';
+  return null;
 }
 
 const result=Promise.withResolvers();

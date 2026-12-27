@@ -3,8 +3,11 @@ import {Ionicons} from '@expo/vector-icons';
 import {useMemo,useState} from 'react';
 import {Pressable,Switch,Text,TextInput,View} from 'react-native';
 import {accountMessage as t,accountLocale} from './account-locale';
+import ListPages from './ListPages';
+import {useListPage} from './list-page';
 import EventTime from './EventTime';
 import ReminderCheck from './ReminderCheck';
+import type {DirectoryPalette} from './DirectoryToolbar';
 import CalendarSectionHeading from './CalendarSectionHeading';
 import {calendarDate,localDay} from './calendar-month';
 import {stamp} from './directory-event';
@@ -16,7 +19,7 @@ const accent='#7651cb';
 const fold=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase();
 type Editor={base?:Reminder;item:Reminder};
 type Props={
-  model:ReminderState;colors:{ink:string;muted:string;line:string};
+  model:ReminderState;colors:DirectoryPalette;
   day:Date;query:string;choose:(date:Date)=>void;editing:(open:boolean)=>void;
 };
 function dueLabel(item:Reminder,search:boolean){
@@ -36,17 +39,21 @@ export default function CalendarReminders({model,colors,day,query,choose,editing
   const conflicts=pending.filter(m=>m.conflict);
   const [dated,other]=useMemo(()=>{
     const selected:Reminder[]=[],unscheduled:Reminder[]=[];
+    const stamps=new Map<Reminder,number>();
     for(const entry of items){
+      if(search&&!fold(entry.title+' '+(entry.notes??'')).includes(search))continue;
       const date=calendarDate(entry.due,entry.timeZone);
-      if(search){
-        if(fold(entry.title+' '+(entry.notes??'')).includes(search))selected.push(entry);
+      if(search||date&&localDay(date)===key){
+        selected.push(entry);
+        stamps.set(entry,Number(date??0));
       }else if(!date)unscheduled.push(entry);
-      else if(localDay(date)===key)selected.push(entry);
     }
-    const compare=(a:Reminder,b:Reminder)=>(+(calendarDate(a.due,a.timeZone)??0)-+(calendarDate(b.due,b.timeZone)??0))||
+    const compare=(a:Reminder,b:Reminder)=>(stamps.get(a)??0)-(stamps.get(b)??0)||
       a.title.localeCompare(b.title,accountLocale());
     return [selected.sort(compare),unscheduled.sort(compare)];
   },[items,key,search]);
+  const scheduledPages=useListPage(dated.length,search||key);
+  const undatedPages=useListPage(other.length);
   const title=t('todoHeading','Reminders'),cancel=t('cancel','Cancel'),remove=t('dirDelete','Delete');
   const disabled=saving||loading;
   const label=(r:Reminder)=>r.title||t('todoUntitled','Untitled reminder');
@@ -149,13 +156,17 @@ export default function CalendarReminders({model,colors,day,query,choose,editing
     </View>}
     {editor?renderEditor(editor):<>
       {!dated.length&&!loading&&!error&&<Text style={{color:muted}}>{search?t('noMatches','No results'):t('todoEmpty','No reminders on this day')}</Text>}
-      {dated.map(taskRow)}
+      {scheduledPages.total>10&&<ListPages state={scheduledPages} colors={colors} label={title}/>}
+      {dated.slice(scheduledPages.start,scheduledPages.end).map(taskRow)}
       {!!other.length&&<>
         <Pressable style={{...row,minHeight:44}} onPress={()=>expand(!undated)} accessibilityRole="button" accessibilityState={{expanded:undated}} {...{'aria-expanded':undated}}>
           <Ionicons name={undated?'chevron-down':'chevron-forward'} size={16} color={muted}/>
           <Text style={{color:muted,fontWeight:'600'}}>{t('todoUndated','No date')} · {other.length}</Text>
         </Pressable>
-        {undated&&other.map(taskRow)}
+        {undated&&<>
+          {undatedPages.total>10&&<ListPages state={undatedPages} colors={colors} label={t('todoUndated','No date')}/>}
+          {other.slice(undatedPages.start,undatedPages.end).map(taskRow)}
+        </>}
       </>}
       {pending.some(m=>!m.conflict)&&<Text accessibilityLiveRegion="polite" style={{color:muted}}>{t('todoPending','Waiting to sync')}</Text>}
       {conflicts.map(({item,mutation})=><View key={mutation.operation} style={{borderRadius:12,padding:12,gap:9,borderColor:line,borderWidth:1}}>

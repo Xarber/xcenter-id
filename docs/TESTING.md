@@ -4,6 +4,10 @@
 
 Use Node 24 and install dependencies with `npm ci` in both `services/api` and `apps/dashboard`. Run `npm test` in each package. The API suite uses temporary SQLite stores and loopback services. Run `npm run typecheck` and `npx expo install --check` in the dashboard. Run `python3 scripts/validate-uads.py` from the repo root with the CI-pinned version of `jsonschema`. See `.github/workflows/uads-quality.yml` for the source checks and dependency audits.
 
+## Directory navigation
+
+With the Expo web server on loopback port 8137, run `node scripts/check-directory-apps.mjs` in `apps/dashboard`. The English and German scenarios include an isolated 2,000-person address book. They check that only 25 portraits load on the first page, navigation replaces those rows, search reaches the last contact, and clearing a query reuses portraits. Run `node --test src/directory-list.test.mjs` for queue priority, stale results and offline handling.
+
 ## Authorization transitions
 
 From the repository root, run `python3 apps/dashboard/scripts/check-authorization-web.py PATH_TO_PREPARED_WEB_EXPORT --browser PATH_TO_CHROMIUM` with the existing Playwright environment. Optional `--captures DIRECTORY` saves isolated loading screens. The fixture pauses the entry script and session response separately, watches for Home elements, and checks consent and cancellation destinations. It uses synthetic browser data including a simulated passkey response. Run `node --test services/api/device-flow.test.mjs services/api/app-signin-result.test.mjs` separately to exercise the issuer and built-in callback handling.

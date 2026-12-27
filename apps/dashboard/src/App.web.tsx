@@ -7,7 +7,7 @@ import {journalFor} from './pending-directory';
 import {flushEdits} from './pending-edits';
 import {offlineEditsSynced} from './offline-edit-events';
 import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
-import DirectoryPage from './DirectoryPage';
+import DirectoryPage,{webDirectoryColors} from './DirectoryPage';
 import {MapPin as ItemPin,CalendarDays,ContactRound} from 'lucide-react';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import {webUploadStore,offlineSessionExpiry,offlineVaultOwner} from './offline-music.web';
@@ -1174,7 +1174,7 @@ function AccountWebApp(){
   </>;
   else if(page==='permissions')content=<PermissionsPage client={permissionClient} offline={!!offline}/>;
   else if(page==='devices')content=null;
-  else if(page==='calendar'||page==='contacts')content=<section className="xc-card xc-pad"><DirectoryPage owner={account.id!} outbox={offlineSessionExpiry(account.id!)?()=>webUploadStore(account.id!):undefined} key={account.id+page} kind={page} offline={offline} cached={async path=>(await import('./offline-music.web')).readWebDashboardRead(account.id!,account.id+'/screen/'+path)} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)'}}/></section>;
+  else if(page==='calendar'||page==='contacts')content=<section className="xc-card xc-pad"><DirectoryPage owner={account.id!} outbox={offlineSessionExpiry(account.id!)?()=>webUploadStore(account.id!):undefined} key={account.id+page} kind={page} offline={offline} cached={async path=>(await import('./offline-music.web')).readWebDashboardRead(account.id!,account.id+'/screen/'+path)} request={api} colors={webDirectoryColors}/></section>;
   else if(page==='items')content=<TrackedItems key={account.id} offline={!!offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>;
   else if(page==='friends')content=<FriendsPage/>;
   else if(page==='files'||page==='storage')content=<FilesPage

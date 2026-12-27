@@ -306,11 +306,16 @@ input:is([type=checkbox],[type=radio]){inline-size:1.2rem;block-size:1.2rem;min-
 .xc-action-dialog p{overflow-wrap:anywhere}
 
 .xc-list-pages,.xc-list-page-stepper{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.xc-list-pages{justify-content:space-between;margin-block:12px;color:var(--muted);font-size:.86rem}
+.xc-list-pages{justify-content:space-between;margin-block:4px;color:var(--muted);font-size:.875rem;font-variant-numeric:tabular-nums}
 .xc-list-pages label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.xc-list-pages select,.xc-list-pages input[type=text],.xc-list-pages input:not([type]){width:auto;min-width:3.8rem}
-.xc-list-pages input:not([type]){width:4.25rem;text-align:center}
-.xc-list-page-stepper button{width:44px;padding-inline:0}
+.xc-list-pages select,.xc-list-pages .xc-list-page-stepper input[inputmode=numeric]{
+  width:auto;min-width:3.75rem;min-height:44px;font-size:1rem;padding:6px 8px;border-radius:12px;
+}
+.xc-list-pages .xc-list-page-stepper input[inputmode=numeric]{width:3.75rem;text-align:center;padding:6px 2px}
+.xc-list-page-stepper{justify-content:center;max-width:100%;margin-inline:auto}
+.xc-list-page-stepper button{width:44px;padding-inline:0;border:0;border-radius:50%;background:var(--soft);color:var(--blue)}
+@media(min-width:660px){.xc-list-page-stepper{margin-inline:0}}
+#xc-directory-query{border:0;box-shadow:none;background:transparent;outline:0;width:0;flex:1}
 
 .xc-auth-app{display:flex;align-items:center;gap:10px;padding:9px 12px;margin-bottom:20px;border:1px solid var(--line);border-radius:13px;background:var(--soft);overflow-wrap:anywhere}
 .xc-auth-app .xc-symbol{width:32px;height:32px;flex:none;border-radius:8px;overflow:hidden}
@@ -1365,3 +1370,8 @@ button.xc-now-playing:focus-visible {
  .xc-reminder-check>span{transition:background-color .16s,border-color .16s,transform .12s}
  .xc-reminder-check:active:enabled>span{transform:scale(.88)}
 }
+
+/* Keep the directory markers readable on the active surface, including manual themes. */
+:root{--directory-purple:#6941b7}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--directory-purple:#d2b9ff}}
+:root[data-theme=dark]{--directory-purple:#d2b9ff}
