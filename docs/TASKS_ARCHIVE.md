@@ -9998,3 +9998,9 @@ Testing revision `da9553114bb3b6ce3688f6ebd8ceeb66f713c5a8`, 1.15.1 build 71. [D
 The appliance preflight passed. The candidate API and the previous API opened the same seven isolated database copies. SQLite integrity, foreign keys, storage totals, sharing and folder membership passed. The guarded switch took another backup and switched from `3f95552` to `da95531`. Public revision and issuer, DAV discovery and protected endpoints passed. The public home page matched the signed HTML, gzip was enabled and conditional revalidation returned HTTP 304. The signed export passed all five synthetic Chrome authorization checks. No early startup error markers or restarts were observed. Stopped the older `f58f83c` production rollback after verifying routing. The separate sample service was left alone.
 
 Pause after this handoff. No further installer monitoring until the user asks. Keep the existing 1.15.0 fallback and review free space before future releases.
+
+## 27 December · AUTHN-373 follow-up and AUTHN-374 · directory performance and design
+
+At resumption, GitHub listed successful iOS device and Simulator, APK, AAB, macOS arm64 and x64, Windows and Linux jobs with artifacts on the above two runs. Public revision was still `da95531`. No physical-device install is inferred.
+
+AUTHN-374 continues capacity optimization and adds a design review of high-traffic views. Use synthetic data, compare resource demand, preserve offline use and account isolation, and verify responsive layouts and interaction. Keep local build work on the external SSD only. Pair testing builds with a matching staged web and API deployment. Stop at the user's revised 35% weekly remaining threshold.

@@ -4,7 +4,7 @@ Updated 27 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 ## Production and builds · 27 December 2026
 
-**Production web and API are on 1.15.1** at `da95531`. [Cutover and testing build handoff](TASKS_ARCHIVE.md#27-december--authn-373--production-web-and-api). Version 1.15.0 at `3f95552` is the rollback. Installer completion is separate.
+**Production web and API are on 1.15.1** at `da95531`. [Cutover and testing build handoff](TASKS_ARCHIVE.md#27-december--authn-373--production-web-and-api). Version 1.15.0 at `3f95552` is the rollback. The testing workflows produced all eight installers.
 
 **The older 1.12.0 build candidate is incomplete.** [Run 51364722367](https://github.com/Xarber/xcenter-id/actions/runs/51364722367) at `1e34172` ended failed on attempt 3: its iOS device job was cancelled and the release candidate/signing jobs were skipped. Do not cut over from it. Its successful platform artifacts do not contain the newer `testing` changes.
 
@@ -16,7 +16,7 @@ Updated 27 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 ## Work in progress
 
-See the [25 December queue review](reports/queue-2026-12-25.md) for appliance recovery, source verification, limits and remaining acceptance checks. New testing commits are separate from the deployed 1.15.0 release.
+See the [25 December queue review](reports/queue-2026-12-25.md) for appliance recovery, source verification, limits and remaining acceptance checks. Testing builds remain separate from stable installer releases.
 
 | ID | State and evidence | Next action |
 | --- | --- | --- |
@@ -58,4 +58,6 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 - **AUTHN-349 · Verified by user.** Desktop height and centering.
 - **AUTHN-360 · Verified on testing.** 779464d resolved four dependency paths. Clean installs and three npm audits passed. 96ad6da also addressed a new plist advisory. All three source jobs passed in 50897287969. 3e9da35 addresses subsequent mail DOM and Koa findings. All three audits passed again. On 23 December the GitHub default branch reported zero open Dependabot alerts after promotion.
 
-**AUTHN-373 · Deployment verified, testing builds started · 27 December.** [Mobile](https://github.com/Xarber/xcenter-id/actions/runs/52047337035) and [desktop](https://github.com/Xarber/xcenter-id/actions/runs/52047158583) target `da95531`. Pause per user request after deployment and dispatch. On explicit resumption, check artifacts for build 71, device acceptance, and the temporary WebKit key-store issue. No stable installer or OTA promotion.
+**AUTHN-373 · Deployment and testing builds verified · 27 December.** [Mobile](https://github.com/Xarber/xcenter-id/actions/runs/52047337035) and [desktop](https://github.com/Xarber/xcenter-id/actions/runs/52047158583) produced all four mobile and four desktop artifacts from `da95531`. Device acceptance remains separate. No stable installer or OTA promotion.
+
+**AUTHN-374 · In Progress · Capacity and interface refinement · 27 December.** Continue isolated performance work and improve shared desktop, web and mobile interactions. Measure dense Contacts, reduce work for offscreen entries, improve Calendar and navigation, then verify the affected paths. Keep testing builds and the signed web and API deployment on one revision. Wrap at 35% weekly remaining.
