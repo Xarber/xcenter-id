@@ -4,7 +4,7 @@ Updated 27 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 ## Production and builds · 27 December 2026
 
-**Production web and API are on 1.15.1** at `da95531`. [Cutover and testing build handoff](TASKS_ARCHIVE.md#27-december--authn-373--production-web-and-api). Version 1.15.0 at `3f95552` is the rollback. The testing workflows produced all eight installers.
+**Production web and API are on 1.15.2** at `9934995`. [Verification, high traffic results and limits](reports/traffic-2026-12-27.md). Version 1.15.1 at `da95531` is the rollback. Build 72 is a testing preview. Stable installer and OTA distribution remain separate.
 
 **The older 1.12.0 build candidate is incomplete.** [Run 51364722367](https://github.com/Xarber/xcenter-id/actions/runs/51364722367) at `1e34172` ended failed on attempt 3: its iOS device job was cancelled and the release candidate/signing jobs were skipped. Do not cut over from it. Its successful platform artifacts do not contain the newer `testing` changes.
 
@@ -60,4 +60,6 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 
 **AUTHN-373 · Deployment and testing builds verified · 27 December.** [Mobile](https://github.com/Xarber/xcenter-id/actions/runs/52047337035) and [desktop](https://github.com/Xarber/xcenter-id/actions/runs/52047158583) produced all four mobile and four desktop artifacts from `da95531`. Device acceptance remains separate. No stable installer or OTA promotion.
 
-**AUTHN-374 · In Progress · Capacity and interface refinement · 27 December.** Continue isolated performance work and improve shared desktop, web and mobile interactions. Measure dense Contacts, reduce work for offscreen entries, improve Calendar and navigation, then verify the affected paths. Keep testing builds and the signed web and API deployment on one revision. Wrap at 35% weekly remaining.
+**AUTHN-374 · Implemented · 27 December.** [High traffic and interface refinement](reports/traffic-2026-12-27.md) through `1e33f12`, deployed and publicly verified as `9934995`. [Desktop](https://github.com/Xarber/xcenter-id/actions/runs/52097000088) and [mobile](https://github.com/Xarber/xcenter-id/actions/runs/52097036198) are testing builds from the same commit. Next check each installer and use build 72 to test real device navigation, album scrolling, contacts and offline restoration. Follow up on temporary WebKit key storage under AUTHN-369.
+
+**Checkpoint · AUTHN-374.** Stopped at the requested 35% weekly remaining on 27 December. The weekly reset was shown as 2 January 2027, 22:38 UTC. No separate five-hour meter was exposed. Production is verified. Windows and Linux passed, Android was building and all four Apple jobs were queued at handoff. On user resumption, check build 72 results first, then compare the first and repeat 128-reader bursts with identical file metadata coverage as detailed in the report. No additional build or promotion requested at this checkpoint.

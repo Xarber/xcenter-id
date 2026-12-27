@@ -10008,3 +10008,9 @@ AUTHN-374 continues capacity optimization and adds a design review of high-traff
 ### 27 December · AUTHN-374 · Traffic and interface refinement
 
 Continued from AUTHN-373. Contact photos `d4b1e8a`, directory and calendar `c3e9d6d`, navigation `9ffcd8f`, thumbnail work `fdc29d8`, offline storage `d3081c6`, web libraries `ffbbc9b`, performance limits `6f9a6b5` and native loading `1e33f12`. [Measurements, review and platform limits](reports/traffic-2026-12-27.md). Implementation and independent testing are complete for the testing build. Next verify the signed export, deploy its matching API with rollback and start the mobile and desktop testing matrix. Device checks require the resulting artifacts. No stable promotion or OTA publication.
+
+### 27 December · AUTHN-374 · Production cutover and testing build dispatch
+
+1.15.2 build 72 at `9934995` is live on the web and API. Verified the signed export (sequence 40001), the fresh seven-database backup, restore copies with both API versions, route protection, issuer, public revision, cache revalidation and the served JavaScript, CSS, HTML and service worker. Previous `da95531` is running as rollback. Stopped the retired `3f95552` rollback after confirming no routes pointed to it. Testing branch only. [Measurements and verification gaps](reports/traffic-2026-12-27.md).
+
+[Desktop 52097000088](https://github.com/Xarber/xcenter-id/actions/runs/52097000088) produced the signed dashboard. Linux and Windows passed. Both macOS jobs were queued. [Native 52097036198](https://github.com/Xarber/xcenter-id/actions/runs/52097036198) started Android APK and AAB with both iOS jobs queued. Check final job and artifact results next time, then perform device checks. No stable release or OTA was published.
