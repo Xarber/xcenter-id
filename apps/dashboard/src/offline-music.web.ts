@@ -10,7 +10,7 @@ export type OfflineTrack={
 import {checkLeases} from './offline-leases';
 import {markStaleCopies,downloadsUpdated} from './offline-copy-refresh';
 import {receiveDownload,requireDownloadSpace} from './offline-download';
-import {openBlocks,sealBlock} from './offline-blob.web';
+import {awaitDownloadStore,downloadStorage,openBlocks,sealBlock} from './offline-blob.web';
 const databaseName='xcenter-i-d-offline-music';
 type StoreKey={key:CryptoKey;epoch:string};
 type Vault={epoch:string;salt:Uint8Array<ArrayBuffer>;iv:Uint8Array<ArrayBuffer>;check:ArrayBuffer};
@@ -21,7 +21,7 @@ const offlineExpiryKey='xid.offline.session-expiry';
 let selection=0;
 let selectedOwner:string|undefined;
 type Packet={iv:Uint8Array<ArrayBuffer>;encrypted:ArrayBuffer};
-type Cipher={id:string;preview?:Packet}&(Packet|{blocks:Blob});
+type Cipher={id:string;preview?:Packet}&(Packet|{blocks:Blob|ArrayBuffer});
 type PrivateTrack=Pick<OfflineTrack,'id'|'owner'|'folder'|'previewBytes'|'rendered'>&{sealed:Packet;leaseExpiresAt:0};
 type StoredTrack=OfflineTrack|PrivateTrack;
 
@@ -420,11 +420,15 @@ function safeDescriptor(value:any,owner:string,folder:string|null,id:string,stor
 export async function downloadOfflineTrack(owner:string,folder:string|null,id:string,signal:AbortSignal,
   progress:(received:number,size:number)=>void,storage:'music'|'file'='music'){
   const descriptor=safeDescriptor(await api('files/'+id+'?offlineDescriptor=2',undefined,'GET',signal),owner,folder,id,storage);
-  const key=await keyFor(owner,true);
-  if(!key)throw new Error('Could not open private offline storage.');
   if(!offlineSessionExpiry(owner))throw Error('Refresh this download while connected.');
-  const available=await navigator.storage?.estimate?.().catch(()=>undefined);
+  const available=await awaitDownloadStore(Promise.resolve(navigator.storage?.estimate?.()).catch(()=>undefined),signal,10000);
   requireDownloadSpace(descriptor.size,available?.quota===undefined?undefined:available.quota-(available.usage??0));
+  const db=await awaitDownloadStore(open(),signal,10000);
+  const format=await awaitDownloadStore(downloadStorage(db,descriptor.size),signal,10000);
+  const key=await awaitDownloadStore(keyFor(owner,true),signal,15000);
+  if(!key)throw new Error('Could not open private offline storage.');
+  signal.throwIfAborted();
+  if(!offlineSessionExpiry(owner)||descriptor.leaseExpiresAt<=Date.now())throw Error('Refresh this download while connected.');
   const response=await fetch('/account/files/'+id+(storage==='music'?'?media=1':''),{cache:'no-store',signal,redirect:'error'});
   const mime=storage==='file'?'application/octet-stream':response.headers.get('Content-Type')?.split(';')[0];
   if(!response.ok||!response.body||!mime||storage==='music'&&!mime.startsWith('audio/'))throw new Error('Could not download this file.');
@@ -434,7 +438,8 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
     if(!offlineSessionExpiry(owner)||descriptor.leaseExpiresAt<=Date.now())throw Error('Refresh this download while connected.');
     pieces.push(await sealBlock(key.key,shape,part,chunk));
   },progress);
-  const blocks=new Blob(pieces);
+  const sealed=new Blob(pieces);
+  const blocks=format==='binary'?await sealed.arrayBuffer():sealed;
   const rendered=await collectPreview(descriptor.previewKind,descriptor.name,
     query=>api('files/'+id+'?'+query,undefined,'GET',signal));
   const jpeg=folder?await collectThumbnail(descriptor.previewKind,
@@ -453,7 +458,6 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
   let preview=previewData?{iv:previewIv,encrypted:await crypto.subtle.encrypt({
     name:'AES-GCM',iv:previewIv,additionalData:listingAAD(owner+'/preview/'+id+'/'+digest)
   },key.key,previewData)}:undefined;
-  const db=await open();
   const thumbnailId=owner+'/thumbnail/'+id;
   const thumbnailIv=crypto.getRandomValues(new Uint8Array(12));
   const thumbnail=jpeg?{owner,epoch:key.epoch,iv:thumbnailIv,encrypted:await crypto.subtle.encrypt({
@@ -466,9 +470,7 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
   let rejection='';
   lookup.onsuccess=()=>{
     if(lookup.result?.epoch!==key.epoch){rejection='Offline storage was cleared.';tx.abort();return;}
-    const list=records.index('owner').getAll(owner);
-    list.onsuccess=()=>{
-      const tracks=list.result as StoredTrack[];
+    const save=(tracks:StoredTrack[])=>{
       if(signal.aborted||!offlineSessionExpiry(owner)||track.leaseExpiresAt<=Date.now()){tx.abort();return;}
       if(previewData&&fitsSavedPreview(tracks,id,previewData.byteLength))track.previewBytes=previewData.byteLength;
       else{preview=undefined;track.rendered=false;}
@@ -477,11 +479,23 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
       // Older dashboards treat the new format as expired, never as plaintext.
       const record:PrivateTrack={id,owner,folder,leaseExpiresAt:0,sealed:{iv,encrypted},
         previewBytes:track.previewBytes,rendered:track.rendered};
-      records.put(record,index(owner,id));
-      tx.objectStore('files').put({id,blocks,preview},index(owner,id));
+      try{
+        records.put(record,index(owner,id));
+        tx.objectStore('files').put({id,blocks,preview},index(owner,id));
+      }catch{
+        rejection='Could not save this download.';
+        tx.abort();
+      }
     };
+    // Photos and raw files have no rendered preview budget to total.
+    if(!previewData){save([]);return;}
+    const list=records.index('owner').getAll(owner);
+    list.onsuccess=()=>save(list.result);
   };
-  try{await done;}catch(error){throw new Error(rejection||(error instanceof Error?error.message:'Could not save this download.'));}
+  try{await awaitDownloadStore(done,signal,120000,tx);}catch(error){
+    signal.throwIfAborted();
+    throw new Error(rejection||(error instanceof Error?error.message:'Could not save this download.'));
+  }
   return track;
 }
 

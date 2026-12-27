@@ -9,7 +9,72 @@ import {join} from 'node:path';
 import ts from 'typescript';
 import {fileURLToPath} from 'node:url';
 
+// Run with a separate connection so the ordinary Blob/large-file path is
+// also exercised on the very same browser profile.
+async function binaryExercise(mode='simulate'){
+  const storage=await import('/offline-music.web#temporary');
+  const {setServiceUnavailable}=await import('/web-account');
+  const owner=crypto.randomUUID(),folder=crypto.randomUUID(),ids=Array.from({length:3},()=>crypto.randomUUID());
+  const content=new TextEncoder().encode('private image data');
+  const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',content)),
+    n=>n.toString(16).padStart(2,'0')).join('');
+  const get=op=>new Promise((resolve,reject)=>{op.onsuccess=()=>resolve(op.result);op.onerror=()=>reject(op.error);});
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const put=IDBObjectStore.prototype.put,transport=window.fetch,expires=Date.now()+60000;
+  storage.selectOfflineVaultOwner(owner,expires);
+  let probes=0,broken=false,large=false,bodies=0;
+  window.fetch=async url=>{
+    const id=ids.find(x=>url.includes(x));
+    if(!id)throw Error('wrong item');
+    if(url.endsWith('offlineDescriptor=2'))return Response.json({owner,id,folder,sha256,leaseExpiresAt:expires,
+      size:large?8*1024*1024+1:content.length,name:broken?'Failed.jpg':'Example.jpg',previewKind:null});
+    if(url.endsWith('thumbnail=1'))return Response.json({});
+    bodies++;
+    return new Response(content);
+  };
+  IDBObjectStore.prototype.put=function(value,...args){
+    if(this.name==='files'&&value.blocks instanceof Blob){
+      probes++;
+      if(mode==='simulate')throw new DOMException('Blob unavailable','UnknownError');
+    }
+    if(this.name==='files'&&broken)throw new DOMException('Full','QuotaExceededError');
+    return put.call(this,value,...args);
+  };
+  const save=id=>storage.downloadOfflineTrack(owner,folder,id,new AbortController().signal,()=>{},'file');
+  try{
+    for(const id of ids)await save(id);
+    const db=await get(indexedDB.open('xcenter-i-d-offline-music'));
+    const read=key=>get(db.transaction('files').objectStore('files').get(key));
+    const saved=await read(owner+'/'+ids[0]);
+    check(!await read('@blob-probe'),'probe left a record');
+    db.close();
+    if(mode!=='persistent'){
+      check(saved.blocks instanceof ArrayBuffer&&saved.blocks.byteLength===content.length+28,'missing sealed bytes');
+      check(probes===1,'repeated unsupported Blob write');
+      large=true;
+      check(await save(ids[0]).then(()=>false,e=>/8 MB/.test(e.message))&&bodies===3,'oversized fallback requested bytes');
+      large=false;
+    }else check(saved.blocks instanceof Blob,'expected persistent Blob');
+    broken=true;
+    check(await save(ids[0]).then(()=>false,()=>true),'failed replacement resolved');
+    setServiceUnavailable(true);
+    const list=await storage.listOfflineTracks(owner);
+    check(list.length===3&&list.every(row=>row.name==='Example.jpg'),'metadata escaped a failed replacement');
+    for(const id of ids){
+      const source=await storage.offlineFileSource(owner,folder,id);
+      check(await source?.blob.text()==='private image data','failed offline read');
+      source.dispose();
+    }
+  }finally{
+    window.fetch=transport;
+    IDBObjectStore.prototype.put=put;
+    setServiceUnavailable(false);
+    await storage.clearOfflineTracks(owner);
+  }
+}
+
 async function exercise(){
+  await binaryExercise();
   const storage=await import('/offline-music.web');
   const {api,setServiceUnavailable}=await import('/web-account');
   const {refreshDirectoryTree}=await import('/offline-file-index');
@@ -280,7 +345,7 @@ for(const name of allowed){
     await writeFile(join(shell,'assets',name),js.replaceAll('@noble/hashes/sha2.js','./sha2.js'));
   }
 }
-const fixture='<html><head></head><body><script type="module">const send=window.fetch.bind(window);const run=location.pathname==="/files"?('+coldStart+'):('+exercise+');run().then(()=>{if(location.pathname==="/files")return send("/ok")},error=>send("/error",{method:"POST",body:String(error.stack||error)}))</script></body></html>';
+const fixture='<html><head></head><body><script type="module">'+binaryExercise+';const send=window.fetch.bind(window);const run=location.pathname==="/files"?('+coldStart+'):('+exercise+');run().then(()=>{if(location.pathname==="/files")return send("/ok")},error=>send("/error",{method:"POST",body:String(error.stack||error)}))</script></body></html>';
 await writeFile(join(shell,'index.html'),fixture);
 execFileSync(process.execPath,[fileURLToPath(new URL('prepare-web.mjs',import.meta.url)),shell]);
 // prepare-web injects the shell ID before hashing the public home page. Serve
@@ -319,12 +384,13 @@ const profile=await mkdtemp(join(tmpdir(),'xid-browser-'));
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const browser=spawn(process.env.CHROME_BIN??(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome'),
-  ['--headless','--disable-background-networking','--no-first-run','--user-data-dir='+profile,'http://127.0.0.1:'+server.address().port],{stdio:'ignore'});
+  ['--headless','--disable-background-networking','--no-first-run',...(process.platform==='darwin'?['--use-mock-keychain']:[]),
+    '--user-data-dir='+profile,'http://127.0.0.1:'+server.address().port],{stdio:'ignore'});
 browser.once('error',result.reject);
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),20000);
 try{
   await result.promise;
-  console.log('Chrome passed: legacy and block download renewal, revocation and concurrent removal, worker navigation, cached avatar, custom mailbox search, Support, offline reads, mutation rejection, reconnect probe, offline index, file bytes, workbook, isolation, expiry and protection purge, outbox replay, trusted key reopen and removal.');
+  console.log('Chrome passed: temporary binary downloads, failed replacement rollback and preflight limit, legacy and block renewal, revocation and concurrent removal, worker navigation, cached avatar, custom mailbox search, Support, offline reads, mutation rejection, reconnect probe, offline index, file bytes, workbook, isolation, expiry and protection purge, outbox replay, trusted key reopen and removal.');
 }finally{
   clearTimeout(timer);
   server.close();
