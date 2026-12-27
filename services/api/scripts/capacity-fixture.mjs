@@ -126,13 +126,21 @@ server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const root='http://127.0.0.1:'+server.address().port;
 const content=Buffer.alloc(dimensions.fileBytes,65).toString('base64');
+async function upload(n,path,body){
+  const response=await fetch(root+'/account/files'+path,{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),
+    headers:{origin,'content-type':'application/json','x-authnjs-request':'account-consent','x-fixture-key':runKey,'x-fixture-user':String(n)},
+    body:JSON.stringify(body)});
+  const result=await response.json();
+  assert.equal(response.status,201,result.error);
+  assert.ok(result.id);
+  return result.id;
+}
 for(const [n,u] of users.entries()){
-  for(let i=0;i<dimensions.files;i++){
-    const response=await fetch(root+'/account/files',{method:'POST',
-      headers:{origin,'content-type':'application/json','x-authnjs-request':'account-consent','x-fixture-key':runKey,'x-fixture-user':String(n)},
-      body:JSON.stringify({name:u.username+'-file-'+i+'.txt',content})});
-    assert.equal(response.status,201,await response.text());
-  }
+  for(let i=0;i<dimensions.files;i++)await upload(n,'',{name:u.username+'-file-'+i+'.txt',content});
+}
+if(process.argv[4]==='large'){
+  const {fillLargeAccounts}=await import('./large-account-capacity.mjs');
+  await fillLargeAccounts({database:join(work,'user-files.sqlite'),users,mail,dimensions,small,upload});
 }
 const latency=monitorEventLoopDelay({resolution:10});
 let cpu,active;
@@ -158,4 +166,4 @@ process.on('message',request=>{
   }
 });
 process.once('disconnect',()=>process.exit(1));
-process.send({root,runKey,dimensions,users:users.map(({username,basic})=>({username,basic}))});
+process.send({root,runKey,dimensions,users:users.map(({username,basic,leaf,album})=>({username,basic,leaf,album}))});

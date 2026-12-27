@@ -43,8 +43,15 @@
         "allGrants": 250,
         "singleGrant": 100,
         "sharingSources": 150,
-        "appFolders": 200
+        "appFolders": 200,
+        "treeRoot": 175,
+        "treeLeaf": 100,
+        "treeAlbum": 220,
+        "mailPage": 160,
+        "mailSearch": 250,
+        "mailSort": 250
       },
+      "maxOtherReadMs": 200,
       "minRequestsPerSecond": {"mixed": 500, "dashboard": 500}
     }
   },

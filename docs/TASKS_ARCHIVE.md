@@ -9968,3 +9968,7 @@ Queued in request order at normal priority for the next implementation run. No i
 ### 26 December · AUTHN-370 and AUTHN-371 · Testing results
 
 X-Center ID `2547e3e` and SDK `a3ad905` implement the consent loading state and automatic return on cancellation. [Scope and verification](reports/authorization-return-2026-12-26.md). The user confirmed that School Manager returns correctly. No School Manager changes. These commits are separate from build 70. Its first Simulator job could not acquire a hosted runner, so only the failed part of [the release workflow](https://github.com/Xarber/xcenter-id/actions/runs/51934296527/attempts/2) was retried. The public revision remained `f58f83c`.
+
+### 27 December · AUTHN-372 · Further optimization for large traffic
+
+Continue AUTHN-366 on testing. Exercise large active accounts in addition to the existing global index cases, measure latency under concurrent work across accounts and optimize the bottlenecks. Use temporary, local-only fixtures and existing tools. Keep SDKs, simulators and local application builds off the internal disk. This batch covers service performance. The previous release candidate is tracked independently as AUTHN-368.
