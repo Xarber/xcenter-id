@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import {createHash,randomBytes} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {setImmediate as yieldToIO} from 'node:timers/promises';
-import {accountMetadata} from './account-metadata.mjs';
+import {sealedBatches} from './sealed-batches.mjs';
 import {createRenderQueue} from './render-capacity.mjs';
 
 export const previewBatchSize=25;
@@ -38,18 +38,8 @@ function contentRevision(db){
 export function createPreviewBatches(db,preview,{maxEntries=512,maxBytes=8*1024*1024,now=Date.now,
   reserve=createRenderQueue({slots:4,limit:64,perOwner:12,waitMs:5000})}={}){
   const current=contentRevision(db);
-  const entries=new Map(),pending=new Map();
-  let sealed=accountMetadata(randomBytes(32)),retained=0,timer;
-  function drop(slot){
-    const value=entries.get(slot);
-    if(value){retained-=value.bytes;entries.delete(slot);}
-  }
-  function flush(){
-    clearTimeout(timer);
-    timer=undefined;
-    entries.clear();
-    retained=0;
-  }
+  const pending=new Map();
+  const batches=sealedBatches('mail-batch-v1',{maxEntries,maxBytes,now});
   async function load(owner,rows,slot,version){
     const release=await reserve({owner},{});
     if(!release)throw new MailboxBusy();
@@ -57,7 +47,7 @@ export function createPreviewBatches(db,preview,{maxEntries=512,maxBytes=8*1024*
       const data=[];
       let bytes=0;
       for(const row of rows){
-        if(!sealed)throw new MailboxBusy();
+        if(batches.closed)throw new MailboxBusy();
         data.push(await preview(owner,row.id));
         bytes+=row.size;
         if(bytes>=1024*1024){
@@ -65,30 +55,19 @@ export function createPreviewBatches(db,preview,{maxEntries=512,maxBytes=8*1024*
           bytes=0;
         }
       }
-      if(sealed&&maxEntries>0&&version===current(owner)&&!db.isTransaction&&
+      if(version===current(owner)&&!db.isTransaction&&
         data.reduce((sum,item)=>sum+(item?.text?.length??0),0)<=128*1024){
-        const envelope=sealed.label('mail-batch-v1',owner,slot,data);
-        if(envelope.length<=Math.min(maxBytes,256*1024)){
-          drop(slot);
-          while(entries.size>=maxEntries||retained+envelope.length>maxBytes)drop(entries.keys().next().value);
-          entries.set(slot,{envelope,until:now()+30_000,bytes:envelope.length});
-          retained+=envelope.length;
-          timer??=setTimeout(flush,30_000).unref();
-        }
+        batches.save(owner,slot,data);
       }
       return data;
     }finally{release();}
   }
   async function read(owner,rows){
-    if(!sealed||db.isTransaction||!rows.length||rows.length>previewBatchSize)throw new MailboxBusy();
+    if(batches.closed||db.isTransaction||!rows.length||rows.length>previewBatchSize)throw new MailboxBusy();
     const version=current(owner);
     const slot=createHash('sha256').update(JSON.stringify([owner,version,rows.map(r=>r.id)])).digest('hex');
-    const entry=entries.get(slot);
-    if(entry&&entry.until>now()){
-      entries.delete(slot);entries.set(slot,entry);
-      return sealed.readLabel('mail-batch-v1',owner,slot,entry.envelope);
-    }
-    drop(slot);
+    const cached=batches.read(owner,slot);
+    if(cached)return cached;
     let work=pending.get(slot);
     if(!work){
       work={promise:load(owner,rows,slot,version),readers:0};
@@ -98,11 +77,11 @@ export function createPreviewBatches(db,preview,{maxEntries=512,maxBytes=8*1024*
     work.readers++;
     try{
       const items=await work.promise;
-      if(!sealed)throw new MailboxBusy();
+      if(batches.closed)throw new MailboxBusy();
       return items.map(value=>value&&{...value});
     }finally{
       if(--work.readers===0&&pending.get(slot)===work)pending.delete(slot);
     }
   }
-  return {read,current,close(){sealed=null;flush();}};
+  return {read,current,close:batches.close};
 }

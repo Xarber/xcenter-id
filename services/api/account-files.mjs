@@ -1700,7 +1700,8 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           folderKind=folder?folderKindOf(owner,folder):null;
           // One final owner + exact folder query reads only current members,
           // after checking the whole folder chain. No per-file async gap.
-          files=fileIndex.list(owner,folder,supportsLibraryFavorites(folderKind)?folderKind:null,{mount,finderView,delegated,transient});
+          files=fileIndex.list(owner,folder,supportsLibraryFavorites(folderKind)?folderKind:null,{mount,finderView,delegated,transient,
+            ordinary:!folder||ordinaryFolder(owner,folder)});
         }
         if(!files)return json(res,503,{error:'Folder changed during listing. Please retry.'});
         const excludeProtected=Number(delegated||finderView||offlineIndex||!!mount);

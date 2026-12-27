@@ -210,3 +210,41 @@ test('a capped library export rejects excessive metadata before opening any memb
   external.exec('COMMIT');
   assert.equal((await download()).status,413);
 });
+
+test('warm pages rebind live favorites and roles, and reject swapped summaries or changed membership',async t=>{
+  const {call,external}=await fixture(t);
+  const album=await call('POST','/folders',{kind:'notes',name:'Journal'});
+  assert.equal(album.status,201);
+  const folder=(await album.json()).id;
+  const ids=[];
+  for(let i=0;i<35;i++){
+    const response=await call('POST','',{folder,name:'entry-'+i+'.txt',content:Buffer.from('note '+i).toString('base64')});
+    assert.equal(response.status,201);
+    ids.push((await response.json()).id);
+  }
+  const list=async(user='alice')=>{
+    const response=await call('GET','?folder='+folder,undefined,user);
+    assert.equal(response.status,200);
+    return (await response.json()).files;
+  };
+  const initial=await list();
+  const [a,b]=initial;
+  assert.equal(initial.length,35);
+  assert.equal(a.favorite,false);
+  assert.equal(a.libraryKind,'notes');
+  assert.deepEqual(await list(),initial);
+  external.prepare('INSERT INTO user_library_favorites VALUES(?,?,?,?)').run('alice',folder,a.id,'notes');
+  const app=await list('client');
+  assert.equal(app[0].favorite,true);
+  assert.equal(Object.hasOwn(app[0],'libraryKind'),false);
+  assert.equal(app[0].sha256,a.sha256);
+  const replace=external.prepare('UPDATE user_file_index SET summary=(SELECT summary FROM user_file_index WHERE file=?) WHERE file=?');
+  assert.equal(replace.run(b.id,a.id).changes,1);
+  assert.deepEqual((await list())[0],{...a,favorite:true});
+  assert.equal(external.prepare('SELECT count(DISTINCT summary) AS n FROM user_file_index').get().n,ids.length);
+  external.exec('PRAGMA foreign_keys=ON');
+  external.prepare('DELETE FROM user_file_folders WHERE file=?').run(a.id);
+  assert.deepEqual(await list(),initial.slice(1));
+  assert.equal((await (await call()).json()).files[0].id,a.id);
+  assert.equal((await call('GET','?folder='+folder,undefined,'bob')).status,404);
+});

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {createHash} from 'node:crypto';
 import {accountMetadata} from './account-metadata.mjs';
+import {sealedBatches} from './sealed-batches.mjs';
 
 export const fileRevision=(row,folder)=>createHash('sha256').update(row.envelope).update(JSON.stringify(folder)).digest('hex');
 
@@ -10,6 +11,8 @@ export const fileRevision=(row,folder)=>createHash('sha256').update(row.envelope
 export function openUserFileIndex(db,key,mayPersist,indexed=false){
   const metadata=accountMetadata(key);
   const scope='user-file-index-v1';
+  const pages=sealedBatches('file-index-page-v1',{maxBytes:4*1024*1024});
+  const pageSize=32;
   const binding=(row,folder)=>JSON.stringify([row.id,row.size,row.created,folder??null]);
   db.exec(`
     CREATE INDEX IF NOT EXISTS user_files_inventory ON user_files(owner,created DESC,id,size);
@@ -51,6 +54,7 @@ export function openUserFileIndex(db,key,mayPersist,indexed=false){
         from+' ORDER BY f.created DESC,f.id')
     };
   });
+  for(const entry of inventory)entry.members.setReturnArrays(true);
   const put=db.prepare(`INSERT OR IGNORE INTO user_file_index(file,summary)
     SELECT f.id,? FROM user_files f LEFT JOIN user_file_folders l ON l.file=f.id
     WHERE f.owner=? AND f.id=? AND f.size=? AND f.created=? AND f.envelope=? AND l.folder IS ?`);
@@ -112,29 +116,49 @@ export function openUserFileIndex(db,key,mayPersist,indexed=false){
       const summary=metadata.label(scope,row.owner,binding(row,folder),fields);
       return put.run(summary,row.owner,row.id,row.size,row.created,row.envelope,folder).changes===1;
     },
-    list(owner,folder,kind,{mount,finderView,delegated,transient}){
+    list(owner,folder,kind,{mount,finderView,delegated,transient,ordinary}){
       const result=[];
       let incomplete=false;
-      for(const row of inventory[Number(folder!=null)].members.all(kind,owner,folder)){
-        // A newly arrived or changed file needs another pass. Never return
-        // an incomplete list or reuse an earlier membership across an await.
-        let fields;
-        try{
-          fields=row.summary?open(owner,folder,row):fallback(owner,folder,row,transient);
-          if(!fields){incomplete=true;continue;}
+      const rows=inventory[Number(folder!=null)].members.all(kind,owner,folder);
+      for(let start=0;start<rows.length;start+=pageSize){
+        const end=Math.min(start+pageSize,rows.length);
+        // Bind the projection to the exact ordered input, including the
+        // ciphertext. An external writer, even an old process, cannot leave
+        // stale names, replacement digests or membership in a warm result.
+        let slot;
+        if(ordinary&&end-start>=16){
+          const digest=createHash('sha256').update(JSON.stringify([owner,folder]));
+          for(let i=start;i<end;i++){
+            const [id,created,size,summary]=rows[i];
+            if(!summary)break;
+            digest.update(JSON.stringify([id,created,size,summary.length])).update(summary);
+            if(i+1===end)slot=digest.digest('hex');
+          }
         }
-        catch{
-          // Remove only the broken projection. The authoritative encrypted
-          // file remains untouched and is authenticated again on retry.
-          expire.run(row.id,row.summary);
-          incomplete=true;
-          continue;
+        const cached=slot&&pages.read(owner,slot);
+        const fresh=slot&&!cached?[]:null;
+        for(let i=start;i<end;i++){
+          const [id,created,size,summary,favorite]=rows[i];
+          let fields=cached?.[i-start];
+          if(!fields){
+            const row={id,created,size,summary};
+            try{
+              fields=summary?open(owner,folder,row):fallback(owner,folder,row,transient);
+              if(!fields){incomplete=true;continue;}
+              fresh?.push(fields);
+            }catch{
+              // Never publish partial data. Repair only the damaged summary.
+              expire.run(id,summary);
+              incomplete=true;
+              continue;
+            }
+          }
+          const {name,sha256,revision,libraryKind}=fields;
+          result.push({id,created,size,name,sha256,
+            ...(mount?{revision}:finderView?{}:{favorite:!!favorite}),
+            ...(!mount&&!finderView&&!delegated?{libraryKind}:{})});
         }
-        const {id,created,size}=row;
-        const {name,sha256,revision,libraryKind}=fields;
-        result.push({id,created,size,name,sha256,
-          ...(mount?{revision}:finderView?{}:{favorite:!!row.favorite}),
-          ...(!mount&&!finderView&&!delegated?{libraryKind}:{})});
+        if(fresh&&!incomplete)pages.save(owner,slot,fresh);
       }
       return incomplete?null:result;
     }

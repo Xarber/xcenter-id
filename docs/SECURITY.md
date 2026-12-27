@@ -100,7 +100,9 @@ Treat cache state as derived data. A stale access decision, moved file, manipula
 
 The dashboard looks up sessions, addresses and passkey labels through owner indexes. It uses one set of verified addresses to build a single profile response. Sign-in, switching, account administration and address changes check current database rows again. A locked session can access the restricted flow, while a deleted account cannot appear in the switcher. `admin-accounts.test.mjs` changes these conditions between requests and checks the SQLite query plans, including expiry cleanup and its cascading device and confirmation lookups.
 
-Run `internet-credential-work.test.mjs`, `mail-inventory.test.mjs`, `mail-preview-batches.test.mjs`, `user-file-index.test.mjs` and `file-digests.test.mjs` in the API suite. They include concurrent revocation, overload, projection substitution, item removal and protected-folder move scenarios. They exercise synthetic accounts only.
+The shared `sealed-batches.mjs` reader gives Files and Mail independent budgets and random process keys. It binds each encrypted group to its scope, owner and input digest. A failed authentication is a cache miss. The source index remains independently authenticated. Cached file groups exclude secure trees, favorite state and request-specific privileges.
+
+Run `sealed-batches.test.mjs`, `internet-credential-work.test.mjs`, `mail-inventory.test.mjs`, `mail-preview-batches.test.mjs`, `user-file-index.test.mjs` and `file-digests.test.mjs` in the API suite. They include concurrent revocation, overload, projection substitution, item removal and protected-folder move scenarios. They exercise synthetic accounts only.
 
 ### Expiry and reclamation
 
