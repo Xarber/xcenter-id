@@ -3,6 +3,20 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.15.1 · 2026-12-27
+
+Development
+
+### Faster Files and Mail
+
+- **Browse large folders**. Open busy folders and albums with less waiting.
+- **Find mail faster**. Search and sort large inboxes more quickly.
+- **Connect an app**. See the authorization screen while it loads and return to the app when you cancel.
+
+### Fixes & Improvements
+
+- Update checks handle more devices starting together.
+
 ## 1.15.0 · 2026-12-26
 
 Stable

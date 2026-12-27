@@ -9986,3 +9986,7 @@ The user requested testing builds with matching deployment when weekly usage rea
 ## 27 December · AUTHN-372 · concurrent reads and writes
 
 [Capacity report](reports/capacity-2026-12-27.md). Measured active accounts and cold bursts in `a4d59d4` and `75df188`. Files `ac2c8a1`, `77e7fe8`, `add07e8`, mail `1fca06e`, update delivery `909a054` and `9e72c3e`, dashboard `712ed44`, service writes `48ae908`. All 33 budgeted scenarios passed on synthetic fixtures. Separate WebKit download work AUTHN-369 in `7d6aaac` leaves a real key-store check open.
+
+## 27 December · AUTHN-373 · build 71 handoff
+
+The 1.15.1 candidate includes the consent loading and cancellation fixes and high-traffic work. [Readiness](reports/capacity-2026-12-27.md#build-71-readiness). Use the same testing SHA for desktop and native previews and the signed web and API candidate. Keep 1.15.0 rollback. Inspect installer results only on the next authorized run.

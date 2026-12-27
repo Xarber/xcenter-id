@@ -47,7 +47,7 @@ test('the 1.12 fallback combines the three mini-app highlights without truncatio
 import {releaseText} from './account-locale.ts';
 test('recent release strings, model input and the no-model summary follow the selected language',()=>{
   const entries=JSON.parse(readFileSync(new URL('./release-history.json',import.meta.url),'utf8'));
-  const r=entries.filter(row=>['1.13.0','1.14.0','1.15.0'].includes(row.version));
+  const r=entries.filter(row=>['1.13.0','1.14.0','1.15.0','1.15.1'].includes(row.version));
   assert.ok(r.length);
   for(const locale of ['it-IT','es','fr-FR','de','pt-BR']){
     for(const entry of r){

@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.15.1",
+    "date": "2026-12-27",
+    "revision": "415ca2f550a479cfff70efdc2b85f8bf35c5f81f",
+    "title": "Faster Files and Mail",
+    "status": "Development",
+    "features": [
+      [
+        "storage",
+        "Browse large folders",
+        "Open busy folders and albums with less waiting."
+      ],
+      [
+        "mail",
+        "Find mail faster",
+        "Search and sort large inboxes more quickly."
+      ],
+      [
+        "apps",
+        "Connect an app",
+        "See the authorization screen while it loads and return to the app when you cancel."
+      ]
+    ],
+    "fixes": [
+      "Update checks handle more devices starting together."
+    ]
+  },
+  {
     "version": "1.15.0",
     "date": "2026-12-26",
     "revision": "f77232f1aba2d41c959329e2ca00cab7d8187ee4",
