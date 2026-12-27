@@ -2,17 +2,20 @@
 // In-process workload. Only disposable encrypted DAV fixtures, never HTTP or user data.
 import {strict as assert} from 'node:assert';
 import {randomBytes} from 'node:crypto';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {monitorEventLoopDelay} from 'node:perf_hooks';
 import sharp from 'sharp';
 import {createHostedDav} from '../hosted-dav.mjs';
 
+const budgets=JSON.parse(readFileSync(new URL('../../../config/performance-budgets.json',import.meta.url),'utf8')).api.isolatedCapacity;
+const check=process.argv.includes('--check');
+assert.ok(process.argv.slice(2).every(arg=>arg==='--check'),'Use --check or no arguments.');
 const root=mkdtempSync(join(tmpdir(),'xid-portraits-'));
 const dav=createHostedDav({database:join(root,'isolated.sqlite'),key:randomBytes(32)});
 const samples=[];
-const count=32;
+const count=budgets.concurrency;
 try{
   for(let i=0;i<count;i++){
     const owner='fixture-'+i%4;
@@ -47,9 +50,14 @@ try{
     assert.equal(seen.size,unique);
     times.sort((a,b)=>a-b);
     const round=n=>+n.toFixed(2);
-    console.log(JSON.stringify({name,concurrency:count,reads:times.length,p95:round(times[Math.ceil(times.length*.95)-1]),
+    const p95=round(times[Math.ceil(times.length*.95)-1]);
+    console.log(JSON.stringify({name,concurrency:count,reads:times.length,p95,
       elapsedMs:round(elapsed),cpuMs:round((used.user+used.system)/1000),maxDelay:round(lags.max/1e6),
       peakMiB:round(process.resourceUsage().maxRSS/1024)}));
+    if(check&&!(p95<=budgets.portraitP95Ms[name]&&process.resourceUsage().maxRSS/1024<=budgets.maxResidentMiB)){
+      console.error('Portrait budget exceeded',name);
+      process.exitCode=1;
+    }
   }
   await run('same-card',1,1);
   await run('distinct-cards',count,1);

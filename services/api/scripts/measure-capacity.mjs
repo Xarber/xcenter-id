@@ -37,7 +37,7 @@ if(pins&&args.some(a=>a!=='--pins'&&a!=='--smoke'))throw Error('Use --pins alone
 const directories=args.includes('--directories');
 if(directories&&args.some(a=>a!=='--directories'&&a!=='--smoke'))throw Error('Use --directories alone or with --smoke.');
 if(documents&&args.some(a=>a!=='--documents'&&a!=='--smoke'))throw Error('Use --documents alone or with --smoke.');
-if(media&&args.some(a=>a!=='--media'&&a!=='--smoke'))throw Error('Use --media alone or with --smoke.');
+if(media&&args.some(a=>a!=='--media'&&a!=='--smoke'&&a!=='--check'))throw Error('Use --media alone or with --smoke or --check.');
 if(transfers&&args.some(a=>a!=='--transfers'&&a!=='--smoke'))throw Error('Use --transfers alone or with --smoke.');
 const sessionMode=large||permissions||pins||directories||documents||media||transfers||admin||args.includes('--sessions')||only.some(name=>accountCases.includes(name));
 if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin','--transfers','--media','--documents','--directories','--pins','--app-records','--app-writes','--permissions','--large-accounts','--bursts','--check'].includes(a)))
@@ -303,7 +303,7 @@ try{
       !(r.p95<=budgets.maxP95Ms[r.name])||
       (large&&(!Number.isFinite(r.maxOtherReadMs)||r.maxOtherReadMs>budgets.maxOtherReadMs))||
       r.rps<(budgets.minRequestsPerSecond[r.name]??0));
-    const expected=scenarios;
+    const expected=media?['photoOverlap','photoGrid','photoReopen','photoFull']:scenarios;
     assert.deepEqual(evaluated.map(r=>r.name).sort(),[...expected].sort(),'Missing or duplicate capacity measurements.');
     meta.budget={concurrency:budgets.concurrency,assessed:evaluated.length,violations:violations.map(r=>r.name)};
     if(violations.length){

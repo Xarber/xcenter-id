@@ -49,8 +49,13 @@
         "treeAlbum": 220,
         "mailPage": 160,
         "mailSearch": 250,
-        "mailSort": 250
+        "mailSort": 250,
+        "photoOverlap": 35,
+        "photoGrid": 175,
+        "photoReopen": 30,
+        "photoFull": 800
       },
+      "portraitP95Ms": {"same-card": 25, "distinct-cards": 120, "reopen": 15},
       "maxOtherReadMs": 200,
       "minRequestsPerSecond": {"mixed": 500, "dashboard": 500}
     }
