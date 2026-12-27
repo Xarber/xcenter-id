@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.15.2",
+    "date": "2026-12-27",
+    "revision": "1e33f1238ae36798701a97cf791fa2a8fab902a6",
+    "title": "Faster browsing",
+    "status": "Development",
+    "features": [
+      [
+        "people",
+        "Find a contact",
+        "Search your whole address book and page through the results."
+      ],
+      [
+        "calendar",
+        "See your day",
+        "Move between months and spot reminders above the day’s events."
+      ],
+      [
+        "storage",
+        "Browse large albums",
+        "Photos near the screen load first, even when you jump to the end."
+      ]
+    ],
+    "fixes": [
+      "Offline saves are more reliable when several pages load together."
+    ]
+  },
+  {
     "version": "1.15.1",
     "date": "2026-12-27",
     "revision": "415ca2f550a479cfff70efdc2b85f8bf35c5f81f",

@@ -3,6 +3,20 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.15.2 · 2026-12-27
+
+Development
+
+### Faster browsing
+
+- **Find a contact**. Search your whole address book and page through the results.
+- **See your day**. Move between months and spot reminders above the day’s events.
+- **Browse large albums**. Photos near the screen load first, even when you jump to the end.
+
+### Fixes & Improvements
+
+- Offline saves are more reliable when several pages load together.
+
 ## 1.15.1 · 2026-12-27
 
 Development

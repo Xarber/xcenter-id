@@ -1,4 +1,64 @@
 {
+  "1.15.2": {
+    "revision": "1e33f1238ae36798701a97cf791fa2a8fab902a6",
+    "commits": [
+      {
+        "id": "da9553114bb3b6ce3688f6ebd8ceeb66f713c5a8",
+        "title": "chore(release): prepare 1.15.1 build 71 for testing",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "a161376b5d77ab999556e3dcd502461e714cec6f",
+        "title": "docs(release): record build 71 preview dispatch and production handoff",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "1a5e05e850b87c995f4fea81d91d54a44fdcb635",
+        "title": "docs(queue): record build 71 results and the next capacity pass",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "d4b1e8a27f08d9c8deb16dbaabfa23756e1ec05d",
+        "title": "perf(contacts): coalesce portrait renders and bound encrypted thumbnail reuse",
+        "detail": "Changed areas: docs/DAV.md, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "c3e9d6d855410f12a70911f3425952f6ac56024f",
+        "title": "perf(dashboard): page busy calendars and load only visible contact photos",
+        "detail": "Changed areas: apps/dashboard, docs/DAV.md, docs/TESTING.md."
+      },
+      {
+        "id": "9ffcd8fd63a41839e0c8b78f6aed020bab1bda37",
+        "title": "perf(navigation): load other accounts on demand and refine dashboard controls",
+        "detail": "Changed areas: apps/dashboard, docs/NAVIGATION.md."
+      },
+      {
+        "id": "fdc29d8dcc964c75bf4b92d9bb2ffeed0ae40a81",
+        "title": "perf(files): share bounded thumbnail renders across authorized gallery readers",
+        "detail": "Changed areas: docs/SECURITY.md, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "d3081c676d4e155d0cbac84f9d6877806cbf77df",
+        "title": "fix(offline): share initial vault setup and reject stale snapshot writes",
+        "detail": "Changed areas: apps/dashboard, docs/TESTING.md, docs/reports."
+      },
+      {
+        "id": "ffbbc9bdccafd0ee409358e4103173594093f2a2",
+        "title": "perf(libraries): prioritize visible previews and simplify the file toolbar",
+        "detail": "Changed areas: apps/dashboard, docs/PHOTO_LIBRARIES.md, docs/TESTING.md."
+      },
+      {
+        "id": "6f9a6b5668c5c0f00e6f3f4e56deff7222264b93",
+        "title": "test(performance): enforce photo and contact portrait latency budgets",
+        "detail": "Changed areas: config/performance-budgets.json, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "1e33f1238ae36798701a97cf791fa2a8fab902a6",
+        "title": "perf(mobile): load gallery and file thumbnails near the visible rows",
+        "detail": "Changed areas: apps/dashboard, docs/PHOTO_LIBRARIES.md."
+      }
+    ]
+  },
   "1.15.1": {
     "revision": "415ca2f550a479cfff70efdc2b85f8bf35c5f81f",
     "commits": [

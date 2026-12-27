@@ -10004,3 +10004,7 @@ Pause after this handoff. No further installer monitoring until the user asks. K
 At resumption, GitHub listed successful iOS device and Simulator, APK, AAB, macOS arm64 and x64, Windows and Linux jobs with artifacts on the above two runs. Public revision was still `da95531`. No physical-device install is inferred.
 
 AUTHN-374 continues capacity optimization and adds a design review of high-traffic views. Use synthetic data, compare resource demand, preserve offline use and account isolation, and verify responsive layouts and interaction. Keep local build work on the external SSD only. Pair testing builds with a matching staged web and API deployment. Stop at the user's revised 35% weekly remaining threshold.
+
+### 27 December · AUTHN-374 · Traffic and interface refinement
+
+Continued from AUTHN-373. Contact photos `d4b1e8a`, directory and calendar `c3e9d6d`, navigation `9ffcd8f`, thumbnail work `fdc29d8`, offline storage `d3081c6`, web libraries `ffbbc9b`, performance limits `6f9a6b5` and native loading `1e33f12`. [Measurements, review and platform limits](reports/traffic-2026-12-27.md). Implementation and independent testing are complete for the testing build. Next verify the signed export, deploy its matching API with rollback and start the mobile and desktop testing matrix. Device checks require the resulting artifacts. No stable promotion or OTA publication.
