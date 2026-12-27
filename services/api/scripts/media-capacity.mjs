@@ -37,11 +37,17 @@ export async function measureMedia({root,runKey,signal,small,meta,maxResidentMiB
   assert.equal(denied.status,404);
   await denied.arrayBuffer();
   const round=n=>Number(n.toFixed(2));
-  for(const kind of ['1','full']){
+  // Measure simultaneous opens separately from returning to a warm gallery.
+  for(const [name,kind,images] of [
+    ['photoOverlap','1',items.map(()=>items[0])],
+    ['photoGrid','1',items],
+    ['photoReopen','1',items],
+    ['photoFull','full',items]
+  ]){
     const samples=[],statuses={};
     await signal('start');
     const start=performance.now();
-    const rendered=await Promise.all(items.map(async({n,id,r})=>{
+    const rendered=await Promise.all(images.map(async({n,id,r})=>{
       const begin=performance.now();
       const response=await call(n,id+'?preview='+kind);
       const data=await response.json();
@@ -52,8 +58,8 @@ export async function measureMedia({root,runKey,signal,small,meta,maxResidentMiB
     const elapsed=performance.now()-start;
     const resources=await signal('measure');
     samples.sort((a,b)=>a-b);
-    const result={name:kind==='1'?'photoGrid':'photoFull',concurrency:items.length,elapsedMs:round(elapsed),statuses,
-      errors:items.length-(statuses[200]??0),p95:round(samples[Math.ceil(.95*samples.length)-1]),...resources};
+    const result={name,concurrency:images.length,elapsedMs:round(elapsed),statuses,
+      errors:images.length-(statuses[200]??0),p95:round(samples[Math.ceil(.95*samples.length)-1]),...resources};
     meta.results.push(result);
     console.error(result.name,JSON.stringify(statuses),'p95',result.p95,'ms','rss',result.rssMiB);
     if(result.errors)process.exitCode=1;

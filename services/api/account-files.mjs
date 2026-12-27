@@ -1,3 +1,4 @@
+import {thumbnailWork} from './thumbnail-work.mjs';
 import {reserveRender,busyRender} from './render-capacity.mjs';
 import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
@@ -391,24 +392,29 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     return transfer?.committed?transfers.readForRendering(transfer,res):unpack(row,true).data;
   }
   const previewBusy=res=>busyRender(res,(status,data)=>json(res,status,data));
-  async function photoPreview(res,row,authorized,guard,full=false){
-    if(row.size>128*1024**2)return json(res,422,{error:'Photo preview unavailable.'});
-    const unchanged=watchFile(row);
-    const release=await reserveRender(row,res);
-    if(!release)return previewBusy(res);
-    try{
-      if(!await authorized()||guard()||!unchanged())return json(res,404,{error:'Photo unavailable.'});
-      const type=mediaType(firstBytes(row),unpack(row,false).name);
+  const thumbnails=thumbnailWork();
+  async function renderRendition(row,kind,full,signal){
+    const transfer=transfers.byId.get(row.owner,row.id);
+    // Legacy files store bytes beside the name. Open that envelope only once.
+    const {name,data}=unpack(row,!transfer?.committed);
+    const head=data??transfers.read(transfer).next().value;
+    const source=()=>data??transfers.readForRendering(transfer,signal);
+    if(kind==='photos'){
+      const type=mediaType(head,name);
       const video=type?.startsWith('video/');
-      if(!video&&row.size>32*1024**2)return json(res,422,{error:'Photo preview unavailable.'});
-      const original=await renderSource(row,res);
+      if(!video&&row.size>32*1024**2)throw Error('Photo too large.');
+      const original=await source();
       const result=video?await processMedia(original,{kind:'preview',full},type):null;
       const content=result?.bytes??await photoRendition(original,full);
       const details=video?{duration:result.duration,mediaType:type}:full?await photoMetadata(original):{};
-      if(!await authorized()||guard()||!unchanged())return json(res,404,{error:'Photo unavailable.'});
-      return json(res,200,{preview:content.toString('base64'),...details});
-    }catch{return json(res,422,{error:'Photo preview unavailable.'});}
-    finally{release();}
+      return {preview:content.toString('base64'),...details};
+    }
+    const detected=detectLibraryFile(head,name,kind);
+    if(detected?.kind!==kind)return;
+    const bytes=await source();
+    const image=supportsDocument(kind)?await renderDocument(bytes,{kind,name,thumb:true,mime:detected.mime},signal):
+      await thumbnail(bytes,name,kind,detected.mime);
+    if(image)return {preview:image.toString('base64')};
   }
   function trailRows(owner,id) {
     const ancestors=[];
@@ -1409,6 +1415,39 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     function guardFile(id,disclose=false,touch=false){
       return guardFolder(folderForFile.get(id)?.folder,disclose,touch);
     }
+    // Only the signed-in dashboard reaches this route. Never reuse a full
+    // rendition or join another reader while a folder unlock is required.
+    async function serveRendition(row,kind,full=false){
+      const error=kind==='photos'?'Photo preview unavailable.':'Thumbnail unavailable.';
+      const unavailable=kind==='photos'?'Photo unavailable.':'No thumbnail.';
+      if(row.size>128*1024**2)return json(res,422,{error});
+      const folder=folderForFile.get(row.id)?.folder;
+      const membership=folderKindOf(owner,folder);
+      const share=!full&&!protectedFile(owner,row.id);
+      const allowed=()=>accounts.current(req)?.owner===owner&&
+        folderForFile.get(row.id)?.folder===folder&&!guardFile(row.id)&&
+        (!share||!protectedFile(owner,row.id))&&folderKindOf(owner,folder)===membership&&
+        !!unchangedFile.get(owner,row.id,row.size,row.created,row.envelope);
+      const render=signal=>renderRendition(row,kind,full,signal);
+      try{
+        let result;
+        if(share){
+          result=await thumbnails.read({row,revision:fileRevision(row,folder??null),kind,response:res,allowed,render});
+        }else{
+          const release=await reserveRender(row,res);
+          if(!release)return previewBusy(res);
+          try{if(allowed())result={data:await render(res)};}
+          finally{release();}
+        }
+        if(res.destroyed||res.writableEnded)return;
+        if(!allowed())return json(res,404,{error:unavailable});
+        if(result?.busy)return previewBusy(res);
+        if(!result?.data)return json(res,404,{error:unavailable});
+        return json(res,200,result.data);
+      }catch{
+        if(!res.destroyed&&!res.writableEnded)return json(res,422,{error});
+      }
+    }
     function visibleFolder(row){
       const status=secure.lock(owner,row.id);
       if(!status)return true;
@@ -1749,23 +1788,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(delegated||mount||finderView||!isLibraryKind(kind)||kind==='library'||row.size>16*1024*1024||
           !['pdfs','music','recordings','code','notes','models','zip','vector','presentations','spreadsheets','apps'].includes(kind))
           return json(res,404,{error:'No thumbnail.'});
-        const unchanged=watchFile(row);
-        const release=await reserveRender(row,res);
-        if(!release)return previewBusy(res);
-        try{
-          if(!await stillAuthorized()||guardFile(id)||!unchanged())return json(res,404,{error:'No thumbnail.'});
-          const name=unpack(row,false).name;
-          const detected=detectLibraryFile(firstBytes(row),name,kind);
-          if(detected?.kind!==kind)return json(res,404,{error:'No thumbnail.'});
-          const data=await renderSource(row,res);
-          const image=supportsDocument(kind)?await renderDocument(data,{kind,name,thumb:true,mime:detected.mime},res):
-            await thumbnail(data,name,kind,detected.mime);
-          if(!image||!await stillAuthorized()||guardFile(id)||!unchanged()||
-            folderKindOf(owner,folderForFile.get(id)?.folder)!==kind)
-            return json(res,404,{error:'No thumbnail.'});
-          return json(res,200,{preview:image.toString('base64')});
-        }catch{return json(res,422,{error:'Thumbnail unavailable.'});}
-        finally{release();}
+        return serveRendition(row,kind);
       }
       const previewRequested=['preview','text','document','vector','appInfo','zip','audioMetadata','lyrics','media'].some(key=>query.has(key));
       const libraryKind=folderKindOf(owner,folderForFile.get(id)?.folder);
@@ -1793,7 +1816,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(saved)return json(res,200,{lyrics:saved});
         return audioPreviewMetadata(res,row,stillAuthorized,()=>guardFile(id),true);
       }
-      if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&parentKind==='photos')return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
+      if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&parentKind==='photos')return serveRendition(row,'photos',query.get('preview')==='full');
       if(!delegated&&!mount&&!finderView&&query.get('text')==='1'&&supportsLibraryText(parentKind,unpack(row,false).name))return textPreview(res,row,stillAuthorized,()=>guardFile(id),parentKind);
       const doc=!delegated&&!mount&&!finderView&&documentRequest(query,parentKind);
       if(doc){
@@ -2289,6 +2312,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     folderCredentialIds:owner=>secure.credentialIds(owner),
     fileBytes:owner=>count.get(owner).bytes+transfers.reserved(owner),
     removeAccount:owner=>transaction(()=>{
+      thumbnails.forget(owner);
       removeOwnerShareUploadGrants.run(owner);
       removeOwnedShares.run(owner,owner);
       removeOwnedFiles.run(owner);

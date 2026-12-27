@@ -38,9 +38,12 @@ export function sealedBatches(scope,{maxEntries=512,maxBytes=8*1024*1024,now=Dat
       drop(slot);
       while(entries.size>=maxEntries||retained+envelope.length>maxBytes)drop(entries.keys().next().value);
       // The envelope is ASCII, so its length is its serialized byte count.
-      entries.set(slot,{envelope,until:now()+30_000,bytes:envelope.length});
+      entries.set(slot,{owner,envelope,until:now()+30_000,bytes:envelope.length});
       retained+=envelope.length;
       timer??=setTimeout(flush,30_000).unref();
+    },
+    forget(owner){
+      for(const [slot,entry] of entries)if(entry.owner===owner)drop(slot);
     },
     close(){sealed=null;flush();}
   };

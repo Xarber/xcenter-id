@@ -123,3 +123,7 @@ Fresh databases and [staged replacements](ADVANCED_DATA_PROTECTION.md#authorizat
 ### Media processing
 
 Account and app-container media requests share a bounded process-local [render queue](reports/capacity-2026-12-26.md#gallery-bursts-and-fair-scheduling). Data stays scoped to the requesting account. The server checks authorization and source state after waiting and before returning a result. Render capacity is independent of upload quota. The queue retains no decrypted preview after a request completes. Temporary decoder work directories still need isolated storage at deployment.
+
+Ordinary dashboard grid thumbnails can share one decode per account, file, encrypted revision, parent and renderer. The server rechecks the dashboard session, source bytes, folder membership, library kind and folder protection before responding, even after a cache hit. Neither the digest nor joining a render grants access. Removing an account cancels its pending work and evicts its results. Concurrent readers have count and retained-input limits in addition to the render queue. If the last viewer leaves, queued work is withdrawn and in-progress results are discarded.
+
+Only small renditions enter an encrypted process-local window with a random ephemeral key, up to 30 seconds, 512 entries or 8 MiB of sealed values. Responses retain `Cache-Control: no-store`. Full previews and protected folders always use independent renders. The window does not protect against a compromised running process. This optimization does not apply to delegated apps, Finder or shared links.

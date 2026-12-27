@@ -688,6 +688,34 @@ test('native folder enrollment and browser passkey unlock stay bound to the requ
 
 });
 
+test('a warm library thumbnail follows membership and never grants another session access',async t=>{
+  const handler=createAccountFiles({database:':memory:',key:randomBytes(32),origin,
+    accounts:{current:req=>({owner:req.headers.cookie==='other'?'other':'owner',hash:req.headers.cookie,expires}),allowsMutation:req=>req.headers.origin===origin}});
+  const server=createServer((req,res)=>void handler(req,res,new URL(req.url,origin).pathname).catch(error=>res.writeHead(500).end(error.message))).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const call=(path,method='GET',body,cookie='first')=>fetch('http://127.0.0.1:'+server.address().port+'/account/files'+path,{
+    signal:AbortSignal.timeout(6000),method,headers:{cookie,origin,'x-authnjs-request':'account-consent','content-type':'application/json'},body:body&&JSON.stringify(body)});
+  const {id:folder}=await (await call('/folders','POST',{kind:'notes',name:'Notebook'})).json();
+  assert.ok(folder);
+  const {id}=await (await call('','POST',{folder,name:'sample.txt',content:Buffer.from('Preview text').toString('base64')})).json();
+  assert.ok(id);
+  const url='/'+id+'?thumbnail=1';
+  const preview=await call(url);
+  assert.equal(preview.status,200);
+  assert.equal(preview.headers.get('cache-control'),'no-store');
+  const data=await preview.json();
+  assert.ok(data.preview);
+  assert.deepEqual(await (await call(url,'GET',undefined,'second')).json(),data);
+  assert.equal((await call(url,'GET',undefined,'other')).status,404);
+  assert.equal((await call('/secure/configure','POST',{folder,method:'pin',pin:'123456'})).status,200);
+  assert.equal((await call(url,'GET',undefined,'second')).status,404);
+  assert.equal((await call('/secure/unlock','POST',{folder,pin:'123456'})).status,200);
+  assert.equal((await call(url)).status,200);
+  assert.equal((await call('/secure/reset','POST',{})).status,200);
+  assert.equal((await call(url)).status,404);
+});
+
 test('photo libraries keep original image bytes and enforce the folder type on every write path',async t=>{
   const sharp=(await import('sharp')).default;
   const original=await sharp({create:{width:20,height:12,channels:3,background:'#2655a0'}}).withExif({IFD0:{Artist:'Synthetic fixture'},IFD2:{DateTimeOriginal:'2026:12:07 09:12:34'},IFD3:{GPSLatitudeRef:'N',GPSLatitude:'45/1 30/1 0/1',GPSLongitudeRef:'E',GPSLongitude:'9/1 15/1 0/1'}}).jpeg().toBuffer();
