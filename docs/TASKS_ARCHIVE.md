@@ -10020,3 +10020,12 @@ Continued from AUTHN-373. Contact photos `d4b1e8a`, directory and calendar `c3e9
 The user confirmed basic offline use, library viewers, tracked items, authentication, mail and the display of changelog summaries. These checks predate the report. No platform or exact version was given, so they do not establish build 72 acceptance or the more specific device checks.
 
 The user reported significant omissions when skipping updates. At deployed revision `9934995`, `releaseHighlight` chooses the same prewritten sentence for every multi-release range ending in 1.15.2. The browser may use a cached result or its local model, and supported iPhones may use Foundation Models. Android uses the fallback. The interface does not reliably distinguish these outcomes. Reopened summary coverage under AUTHN-348 / 353. Compare ranges with different older features and test model absence, failure and cache reuse on resumption. No change to the development pause.
+
+### Local AI changelog summaries
+
+27 December 2026 · AUTHN-348 / 353 · Queued by user. Supersedes the plan to derive a non-AI fallback. Applies to both What’s New and manual Summarize on web, desktop, iOS and Android.
+
+- Generate natural, concise prose locally from the complete user-facing changelog after the last version the user acknowledged through the current version. Include features and fixes from every intervening release. Allow enough space for longer gaps. Keep the underlying authored release notes available separately.
+- Remove prewritten summaries, templates and title concatenation. Never send notes to a remote model. While generating, show progress without blocking the app. If local generation is unavailable or fails, explain that and offer the full notes and retry. Never present an old preset as a model result.
+- Prefer system models where available. Use a lightweight local option elsewhere, process long ranges in bounded batches and release model resources when finished. Slower generation is acceptable. Avoid large model downloads and persistent memory pressure.
+- Verify automatic and manual summaries on each platform using single and multiple skipped versions with distinct early, middle and recent changes. Check coverage, natural wording, missing-model behavior and peak memory. Invalidate old preset caches and only reuse locally generated output matching the exact release range, notes and language.
