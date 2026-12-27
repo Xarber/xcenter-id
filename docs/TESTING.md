@@ -114,3 +114,7 @@ For a real iPhone acceptance check, start with an empty calendar, let the accoun
 ### Native protection checks in installer jobs
 
 The device job runs `node packages/protected-storage/checks/interop.mjs apple` on a clean checkout before any API packages are installed. Keep the host transport and the bounded request reader in `services/api/request-json.mjs` independent of the full server import graph. The API job imports both native fixture entry points before `npm ci`. The server re-exports the same reader and uses the same error class, body limits and status codes. Run `node --test services/api/request-json.test.mjs` after installing the locked API dependencies to check parity. On an available Apple toolchain, exercise the actual Swift harness in a clean source archive.
+
+### Public entry traffic
+
+After verifying a local signed export, run `node services/api/scripts/measure-dashboard-entry.mjs /path/to/release/web`. It serves only that public directory over a temporary loopback port. It compares decompressed content with local files, then checks repeated and conditional requests for eight public routes at concurrency 1, 32 and 128. It counts HTTP body bytes, excluding headers, TLS and unrelated assets. Repeat on the same export with the same runtime for comparisons. This is a local server benchmark, not a browser rendering measurement. Run `node --test services/api/dashboard-assets.test.mjs` to check cache lifetimes, replacement, symlink rejection, revision freshness and validators.

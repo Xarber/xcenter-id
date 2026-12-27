@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {mkdtempSync,mkdirSync,writeFileSync,rmSync,symlinkSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,renameSync,rmSync,symlinkSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createServer,request} from 'node:http';
@@ -19,6 +19,7 @@ async function fixture(t,options){
   mkdirSync(join(root,'assets'));
   writeFileSync(join(root,path),bytes);
   writeFileSync(join(root,'index.html'),'index');
+  writeFileSync(join(root,'service-worker.js'),bytes);
   writeFileSync(join(root,'assets/font.woff2'),'font');
   writeFileSync(join(root,'revision.txt'),'before');
   writeFileSync(join(dir,'secret.js'),bytes);
@@ -80,7 +81,7 @@ test('reuses public asset variants, honors q values, HEAD and per-variant valida
   assert.equal((await get(path,'identity;q=0,deflate')).status,406);
 });
 
-test('only public immutable paths use the cache and unavailable files fail closed',async t=>{
+test('shell pages require revalidation, revision stays live and unavailable files fail closed',async t=>{
   const {get,root}=await fixture(t);
   for(const file of ['/','/signin','/contacts','/admin/users/test','/docs/sdk/files','/changelog/1.2.3']){
     const response=await get(file,'gzip');
@@ -108,4 +109,31 @@ test('overflow uses ordinary bounded file streaming and HEAD without a shared co
   const result=await get(path,'gzip','HEAD');
   assert.equal(result.body.length,0);
   assert.equal(Number(result.headers['content-length']),bytes.length);
+});
+
+test('shell validators never turn a switched export, missing worker or symlink into a stale 304',async t=>{
+  const {get,root}=await fixture(t);
+  const index=await get('/signin','identity');
+  assert.match(index.headers.etag,/^".+"$/);
+  const tag={'if-none-match':index.headers.etag};
+  const page=await get('/dashboard','identity','GET',tag);
+  assert.equal(page.status,304);
+  assert.equal(page.headers['cache-control'],'no-cache');
+  assert.equal(page.headers.vary,'Accept-Encoding');
+  writeFileSync(join(root,'next.html'),'other');
+  renameSync(join(root,'next.html'),join(root,'index.html'));
+  const next=await get('/','identity','GET',tag);
+  assert.equal(next.status,200);
+  assert.equal(next.body.toString(),'other');
+  const worker=await get('/service-worker.js','br');
+  assert.equal(worker.headers['cache-control'],'no-cache');
+  assert.equal(worker.headers['content-encoding'],'br');
+  assert.deepEqual(brotliDecompressSync(worker.body),bytes);
+  const match=()=>get('/service-worker.js','br','GET',{'if-none-match':worker.headers.etag});
+  assert.equal((await match()).status,304);
+  rmSync(join(root,'service-worker.js'));
+  assert.equal((await match()).status,404);
+  symlinkSync(join(root,'..','secret.js'),join(root,'service-worker.js'));
+  assert.equal((await match()).status,404);
+  assert.equal((await get('/revision.txt','br','GET',tag)).headers.etag,undefined);
 });
