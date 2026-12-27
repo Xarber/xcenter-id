@@ -4,7 +4,7 @@ Updated 27 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 ## Production and builds · 27 December 2026
 
-**Production 1.15.0 is live** at `3f95552`. The [cutover record](TASKS_ARCHIVE.md#27-december--authn-368--build-70-in-production) covers web, API, signed desktop and mobile feeds and rollback `f58f83c`.
+**Production web and API are on 1.15.1** at `da95531`. [Cutover and testing build handoff](TASKS_ARCHIVE.md#27-december--authn-373--production-web-and-api). Version 1.15.0 at `3f95552` is the rollback. Installer completion is separate.
 
 **The older 1.12.0 build candidate is incomplete.** [Run 51364722367](https://github.com/Xarber/xcenter-id/actions/runs/51364722367) at `1e34172` ended failed on attempt 3: its iOS device job was cancelled and the release candidate/signing jobs were skipped. Do not cut over from it. Its successful platform artifacts do not contain the newer `testing` changes.
 
@@ -42,9 +42,9 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 
 **AUTHN-369 · Implemented, WebKit key storage still open · Offline downloads in temporary WebKit sessions · 26 December.** In macOS WebKit, saving three photos passed with persistent storage but stalled in a nonpersistent store. Bounded encrypted fallback and progress deadlines in `7d6aaac`. [Chrome and WebKit results](reports/capacity-2026-12-27.md). Retest full temporary key persistence on an unlocked interactive Mac and storage limits on iOS. [Evidence](reports/queue-2026-12-25.md#build-70-handoff-and-webkit-storage)
 
-**AUTHN-370 · Verified in Chrome · Authorization loading screen · 26 December.** `2547e3e` keeps Home out of consent entry and sign-in return. The [delayed first-paint and session checks](reports/authorization-return-2026-12-26.md) passed for five scenarios. Awaiting a future production revision.
+**AUTHN-370 · Verified in Chrome · Authorization loading screen · 26 December.** `2547e3e` keeps Home out of consent entry and sign-in return. The [delayed first-paint and session checks](reports/authorization-return-2026-12-26.md) passed for five scenarios. Deployed in `da95531` and retested on its signed web export.
 
-**AUTHN-371 · Implemented on testing · Returning to the app after Cancel · 26 December.** `2547e3e`, SDK `a3ad905`. [Issuer, built-in callback, browser and SDK checks](reports/authorization-return-2026-12-26.md) passed. The user confirmed School Manager works. Verify the OS sheet on physical devices with the updated clients at release.
+**AUTHN-371 · Provider deployed at da95531 · Returning to the app after Cancel · 26 December.** `2547e3e`, SDK `a3ad905`. [Issuer, built-in callback, browser and SDK checks](reports/authorization-return-2026-12-26.md) passed. The user confirmed School Manager works. Verify the OS sheet on physical devices with the updated clients at release.
 
 **AUTHN-372 · Verified on isolated fixtures · High traffic and large active accounts · 27 December.** [Measurements, regressions and scope](reports/capacity-2026-12-27.md). Files, mail, app writes, shell and update bursts passed. Keep workload sizing separate from release checks.
 
@@ -58,4 +58,4 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 - **AUTHN-349 · Verified by user.** Desktop height and centering.
 - **AUTHN-360 · Verified on testing.** 779464d resolved four dependency paths. Clean installs and three npm audits passed. 96ad6da also addressed a new plist advisory. All three source jobs passed in 50897287969. 3e9da35 addresses subsequent mail DOM and Koa findings. All three audits passed again. On 23 December the GitHub default branch reported zero open Dependabot alerts after promotion.
 
-**AUTHN-373 · Queued · Testing builds and paired deployment · 27 December.** When weekly remaining reaches 70%, wrap up AUTHN-372, dispatch both testing previews, start the matching signed web and API deployment, record handoff, then pause. No further work or installer monitoring until asked. Keep local build outputs, SDKs and any simulator storage entirely on the external SSD. Use existing tools and remote builds by default.
+**AUTHN-373 · Deployment verified, testing builds started · 27 December.** [Mobile](https://github.com/Xarber/xcenter-id/actions/runs/52047337035) and [desktop](https://github.com/Xarber/xcenter-id/actions/runs/52047158583) target `da95531`. Pause per user request after deployment and dispatch. On explicit resumption, check artifacts for build 71, device acceptance, and the temporary WebKit key-store issue. No stable installer or OTA promotion.

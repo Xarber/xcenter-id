@@ -9990,3 +9990,11 @@ The user requested testing builds with matching deployment when weekly usage rea
 ## 27 December · AUTHN-373 · build 71 handoff
 
 The 1.15.1 candidate includes the consent loading and cancellation fixes and high-traffic work. [Readiness](reports/capacity-2026-12-27.md#build-71-readiness). Use the same testing SHA for desktop and native previews and the signed web and API candidate. Keep 1.15.0 rollback. Inspect installer results only on the next authorized run.
+
+## 27 December · AUTHN-373 · production web and API
+
+Testing revision `da9553114bb3b6ce3688f6ebd8ceeb66f713c5a8`, 1.15.1 build 71. [Desktop preview 52047158583](https://github.com/Xarber/xcenter-id/actions/runs/52047158583) supplied the signature-verified web export, sequence 39001, digest `be3507fd289d4f88d2de73483de27bd2b66def3bf60ab64fa307f5e57af32ad0`. [Native preview 52047337035](https://github.com/Xarber/xcenter-id/actions/runs/52047337035) was accepted for the same SHA. Both branch and SHA were checked against GitHub. Installer and device results remain pending. No installer publication or stable feed update requested.
+
+The appliance preflight passed. The candidate API and the previous API opened the same seven isolated database copies. SQLite integrity, foreign keys, storage totals, sharing and folder membership passed. The guarded switch took another backup and switched from `3f95552` to `da95531`. Public revision and issuer, DAV discovery and protected endpoints passed. The public home page matched the signed HTML, gzip was enabled and conditional revalidation returned HTTP 304. The signed export passed all five synthetic Chrome authorization checks. No early startup error markers or restarts were observed. Stopped the older `f58f83c` production rollback after verifying routing. The separate sample service was left alone.
+
+Pause after this handoff. No further installer monitoring until the user asks. Keep the existing 1.15.0 fallback and review free space before future releases.
