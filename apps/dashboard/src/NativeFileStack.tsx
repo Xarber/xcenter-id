@@ -1,3 +1,4 @@
+import {FileScrollListeners} from './NativePreviewGroup';
 import {accountMessage,localizedProblem} from './account-locale';
 import {useEffect, useRef, useState,type ComponentRef,type ReactNode} from 'react';
 import {Alert, BackHandler, ScrollView, ActivityIndicator, Pressable, Text, View, Modal, TextInput, Image, KeyboardAvoidingView, Keyboard, Platform, useWindowDimensions} from 'react-native';
@@ -786,6 +787,9 @@ function FileScreenSurface({
   children:ReactNode;
 }){
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
+  const [listeners]=useState(()=>new Set<()=>void>());
+  const notify=()=>listeners.forEach(callback=>callback());
+  useEffect(()=>{if(active)listeners.forEach(callback=>callback());},[active,listeners]);
   const pendingScroll=useRef(fileView?.get(folder)?.scroll??0);
   const viewport=useRef(0);
   if(preview){
@@ -807,22 +811,25 @@ function FileScreenSurface({
   }
 
   // Ordinary folder browsing retains its original scrolling.
-  return <ScrollView
+  return <FileScrollListeners.Provider value={listeners}><ScrollView
     ref={scroll}
     style={{flex:1,minHeight:0}}
     contentInsetAdjustmentBehavior="automatic"
     keyboardShouldPersistTaps="handled"
     keyboardDismissMode={Platform.OS==='ios'?'interactive':'on-drag'}
     scrollEventThrottle={32}
-    onLayout={event=>{viewport.current=event.nativeEvent.layout.height;}}
+    onLayout={event=>{viewport.current=event.nativeEvent.layout.height;notify();}}
     onContentSizeChange={(_width,height)=>{
+      notify();
       if(!pendingScroll.current||height-viewport.current<pendingScroll.current)return;
       scroll.current?.scrollTo({y:pendingScroll.current,animated:false});
       pendingScroll.current=0;
     }}
     onScroll={event=>{
+      notify();
       if(active&&!pendingScroll.current)fileView?.update(folder,{scroll:Math.max(0,event.nativeEvent.contentOffset.y)});
     }}
+    onMomentumScrollEnd={notify} onScrollEndDrag={notify}
     onScrollBeginDrag={()=>{pendingScroll.current=0;}}
     contentContainerStyle={{
       padding:18,
@@ -830,5 +837,5 @@ function FileScreenSurface({
     }}
   >
     {children}
-  </ScrollView>;
+  </ScrollView></FileScrollListeners.Provider>;
 }

@@ -1,3 +1,4 @@
+import {NativePreviewGroup, NativePreviewButton, NearScreen} from './NativePreviewGroup';
 import ArchiveContents from './ArchiveContents';
 import PackageCard from './PackageCard';
 import VectorSurface from './VectorSurface';
@@ -808,13 +809,13 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
       </View>
     </View>}
 
-    {!items.length?<Text style={{color:colors.muted}}>{accountMessage('lvNoFiles','No files in this {library}.').replace('{library}',libraryLabelInline(kind))}</Text>:mode==='list'&&onOpenPreview?<View style={{borderRadius:12,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel,overflow:'hidden'}}>
+    {!items.length?<Text style={{color:colors.muted}}>{accountMessage('lvNoFiles','No files in this {library}.').replace('{library}',libraryLabelInline(kind))}</Text>:mode==='list'&&onOpenPreview?<NativePreviewGroup style={{borderRadius:12,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel,overflow:'hidden'}}>
       {libraryFavorites&&favoritesOnly&&!visibleItems.length&&
         <Text style={{color:colors.muted,padding:14}}>
           {accountMessage('lvNoFavorites','No favorites in this library.')}
         </Text>}
 
-      {visibleItems.map((item,idx)=><Pressable key={item.id} {...menuProps(item)} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking}
+      {visibleItems.map((item,idx)=><NativePreviewButton key={item.id} {...menuProps(item)} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking}
         onPress={()=>{
           if(selection){
             onToggleSelect?.(item.id);
@@ -832,7 +833,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
         }}
         style={{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingVertical:12,minHeight:48,borderTopWidth:idx?1:0,borderTopColor:colors.line}}>
         {selection?<View style={{width:20,height:20,borderRadius:6,borderWidth:1.5,borderColor:selection.has(item.id)?colors.accent:colors.muted,backgroundColor:selection.has(item.id)?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{selection.has(item.id)&&<Ionicons name="checkmark" size={13} color="#fff"/>}</View>
-          :<LibraryThumbnail path={!standalone?apiPathPrefix+'/'+item.id:''} request={request}><Ionicons name={kind==='music'?'musical-notes-outline':kind==='recordings'?'mic-outline':kind==='pdfs'?'book-outline':kind==='code'?'code-slash-outline':kind==='zip'?'archive-outline':kind==='apps'?'apps-outline':kind==='models'?'cube-outline':kind==='vector'?'color-palette-outline':kind==='spreadsheets'?'grid-outline':kind==='presentations'?'easel-outline':'document-text-outline'} size={20} color={colors.accent}/></LibraryThumbnail>}
+          :<View style={{width:38,height:38,alignItems:'center',justifyContent:'center'}}><NearScreen><LibraryThumbnail path={!standalone?apiPathPrefix+'/'+item.id:''} request={request}><Ionicons name={kind==='music'?'musical-notes-outline':kind==='recordings'?'mic-outline':kind==='pdfs'?'book-outline':kind==='code'?'code-slash-outline':kind==='zip'?'archive-outline':kind==='apps'?'apps-outline':kind==='models'?'cube-outline':kind==='vector'?'color-palette-outline':kind==='spreadsheets'?'grid-outline':kind==='presentations'?'easel-outline':'document-text-outline'} size={20} color={colors.accent}/></LibraryThumbnail></NearScreen></View>}
         <View style={{flex:1,minWidth:0}}>
           <Text numberOfLines={1} style={{color:colors.ink,fontWeight:'600'}}>{item.name}</Text>{downloads&&<DownloadMark saved={downloads.available(item)} color={colors.accent} progress={downloads.progress?.id===item.id?downloads.progress:undefined}/>}
           <Text style={{color:colors.muted,fontSize:12}}>{formatBytes(item.size)}</Text>
@@ -845,8 +846,8 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
             color={colors.accent}
           />}
         {!selection&&<Ionicons name="chevron-forward" size={18} color={colors.muted}/>}
-      </Pressable>)}
-    </View>:<>
+      </NativePreviewButton>)}
+    </NativePreviewGroup>:<>
       {mode==='list'&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>
         {items.map(item=><Pressable key={item.id} {...menuProps(item)} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking} onPress={()=>selection?onToggleSelect?.(item.id):setSelected(item.id)} style={{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:12,paddingVertical:8,borderRadius:10,borderWidth:1,borderColor:selection?(selection.has(item.id)?colors.accent:colors.line):active?.id===item.id?colors.accent:colors.line,backgroundColor:selection?(selection.has(item.id)?colors.soft:colors.panel):active?.id===item.id?colors.soft:colors.panel}}>
           {selection&&<View style={{width:18,height:18,borderRadius:5,borderWidth:1.5,borderColor:selection.has(item.id)?colors.accent:colors.muted,backgroundColor:selection.has(item.id)?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{selection.has(item.id)&&<Ionicons name="checkmark" size={12} color="#fff"/>}</View>}
