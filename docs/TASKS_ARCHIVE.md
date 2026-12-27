@@ -9972,3 +9972,13 @@ X-Center ID `2547e3e` and SDK `a3ad905` implement the consent loading state and 
 ### 27 December · AUTHN-372 · Further optimization for large traffic
 
 Continue AUTHN-366 on testing. Exercise large active accounts in addition to the existing global index cases, measure latency under concurrent work across accounts and optimize the bottlenecks. Use temporary, local-only fixtures and existing tools. Keep SDKs, simulators and local application builds off the internal disk. This batch covers service performance. The previous release candidate is tracked independently as AUTHN-368.
+
+### 27 December · AUTHN-368 · Build 70 in production
+
+[Build 70](https://github.com/Xarber/xcenter-id/actions/runs/51934296527/attempts/2) and the [installer preflight](https://github.com/Xarber/xcenter-id/actions/runs/52038959729/attempts/2) passed after the preflight download timeout. Verified the nine installer artifacts, signed export from attempt 1, matching producer attempts, matrix digest `d86df94dc812905db5e85000305d71e9f3fd5d7a07aac37eebb1fa6627bb927b` and four signed runtime targets. Rehearsed against seven hash-checked online database backups with network disabled. The initial local probe lacked the forwarded hostname and correctly received a DAV 404. With the actual proxy headers the candidate passed quota, issuer, worker, revision and protected route checks. The old server then opened those same copies. Both SQLite integrity and foreign-key checks passed and the backup was unchanged.
+
+Switched to `3f95552ff0b3407e93fbe62159bd3be071effc01` on 27 December around 02:22 UTC using a second fresh backup and the guarded cutover. Public revision, OIDC issuer and S256 support, calendar and contacts discovery (308) and unauthenticated DAV and Files (401) passed. Published and verified desktop manifest `457a7a8f31dae6dbe2e9df7e05b533834fe95b5637fb8753beb242f216c1138e`, sequence 100009001, 56 assets and four mobile feeds including their assets. Kept `f58f83c` available for rollback, stopped `04d22ec` after confirming no proxy referenced it and preserved the separate sample service. This does not establish physical-device installation, a new public installer release or independent review of protected storage.
+
+### 27 December · AUTHN-373 · Testing handoff
+
+The user requested testing builds with matching deployment when weekly usage reaches 70% remaining, then an immediate pause. SDK downloads and any local builds must stay entirely on the external SSD. Remote builds remain preferred. No promotion or new publication channel requested.

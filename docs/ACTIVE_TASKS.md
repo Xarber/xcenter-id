@@ -2,9 +2,9 @@
 
 Updated 27 December 2026 on `testing`. [Full ledger and original requests](TASKS_ARCHIVE.md) preserves order, acceptance criteria, history and superseded decisions. Append dated evidence to the ledger. [Previous report](reports/queue-2026-12-25.md). A successful source check does not imply installed or production acceptance.
 
-## Production and builds · 26 December 2026
+## Production and builds · 27 December 2026
 
-**Production 1.14.0 is live** at `f58f83c`. Web, API, desktop OTA and all four mobile runtimes match. The [deployment report](reports/queue-2026-12-25.md#1140-production-and-activation) records the verified switch and rollback `04d22ec`.
+**Production 1.15.0 is live** at `3f95552`. The [cutover record](TASKS_ARCHIVE.md#27-december--authn-368--build-70-in-production) covers web, API, signed desktop and mobile feeds and rollback `f58f83c`.
 
 **The older 1.12.0 build candidate is incomplete.** [Run 51364722367](https://github.com/Xarber/xcenter-id/actions/runs/51364722367) at `1e34172` ended failed on attempt 3: its iOS device job was cancelled and the release candidate/signing jobs were skipped. Do not cut over from it. Its successful platform artifacts do not contain the newer `testing` changes.
 
@@ -12,11 +12,11 @@ Updated 27 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 **AUTHN-364 · Replacement 1.14.0 / build 68 · Verified build and deployment.** [PR 22](https://github.com/Xarber/xcenter-id/pull/22), [workflow attempt 2](https://github.com/Xarber/xcenter-id/actions/runs/51909015574), [preflight](https://github.com/Xarber/xcenter-id/actions/runs/51912960396) passed. Keep distribution and real client acceptance separate.
 
-**AUTHN-368 · In Progress · Production 1.15.0 / build 70.** [PR 24](https://github.com/Xarber/xcenter-id/pull/24) merged as `3f95552`. [Build 70 attempt 2](https://github.com/Xarber/xcenter-id/actions/runs/51934296527/attempts/2) passed the previously unavailable Simulator, signing and assembly jobs. [Installer preflight](https://github.com/Xarber/xcenter-id/actions/runs/52038959729/attempts/2) passed on retry after a GitHub artifact network timeout. Rehearse restore and verify a matching web, API and OTA stage before cutover. Retain the previous deployment and keep the protected manager gated pending independent review and device checks.
+**AUTHN-368 · Verified build and deployment · Production 1.15.0 / build 70.** [PR 24](https://github.com/Xarber/xcenter-id/pull/24) merged as `3f95552`. [Build 70 attempt 2](https://github.com/Xarber/xcenter-id/actions/runs/51934296527/attempts/2) passed the previously unavailable Simulator, signing and assembly jobs. [Installer preflight](https://github.com/Xarber/xcenter-id/actions/runs/52038959729/attempts/2) passed on retry after a GitHub artifact network timeout. Restore, rollback rehearsal and post-switch checks passed. Keep the protected manager gated pending independent review and device checks.
 
 ## Work in progress
 
-See the [25 December queue review](reports/queue-2026-12-25.md) for appliance recovery, source verification, limits and remaining acceptance checks. New testing commits are separate from the deployed 1.14.0 release.
+See the [25 December queue review](reports/queue-2026-12-25.md) for appliance recovery, source verification, limits and remaining acceptance checks. New testing commits are separate from the deployed 1.15.0 release.
 
 | ID | State and evidence | Next action |
 | --- | --- | --- |
@@ -57,3 +57,5 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 - **AUTHN-351 · Deferred by user.** Future consensual location sharing with optional source, timestamps, hiding and bookmarks.
 - **AUTHN-349 · Verified by user.** Desktop height and centering.
 - **AUTHN-360 · Verified on testing.** 779464d resolved four dependency paths. Clean installs and three npm audits passed. 96ad6da also addressed a new plist advisory. All three source jobs passed in 50897287969. 3e9da35 addresses subsequent mail DOM and Koa findings. All three audits passed again. On 23 December the GitHub default branch reported zero open Dependabot alerts after promotion.
+
+**AUTHN-373 · Queued · Testing builds and paired deployment · 27 December.** When weekly remaining reaches 70%, wrap up AUTHN-372, dispatch both testing previews, start the matching signed web and API deployment, record handoff, then pause. No further work or installer monitoring until asked. Keep local build outputs, SDKs and any simulator storage entirely on the external SSD. Use existing tools and remote builds by default.
