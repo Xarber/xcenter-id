@@ -10014,3 +10014,9 @@ Continued from AUTHN-373. Contact photos `d4b1e8a`, directory and calendar `c3e9
 1.15.2 build 72 at `9934995` is live on the web and API. Verified the signed export (sequence 40001), the fresh seven-database backup, restore copies with both API versions, route protection, issuer, public revision, cache revalidation and the served JavaScript, CSS, HTML and service worker. Previous `da95531` is running as rollback. Stopped the retired `3f95552` rollback after confirming no routes pointed to it. Testing branch only. [Measurements and verification gaps](reports/traffic-2026-12-27.md).
 
 [Desktop 52097000088](https://github.com/Xarber/xcenter-id/actions/runs/52097000088) produced the signed dashboard. Linux and Windows passed. Both macOS jobs were queued. [Native 52097036198](https://github.com/Xarber/xcenter-id/actions/runs/52097036198) started Android APK and AAB with both iOS jobs queued. Check final job and artifact results next time, then perform device checks. No stable release or OTA was published.
+
+### 27 December · Earlier user testing and summary coverage · AUTHN-348 / 353
+
+The user confirmed basic offline use, library viewers, tracked items, authentication, mail and the display of changelog summaries. These checks predate the report. No platform or exact version was given, so they do not establish build 72 acceptance or the more specific device checks.
+
+The user reported significant omissions when skipping updates. At deployed revision `9934995`, `releaseHighlight` chooses the same prewritten sentence for every multi-release range ending in 1.15.2. The browser may use a cached result or its local model, and supported iPhones may use Foundation Models. Android uses the fallback. The interface does not reliably distinguish these outcomes. Reopened summary coverage under AUTHN-348 / 353. Compare ranges with different older features and test model absence, failure and cache reuse on resumption. No change to the development pause.
