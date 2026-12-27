@@ -1,4 +1,5 @@
 import {recordUsage} from './app-container-usage.mjs';
+import {serviceWriteBatch} from './service-write-batch.mjs';
 import {createRecordPages} from './app-record-pages.mjs';
 import {openTrackedPermissions} from './tracked-permissions.mjs';
 import {openTracking} from './tracked-items.mjs';
@@ -73,6 +74,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
   const registered=client=>allowedClient(client,false);
   const verified=client=>allowedClient(client,true);
   const {serviceUsage,accountUsage,containers}=recordUsage(db);
+  const serviceWrites=serviceWriteBatch(db);
   const visible=db.prepare('SELECT 1 FROM app_file_visibility WHERE client=?');
   const preferences=db.prepare('SELECT * FROM account_container_preferences WHERE owner=?');
   const containerPrefs=owner=>{
@@ -603,8 +605,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
         const row={client,owner:principal.owner,collection,id,readers:JSON.stringify(readerOwners.sort()),public:Number(input.public),revision:(previous?.revision??0)+1};
         const nonce=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,nonce);cipher.setAAD(aad(row));
         const ciphertext=Buffer.concat([cipher.update(raw),cipher.final()]);
-        db.exec('BEGIN IMMEDIATE');
-        try{
+        const write=()=>{
           const current=db.prepare('SELECT revision FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?').get(...params,id);
           if((current?.revision??0)!==(previous?.revision??0))fail(409,'Record changed.');
           const delta=charged-(previous?.bytes??0);
@@ -616,11 +617,22 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
           db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(client,owner,collection,id) DO UPDATE SET readers=excluded.readers,public=excluded.public,revision=excluded.revision,bytes=excluded.bytes,envelope=excluded.envelope').run(...params,id,createHmac('sha256',key).update(JSON.stringify([client,row.owner])).digest('hex').slice(0,24)+'_'+id,row.readers,row.public,row.revision,charged,Buffer.concat([nonce,cipher.getAuthTag(),ciphertext]));
           db.prepare('DELETE FROM app_readers WHERE client=? AND owner=? AND collection=? AND id=?').run(...params,id);
           for(const reader of readerOwners)db.prepare('INSERT INTO app_readers VALUES(?,?,?,?,?)').run(...params,id,reader);
-          db.exec('COMMIT');
-        }catch(error){db.exec('ROLLBACK');throw error;}
+        };
+        if(row.owner===serviceOwner&&token?.startsWith('xid-db-')&&!readerOwners.length){
+          // Only the synchronous service credential path can reauthorize
+          // inside a shared commit. Never defer a user grant or recipient.
+          await serviceWrites.submit(client,()=>{
+            if(authenticateRequest()?.owner!==serviceOwner)fail(401,'Application access changed.');
+            write();
+          });
+        }else{
+          db.exec('BEGIN IMMEDIATE');
+          try{write();db.exec('COMMIT');}
+          catch(error){db.exec('ROLLBACK');throw error;}
+        }
         return answer(200,{id,revision:row.revision,public:!!row.public,sha256:hash(raw)});
       }catch(error){return answer(error.status??500,{error:error.status?error.message:'Application data unavailable.'});}
     },
-    close(){db.close();},
+    close(){serviceWrites.flush();db.close();},
   };
 }

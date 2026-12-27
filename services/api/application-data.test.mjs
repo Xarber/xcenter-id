@@ -71,6 +71,14 @@ test('verified app databases isolate users and services, encrypt records and gat
   assert.equal((await request('/v1/apps/b/data/posts/one',{token:key.secret})).status,401);
   assert.equal((await request('/v1/apps/a/data/posts/one',{token:key.secret})).status,404);
   assert.equal((await request('/v1/apps/a/data/posts/service',{token:key.secret,method:'PUT',revision:'"0"',body:{data:'backend only',public:false}})).status,200);
+  const contenders=await Promise.all(Array.from({length:12},(_,i)=>request('/v1/apps/a/data/posts/only_one',{
+    token:key.secret,method:'PUT',revision:'"0"',body:{data:{i},public:false},
+  })));
+  assert.equal(contenders.filter(response=>response.status===200).length,1);
+  assert.equal(contenders.filter(response=>response.status===409).length,11);
+  const winner=await (await request('/v1/apps/a/data/posts/only_one',{token:key.secret})).json();
+  assert.equal(winner.data.i,contenders.findIndex(response=>response.status===200));
+  assert.equal((await request('/v1/apps/a/data/posts/only_one',{token:key.secret,method:'DELETE',revision:'"1"'})).status,200);
   const database=await (await request('/account/app-storage/'+registrations[0].id,{cookie:'session'})).json();
   assert.equal(database.records,1);
   assert.ok(database.used<data.accountUsage('user1'));

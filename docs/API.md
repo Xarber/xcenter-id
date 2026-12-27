@@ -134,3 +134,9 @@ Owner uploads of a [library archive](APP_CONTAINER_FILES.md#ordinary-account-lib
 The dashboard can request `?thumbnail=1` for supported app-container library items under the same visibility rules as their originals. The API rechecks the live session, file version and library access after rendering. PDF thumbnails use the first page via a bounded Poppler process in the photo runtime. Keep a fallback when the renderer is unavailable.
 
 An owner can query the resumable upload status after a lost archive import response. A matching completion receipt reports `committed: true`. Avoid restarting an upload after an ambiguous commit failure.
+
+### Concurrent service record updates
+
+For PUT requests using a verified app's service credential without any recipients, the API can commit up to eight ready writes for that one app together. The queue flushes on the next event-loop turn, on a client change or when it reaches eight entries. Each update checks the active service credential, registration, expected revision and current usage at execution. Each has a SQLite savepoint. A conflict rejects that update and successful updates are acknowledged only after the outer commit succeeds. A failed commit fails all affected requests. After an interrupted response, read the current revision before retrying.
+
+User writes, recipient grants, deletes and file bytes retain their existing transaction paths. No change to the API schema, durability settings or access requirements is needed.
