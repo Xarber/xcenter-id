@@ -90,6 +90,14 @@ Desktop management uses `POST /account/reauth/desktop` and `POST /account/reauth
 
 The final listing rechecks the caller, the folder chain and current membership after asynchronous work. During continuing changes the API retries twice, then responds with a temporary error instead of returning a partial folder. The index never goes to the offline store. Secure folders remain unavailable to delegated clients and offline listings. Downloads still verify their own content. No SDK call or permission changed.
 
+### Large accounts and folder counts
+
+The file service derives two small SQLite tables in `user-file-inventory.mjs`. `user_root_files` indexes unfiled identifiers by owner. `user_folder_totals` holds the direct count, actual bytes and charged bytes for each nonempty folder, including the root. Empty files cost one byte while their displayed size stays zero. The service rolls up the current folder tree when listing it, with the original hidden-folder and client-specific exclusions. It reads names from authenticated storage and rechecks every candidate against its live owner and membership. No access grant, folder unlock, file body or name goes into either table.
+
+Source writes and the counts share a transaction, including cascades and writes by the previous API. The first open builds both tables from existing rows. When space is tight the service keeps reading the source and retries setup at the next start. On a staged restore after opening the database, run `node services/api/check-file-inventory.mjs <restored-user-files-database>`. It compares both directions against source records in a read-only transaction. Stop promotion on a mismatch. Rebuild only the derived structures on a fresh isolated copy and repeat the check. Preserve the originals and prior working snapshot.
+
+The public file API, response order, download limits and authentication checks are unchanged. Child listings start with the folder membership index. Finder conflict checks inspect sibling names incrementally. Library export checks count and size before loading payloads.
+
 ## Library favorites in development
 
 Read `favorite` on each authorized account or app file in a listing and on its individual metadata response. It describes current library membership. Ordinary files return false. A favorite change leaves the file ID and SHA-256 unchanged, so refresh metadata independently of content. Older servers and incoming share descriptors may omit the field. Treat omission as unknown. Do not copy the sender’s preference into a recipient’s account or request write permission to read it.

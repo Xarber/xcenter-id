@@ -15,6 +15,7 @@ import {fileName as nameOf, readFileInput as readInput, fileDownloadHeaders} fro
 import {appendTransferChunk, authorizedChunks, mediaHeaders, mediaRange, openFileTransfers, uploadChunkSize} from './file-transfers.mjs';
 import {openFileDigests} from './file-digests.mjs';
 import {fileRevision,openUserFileIndex} from './user-file-index.mjs';
+import {ensureFileInventory} from './user-file-inventory.mjs';
 import {setImmediate as yieldToIO} from 'node:timers/promises';
 import {openSecureFolders} from './secure-folders.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
@@ -99,24 +100,26 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     clearFolderShares.run(owner,JSON.stringify(subtree.all(owner,folder,owner).map(row=>row.id)))});
   const transfers=openFileTransfers(db,key);
   const lyrics=openLyrics(db,key);
-  const hasDiskRoom=()=>{
+  const hasDiskRoom=(extra=0)=>{
     if(database===':memory:')return true;
-    try{const status=diskStats(dirname(database));return status.bavail*status.bsize>=256*1024**2;}
+    try{const status=diskStats(dirname(database));return status.bavail*status.bsize>=256*1024**2+extra;}
     catch{return false;}
   };
   const digests=openFileDigests(db,key,'user_files',hasDiskRoom);
+  const indexed=ensureFileInventory(db,hasDiskRoom);
   const subtree=db.prepare(`WITH RECURSIVE tree(id,depth) AS (
     SELECT id,1 FROM user_folders WHERE owner=? AND id=? UNION ALL
-    SELECT f.id,t.depth+1 FROM user_folders f JOIN tree t ON f.parent=t.id WHERE f.owner=? AND t.depth<8
+    SELECT f.id,t.depth+1 FROM tree t CROSS JOIN user_folders f ON f.parent=t.id WHERE f.owner=? AND t.depth<8
   ) SELECT id FROM tree ORDER BY depth DESC`);
   const folderSizes=db.prepare(`WITH RECURSIVE tree(root,id,depth) AS (
     SELECT id,id,1 FROM user_folders WHERE owner=? AND parent IS ? AND (?=0 OR id NOT IN (SELECT folder FROM secure_folders))
     UNION ALL
-    SELECT t.root,f.id,t.depth+1 FROM tree t JOIN user_folders f ON f.parent=t.id WHERE f.owner=? AND t.depth<8
+    SELECT t.root,f.id,t.depth+1 FROM tree t CROSS JOIN user_folders f ON f.parent=t.id WHERE f.owner=? AND t.depth<8
       AND NOT EXISTS(SELECT 1 FROM secure_folders s WHERE s.folder=f.id AND (?=1 OR s.hidden_key IS NOT NULL))
-  ) SELECT tree.root,total(files.size) AS size FROM tree
-    LEFT JOIN user_file_folders link ON link.folder=tree.id
-    LEFT JOIN user_files files ON files.id=link.file AND files.owner=? GROUP BY tree.root`);
+  ) SELECT tree.root,total(files.${indexed?'bytes':'size'}) AS size FROM tree
+    ${indexed?'LEFT JOIN user_folder_totals files ON files.folder=tree.id AND files.owner=?':
+      'LEFT JOIN user_file_folders link ON link.folder=tree.id LEFT JOIN user_files files ON files.id=link.file AND files.owner=?'}
+    GROUP BY tree.root`);
   const subtreeTransfers=db.prepare(`DELETE FROM file_transfers WHERE owner=? AND (
     (committed=0 AND folder IN (SELECT value FROM json_each(?))) OR
     id IN (SELECT file FROM user_file_folders WHERE folder IN (SELECT value FROM json_each(?)))
@@ -125,7 +128,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     (SELECT file FROM user_file_folders WHERE folder IN (SELECT value FROM json_each(?)))`);
   const folderHeight=db.prepare(`WITH RECURSIVE tree(id,depth) AS (
     SELECT id,1 FROM user_folders WHERE owner=? AND id=? UNION ALL
-    SELECT f.id,t.depth+1 FROM user_folders f JOIN tree t ON f.parent=t.id WHERE f.owner=? AND t.depth<=8
+    SELECT f.id,t.depth+1 FROM tree t CROSS JOIN user_folders f ON f.parent=t.id WHERE f.owner=? AND t.depth<=8
   ) SELECT max(depth) AS depth FROM tree`);
   const directory=db.prepare('SELECT * FROM user_folders WHERE owner=? ORDER BY created,id');
   const moveFolder=db.prepare('UPDATE user_folders SET parent=? WHERE owner=? AND id=?');
@@ -137,13 +140,15 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     (SELECT file FROM user_file_folders WHERE folder IN (SELECT value FROM json_each(?)))`);
   const hiddenBytes=db.prepare(`WITH RECURSIVE tree(id) AS (
     SELECT folder FROM secure_folders WHERE owner=? AND hidden_key IS NOT NULL
-    UNION SELECT f.id FROM user_folders f JOIN tree t ON t.id=f.parent WHERE f.owner=?
-  ) SELECT total(max(1,files.size)) AS bytes FROM tree JOIN user_file_folders link ON link.folder=tree.id
-    JOIN user_files files ON files.id=link.file AND files.owner=?`);
+    UNION SELECT f.id FROM tree t CROSS JOIN user_folders f ON t.id=f.parent WHERE f.owner=?
+  ) SELECT total(${indexed?'files.charged':'max(1,files.size)'}) AS bytes FROM tree
+    ${indexed?'CROSS JOIN user_folder_totals files ON files.folder=tree.id AND files.owner=?':
+      'CROSS JOIN user_file_folders link ON link.folder=tree.id CROSS JOIN user_files files ON files.id=link.file AND files.owner=?'}`);
   const removeOwnedShares=db.prepare('DELETE FROM user_file_shares WHERE owner=? OR recipient=?');
   const detachOwnedFolders=db.prepare('UPDATE user_folders SET parent=NULL WHERE owner=?');
   const removeOwnedFolders=db.prepare('DELETE FROM user_folders WHERE owner=?');
-  const forFolder = db.prepare('SELECT f.id FROM user_files f LEFT JOIN user_file_folders link ON link.file=f.id WHERE f.owner=? AND link.folder IS ? ORDER BY f.created DESC,f.id');
+  const forFolder=db.prepare(`SELECT f.id,f.size FROM user_file_folders l CROSS JOIN user_files f ON f.id=l.file
+    WHERE f.owner=? AND l.folder=? ORDER BY f.created DESC,f.id LIMIT ?`);
   const children = db.prepare('SELECT * FROM user_folders WHERE owner=? AND parent IS ? ORDER BY created,id');
   const folderById = db.prepare('SELECT * FROM user_folders WHERE owner=? AND id=?');
   const folderCount = db.prepare('SELECT count(*) AS total FROM user_folders WHERE owner=?');
@@ -156,7 +161,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   const select = db.prepare('SELECT * FROM user_files WHERE owner=? AND id=?');
   const currentCopy=db.prepare(`SELECT f.size,l.folder FROM user_files f
     LEFT JOIN user_file_folders l ON l.file=f.id WHERE f.owner=? AND f.id=?`);
-  const count = db.prepare('SELECT total(max(1,size)) AS bytes,count(*) AS total FROM user_files WHERE owner=?');
+  const count=db.prepare(indexed?
+    'SELECT coalesce(sum(charged),0) AS bytes,coalesce(sum(files),0) AS total FROM user_folder_totals WHERE owner=?':
+    'SELECT total(max(1,size)) AS bytes,count(*) AS total FROM user_files WHERE owner=?');
   const insert = db.prepare('INSERT INTO user_files VALUES (?,?,?,?,?)');
   const remove = db.prepare('DELETE FROM user_files WHERE owner=? AND id=?');
   const incomingShares=db.prepare('SELECT * FROM user_file_shares WHERE recipient=?');
@@ -307,7 +314,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     throw error;
   }
 
-  const fileIndex=openUserFileIndex(db,key,hasDiskRoom);
+  const fileIndex=openUserFileIndex(db,key,hasDiskRoom,indexed);
   const getLibraryFavorite=db.prepare(`
     SELECT 1 FROM user_library_favorites
     WHERE owner=? AND library=? AND file=? AND kind=?
@@ -709,8 +716,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   const revision=row=>fileRevision(row,row.parent??folderForFile.get(row.id)?.folder??null);
   function matching(owner,folder,name,except,mount){
     const folded=name.normalize('NFC').toLowerCase();
-    return [...children.all(owner,folder),...forFolder.all(owner,folder).map(({id})=>select.get(owner,id))]
-      .find(row=>row.id!==except&&(!secure.lock(owner,row.id)?.hidden_key||secure.canReveal(mount.identity,row.id))&&unpack(row,false).name.normalize('NFC').toLowerCase()===folded);
+    const matches=value=>value.normalize('NFC').toLowerCase()===folded;
+    const directory=children.all(owner,folder).find(row=>row.id!==except&&
+      (!secure.lock(owner,row.id)?.hidden_key||secure.canReveal(mount.identity,row.id))&&matches(unpack(row,false).name));
+    return directory??fileIndex.findName(owner,folder,except,matches,id=>unpack(select.get(owner,id),false).name);
   }
   const finderUploadBatchSize=4;
   const libraryImport=db.prepare('SELECT folder FROM user_library_imports WHERE upload=? AND owner=?');
@@ -728,8 +737,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     let archive;
     try{archive=importLibraryArchive(bytes);}
     catch{return [422,{error:'Invalid .library archive or archive limit exceeded.'}];}
-    const siblings=[...children.all(owner,folder),...forFolder.all(owner,folder).map(({id})=>select.get(owner,id))];
-    if(siblings.some(row=>unpack(row,false).name.toLowerCase()===name.toLowerCase())||
+    const matches=value=>value.toLowerCase()===name.toLowerCase();
+    if(children.all(owner,folder).some(row=>matches(unpack(row,false).name))||
+      fileIndex.findName(owner,folder,null,matches,id=>unpack(select.get(owner,id),false).name)||
       folderCount.get(owner).total>=100||destination(owner,folder).length>=8)
       return [409,{error:'A library with this name exists or the folder limit was reached.'}];
     if(archive.size>availableCapacity(owner)+credit||!hasDiskRoom())return [409,{error:'There is insufficient space for this library.'}];
@@ -1622,13 +1632,16 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
           return json(res,404,{error:'Library unavailable.'});
         const folder=folderById.get(owner,id),kind=folderKindOf(owner,id);
         if(!folder||!isLibraryKind(kind)||children.get(owner,id))return json(res,404,{error:'Library unavailable.'});
-        const rows=forFolder.all(owner,id).map(({id})=>select.get(owner,id));
+        // Cap metadata before reading even one file payload.
+        const rows=forFolder.all(owner,id,libraryArchiveEntries+1);
         if(rows.length>libraryArchiveEntries||rows.reduce((total,row)=>total+row.size,0)>libraryArchiveLimit)
           return json(res,413,{error:'The library exceeds the archive limits.'});
         try{
           const name=unpack(folder,false).name;
-          const archive=exportLibraryArchive(name,kind,rows.map(row=>({name:unpack(row,false).name,
-            data:readFileBytes(row),favorite:!!getLibraryFavorite.get(owner,id,row.id,kind)})));
+          const archive=exportLibraryArchive(name,kind,rows.map(entry=>{
+            const row=select.get(owner,entry.id);
+            return {name:unpack(row,false).name,data:readFileBytes(row),favorite:!!getLibraryFavorite.get(owner,id,row.id,kind)};
+          }));
           res.writeHead(200,fileDownloadHeaders(name+'.library',archive.length));
           return res.end(archive);
         }catch{return json(res,422,{error:'Could not create the library archive.'});}
@@ -2033,7 +2046,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         return [200,{ok:true,kind:'regular'}];
       }
       if(children.get(owner,id)||pendingTransferForFolder.get(owner,id))return [409,{error:'Remove subfolders or finish uploads before converting.'}];
-      const entries=forFolder.all(owner,id).map(({id:file})=>{
+      const entries=forFolder.all(owner,id,-1).map(({id:file})=>{
         const entry=select.get(owner,file);
         return entry?{id:file,detectedKind:detectLibraryFile(firstBytes(entry),unpack(entry,false).name,requestedKind)?.kind??null}:{id:file,detectedKind:null};
       });

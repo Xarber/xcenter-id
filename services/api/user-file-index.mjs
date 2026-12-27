@@ -7,7 +7,7 @@ export const fileRevision=(row,folder)=>createHash('sha256').update(row.envelope
 // A rebuildable server-side projection. No access decisions or favorite flags
 // live here. Moving or replacing a file invalidates its entry in the same SQL
 // transaction, including writes by another process or the prior application.
-export function openUserFileIndex(db,key,mayPersist){
+export function openUserFileIndex(db,key,mayPersist,indexed=false){
   const metadata=accountMetadata(key);
   const scope='user-file-index-v1';
   const binding=(row,folder)=>JSON.stringify([row.id,row.size,row.created,folder??null]);
@@ -33,10 +33,16 @@ export function openUserFileIndex(db,key,mayPersist){
     BEGIN DELETE FROM user_file_index WHERE file=OLD.id; END;
   `);
   const root=' FROM user_files f LEFT JOIN user_file_folders l ON l.file=f.id';
-  const child=' FROM user_file_folders l JOIN user_files f ON l.file=f.id';
-  const inventory=[root,child].map((source,i)=>{
+  // Drive child reads from the folder index. Otherwise SQLite prefers the
+  // account's date index for ORDER BY even for a nearly empty child. Never
+  // trust a root candidate without rechecking the file owner and membership.
+  const child=' FROM user_file_folders l CROSS JOIN user_files f ON l.file=f.id';
+  const loose=indexed?' FROM user_root_files r CROSS JOIN user_files f ON f.id=r.file AND f.owner=r.owner'+
+    ' LEFT JOIN user_file_folders l ON l.file=f.id':root;
+  const inventory=[loose,child].map((source,i)=>{
     const from=source+' LEFT JOIN user_file_index x ON x.file=f.id WHERE f.owner=? AND l.folder '+(i?'=':'IS')+' ?';
     return {
+      names:db.prepare('SELECT f.id,f.created,f.size,x.summary'+from+' ORDER BY f.created DESC,f.id'),
       missing:db.prepare('SELECT f.id'+from+' AND x.file IS NULL'),
       members:db.prepare(`SELECT f.id,f.created,f.size,x.summary,
         EXISTS(SELECT 1 FROM user_library_favorites v
@@ -80,6 +86,19 @@ export function openUserFileIndex(db,key,mayPersist){
       }catch{
         expire.run(row.id,row.summary);
         return null;
+      }
+    },
+    findName(owner,folder,except,matches,readName){
+      // These callers use an immediate transaction. Keep at most one source
+      // payload at a time for cold or damaged entries, never a sibling array.
+      for(const row of inventory[Number(folder!=null)].names.iterate(owner,folder)){
+        if(row.id===except)continue;
+        let name;
+        if(row.summary){
+          try{name=open(owner,folder,row).name;}
+          catch{/* Use the authoritative envelope for this comparison. */}
+        }
+        if(matches(name??readName(row.id)))return {id:row.id};
       }
     },
     missing:(owner,folder)=>inventory[Number(folder!=null)].missing.all(owner,folder),

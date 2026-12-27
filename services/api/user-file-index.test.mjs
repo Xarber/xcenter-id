@@ -126,3 +126,42 @@ test('disk pressure leaves uncached files readable without growing derived index
   assert.deepEqual((await list())[0],entry);
   assert.deepEqual(counts(),[1,1]);
 });
+
+test('fast and low-disk readers agree and a false root candidate cannot disclose a nested or foreign file',async t=>{
+  let low=true;
+  const {call,put,reopen,external}=await fixture(t,()=>({bsize:4096,bavail:low?32:1024*1024}));
+  assert.equal(external.prepare("SELECT name FROM sqlite_schema WHERE name='user_folder_totals'").get(),undefined);
+  low=false;
+  const root=await put('root.txt');
+  const nested=await put('nested.txt','inside');
+  const folder=(await (await call('POST','/folders',{name:'Archive'})).json()).id;
+  const foreign=(await (await call('POST','',{name:'bob.txt',content:'aGk='},'bob')).json()).id;
+  external.prepare('INSERT INTO user_file_folders VALUES(?,?)').run(nested,folder);
+  const list=async()=>await (await call()).json();
+  const before=await list();
+  assert.equal(before.folders[0].size,6);
+  assert.equal(before.used,11);
+  assert.deepEqual(before.files.map(row=>row.id),[root]);
+  reopen();
+  assert.deepEqual(await list(),before);
+  const fake=external.prepare('INSERT INTO user_root_files VALUES(?,?)');
+  fake.run('alice',foreign);
+  fake.run('alice',nested);
+  assert.deepEqual(await list(),before);
+  assert.equal((await (await call('GET','?folder='+folder)).json()).files[0].id,nested);
+});
+
+test('both folder and root listing queries seek their respective membership indexes',async t=>{
+  const capture=t.mock.method(DatabaseSync.prototype,'prepare');
+  const {external}=await fixture(t);
+  const sql=capture.mock.calls.map(call=>call.arguments[0])
+    .filter(query=>query.includes('user_file_index x')&&query.includes('AS favorite'));
+  capture.mock.restore();
+  assert.equal(sql.length,2);
+  for(const query of sql){
+    const steps=external.prepare('EXPLAIN QUERY PLAN '+query).all(null,'alice','folder').map(row=>row.detail);
+    assert.match(steps[0],query.includes('user_root_files')?/SEARCH r .*\(owner=\?\)/:/SEARCH l .*\(folder=\?\)/);
+    assert.match(steps[1],/SEARCH f .*\(id=\?\)/);
+    assert.ok(steps.every(detail=>!detail.includes('SCAN ')));
+  }
+});
