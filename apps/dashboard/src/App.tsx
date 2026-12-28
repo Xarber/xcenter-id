@@ -1,3 +1,4 @@
+import {initialSessionView,nextSessionView} from './session-view';
 import {sessionProbe} from './session-probe';
 import {recoverSessionOutbox} from './session-outbox';
 import {validOfflineSession} from './reset-file-scope';
@@ -40,7 +41,7 @@ import { accountMessage } from './account-locale';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { openBrowserAsync } from 'expo-web-browser';
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useReducer, type ComponentProps } from 'react';
 import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { Tabs, ScreenStack, ScreenStackItem } from 'react-native-screens';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -141,7 +142,7 @@ function NativeAccount() {
   type DashboardPage=(typeof pages)[number][0];
   type DashboardRoute=NativeRoute<DashboardPage>;
 
-  const [token,setToken]=useState<string|null>(null);
+  const [{token,generation},setToken]=useReducer(nextSessionView,initialSessionView);
   const [account,setAccount]=useState<Account|null>(null);
   const [refreshing,setRefreshing]=useState(false);
   const [offline,setOffline]=useState<{token:string;owner?:string;expires?:number;tracks:DeviceOfflineTrack[]}>();
@@ -920,7 +921,7 @@ function NativeAccount() {
           </Modal>
           {action(accountMessage('naTheme','Theme')+' · '+(({system:accountMessage('naSystemTheme','System theme'),light:accountMessage('naLight','Light'),dark:accountMessage('naDark','Dark')} as Record<string,string>)[preferences.theme]??preferences.theme),'contrast-outline',()=>setPicker('theme'))}
           {action(accountMessage('naLanguage','Language')+' · '+(preferences.language==='system'?accountMessage('naSystemLanguage','System language'):languages.find(([id])=>id===preferences.language)?.[1]??accountMessage('naSystemLanguage','System language')),'language-outline',()=>setPicker('language'))}
-          {token&&<><TrackedItems key={token+":alerts"} settings offline={!!offline} accountHost={accountHost} request={(path,data)=>nativeRequest(path,token,data)} colors={colors}/><ContainerPreferences token={token} colors={colors}/><DavSettings key={token} token={token} colors={colors}/></>}
+          {token&&<><TrackedItems key={`alerts-${generation}`} settings offline={!!offline} accountHost={accountHost} request={(path,data)=>nativeRequest(path,token,data)} colors={colors}/><ContainerPreferences token={token} colors={colors}/><DavSettings key={`dav-${generation}`} token={token} colors={colors}/></>}
           {action(accountMessage('shInternetAccounts','Internet Accounts'),'mail-open-outline',()=>pushTab(pages.find(page=>page[0]==='mail-clients')!))}
           {action(accountMessage('shSupport','Support'),'help-circle-outline',()=>pushTab(pages.find(page=>page[0]==='support')!))}
           {action(accountMessage('shDevDocs',"Developer documentation"),'book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}
@@ -967,7 +968,7 @@ function NativeAccount() {
           navigation={{active:screenActive,current:screenRoute.detail?.kind==='contact'||screenRoute.detail?.kind==='contact-edit'?screenRoute.detail:undefined,
             push:detail=>{if(tabRef.current===owner)pushRoute({...screenRoute,detail},nativeRouteKey(screenRoute),owner);},
             back:count=>popTab(nativeRouteKey(screenRoute),count,owner)}}
-          cached={path=>readNativeDashboardRead(account.id!,token,path)} request={(path,data,method)=>nativeRequest(path,token,data,method)}/>:screenRoute.backupClient?<AppBackups offline={!!offline} client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
+          cached={path=>readNativeDashboardRead(account.id!,token,path)} request={(path,data,method)=>nativeRequest(path,token,data,method)}/>:screenRoute.backupClient?<AppBackups offline={!!offline} client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??generation)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
           expired={()=>void load(token).catch(()=>setError(accountMessage('naCheckFailed','Could not check your account.')))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
           permissionClient={screenRoute.permissionClient} detail={screenRoute.detail}
           active={screenActive} offline={!!offline}
@@ -1037,16 +1038,16 @@ function NativeAccount() {
     <ReleaseNotes mode={releaseNotes} rows={releaseRows} previous={releaseBaseline} colors={colors} developer={developer}
       close={()=>openRelease(null)} open={openRelease} back={releaseBack?()=>{setReleaseNotes(releaseBack);setReleaseBack(null);}:()=>openRelease(null)}/>
     {token&&account&&!locked&&!releaseNotes&&
-      <IncomingFileShare key={token} token={token}
+      <IncomingFileShare key={`share-${generation}`} token={token}
         username={account.profile?.username??'Account'}
         onUploaded={()=>setSharedUploadRevision(value=>value+1)}
         colors={colors}/>}
     {showTabs ? <Tabs.Host
-      key={token}
+      key={`tabs-${generation}`}
       tabBarHidden={fullscreenFilePreview}
       colorScheme={dark?'dark':'light'}
       nativeContainerStyle={{backgroundColor:colors.background}}
-      ios={{tabBarTintColor:colors.accent,tabBarMinimizeBehavior:'never'}}
+      ios={{tabBarTintColor:colors.accent,tabBarMinimizeBehavior:Platform.OS==='ios'&&parseInt(Platform.Version,10)>=26?'never':undefined}}
       navStateRequest={{selectedScreenKey:selectedTab,baseProvenance:nativeTabProvenance.current}}
       onTabSelected={({nativeEvent})=>{
         const {selectedScreenKey,provenance,actionOrigin}=nativeEvent;
@@ -1068,7 +1069,6 @@ function NativeAccount() {
       }}}
     >{id==='files'&&account&&token
       ?<NativeFileStack
-      key={token}
       offline={!!offline}
       active={selectedTab==='files'}
       onConnectionLost={()=>openOffline(token)}

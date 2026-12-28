@@ -682,7 +682,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   }
   switch(section) {
     case 'mail-clients':content=<MailClients token={token} colors={colors} username={account.profile?.username}/>;break;
-    case 'items':return <TrackedItems offline={!!offline} accountHost={accountHost} key={token} request={api} colors={colors}/>;
+    case 'items':return <TrackedItems offline={!!offline} accountHost={accountHost} request={api} colors={colors}/>;
     case 'dashboard': {
       const shortcutIcons = {
         profile: ['person-outline', 'blue'],
@@ -707,7 +707,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             uri:account.profile?.avatar??accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},
           }}/>:<View style={styles.heroAvatar}><Ionicons accessible={false} name="person-outline" size={30} color="#3144a5"/></View>}
         </View>
-        <TrackedItems compact openItems={()=>navigate("items")} offline={!!offline} accountHost={accountHost} key={token} request={api} colors={colors}/>
+        <TrackedItems compact openItems={()=>navigate("items")} offline={!!offline} accountHost={accountHost} request={api} colors={colors}/>
         <View style={styles.shortcutGrid}>
           {accountShortcuts().map(({id,label,description})=>{
             const [icon,tint]=shortcutIcons[id];
@@ -792,7 +792,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {selectedKey&&<>{field(accountMessage('pkName','Passkey name'),keyName,setKeyName,{maxLength:64})}{button(accountMessage('pkSaveName','Save name'),()=>run(async()=>{
           await mutate('passkey/rename',{id:selectedKey,name:keyName});setSelectedKey(null);
         },accountMessage('pkRenamed','Passkey renamed.')))}</>}
-        {button(accountMessage('pkAddSecure','Add a passkey in secure browser'),passkeys)}<AccountActivity key={token} token={token} colors={colors}/></>;
+        {button(accountMessage('pkAddSecure','Add a passkey in secure browser'),passkeys)}<AccountActivity token={token} colors={colors}/></>;
       break;}
     case 'apps':
       content=<>{apps.length===0&&paragraph(accountMessage('nfNoAppsYet','No linked apps yet.'))}
@@ -1345,7 +1345,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       </>;
       break;
     case 'support':
-      content=<NativeSupport key={token} token={token} colors={colors} offline={!!offline}/>;
+      content=<NativeSupport token={token} colors={colors} offline={!!offline}/>;
       break;
     case 'admin':
       if(!account.admin){content=paragraph(accountMessage('nfAdminRequired','Administrator access is required.'));break;}
@@ -1804,7 +1804,7 @@ function NativePhotoViewer({offline,thumbnail,downloads,standalone,items,selecte
           :i===index&&isVideo(file.name)?<MediaPlayer key={file.id} id={file.id} name={file.name} token={token}
               allowBackgroundVideo={allowBackgroundVideo}
               onSessionStart={onVideoSessionStart} paused={!!action} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?accountMessage('fiShowControls','Show preview controls'):accountMessage('fiHideControls','Hide preview controls')} onPress={toggleImmersive}><NativePhotoPreview
-      key={token+':'+file.id}
+      key={file.id}
       id={file.id}
       name={file.name}
       token={token}
