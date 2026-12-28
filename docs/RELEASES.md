@@ -212,24 +212,22 @@ The optional **Signed mobile OTA candidates** update-only dispatch is for later 
 
 ### 1.10.0 preview diagnostics
 
-Mobile and desktop expose **Update diagnostics** directly in Settings. Web Settings show the revision served by the current deployment. On compatible browsers, Version history can generate an optional local summary of recent public changelogs. The browser manages its on-device model download. Summaries are cached locally by the source notes' hash.
+Mobile and desktop expose **Update diagnostics** directly in Settings. Web Settings show the revision served by the current deployment. On compatible browsers, Version history can generate an optional local summary of recent public changelogs. The current model selection and cache policy are described below.
 
 The macOS DMG retains the two Finder drop targets and uses white tiles and a minimal drag guide. The editable overlay lives in `apps/desktop/macos/dmg-install-guide.svg`. The usual background generator produces both PNG scales.
 
 For appliance fixture verification, the `verification` target in `deploy/xcenter/photo-runtime.Dockerfile` adds the OpenSSL CLI. Use the complete source checkout so the test-only `packages/protected-storage` import resolves, and put temporary storage on a dedicated test volume. The default `production` target retains the slim runtime.
 
-What's New keeps the previous acknowledged release as the baseline for the current upgrade. The dialog shows up to three changes followed by a one-sentence summary. If any features or fixes are omitted, the heading reads **Highlights** and the dialog gives the remaining count. **Read all changes** opens the complete range from that baseline to the current build. Version history retains all earlier releases. Browser summaries use that same range and split long inputs into batches. The complete notes remain readable without a browser model.
+What's New keeps the previous acknowledged release as the baseline for the current upgrade. The dialog shows up to three highlights with optional on-device summarization. If any features or fixes are omitted, the heading reads **Highlights** and the dialog gives the remaining count. **Read all changes** opens the complete range from that baseline to the current build. Version history retains all earlier releases. Browser summaries use that same range and split long inputs into batches. The complete notes remain readable without a browser model.
 
 Every official desktop installer now embeds enabled OTA trust. Use the protected preview workflow on `testing`; branch-triggered disposable desktop packaging has been retired. Native signing covers the compiled runtime of every device, Simulator, APK and AAB artifact. It signs once per distinct platform and runtime pair. Same-platform variants may reuse a JS export only after their managed source fingerprints match. A build can receive an update when a matching signed candidate is published.
 
 
 ### Summaries across skipped updates
 
-Version history and the full changes view use the same release range since the
-last version the user acknowledged. Web, Electron and native mobile can
-summarize the authored release notes locally without a model or network
-connection. Supported browsers also offer the optional on-device AI summary.
-The full notes remain available for every included release.
+The version history action and automatic What’s New panel share the public notes since the user's previous acknowledgment. The three highlights never limit the model input. `release-summary.ts` processes the features and fixes of each version separately, up to four entries and 1,400 UTF-16 units per call. Split oversized entries without dropping their tails. Process groups one at a time, show progress and keep every generated paragraph. Close the model on completion or interruption. A new cache format matches the chosen language, ordered versions and public text exactly. Only the last complete result is reused.
+
+Web checks for an already installed Summarizer or Prompt API. The Mac app ships a native helper compiled from the same Swift provider as iOS. The system model must support the requested language. An unavailable or failed model leaves the full history and a retry action. There is no remote or prewritten fallback, and no model download on launch. See [measurements and remaining platform coverage](reports/local-ai-2026-12-28.md).
 
 ### AUTHN-346 development diagnostics
 
@@ -252,9 +250,7 @@ This is a **strict parity** check for a paired release. An older valid desktop b
 
 On December 19 the live web revision matched the canonical 1.11.0 export of run 50170856730 attempt 2. The signed desktop feed still offered 1.9.13. The iOS and Android receipts from 50170856377 matched the pinned certificate but neither runtime had a published update. See the queue archive for details. Keep installers paired with their production revision. Recheck parity after the next authorized stable update.
 
-The three highlights in What’s New pick one feature per recent version first, then fill any remaining slots. Full notes keep the original version order. The shared release history remains in English. Mobile, web and desktop localize the 1.13 and 1.14 text, including the combined fallback summary, in the six dashboard languages. Older entries without translations and raw commit descriptions keep their original wording.
-
-Web release summaries use the entire selected range and chosen language as their cache identity. The browser model receives chunks of at most 4,500 UTF-16 units, including when a single release exceeds the budget. The authored fallback stays available without downloading a model on launch.
+The three highlights in What’s New pick one feature per recent version first, then fill any remaining slots. Full notes keep the original version order. The shared release history remains in English. Mobile, web and desktop localize the 1.13 and 1.14 text, including the highlights, in the six dashboard languages. Older entries without translations and raw commit descriptions keep their original wording.
 
 ## Partial production retries
 

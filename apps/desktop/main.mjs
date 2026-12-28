@@ -19,6 +19,7 @@ import {offlineDownloadsURL,openOfflineDashboard} from './web-bundle-offline.mjs
 import {installChromiumDashboard} from './web-bundle-chromium.mjs';
 import {startDashboardWithTrial} from './web-bundle-trial.mjs';
 import {shouldBlockDashboardWorker} from './web-bundle-session.mjs';
+import {createDesktopSummary} from './desktop-summary.mjs';
 import {createDesktopAirPlay} from './desktop-airplay.mjs';
 
 const offlinePage = fileURLToPath(new URL('./offline.html', import.meta.url));
@@ -133,6 +134,12 @@ function validAirPlaySender(event){
     desktopNavigation(contents.getURL())
   );
 }
+
+const summaries=mac?createDesktopSummary({
+  binary:app.isPackaged?join(process.resourcesPath,'xid-summary'):
+    fileURLToPath(new URL('./macos/xid-summary',import.meta.url)),
+  currentWindow:()=>quitting?null:window,
+}):null;
 
 function configureAirPlay(){
   if(!nativeAirPlay)return;
@@ -571,7 +578,7 @@ function createWindow(accountSession,{
   const contents = target.webContents;
 
   if(nativeAirPlay){
-    const stop=()=>nativeAirPlay.stopOwner(contents);
+    const stop=()=>{nativeAirPlay.stopOwner(contents);summaries?.stop(contents);};
 
     contents.on(
       'did-start-navigation',
@@ -896,6 +903,10 @@ else {
     accountSession = session.fromPartition('persist:xcenter-id');
 
     configureAirPlay();
+    if(summaries){
+      ipcMain.handle('xid-summary:generate',summaries.generate);
+      ipcMain.on('xid-summary:cancel',summaries.cancel);
+    }
 
     accountSession.setPermissionCheckHandler(() => false);
     accountSession.setPermissionRequestHandler((contents,permission,finish,details)=>{
@@ -1033,6 +1044,7 @@ else {
       app.quit();
   });
   app.on('before-quit', event => {
+    summaries?.stop(window?.webContents);
     if(quitting)return;
     quitting=true;
     nativeAirPlay?.stopAll();

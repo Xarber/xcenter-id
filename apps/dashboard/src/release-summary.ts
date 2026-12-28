@@ -1,4 +1,5 @@
-import {accountLocale,accountMessage,releaseText} from './account-locale.ts';
+// SPDX-License-Identifier: AGPL-3.0-only
+import {accountLanguage,accountLocale,releaseText} from './account-locale.ts';
 
 type SummaryRelease={
   version:string;
@@ -6,71 +7,134 @@ type SummaryRelease={
   features:readonly (readonly string[])[];
   fixes:readonly string[];
 };
+export type SummaryPlan={language:string;parts:{version:string;notes:string}[]};
+export type SummaryCache={read:()=>Promise<string|null>;write:(value:string)=>Promise<void>};
+export type SummarySession={generate:(notes:string,language:string)=>Promise<string|null>;close:()=>void};
+export type OpenSummarySession=(language:string,signal:AbortSignal)=>Promise<SummarySession|null>;
+export type SummaryOutcome={status:'ready';paragraphs:string[]}|{status:'unavailable'|'failed'};
+export const summaryCacheKey='xid.release-summary.local.v1';
 
-// Use authored release notes as the source on every platform, including
-// devices without an installed model. Retain the full notes separately.
-export function summarizeReleaseRange(releases:readonly SummaryRelease[]){
-  return releases.flatMap(release=>{
-    const features=[...new Set(release.features.map(([,title])=>title?.trim()).filter(Boolean))];
-    const fixes=[...new Set(release.fixes.map(fix=>fix.trim()).filter(Boolean))];
-    if(!features.length&&!fixes.length)return [];
-    return [{version:release.version,title:release.title,
-      features,fixes:fixes.map(fix=>fix.replace(/\.\s+.+$/s,'.'))}];
+// The input bound applies per call, never to the history. Keep short releases
+// together and never split a word (unless the word itself exceeds the bound).
+function splitNote(note:string,limit:number){
+  const sections:string[]=[];
+  while(note.length>limit){
+    let end=note.lastIndexOf(' ',limit);
+    if(end<limit/2)end=/[\uD800-\uDBFF]/.test(note[limit-1])?limit-1:limit;
+    sections.push(note.slice(0,end));
+    note=note.slice(end).trimStart();
+  }
+  if(note)sections.push(note);
+  return sections;
+}
+
+export function summaryPlan(releases:readonly SummaryRelease[],locale=accountLocale()):SummaryPlan {
+  const local=(value:string)=>releaseText(value,locale).trim();
+  const parts:SummaryPlan['parts']=[];
+  for(const release of releases){
+    const changes=[
+      ...release.features.map(([,title,detail])=>[title,detail].filter(Boolean).map(local).join(' — ')),
+      ...release.fixes.map(local),
+    ].filter(Boolean);
+    if(!changes.length&&release.title)changes.push(local(release.title));
+    let notes='';
+    let count=0;
+    const chunks=changes.flatMap(item=>splitNote(item,1400));
+    for(const [index,change] of chunks.entries()){
+      // Prefer 3+2 to 4+1. A lone short fix is especially likely to be
+      // repeated verbatim. Keep a full-size first chunk out of an empty part.
+      const balance=count===3&&chunks.length-index===2;
+      if(count&&(count===4||balance||notes.length+1+change.length>1400)){
+        parts.push({version:release.version,notes});
+        count=0;
+        notes='';
+      }
+      notes+=(count?'\n':'')+change;
+      count++;
+    }
+    if(notes)parts.push({version:release.version,notes});
+  }
+  return {language:accountLanguage(locale),parts};
+}
+
+const languageNames:Record<string,string>={en:'English',it:'Italian',fr:'French',de:'German',es:'Spanish',pt:'Portuguese'};
+export const summaryInstructions=(language:string)=>
+  'In your own words, explain what I can do now in X-Center ID. Include every change and fix. '+
+  'Combine related benefits in one natural sentence of up to 26 words in '+(languageNames[language]??language)+
+  '. Omit headings, introductions, version numbers and lists. Use only facts in the notes.';
+
+function clean(text:unknown){
+  if(typeof text!=='string'||text.length>2200)return '';
+  return text.replace(/^[\s*•-]+/,'').replace(/\s+/g,' ').trim();
+}
+
+function checkActive(signal:AbortSignal){
+  if(signal.aborted)throw new Error('Summary canceled');
+}
+
+// Availability can hang on a browser with a disabled inference service.
+// Resolve each operation at most once and clean up late-created sessions.
+export function withDeadline<T>(promise:Promise<T>,signal:AbortSignal,timeout:number,late?:(result:T)=>void){
+  return new Promise<T>((resolve,reject)=>{
+    let done=false;
+    const finish=()=>{
+      if(done)return false;
+      done=true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort',cancel);
+      return true;
+    };
+    const cancel=()=>{if(finish())reject(new Error('Summary interrupted'));};
+    const timer=setTimeout(cancel,timeout);
+    signal.addEventListener('abort',cancel);
+    if(signal.aborted)cancel();
+    promise.then(result=>{if(finish())resolve(result);else late?.(result);},
+      error=>{if(finish())reject(error);});
   });
 }
 
-export function summaryInput(releases:readonly SummaryRelease[],locale=accountLocale()){
-  const local=(text:string)=>releaseText(text,locale);
-  return releases.map(r=>[r.version,...r.features.map(([,title,detail])=>[title,detail].filter(Boolean).map(local).join(' — ')),...r.fixes.map(local)].join('\n')).join('\n\n');
-}
-export function oneLine(value:string){
-  const line=value.replace(/^[\s*•-]+/,'').replace(/\s+/g,' ').trim();
-  return line.length<=180?line:line.slice(0,177).replace(/\s+\S*$/,'')+'…';
-}
-export function releaseHighlight(releases:readonly SummaryRelease[],locale=accountLocale()){
-  const rows=summarizeReleaseRange(releases);
-  // A single short sentence also covers the intermediate build when users
-  // jump from the last production version. Model input still spans every release.
-  if(rows[0]?.version==='1.15.2')return accountMessage(rows.length>1?'uiRelease152Both':'uiRelease152Short','',locale);
-  if(rows[0]?.version==='1.15.1')return accountMessage(rows.some(row=>row.version==='1.15.0')?'uiRelease151Both':'uiRelease151Short','',locale);
-  if(rows[0]?.version==='1.15.0'){
-    const key=rows.some(row=>row.version==='1.14.0')?'uiRelease15Both':'uiRelease15Short';
-    return accountMessage(key,'',locale);
-  }
-  if(rows[0]?.version==='1.14.0'){
-    const key=rows.some(row=>row.version==='1.13.0')?'uiRelease14Both':'uiRelease14Short';
-    return accountMessage(key,'',locale);
-  }
-  if(rows[0]?.version==='1.13.0')return accountMessage('uiRelease13Short','',locale);
-  const titles=[...new Set(rows.flatMap(r=>r.features.slice(0,1)).concat(rows.flatMap(r=>r.features.slice(1))))];
-  const phrasing:Record<string,string>={
-    'All your items on one map':'see your items on one map',
-    'Plan your calendar':'schedule repeating events',
-    'Keep contacts together':'link contacts to friends',
-    'Internet Accounts':'use one app password for mail, calendars and contacts',
-    'Open your dashboard offline':'browse saved data offline',
-    'Read a summary of your updates':'catch up on skipped updates with summaries',
-    'Files offline':'keep files on your device',
-    'Share several files from iOS':'share several files at once from iOS',
-    'Summaries across updates':'catch up on skipped updates',
-  };
-  if(!titles.length)return oneLine(rows[0]?.fixes[0]||'');
-  const phrases=titles.slice(0,3).map(title=>phrasing[title]??'explore '+title);
-  const last=phrases.pop()!;
-  const sentence=phrases.length?phrases.join(', ')+(phrases.length>1?', and ':' and ')+last:last;
-  return oneLine('You can now '+sentence.replace(/[.!?]+$/,'')+'.');
+function readCache(raw:string|null,plan:SummaryPlan){
+  if(!raw||raw.length>196608)return;
+  try{
+    const cache=JSON.parse(raw);
+    if(cache?.source!=='local-model-v1'||JSON.stringify(cache.plan)!==JSON.stringify(plan)||
+      !Array.isArray(cache.result)||cache.result.length!==plan.parts.length||
+      !cache.result.every((line:unknown)=>clean(line)))return;
+    return cache.result.map(clean) as string[];
+  }catch{return;}
 }
 
-export function summaryBatches(input:string){
-  const batches:string[]=[];
-  let rest=input;
-  while(rest.length>4500){
-    let split=rest.lastIndexOf('\n',4499)+1;
-    if(split<1)split=rest.lastIndexOf(' ',4499)+1;
-    if(split<1)split=/[\uD800-\uDBFF]/.test(rest[4499])?4499:4500;
-    batches.push(rest.slice(0,split));
-    rest=rest.slice(split);
-  }
-  if(rest)batches.push(rest);
-  return batches;
+// One active model context at a time. Never reduce these paragraphs a second
+// time. A final lossy "summary of summaries" was dropping entire versions.
+export async function generateSummary(plan:SummaryPlan,open:OpenSummarySession,cache:SummaryCache,
+  signal:AbortSignal,progress:(done:number)=>void):Promise<SummaryOutcome>{
+  if(!plan.parts.length)return {status:'unavailable'};
+  let session:SummarySession|null=null;
+  try{
+    checkActive(signal);
+    const cached=readCache(await withDeadline(cache.read(),signal,1500).catch(()=>null),plan);
+    checkActive(signal);
+    if(cached)return {status:'ready',paragraphs:cached};
+    session=await withDeadline(open(plan.language,signal),signal,30000,late=>late?.close());
+    checkActive(signal);
+    if(!session)return {status:'unavailable'};
+    const result:string[]=[];
+    for(const {notes} of plan.parts){
+      checkActive(signal);
+      const text=await withDeadline(session.generate(notes,plan.language),signal,180000);
+      checkActive(signal);
+      if(text===null)return {status:'unavailable'};
+      const paragraph=clean(text);
+      if(!paragraph||paragraph===clean(notes))return {status:'failed'};
+      result.push(paragraph);
+      progress(result.length);
+    }
+    checkActive(signal);
+    const value=JSON.stringify({source:'local-model-v1',plan,result});
+    if(value.length<=196608)await withDeadline(cache.write(value),signal,1500).catch(()=>{});
+    checkActive(signal);
+    return {status:'ready',paragraphs:result};
+  }catch{
+    return {status:'failed'};
+  }finally{session?.close();}
 }

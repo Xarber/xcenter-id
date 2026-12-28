@@ -11,7 +11,7 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "prepare:mac": "clang -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount && clang -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon && clang -fobjc-arc -framework AppKit -framework AVKit -framework AVFoundation -framework CoreMedia macos/airplay.m -o macos/xid-airplay",
+    "prepare:mac": "clang -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount && clang -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon && clang -fobjc-arc -framework AppKit -framework AVKit -framework AVFoundation -framework CoreMedia macos/airplay.m -o macos/xid-airplay && bash macos/compile-summary.sh",
     "test": "node --test",
     "package": "electron-builder --publish never",
     "prepare:dashboard": "node prepare-packaged-dashboard.mjs",
@@ -33,6 +33,7 @@
     "icon": "../dashboard/public/authnjs-512.png",
     "files": [
       "main.mjs",
+      "desktop-summary.mjs",
       "finder.mjs",
       "finder-timing.mjs",
       "finder-client.mjs",
@@ -78,6 +79,10 @@
     "artifactName": "X-Center-ID-${version}-${os}-${arch}.${ext}",
     "mac": {
       "extraResources": [
+        {
+          "from": "macos/xid-summary",
+          "to": "xid-summary"
+        },
         {
           "from": "macos/xid-mount",
           "to": "xid-mount"

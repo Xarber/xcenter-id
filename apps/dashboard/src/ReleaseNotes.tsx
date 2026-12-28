@@ -1,12 +1,10 @@
-import {accountMessage,formatAccountMessage,releaseText,accountLanguage,accountLocale} from './account-locale';
-import {requireOptionalNativeModule} from 'expo-modules-core';
-import {useEffect} from 'react';
-import {oneLine,releaseHighlight,summaryInput} from './release-summary';
+import {accountMessage,formatAccountMessage,releaseText} from './account-locale';
+import ReleaseSummary from './ReleaseSummary';
 import NativeActionButton from './NativeActionButton';
 import {Ionicons} from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import {useState} from 'react';
-import {Modal,Pressable,ScrollView,Text,View} from 'react-native';
+import {Image,Modal,Pressable,ScrollView,Text,View,useWindowDimensions} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {announcementCoverage,currentRelease,releaseByVersion,releaseHistory,releaseId,releaseOverview,releaseStatus,releasesSince} from './release-info';
 import technicalNotes from './release-commits.json';
@@ -18,26 +16,13 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
   mode:string|null;rows:string[][];previous:string|null;colors:{panel:string;ink:string;muted:string;accent:string;line:string};
   developer:boolean;close:()=>void;back:()=>void;open:(mode:string)=>void;
 }){
-  const [showSummary,setShowSummary]=useState(false);
   const [copyStatus,setCopyStatus]=useState('');
   const [technicalVersion,setTechnicalVersion]=useState<string|null>(null);
   const latest=mode==='latest';
   const archive=mode==='history';
   const changes=mode==='changes';
   const unseen=releasesSince(previous);
-  const input=unseen.length?'Write the summary in '+accountLanguage(accountLocale())+'.\n'+summaryInput(unseen):'';
-  const [generated,setGenerated]=useState({input:'',line:''});
-  const summary=generated.input===input&&generated.line||releaseHighlight(unseen);
   const coverage=announcementCoverage(previous,rows);
-  useEffect(()=>{
-    if(!input||(!latest&&!showSummary))return;
-    let live=true;
-    const engine=requireOptionalNativeModule('XIDFileDrop');
-    void engine?.releaseHeadline?.(input).then((value:string)=>{
-      if(live&&value)setGenerated({input,line:oneLine(value)});
-    }).catch(()=>{});
-    return ()=>{live=false;};
-  },[input,showSummary,latest]);
   const version=mode;
   const technical=developer&&mode===technicalVersion&&!archive&&!latest;
   const release=latest?currentRelease:releaseByVersion(version??'');
@@ -58,30 +43,32 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
       }} style={{padding:12}}><Ionicons name="copy-outline" size={20} color={colors.accent}/></Pressable>
     </View>;
   }
-  const summaryPanel=summary.length>0&&<View style={{gap:10}}>
-    {button(showSummary?accountMessage('uiHideUpdateSummary',"Hide update summary"):previous?formatAccountMessage('uiSummarizeChangesSinceVersion',{version:previous}):accountMessage('uiShowUpdateSummary',"Show update summary"),()=>setShowSummary(value=>!value))}
-    {showSummary&&<Text style={{color:colors.ink}}>{summary}</Text>}
-  </View>;
+  const summaryPanel=<ReleaseSummary releases={unseen.length?unseen:[currentRelease]} previous={unseen.length?previous:null} colors={colors}/>;
   const title=latest?formatAccountMessage('uiWhatsNewVersion',{version:currentRelease.version}):archive?accountMessage('shVersionHistory',"Version history"):changes?(previous?formatAccountMessage('uiChangesSincePrevious',{version:previous}):formatAccountMessage('uiWhatsNewVersion',{version:currentRelease.version})):release?.version+' · '+releaseText(release?.title??'');
+  const {height,fontScale}=useWindowDimensions();
+  const pinActions=height>=440&&fontScale<=1.4;
+  const actions=latest?<View style={{flexDirection:'row',flexWrap:'wrap',gap:10,justifyContent:'flex-end',
+    ...(pinActions?{paddingHorizontal:20,paddingVertical:12,borderTopWidth:1,borderColor:colors.line}:{})}}>
+    <NativeActionButton colors={colors} label={accountMessage('uiReadAllChanges',"Read all changes")} icon="book-outline" onPress={()=>open('changes')}/>
+    <NativeActionButton colors={colors} label={accountMessage('naDone',"Done")} icon="checkmark" onPress={close}/>
+  </View>:null;
   if(!mode||(!archive&&!changes&&!release)||(technical&&!details))return null;
   return <Modal visible onRequestClose={latest||archive?close:back} presentationStyle={latest?'pageSheet':'fullScreen'}>
     <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
-      <ScrollView contentContainerStyle={{padding:22,gap:16}}>
+      <ScrollView key={mode} contentContainerStyle={{padding:20,gap:16}}>
         <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+          {latest&&<Image source={require('../public/authnjs-512.png')} accessible={false} style={{width:36,height:36,borderRadius:10}}/>}
           <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'800',fontSize:23,flex:1}}>{title}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('uiCloseReleaseNotes',"Close release notes")} onPress={close} style={{padding:12}}>
             <Ionicons name="close" size={22} color={colors.accent}/>
           </Pressable>
         </View>
         {latest?<>
+          <ReleaseSummary compact releases={unseen} previous={previous} colors={colors}/>
           <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{coverage.complete?accountMessage('uiFullChangelog',"Full changelog"):accountMessage('uiHighlights',"Highlights")}</Text>
           {entries(rows)}
           {!coverage.complete&&<Text style={{color:colors.muted}}>{coverage.remaining===1?accountMessage('uiOneReleaseChange',"1 more change is in the full changelog."):formatAccountMessage('uiMoreReleaseChanges',{count:coverage.remaining})}</Text>}
-          {!!summary.length&&<View style={{gap:6,padding:12,borderRadius:12,borderWidth:1,borderColor:colors.line}}>
-          <View style={{flexDirection:'row',alignItems:'center',gap:6}}><Ionicons name="sparkles-outline" size={17} color={colors.accent}/>
-            <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{accountMessage('uiSummaryChangelog',"Summary changelog")}</Text></View>
-          <Text style={{color:colors.muted}}>{summary}</Text>
-        </View>}{button(accountMessage('uiReadAllChanges',"Read all changes"),()=>open('changes'))}{button(accountMessage('naDone',"Done"),close)}</>:
+          {!pinActions&&actions}</>:
           changes?<>{button(accountMessage('shBack',"Back"),back)}{summaryPanel}{unseen.map(item=><View key={releaseId(item)} style={{gap:10}}>
             <Text accessibilityRole="header" style={{color:colors.ink,fontSize:18,fontWeight:'700'}}>{item.version} · {releaseText(item.title)}</Text>
             {entries(item.features)}
@@ -110,6 +97,7 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
             </>}
           </>}
       </ScrollView>
+      {pinActions&&actions}
     </SafeAreaView>
   </Modal>;
 }

@@ -1,6 +1,3 @@
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
 import UserNotifications
 import ExpoModulesCore
 import UIKit
@@ -10,20 +7,8 @@ public class XIDFileDropModule: Module {
   public func definition() -> ModuleDefinition {
     Name("XIDFileDrop")
 
-    AsyncFunction("releaseHeadline") { (notes: String) async throws -> String in
-      #if canImport(FoundationModels)
-      if #available(iOS 26.0, *), case .available = SystemLanguageModel.default.availability {
-        let session = LanguageModelSession(instructions: "Summarize only these release notes in one short line. Prioritize the most important features across all versions. No bullets.")
-        var input = notes
-        if input.count > 4800 {
-          let lines = notes.split(separator: "\n")
-          input = lines.map { String($0.prefix(max(1, 4600 / max(1, lines.count)))) }.joined(separator: "\n")
-        }
-        let response = try await session.respond(to: input)
-        return response.content
-      }
-      #endif
-      return ""
+    AsyncFunction("releaseSummary") { (notes: String, language: String) async throws -> String? in
+      try await ReleaseSummary.generate(notes, language: language)
     }
 
     AsyncFunction("scheduleItemAlerts") { (endpoint: String, ticket: String) in
