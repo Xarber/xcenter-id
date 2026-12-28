@@ -106,3 +106,7 @@ Several macOS writes may have reserved their destinations before the first file 
 The WebDAV handler updates the expected revision only for sibling creates already pending on that mount, only if the before value matches their original folder and only for this known transition. Commit still requires the live folder ID, revision, kind, secure scope, file revision, authorization and lock. The server independently checks grants, quota and bytes. A concurrent rename, manual conversion, unrelated update or mixed format remains an error. Third-party APIs do not receive the receipt.
 
 The loopback `finder-smoke.mjs` check imports a renamed archive with a favorite, creates a Music library, writes three concurrent MP3s with no ID3 tags and checks every digest through the real volume and the API. It polls for the approved listing after verifying a locked directory starts empty. PIN approval uses a fixture. No desktop user state is involved.
+
+### Finder upload completion
+
+The local WebDAV bridge reserves at most four receiving paths. It now acknowledges each PUT after releasing its temporary upload file, disk reservation and receiver slot. A slow disk close stays outside the serialized mutation queue, so unrelated reads and writes can continue. Finder can start an AppleDouble metadata write as soon as the preceding file succeeds. The metadata remains local. Run `node --test finder-concurrency.test.mjs finder-upload.test.mjs` in `apps/desktop` to exercise delayed closes, lock changes, revoked access, interrupted transfers and library uploads.

@@ -1,6 +1,6 @@
 # Active tasks
 
-Updated 27 December 2026 on `testing`. [Full ledger and original requests](TASKS_ARCHIVE.md) preserves order, acceptance criteria, history and superseded decisions. Append dated evidence to the ledger. [Previous report](reports/queue-2026-12-25.md). A successful source check does not imply installed or production acceptance.
+Updated 28 December 2026 on `testing`. [Full ledger and original requests](TASKS_ARCHIVE.md) preserves order, acceptance criteria, history and superseded decisions. Append dated evidence to the ledger. [Previous report](reports/queue-2026-12-25.md). A successful source check does not imply installed or production acceptance.
 
 ## Production and builds · 27 December 2026
 
@@ -64,4 +64,4 @@ See the [25 December queue review](reports/queue-2026-12-25.md) for appliance re
 
 **AUTHN-374 · Implemented · 27 December.** [High traffic and interface refinement](reports/traffic-2026-12-27.md) through `1e33f12`, deployed and publicly verified as `9934995`. [Desktop](https://github.com/Xarber/xcenter-id/actions/runs/52097000088) and [mobile](https://github.com/Xarber/xcenter-id/actions/runs/52097036198) are testing builds from the same commit. Next check each installer and use build 72 to test real device navigation, album scrolling, contacts and offline restoration. Follow up on temporary WebKit key storage under AUTHN-369.
 
-**Checkpoint · AUTHN-374.** Stopped at the requested 35% weekly remaining on 27 December. The weekly reset was shown as 2 January 2027, 22:38 UTC. No separate five-hour meter was exposed. Production is verified. Windows and Linux passed, Android was building and all four Apple jobs were queued at handoff. On user resumption, check build 72 results first, then compare the first and repeat 128-reader bursts with identical file metadata coverage as detailed in the report. No additional build or promotion requested at this checkpoint.
+**AUTHN-375 · In Progress · 28 December.** Resume all unblocked tasks and continue interface and capacity work. Build 72 has five installer artifacts (iOS Simulator, APK, AAB, Windows and Linux). iOS device and Intel Mac jobs were cancelled. [Apple Silicon](https://github.com/Xarber/xcenter-id/actions/runs/52097000088/job/161089279542) failed the Finder upload test with 503 on a metadata write. Resolve this first. Compare first and repeat 128-reader bursts with matched metadata, verify installed/offline paths, replace preset summaries under AUTHN-348 / 353 and check responsive interactions. Track hardware and independent review requirements separately. Checkpoint at 60% weekly remaining after reset.
