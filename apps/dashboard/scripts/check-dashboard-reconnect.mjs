@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Start a local Expo web dev server on port 8137 before running this check.
 // Only serves a loopback fixture in a disposable browser profile.
-import {spawn} from 'node:child_process';
+import {spawn,execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -292,19 +294,40 @@ const server=createServer(async(req,res)=>{
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const profile=await mkdtemp(join(tmpdir(),'xid-reconnect-'));
-const chrome=spawn(process.env.CHROME_BIN??(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome'),
-  ['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+profile,
-    'http://127.0.0.1:'+server.address().port+'/files?folder=12345678-1234-4234-8234-123456789012'],{stdio:'ignore'});
-chrome.once('error',result.reject);
-const timer=setTimeout(()=>result.reject(Error('Browser timeout')),55000);
+const store=process.argv.find(arg=>arg.startsWith('--webkit='))?.slice(9);
+if(store!==undefined&&!['isolated','temporary'].includes(store))throw Error('Use --webkit=temporary or --webkit=isolated');
+const testID=store==='isolated'?randomUUID():undefined;
+const label=store?'WebKit ('+store+')':'Chrome';
+const pageURL='http://127.0.0.1:'+server.address().port+'/files?folder=12345678-1234-4234-8234-123456789012';
+const swift=['swift','-module-cache-path',process.env.SWIFT_MODULECACHE_PATH||join(profile,'modules'),
+    fileURLToPath(new URL('./reconnect-webkit.swift',import.meta.url))];
+const browser=store?spawn('xcrun',[...swift,pageURL,testID??'temporary'],
+  {stdio:['pipe','inherit','inherit']}):
+  spawn(process.env.CHROME_BIN??(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome'),
+    ['--headless','--no-first-run','--disable-background-networking','--use-mock-keychain','--user-data-dir='+profile,pageURL],{stdio:'ignore'});
+browser.once('error',result.reject);
+browser.once('exit',code=>result.reject(Error(label+' quit before returning a result ('+code+')')));
+browser.stdin?.on('error',result.reject);
+const timer=setTimeout(()=>result.reject(Error(label+' timeout')),store?190000:55000);
 try{
   await result.promise;
-  console.log('Chrome passed mounted dashboard bulk download, offline photo paging, cold start, reconnect, custom mailbox, sidebar navigation and offline calendar, contact, reminder and mail draft replay after restart.');
 }finally{
   clearTimeout(timer);
-  chrome.kill();
+  if(store)browser.stdin.end('q');
+  else browser.kill();
   server.close();
   server.closeAllConnections();
-  if(chrome.exitCode===null&&chrome.pid)await once(chrome,'exit');
-  await rm(profile,{recursive:true,force:true,maxRetries:3});
+  const exitTimer=setTimeout(()=>browser.kill(),12000);
+  try{
+    if(browser.exitCode===null&&!browser.signalCode&&browser.pid)await once(browser,'exit');
+  }finally{
+    clearTimeout(exitTimer);
+    try{
+      if(testID&&browser.pid)execFileSync('xcrun',[...swift,'--cleanup',testID],{timeout:20000,stdio:'inherit'});
+    }finally{
+      await rm(profile,{recursive:true,force:true,maxRetries:3});
+    }
+  }
 }
+if(store&&browser.exitCode!==0)throw Error('Isolated WebKit session did not shut down cleanly');
+console.log(label+' passed mounted dashboard bulk download, offline photo paging, cold start, reconnect, custom mailbox, sidebar navigation and offline calendar, contact, reminder and mail draft replay after restart.');
