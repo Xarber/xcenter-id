@@ -24,7 +24,7 @@ const privateRead=path=>{
 function check(db){
   requireMatch(db.prepare('PRAGMA integrity_check').get()?.integrity_check==='ok');
   requireMatch(!db.prepare('PRAGMA foreign_key_check').get());
-  checkAppContainerUsage(db);
+  checkAppContainerUsage(db,{legacy:true});
   checkReaderPages(db);
   requireMatch(!db.prepare(`SELECT 1 FROM app_readers a LEFT JOIN app_records r USING(client,owner,collection,id)
     WHERE r.id IS NULL OR NOT EXISTS(SELECT 1 FROM json_each(r.readers) WHERE value=a.reader) LIMIT 1`).get());

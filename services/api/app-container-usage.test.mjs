@@ -68,3 +68,45 @@ test('integrity checks notice extra rows, missing totals and missing triggers, r
   fileUsage(db);
   checkAppContainerUsage(db);
 });
+
+test('reading totals backfill, move, prune and roll back per item without scanning history',async t=>{
+  const {db}=fixture(t);
+  const {openTracking}=await import('./tracked-items.mjs');
+  const open=()=>openTracking({db,key:Buffer.alloc(32,3)});
+  db.exec(`CREATE TABLE tracked_history(owner TEXT,client TEXT,item TEXT,revision INTEGER,payload BLOB,
+    PRIMARY KEY(owner,item,revision)) STRICT;
+    INSERT INTO tracked_history VALUES
+      ('u','a','bag',1,zeroblob(4)),('u','a','bag',2,zeroblob(8)),('u','b','keys',1,zeroblob(16)),
+      ('v','a','bag',1,zeroblob(2));`);
+  checkAppContainerUsage(db,{legacy:true});
+  const tracker=open();
+  const totals=(account='u')=>Object.fromEntries(tracker.totals(account).map(r=>[r.client,r.bytes]));
+  assert.deepEqual(totals(),{a:12,b:16});
+  assert.deepEqual(totals('v'),{a:2});
+  const count=()=>db.prepare('SELECT count(*) n FROM tracked_history_usage').get().n;
+  assert.equal(count(),3);
+  const run=sql=>{db.exec(sql);checkAppContainerUsage(db);};
+  run(`INSERT INTO tracked_photos VALUES('u','b','keys',zeroblob(256));
+    INSERT INTO tracked_history VALUES('u','a','keys2',1,zeroblob(8));`);
+  assert.equal(count(),4);
+  assert.deepEqual(totals(),{a:20,b:272});
+  run("BEGIN; UPDATE tracked_history SET owner='w',client='c',item='k',payload=zeroblob(42) WHERE item='keys2'");
+  assert.deepEqual(totals('w'),{c:42});
+  assert.deepEqual(totals(),{a:12,b:272});
+  run("ROLLBACK; DELETE FROM tracked_history WHERE owner='u' AND item='bag' AND revision=1");
+  assert.deepEqual(totals(),{a:16,b:272});
+  assert.deepEqual(totals('w'),{});
+  run("INSERT OR REPLACE INTO tracked_photos VALUES('u','b','keys',zeroblob(64))");
+  assert.deepEqual(totals(),{a:16,b:80});
+  tracker.remove('u','a');
+  assert.deepEqual(totals(),{b:80});
+  assert.deepEqual(totals('v'),{a:2});
+  db.exec('DROP TRIGGER tracked_history_usage_insert');
+  assert.throws(()=>checkAppContainerUsage(db,{legacy:true}),/tracked_history/);
+  open();
+  checkAppContainerUsage(db);
+  assert.equal(count(),2);
+  run("DELETE FROM tracked_history WHERE owner='u'; DELETE FROM tracked_photos WHERE owner='u'");
+  assert.deepEqual(totals(),{});
+  assert.equal(count(),1);
+});

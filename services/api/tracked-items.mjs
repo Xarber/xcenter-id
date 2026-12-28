@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {trackingUsage} from './app-container-usage.mjs';
 import {itemPush} from './item-push.mjs';
 import {createHash,createCipheriv,createDecipheriv,hkdfSync,randomBytes,randomUUID} from 'node:crypto';
 
@@ -59,6 +60,7 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
     CREATE TABLE IF NOT EXISTS tracked_alerts(owner TEXT,item TEXT,low INTEGER,mode TEXT,until_ms INTEGER,left_count INTEGER,seen INTEGER,
       PRIMARY KEY(owner,item)) STRICT;
   `);
+  const summary=trackingUsage(db);
   const push=itemPush(db,key);
   const q=sql=>db.prepare(sql);
   const secret=hkdfSync('sha256',key,'','xid.tracking.v1',32);
@@ -87,7 +89,8 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
     const encrypted=Buffer.concat([cipher.update(bytes),cipher.final()]);
     return Buffer.concat([iv,cipher.getAuthTag(),encrypted]);
   }
-  const latest=(owner,id)=>q('SELECT * FROM tracked_history WHERE owner=? AND item=? ORDER BY revision DESC LIMIT 1').get(owner,id);
+  const currentReading=db.prepare('SELECT * FROM tracked_history WHERE owner=? AND item=? ORDER BY revision DESC LIMIT 1');
+  const latest=(owner,id)=>currentReading.get(owner,id);
   const peers=owner=>friends?.list(owner)??[];
   function drop(owner,item){
     for(const table of ['tracked_history','tracked_shares','tracked_photos'])q('DELETE FROM '+table+' WHERE owner=? AND item=?').run(owner,item);
@@ -101,10 +104,7 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
         if(sent)q('UPDATE account_alerts SET pending=0 WHERE owner=? AND kind=? AND pending=?').run(owner,kind,alert);
       }).catch(()=>{});
     },
-    totals:owner=>q(`SELECT client,sum(size) AS bytes FROM (
-      SELECT client,length(payload) AS size FROM tracked_history WHERE owner=?
-      UNION ALL SELECT client,length(payload) AS size FROM tracked_photos WHERE owner=?
-    ) GROUP BY client`).all(owner,owner),
+    totals:summary.totals,
     remove(owner,client){
       for(const row of q('SELECT DISTINCT item,client FROM tracked_history WHERE owner=?').all(owner))
         if(!client||client===row.client)drop(owner,row.item);
@@ -129,7 +129,11 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
         check(typeof input.ticket==='string'&&input.ticket.length===43,401);
         const binding=q('SELECT * FROM tracked_poll WHERE ticket=?').get(digest(input.ticket));
         check(binding&&accounts.sessionActive(binding.owner,binding.session),401);
-        const pending=q('SELECT a.item,max(h.revision) AS latest FROM tracked_alerts a JOIN tracked_history h ON h.owner=a.owner AND h.item=a.item WHERE a.owner=? AND h.revision>a.seen GROUP BY a.item').all(binding.owner);
+        const pending=q(`SELECT item,latest FROM (
+          SELECT a.item,a.seen,(SELECT max(revision) FROM tracked_history h
+            WHERE h.owner=a.owner AND h.item=a.item) AS latest
+          FROM tracked_alerts a WHERE a.owner=?
+        ) WHERE latest>seen`).all(binding.owner);
         for(const row of pending)q('UPDATE tracked_alerts SET seen=? WHERE owner=? AND item=?').run(row.latest,binding.owner,row.item);
         const events=q('UPDATE account_alerts SET pending=0 WHERE owner=? AND pending>0').run(binding.owner);
         return answer(200,{pending:pending.length>0||events.changes>0});
@@ -151,17 +155,20 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
       const id=write?input.id:url.searchParams.get('id');
       const now=Date.now();
       if(!write&&!id){
-        const rows=q('SELECT item,client,max(revision) AS revision FROM tracked_history WHERE owner=? GROUP BY item').all(owner);
-        const items=rows.filter(r=>can(r.client)).map(r=>{
+        // Recheck the real row for authorization. The derived index only
+        // selects candidate item IDs. Keep this synchronous with decoding.
+        const items=[];
+        for(const r of summary.items(owner)){
           const current=latest(owner,r.item);
+          if(!current||!can(current.client))continue;
           const item=decode(current);
           if(first){
             item.photo=photo(current);
             item.alerts=q('SELECT low,mode,until_ms,left_count,seen FROM tracked_alerts WHERE owner=? AND item=?').get(owner,r.item);
             item.sharedWith=q('SELECT relation FROM tracked_shares WHERE owner=? AND item=?').all(owner,r.item).map(v=>v.relation);
           }
-          return item;
-        });
+          items.push(item);
+        }
         if(!first)return answer(200,{items});
         const people=peers(owner);
         for(const share of q('SELECT * FROM tracked_shares WHERE friend=?').all(owner)){

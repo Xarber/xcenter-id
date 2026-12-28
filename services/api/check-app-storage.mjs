@@ -11,5 +11,5 @@ try{
   checkAppContainerUsage(db);
   checkReaderPages(db);
   db.exec('COMMIT');
-  console.log('Verified record quotas, file quotas and ordered sharing against source rows.');
+  console.log('Verified record quotas, file quotas, tracked history and ordered sharing against source rows.');
 }finally{db.close();}
