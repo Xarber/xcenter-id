@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {createContext,useContext,useLayoutEffect,useRef,useState,type ComponentRef,type ReactNode} from 'react';
-import {Pressable,View,useWindowDimensions,type PressableProps,type ViewProps} from 'react-native';
+import {Pressable,View,useWindowDimensions,type PressableProps,type ViewProps,type ScrollView} from 'react-native';
 import {previewWindow} from './preview-window';
 
-export const FileScrollListeners=createContext<Set<()=>void>|null>(null);
+export const FileScrollListeners=createContext<{
+  listeners:Set<()=>void>;
+  content:()=>ReturnType<ComponentRef<typeof ScrollView>['getInnerViewRef']>;
+  offset:number;
+}|null>(null);
 const Group=createContext<ReturnType<typeof previewWindow>|null>(null);
 const Visible=createContext(true);
 
-export function NativePreviewGroup({children,...props}:ViewProps){
+export function NativePreviewGroup({children,onLayout,...props}:ViewProps){
   const scroll=useContext(FileScrollListeners);
   const ref=useRef<ComponentRef<typeof View>>(null);
   const [window]=useState(previewWindow);
@@ -15,28 +19,34 @@ export function NativePreviewGroup({children,...props}:ViewProps){
   useLayoutEffect(()=>{
     if(!scroll)return;
     let mounted=true,frame:number|undefined,issued=0,applied=0;
+    // A native push can leave measureInWindow one whole screen too low.
+    // Stay in scroll content coordinates through pushes and tab restores.
     function request(){
       if(frame!==undefined)return;
       frame=requestAnimationFrame(()=>{
         frame=undefined;
         const id=++issued;
-        ref.current?.measureInWindow((_left,top,w)=>{
+        const apply=(_left:number,top:number,w:number)=>{
           if(!mounted||id<applied||!w)return;
           applied=id;
           window.show(top,height);
-        });
+        };
+        const target=scroll?.content();
+        const fallback=()=>ref.current?.measureInWindow(apply);
+        if(!target)return fallback();
+        ref.current?.measureLayout(target,(left,y,w)=>apply(left,y-(scroll?.offset??0),w),fallback);
       });
     }
-    scroll.add(request);
+    scroll.listeners.add(request);
     request();
     return ()=>{
       mounted=false;
-      scroll.delete(request);
+      scroll.listeners.delete(request);
       if(frame!==undefined)cancelAnimationFrame(frame);
     };
   },[scroll,window,width,height]);
   return <Group.Provider value={scroll?window:null}>
-    <View {...props} ref={ref} collapsable={false} onLayout={()=>scroll?.forEach(request=>request())}>{children}</View>
+    <View {...props} ref={ref} collapsable={false} onLayout={event=>{onLayout?.(event);scroll?.listeners.forEach(request=>request());}}>{children}</View>
   </Group.Provider>;
 }
 

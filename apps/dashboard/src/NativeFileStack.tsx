@@ -787,7 +787,12 @@ function FileScreenSurface({
   children:ReactNode;
 }){
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
-  const [listeners]=useState(()=>new Set<()=>void>());
+  const [viewportState]=useState(()=>({
+    listeners:new Set<()=>void>(),
+    offset:0,
+    content:()=>scroll.current?.getInnerViewRef()??null
+  }));
+  const {listeners}=viewportState;
   const notify=()=>listeners.forEach(callback=>callback());
   useEffect(()=>{if(active)listeners.forEach(callback=>callback());},[active,listeners]);
   const pendingScroll=useRef(fileView?.get(folder)?.scroll??0);
@@ -811,7 +816,7 @@ function FileScreenSurface({
   }
 
   // Ordinary folder browsing retains its original scrolling.
-  return <FileScrollListeners.Provider value={listeners}><ScrollView
+  return <FileScrollListeners.Provider value={viewportState}><ScrollView
     ref={scroll}
     style={{flex:1,minHeight:0}}
     contentInsetAdjustmentBehavior="automatic"
@@ -826,6 +831,7 @@ function FileScreenSurface({
       pendingScroll.current=0;
     }}
     onScroll={event=>{
+      viewportState.offset=event.nativeEvent.contentOffset.y;
       notify();
       if(active&&!pendingScroll.current)fileView?.update(folder,{scroll:Math.max(0,event.nativeEvent.contentOffset.y)});
     }}

@@ -1,3 +1,4 @@
+import {photoTileEdge} from './preview-window';
 import {NativePreviewGroup, NativePreviewButton, NearScreen} from './NativePreviewGroup';
 import {uploadOfficeCopy,type SaveOfficeCopy} from './office-copy';
 import {visibleFiles,viewerQueue} from './photo-queue';
@@ -144,6 +145,10 @@ function MailScreen({colors,close,children}:{colors:Theme;close:()=>void;childre
 export default function NativeSections({ section,token,account,colors,reload,expired,passkeys,navigate,permissionClient,fileNavigation,detail,active=true,offline=false,openDetail,closeDetail }:NativeSectionsProps) {
   const showDialog=useDialog();
   const compactFiles=useWindowDimensions().width<650;
+  const [tileWidth,setTileWidth]=useState(0);
+  const photoEdge=photoTileEdge(tileWidth,compactFiles);
+  const gridProps={onLayout:({nativeEvent}:{nativeEvent:{layout:{width:number}}})=>setTileWidth(nativeEvent.layout.width),
+    style:{flexDirection:'row' as const,flexWrap:'wrap' as const,gap:3,marginTop:8}};
   const editingProfile=!account.profile||detail?.kind==='profile-edit';
   const mailId=detail?.kind==='mail-message'?detail.id:null;
   const supportId=detail?.kind==='admin-support'?detail.id:null;
@@ -1217,17 +1222,17 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {!row.finishing&&icon(accountMessage('fiCancelUpload','Cancel upload of {name}').replace('{name}',row.name),'close-outline',()=>transfers.cancel(row.key))}
           </View>;
         })}
-        {offline&&photoLibrary&&<NativePreviewGroup style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>
+        {offline&&photoLibrary&&<NativePreviewGroup {...gridProps}>
           {photoItems.map(item=><NativePreviewButton key={item.id} disabled={!downloads.available(item)}
             accessibilityLabel={item.name} accessibilityRole="button" onPress={()=>openLocal(item)}
-            style={{width:compactFiles?'24%':110,aspectRatio:1,alignItems:'center',justifyContent:'center',overflow:'hidden',
+            style={{width:photoEdge,height:photoEdge,alignItems:'center',justifyContent:'center',overflow:'hidden',
               borderRadius:5,backgroundColor:colors.panel,opacity:downloads.available(item)?1:0.55}}>
             <NearScreen>{active&&fileNavigation.active&&savedThumbnail(item)}</NearScreen>
             {item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4}}/>}
             <DownloadMark saved={downloads.available(item)} color="white" overlay/>
           </NativePreviewButton>)}
         </NativePreviewGroup>}
-        {!offline&&photoLibrary&&<NativePreviewGroup style={{flexDirection:'row',flexWrap:'wrap',gap:3}}>{photoItems.map(item=><NativePreviewButton key={item.id} accessibilityRole="button" accessibilityLabel={accountMessage('fiViewName','View {name}').replace('{name}',item.name)} accessibilityState={{selected:selection.selection?.has(item.id)}} disabled={selection.working} {...menuProps(item,false)} onPress={()=>selection.selection?selection.toggle(item.id):setSelectedPhoto(item.id)} style={{width:compactFiles?'24%':110,aspectRatio:1,backgroundColor:colors.panel,borderRadius:8}}><NearScreen>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} name={item.name} token={token} color={colors.accent}/>}</NearScreen><DownloadMark saved={downloads.available(item)} progress={downloads.progress?.id===item.id?downloads.progress:undefined} color="white" overlay/>{selection.selection&&<View style={{position:'absolute',top:5,right:5,backgroundColor:colors.panel,borderRadius:12}}>{mark(item.id)}</View>}{item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4,textShadowOffset:{width:0,height:1}}}/>}</NativePreviewButton>)}</NativePreviewGroup>}
+        {!offline&&photoLibrary&&<NativePreviewGroup {...gridProps}>{photoItems.map(item=><NativePreviewButton key={item.id} accessibilityRole="button" accessibilityLabel={accountMessage('fiViewName','View {name}').replace('{name}',item.name)} accessibilityState={{selected:selection.selection?.has(item.id)}} disabled={selection.working} {...menuProps(item,false)} onPress={()=>selection.selection?selection.toggle(item.id):setSelectedPhoto(item.id)} style={{width:photoEdge,height:photoEdge,backgroundColor:colors.panel,borderRadius:8}}><NearScreen>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} name={item.name} token={token} color={colors.accent}/>}</NearScreen><DownloadMark saved={downloads.available(item)} progress={downloads.progress?.id===item.id?downloads.progress:undefined} color="white" overlay/>{selection.selection&&<View style={{position:'absolute',top:5,right:5,backgroundColor:colors.panel,borderRadius:12}}>{mark(item.id)}</View>}{item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4,textShadowOffset:{width:0,height:1}}}/>}</NativePreviewButton>)}</NativePreviewGroup>}
         {photoLibrary&&favoritesOnly&&!photoItems.length&&paragraph(accountMessage('fiNoFavoritePhotos','No favorite photos.'))}
         {thumbnailAction&&<Modal visible={active} onRequestClose={()=>setThumbnailAction(null)} presentationStyle="pageSheet">
           <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:12}}>

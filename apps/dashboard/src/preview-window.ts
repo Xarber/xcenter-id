@@ -40,3 +40,11 @@ export function previewWindow(){
   }
   return {show,watch};
 }
+
+// Reserve the whole tile before loading its image. Empty, percentage-width
+// pressables in a wrapping Yoga row can otherwise report a height of zero.
+export function photoTileEdge(width:number,compact:boolean){
+  if(!Number.isFinite(width)||width<=0)return compact?72:110;
+  const columns=compact?Math.max(1,Math.min(4,Math.floor((width+3)/47))):Math.max(1,Math.round((width+3)/113));
+  return Math.max(1,Math.floor((width-3*(columns-1))/columns));
+}
