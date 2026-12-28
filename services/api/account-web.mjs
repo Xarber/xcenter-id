@@ -328,6 +328,8 @@ const consentApi = provider && store ? createApiHandler({
 const oidcRoutes = /^\/(?:\.well-known\/openid-configuration|auth(?:\/[^/]+)?|device(?:\/[A-Za-z0-9_-]+)?|token|jwks|me|session\/end(?:\/[^/]+)?)$/;
 const serveDashboard=createDashboardAssets(root);
 
+const admitAccountPreview=minuteBudget({perSource:180,sources:4096});
+const admitAccountApply=minuteBudget({perSource:96,sources:4096});
 const admitDeviceVerification=minuteBudget({perSource:16,sources:2048});
 const developerLookupAttempts=new Map();
 const appFriendRoutes=provider&&friends&&createAppFriendRoutes({
@@ -467,6 +469,16 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
   }
   if(path==='/v1/peers'||path.startsWith('/v1/peers/')){
     void peerSignaling(req,res,target).catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});res.end();});
+    return;
+  }
+  if(path==='/account/sign-in-apply'&&provider?.applyAccount){
+    if(!admitAccountApply(sourceAddress(req)))return res.writeHead(429,{'Cache-Control':'no-store','Retry-After':'60'}).end();
+    void provider.applyAccount(req,res).catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});res.end();});
+    return;
+  }
+  if(path==='/account/sign-in-preview'&&provider?.overview){
+    if(!admitAccountPreview(sourceAddress(req)))return res.writeHead(429,{'Cache-Control':'no-store','Retry-After':'60'}).end();
+    void provider.overview(req,res,target).catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});res.end();});
     return;
   }
   if(path==='/account/sign-in-groups'||path==='/account/developer/sign-in-groups'){

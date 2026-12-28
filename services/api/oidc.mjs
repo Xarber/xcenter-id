@@ -1,3 +1,4 @@
+import {overviewSignIn} from './overview-sign-in.mjs';
 import {signInGroup,disclosure,rememberedAccount} from './shared-sign-in.mjs';
 import {mailboxHost,maskedHost} from './service-domains.mjs';
 import {appEmailPolicy,emailRestrictionLabels,permitsAppEmail} from './app-email-policy.mjs';
@@ -308,6 +309,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
   }
   const provider = new Provider(issuer, {
     clients, adapter: Adapter, jwks: configuration.jwks,
+    extraParams:['xid_choice','xid_preview'],
     cookies: { keys: configuration.cookieKeys, short: { secure: true, httpOnly: true, sameSite: 'lax' },
       long: { secure: true, httpOnly: true, sameSite: 'lax' } },
     claims: scopeClaims, scopes: ['openid','profile','email','age_range','app_data','friends','offline_access',...fileScopes,...trustedScopes], subjectTypes: ['pairwise','public'],
@@ -409,6 +411,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     },
     async findAccount(ctx, owner, source) {
       const client=source?.clientId??ctx.oidc.client?.clientId;
+      if(source&&ctx.oidc.entities.AuthorizationCode===source&&!await overview.validRedemption(source))return undefined;
       if(client&&(!knownClient(client)||source&&!canUse(owner,client)||(source?.grantId&&!accounts.grantAllowed(owner,client,source.grantId))))return undefined;
       const person = accounts.identity(owner);
       if (!person) return undefined;
@@ -449,6 +452,31 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
   provider.proxy = true;
   provider.use(cancellationReturn);
   const bind=(...parts)=>createHmac('sha256',storageKey).update(JSON.stringify(parts)).digest('base64url');
+  async function validSource(owner,choice){
+    const source=await connectedGrant(owner,choice.client);
+    if(!source||source.linked!==choice.grantId)return false;
+    const sourceBrand=registry.brand(choice.client);
+    return !requiresEmail(sourceBrand)||(source.grant.getOIDCScope().split(' ').includes('email')&&
+      !!await grantedEmail(owner,accounts.identity(owner),source.linked,sourceBrand));
+  }
+  async function canResume(owner,client,grantId,scope){
+    const requested=new Set(scope.split(' '));
+    if(!requested.has('openid')||trustedScopes.some(s=>requested.has(s)))return false;
+    const link=await connectedGrant(owner,client);
+    if(!link||link.linked!==grantId)return false;
+    const granted=new Set(link.grant.getOIDCScope().split(' '));
+    if([...requested].some(s=>!granted.has(s)||s!=='openid'&&!accountPermissions.includes(s)))return false;
+    const brand=registry.brand(client),person=accounts.identity(owner);
+    if(!brand||brand.local||!person||brand.requiresAgeRange&&(!requested.has('age_range')||!person.ageRange))return false;
+    if(requiresEmail(brand)&&!requested.has('email')||
+        requested.has('email')&&!await grantedEmail(owner,person,grantId,brand))return false;
+    if(requested.has('app_data')&&(applicationData?.requestsForOwner(owner,client)??[]).some(item=>!item.enabled))return false;
+    return accounts.linkedGrant(owner,client)===grantId&&accounts.grantAllowed(owner,client,grantId)&&canUse(owner,client);
+  }
+  const overview=overviewSignIn({issuer,accounts,registry,provider,validSource,canResume});
+  provider.on('grant.success',ctx=>{
+    try{overview.exchanged(ctx);}catch{console.warn('signin_preview_unavailable');}
+  });
   // Write a preference only after this issuer actually issues a code. A QR
   // approval (including app-only) must never enroll the initiating computer.
   provider.on('authorization.success',(ctx,out)=>{
@@ -459,8 +487,10 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       const client=ctx.oidc.client.clientId;
       const group=signInGroup(registry,accounts,client,active?.owner);
       if(group?.enabled&&consent.rememberGroup===bind('group-save',active.hash,client,consent.grantId,group)&&
-          accounts.linkedGrant(active.owner,client)===consent.grantId)
+          accounts.linkedGrant(active.owner,client)===consent.grantId){
         accounts.signInGroups.remember(active.hash,group,client,consent.grantId);
+        if(ctx.oidc.params.xid_preview==='1')overview.issuedCode(out.code,active,client,group,consent.grantId);
+      }
     }catch{console.warn('signin_preference_unavailable');}
   });
   const sandboxEvents=new Map();
@@ -568,7 +598,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const groupPanel=view=>view?`<section class="context signin-group" aria-label="Shared sign-in">
       <strong>${glyph('link')}${escape(view.name)} sign-in group</strong>
       ${view.apps.length?'<p>Other apps in this group</p><ul>'+view.apps.map(app=>'<li><details><summary class="group-icon" aria-label="'+escape(app.name)+'">'+(app.iconUrl?'<img alt="" src="'+escape(app.iconUrl)+'">':glyph('records'))+'<span>'+escape(app.name)+'</span></summary></details></li>').join('')+'</ul>':''}
-      <p>${view.enabled?'You can use the same account in these apps.':'Shared sign-in is off for this group.'}
+      <p>${view.enabled?'These apps can suggest your username on this device before sign-in.':'Shared sign-in is off for this group.'}
       Link each app separately to approve its permissions. ${view.enabled?'You can turn sharing off in Settings.':'You can turn sharing on in Settings.'}</p></section>`:'';
     const picked=slot=>bind('pick',details.uid,clientId,slot.hash);
     const query=native?new URLSearchParams():new URL(req.url,issuer).searchParams;
@@ -579,16 +609,18 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     const wasSignedIn=active&&active.created<=(prompt.details.startedAtMs??(details.iat??Infinity)*1000);
     const initialChoice=isBrowser&&!choose&&!query.has('qr')&&!query.has('cancel')&&!explicitLogin&&
       !alreadyPicked&&!details.lastSubmission?.login&&method==='GET';
-    if(selectGroup||initialChoice){
+    const fromCard=isBrowser&&!choose&&!selectGroup&&!explicitLogin&&!query.has('qr')&&!query.has('cancel')&&
+      !alreadyPicked&&method==='GET'&&!!params.xid_choice;
+    if(initialChoice&&params.xid_choice==='switch'&&active)return redirect(chooser+'&isolated=1');
+    const chosen=fromCard?await overview.selection({req,params,uid:details.uid,origin:callbackOrigin,client:clientId}):null;
+    if(chosen&&active?.hash!==chosen.slot.hash){
+      if(!wasSignedIn||!accounts.activateBrowserAccount(req,res,chosen.slot.slot))return redirect(chooser);
+      return redirect(path);
+    }
+    if(!chosen&&(selectGroup||initialChoice)){
       if(selectGroup&&(method!=='POST'||req.headers.origin!==issuer))return unavailable();
       const input=selectGroup?await form(req).catch(()=>null):null;
-      const hint=await rememberedAccount({accounts,registry,req,client:clientId,validSource:async(owner,choice)=>{
-        const source=await connectedGrant(owner,choice.client);
-        if(!source||source.linked!==choice.grantId)return false;
-        const sourceBrand=registry.brand(choice.client);
-        return !requiresEmail(sourceBrand)||(source.grant.getOIDCScope().split(' ').includes('email')&&
-          !!await grantedEmail(owner,accounts.identity(owner),source.linked,sourceBrand));
-      }});
+      const hint=await rememberedAccount({accounts,registry,req,client:clientId,validSource});
       const selected=hint&&accounts.identity(hint.slot.owner);
       if(hint&&selected){
         const {slot,choice,group:savedGroup}=hint;
@@ -604,7 +636,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
             <a class="account-choice" href="${chooser}" aria-label="Switch account">${accountRow(selected,'/account/switcher/avatar/'+slot.slot)}</a>
             ${groupPanel(disclosure(registry,savedGroup,clientId))}
             <form method="post" action="${path}?group=use" class="group-actions">
-              <button class="action" name="choice" value="${proof}">Use this account</button>
+              <button class="action" name="choice" value="${proof}">${accounts.linkedGrant(slot.owner,clientId)?'Use this account':'Link app'}</button>
               <a class="device-back" href="${chooser}">Switch account</a>
               <button formaction="${path}?cancel=1" name="action" value="deny">Cancel</button>
             </form>`,200,callbackOrigin,true);
@@ -1072,7 +1104,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
   }
 
   return {
-    oidc: provider.callback(), interaction, nativeDeviceId, connectedPermissions, trackingScopes, deviceCodePattern,
+    oidc: provider.callback(), overview:overview.handle, applyAccount:overview.applyAccount, interaction, nativeDeviceId, connectedPermissions, trackingScopes, deviceCodePattern,
     testEvents:client=>sandboxEvents.get(client)??[],
     async changeClientSecret(client,action) {
       const previous=await clientsStorage.find(client);

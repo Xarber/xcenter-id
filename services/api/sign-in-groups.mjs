@@ -132,6 +132,19 @@ export function signInPreferences(db) {
     CREATE TABLE IF NOT EXISTS signin_choices(session TEXT NOT NULL,group_id TEXT NOT NULL,
       version TEXT NOT NULL,grant_id TEXT NOT NULL,PRIMARY KEY(session,group_id)) STRICT;
     CREATE INDEX IF NOT EXISTS signin_grant ON signin_choices(grant_id);
+    CREATE TABLE IF NOT EXISTS signin_previews(
+      digest TEXT PRIMARY KEY, binding TEXT NOT NULL, session TEXT NOT NULL, group_id TEXT NOT NULL,
+      version TEXT NOT NULL, grant_id TEXT NOT NULL, expires INTEGER NOT NULL,
+      UNIQUE(session,group_id,grant_id)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS signin_preview_expiry ON signin_previews(expires);
+    CREATE INDEX IF NOT EXISTS signin_preview_grant ON signin_previews(grant_id);
+    CREATE TRIGGER IF NOT EXISTS signin_preview_end AFTER DELETE ON signin_choices BEGIN
+      DELETE FROM signin_previews WHERE session=OLD.session AND group_id=OLD.group_id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS signin_preview_unlink AFTER DELETE ON app_link_grants BEGIN
+      DELETE FROM signin_previews WHERE grant_id=OLD.grant_id;
+    END;
     CREATE TRIGGER IF NOT EXISTS signin_session_end AFTER DELETE ON account_sessions BEGIN
       DELETE FROM signin_choices WHERE session=OLD.hash;
     END;
@@ -152,6 +165,20 @@ export function signInPreferences(db) {
   const recent=db.prepare(`SELECT c.rowid AS sequence,g.client,c.grant_id AS grantId
     FROM signin_choices c JOIN app_link_grants g ON g.grant_id=c.grant_id
     WHERE c.session=? AND c.group_id=? AND c.version=? AND g.owner=?`);
+  // A device only gets a rotation handle, never the browser cookie or an app token.
+  // An unrelated group, a replaced link or a new group revision cannot reuse it.
+  const savePreview=db.prepare(`INSERT OR REPLACE INTO signin_previews
+    SELECT ?,?,c.session,c.group_id,c.version,c.grant_id,min(s.expires,?)
+    FROM signin_choices c JOIN account_sessions s ON c.session=s.hash
+    WHERE c.session=? AND c.group_id=? AND c.version=? AND c.grant_id=?`);
+  const preview=db.prepare(`SELECT s.hash,s.owner,s.created,p.group_id AS id,p.version,g.client,p.grant_id AS grantId
+    FROM signin_previews p JOIN account_sessions s ON s.hash=p.session
+    JOIN app_link_grants g ON g.grant_id=p.grant_id AND g.owner=s.owner
+    JOIN signin_choices c ON c.session=s.hash AND c.group_id=p.group_id AND c.version=p.version
+    WHERE p.digest=? AND p.expires>? AND s.expires>?`);
+  const bound=db.prepare(`SELECT 1 FROM signin_previews WHERE session=? AND group_id=? AND version=?
+    AND grant_id=? AND binding=? AND expires>?`);
+  const prune=db.prepare('DELETE FROM signin_previews WHERE expires<=?');
   const any=db.prepare('SELECT 1 FROM signin_choices WHERE session=? LIMIT 1');
   const remember=db.prepare(`INSERT OR REPLACE INTO signin_choices(session,group_id,version,grant_id)
     SELECT s.hash,?,?,g.grant_id FROM account_sessions s JOIN app_link_grants g ON s.owner=g.owner
@@ -161,6 +188,12 @@ export function signInPreferences(db) {
     enabled:(owner,id)=>!disabled.get(owner,id),
     set:(owner,id,enabled)=>(enabled?on:off).run(owner,id),
     any:hash=>!!any.get(hash),
+    deviceBound:(selection,binding)=>!!bound.get(selection.session,selection.id,selection.version,selection.linked,binding,Date.now()),
+    savePreview(digest,binding,{hash,id,version,grantId},now){
+      prune.run(now);
+      return savePreview.run(digest,binding,now+14*86400_000,hash,id,version,grantId).changes===1;
+    },
+    preview:(digest,now)=>preview.get(digest,now,now),
     choice:(session,group)=>recent.get(session.hash,group.id,group.version,session.owner),
     remember:(hash,group,client,grant)=>remember.run(group.id,group.version,hash,client,grant,group.id),
   };
