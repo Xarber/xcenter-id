@@ -70,3 +70,22 @@ test('installation and source links select the same reviewed SDK and pack the ma
     assert.doesNotMatch(example,/\d+\.\d+\.\d+\.tgz/);
   }
 });
+
+test('the card distinguishes a first link from a no-navigation return on all adapters',()=>{
+  const discovery=byId.get('account-suggestion'),resume=byId.get('use-account');
+  assert.match(discovery.description,/Link app/);
+  assert.match(discovery.description,/Use this account/);
+  assert.equal(discovery.related,resume.id);
+  assert.match(resume.variants,/Review access/);
+  for (const language of Object.keys(languages)) {
+    const offer=exampleFor(discovery,language);
+    const apply=exampleFor(resume,language);
+    assert.ok(!('unavailable' in offer||'unavailable' in apply),language);
+    assert.match(offer.example,/suggestion|accountSuggestion/);
+    assert.match(apply.example,/useAccount|signIn\(/);
+    assert.doesNotMatch(apply.example,/window\.open|location\.|promptAsync|redirect\(/);
+    const begin=exampleFor(byId.get('begin-sign-in'),language);
+    for(const field of ['accountChoice','requestAccountHint'])assert.ok(begin.args.some(([name])=>name.startsWith(field)),language+' '+field);
+  }
+  assert.ok(byId.get('web-account-overview').args.some(([name])=>name==='xcenter-account-applied'));
+});

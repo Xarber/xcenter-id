@@ -1,6 +1,6 @@
 # X-Center ID
 
-[Shared sign-in](SIGN_IN_GROUPS.md) explains how to set up separate app groups, link each client and turn off suggestions.
+[Shared sign-in](SIGN_IN_GROUPS.md) explains group setup, the Account Overview suggestion, first consent, in-place return and turning off suggestions.
 
 [1.16.0 deployment and client evidence](reports/preview-73-2026-12-28.md) · [Capacity measurements](reports/traffic-2026-12-28.md) · [On-device release summaries](reports/local-ai-2026-12-28.md)
 

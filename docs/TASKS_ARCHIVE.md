@@ -10114,3 +10114,13 @@ Queued 28 December 2026. Depends on the shared sign-in batch and the release che
 ### AUTHN-379 and 380 · Preview 74 preparation
 
 The owner approved the final icon treatment before pushing. Membership remains a portal decision for the owner. See [the review](reports/preview-74-2026-12-28.md) for the group trust model, API and SDK checks, release naming and outstanding on-device validation.
+
+### AUTHN-382 · First-open suggestions · 28 December 2026
+
+The user asked for a group account in the signed-out Account Overview before any sign-in tap. A web app on a supported registered origin can display the issuer’s suggestion. A signed native sibling can retrieve an expiring reference from a protected sharing group. No group can borrow another client’s tokens. See [integration and boundaries](SIGN_IN_GROUPS.md).
+
+### AUTHN-383 · In-place return · 28 December 2026
+
+An unlinked suggestion says **Link app**. An already linked app offers **Use this account** and applies the verified product session without a popup, browser, sheet or redirect. Account switching remains explicit. Failed or changed grants require a separate user action. The user approved the visual treatment and received the revised action screenshots before push.
+
+Implemented in provider `be403a8` and SDK `669888c`. [Verification](reports/preview-74-2026-12-28.md#returning-to-a-linked-app) includes actual issuer, Node, Chrome and platform checks. Deployment and verification of two installed, signed sibling apps are distinct gates. The developer retains control of live group membership.

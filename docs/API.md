@@ -140,3 +140,7 @@ An owner can query the resumable upload status after a lost archive import respo
 For PUT requests using a verified app's service credential without any recipients, the API can commit up to eight ready writes for that one app together. The queue flushes on the next event-loop turn, on a client change or when it reaches eight entries. Each update checks the active service credential, registration, expected revision and current usage at execution. Each has a SQLite savepoint. A conflict rejects that update and successful updates are acknowledged only after the outer commit succeeds. A failed commit fails all affected requests. After an interrupted response, read the current revision before retrying.
 
 User writes, recipient grants, deletes and file bytes retain their existing transaction paths. No change to the API schema, durability settings or access requirements is needed.
+
+### Linked account selection
+
+[Account Overview](SIGN_IN_GROUPS.md#issuer-protocol-for-account-overview) documents app-specific discovery and one-time redemption. A new link still requires explicit authorization. For an eligible existing link the issuer can return a code directly to the SDK. No group token or extra scope exists.
