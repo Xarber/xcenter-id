@@ -18,6 +18,9 @@ In **Settings → Shared sign-in**, turn a group off to forget its suggestions a
 
 ## Client contract
 
+The [reviewed SDK revision](https://github.com/Xarber/xcenter-id-sdk/tree/fd92598672fceae4f706225f21d95e58de3cbc13) includes the optional group helper. Use the [installation guide](https://id.xcenter.it/docs/sdk/install) for your language. The shell examples pin the source before packing the client and the matching adapter, using the filenames returned by npm. Apps already using the normal system browser can participate without reading the label.
+
+
 There is no group scope, switch in the SDK, shared directory or token export. Each app must run its own state, nonce, PKCE and exact registered callback checks, validate the issuer and subject, and store its tokens privately. Never use a group label, email or username as a user key. Never send another app’s tokens, PKCE verifier or browser cookies to the client.
 
 The optional `xcenter_sign_in_group` string in validated UserInfo describes the requesting app’s group. It exposes neither other members nor the user’s preference. A client may display it as plain text with `getSignInGroup(identity)`. Missing, invalid and legacy values yield no label. Changing a label is not an account change. With the verified result for this app:

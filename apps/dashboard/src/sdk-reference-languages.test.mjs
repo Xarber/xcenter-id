@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { reference } from './sdk-reference.ts';
+import { reference, sdkRevision, sdkSource } from './sdk-reference.ts';
 import { exampleFor, languages, parseLanguage } from './sdk-reference-languages.ts';
 
 const byId = new Map(reference.map(entry=>[entry.id,entry]));
@@ -57,4 +57,16 @@ test('shared sign-in uses an optional profile label on every platform and no sha
     assert.doesNotMatch(view.example,/token|secret|group_id/i);
   }
   assert.equal(JSON.parse(byId.get('user-info').output).xcenter_sign_in_group,'Studio apps');
+});
+
+test('installation and source links select the same reviewed SDK and pack the matching adapter',()=>{
+  assert.match(sdkRevision,/^[a-f0-9]{40}$/);
+  assert.ok(sdkSource.endsWith('/tree/'+sdkRevision));
+  for (const [language,adapter] of [['javascript','server'],['typescript','expo']]) {
+    const {example}=exampleFor(byId.get('install'),language);
+    assert.ok(example.includes('checkout --detach '+sdkRevision));
+    assert.ok(example.includes('/packages/client)'));
+    assert.ok(example.includes('/packages/'+adapter+')'));
+    assert.doesNotMatch(example,/\d+\.\d+\.\d+\.tgz/);
+  }
 });

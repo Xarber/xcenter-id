@@ -1,4 +1,18 @@
-export const sdkSource = 'https://github.com/Xarber/xcenter-id-sdk/tree/a3ad90561778407d34b53a9d9c03a0723e6a11b0';
+export const sdkRevision = 'fd92598672fceae4f706225f21d95e58de3cbc13';
+export const sdkSource = 'https://github.com/Xarber/xcenter-id-sdk/tree/'+sdkRevision;
+
+export function sdkInstall(adapter:'server'|'expo') {
+  return [
+    '# In the app project, using a POSIX shell',
+    'git clone --branch testing https://github.com/Xarber/xcenter-id-sdk.git',
+    'git -C xcenter-id-sdk checkout --detach '+sdkRevision,
+    'client=$(npm pack --silent ./xcenter-id-sdk/packages/client)',
+    'adapter=$(npm pack --silent ./xcenter-id-sdk/packages/'+adapter+')',
+    'npm install "./$client" "./$adapter"',
+    ...(adapter==='expo'?['npx expo install expo-auth-session expo-crypto expo-web-browser']:[]),
+  ].join('\n');
+}
+
 
 export const groups = {
   setup: 'Setup & configuration',
@@ -79,7 +93,7 @@ const setup: Reference[] = [
     example:'Callback: https://app.example.com/callback\nDNS TXT: _xcenter-id.app.example.com\nValue: use the challenge displayed by the portal',output:'{"status":"active","clientId":"your-client-id"}',related:'install'},
   {group:'setup',id:'install',title:'Install the SDK',signature:'Node.js · browser · Expo · Swift · Kotlin · Flutter',description:'Use the public SDK checkout. Node.js 22 or later can install source tarballs. Swift uses SwiftPM products XCenterID or XCenterIDServer on macOS. Kotlin includes the Android library or the standalone JVM module. Flutter and standalone Dart use the corresponding package paths.',
     flow:['Select your runtime','Add the SDK package','Import its entry point'],args:[['Browser','JavaScript modules','Keep index.js, config.js, oauth.js and session.js together. Install @xcenter-id/web for the account card.'],['Expo','packages/expo','Pack alongside packages/client. Use the installed Expo SDK’s auth-session, crypto and web-browser dependencies.'],['JVM / Dart backend','packages/kotlin-server or packages/dart-server','Use a server-only target with confidential configuration.']],
-    example:'git clone https://github.com/Xarber/xcenter-id-sdk.git\ncd xcenter-id-sdk\nnpm pack ./packages/client ./packages/server\n\n# From your Node app, install both tarballs from that checkout.\nnpm install /path/to/xcenter-id-sdk/xcenter-id-client-0.7.0.tgz /path/to/xcenter-id-sdk/xcenter-id-server-0.3.0.tgz',output:'import {createPublicClient} from "@xcenter-id/client";\nimport {createXCenterOIDC} from "@xcenter-id/server";',related:'public-config'},
+    example:sdkInstall('server'),output:'import {createPublicClient} from "@xcenter-id/client";\nimport {createXCenterOIDC} from "@xcenter-id/server";',related:'public-config'},
   {group:'setup',id:'public-config',title:'Parse public configuration',signature:'publicConfig(options?) → PublicConfig',description:'Resolves explicit settings first, then the build-provided environment map, then the public JSON object. Validation rejects confidential credential fields in the public JSON and explicit settings.',
     flow:['Explicit · environment · JSON','Resolve public settings','Client ID, callback and scopes'],args:configFields,example:configCode,output:configOutput,
     variants:'Swift uses XCenterPublicConfig.load(file:environment:clientId:redirectUri:scopes:). Android has XCenterPublicConfig.load and loadXCenterAsset(assets). Flutter uses XCenterPublicConfig.load or loadAsset. Expo accepts a JSON import as config.',related:'load-public-config'},
