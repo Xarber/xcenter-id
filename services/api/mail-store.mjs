@@ -1,4 +1,4 @@
-import {aliasAddress,mailboxHost,maskedHost,identityDomain} from './service-domains.mjs';
+import {aliasAddress,mailRoot,mailboxHost,maskedHost,identityDomain} from './service-domains.mjs';
 import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
 import {mailFolderLabels} from './mail-folder-labels.mjs';
 import {createPreviewBatches} from './mail-preview-batches.mjs';
@@ -15,7 +15,7 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
   const key = Buffer.from(configuration.storageKey ?? '', 'hex');
   if (key.length !== 32) throw new Error('Mail storage requires a 32-byte key');
   const domains = new Set(configuration.inboundDomains ?? []);
-  if (!domains.size || [...domains].some((value) => !['xcenter.it',mailboxHost,maskedHost].includes(value))) {
+  if (!domains.size || [...domains].some((value) => ![mailRoot,mailboxHost,maskedHost].includes(value))) {
     throw new Error('Invalid inbound mail domain');
   }
   const accounts = new DatabaseSync(accountsPath, { readOnly:true });
@@ -25,7 +25,7 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
       throw new Error('Invalid legacy mail routing');
   }
   const supportAddresses=new Set(configuration.supportAddresses??[]);
-  if([...supportAddresses].some(address=>![('support@'+identityDomain),'support@xcenter.it'].includes(address)))
+  if([...supportAddresses].some(address=>![('support@'+identityDomain),'support@'+mailRoot].includes(address)))
     throw new Error('Invalid support mail address');
   const db = new DatabaseSync(mailPath);
   const fresh=!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mail_folders'").get();

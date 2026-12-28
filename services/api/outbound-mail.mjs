@@ -1,4 +1,4 @@
-import {mailboxHost} from './service-domains.mjs';
+import {mailboxHost,mailRoot} from './service-domains.mjs';
 import {isUsername} from './identity-profile.mjs';
 import { composeContent } from './mail-compose.mjs';
 import nodemailer from 'nodemailer';
@@ -8,7 +8,7 @@ const recipientPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[
 export function createOutboundMail(config,{limits,deliverLocal,allowSender,senderName,saveSent,receiveSignIn}={}) {
   if (!config?.userSubmission && !config?.localDelivery) return null;
   const domain = config.mailboxDomain ?? mailboxHost;
-  if(![mailboxHost,'xcenter.it'].includes(domain)||!config.inboundDomains?.includes(domain)){
+  if(![mailboxHost,mailRoot].includes(domain)||!config.inboundDomains?.includes(domain)){
     throw new Error('Invalid user SMTP submission domain');
   }
   const options={requireTLS:true,connectionTimeout:8000,greetingTimeout:8000,socketTimeout:12000,
