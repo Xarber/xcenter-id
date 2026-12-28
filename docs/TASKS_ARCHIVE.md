@@ -10063,3 +10063,20 @@ The workflow now leaves Xcode in charge of simulator identity at link time. A ne
 ### AUTHN-375 · Testing preview 73 preparation
 
 1.16.0, native build 73, developer history through 9a5925d. Six release-note translations, 251 dashboard tests, type checking, zero untranslated strings in 150 scanned screens, dependency audit and changelog consistency passed on the SSD copy. The offline Expo check reports matching versions. Confirm on the clean quality runner. No mobile or desktop installer has been produced for these changes yet. Independent fixes and local checks are ready. Remaining installed-client, signed-export and simulator verification requires the paired preview. Physical device access, Apple service entitlements, a compatible local model and independent ADP review remain separate dependencies. Keep production ADP unchanged.
+
+
+### AUTHN-375 · 28 December 2026 · Deployment and installed tests
+
+**AUTHN-375 · In Progress · 28 December.** Resume all unblocked tasks and continue interface and capacity work. Build 72 has five installer artifacts (iOS Simulator, APK, AAB, Windows and Linux). iOS device and Intel Mac jobs were cancelled. [Apple Silicon](https://github.com/Xarber/xcenter-id/actions/runs/52097000088/job/161089279542) failed the Finder upload test with 503 on a metadata write. Fixed the upload ordering in `ce7b9f6`. Build 72 exposed a simulator keychain entitlement error and missing launch artwork. Verify `801993d` with the next paired build. [WebKit](TESTING.md), [installed Mac](reports/installed-2026-12-28.md) and [local summaries](reports/local-ai-2026-12-28.md) checked. [128-reader comparison and Mail controls](reports/traffic-2026-12-28.md) implemented and tested with synthetic state. Tracked history reads (36e3a3d) and the 32-writer and public read matrices passed in isolation. Track hardware and independent review requirements separately. Checkpoint at 60% weekly remaining after reset.
+
+[1.16.0 verification](reports/preview-73-2026-12-28.md) supersedes the earlier build 72 status. Production and the two installer runs share `0e33a87`. The current Mail menus and account switcher passed on the signed export. `c59baa3` updates the web screenshot collection for the next preview.
+
+### AUTHN-376 · 28 December 2026 · Keyboard and text scaling
+
+An isolated iOS 18.6 Simulator reproduced the keyboard problem at 24.3 points on build 73. The largest text preset exposed clipped actions. The fix and a reusable check are in `2339633`. Recheck a development session, then the next paired preview.
+
+AUTHN-375 finished the production switch and all eight preview targets. The Apple Silicon job passed after a capacity retry. AUTHN-376 passed keyboard checks on the iOS 18.6 development simulator.
+
+**AUTHN-377 · Implemented on testing · 28 December.** An isolated development login printed a synthetic session in a duplicate React key warning. Replaced credential keys with an in-memory generation and distinct component names in `57efe13`. Two regressions passed and no duplicate warning reappeared. Check packaged app account switching and real share credentials.
+
+**AUTHN-378 · Implemented on testing · 28 December.** Native galleries could stay blank until scrolling after a push. `d06fe47` reserves square cells and uses scroll-local measurements. [Simulator online, offline and reconnect evidence](reports/preview-73-2026-12-28.md#development-simulator-follow-up--outside-preview-73). Check a large saved library, rapid scrolling, rotation and a real Android device in the next paired preview. These changes and AUTHN-376 came after the 73 cut.
