@@ -12,7 +12,7 @@ export function normalizeSnapshotSelection(value=defaultSelection){
   return {records:records===null?null:[...new Set(records)].sort(),files:value.files};
 }
 
-export function openAppSnapshots(db,{editable,restoredFileMetadata}) {
+export function openAppSnapshots(db,{names,editable,restoredFileMetadata}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS app_snapshot_policies(
       client TEXT PRIMARY KEY, version INTEGER NOT NULL, restore INTEGER NOT NULL, selection TEXT NOT NULL
@@ -36,7 +36,7 @@ export function openAppSnapshots(db,{editable,restoredFileMetadata}) {
     CREATE TABLE IF NOT EXISTS app_snapshot_record_versions(
       version TEXT PRIMARY KEY, owner TEXT NOT NULL, client TEXT NOT NULL,
       collection TEXT NOT NULL, id TEXT NOT NULL, public_key TEXT NOT NULL, readers TEXT NOT NULL,
-      public INTEGER NOT NULL, revision INTEGER NOT NULL, bytes INTEGER NOT NULL, envelope BLOB NOT NULL
+      public INTEGER NOT NULL, revision INTEGER NOT NULL, bytes INTEGER NOT NULL, envelope BLOB NOT NULL${names.extraColumn}
     ) STRICT;
     CREATE INDEX IF NOT EXISTS app_snapshot_version_scope ON app_snapshot_record_versions(owner,client);
     CREATE TABLE IF NOT EXISTS app_snapshot_records(
@@ -54,7 +54,13 @@ export function openAppSnapshots(db,{editable,restoredFileMetadata}) {
     CREATE INDEX IF NOT EXISTS app_snapshot_files_anchor ON app_snapshot_files(id);
     CREATE INDEX IF NOT EXISTS app_snapshot_files_content ON app_snapshot_files(content);
   `);
-  const policy=db.prepare('SELECT version,restore,selection FROM app_snapshot_policies WHERE client=?');
+  const readPolicy=db.prepare('SELECT version,restore,selection FROM app_snapshot_policies WHERE client=?');
+  function policy(client){
+    const row=readPolicy.get(client);
+    if(!row)return;
+    const {selection}=names.decodeSelection({...row,client});
+    return {...row,selection};
+  }
   const enable=db.prepare(`INSERT INTO app_snapshot_policies VALUES(?,?,?,?)
     ON CONFLICT(client) DO UPDATE SET version=excluded.version,restore=excluded.restore,selection=excluded.selection`);
   const disable=db.prepare('DELETE FROM app_snapshot_policies WHERE client=?');
@@ -63,7 +69,8 @@ export function openAppSnapshots(db,{editable,restoredFileMetadata}) {
     LEFT JOIN app_snapshot_hashes h ON h.snapshot=s.id
     WHERE s.owner=? AND s.client=? ORDER BY s.created DESC,s.id`);
   const count=db.prepare('SELECT count(*) AS total FROM app_snapshots WHERE owner=? AND client=?');
-  const find=db.prepare('SELECT * FROM app_snapshots WHERE owner=? AND client=? AND id=?');
+  const readSnapshot=db.prepare('SELECT * FROM app_snapshots WHERE owner=? AND client=? AND id=?');
+  const find=(owner,client,id)=>names.decodeSelection(readSnapshot.get(owner,client,id));
   const charged=db.prepare(`SELECT
     (SELECT count(*)*512 FROM app_snapshots WHERE owner=$owner)+
     (SELECT coalesce(sum(bytes),0) FROM app_snapshot_record_versions WHERE owner=$owner)+
@@ -75,7 +82,7 @@ export function openAppSnapshots(db,{editable,restoredFileMetadata}) {
   const remove=db.prepare('DELETE FROM app_snapshots WHERE owner=? AND (? IS NULL OR client=?) AND (? IS NULL OR id=?)');
   const insert=db.prepare('INSERT INTO app_snapshots VALUES(?,?,?,?,?,?,?,?,?,?)');
   const liveRecords=db.prepare('SELECT * FROM app_records WHERE owner=? AND client=?');
-  const addVersion=db.prepare('INSERT OR IGNORE INTO app_snapshot_record_versions VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+  const addVersion=db.prepare(`INSERT OR IGNORE INTO app_snapshot_record_versions VALUES(?,?,?,?,?,?,?,?,?,?,?${names.extraPlaceholder})`);
   const recordRef=db.prepare('INSERT INTO app_snapshot_records VALUES(?,?)');
   const discardVersions=db.prepare(`DELETE FROM app_snapshot_record_versions WHERE owner=? AND (? IS NULL OR client=?)
     AND NOT EXISTS(SELECT 1 FROM app_snapshot_records WHERE version=app_snapshot_record_versions.version)`);
@@ -122,12 +129,14 @@ export function openAppSnapshots(db,{editable,restoredFileMetadata}) {
     const selectors=selected.records===null?null:new Set(selected.records);
     const id=randomUUID(),created=Date.now();
     let bytes=512,records=0,files=0;
-    insert.run(id,owner,client,version,created,bytes,records,files,Number(appCreated),selection);
+    insert.run(id,owner,client,version,created,bytes,records,files,Number(appCreated),
+      names.encodeSelection({id,owner,client,version,selection}));
     if(selectors===null||selectors.size)for(const row of liveRecords.iterate(owner,client)){
-      if(selectors&&!selectors.has(row.collection)&&!selectors.has(row.collection+'/'+row.id))continue;
-      const context=JSON.stringify([owner,client,row.collection,row.id,row.revision,row.public,row.readers]);
+      const logical=names.open(row);
+      if(selectors&&!selectors.has(logical.collection)&&!selectors.has(logical.collection+'/'+logical.id))continue;
+      const context=JSON.stringify([owner,client,logical.collection,logical.id,row.revision,row.public,row.readers]);
       const version=createHash('sha256').update(context).update(row.envelope).digest('hex');
-      addVersion.run(version,owner,client,row.collection,row.id,row.public_key,row.readers,row.public,row.revision,row.bytes,row.envelope);
+      addVersion.run(version,owner,client,row.collection,row.id,row.public_key,row.readers,row.public,row.revision,row.bytes,row.envelope,...names.labelValues(row));
       recordRef.run(id,version);
       records++;
       bytes+=row.bytes;
@@ -149,26 +158,31 @@ export function openAppSnapshots(db,{editable,restoredFileMetadata}) {
     return {id,sha256:fingerprint(id,version,selection),version,created,bytes,records,files,appCreated,requested:null,selection:selected};
   }
   return {
-    policy:client=>policy.get(client),
-    set(client,value){if(value)enable.run(client,value.version,Number(value.restore),JSON.stringify(value.selection));else disable.run(client);},
+    policy,
+    set(client,value){
+      if(!value){disable.run(client);return;}
+      const version=value.version,restore=Number(value.restore);
+      enable.run(client,version,restore,names.encodeSelection({client,version,restore,selection:JSON.stringify(value.selection)}));
+    },
     allowed:(owner,client)=>!!db.prepare('SELECT 1 FROM app_snapshot_permissions WHERE owner=? AND client=?').get(owner,client),
     allow(owner,client,enabled){
       if(enabled)db.prepare('INSERT OR IGNORE INTO app_snapshot_permissions VALUES(?,?)').run(owner,client);
       else db.prepare('DELETE FROM app_snapshot_permissions WHERE owner=? AND client=?').run(owner,client);
     },
-    list:(owner,client)=>list.all(owner,client).map(item=>({...item,
-      sha256:item.sha256??fingerprint(item.id,item.version,item.selection),
-      appCreated:!!item.appCreated,selection:JSON.parse(item.selection),
-    })),
+    list:(owner,client)=>list.all(owner,client).map(item=>{
+      const {selection}=names.decodeSelection({...item,owner,client});
+      return {...item,sha256:item.sha256??fingerprint(item.id,item.version,selection),
+        appCreated:!!item.appCreated,selection:JSON.parse(selection)};
+    }),
     requestRestore(owner,client,id,fail){
-      const snapshot=find.get(owner,client,id);
+      const snapshot=find(owner,client,id);
       if(!snapshot)fail(404,'Backup unavailable.');
-      const settings=policy.get(client);
+      const settings=policy(client);
       if(!settings?.restore||settings.version!==snapshot.version||settings.selection!==snapshot.selection)fail(409,'The app has not enabled restore for this backup version.');
       db.prepare('INSERT OR IGNORE INTO app_snapshot_requests VALUES(?,?)').run(id,Date.now());
     },
     dismissRequest(owner,client,id){
-      if(!find.get(owner,client,id))return false;
+      if(!find(owner,client,id))return false;
       db.prepare('DELETE FROM app_snapshot_requests WHERE snapshot=?').run(id);
       return true;
     },
@@ -180,7 +194,7 @@ export function openAppSnapshots(db,{editable,restoredFileMetadata}) {
     },
     delete(owner,client,id,appOnly=false){
       return transaction(()=>{
-        const snapshot=find.get(owner,client,id);
+        const snapshot=find(owner,client,id);
         if(!snapshot||appOnly&&!snapshot.app_created)return false;
         const changed=remove.run(owner,client,client,id,id).changes===1;
         if(changed){
@@ -192,16 +206,16 @@ export function openAppSnapshots(db,{editable,restoredFileMetadata}) {
     },
     create(owner,client,remaining,fail,appCreated=false){
       return transaction(()=>{
-        const settings=policy.get(client);
+        const settings=policy(client);
         if(!settings)fail(403,'The app has not enabled backups.');
         return capture(owner,client,settings,remaining,fail,appCreated);
       });
     },
     restore(owner,client,id,remaining,restoreRecords,fail){
       return transaction(()=>{
-        const snapshot=find.get(owner,client,id);
+        const snapshot=find(owner,client,id);
         if(!snapshot)fail(404,'Backup unavailable.');
-        const settings=policy.get(client);
+        const settings=policy(client);
         if(!settings?.restore||settings.version!==snapshot.version||settings.selection!==snapshot.selection)fail(409,'This app has not enabled restore for this backup version.');
         const selection=JSON.parse(snapshot.selection);
         if(selection.files==='editable'||selection.files==='browseable'){

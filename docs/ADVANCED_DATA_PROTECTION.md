@@ -260,3 +260,23 @@ A fresh dashboard registry derives a dedicated label key from the account profil
 This limits exposure of identity details in a copied database. An authorized running service still needs to read and display these values. Public app descriptions, repositories, icons, developer IDs, membership and callbacks are outside this protection. Administrative searches open 128 profiles at a time, using an in-memory sort for matching names. SQLite functions are restricted to direct statements.
 
 Run `node services/api/stage-registry-labels.mjs <offline-snapshot-directory> <new-private-directory>` with `AUTHNJS_OIDC_CONFIG` pointing to the matching protected file. The source must contain both `accounts.sqlite` with a sealed profile and an unchanged legacy `apps.sqlite`. Verify the snapshot receipt first. The tool uses a private copy, checks the schema and key, seals all three columns, vacuums, reopens and compares each decrypted value and count before publishing `apps.sqlite` **in the new directory only**. If interrupted, treat the entire staging directory as sensitive, including any unverified copy. Retry with a fresh destination. Never activate the replacement in a live database directory. Quiesce writers, validate all readers and rollback against an isolated copy and keep the original snapshot before any approved transition.
+
+## App record names and backup selections
+
+This is ordinary server-managed protection at rest. The server still opens these records. Production activation of device-only protection is a separate decision.
+
+New application databases use `services/api/app-record-names.mjs`. An authenticated format marker and the two record table layouts must agree. Old databases retain their original format on open. The app-selected collection and record ID are encrypted together, with the owner, app and all three stored search keys bound to the label. An independently derived lookup key produces scoped indexes. Reader pages contain those same opaque keys. Normal API calls, including a public point lookup and an approved grant from a different app, still use the original addresses. A read checks the label against the lookup keys before interpreting the original encrypted body. The Finder browser opens one label per collection without fetching every record body.
+
+Backup policies seal their selection against the app, version and restore setting. Each capture binds a separate selection to its owner, app, ID and version. Incremental hashing uses the original names and unchanged payload bytes so an unchanged snapshot can still reuse a saved version. Reader IDs, authorization grants, exported permission labels, owner and client identifiers, traffic volume, sizes, counts and equality within lookup scopes remain observable. This protects copied state without the separate configuration key. A compromised running server remains able to read it.
+
+### Operator rehearsal
+
+Use only a private, stopped and checksum-verified snapshot containing `accounts.sqlite` and `app-data.sqlite`. Disable networking and use a read-only source. Keep `AUTHNJS_OIDC_CONFIG` in a separate private mount. Allow room for the original, copy, journal and compaction. Run under the service identity with Node 24.
+
+```sh
+node services/api/stage-app-record-names.mjs "$snapshot" "$new_private_directory"
+```
+
+The destination must be new and outside the source. The tool verifies a profile with the configured key, checks database consistency, authenticates the original records and updates only a copy. It rewrites live, recipient and backup indexes, rebuilds planner samples, compacts, reopens and compares all record fields, payload bytes, selection values and row counts. Only a successful copy is named `app-data.sqlite`. Protect any incomplete output as original data. Check both source digests again after use.
+
+Do not swap this copy into a live service. First deploy a compatible reader to both active and rollback targets. For a separately authorized transition, pause every writer, take a fresh backup and repeat verification. Restart pagination at the transition. Verify private, shared, public, Finder, service, snapshot and quota operations before resuming writes. A pre-conversion binary must only open an original-format backup. Reverting to an older data snapshot after accepting new writes requires separate reconciliation and approval.

@@ -1,5 +1,6 @@
 import {recordUsage} from './app-container-usage.mjs';
 import {serviceWriteBatch} from './service-write-batch.mjs';
+import {openRecordNames,readRecordPayload,recordContext} from './app-record-names.mjs';
 import {createRecordPages} from './app-record-pages.mjs';
 import {openTrackedPermissions} from './tracked-permissions.mjs';
 import {openTracking} from './tracked-items.mjs';
@@ -8,7 +9,7 @@ import {normalizeSnapshotSelection,openAppSnapshots} from './app-snapshots.mjs';
 import {appFileRoute, openApplicationFiles, serviceOwner} from './application-files.mjs';
 import {validateSharing,writeSharing} from './application-sharing.mjs';
 import {isUsername} from './identity-profile.mjs';
-import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 'node:crypto';
+import {createCipheriv,createHash,randomBytes} from 'node:crypto';
 import {statfsSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -29,9 +30,13 @@ const fail=(status,message)=>{throw Object.assign(new Error(message),{status});}
 export function openApplicationData({path,key,registry,accounts,authenticate,friends,reserveRender,trackingAccess,trackingScopes,otherUsage=()=>0,notify=()=>{}}){
   if(key?.length!==32)throw new Error('Application data requires a 256-bit storage key');
   const db=new DatabaseSync(path);
-  db.exec(`PRAGMA busy_timeout=3000;
+  db.exec('PRAGMA busy_timeout=3000');
+  let names;
+  try{names=openRecordNames(db,key,{initialize:true});}
+  catch(error){db.close();throw error;}
+  db.exec(`
     CREATE TABLE IF NOT EXISTS app_records(client TEXT NOT NULL,owner TEXT NOT NULL,collection TEXT NOT NULL,id TEXT NOT NULL,
-      public_key TEXT NOT NULL,readers TEXT NOT NULL,public INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL,bytes INTEGER NOT NULL,envelope BLOB NOT NULL,
+      public_key TEXT NOT NULL,readers TEXT NOT NULL,public INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL,bytes INTEGER NOT NULL,envelope BLOB NOT NULL${names.extraColumn},
       PRIMARY KEY(client,owner,collection,id)) STRICT;
     CREATE INDEX IF NOT EXISTS app_records_owner ON app_records(owner,client);
     CREATE TABLE IF NOT EXISTS app_readers(client TEXT NOT NULL,owner TEXT NOT NULL,collection TEXT NOT NULL,id TEXT NOT NULL,reader TEXT NOT NULL,PRIMARY KEY(client,owner,collection,id,reader)) STRICT;
@@ -54,7 +59,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
     }catch(error){db.exec('ROLLBACK');throw error;}
   }
   db.exec('CREATE TABLE IF NOT EXISTS app_storage_resets(client TEXT PRIMARY KEY,since INTEGER NOT NULL) STRICT');
-  const recordPages=createRecordPages(db,key,accounts,decode);
+  const recordPages=createRecordPages(db,key,accounts,decode,names);
   const storageDefaults=openStorageDefaults(db);
   const settings=db.prepare('SELECT * FROM app_storage WHERE client=?');
   const setting=client=>settings.get(client);
@@ -102,26 +107,27 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
   const binary=openApplicationFiles({db,key,reserveRender,hasDiskRoom,remaining:(owner,client)=>owner===serviceOwner
     ?capacity(client)-usage(client).used
     :(accounts.storageCapacity?.(owner)??10485760)-accountBytes(owner)-otherUsage(owner)});
-  const snapshots=openAppSnapshots(db,{editable:binary.editable,restoredFileMetadata:binary.restoredFileMetadata});
+  const snapshots=openAppSnapshots(db,{names,editable:binary.editable,restoredFileMetadata:binary.restoredFileMetadata});
   const remainingBackup=owner=>(accounts.storageCapacity?.(owner)??10485760)-accountBytes(owner)-otherUsage(owner);
   function restoreRecords(snapshot){
     const {id,owner,client}=snapshot;
     const getCurrent=db.prepare('SELECT revision,public,readers FROM app_records WHERE owner=? AND client=? AND collection=? AND id=?');
-    const put=db.prepare(`INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?)
+    const put=db.prepare(`INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?${names.extraPlaceholder})
       ON CONFLICT(client,owner,collection,id) DO UPDATE SET readers=excluded.readers,public=excluded.public,
       revision=excluded.revision,bytes=excluded.bytes,envelope=excluded.envelope`);
     const rows=db.prepare(`SELECT v.* FROM app_snapshot_records r JOIN app_snapshot_record_versions v USING(version)
       WHERE r.snapshot=? AND v.owner=? AND v.client=?`).iterate(id,owner,client);
     for(const saved of rows){
       const current=getCurrent.get(owner,client,saved.collection,saved.id);
-      const content=Buffer.from(JSON.stringify(decode({...saved,owner,client}).data));
+      const logical=names.open(saved);
+      const content=Buffer.from(JSON.stringify(decode(logical).data));
       const row={...saved,owner,client,revision:Math.max(Date.now(),saved.revision+1,(current?.revision??0)+1),
         public:current?.public??0,readers:current?.readers??'[]'};
       const nonce=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,nonce);
-      cipher.setAAD(aad(row));
+      cipher.setAAD(recordContext({...logical,revision:row.revision,public:row.public,readers:row.readers}));
       const bytes=Buffer.concat([cipher.update(content),cipher.final()]);
       put.run(client,owner,row.collection,row.id,row.public_key,row.readers,row.public,row.revision,
-        content.length+1024+JSON.parse(row.readers).length*256,Buffer.concat([nonce,cipher.getAuthTag(),bytes]));
+        content.length+1024+JSON.parse(row.readers).length*256,Buffer.concat([nonce,cipher.getAuthTag(),bytes]),...names.labelValues(row));
     }
     if(JSON.parse(snapshot.selection).records===null){
       const missing='NOT EXISTS(SELECT 1 FROM app_snapshot_records r JOIN app_snapshot_record_versions restored USING(version) WHERE r.snapshot=? AND restored.collection=';
@@ -146,12 +152,20 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
   const authenticateFiles=async (req,client)=>(await authenticateFileAccess(req,client))?.owner??null;
   function browseRecords(res,answer,url,owner,client,collection,id){
     if(!collection){
-      const collections=db.prepare('SELECT collection,count(*) AS records,sum(bytes) AS bytes FROM app_records WHERE owner=? AND client=? GROUP BY collection ORDER BY collection').all(owner,client);
+      // Fetch one bound label per collection. Do not select any of the payloads.
+      const collections=db.prepare(`SELECT collection,count(*) AS records,sum(bytes) AS bytes,
+          min(id) AS id,public_key${names.sealed?',sealed_name':''}
+        FROM app_records WHERE owner=? AND client=? GROUP BY collection`).all(owner,client)
+        .map(row=>({collection:names.open({...row,client,owner}).collection,records:row.records,bytes:row.bytes}))
+        .sort((a,b)=>a.collection<b.collection?-1:a.collection>b.collection?1:0);
       return answer(200,{collections});
     }
+    const group=names.collection(client,collection);
+    const lookup=value=>names.identifier(client,owner,collection,value);
     if(id){
-      const row=db.prepare('SELECT * FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?').get(client,owner,collection,id);
-      if(!row)fail(404,'Record unavailable.');
+      const stored=db.prepare('SELECT * FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?').get(client,owner,group,lookup(id));
+      if(!stored)fail(404,'Record unavailable.');
+      const row=names.open(stored);
       const value=decode(row);
       if(url.searchParams.get('metadata')==='1')return answer(200,{id:row.id,revision:row.revision,bytes:row.bytes,sha256:value.sha256});
       if(url.searchParams.get('edit')==='1')return answer(200,{revision:row.revision,data:value.data,sha256:value.sha256});
@@ -160,13 +174,14 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
     }
     const cursor=url.searchParams.get('cursor')??'';
     if(cursor&&!/^[A-Za-z0-9_-]{1,120}$/.test(cursor))fail(422,'Invalid cursor.');
-    const rows=db.prepare('SELECT * FROM app_records WHERE client=? AND owner=? AND collection=? AND id>? ORDER BY id LIMIT 101').all(client,owner,collection,cursor);
-    return answer(200,{records:rows.slice(0,100).map(row=>{
+    const rows=db.prepare('SELECT * FROM app_records WHERE client=? AND owner=? AND collection=? AND id>? ORDER BY id LIMIT 101').all(client,owner,group,lookup(cursor));
+    const page=rows.slice(0,100).map(names.open);
+    return answer(200,{records:page.map(row=>{
       const value=decode(row);
       return {id:row.id,bytes:row.bytes,sha256:value.sha256,...(url.searchParams.get('finder')==='1'?{
         revision:row.revision,contentBytes:Buffer.byteLength(JSON.stringify(value.data)),
       }:{})};
-    }),nextCursor:rows.length>100?rows[99].id:null});
+    }),nextCursor:rows.length>100?page[99].id:null});
   }
   const sharing=client=>{
     const row=readSharing.get(client);
@@ -203,11 +218,8 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
       return {...item,linked,enabled:!!(linked&&connected&&hasGrant.get(owner,item.source,client,item.collection))};
     });
   };
-  const aad=r=>Buffer.from(JSON.stringify(['xcenter.appdata.v1',r.client,r.owner,r.collection,r.id,r.revision,r.public,r.readers]));
   function decode(row){
-    const encrypted=Buffer.from(row.envelope),cipher=createDecipheriv('aes-256-gcm',key,encrypted.subarray(0,12));
-    cipher.setAAD(aad(row));cipher.setAuthTag(encrypted.subarray(12,28));
-    const raw=Buffer.concat([cipher.update(encrypted.subarray(28)),cipher.final()]);
+    const raw=readRecordPayload(key,row);
     return {id:row.id,revision:row.revision,public:!!row.public,data:JSON.parse(raw),sha256:hash(raw)};
   }
   async function body(req){
@@ -570,11 +582,12 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
         if(!own){
           if(req.method!=='GET'||!verified(client)||!registry.crossReadAllowed(client,principal.client)|| !sourceLinked(principal.owner,client)||!requested(principal.client).some(permission=>permission.source===client&&permission.collection===collection)||!db.prepare('SELECT 1 FROM app_data_grants WHERE owner=? AND source=? AND destination=? AND collection=?').get(principal.owner,client,principal.client,collection))fail(403,'This data permission has not been granted.');
         }
-        const params=[client,principal.owner,collection];
         if(req.method==='GET')return page(principal.owner,own);
         if(cursor&&!/^[a-zA-Z0-9_-]{1,120}$/.test(cursor))fail(422,'Invalid cursor.');
         if(!own||!id||!name.test(id)||!['PUT','DELETE'].includes(req.method))fail(405,'Choose a record and supported method.');
-        const previous=db.prepare('SELECT * FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?').get(...params,id);
+        const stored=names.pack({client,owner:principal.owner,collection,id});
+        const params=[client,principal.owner,stored.collection,stored.id];
+        const previous=db.prepare('SELECT * FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?').get(...params);
         const containerInput=container?await body(req):null;
         if(container&&(await authenticateRequest())?.owner!==fileOwner)fail(403,'App folder access changed.');
         const expected=container&&Number.isSafeInteger(containerInput.revision)?JSON.stringify(String(containerInput.revision)):req.headers['if-match'];
@@ -583,9 +596,9 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
           if(!previous)fail(404,'Record unavailable.');
           db.exec('BEGIN IMMEDIATE');
           try{
-            const removed=db.prepare('DELETE FROM app_records WHERE client=? AND owner=? AND collection=? AND id=? AND revision=?').run(...params,id,previous.revision);
+            const removed=db.prepare('DELETE FROM app_records WHERE client=? AND owner=? AND collection=? AND id=? AND revision=?').run(...params,previous.revision);
             if(removed.changes!==1)fail(409,'Record changed.');
-            db.prepare('DELETE FROM app_readers WHERE client=? AND owner=? AND collection=? AND id=?').run(...params,id);
+            db.prepare('DELETE FROM app_readers WHERE client=? AND owner=? AND collection=? AND id=?').run(...params);
             db.exec('COMMIT');return answer(200,{ok:true});
           }catch(error){db.exec('ROLLBACK');throw error;}
         }
@@ -603,10 +616,10 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
         const charged=raw.length+1024+readerOwners.length*256;
         if(!hasDiskRoom())fail(503,'Storage is temporarily unavailable.');
         const row={client,owner:principal.owner,collection,id,readers:JSON.stringify(readerOwners.sort()),public:Number(input.public),revision:(previous?.revision??0)+1};
-        const nonce=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,nonce);cipher.setAAD(aad(row));
+        const nonce=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,nonce);cipher.setAAD(recordContext(row));
         const ciphertext=Buffer.concat([cipher.update(raw),cipher.final()]);
         const write=()=>{
-          const current=db.prepare('SELECT revision FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?').get(...params,id);
+          const current=db.prepare('SELECT revision FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?').get(...params);
           if((current?.revision??0)!==(previous?.revision??0))fail(409,'Record changed.');
           const delta=charged-(previous?.bytes??0);
           if(row.owner==='~app'){
@@ -614,9 +627,11 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
           }else if(delta>0&&accountBytes(row.owner)+otherUsage(row.owner)+delta>(accounts.storageCapacity?.(row.owner)??10485760)){
             fail(409,'Account storage quota exceeded.');
           }
-          db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(client,owner,collection,id) DO UPDATE SET readers=excluded.readers,public=excluded.public,revision=excluded.revision,bytes=excluded.bytes,envelope=excluded.envelope').run(...params,id,createHmac('sha256',key).update(JSON.stringify([client,row.owner])).digest('hex').slice(0,24)+'_'+id,row.readers,row.public,row.revision,charged,Buffer.concat([nonce,cipher.getAuthTag(),ciphertext]));
-          db.prepare('DELETE FROM app_readers WHERE client=? AND owner=? AND collection=? AND id=?').run(...params,id);
-          for(const reader of readerOwners)db.prepare('INSERT INTO app_readers VALUES(?,?,?,?,?)').run(...params,id,reader);
+          db.prepare(`INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?${names.extraPlaceholder}) ON CONFLICT(client,owner,collection,id) DO UPDATE SET readers=excluded.readers,public=excluded.public,revision=excluded.revision,bytes=excluded.bytes,envelope=excluded.envelope`)
+            .run(...params,stored.public_key,row.readers,row.public,row.revision,charged,
+              Buffer.concat([nonce,cipher.getAuthTag(),ciphertext]),...names.labelValues(stored));
+          db.prepare('DELETE FROM app_readers WHERE client=? AND owner=? AND collection=? AND id=?').run(...params);
+          for(const reader of readerOwners)db.prepare('INSERT INTO app_readers VALUES(?,?,?,?,?)').run(...params,reader);
         };
         if(row.owner===serviceOwner&&token?.startsWith('xid-db-')&&!readerOwners.length){
           // Only the synchronous service credential path can reauthorize

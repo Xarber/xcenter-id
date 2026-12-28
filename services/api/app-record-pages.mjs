@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {openRecordNames} from './app-record-names.mjs';
 import {accountMetadata} from './account-metadata.mjs';
 
 // Keep the five-column reader table writable by older services during a rollback.
@@ -49,7 +50,7 @@ export const incomingRecords=`SELECT p.public_key AS address,r.* FROM app_reader
     AND r.public_key=p.public_key AND p.public_key`;
 export const sharedPage=`${ownRecords} UNION ALL ${incomingRecords}>$cursor ORDER BY address LIMIT 101`;
 export const publicRecords='SELECT * FROM app_records WHERE client=? AND collection=? AND public=1 AND public_key';
-export function createRecordPages(db,key,accounts,decode){
+export function createRecordPages(db,key,accounts,decode,names=openRecordNames(db,key)){
   prepareIndexes(db);
   const metadata=accountMetadata(key);
   const published=db.prepare(publicRecords+'>? ORDER BY public_key LIMIT 101');
@@ -59,19 +60,21 @@ export function createRecordPages(db,key,accounts,decode){
   const privatePoint=db.prepare('SELECT * FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?');
   const incomingPoint=db.prepare(incomingRecords+'=$cursor LIMIT 1');
   const pointer=/^[a-zA-Z0-9_-]{1,120}$/;
-  function unpack(scope,value){
-    if(value===''||pointer.test(value))return value;
+  function unpack(scope,value,client,group){
+    if(value===''||pointer.test(value))return names.address(client,group,value);
     if(value.length<=300&&metadata.sealedLabel(value)){
       try{
         const raw=metadata.readLabel('app-page',scope,1,value);
-        if(pointer.test(raw))return raw;
+        if(names.sealed&&/^![a-zA-Z0-9_-]{43}$/.test(raw))return raw;
+        if(pointer.test(raw))return names.address(client,group,raw);
       }catch{}
     }
     throw Object.assign(Error('Invalid cursor.'),{status:422});
   }
   return function read({client,collection,owner=null,includeShares=false,id,cursor}){
     const scope=JSON.stringify([client,collection,owner,includeShares]);
-    const address=unpack(scope,cursor);
+    const address=unpack(scope,cursor,client,collection);
+    const group=names.collection(client,collection);
     const availability=new Map([['~app',true]]);
     function allowed(row){
       if(!availability.has(row.owner))availability.set(row.owner,accounts.available(row.owner));
@@ -84,15 +87,17 @@ export function createRecordPages(db,key,accounts,decode){
       return {...item,id:row.owner===owner?row.id:row.public_key,shared:row.owner!==owner};
     }
     if(id){
-      let row=owner===null?publicPoint.get(client,collection,id):privatePoint.get(client,owner,collection,id);
-      if(!row&&includeShares)row=incomingPoint.get({client,collection,owner,cursor:id});
-      return row&&allowed(row)?view(row):null;
+      let row=owner===null?publicPoint.get(client,group,names.address(client,collection,id)):
+        privatePoint.get(client,owner,group,names.identifier(client,owner,collection,id));
+      if(!row&&includeShares)row=incomingPoint.get({client,collection:group,owner,cursor:names.address(client,collection,id)});
+      return row&&allowed(row)?view(names.open(row)):null;
     }
-    const rows=owner===null?published.all(client,collection,address):
-      (includeShares?visiblePage:privatePage).all({client,collection,owner,cursor:address});
-    const page=rows.slice(0,100).filter(allowed);
+    const rows=owner===null?published.all(client,group,address):
+      (includeShares?visiblePage:privatePage).all({client,collection:group,owner,cursor:address});
+    const visible=rows.slice(0,100).filter(allowed);
+    const page=visible.map(names.open);
     // Advance across unavailable accounts, but never expose their record names.
-    const nextCursor=rows.length<=100?null:page.at(-1)===rows[99]?rows[99].public_key:
+    const nextCursor=rows.length<=100?null:visible.at(-1)===rows[99]?page.at(-1).public_key:
       metadata.label('app-page',scope,1,rows[99].public_key);
     return {records:page.map(view),nextCursor};
   };

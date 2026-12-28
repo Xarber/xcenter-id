@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A private fixture for measure-capacity. No external credentials, accounts or databases.
-import {createCipheriv,createHash,createHmac,randomBytes} from 'node:crypto';
+import {createCipheriv,createHash,randomBytes} from 'node:crypto';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {openApplicationData} from '../application-data.mjs';
+import {openRecordNames,publicRecordAddress} from '../app-record-names.mjs';
 import {openRegistry} from '../registry.mjs';
 
 export function appRecordFixture({work,users,dimensions,writes}){
@@ -51,18 +52,20 @@ export function appRecordFixture({work,users,dimensions,writes}){
 }
 
 export function fixtureWriter(db,key,client){
-  const put=db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?)');
+  const names=openRecordNames(db,key);
+  const put=db.prepare(`INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?${names.extraPlaceholder})`);
   const share=db.prepare('INSERT INTO app_readers VALUES(?,?,?,?,?)');
   function add(owner,collection,id,visible,recipient,writer){
-    const address=createHmac('sha256',key).update(JSON.stringify([client,owner])).digest('hex').slice(0,24)+'_'+id;
+    const address=publicRecordAddress(key,client,owner,id);
+    const stored=names.pack({client,owner,collection,id});
     const readers=JSON.stringify(recipient?[recipient]:[]),nonce=randomBytes(12);
     const plain=Buffer.from(JSON.stringify({writer,id,note:'capacity '.repeat(20)}));
     const cipher=createCipheriv('aes-256-gcm',key,nonce);
     cipher.setAAD(Buffer.from(JSON.stringify(['xcenter.appdata.v1',client,owner,collection,id,1,visible,readers])));
     const encrypted=Buffer.concat([cipher.update(plain),cipher.final()]);
-    put.run(client,owner,collection,id,address,readers,visible,1,plain.length+1024+(recipient?256:0),
-      Buffer.concat([nonce,cipher.getAuthTag(),encrypted]));
-    if(recipient)share.run(client,owner,collection,id,recipient);
+    put.run(client,owner,stored.collection,stored.id,stored.public_key,readers,visible,1,plain.length+1024+(recipient?256:0),
+      Buffer.concat([nonce,cipher.getAuthTag(),encrypted]),...names.labelValues(stored));
+    if(recipient)share.run(client,owner,stored.collection,stored.id,recipient);
     return address;
   }
   return add;

@@ -13,6 +13,13 @@ function fixture(t){
   const root=mkdtempSync(join(tmpdir(),'xid-app-pages-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const path=join(root,'apps.sqlite'),key=randomBytes(32);
+  // Start with the actual pre-protection schema. This suite exercises
+  // compatible legacy writers and lexical cursors while migrating.
+  const legacy=new DatabaseSync(path);
+  legacy.exec(`CREATE TABLE app_records(client TEXT NOT NULL,owner TEXT NOT NULL,collection TEXT NOT NULL,id TEXT NOT NULL,
+    public_key TEXT NOT NULL,readers TEXT NOT NULL,public INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL,
+    bytes INTEGER NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(client,owner,collection,id)) STRICT;`);
+  legacy.close();
   openApplicationData({path,key,registry:{},accounts:{}}).close();
   const db=new DatabaseSync(path);
   t.after(()=>db.close());
