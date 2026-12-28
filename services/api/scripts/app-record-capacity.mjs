@@ -20,6 +20,8 @@ export function appRecordFixture({work,users,dimensions,writes}){
   const data=openApplicationData({path,key,registry,accounts:{available:()=>true,storageCapacity:()=>1024**3},authenticate:t=>credentials.get(t)});
   const db=new DatabaseSync(path);
   const add=fixtureWriter(db,key,client);
+  const names=openRecordNames(db,key);
+  const expected={appPublic:[],appShared:[]};
   dimensions.inboxShares=dimensions.accounts/5;
   db.exec('BEGIN IMMEDIATE');
   if(writes){
@@ -34,13 +36,27 @@ export function appRecordFixture({work,users,dimensions,writes}){
     const owner='author-'+i;
     const address=add(owner,'posts','post',Number(i%10===0),null,'external');
     if(i===0)dimensions.publicSample=address;
-    if(i<dimensions.inboxShares)add(owner,'letters','post',0,users[0].owner,'external');
+    if(i%10===0)expected.appPublic.push([names.address(client,'posts',address),address]);
+    if(i<dimensions.inboxShares){
+      const letter=add(owner,'letters','post',0,users[0].owner,'external');
+      expected.appShared.push([names.address(client,'letters',letter),letter]);
+    }
   }
   if(!writes)for(const [index,u] of users.entries()){
     const recipient=users[(index+1)%users.length];
     for(let i=0;i<40;i++)add(u.owner,'posts','post-'+i,0,i<10?recipient.owner:null,u.username);
   }
   db.exec('COMMIT');
+  if(!writes){
+    // Establish the exact expected first page independently of the SQL
+    // queries, including its order. Never return the lookup tokens.
+    dimensions.firstPage={};
+    for(const [name,rows] of Object.entries(expected)){
+      rows.sort(([a],[b])=>a<b?-1:a>b?1:0);
+      dimensions.firstPage[name]=rows.slice(0,100).map(row=>row[1]);
+      rows.length=0;
+    }
+  }
   db.close();
   return {
     respond(req,res,url,index){

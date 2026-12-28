@@ -648,6 +648,6 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
         return answer(200,{id,revision:row.revision,public:!!row.public,sha256:hash(raw)});
       }catch(error){return answer(error.status??500,{error:error.status?error.message:'Application data unavailable.'});}
     },
-    close(){serviceWrites.flush();db.close();},
+    close(){serviceWrites.flush();recordPages.close();db.close();},
   };
 }

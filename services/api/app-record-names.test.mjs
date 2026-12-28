@@ -156,3 +156,40 @@ test('wrong keys, modified payloads and in-place destinations fail before public
   assert.equal(existsSync(join(dest,'app-data.sqlite')),false);
   assert.ok(before.equals(readFileSync(path)));
 });
+
+test('repeat page reads recheck data, grants, labels and availability before reusing verified contents',t=>{
+  const {db,key,add}=setup(t);
+  for(let i=0;i<36;i++)add('writer-'+i,group,identifier,1,recipient,'test');
+  const absent=new Set();
+  let decoded=0;
+  const read=createRecordPages(db,key,{available:owner=>!absent.has(owner)},row=>{
+    decoded++;
+    return {data:JSON.parse(readRecordPayload(key,row))};
+  });
+  const page=(owner=recipient)=>read({client,owner,includeShares:!!owner,collection:group,cursor:''}).records;
+  const first=page();
+  assert.equal(first.length,37);
+  first[0].data.writer='changed by caller';
+  assert.ok(page().every(row=>row.data.writer!=='changed by caller'));
+  assert.equal(decoded,37);
+  assert.deepEqual(page('stranger'),[]);
+  assert.equal(page(null).length,37);
+  assert.ok(page(null).every(row=>!row.shared));
+  absent.add('writer-1');
+  assert.equal(page().length,36);
+  absent.clear();
+  assert.equal(page().length,37);
+  db.exec("DELETE FROM app_readers WHERE owner='writer-2'");
+  assert.equal(page().length,36);
+  assert.equal(page(null).length,37);
+  for(const column of ['sealed_name','envelope','readers','revision']){
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const changed={sealed_name:"'wrong'",envelope:"X'00'",readers:"'[]'",revision:7};
+      db.exec("UPDATE app_records SET "+column+"="+changed[column]+" WHERE owner='writer-3'");
+      assert.throws(()=>page(null));
+    }finally{db.exec('ROLLBACK');}
+    assert.equal(page(null).length,37);
+  }
+  read.close();
+});

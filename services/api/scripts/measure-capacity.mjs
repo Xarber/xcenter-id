@@ -80,6 +80,8 @@ try{
   work=(await receive()).work;
   const {root,users,runKey,dimensions}=await receive();
   assert.match(root,/^http:\/\/127\.0\.0\.1:\d+$/);
+  const {firstPage}=dimensions;
+  delete dimensions.firstPage;
   const meta={node:process.version,platform:process.platform,arch:process.arch,processors:availableParallelism(),
     fixture:dimensions,sessionMode,soakSeconds:soak?8:0,setupSeconds:round((Date.now()-issued)/1000),results:[]};
   const recordRoutes=bursts?{treeAlbum:'/account/files',mailSearch:'/account/inbox?folder=INBOX&q=receipt',
@@ -166,9 +168,9 @@ try{
       }
       if(type==='appPublic'||type==='appShared'){
         assert.equal(data.records.length,100);
-        assert.equal(!!data.nextCursor,type==='appShared'||dimensions.accounts>1000);
+        assert.equal(data.nextCursor,type==='appShared'||dimensions.accounts>1000?firstPage[type].at(-1):null);
         assert.ok(data.records.every((r,i)=>r.public===(type==='appPublic')&&r.data.writer==='external'&&
-          (type!=='appShared'||r.shared===true)&&(!i||r.id>data.records[i-1].id)));
+          (type!=='appShared'||r.shared===true)&&r.id===firstPage[type][i]));
       }
       if(type==='appPoint')assert.ok(data.public&&data.id===dimensions.publicSample&&data.data.writer==='external');
       if(type==='profile'){
