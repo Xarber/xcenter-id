@@ -1,7 +1,9 @@
 {
-  "version": "1.9.1",
-  "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
-  "capturedOn": "2026-12-07",
+  "version": "1.16.0",
+  "sourceRevision": "0e33a87ce3afd08784bd7ebd78522a6819fb5517",
+  "browser": "159.0.8154.113",
+  "capture": "isolated web fixture",
+  "capturedOn": "2026-12-28",
   "screenshots": [
     {
       "file": "desktop-navigation-loading.png",
@@ -10,10 +12,8 @@
       "feature": "navigation-loading",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium with delayed isolated identity fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "environment": "Chromium with delayed isolated Apps fixture",
+      "sha256": "91f365795bfab1d6f68182e7246c9c84be93b307066153fa5e451b3fa3f3b51f"
     },
     {
       "file": "desktop-overview.png",
@@ -23,9 +23,7 @@
       "width": 1280,
       "height": 800,
       "environment": "Chromium with isolated fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "sha256": "48cfe6c1d8547f0187f098659c71fbc31158d2da1f4441ae6d3a58112e553eb6"
     },
     {
       "file": "desktop-apps.png",
@@ -35,9 +33,7 @@
       "width": 1280,
       "height": 800,
       "environment": "Chromium with isolated fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "sha256": "743e0f72b4eb40270b887beef7d6df6f50614f83e0a9e1a72989da129b4be284"
     },
     {
       "file": "desktop-permissions.png",
@@ -47,9 +43,7 @@
       "width": 1280,
       "height": 800,
       "environment": "Chromium with isolated fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "sha256": "8cb7ac3e63d31ef7faa9701741c30d6456b1b1fabe9de15febf9b5d98a8c78f7"
     },
     {
       "file": "desktop-developers.png",
@@ -59,9 +53,77 @@
       "width": 1280,
       "height": 800,
       "environment": "Chromium with isolated fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "sha256": "10599720eb909c996e32efca126b2eba250ed4c1b175f16e655e011d68f247bf"
+    },
+    {
+      "file": "desktop-account-switcher.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "account-switcher",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "03411819924ab60f9368d8c31e7dcd0f2fc5f4c5da5d5f95c02b373d362b76bf"
+    },
+    {
+      "file": "desktop-tracked-permissions.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "tracked-permissions",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "8866a38e38b706ebb34829e4238ede1fc5496b96029eccccdcf80c29f13e8d20"
+    },
+    {
+      "file": "desktop-calendar.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "calendar",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "ee9857908dd29effde339f5303783e04d50f1800769aaf8548c527a32ebe84ad"
+    },
+    {
+      "file": "desktop-contacts.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "contacts",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "4e2c9de5d4f97c232d1b3035301ebfe0256e8c4b2b9bca3f4a04f80b223701cd"
+    },
+    {
+      "file": "desktop-contact-card.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "contact-card",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "7b7bfc93e3fd458245a8090627dae93f25b437acfe77d199d142b565f6978110"
+    },
+    {
+      "file": "desktop-mail-selection.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "mail-selection",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "8fe6d64517c05ef200d17a69258e7256da1abc246eeaf9964c1517d4f2a272bc"
+    },
+    {
+      "file": "desktop-mail-move.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "mail-move",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "4899e7d3a67ffc193f8af3436d1b13265a070d3da55351c96bb46f201d00c334"
     },
     {
       "file": "desktop-sharing-editor.png",
@@ -71,9 +133,7 @@
       "width": 1280,
       "height": 800,
       "environment": "Chromium with isolated fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "sha256": "22813752e5edf67c262e61b659971ab144070ed13e5777774b13c95083cdc870"
     },
     {
       "file": "desktop-app-configuration.png",
@@ -83,9 +143,7 @@
       "width": 1280,
       "height": 800,
       "environment": "Chromium with isolated fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "sha256": "dad4b037c1e9d9feb232a71a34d64c11cec8176080de51febe1d10825188a5f6"
     },
     {
       "file": "mobile-navigation-loading.png",
@@ -94,10 +152,8 @@
       "feature": "navigation-loading",
       "width": 390,
       "height": 844,
-      "environment": "Chromium with delayed isolated identity fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "environment": "Chromium with delayed isolated Apps fixture",
+      "sha256": "ce438bd4cffd7b4c586c93f25ad2fbca5953553617304dee46cf9a3afb4c66e8"
     },
     {
       "file": "mobile-overview.png",
@@ -107,9 +163,7 @@
       "width": 390,
       "height": 844,
       "environment": "Chromium with isolated fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "sha256": "810ab1a4a159aac43d5bca8c71867cf8f420de8b7c1f870fe29479fbf8dd5544"
     },
     {
       "file": "mobile-apps.png",
@@ -119,9 +173,7 @@
       "width": 390,
       "height": 844,
       "environment": "Chromium with isolated fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "sha256": "3db14e9c9df698ffe6c9ece25a32f3cf008b1b154ec84f44b90462f072e3d38e"
     },
     {
       "file": "mobile-permissions.png",
@@ -131,9 +183,7 @@
       "width": 390,
       "height": 844,
       "environment": "Chromium with isolated fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "sha256": "e12c6a4ed76967bd3b43e4a5db74bdc0fc562ae971ff47c7e4c40edcef294734"
     },
     {
       "file": "mobile-developers.png",
@@ -143,9 +193,77 @@
       "width": 390,
       "height": 844,
       "environment": "Chromium with isolated fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "sha256": "59706a3f49efb4a0e40740180e7c18eb6bf0bbeff7f3b264963bdf76651f9672"
+    },
+    {
+      "file": "mobile-account-switcher.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "account-switcher",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "0b723cf965ecd780ca3849214318f68daf4d3613ac0a8194b4936d785f0088ad"
+    },
+    {
+      "file": "mobile-tracked-permissions.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "tracked-permissions",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "dcbd8fd432f6634e037fb2f62b95f1bc3402162c8ceeeb4fa7c6865d747d4461"
+    },
+    {
+      "file": "mobile-calendar.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "calendar",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "65cecfef09087a782d99eb22045542a1b08962901f58eec52ea3929991a9fc1c"
+    },
+    {
+      "file": "mobile-contacts.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "contacts",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "7cc82e6436f65a4a52a3703178610369aac85a68448ea9086dac6ce2fce49488"
+    },
+    {
+      "file": "mobile-contact-card.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "contact-card",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "7d67f1f0c7bc096b5203ef64c676a76a8bab5338b0e42ef581f6dd23d0bfafcf"
+    },
+    {
+      "file": "mobile-mail-selection.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "mail-selection",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "c513d8a2cdde0ed40a9a3b1e6957d3621c7d4930e65735d32761fcb9e84b4066"
+    },
+    {
+      "file": "mobile-mail-move.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "mail-move",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium with isolated fixture",
+      "sha256": "7ada525c110dcaf5436ffd65cc5c8500fab16fe9c3e231cd37abff3b77995a5a"
     },
     {
       "file": "mobile-sharing-editor.png",
@@ -155,9 +273,7 @@
       "width": 390,
       "height": 844,
       "environment": "Chromium with isolated fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
+      "sha256": "2e1a72c7bf170f103c9361a1e45e2c7409f13210a98f324912773bd985a42aa9"
     },
     {
       "file": "mobile-app-configuration.png",
@@ -167,31 +283,7 @@
       "width": 390,
       "height": 844,
       "environment": "Chromium with isolated fixture",
-      "sourceRevision": "830a200cb4c4f95b8ce30597fc9a8040dee3400c",
-      "version": "1.2.0",
-      "retainedReason": "Unchanged screen; previous real browser fixture capture retained."
-    },
-    {
-      "file": "desktop-photo-library.png",
-      "platform": "web",
-      "deviceClass": "desktop",
-      "feature": "photo-library",
-      "width": 1280,
-      "height": 800,
-      "environment": "Chromium, synthetic account and media fixtures",
-      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
-      "version": "1.9.0"
-    },
-    {
-      "file": "desktop-photo-viewer.png",
-      "platform": "web",
-      "deviceClass": "desktop",
-      "feature": "photo-viewer",
-      "width": 1280,
-      "height": 800,
-      "environment": "Chromium, synthetic account and media fixtures",
-      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
-      "version": "1.9.0"
+      "sha256": "e9e2d6fac59e7bc2fc9860a0386e261abaab8227bf398dafb59915bc689b3f71"
     },
     {
       "file": "desktop-add-account.png",
@@ -200,9 +292,28 @@
       "feature": "add-account",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium, synthetic account and media fixtures",
-      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
-      "version": "1.9.0"
+      "environment": "Chromium with isolated media fixture",
+      "sha256": "1fc25d46afbbb13739096a9b299cd7c3921328dce6b5ddb5ff264da08aaf2145"
+    },
+    {
+      "file": "desktop-photo-library.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "photo-library",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium with isolated media fixture",
+      "sha256": "92efa48b8e4e7d82534bc87a890e2a801d1792d7203d18e294cfe1459e00d0d7"
+    },
+    {
+      "file": "desktop-photo-viewer.png",
+      "platform": "web",
+      "deviceClass": "desktop",
+      "feature": "photo-viewer",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium with isolated media fixture",
+      "sha256": "cc67dcdbea6a475192b0da0cc06761da4188471201d24761812941daf4257053"
     },
     {
       "file": "desktop-video-viewer.png",
@@ -211,31 +322,28 @@
       "feature": "video-viewer",
       "width": 1280,
       "height": 800,
-      "environment": "Chromium, synthetic account and media fixtures",
-      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
-      "version": "1.9.0"
+      "environment": "Chromium with isolated media fixture",
+      "sha256": "75621e607f1ae60e3d71b3864d7c28007b92f9fa9fa7809fbfb984c1ed7011e6"
     },
     {
-      "file": "mobile-photo-library.png",
+      "file": "desktop-media-editor-photo.png",
       "platform": "web",
-      "deviceClass": "mobile",
-      "feature": "photo-library",
-      "width": 390,
-      "height": 844,
-      "environment": "Chromium, synthetic account and media fixtures",
-      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
-      "version": "1.9.0"
+      "deviceClass": "desktop",
+      "feature": "media-editor-photo",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium with isolated media fixture",
+      "sha256": "c855c3f630027371b156b9f62863913856345f769a021906abef1e1cff42558a"
     },
     {
-      "file": "mobile-photo-viewer.png",
+      "file": "desktop-media-editor-video.png",
       "platform": "web",
-      "deviceClass": "mobile",
-      "feature": "photo-viewer",
-      "width": 390,
-      "height": 844,
-      "environment": "Chromium, synthetic account and media fixtures",
-      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
-      "version": "1.9.0"
+      "deviceClass": "desktop",
+      "feature": "media-editor-video",
+      "width": 1280,
+      "height": 800,
+      "environment": "Chromium with isolated media fixture",
+      "sha256": "b50b4d81e967e00e6db7c12fbaafd43c1dafdbef3d09f6280f60c75906de5375"
     },
     {
       "file": "mobile-add-account.png",
@@ -244,9 +352,28 @@
       "feature": "add-account",
       "width": 390,
       "height": 844,
-      "environment": "Chromium, synthetic account and media fixtures",
-      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
-      "version": "1.9.0"
+      "environment": "Chromium with isolated media fixture",
+      "sha256": "ff924af593b72979979b647939aaf764e176eacbc7b20223cadf3bac731f31a2"
+    },
+    {
+      "file": "mobile-photo-library.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "photo-library",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium with isolated media fixture",
+      "sha256": "3b21b309fa5f61bca58908c56799211dbecd66e3765a67d96bf482ab63b86fd9"
+    },
+    {
+      "file": "mobile-photo-viewer.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "photo-viewer",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium with isolated media fixture",
+      "sha256": "93a0e719f95d682de7c51461b137d056cf7a3ebb01cee97ec3a5c0e098ab8df7"
     },
     {
       "file": "mobile-video-viewer.png",
@@ -255,9 +382,28 @@
       "feature": "video-viewer",
       "width": 390,
       "height": 844,
-      "environment": "Chromium, synthetic account and media fixtures",
-      "sourceRevision": "71704f90e4496041174954df71b672ca682de254",
-      "version": "1.9.0"
+      "environment": "Chromium with isolated media fixture",
+      "sha256": "dc05c225702676c44fb2b222ff71cea3c3b885108ca1d030ee58c1b28734d256"
+    },
+    {
+      "file": "mobile-media-editor-photo.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "media-editor-photo",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium with isolated media fixture",
+      "sha256": "08fc19a71dd1117f1716e452825c0105582f0460b1006f10b5daa4013033b6d6"
+    },
+    {
+      "file": "mobile-media-editor-video.png",
+      "platform": "web",
+      "deviceClass": "mobile",
+      "feature": "media-editor-video",
+      "width": 390,
+      "height": 844,
+      "environment": "Chromium with isolated media fixture",
+      "sha256": "177e096dbb2f8ac2090044317734e83df643c35255f50a345d2c9a1977a85aca"
     }
   ]
 }

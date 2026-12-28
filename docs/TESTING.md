@@ -101,6 +101,10 @@ The dashboard constrains the property-list reader under simple-plist. Desktop co
 
 ### Signed dashboard and release captures
 
+For the complete set add `--include-media` to the capture command below. Use an empty, separate output directory. The photo fixture also requires the API's locked Sharp dependency, FFmpeg and the installed browser. The script runs both fixtures on the same export, checks PNG dimensions, rejects duplicate names and records a SHA-256 digest for every capture. Review the images before updating `apps/dashboard/public/assets/onboarding/` and keep the manifest with the images. These are browser captures, including the phone viewport.
+
+On 28 December the signed 1.16.0 dashboard at `0e33a87` produced 40 checked captures. Both viewports exercised account-switcher hit testing and focus return, mixed selected-message actions, a friend share, moving a selection, media previews, cropping, trimming, release history and offline navigation. New artwork ships with the next dashboard package.
+
 Run `python3 apps/dashboard/scripts/capture-release-web.py <verified-export-directory> <separate-output-directory>` with the existing Playwright environment. Set `CHROME_BIN` to an installed Chrome executable when using a system browser. The script cross-checks the export's revision against its HTML and reads version and history from that Git object. Verify the dashboard signature before using this check. A local development export without a revision remains unattributed.
 
 The fixture uses only a loopback server and synthetic contacts, accounts, apps and permissions. It checks the visible mounted section, confirmation and cancellation, account navigation, linked permission state, contact disclosure, release history for the platform and offline access after a real worker installation. Reload scenarios with injected fixtures run separately from the service worker to prevent it from replacing the test page with the original shell. Use both sets of checks. A successful mocked navigation alone cannot establish offline shell availability.

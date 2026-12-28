@@ -1,11 +1,14 @@
 """Exercise and capture the exported dashboard with a localhost-only account fixture."""
 import argparse
 import functools
+import hashlib
 import json
 import os
 import re
 from datetime import date
 import subprocess
+import struct
+import sys
 import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +20,7 @@ from playwright.sync_api import expect, sync_playwright
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("web_export", type=Path)
 parser.add_argument("output", type=Path)
+parser.add_argument("--include-media", action="store_true", help="Exercise and include both media libraries and editors")
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
 repo = Path(__file__).resolve().parents[3]
@@ -38,9 +42,29 @@ app = {"client": "garden-journal", "label": "Garden Journal", "name": "Garden Jo
        "verified": True, "description": "Keep a record of what you grow."}
 fixtures = {
     "/account/me": {"account": {"name": "Robin Green", "verified": True,
+        "mailbox": "robin@example.test", "canReceiveMail": True,
         "profile": {"username": "robingreen", "givenName": "Robin", "surname": "Green", "hasPicture": False},
         "passkeys": [{"id": "sample", "label": "Laptop", "created": 1750000000000}], "emails": []}},
     "/account/apps": {"apps": [app]},
+    "/account/mail/aliases": {"aliases": [], "premium": False},
+    "/account/inbox": {
+        "folders": [{"name": folder, "total": 3 if folder == "INBOX" else 0,
+                     "unread": 1 if folder == "INBOX" else 0}
+                    for folder in ("INBOX", "Archive", "Sent", "Drafts", "Junk", "Trash")],
+        "messages": [
+            {"id": f"12345678-1234-4234-8234-12345678901{index}", "folder": "INBOX",
+             "from": sender, "to": "robin@example.test", "subject": subject,
+             "preview": preview, "size": 1391,
+             "flags": ([], [r"\Seen", r"\Flagged"], [r"\Seen"])[index],
+             "received": int(time.time() * 1000) - (index + 1) * 3600000, "hasAttachments": False}
+            for index, (sender, subject, preview) in enumerate((
+                ("avery@example.test", "Saturday at the greenhouse", "I can bring the new seedlings."),
+                ("team@example.test", "Garden workshop", "Here’s the spring schedule."),
+                ("river@example.test", "Herb garden", "The rosemary is ready to cut."),
+            ))
+        ],
+        "total": 3, "nextOffset": None,
+    },
     "/account/switcher": {"accounts": [
         {"slot": 0, "current": True, "username": "robingreen", "givenName": "Robin", "surname": "Green", "hasPicture": False},
         {"slot": 1, "current": False, "username": "rowanavery", "givenName": "Rowan", "surname": "Avery-Montgomery-Wellington",
@@ -131,7 +155,7 @@ class Preview(SimpleHTTPRequestHandler):
                 payload={**payload,"folders":[],"breadcrumbs":[{"id":folder_path.rsplit("/",1)[-1],"name":"Archive","secure":True,"method":"pin"}]}
             self.wfile.write(json.dumps(payload).encode())
         else:
-            if path in ("/", "/dashboard", "/apps", "/permissions", "/contacts", "/calendar", "/docs", "/settings", "/changelog") or path.startswith(("/changelog/", "/permissions/")) or path in ("/signin", "/signup", "/developer", "/files", "/profile/username") or path.startswith("/developer/storage/"):
+            if path in ("/", "/dashboard", "/apps", "/permissions", "/contacts", "/calendar", "/mail", "/docs", "/settings", "/changelog") or path.startswith(("/changelog/", "/permissions/")) or path in ("/signin", "/signup", "/developer", "/files", "/profile/username") or path.startswith("/developer/storage/"):
                 self.path = "/index.html" if path != "/" else "/"
             super().do_GET()
 
@@ -294,13 +318,33 @@ with sync_playwright() as browser_tools:
         page.goto(origin+"/dashboard")
         if kind == "mobile":
             button(page, "Open page sidebar").click()
-        button(page, "@robingreen").click()
-        switcher=page.locator(".xc-sidebar-account>.xc-switcher-list")
-        expect(switcher).to_be_visible()
+        opener = button(page, "@robingreen")
+        opener.click()
+        expect(opener).to_have_attribute("aria-expanded", "true")
+        expect(opener).to_have_attribute("aria-controls", "xc-other-accounts")
+        switcher = page.locator("#xc-other-accounts")
+        add_account = switcher.get_by_role("link", name="Add another account")
+        expect(add_account).to_be_visible()
+        expect(switcher.get_by_role("button", name="@robingreen")).to_have_count(0)
         sidebar=page.locator(".xc-side").bounding_box()
         popup=switcher.bounding_box()
-        assert popup["x"] >= sidebar["x"] and popup["x"] + popup["width"] <= sidebar["x"] + sidebar["width"] + 1
-        page.get_by_role("link",name="Add another account").click()
+        # A floating desktop menu can extend over the main column. A sheet
+        # inside the mobile drawer must stay inside the drawer.
+        right_edge = sidebar["x"] + sidebar["width"] if kind == "mobile" else width
+        assert popup["x"] >= sidebar["x"] and popup["x"] + popup["width"] <= right_edge + 1
+        assert popup["y"] >= 0 and popup["y"] + popup["height"] <= height
+        assert switcher.evaluate("""panel => {
+            const box = panel.getBoundingClientRect();
+            return panel.scrollWidth <= panel.clientWidth &&
+                [box.left + 12, box.right - 12].every(x =>
+                    panel.contains(document.elementFromPoint(x, box.top + box.height / 2)));
+        }""")
+        capture("account-switcher")
+        page.keyboard.press("Escape")
+        expect(opener).to_be_focused()
+        expect(switcher).to_have_count(0)
+        opener.click()
+        add_account.click()
         expect(heading(page,"Sign in to X-Center ID")).to_be_visible()
         page.goto(origin+"/permissions/"+app["client"])
         expect(heading(page,"Greenhouse")).to_have_count(1)
@@ -347,6 +391,25 @@ with sync_playwright() as browser_tools:
         expect(card).to_contain_text("Studio")
         expect(card.locator("input, textarea")).to_have_count(0)
         capture("contact-card")
+        page.goto(origin+"/mail")
+        expect(page.locator(".xc-mail-row")).to_have_count(3)
+        page.locator(".xc-mail-selection input").check()
+        actions = page.locator(".xc-message-tools")
+        expect(actions).to_be_visible()
+        assert actions.evaluate("""el => [...el.querySelectorAll('button')].every(button =>
+          button.offsetWidth >= 44 && button.offsetHeight >= 44 && button.ariaLabel)""")
+        capture("mail-selection")
+        for action in ("readState", "flagState", "move"):
+            trigger = actions.locator(f'button[data-action="{action}"]')
+            trigger.click()
+            options = page.locator("dialog.xc-mail-options[open]")
+            expect(options).to_be_visible()
+            assert options.evaluate("el => el.scrollWidth <= el.clientWidth")
+            if action == "move":
+                capture("mail-move")
+            page.keyboard.press("Escape")
+            expect(options).to_have_count(0)
+            expect(trigger).to_be_focused()
         page.goto(origin+"/profile/username")
         page.get_by_label("New username").fill(username)
         button(page,"Request change").click()
@@ -471,6 +534,22 @@ with sync_playwright() as browser_tools:
         expect(page.locator("h1")).to_contain_text("0.10.0")
         context.close()
     browser.close()
+
+if args.include_media:
+    subprocess.run([sys.executable, Path(__file__).with_name("check-photo-library-web.py"),
+                    args.web_export.resolve(), args.output.resolve(), version], check=True, cwd=repo)
+    for kind, width, height in (("desktop", 1280, 800), ("mobile", 390, 844)):
+        for feature in ("add-account", "photo-library", "photo-viewer", "video-viewer",
+                        "media-editor-photo", "media-editor-video"):
+            shots.append({"file": f"{kind}-{feature}.png", "platform": "web", "deviceClass": kind,
+                          "feature": feature, "width": width, "height": height,
+                          "environment": "Chromium with isolated media fixture"})
+
+assert len({shot["file"] for shot in shots}) == len(shots)
+for shot in shots:
+    image = (args.output / shot["file"]).read_bytes()
+    assert image[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", image[16:24]) == (shot["width"], shot["height"]), shot["file"]
+    shot["sha256"] = hashlib.sha256(image).hexdigest()
 
 (args.output / "manifest.json").write_text(json.dumps({
     "version": version, "sourceRevision": revision or None, "browser": browser.version, "capture": "isolated web fixture", "capturedOn": date.today().isoformat(), "screenshots": shots,
