@@ -66,7 +66,8 @@ import { placeLabel, type Friend, type SharedFile, type FriendRecordIndex, type 
 import { Ionicons } from '@expo/vector-icons';
 import { accountGreeting, accountShortcuts, accountStatus } from './account-overview';
 import BirthdayPicker from './BirthdayPicker';
-import {mailboxLabel,type MailSummary,type MailDetail,type MailFolder,type MailChange,type MailboxResult,type PrivateAddress} from './mail-message';
+import NativeMailActions from './NativeMailActions';
+import {mailboxLabel,mailSelection,type MailSummary,type MailDetail,type MailFolder,type MailChange,type MailboxResult,type PrivateAddress} from './mail-message';
 import { pickDocumentAsync, pickDocumentsAsync, droppedTransfer, nativePhotoRendition, pickPhotosAsync, pickProfilePhoto, shareDownload, type ProfilePhotoSource } from './native-files';
 import { openAuthSessionAsync } from 'expo-web-browser';
 import { ActionSheetIOS, AppState, FlatList, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, StatusBar, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
@@ -180,10 +181,12 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [mailFolderEdit,setMailFolderEdit]=useState<'create'|'rename'|null>(null);
   const [mailFolderName,setMailFolderName]=useState('');
   const [draftId,setDraftId]=useState('');
-  const [readerMove,setReaderMove]=useState(false);
-  const [readerDelete,setReaderDelete]=useState(false);
   const [selectingMail,setSelectingMail]=useState(false);
   const [selectedMail,setSelectedMail]=useState<string[]>([]);
+  useEffect(()=>{
+    setSelectedMail([]);
+    if(offline)setSelectingMail(false);
+  },[mailQuery,mailFilter,mailSort,mailFolder,mailOffset,offline]);
   const [premiumAliases,setPremiumAliases]=useState(false);const [aliasName,setAliasName]=useState('');const [creatingAlias,setCreatingAlias]=useState(false);
   const [aliases,setAliases]=useState<PrivateAddress[]>([]);
   const [openMail,setOpenMail]=useState<{id:string;message:MailDetail}|null>(null);
@@ -610,9 +613,6 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     }
     setSelectedMail([]);setSelectingMail(false);
     if(!mailId)await refreshMail();
-  }
-  function moveMail(ids:string[]){
-    chooseMailOption(accountMessage('nfMoveToFolder','Move to folder'),mailFolders.filter(item=>item.name!=='Drafts'&&item.name!=='Sent').map(item=>({label:mailboxLabel(item.name),value:item.name})),name=>run(()=>changeMail(ids,{action:'move',folder:name})));
   }
   function run(work:()=>Promise<unknown>,success?:string) {
     if(busy)return;
@@ -1414,17 +1414,18 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const filters=[{label:accountMessage('nfAllMessages','All messages'),value:'all'},{label:accountMessage('nfUnread','Unread'),value:'unread'},{label:accountMessage('nfRead','Read'),value:'read'},{label:accountMessage('nfFlagged','Flagged'),value:'flagged'},{label:accountMessage('nfAttachments','Attachments'),value:'attachments'}];
       const sorts=[{label:accountMessage('nfNewest','Newest first'),value:'newest'},{label:accountMessage('nfOldest','Oldest first'),value:'oldest'},{label:accountMessage('subject','Subject'),value:'subject'},{label:accountMessage('nfSender','Sender'),value:'sender'},{label:accountMessage('lvSize','Size'),value:'size'}];
       const custom=!['INBOX','Archive','Sent','Drafts','Junk','Trash','*'].includes(mailFolder);
+      const mailBatch=mailSelection(messages,selectedMail,mailFolder);
       const permanentlyDelete=(ids:string[])=>run(async()=>{
         const {deleted}=await api('inbox',{ids,folder:'Trash'},'DELETE');
         if(!deleted)throw new Error('Mail is no longer in Trash.');
         if(mailId){closeDetail?.();return;}
-        setReaderDelete(false);setSelectedMail([]);setSelectingMail(false);await refreshMail();
+        setSelectedMail([]);setSelectingMail(false);await refreshMail();
       },accountMessage('nfMailDeleted','Mail deleted.'));
       const deleteMail=(ids:string[])=>confirm(accountMessage('nfDeletePermanentlyTitle','Delete permanently?'),ids.length===1?accountMessage('nfDeleteMailOne','Permanently remove the selected email from Trash.'):accountMessage('nfDeleteMailOther','Permanently remove the selected emails from Trash.'),()=>permanentlyDelete(ids));
       const startCompose=(values?:{to:string;subject:string;text:string},id='',file?:{name:string;content:string},format=false,from='',operation='')=>{
         localDrafts.open(operation);
         setRecipient(values?.to??'');setSubject(values?.subject??'');setMailText(values?.text??'');setDraftId(id);
-        setSender(from);setAttachment(file);setFormatted(format);setReaderMove(false);setReaderDelete(false);setStatus('');setCompose(true);
+        setSender(from);setAttachment(file);setFormatted(format);setStatus('');setCompose(true);
       };
       const quote=(forward:boolean)=>{
         if(!openMail)return;
@@ -1450,21 +1451,10 @@ export default function NativeSections({ section,token,account,colors,reload,exp
               }
               startCompose({to:mail.toAddress??'',subject:mail.subject,text:mail.text},openMail.id,file,mail.formatted,aliases.some(item=>item.active&&item.premium&&item.address===mail.address)?mail.address:'');
             })): <>{button(accountMessage('nfReply','Reply'),()=>quote(false))}{button(accountMessage('nfForward','Forward'),()=>quote(true))}</>)}
-            {!offline&&<>{button(openMail.message.flags.includes('\\Flagged')?accountMessage('nfUnflag','Unflag'):accountMessage('nfFlag','Flag'),()=>run(()=>changeMail([openMail.id],{action:'flagged',enabled:!openMail.message.flags.includes('\\Flagged')})))}
-            {button(openMail.message.flags.includes('\\Seen')?accountMessage('nfMarkUnread','Mark unread'):accountMessage('nfMarkRead','Mark read'),()=>run(()=>changeMail([openMail.id],{action:'read',enabled:!openMail.message.flags.includes('\\Seen')})))}
-            {button(['Archive','Trash','Junk'].includes(openMail.message.folder)?accountMessage('nfMoveToInbox','Move to Inbox'):accountMessage('nfArchive','Archive'),()=>run(()=>changeMail([openMail.id],{action:'move',folder:['Archive','Trash','Junk'].includes(openMail.message.folder)?'INBOX':'Archive'})))}
-            {button(accountMessage('nfMoveTo','Move to…'),()=>{setReaderMove(!readerMove);setReaderDelete(false);})}
-            {button(openMail.message.folder==='Trash'?accountMessage('nfDeletePermanently','Delete permanently'):accountMessage('nfMoveToTrash','Move to Trash'),()=>openMail.message.folder==='Trash'?(setReaderDelete(true),setReaderMove(false)):run(()=>changeMail([openMail.id],{action:'move',folder:'Trash'})))}
-            </>}
           </View>
-          {!offline&&<>{readerMove&&<View style={[styles.row,{borderColor:colors.line}]}><Text style={{fontWeight:'700',color:colors.ink}}>{accountMessage('nfMoveToFolder','Move to folder')}</Text>
-            {mailFolders.filter(item=>item.name!==openMail.message.folder&&item.name!=='Drafts'&&item.name!=='Sent').map(item=><View key={item.name}>{button(mailboxLabel(item.name),()=>run(()=>changeMail([openMail.id],{action:'move',folder:item.name})))}</View>)}
-            {button(accountMessage('cancel','Cancel'),()=>setReaderMove(false))}
-          </View>}
-          {readerDelete&&<View style={[styles.row,{borderColor:colors.line}]}>{paragraph(accountMessage('nfRemoveFromTrash','Permanently remove this email from Trash?'))}
-            <View style={styles.actions}>{button(accountMessage('confirmEmailDeletion','Confirm permanent deletion'),()=>permanentlyDelete([openMail.id]))}{button(accountMessage('cancel','Cancel'),()=>setReaderDelete(false))}</View>
-          </View>}
-          </>}
+          {!offline&&<NativeMailActions single colors={colors} folders={mailFolders} folder={openMail.message.folder} disabled={busy}
+            selection={mailSelection([openMail.message],[openMail.id],openMail.message.folder)}
+            perform={action=>action==='delete'?deleteMail([openMail.id]):run(()=>changeMail([openMail.id],action))}/>}
           {paragraph(openMail.message.text)}
           {openMail.message.attachments.map(file=><View key={file.index}>
             {paragraph(file.name+' · '+formatBytes(file.size))}
@@ -1550,17 +1540,17 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           {button((sorts.find(item=>item.value===mailSort)?.label??accountMessage('nfSort','Sort'))+' ▾',()=>chooseMailOption(accountMessage('nfSortMail','Sort mail'),sorts,value=>{setMailSort(value);setMailOffset(0);}))}
         </View>
         {mailLoading?paragraph(accountMessage('nfLoadingMail','Loading mail…')):!messages.length?paragraph(accountMessage('nfNoMessages','No messages in this view.')):null}
-        {!offline&&!!messages.length&&button(selectingMail?accountMessage('nfCancelSelection','Cancel selection'):accountMessage('nfSelectMessages','Select messages'),()=>{setSelectingMail(!selectingMail);setSelectedMail([]);})}
-        {!offline&&selectingMail&&<View style={styles.actions}>
-          {button(accountMessage('nfSelectAll','Select all'),()=>setSelectedMail(messages.map(item=>item.id)))}
-          {button(accountMessage('nfMarkRead','Mark read'),()=>run(()=>changeMail(selectedMail,{action:'read',enabled:true})),busy||!selectedMail.length)}
-          {button(accountMessage('nfMarkUnread','Mark unread'),()=>run(()=>changeMail(selectedMail,{action:'read',enabled:false})),busy||!selectedMail.length)}
-          {button(accountMessage('nfFlag','Flag'),()=>run(()=>changeMail(selectedMail,{action:'flagged',enabled:true})),busy||!selectedMail.length)}
-          {button(accountMessage('nfUnflag','Unflag'),()=>run(()=>changeMail(selectedMail,{action:'flagged',enabled:false})),busy||!selectedMail.length)}
-          {button(accountMessage('nfArchive','Archive'),()=>run(()=>changeMail(selectedMail,{action:'move',folder:'Archive'})),busy||!selectedMail.length)}
-          {button(accountMessage('nfMoveTo','Move to…'),()=>moveMail(selectedMail),busy||!selectedMail.length)}
-          {button(mailFolder==='Trash'?accountMessage('nfDeletePermanently','Delete permanently'):accountMessage('nfMoveToTrash','Move to Trash'),()=>mailFolder==='Trash'?deleteMail(selectedMail):run(()=>changeMail(selectedMail,{action:'move',folder:'Trash'})),busy||!selectedMail.length)}
+        {!offline&&!!messages.length&&<View style={[styles.actions,{justifyContent:'space-between'}]}>
+          {selectingMail&&<NativeActionButton colors={colors} icon={mailBatch.all?'square-outline':'checkbox-outline'} disabled={busy||mailLoading}
+            label={mailBatch.all?accountMessage('fiDeselectAll','Deselect All'):accountMessage('nfSelectAll','Select all')}
+            onPress={()=>setSelectedMail(mailBatch.all?[]:messages.map(item=>item.id))}/>}
+          <NativeActionButton colors={colors} icon={selectingMail?'close':'checkmark-circle-outline'}
+            label={selectingMail?accountMessage('cancel','Cancel'):accountMessage('nfSelectMessages','Select messages')}
+            onPress={()=>{setSelectingMail(!selectingMail);setSelectedMail([]);}}/>
         </View>}
+        {!offline&&selectingMail&&!!mailBatch.ids.length&&<NativeMailActions colors={colors} selection={mailBatch} folders={mailFolders}
+          folder={mailFolder} disabled={busy||mailLoading}
+          perform={action=>action==='delete'?deleteMail(mailBatch.ids):run(()=>changeMail(mailBatch.ids,action))}/>}
         {messages.map(item=>{
           const checked=selectedMail.includes(item.id),unread=!item.flags.includes('\\Seen');
           return <Pressable key={item.id} accessibilityRole={selectingMail?'checkbox':'button'} accessibilityState={selectingMail?{checked}:undefined} disabled={busy} onPress={()=>{

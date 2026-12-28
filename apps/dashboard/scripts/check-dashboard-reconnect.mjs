@@ -132,6 +132,21 @@ async function exercise(){
         (await wait('saved folder',folderLink)).click();
         const open=await wait('custom folder message',()=>get('.xc-mail-row .xc-mail-open'));
         if(!open.textContent.includes(message.subject))throw Error('wrong mail summary');
+        if(online){
+          const selected=get('.xc-mail-selection input');
+          selected.click();
+          const move=await wait('selected mail action',()=>get('.xc-message-tools button[data-action="move"]'));
+          if(move.getBoundingClientRect().width<44||get('.xc-message-tools [data-action="read"]')||
+            !get('.xc-message-tools [data-action="unread"]'))throw Error('Incorrect mail action state');
+          move.click();
+          const options=await wait('folder picker',()=>get('dialog.xc-mail-options[open]'));
+          if(!options.textContent.includes('Inbox')||options.textContent.includes('Drafts')||
+             options.textContent.includes('Saved items'))throw Error('Invalid move destination');
+          options.querySelector('button').click();
+          await wait('folder picker dismissed',()=>!get('dialog.xc-mail-options[open]'));
+          selected.click();
+          await wait('selection cleared',()=>!get('.xc-message-tools'));
+        }else if(get('.xc-mail-tick,.xc-mail-selection,.xc-message-tools'))throw Error('Offline mailbox is writable');
         open.click();
         await wait('saved message',()=>get('.xc-mail-body')?.textContent==='Saved letter');
         if(!online){

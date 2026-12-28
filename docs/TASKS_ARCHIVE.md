@@ -10051,3 +10051,7 @@ The workflow now leaves Xcode in charge of simulator identity at link time. A ne
 28 December 2026 · AUTHN-340 / 346 / 348 / 352 / 375 · [Installed Mac acceptance](reports/installed-2026-12-28.md). The preview 71 shell selected the confirmed signed 1.15.2 dashboard offline, rejected three unsuitable caches and restored the synthetic account, album, saved message and account sections after quitting. Physical iOS and Android update and rollback remain separate.
 
 28 December 2026 · AUTHN-178 / 348 · Implemented on testing. [App data staging](reports/ADP_DATA_INVENTORY.md#28-december--app-selected-identifiers-and-snapshot-filters) verified 78 real records on a private copy and incremental snapshots and recipients in a separate fixture. Keep production on the original format pending compatible rollback and authorization. The device-only pilot remains gated.
+
+### AUTHN-375 · 28 December 2026 · Load comparisons and Mail
+
+49cab29, 8ca49c3 and 64f44aa address file indexing during bursts, mailbox reads and repeat app queries. [Results and limits](reports/traffic-2026-12-28.md) include first access, repeated loads, disk costs and the original budget misses. The reader and inbox share compact, localized commands. Chrome passed eight language and viewport combinations. Temporary macOS WebKit and Chrome passed the extended offline, selection and navigation exercise. Physical devices, signed delivery and independent protection review remain separate.
