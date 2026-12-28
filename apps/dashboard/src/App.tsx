@@ -41,7 +41,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { openBrowserAsync } from 'expo-web-browser';
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
-import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { Tabs, ScreenStack, ScreenStackItem } from 'react-native-screens';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import DrawerLayout, { DrawerPosition, DrawerType, type DrawerLayoutMethods } from 'react-native-gesture-handler/ReanimatedDrawerLayout';
@@ -115,7 +115,7 @@ function NativeAccount() {
   const [fileDepth,setFileDepth]=useState(1);
   const [filePreviewVisible,setFilePreviewVisible]=useState(false);
   const [sharedUploadRevision,setSharedUploadRevision]=useState(0);
-  const {width:windowWidth}=useWindowDimensions();
+  const {width:windowWidth,height:windowHeight,fontScale}=useWindowDimensions();
   const closeSidebar=()=>drawer.current?.closeDrawer();
   useEffect(()=>{
     if(!sidebarOpen)return;
@@ -822,10 +822,10 @@ function NativeAccount() {
     catch{setError(accountMessage('naEnrollFailed','Could not open secure passkey enrollment.'));}
   }
   function action(label:string,icon:Icon,press:()=>void){
-    return <Pressable accessibilityRole="button" onPress={press} disabled={pending} style={({pressed})=>[
+    return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={press} disabled={pending} style={({pressed})=>[
       styles.button,{backgroundColor:colors.soft,opacity:pressed || pending ? 0.65 : 1},
     ]}><Ionicons name={icon} size={18} color={colors.accent}/>
-      <Text style={{color:colors.accent,fontWeight:'700'}}>{label}</Text></Pressable>;
+      <Text style={{color:colors.accent,fontWeight:'700',flexShrink:1}}>{label}</Text></Pressable>;
   }
   function accountRows(entries:StoredAccount[]){
     return <View style={{gap:8}}>
@@ -841,6 +841,7 @@ function NativeAccount() {
     </View>;
   }
   const signedOut=!loading&&!locked&&(!token||!account);
+  const compactEntry=windowHeight<600||fontScale>1.3;
   if(offline&&!account&&!locked&&!loading)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
     <OfflineMusicHome token={offline.token} owner={offline.owner} expires={offline.expires} tracks={offline.tracks} colors={colors}
       reconnect={()=>void load(offline.token).catch(()=>setError(accountMessage('naStillOffline','Still offline. Reconnect and try again.')))}
@@ -870,7 +871,8 @@ function NativeAccount() {
     screenRoute:DashboardRoute=route,
     owner:PrimaryTab=selectedTab,
     screenActive=true
-  )=>{const tab=pageById[screenRoute.page];return <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled">
+  )=>{const tab=pageById[screenRoute.page];return <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled"
+    keyboardDismissMode={signedOut?(Platform.OS==='ios'?'interactive':'on-drag'):'none'}>
         {loading?<ActivityIndicator accessibilityLabel={accountMessage('naOpening','Opening account')}/>:locked&&token?
           <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
             <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage('shLocked','Account locked')}</Text>
@@ -885,7 +887,7 @@ function NativeAccount() {
             {accountRows(stored)}
             {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
           </View>:<>
-          <Image source={require('../public/authnjs-192.png')} style={styles.signInLogo} accessibilityLabel="X-Center ID"/>
+          {!compactEntry&&<Image source={require('../public/authnjs-192.png')} style={styles.signInLogo} accessible={false}/>}
           <AccountEntry transparent={false} onSignIn={()=>{setPendingAction('passkey');void signIn();}} onCreateAccount={()=>{setPendingAction('signup');void signIn(true);}} pending={pending} pendingAction={pendingAction} error={error}
             onUsernamePasskey={username=>{setPendingAction('passkey');void signIn(false,false,false,username);}}
             onEmailRequest={username=>nativeRequest('login/request-code',undefined,{username})}
@@ -1003,7 +1005,7 @@ function NativeAccount() {
     style={[styles.screen,{backgroundColor:signedOut?'#101c36':colors.background}]}>
     <StatusBar barStyle={signedOut||dark?'light-content':'dark-content'}/>
     {signedOut&&<SignInSky animate={!reducedMotion&&foreground}/>}
-    {!fullscreenFilePreview&&<View style={styles.header}>
+    {!fullscreenFilePreview&&!(signedOut&&compactEntry)&&<View style={styles.header}>
       {showTabs&&<Pressable accessibilityLabel={accountMessage('shOpenSidebar','Open page sidebar')} accessibilityRole="button"
         accessibilityState={{expanded:sidebarOpen}} onPress={()=>drawer.current?.openDrawer()} style={{padding:10}}>
         <Ionicons name="menu-outline" size={26} color={colors.accent}/>
@@ -1101,7 +1103,10 @@ function NativeAccount() {
         selectedTab===id&&
           index===navigation.stacks[id].length-1
       )}
-      </ScreenStackItem>)}</ScreenStack>}</Tabs.Screen>)}</Tabs.Host>:renderBody()}
+      </ScreenStackItem>)}</ScreenStack>}</Tabs.Screen>)}</Tabs.Host>
+      :signedOut&&Platform.OS==='ios'
+        ?<KeyboardAvoidingView style={styles.screen} behavior="padding">{renderBody()}</KeyboardAvoidingView>
+        :renderBody()}
   </SafeAreaView>;
   if(!showTabs||!account)return screen;
   return <DrawerLayout ref={drawer} drawerPosition={DrawerPosition.LEFT} drawerType={DrawerType.FRONT}
@@ -1156,6 +1161,6 @@ const styles=StyleSheet.create({
   content:{width:'100%',maxWidth:720,alignSelf:'center',paddingHorizontal:18,paddingVertical:26,gap:14},
   title:{fontSize:31,fontWeight:'800',letterSpacing:-.9},
   card:{gap:12,padding:17,borderRadius:20},
-  button:{alignSelf:'flex-start',minHeight:48,alignItems:'center',flexDirection:'row',paddingHorizontal:14,
+  button:{alignSelf:'flex-start',maxWidth:'100%',minHeight:48,alignItems:'center',flexDirection:'row',paddingHorizontal:14,
     paddingVertical:10,borderRadius:12,gap:8},
 });

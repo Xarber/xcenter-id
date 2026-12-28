@@ -138,7 +138,9 @@ export function AccountEntry({ onSignIn, onCreateAccount,onUsernameSubmit,onUser
           {...(Platform.OS==='ios'?{textContentType:'oneTimeCode' as const}:{autoComplete:'one-time-code' as const})}
           keyboardType="number-pad" autoFocus editable={!busy&&!expired} style={[styles.input,{color:ink,borderColor:muted}]}/>
           :needsPasskey?null:<TextInput accessibilityLabel="X-Center username" value={username} onChangeText={value=>{setUsername(value);setNeedsPasskey(false);setCanEmail(false);setCanIncoming(false);setEmailLocked(false);}}
-            autoComplete="username" autoCapitalize="none" autoCorrect={false} maxLength={24} editable={!busy} style={[styles.input,{color:ink,borderColor:muted}]}/>}
+            autoComplete="username" autoCapitalize="none" autoCorrect={false} maxLength={24} editable={!busy}
+            returnKeyType="go" onSubmitEditing={()=>{if(username.trim())void submit();}}
+            style={[styles.input,{color:ink,borderColor:muted}]}/>}
         {needsPasskey&&!ticket?<><Text style={{color:muted}}>{Number(canPasskey)+Number(canEmail)+Number(canIncoming)>1?'Choose how to sign in to this account.':'Sign in to this account.'}</Text>{canPasskey&&onSignIn&&button(pending?'Waiting for your passkey…':'Use passkey',()=>onUsernamePasskey?onUsernamePasskey(username):onSignIn(),true)}</>:button(active==='code'?'Verifying…':active==='username'?'Checking username…':ticket?'Verify code':'Continue',
           ()=>void submit(),true,busy||(ticket?expired||!/^\d{6}$/.test(code):!username.trim()))}
         {needsPasskey&&!ticket&&canEmail&&onEmailRequest&&button('Email me a verification code',()=>void sendEmail())}
@@ -164,10 +166,10 @@ const styles = StyleSheet.create({
   brandRow:{flexDirection:'row',alignItems:'center',gap:9},
   mark:{width:33,height:28,resizeMode:'contain'},
   input:{minHeight:48,borderWidth:1,borderRadius:11,paddingHorizontal:12,fontSize:16},
-  brand: { fontSize: 14, fontWeight: '800', letterSpacing: .2 },
+  brand: { flexShrink: 1, fontSize: 14, fontWeight: '800', letterSpacing: .2 },
   title: { fontSize: 24, fontWeight: '800' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  button: { minHeight: 48, justifyContent: 'center', borderRadius: 12, paddingHorizontal: 14 },
+  button: { minHeight: 48, maxWidth: '100%', justifyContent: 'center', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8 },
 });
 
 export { AccountOverview, type AccountOverviewProps, type OverviewProfile, type OverviewSyncOption } from './account-overview';
