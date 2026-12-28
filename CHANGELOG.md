@@ -1,7 +1,21 @@
 # X-Center ID changelog
 
-This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
+This archive covers the original service and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
+
+## 1.17.0 · 2026-12-28
+
+Development
+
+### Shared sign-in
+
+- **Use a familiar account**. Choose an account you’ve used in a related app. You still approve each app separately.
+- **See who’s in the group**. Check the other apps’ icons before linking. Tap an icon to see its name.
+- **You’re in control**. Turn shared sign-in off for any group in Settings without unlinking your apps.
+
+### Fixes & Improvements
+
+- Developers can organize their own apps into separate groups. Sign-in fits better above the iPhone keyboard, photo libraries keep their grid in place, and new mobile downloads use the xcenter-id name.
 
 ## 1.16.0 · 2026-12-28
 
@@ -323,7 +337,7 @@ Development
 - **Native PDF interaction**. Read PDFs with continuous page scrolling, pinch zoom and panning on iOS and Android.
 - **Cross-platform X-Center ID links**. Open supported account pages and authorization requests using the xcenter-id URL protocol on desktop and mobile.
 - **Desktop authorization notifications**. Receive local sign-in request notifications and open the corresponding authorization review.
-- **Compatible authentication callbacks**. Support the new xcenter-id authentication callbacks alongside the existing authnjs-dashboard callbacks.
+- **Compatible authentication callbacks**. Support the new xcenter-id authentication callbacks alongside the earlier callbacks.
 - **Incoming document reception**. Support an additional iOS document-opening mechanism alongside system share extension delivery.
 
 ### Fixes & Improvements
@@ -1075,10 +1089,10 @@ Reconstructed source history
 
 - Disabled the legacy server by default and fixed exported font delivery.
 
-## AuthNJS 1.0.0 · 2025-04-19
+## Legacy 1.0.0 · 2025-04-19
 
 Reconstructed source history
 
-### Original AuthNJS
+### Original service
 
 - **Authentication and app management**. Original Node.js authentication API, account and app management, and administrative and developer pages.

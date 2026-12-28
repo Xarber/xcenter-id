@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.17.0",
+    "date": "2026-12-28",
+    "revision": "f57e28979217c755248f13aa921755c4dc2a0321",
+    "title": "Shared sign-in",
+    "status": "Development",
+    "features": [
+      [
+        "key",
+        "Use a familiar account",
+        "Choose an account you’ve used in a related app. You still approve each app separately."
+      ],
+      [
+        "people",
+        "See who’s in the group",
+        "Check the other apps’ icons before linking. Tap an icon to see its name."
+      ],
+      [
+        "shield",
+        "You’re in control",
+        "Turn shared sign-in off for any group in Settings without unlinking your apps."
+      ]
+    ],
+    "fixes": [
+      "Developers can organize their own apps into separate groups. Sign-in fits better above the iPhone keyboard, photo libraries keep their grid in place, and new mobile downloads use the xcenter-id name."
+    ]
+  },
+  {
     "version": "1.16.0",
     "date": "2026-12-28",
     "revision": "9a5925d5759ff8f9282c8914e047cd056c145050",

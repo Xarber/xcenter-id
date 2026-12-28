@@ -10106,3 +10106,11 @@ Queued 28 December 2026. Normal priority. Depends on registered client identity,
 Queued 28 December 2026. Depends on the shared sign-in batch and the release checks. Replace the old product name in new user-visible package names and release surfaces. Use `xcenter-id` for the IPA. Keep existing bundle identifiers, keychain access, callbacks, installations and immutable release history compatible. Check new artifact and release references, including distribution tooling. Use the existing external SSD for the local unsigned iOS build, then verify the archive and the final copy under iCloud Drive Downloads/IPAs. Never commit local user paths or build output. Push and verify the testing revision, pair mobile and desktop builds with the matching staged web and API deployment, retain the previous version and verify production. No unrelated backlog work requested for this batch.
 
 **Usage checkpoint · 28 December 2026, 19:36 UTC.** At intake 18% weekly usage remained, with zero reset credits and a reset at 4 January 2027, 00:05:22 UTC. UADS §0 specifies a 55% floor in this window. Five-hour usage and reset unavailable. Queue changes only. On resumption, first trace issuer session selection and registered client ownership for AUTHN-379. Implementation, functional testing and the paired release remain pending.
+
+### AUTHN-381 · Custom domain readiness
+
+28 December 2026. Verify that the identity hostname can be customized for any controlled domain and leave current live addresses alone. [Configuration planner](SERVICE_DOMAINS.md) in `67ac40b` passed isolated migration tests and provider/SDK patch checks. Actual traffic and issuer migration are outside this batch.
+
+### AUTHN-379 and 380 · Preview 74 preparation
+
+The owner approved the final icon treatment before pushing. Membership remains a portal decision for the owner. See [the review](reports/preview-74-2026-12-28.md) for the group trust model, API and SDK checks, release naming and outstanding on-device validation.

@@ -1,4 +1,69 @@
 {
+  "1.17.0": {
+    "revision": "f57e28979217c755248f13aa921755c4dc2a0321",
+    "commits": [
+      {
+        "id": "0e33a87ce3afd08784bd7ebd78522a6819fb5517",
+        "title": "chore(release): prepare 1.16.0 build 73 for testing",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "2339633c3781aad8ecfce8cb525d62213b80b1ba",
+        "title": "fix(ios): keep sign-in actions within the keyboard and text-size bounds",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TESTING.md, packages/expo."
+      },
+      {
+        "id": "c59baa3890c22c30677f6b1959cbfa38631b5003",
+        "title": "test(dashboard): refresh signed 1.16 screenshots and exercise current menus",
+        "detail": "Changed areas: apps/dashboard, docs/TESTING.md."
+      },
+      {
+        "id": "57efe133a0fde5811b4e12f91ca60aceb3fe313b",
+        "title": "fix(native): keep session credentials out of React keys and diagnostics",
+        "detail": "Changed areas: apps/dashboard, docs/SECURITY.md."
+      },
+      {
+        "id": "d06fe47214be36a695c1bb16637beca20dc10b91",
+        "title": "fix(photos): reserve native tiles and measure visibility inside the scroller",
+        "detail": "Changed areas: apps/dashboard, docs/PHOTO_LIBRARIES.md."
+      },
+      {
+        "id": "75038a18a375966e351448d1ddee1ba013ba8213",
+        "title": "docs(verification): record the production switch, eight previews and simulator follow-up",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "44eb7792f1e97f4f3b5c02c0c50a8fe25066203d",
+        "title": "docs(queue): checkpoint native verification at the weekly stop",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "8c8995c9527aaef40466f378e6ec1c9eac24d986",
+        "title": "docs(queue): record group sign-in, user controls and installer requirements",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "67ac40b5c941464b8906c4ce4555ff276a2d1cf9",
+        "title": "feat(config): preview custom identity and mail domains across server and SDK",
+        "detail": "Changed areas: config/service-domains.json, docs/SERVICE_DOMAINS.md, scripts/domain-patch.py, scripts/test-domain-patch.py, services/api."
+      },
+      {
+        "id": "6d7872735cdc20b28f3b0a7ed93fcab6dc4180c9",
+        "title": "feat(auth): offer shared sign-in within developer-defined app groups",
+        "detail": "Changed areas: README.md, apps/dashboard, docs/INDEX.md, docs/SIGN_IN_GROUPS.md, packages/expo, services/api and 2 more."
+      },
+      {
+        "id": "6c280a8846d67c01e17cccb5dc2f35a56be7354d",
+        "title": "fix(distribution): use xcenter-id for mobile downloads and preview artifacts",
+        "detail": "Changed areas: .github/workflows, README.md, apps/dashboard, apps/desktop, docs/RELEASES.md, scripts/collect-release-candidate.py and 6 more."
+      },
+      {
+        "id": "f57e28979217c755248f13aa921755c4dc2a0321",
+        "title": "fix(deps): update Expo certificate dependency to node-forge 1.5.0",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
   "1.16.0": {
     "revision": "9a5925d5759ff8f9282c8914e047cd056c145050",
     "commits": [
