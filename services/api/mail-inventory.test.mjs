@@ -188,6 +188,53 @@ test('preview reuse cannot return deleted, inaccessible, modified or corrupted m
   assert.equal(store.preview('a',id),null);
 });
 
+test('one burst reuses raw inventory only until the next turn or a local or external write',async t=>{
+  const {store,inspect}=fixture(t);
+  const raw=Buffer.from('Subject: Example\r\n\r\nBody');
+  for(const name of ['a','b'])store.notice(name,raw);
+  const statement=inspect.prepare('SELECT 1');
+  const prototype=Object.getPrototypeOf(statement);
+  const all=t.mock.method(prototype,'all'),iterate=t.mock.method(prototype,'iterate');
+  const reads=()=>[...all.mock.calls,...iterate.mock.calls].filter(call=>call.this.sourceSQL.includes('SELECT m.uid,m.folder,m.flags')).length;
+  const get=owner=>store.mailboxIndex(owner,standardMailFolders)[0].rows[0];
+  const first=get('a');
+  first.flags.push('fake');
+  first.id='mutated';
+  const original=get('a');
+  assert.deepEqual(original.flags,[]);
+  assert.notEqual(original.id,first.id);
+  assert.equal(reads(),1);
+  assert.notEqual(get('b').id,original.id);
+  assert.equal(reads(),2);
+  store.imapFlags('a',original.id,['\\Seen']);
+  assert.deepEqual(get('a').flags,['\\Seen']);
+  assert.equal(reads(),3);
+  inspect.prepare('UPDATE mail_items SET flags=? WHERE id=?').run('[]',original.id);
+  assert.deepEqual(get('a').flags,[]);
+  assert.equal(reads(),4);
+  await new Promise(resolve=>setImmediate(resolve));
+  get('a');
+  assert.equal(reads(),5);
+});
+
+test('one visible-page badge query checks membership separately from preview reuse',async t=>{
+  const {store,inspect}=fixture(t);
+  const raw=Buffer.from('Subject: Example\r\n\r\nBody');
+  for(let n=0;n<55;n++)store.notice('a',raw,{verified:true,admin:n%2===0});
+  store.notice('b',raw,{admin:true});
+  const get=()=>mailboxPage(store,'a',new URLSearchParams());
+  const single=t.mock.method(store,'trust');
+  const page=await get();
+  assert.equal(page.messages.length,50);
+  assert.equal(single.mock.callCount(),0);
+  assert.ok(page.messages.every(item=>item.badges.verified));
+  const other=store.imapList('b','INBOX')[0].id;
+  assert.equal(store.pageTrust('a',[other]).size,0);
+  const id=page.messages[0].id;
+  inspect.prepare('DELETE FROM inbox_trust WHERE id=?').run(id);
+  assert.deepEqual((await get()).messages[0].badges,{verified:false,admin:false});
+});
+
 test('preview parser work is shared, owner-bound, expiring, size and entry limited',async()=>{
   let count=0,time=0;
   const cache=createMailPreviewCache({maxEntries:2,maxBytes:1500,now:()=>time,parse:async raw=>{

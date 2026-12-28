@@ -103,11 +103,37 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
   const remove = db.prepare('DELETE FROM inbox WHERE owner=? AND id=?');
   const removeFromFolder=db.prepare('DELETE FROM inbox WHERE owner=? AND id=? AND EXISTS(SELECT 1 FROM mail_items m WHERE m.id=inbox.id AND m.folder=?)');
   const trust=db.prepare('SELECT t.verified,t.admin FROM inbox i JOIN inbox_trust t ON t.id=i.id WHERE i.owner=? AND i.id=?');
+  const badgeRows=db.prepare(`SELECT t.id,t.verified,t.admin FROM json_each(?) j
+    CROSS JOIN inbox_trust t ON t.id=j.value CROSS JOIN inbox i ON i.id=t.id AND i.owner=?`);
   const inventory=db.prepare(`SELECT m.uid,m.folder,m.flags,i.id,i.received,i.size FROM inbox i
     JOIN mail_items m ON m.id=i.id WHERE i.owner=? ORDER BY i.received DESC,i.id LIMIT 1000`);
   // The dashboard applies its own stable sort. Use the covering delivery
   // order here and leave UID ordering in folderList for IMAP clients.
   inventory.setReturnArrays(true);
+  // Readers arriving in one event-loop turn can share the raw SQLite
+  // tuples. Never retain a decoded label, body, search or badge. Flags
+  // are parsed afresh for each caller. Neither IMAP nor a second process
+  // may leave stale rows in the next request, even within the same turn.
+  const scanRevision=db.prepare('SELECT total_changes() AS local, data_version AS external FROM pragma_data_version');
+  const scans=new Map();
+  let endOfTurn;
+  function discardScans(){
+    if(endOfTurn)clearImmediate(endOfTurn);
+    endOfTurn=null;
+    scans.clear();
+  }
+  function scan(owner){
+    if(db.isTransaction)return inventory.all(owner);
+    const {local,external}=scanRevision.get();
+    const entry=scans.get(owner);
+    if(entry?.local===local&&entry.external===external)return entry.rows;
+    const rows=inventory.all(owner);
+    if(scans.size<16||entry){
+      scans.set(owner,{local,external,rows});
+      endOfTurn??=setImmediate(discardScans);
+    }
+    return rows;
+  }
   const folderList=db.prepare(`SELECT m.uid,m.flags,i.id,i.received,i.size FROM inbox i
     JOIN mail_items m ON m.id=i.id WHERE i.owner=? AND m.folder=? ORDER BY m.uid LIMIT 1000`);
   const setFlags=db.prepare('UPDATE mail_items SET flags=? WHERE id=? AND EXISTS(SELECT 1 FROM inbox i WHERE i.id=mail_items.id AND i.owner=?)');
@@ -290,6 +316,10 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
     },
     notice(owner,content,trust={admin:true}) {return transaction(()=>!!deliver(owner,content,trust));},
     trust:(owner,id)=>trust.get(owner,id)??{verified:0,admin:0},
+    pageTrust(owner,ids){
+      if(ids.length>50)throw Error('Expected one mailbox page.');
+      return new Map(ids.length?badgeRows.all(JSON.stringify(ids),owner).map(row=>[row.id,row]):[]);
+    },
     listSupport() {
       const listRequests=db.prepare(`SELECT i.id,i.received,r.replied,r.owner IS NULL AS external
         FROM inbox i LEFT JOIN support_requests r ON i.id=r.id
@@ -435,7 +465,7 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
       const named=labels.entries(owner).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
       const groups=new Map(standard.map(name=>[name,{name,rows:[]}]));
       for(const {name,value} of named)groups.set(value,{name,rows:[]});
-      for(const [uid,folder,flags,id,received,size] of inventory.iterate(owner)){
+      for(const [uid,folder,flags,id,received,size] of scan(owner)){
         groups.get(folder)?.rows.push({uid,id,received,size,flags:flags==='[]'?[]:JSON.parse(flags)});
       }
       return [...groups.values()];
@@ -483,6 +513,6 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
       const id=deliver(owner,raw,trust,received);if(!id)return false;
       return db.prepare('UPDATE mail_items SET folder=?,flags=? WHERE id=? RETURNING uid').get(labels.stored(owner,folder),JSON.stringify(flags),id).uid;
     });},
-    close() { batches.close(); previews.close(); accounts.close(); db.close(); },
+    close() { discardScans(); batches.close(); previews.close(); accounts.close(); db.close(); },
   };
 }

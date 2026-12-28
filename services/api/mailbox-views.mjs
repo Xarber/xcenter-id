@@ -15,9 +15,9 @@ export async function describeMessage(store,owner,row,full=false){
   return item&&withTrust(store,owner,item);
 }
 
-function withTrust(store,owner,item){
+function withTrust(store,owner,item,badges){
   if(item.badges){
-    const trust=store.trust(owner,item.id);
+    const trust=badges?badges.get(item.id):store.trust(owner,item.id);
     item.badges={verified:!!trust?.verified,admin:!!trust?.admin};
   }
   return item;
@@ -98,7 +98,8 @@ async function project(store,owner,{folder,filter,sort,search,offset},response){
   const total=needsContent?items.length:candidates.length;
   if(needsContent)items=items.slice(offset,offset+50);
   // Only a visible message needs the fresh trust lookup.
-  for(const item of items)withTrust(store,owner,item);
+  const badges=store.pageTrust(owner,items.filter(item=>item.badges).map(item=>item.id));
+  for(const item of items)withTrust(store,owner,item,badges);
   return {messages:items,total,nextOffset:offset+50<total?offset+50:null,folders:summary};
 }
 
