@@ -48,7 +48,7 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
     rememberApp:(owner,client,_label,id,replacing)=>{links.set(owner+':'+client,id);return replacing?[replacing]:[];}, premiumEligible:()=>false,
   };
   const jwk=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({format:'jwk'});
-  const applicationData=openApplicationData({path:':memory:',key:Buffer.alloc(32,7),registry,accounts,authenticate:()=>null});
+  const applicationData=openApplicationData({path:':memory:',key:Buffer.alloc(32,7),registry,accounts,authenticate:(token,{privateWrite=false}={})=>provider.dataAccess(token,{native:true,privateWrite})});
   const provider=createIdentityProvider({issuer,database:':memory:',registry,accounts,applicationData,approvals,configuration:{
     environment,
     storageKey:'71'.repeat(32),subjectKey:'83'.repeat(32),cookieKeys:['e2'.repeat(32)],
@@ -78,7 +78,7 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
       if(!res.headersSent)res.writeHead(500);
       res.end(error.message);
     });
-    if(url.pathname.startsWith('/account/app-storage/'))return void applicationData.handle(req,res,url);
+    if(url.pathname.startsWith('/account/app-storage/')||url.pathname.startsWith('/v1/apps/'))return void applicationData.handle(req,res,url);
     if(url.pathname.startsWith('/interaction/')||url.pathname.startsWith('/app-approval/')){
       void provider.interaction(req,res,url.pathname).catch(error=>{
         if(!res.headersSent)res.writeHead(500);
@@ -292,6 +292,26 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
     const issued=await (await http('/token',{credentials:readingApp,form:{
       grant_type:'urn:ietf:params:oauth:grant-type:device_code',device_code:destination.device.device_code,
     }})).json();
+    const privateRecord=revision=>fetch('http://127.0.0.1:'+server.address().port+'/v1/apps/'+readingApp.clientId+'/data/config/labels',{
+      method:'PUT',headers:{authorization:'Bearer '+issued.access_token,'content-type':'application/json','if-match':'"'+revision+'"'},
+      body:JSON.stringify({data:{label:'Local test'},public:false})
+    });
+    let guarded,approvedForCommit=false;
+    for(let i=0;i<3;i++){
+      guarded=await provider.dataAccess(issued.access_token,{native:true,privateWrite:true});
+      if((approvedForCommit=guarded.currentForCommit()))break;
+    }
+    assert.equal(approvedForCommit,true);
+    const linkKey=current.owner+':'+readingApp.clientId;
+    const formerLink=links.get(linkKey);
+    links.delete(linkKey);
+    assert.equal(guarded.currentForCommit(),false);
+    assert.equal((await privateRecord(0)).status,401);
+    links.set(linkKey,formerLink);
+    const race=await Promise.all([privateRecord(0),privateRecord(0)]);
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+    assert.equal((await privateRecord(1)).status,200);
+    assert.equal((await provider.dataAccess(issued.access_token,{native:true})).currentForCommit,undefined);
     assert.deepEqual(await provider.trackingScopes(current.owner,readingApp.clientId),
       [{scope:'tracked_read',enabled:true},{scope:'tracked_write',enabled:false}]);
     assert.deepEqual(await provider.trackingScopes('unlinked',readingApp.clientId),[]);
@@ -299,6 +319,7 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
     assert.equal(await provider.overviewAccess(issued.access_token,'account_manage'),current.owner);
     await provider.connectedPermissions(current.owner,readingApp.clientId,{scope:'account_manage',enabled:false});
     assert.equal(await provider.overviewAccess(issued.access_token,'account_manage'),null);
+    assert.equal(guarded.currentForCommit(),false,'grant changes invalidate a pending private write');
     assert.equal(await provider.connectedPermissions(current.owner,readingApp.clientId,{scope:'account_manage',enabled:true}),false);
     await provider.connectedPermissions(current.owner,readingApp.clientId,{scope:'account_manage',enabled:true,confirmed:true});
     assert.equal(await provider.overviewAccess(issued.access_token,'account_manage'),current.owner);

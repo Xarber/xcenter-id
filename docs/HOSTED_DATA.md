@@ -105,3 +105,7 @@ Before switching a deployment, open the candidate on a private copy of the snaps
 ### Private record names and page order
 
 The public record contract is unchanged. Record IDs, shared addresses, visibility, hashes, revisions and quota charges survive the [protected-name conversion](ADVANCED_DATA_PROTECTION.md#app-record-names-and-backup-selections). A protected database uses keyed index order. There is no alphabetical guarantee for records. Pass back the exact cursor for the same app, owner, collection and visibility. At a storage format change restart any unfinished enumeration from page one and reconcile by ID. Display order is a client choice. Developer-defined public permission names, including any exported collection names, are still part of the authorization catalog. Use generic labels there.
+
+### When a write finishes
+
+A successful record response follows durable commit. Small private account writes for the same app and account can share the next SQLite commit (up to eight at once). Each still has its own authorization, savepoint, revision and quota check. A conflicting revision returns 409 and a lost grant returns 401 independently. Larger private values, address-dependent grants, shared records and dashboard edits keep individual transactions. Service writes with no recipients use their own app-specific batches. The API, hashes and storage charges stay the same.

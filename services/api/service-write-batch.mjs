@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Coalesce a single event-loop turn of writes by the same service. Keep the
+// Coalesce a single event-loop turn of writes for one service or one owner and app. Keep the
 // normal journal and synchronous settings. Never hold a transaction over I/O.
 export function serviceWriteBatch(db){
   let pending=[],client,turn;

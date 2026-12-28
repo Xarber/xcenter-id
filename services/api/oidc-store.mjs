@@ -25,9 +25,21 @@ export function openOidcStore(path, key) {
     SELECT rowid FROM oidc_objects WHERE expires<=? ORDER BY expires LIMIT ?)`);
   const now = () => Math.floor(Date.now() / 1000);
   let nextPurge = 0;
+  const revision=db.prepare('SELECT total_changes() AS local,(SELECT data_version FROM pragma_data_version) AS remote');
 
   return class Adapter {
     constructor(model) { this.model = model; }
+    // A queued private record write may only reuse a just-completed provider
+    // decision if the token store hasn't changed since BEFORE the lookup.
+    // Expiration can pass without an edit, so fail closed on a clock tick.
+    static unchangedThisSecond(){
+      const tick=now();
+      const before=revision.get();
+      return ()=>{
+        const after=revision.get();
+        return tick===now()&&before.local===after.local&&before.remote===after.remote;
+      };
+    }
     async upsert(input, value, ttl) {
       const id=lookup(this.model,'id',input);
       const time = now();

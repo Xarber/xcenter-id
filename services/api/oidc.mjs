@@ -1032,14 +1032,25 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       await Promise.all(grants.map(({id})=>revokeGrant(id)));
       return true;
     },
-    async dataAccess(value,{native=false}={}) {
+    async dataAccess(value,{native=false,privateWrite=false}={}) {
+      const storeUnchanged=native&&privateWrite?StorageAdapter.unchangedThisSecond():null;
       const access = await provider.AccessToken.find(value);
       if (!access?.accountId || !registry?.has(access.clientId) || !accounts.linkedGrant(access.accountId,access.clientId) || (!native&&(await provider.Client.find(access.clientId))?.tokenEndpointAuthMethod!=='client_secret_basic') || !access.scope?.split(' ').includes('app_data')) return null;
       const grant=await activeGrant(access);
       if(!grant?.getOIDCScope().split(' ').includes('app_data'))return null;
       const current=new Set(grant.getOIDCScope().split(' '));
       const scopes=access.scope.split(' ').filter(scope=>current.has(scope));
-      return { owner:access.accountId, client:access.clientId, confidential:true, scopes };
+      const identity={ owner:access.accountId, client:access.clientId, confidential:true, scopes };
+      const {owner,client}=identity;
+      // Do not defer operations that also depend on a delivery address.
+      // No token, grant or result is shared between requests. A changed
+      // source requires a new provider decision, outside the transaction.
+      if(storeUnchanged&&!requiresEmail(registry.brand(client))){
+        identity.currentForCommit=()=>registry.has(client)&&!requiresEmail(registry.brand(client))&&
+          canUse(owner,client)&&accounts.grantAllowed(owner,client,access.grantId)&&
+          accounts.linkedGrant(owner,client)===access.grantId&&storeUnchanged();
+      }
+      return identity;
     },
     async overviewAccess(token,scope=overviewScope){
       if(!trustedScopes.includes(scope))return null;

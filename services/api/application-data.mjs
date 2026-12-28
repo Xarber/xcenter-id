@@ -63,14 +63,17 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
   const storageDefaults=openStorageDefaults(db);
   const settings=db.prepare('SELECT * FROM app_storage WHERE client=?');
   const setting=client=>settings.get(client);
+  const serviceSecret=db.prepare('SELECT secret FROM app_storage WHERE client=?');
+  const storageOverride=db.prepare('SELECT capacity_override,capacity FROM app_storage WHERE client=?');
+  const storageReset=db.prepare('SELECT since FROM app_storage_resets WHERE client=?');
   const publishedCollections=db.prepare("SELECT client,shared FROM app_storage WHERE shared<>'[]'");
   const sharingClients=db.prepare(`SELECT a.client FROM json_each(?) j CROSS JOIN app_storage a
     ON a.client=j.value WHERE a.requests <> '[]'`);
   const readSharing=db.prepare('SELECT shared,requests FROM app_storage WHERE client=?');
   const hasGrant=db.prepare('SELECT 1 FROM app_data_grants WHERE owner=? AND source=? AND destination=? AND collection=?');
   const capacity=client=>{
-    const row=setting(client);
-    return row?.capacity_override?row.capacity:storageDefaults.at(db.prepare('SELECT since FROM app_storage_resets WHERE client=?').get(client)?.since??registry.storageCreated?.(client));
+    const row=storageOverride.get(client);
+    return row?.capacity_override?row.capacity:storageDefaults.at(storageReset.get(client)?.since??registry.storageCreated?.(client));
   };
   const badge=client=>registry.permissionBadge?registry.permissionBadge(client):registry.brand(client);
   const stateOf=client=>registry.activeState?registry.activeState(client):registry.has(client)&&registry.brand(client);
@@ -80,6 +83,16 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
   const verified=client=>allowedClient(client,true);
   const {serviceUsage,accountUsage,containers}=recordUsage(db);
   const serviceWrites=serviceWriteBatch(db);
+  // Reuse compiled commands, never the previous caller's data. Do not copy
+  // an old encrypted value into JS merely to check a revision or byte count.
+  const existingRecord=db.prepare('SELECT revision,bytes,readers,public FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?');
+  const recordRevision=db.prepare('SELECT revision FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?');
+  const deleteRecord=db.prepare('DELETE FROM app_records WHERE client=? AND owner=? AND collection=? AND id=? AND revision=?');
+  const removeReaders=db.prepare('DELETE FROM app_readers WHERE client=? AND owner=? AND collection=? AND id=?');
+  const insertReader=db.prepare('INSERT INTO app_readers VALUES(?,?,?,?,?)');
+  const upsertRecord=db.prepare(`INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?${names.extraPlaceholder})
+    ON CONFLICT(client,owner,collection,id) DO UPDATE SET
+      readers=excluded.readers,public=excluded.public,revision=excluded.revision,bytes=excluded.bytes,envelope=excluded.envelope`);
   const visible=db.prepare('SELECT 1 FROM app_file_visibility WHERE client=?');
   const preferences=db.prepare('SELECT * FROM account_container_preferences WHERE owner=?');
   const containerPrefs=owner=>{
@@ -144,7 +157,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
   const authenticateFileAccess=async (req,client)=>{
     const token=accountToken(req);
     if(!token||!registered(client))return null;
-    if(token.startsWith('xid-db-'))return verified(client)&&setting(client)?.secret===hash(token)?{owner:serviceOwner,scopes:new Set()}:null;
+    if(token.startsWith('xid-db-'))return verified(client)&&serviceSecret.get(client)?.secret===hash(token)?{owner:serviceOwner,scopes:new Set()}:null;
     const principal=await authenticate(token);
     return principal?.client===client&&principal.owner!==serviceOwner&&sourceLinked(principal.owner,client)
       ?{owner:principal.owner,scopes:principal.scopes===undefined?null:new Set(principal.scopes)}:null;
@@ -570,11 +583,11 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
         }
         if(id&&!/^[a-zA-Z0-9_-]{1,120}$/.test(id))fail(422,'Invalid record ID.');
         const token=/^Bearer ([A-Za-z0-9_-]{20,200})$/.exec(req.headers.authorization??'')?.[1];
-        const authenticateRequest=()=>{
+        const authenticateRequest=(privateWrite=false)=>{
           if(container)return accounts.current(req)?.owner===fileOwner&&developerContainer(fileOwner,client)&&accounts.allowsMutation(req)?{client,owner:fileOwner}:null;
           return token?.startsWith('xid-db-')
-          ? (verified(client)&&setting(client)?.secret===hash(token)?{client,owner:'~app'}:null)
-          : (token?authenticate(token):null);
+          ? (verified(client)&&serviceSecret.get(client)?.secret===hash(token)?{client,owner:'~app'}:null)
+          : (token?authenticate(token,{privateWrite}):null);
         };
         const principal=await authenticateRequest();
         if(!principal?.owner||!registered(principal.client))fail(401,'A valid registered application credential is required.');
@@ -587,7 +600,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
         if(!own||!id||!name.test(id)||!['PUT','DELETE'].includes(req.method))fail(405,'Choose a record and supported method.');
         const stored=names.pack({client,owner:principal.owner,collection,id});
         const params=[client,principal.owner,stored.collection,stored.id];
-        const previous=db.prepare('SELECT * FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?').get(...params);
+        const previous=existingRecord.get(...params);
         const containerInput=container?await body(req):null;
         if(container&&(await authenticateRequest())?.owner!==fileOwner)fail(403,'App folder access changed.');
         const expected=container&&Number.isSafeInteger(containerInput.revision)?JSON.stringify(String(containerInput.revision)):req.headers['if-match'];
@@ -596,9 +609,9 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
           if(!previous)fail(404,'Record unavailable.');
           db.exec('BEGIN IMMEDIATE');
           try{
-            const removed=db.prepare('DELETE FROM app_records WHERE client=? AND owner=? AND collection=? AND id=? AND revision=?').run(...params,previous.revision);
+            const removed=deleteRecord.run(...params,previous.revision);
             if(removed.changes!==1)fail(409,'Record changed.');
-            db.prepare('DELETE FROM app_readers WHERE client=? AND owner=? AND collection=? AND id=?').run(...params);
+            removeReaders.run(...params);
             db.exec('COMMIT');return answer(200,{ok:true});
           }catch(error){db.exec('ROLLBACK');throw error;}
         }
@@ -609,8 +622,14 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
         if(!Array.isArray(readers)||readers.length>50||!readers.every(value=>typeof value==='string'&&isUsername(value)))fail(422,'Choose up to 50 recipient usernames.');
         const readerOwners=container?JSON.parse(previous?.readers??'[]'):[...new Set(readers.map(username=>accounts.ownerForUsername?.(username)))];
         if(!container&&readerOwners.some(owner=>!owner||!accounts.available(owner)||!accounts.linkedGrant(owner,client)))fail(422,'Recipients must have linked this app.');
-        const currentIdentity=await authenticateRequest();
-        if(!currentIdentity||currentIdentity.owner!==principal.owner||currentIdentity.client!==principal.client||!registered(client))fail(401,'Application access changed.');
+        const privateWrite=!container&&principal.owner!==serviceOwner&&!input.public&&!previous?.public&&
+          !readerOwners.length&&(!previous||previous.readers==='[]');
+        function authorize(identity){
+          if(!identity||identity.owner!==principal.owner||identity.client!==principal.client||!registered(client))
+            fail(401,'Application access changed.');
+          return identity;
+        }
+        const currentIdentity=authorize(await authenticateRequest(privateWrite));
         if(input.public&&!verified(client))fail(403,'Public records require a verified application.');
         const raw=Buffer.from(JSON.stringify(input.data));if(raw.length>60000)fail(413,'Record too large.');
         const charged=raw.length+1024+readerOwners.length*256;
@@ -619,7 +638,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
         const nonce=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,nonce);cipher.setAAD(recordContext(row));
         const ciphertext=Buffer.concat([cipher.update(raw),cipher.final()]);
         const write=()=>{
-          const current=db.prepare('SELECT revision FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?').get(...params);
+          const current=recordRevision.get(...params);
           if((current?.revision??0)!==(previous?.revision??0))fail(409,'Record changed.');
           const delta=charged-(previous?.bytes??0);
           if(row.owner==='~app'){
@@ -627,23 +646,37 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
           }else if(delta>0&&accountBytes(row.owner)+otherUsage(row.owner)+delta>(accounts.storageCapacity?.(row.owner)??10485760)){
             fail(409,'Account storage quota exceeded.');
           }
-          db.prepare(`INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?${names.extraPlaceholder}) ON CONFLICT(client,owner,collection,id) DO UPDATE SET readers=excluded.readers,public=excluded.public,revision=excluded.revision,bytes=excluded.bytes,envelope=excluded.envelope`)
+          upsertRecord
             .run(...params,stored.public_key,row.readers,row.public,row.revision,charged,
               Buffer.concat([nonce,cipher.getAuthTag(),ciphertext]),...names.labelValues(stored));
-          db.prepare('DELETE FROM app_readers WHERE client=? AND owner=? AND collection=? AND id=?').run(...params);
-          for(const reader of readerOwners)db.prepare('INSERT INTO app_readers VALUES(?,?,?,?,?)').run(...params,reader);
+          removeReaders.run(...params);
+          for(const reader of readerOwners)insertReader.run(...params,reader);
         };
         if(row.owner===serviceOwner&&token?.startsWith('xid-db-')&&!readerOwners.length){
-          // Only the synchronous service credential path can reauthorize
-          // inside a shared commit. Never defer a user grant or recipient.
+          // Recheck the app secret inside the shared commit.
           await serviceWrites.submit(client,()=>{
             if(authenticateRequest()?.owner!==serviceOwner)fail(401,'Application access changed.');
             write();
           });
         }else{
-          db.exec('BEGIN IMMEDIATE');
-          try{write();db.exec('COMMIT');}
-          catch(error){db.exec('ROLLBACK');throw error;}
+          let immediate=true;
+          if(privateWrite&&raw.length<=16384&&typeof currentIdentity.currentForCommit==='function'){
+            // Group only the same app and owner. No database lock is held
+            // while authenticating. Give every write its own savepoint.
+            await serviceWrites.submit(JSON.stringify([client,row.owner]),()=>{
+              if(currentIdentity.currentForCommit()!==true)return;
+              if(!registered(client))fail(401,'Application access changed.');
+              if(!hasDiskRoom())fail(503,'Storage is temporarily unavailable.');
+              write();
+              immediate=false;
+            });
+            if(immediate)authorize(await authenticateRequest());
+          }
+          if(immediate){
+            db.exec('BEGIN IMMEDIATE');
+            try{write();db.exec('COMMIT');}
+            catch(error){db.exec('ROLLBACK');throw error;}
+          }
         }
         return answer(200,{id,revision:row.revision,public:!!row.public,sha256:hash(raw)});
       }catch(error){return answer(error.status??500,{error:error.status?error.message:'Application data unavailable.'});}

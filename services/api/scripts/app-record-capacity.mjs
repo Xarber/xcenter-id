@@ -17,7 +17,10 @@ export function appRecordFixture({work,users,dimensions,writes}){
   const tokens=[...credentials.keys()];
   const path=join(work,'app.sqlite'),key=randomBytes(32);
   const service='xid-db-'+randomBytes(32).toString('base64url');
-  const data=openApplicationData({path,key,registry,accounts:{available:()=>true,storageCapacity:()=>1024**3},authenticate:t=>credentials.get(t)});
+  const data=openApplicationData({path,key,registry,accounts:{available:()=>true,storageCapacity:()=>1024**3},authenticate:(t,{privateWrite=false}={})=>{
+    const identity=credentials.get(t);
+    return identity&&privateWrite?{...identity,currentForCommit:()=>credentials.get(t)===identity}:identity;
+  }});
   const db=new DatabaseSync(path);
   const add=fixtureWriter(db,key,client);
   const names=openRecordNames(db,key);
