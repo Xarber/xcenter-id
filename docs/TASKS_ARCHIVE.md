@@ -10055,3 +10055,7 @@ The workflow now leaves Xcode in charge of simulator identity at link time. A ne
 ### AUTHN-375 · 28 December 2026 · Load comparisons and Mail
 
 49cab29, 8ca49c3 and 64f44aa address file indexing during bursts, mailbox reads and repeat app queries. [Results and limits](reports/traffic-2026-12-28.md) include first access, repeated loads, disk costs and the original budget misses. The reader and inbox share compact, localized commands. Chrome passed eight language and viewport combinations. Temporary macOS WebKit and Chrome passed the extended offline, selection and navigation exercise. Physical devices, signed delivery and independent protection review remain separate.
+
+### AUTHN-375 · 28 December 2026 · Simultaneous reads and writes
+
+36e3a3d avoids summing prior item history during ordinary list and quota reads. 795f1d5 narrows the write path and groups eligible private changes after checking the exact source grant again. On the synthetic 32-writer run, user p95 fell from 259.19 to 64.74 ms. [Scope and limits](reports/traffic-2026-12-28.md). Added both parallel upload isolation and 50,000-reading history to the existing source checks. The default local Python lacks jsonschema. Run the existing pinned validator on the quality runner.

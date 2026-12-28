@@ -52,6 +52,7 @@
     "sharedTrackedItemMap": "implemented",
     "hostedCalendarClient": "implemented",
     "hostedContactClient": "implemented",
+    "deviceGeneratedReleaseSummaries": "implemented",
     "mailComposer": "implemented",
     "accountModeration": "implemented",
     "supportInbox": "implemented",
@@ -195,6 +196,9 @@
       "references": [
         "docs/DASHBOARD.md",
         "docs/reports/capacity-2026-12-26.md",
+        "docs/reports/traffic-2026-12-28.md",
+        "docs/reports/installed-2026-12-28.md",
+        "docs/reports/local-ai-2026-12-28.md",
         "config/performance-budgets.json"
       ]
     },

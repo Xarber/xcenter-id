@@ -97,6 +97,8 @@ jobs:
           node scripts/measure-capacity.mjs --smoke --pins
           node scripts/measure-capacity.mjs --smoke --app-records
           node scripts/measure-capacity.mjs --smoke --app-writes
+          node scripts/measure-capacity.mjs --smoke --listing=parallel
+          node scripts/measure-tracked-history.mjs
           node scripts/measure-capacity.mjs --smoke --permissions
           node scripts/measure-capacity.mjs --smoke --large-accounts
           node scripts/measure-capacity.mjs --smoke --large-accounts --bursts
