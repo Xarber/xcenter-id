@@ -2,6 +2,8 @@
 
 # X-Center ID
 
+[Shared sign-in](docs/SIGN_IN_GROUPS.md) explains how to set up separate app groups, link each client and turn off suggestions.
+
 A passkey-first account for X-Center apps. Manage connected apps, data access, devices, private files and mail from the account portal.
 
 - [Open the web app](https://id.xcenter.it)

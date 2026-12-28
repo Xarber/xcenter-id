@@ -119,6 +119,17 @@ native['create-server-oauth'] = {
 };
 const transaction = 'Single-use value from begin. Save it before opening the browser and consume it atomically on callback.';
 const promptConsent = (type:string) => argument('promptConsent',type,'Defaults to false. Requests a new consent screen. offline_access also asks for consent in the applicable flow.');
+native['sign-in-groups'] = {
+  swift:snippet('getSignInGroup(_ identity: [String: Any]) → String?',
+    [argument('identity','[String: Any]','Validated identity from XCenterID.')],
+    'import XCenterID\nlet label = getSignInGroup(identity)'),
+  kotlin:snippet('getSignInGroup(identity: JSONObject): String?',
+    [argument('identity','JSONObject','Validated profile returned by XCenterOAuth.')],
+    'import it.xcenter.id.getSignInGroup\nval label = getSignInGroup(result.profile)'),
+  dart:snippet('String? getSignInGroup(Map<String, dynamic> identity)',
+    [argument('identity','Map<String, dynamic>','Validated identity from the Dart or Flutter sign-in result.')],
+    "import 'package:xcenter_id/xcenter_id.dart';\nfinal label = getSignInGroup(result.identity);"),
+};
 native['begin-sign-in'] = {
   swift:snippet('oauth.begin(scopes: [String] = [], promptConsent: Bool = false) throws',[
     argument('scopes','[String]',optionalScopes),promptConsent('Bool'),

@@ -56,7 +56,7 @@ export function createNativeApproval({accounts,provider,approvals,accountApprova
         return respond({kind:'account',name:'X-Center ID',username:person.username});
       }
       return await provider.interaction(req,res,entry.path??'/device', {
-        active,device:entry.device,input:replying?input:null,respond,current,
+        active,review:entry,groupProof:entry.groupProof??'',device:entry.device,input:replying?input:null,respond,current,
       });
     }finally{entry.busy=false;}
   };

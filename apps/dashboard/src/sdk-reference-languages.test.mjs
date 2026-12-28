@@ -47,3 +47,14 @@ test('language values are controlled and a platform-only guide never displays th
   assert.ok('unavailable' in exampleFor(handoff,'dart'));
   assert.match(exampleFor(byId.get('user-records-put'),'typescript').example,/RecordWrite<Note>/);
 });
+
+test('shared sign-in uses an optional profile label on every platform and no shared token',()=>{
+  const entry=byId.get('sign-in-groups');
+  for(const language of Object.keys(languages)){
+    const view=exampleFor(entry,language);
+    assert.match(view.example,/getSignInGroup\(/);
+    assert.equal(view.args.length,1);
+    assert.doesNotMatch(view.example,/token|secret|group_id/i);
+  }
+  assert.equal(JSON.parse(byId.get('user-info').output).xcenter_sign_in_group,'Studio apps');
+});

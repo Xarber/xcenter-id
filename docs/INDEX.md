@@ -1,5 +1,7 @@
 # X-Center ID
 
+[Shared sign-in](SIGN_IN_GROUPS.md) explains how to set up separate app groups, link each client and turn off suggestions.
+
 [1.16.0 deployment and client evidence](reports/preview-73-2026-12-28.md) · [Capacity measurements](reports/traffic-2026-12-28.md) · [On-device release summaries](reports/local-ai-2026-12-28.md)
 
 [Tracked items](TRACKED_ITEMS.md) covers the shared map, photo pins, item removal, permissions, history, sharing and alerts.

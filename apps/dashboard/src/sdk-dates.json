@@ -27,13 +27,17 @@
     "added": "2026-11-25",
     "updated": "2026-11-26"
   },
+  "sign-in-groups": {
+    "added": "2026-12-28",
+    "updated": "2026-12-28"
+  },
   "begin-sign-in": {
     "added": "2026-11-25",
-    "updated": "2026-11-26"
+    "updated": "2026-12-28"
   },
   "complete-sign-in": {
     "added": "2026-11-25",
-    "updated": "2026-12-26"
+    "updated": "2026-12-27"
   },
   "refresh": {
     "added": "2026-11-25",
@@ -61,11 +65,11 @@
   },
   "expo-oauth": {
     "added": "2026-11-25",
-    "updated": "2026-12-26"
+    "updated": "2026-12-27"
   },
   "authorize-native": {
     "added": "2026-11-25",
-    "updated": "2026-12-26"
+    "updated": "2026-12-27"
   },
   "swift-browser-sign-in": {
     "added": "2026-11-25",
@@ -101,11 +105,11 @@
   },
   "user-info": {
     "added": "2026-11-25",
-    "updated": "2026-11-25"
+    "updated": "2026-12-28"
   },
   "server-user-info": {
     "added": "2026-11-25",
-    "updated": "2026-11-25"
+    "updated": "2026-12-28"
   },
   "tracked-list": {
     "added": "2026-12-16",
@@ -253,7 +257,7 @@
   },
   "account-overview": {
     "added": "2026-11-25",
-    "updated": "2026-12-26"
+    "updated": "2026-12-27"
   },
   "web-account-overview": {
     "added": "2026-11-25",
@@ -261,7 +265,7 @@
   },
   "registered-app-sign-in": {
     "added": "2026-11-25",
-    "updated": "2026-12-26"
+    "updated": "2026-12-27"
   },
   "account-entry": {
     "added": "2026-11-25",
@@ -277,7 +281,7 @@
   },
   "create-transport": {
     "added": "2026-11-25",
-    "updated": "2026-11-25"
+    "updated": "2026-12-28"
   },
   "create-records": {
     "added": "2026-11-25",

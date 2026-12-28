@@ -32,6 +32,7 @@
     "sharedExpoUi": "implemented",
     "nativeAuthorizationHelper": "implemented",
     "oidcConsent": "implemented",
+    "issuerSignInGroups": "implemented",
     "sampleAppSharing": "implemented",
     "mailIngress": "implemented",
     "outboundMail": "implemented",

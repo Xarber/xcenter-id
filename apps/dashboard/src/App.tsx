@@ -30,6 +30,7 @@ import {developerModeKey,useDeveloperPanel} from './developer-panel';
 import { dashboardThemes } from './native-surfaces';
 import ReleaseNotes from './ReleaseNotes';
 import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,releaseBaselineKey,releaseBaselineSnapshot,savedReleaseBaseline,seenReleaseKey} from './release-info';
+import SignInGroups from './SignInGroups';
 import SignInSky from './SignInSky';
 import {StatusBar} from 'react-native';
 import Animated, {Easing, FadeIn, ReduceMotion} from 'react-native-reanimated';
@@ -921,7 +922,7 @@ function NativeAccount() {
           </Modal>
           {action(accountMessage('naTheme','Theme')+' · '+(({system:accountMessage('naSystemTheme','System theme'),light:accountMessage('naLight','Light'),dark:accountMessage('naDark','Dark')} as Record<string,string>)[preferences.theme]??preferences.theme),'contrast-outline',()=>setPicker('theme'))}
           {action(accountMessage('naLanguage','Language')+' · '+(preferences.language==='system'?accountMessage('naSystemLanguage','System language'):languages.find(([id])=>id===preferences.language)?.[1]??accountMessage('naSystemLanguage','System language')),'language-outline',()=>setPicker('language'))}
-          {token&&<><TrackedItems key={`alerts-${generation}`} settings offline={!!offline} accountHost={accountHost} request={(path,data)=>nativeRequest(path,token,data)} colors={colors}/><ContainerPreferences token={token} colors={colors}/><DavSettings key={`dav-${generation}`} token={token} colors={colors}/></>}
+          {token&&<><SignInGroups key={'groups-'+generation} token={token} colors={colors}/><TrackedItems key={`alerts-${generation}`} settings offline={!!offline} accountHost={accountHost} request={(path,data)=>nativeRequest(path,token,data)} colors={colors}/><ContainerPreferences token={token} colors={colors}/><DavSettings key={`dav-${generation}`} token={token} colors={colors}/></>}
           {action(accountMessage('shInternetAccounts','Internet Accounts'),'mail-open-outline',()=>pushTab(pages.find(page=>page[0]==='mail-clients')!))}
           {action(accountMessage('shSupport','Support'),'help-circle-outline',()=>pushTab(pages.find(page=>page[0]==='support')!))}
           {action(accountMessage('shDevDocs',"Developer documentation"),'book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}

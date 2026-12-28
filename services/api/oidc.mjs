@@ -1,3 +1,4 @@
+import {signInGroup,disclosure,rememberedAccount} from './shared-sign-in.mjs';
 import {mailboxHost,maskedHost} from './service-domains.mjs';
 import {appEmailPolicy,emailRestrictionLabels,permitsAppEmail} from './app-email-policy.mjs';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
@@ -105,6 +106,19 @@ function page(content, consent = false) {
     .account-choice .avatar{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;background:var(--soft);overflow:hidden}
     .account-choice img{width:100%;height:100%;object-fit:cover}.account-choice svg{width:18px;height:18px}
     .account-choices{display:grid;gap:.6rem;margin-block:1rem}.account-actions{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap}
+    .consent h1{text-wrap:balance}.group-actions{display:grid;grid-template-columns:repeat(2,1fr);gap:.5rem}
+    .group-actions .action{grid-column:1/-1}.group-actions button,.group-actions a{margin:0;display:grid;place-items:center;min-height:44px;text-align:center;padding:8px}
+    .group-actions a{border:1px solid var(--border);border-radius:.65rem;font-weight:650;text-decoration:none}
+    .group-actions button:active,.group-actions a:active{transform:scale(.98)}
+    @media(prefers-reduced-motion:no-preference){.group-actions>*{transition:transform 150ms ease-out}}
+    .signin-group{margin-block:1rem}.signin-group strong{display:flex;align-items:center;gap:.45rem}
+    .signin-group svg{width:1.2rem;flex:none}.signin-group p{margin:.5rem 0 0;font-size:.92rem}
+    .signin-group ul{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;list-style:none;padding:0;margin:.35rem 0}
+    .signin-group li{max-width:100%}.signin-group .group-icon{display:flex;gap:8px;align-items:center;max-width:100%;margin:0;padding:0;border:0;border-radius:12px;background:var(--card);color:var(--text);font-size:.88rem}
+    .group-icon img,.signin-group .group-icon svg{display:block;width:44px;height:44px;object-fit:cover;border-radius:12px}
+    .signin-group .group-icon svg{padding:10px}.group-icon span{display:none;overflow-wrap:anywhere;min-width:0;padding-inline-end:12px}
+    .group-icon::-webkit-details-marker{display:none}.group-icon{list-style:none;cursor:pointer}
+    details[open]>.group-icon span,.group-icon:focus-visible span{display:block}@media(hover:hover) and (pointer:fine){.group-icon:hover span{display:block}}
     .identity-contexts{display:grid;gap:.65rem}.context small{display:block;color:var(--muted);margin-bottom:.25rem}.badge-row{display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0}.permission-toggle.permission-fixed{cursor:default}.permission-check{margin-inline-start:auto;color:var(--action);font-weight:800}.permission-toggle small{display:block;color:var(--muted)}
     fieldset{border:1px solid var(--border);border-radius:.85rem;padding:.6rem 1rem;margin:1.2rem 0;min-width:0}legend{font-weight:700}
     .device-back{color:var(--text)}.device-code{font-size:1.6rem;font-weight:750;letter-spacing:.15em}
@@ -181,6 +195,10 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
   const StorageAdapter = openOidcStore(database, storageKey);
   class Adapter extends StorageAdapter {
     async upsert(id,value,ttl) {
+      // iat has only second precision. A passkey completed within the same
+      // second still takes precedence over any older remembered account.
+      if(this.model==='Interaction'&&value.prompt?.details&&value.prompt.details.startedAtMs===undefined)
+        value={...value,prompt:{...value.prompt,details:{...value.prompt.details,startedAtMs:Date.now()}}};
       if(this.model==='DeviceCode'&&value.params?.nonce)value={...value,nonce:value.params.nonce};
       return super.upsert(id,value,ttl);
     }
@@ -235,8 +253,8 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     return eligibleEmails(person,policy).find(({address})=>address===selection?.email)?.address;
   }
   const scopeClaims = {
-    openid: ['sub','name','given_name','family_name','preferred_username','picture','xcenter_verified','xcenter_admin'],
-    profile: ['name','given_name','family_name','preferred_username','picture','xcenter_verified','xcenter_admin'],
+    openid: ['sub','name','given_name','family_name','preferred_username','picture','xcenter_verified','xcenter_admin','xcenter_sign_in_group'],
+    profile: ['name','given_name','family_name','preferred_username','picture','xcenter_verified','xcenter_admin','xcenter_sign_in_group'],
     age_range: ['age_range'], email: ['email', 'email_verified'],
   };
   const clients = configuration.clients.map((client) => ({
@@ -412,7 +430,9 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       return {
         accountId: owner,
         async claims() {
+          const group=source?.grantId&&signInGroup(registry,accounts,client,owner);
           return {
+            ...(group?{xcenter_sign_in_group:group.name}:{}),
             sub:ctx.oidc.client?.subjectType==='public'?subjectFor(owner,client):owner,
             name: person.givenName + ' ' + person.surname, given_name: person.givenName,
             family_name: person.surname, preferred_username:person.username, age_range: person.ageRange,
@@ -428,6 +448,21 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
   // Only the loopback-bound application receives requests from the trusted reverse proxy.
   provider.proxy = true;
   provider.use(cancellationReturn);
+  const bind=(...parts)=>createHmac('sha256',storageKey).update(JSON.stringify(parts)).digest('base64url');
+  // Write a preference only after this issuer actually issues a code. A QR
+  // approval (including app-only) must never enroll the initiating computer.
+  provider.on('authorization.success',(ctx,out)=>{
+    const consent=ctx.oidc.result?.consent;
+    if(!out?.code||!consent?.rememberGroup)return;
+    try{
+      const active=accounts.current(ctx.req);
+      const client=ctx.oidc.client.clientId;
+      const group=signInGroup(registry,accounts,client,active?.owner);
+      if(group?.enabled&&consent.rememberGroup===bind('group-save',active.hash,client,consent.grantId,group)&&
+          accounts.linkedGrant(active.owner,client)===consent.grantId)
+        accounts.signInGroups.remember(active.hash,group,client,consent.grantId);
+    }catch{console.warn('signin_preference_unavailable');}
+  });
   const sandboxEvents=new Map();
   function sandboxEvent(ctx,event){
     const client=ctx.oidc.client?.clientId;
@@ -526,16 +561,72 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       <span class="account-text"><strong>${escape(selected.givenName)} ${escape(selected.surname)}</strong><span class="account-handle">@${escape(selected.username)}</span></span>
       <span aria-hidden="true">›</span>`;
     const accountPicker=person&&nativeDevice?`<span class="account-choice">${accountRow(person,null)}</span>`:person?`<a class="account-choice" href="${chooser}" aria-label="Switch account">${accountRow(person,'/account/avatar')}</a>`:'';
+    const clientId=client.client_id;
+    const group=signInGroup(registry,accounts,clientId,active?.owner);
+    const groupView=disclosure(registry,group,clientId);
+    const groupProof=group?bind('group-review',details.uid,clientId,active.hash,group):'';
+    const groupPanel=view=>view?`<section class="context signin-group" aria-label="Shared sign-in">
+      <strong>${glyph('link')}${escape(view.name)} sign-in group</strong>
+      ${view.apps.length?'<p>Other apps in this group</p><ul>'+view.apps.map(app=>'<li><details><summary class="group-icon" aria-label="'+escape(app.name)+'">'+(app.iconUrl?'<img alt="" src="'+escape(app.iconUrl)+'">':glyph('records'))+'<span>'+escape(app.name)+'</span></summary></details></li>').join('')+'</ul>':''}
+      <p>${view.enabled?'You can use the same account in these apps.':'Shared sign-in is off for this group.'}
+      Link each app separately to approve its permissions. ${view.enabled?'You can turn sharing off in Settings.':'You can turn sharing on in Settings.'}</p></section>`:'';
+    const picked=slot=>bind('pick',details.uid,clientId,slot.hash);
+    const query=native?new URLSearchParams():new URL(req.url,issuer).searchParams;
+    const isBrowser=!delegated&&!device&&!nativeDevice;
+    const explicitLogin=String(params.prompt??'').split(' ').includes('login')||params.max_age!==undefined;
+    const selectGroup=isBrowser&&query.get('group')==='use';
+    const alreadyPicked=active&&query.get('picked')===picked(active);
+    const wasSignedIn=active&&active.created<=(prompt.details.startedAtMs??(details.iat??Infinity)*1000);
+    const initialChoice=isBrowser&&!choose&&!query.has('qr')&&!query.has('cancel')&&!explicitLogin&&
+      !alreadyPicked&&!details.lastSubmission?.login&&method==='GET';
+    if(selectGroup||initialChoice){
+      if(selectGroup&&(method!=='POST'||req.headers.origin!==issuer))return unavailable();
+      const input=selectGroup?await form(req).catch(()=>null):null;
+      const hint=await rememberedAccount({accounts,registry,req,client:clientId,validSource:async(owner,choice)=>{
+        const source=await connectedGrant(owner,choice.client);
+        if(!source||source.linked!==choice.grantId)return false;
+        const sourceBrand=registry.brand(choice.client);
+        return !requiresEmail(sourceBrand)||(source.grant.getOIDCScope().split(' ').includes('email')&&
+          !!await grantedEmail(owner,accounts.identity(owner),source.linked,sourceBrand));
+      }});
+      const selected=hint&&accounts.identity(hint.slot.owner);
+      if(hint&&selected){
+        const {slot,choice,group:savedGroup}=hint;
+        const proof=bind('group-use',details.uid,clientId,slot.hash,choice,savedGroup);
+        if(selectGroup){
+          if(input?.get('choice')!==proof||!accounts.activateBrowserAccount(req,res,slot.slot))return unavailable();
+          return redirect(path+'?picked='+picked(slot));
+        }
+        // A fresh passkey sign-in or Add account always wins over a remembered choice.
+        if(!active||active.hash===slot.hash||wasSignedIn){
+          return render(res,`<h1>Are you @${escape(selected.username)}?</h1>
+            <p>Continue to ${escape(title)} with this account.</p>
+            <a class="account-choice" href="${chooser}" aria-label="Switch account">${accountRow(selected,'/account/switcher/avatar/'+slot.slot)}</a>
+            ${groupPanel(disclosure(registry,savedGroup,clientId))}
+            <form method="post" action="${path}?group=use" class="group-actions">
+              <button class="action" name="choice" value="${proof}">Use this account</button>
+              <a class="device-back" href="${chooser}">Switch account</a>
+              <button formaction="${path}?cancel=1" name="action" value="deny">Cancel</button>
+            </form>`,200,callbackOrigin,true);
+        }
+      }else if(selectGroup)return unavailable();
+      else if(wasSignedIn&&
+          (group&&!group.enabled||accounts.signInGroups?.any(active.hash))){
+        // Never preselect the last group's identity for an unrelated sign-in.
+        return redirect(chooser+'&isolated=1');
+      }
+    }
     if(choose&&!nativeDevice){
       if(req.method==='POST'){
         if(req.headers.origin!==issuer)return render(res,'<h1>Could not verify the request</h1>',403);
         let input;
         try{input=await form(req);}catch{return render(res,'<h1>Invalid request</h1>',400);}
         const slot=input.get('slot');
+        const chosen=accounts.signedInSlots?.(req).find(item=>item.slot===Number(slot));
         if(!/^[012]$/.test(slot??'')||!accounts.activateBrowserAccount?.(req,res,Number(slot))){
           return render(res,'<h1>Account unavailable</h1><p>Choose a signed-in account or add another.</p>',409);
         }
-        return redirect(path);
+        return redirect(isBrowser&&chosen?path+'?picked='+picked(chosen):path);
       }
       if(req.method!=='GET')return render(res,'<h1>Method unavailable</h1>',405);
       const saved=accounts.browserAccountOptions?.(req)??{accounts:[],canAdd:true};
@@ -544,9 +635,8 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       return render(res,`<h1>Choose your account</h1><p>Select an account to continue to ${escape(title)}.</p>
         <form action="${chooser}" method="post" class="account-choices">${rows}</form>
         <div class="account-actions">${saved.canAdd?`<a class="action" href="${escape(signIn(true))}">Add another account</a>`:''}
-        <a class="device-back" href="${path}">Back</a></div>`,200,callbackOrigin,true);
+        ${query.has('isolated')?'<form action="'+path+'?cancel=1" method="post"><button name="action" value="deny">Cancel</button></form>':'<a class="device-back" href="'+path+'">Back</a>'}</div>`,200,callbackOrigin,true);
     }
-    const query=native?new URLSearchParams():new URL(req.url,issuer).searchParams;
     const reviewProof=remote&&active&&createHmac('sha256',storageKey)
       .update(JSON.stringify(['qr-review',remote.key,active.owner,active.hash])).digest('base64url');
     const existingApproval=!delegated&&approvals.forInteraction(details.uid);
@@ -692,6 +782,11 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
       if (prompt.name !== 'consent' || !delegated&&details.session?.accountId !== active.owner || activeAccount()?.owner!==active.owner || !canUse(active.owner,client.client_id)) {
         return render(res,'<h1>The signed-in account changed</h1><p>Start again from the app.</p>',409);
       }
+      const latestGroup=signInGroup(registry,accounts,clientId,active.owner);
+      const currentProof=latestGroup?bind('group-review',details.uid,clientId,active.hash,latestGroup):'';
+      if((native?native.groupProof:input.get('group_review')??'')!==groupProof||groupProof!==currentProof){
+        return render(res,'<h1>Sign-in group changed</h1><p>Review the request again before continuing.</p>',409);
+      }
       if(emailUnavailable)return native?native.respond({error:addEmailMessage},409):
         render(res,'<h1>Email permission unavailable</h1>'+emailBanner,409,callbackOrigin,true);
       const selected=chooseEmail?input.get('email'):null;
@@ -757,7 +852,8 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
           added:after.filter(scope=>!existingScopes.has(scope)),removed:[...existingScopes].filter(scope=>!after.includes(scope)),sharedData:!!dataChanged,
         });
         if(remote&&input.get('save_account')==='yes')remote.saveAccount={owner:active.owner,source:active.hash};
-        await finish({ consent:{ grantId } });
+        const rememberGroup=isBrowser&&group?.enabled?bind('group-save',active.hash,clientId,grantId,group):null;
+        await finish({ consent:{ grantId,...(rememberGroup?{rememberGroup}:{}) } });
         return;
       }finally{
         if(remote)remote.processing=false;
@@ -803,7 +899,8 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
         ...(offerMasked?[{value:'masked',label:'Hide My Email'}]:[]),
         ...selectableEmails.map(({address})=>({value:address,label:address})),
       ]:null;
-      return native.respond({kind:device?'device':'app',name:title,description:brand?.description,icon:brand?.iconUrl,
+      native.review.groupProof=groupProof;
+      return native.respond({signInGroup:groupView,kind:device?'device':'app',name:title,description:brand?.description,icon:brand?.iconUrl,
         developer:developerName,host:client.host,username:person.username,verified:!!brand?.verified,linked:incremental,
         permissions,emailChoices,sharedEmail,emailRequired:requiredEmail,emailRules,blocked:emailUnavailable||requiredEmail&&chooseEmail&&!emailChoices?.length,
         saveAccount:!!remote,unsecure:!!brand?.local,unsecureConfirmation:!!(appData&&brand?.local),
@@ -878,7 +975,7 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
     </script>`:'';
     return render(res,`<div class="connection" aria-hidden="true">
       <span class="avatar">${person.hasPicture?'<img alt="" src="/account/avatar">':glyph('user')}</span>${glyph('link')}
-      <span class="avatar">${brand?.icon?`<img alt="" src="${escape(brand.iconUrl??'data:image/png;base64,'+brand.icon)}">`:visual?glyph(visual):escape(title.slice(0,2).toUpperCase())}</span></div>
+      <span class="avatar">${brand?.icon?`<img alt="" src="${escape(brand.iconUrl??'data:image/png;base64,'+brand.icon)}">`:visual?glyph(visual):glyph('records')}</span></div>
       <h1>${incremental?'Authorize logging back into '+escape(title)+'?':'Link '+escape(title)+' to X-Center ID'}</h1>
       ${device||remote?'<p>You’re approving sign-in on your other device. Continue only if you started the request.</p>':''}
       ${remote&&!nativeDevice&&!native
@@ -899,7 +996,8 @@ export function createIdentityProvider({ issuer, database, accounts, configurati
           ${accountPicker}${badgeRow(personBadges)}
         </section>
       </div>
-      <form method="post"${needsEmailSelection?' data-email-selection':''}>${remote?`<input type="hidden" name="review_proof" value="${reviewProof}"><ul class="permission-list"><li><label class="permission-toggle">${glyph('id')}<span>Also sign in on the original device<small>Keep this X-Center ID on the device that started the request. Leave off to sign in to the app only.</small></span><input type="checkbox" role="switch" name="save_account" value="yes"></label></li></ul>`:''}<h2>Permissions</h2>
+      ${groupPanel(groupView)}
+      <form method="post"${needsEmailSelection?' data-email-selection':''}>${groupProof?'<input type="hidden" name="group_review" value="'+groupProof+'">':''}${remote?`<input type="hidden" name="review_proof" value="${reviewProof}"><ul class="permission-list"><li><label class="permission-toggle">${glyph('id')}<span>Also sign in on the original device<small>Keep this X-Center ID on the device that started the request. Leave off to sign in to the app only.</small></span><input type="checkbox" role="switch" name="save_account" value="yes"></label></li></ul>`:''}<h2>Permissions</h2>
       <ul class="permission-list">
         ${fixed('id','Account ID, name, username and profile photo',requiredNote)}
         ${showAge&&!requiredAge?`<li><label class="permission-toggle">${glyph('age')}<span>Age range</span><input aria-label="Age range" type="checkbox" role="switch" name="permission" value="age_range"${existingScopes.has('age_range')?' checked':''}></label></li>`:''}

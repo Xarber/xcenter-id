@@ -15,6 +15,7 @@ import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
 import {minuteBudget,requestAddress} from './request-budget.mjs';
 import {deviceCodePattern,deviceCookie,openNativeDeviceHandoff} from './native-device.mjs';
 import { openNativeSession } from './native-session.mjs';
+import {signInPreferences} from './sign-in-groups.mjs';
 import {accountMetadata,profileEnvelope,readProfileEnvelope} from './account-metadata.mjs';
 import { createPasskeyLabelResolver, passkeyLabel } from './passkey-label.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -1216,6 +1217,10 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   }
   return {
     handle,browserAccountOptions,activateBrowserAccount,
+    signInGroups:signInPreferences(db),
+    signedInSlots:req=>browserAccounts(req).flatMap(({owner,hash,created},slot)=>
+      lookupSession.get(hash,now())?.owner===owner?[{slot,owner,hash,created}]:[]),
+    linkedClients:owner=>q('SELECT client FROM connected_apps WHERE owner=?').all(owner).map(row=>row.client),
     desktopFolderProof(proof,folderTicket,source){
       const record=typeof proof==='string'&&/^[A-Za-z0-9_-]{43}$/.test(proof)&&desktopConfirmations.get(digest(proof));
       if(!record||record.scope!==folderTicket||record.hash!==source||record.expires<=now()||

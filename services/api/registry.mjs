@@ -2,15 +2,16 @@ import {emailRestrictions,validClaimRequirements} from './app-email-policy.mjs';
 import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
 import { createHash,randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import {signInRegistry} from './sign-in-groups.mjs';
 import {registryLabels,orderedProfiles} from './registry-labels.mjs';
 
 export function openRegistry(path,profileKey) {
   const db = new DatabaseSync(path);
-  try{return prepareRegistry(db,registryLabels(db,profileKey));}
+  try{return prepareRegistry(db,registryLabels(db,profileKey),profileKey);}
   catch(error){db.close();throw error;}
 }
 
-function prepareRegistry(db,labels) {
+function prepareRegistry(db,labels,profileKey) {
   const {field}=labels;
   db.exec(`
     PRAGMA busy_timeout = 3000;
@@ -157,6 +158,7 @@ function prepareRegistry(db,labels) {
     return {allowed,canRequest:!allowed&&!!policy.requests,pending:!allowed&&membership.get(policy.id,owner)?.approved===0};
   };
   return {
+    signInGroups:signInRegistry(db,profileKey),
     removeAccount(owner){
       db.exec('BEGIN IMMEDIATE');
       try{

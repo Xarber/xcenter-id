@@ -141,3 +141,25 @@ test('an interrupted conversion never replaces the source or a previously publis
   assert.deepEqual(readFileSync(source),before);
   assert.ok(!existsSync(output));
 });
+
+test('legacy staging preserves encrypted group labels and rejects a substituted trigger',async t=>{
+  const {root,source,destination,output}=fixture(t);
+  openRegistry(source).close();
+  const registry=openRegistry(source,key);
+  const title='Private travel suite';
+  try{
+    const id=seed(registry);
+    assert.ok(registry.signInGroups.change(owner,{action:'save',name:title,apps:[id]}));
+  }finally{registry.close();}
+  assert.ok(!readFileSync(source).includes(title));
+  await stageRegistryLabels(root,destination,key);
+  assert.ok(!readFileSync(output).includes(title));
+  const result=openRegistry(output,key);
+  try{assert.equal(result.signInGroups.group('maps',owner).name,title);}
+  finally{result.close();}
+  const db=new DatabaseSync(source);
+  db.exec('DROP TRIGGER signin_client_removed; CREATE TRIGGER signin_client_removed AFTER DELETE ON clients BEGIN SELECT 1; END');
+  db.close();
+  await assert.rejects(stageRegistryLabels(root,join(root,'second'),key),/Unknown/);
+  assert.ok(!existsSync(join(root,'second','apps.sqlite')));
+});

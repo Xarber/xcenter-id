@@ -55,6 +55,7 @@ import { openMailStore } from './mail-store.mjs';
 import { createSamplePermissions } from './sample-permissions.mjs';
 import { createSamples } from './samples.mjs';
 import { createApiHandler, readJson } from './server.mjs';
+import {groupSettings} from './shared-sign-in.mjs';
 import { openRegistry } from './registry.mjs';
 import { openStore } from './store.mjs';
 import { createIdentityProvider } from './oidc.mjs';
@@ -466,6 +467,11 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
   }
   if(path==='/v1/peers'||path.startsWith('/v1/peers/')){
     void peerSignaling(req,res,target).catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});res.end();});
+    return;
+  }
+  if(path==='/account/sign-in-groups'||path==='/account/developer/sign-in-groups'){
+    void groupSettings({req,res,accounts,registry,developer:path.includes('/developer/'),readJson})
+      .catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'}).end();});
     return;
   }
   const peerSettingsId=/^\/account\/developer\/apps\/([0-9a-f-]{36})\/peers$/.exec(path)?.[1];
