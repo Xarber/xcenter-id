@@ -19,7 +19,7 @@ export function openTrackedPermissions({db,accounts,registry,linked,scopes,notif
     const enabled=scope=>requested.some(row=>row.scope===scope&&row.enabled);
     const permitted=allowed(source,destination);
     if(!mode&&(!permitted||!requested.some(row=>row.scope===read)))return [];
-    const from=source===dashboard?{name:'X-Center ID',iconUrl:'/authnjs-192.png'}:badge(source);
+    const from=source===dashboard?{name:'X-Center ID',iconUrl:'/assets/branding/xcenter-id-192.png'}:badge(source);
     const to=badge(destination);
     const globalRead=enabled('tracked_read_all');
     const info={source,destination,sourceName:from?.name??source,sourceIcon:from?.iconUrl,

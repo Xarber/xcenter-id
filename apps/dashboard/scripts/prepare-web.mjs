@@ -40,7 +40,7 @@ const bootStyle = `<style>
 @keyframes xc-auth-spin{to{transform:rotate(360deg)}}
 </style>`;
 const shell = sha256(JSON.stringify([original, hashes, revision, release.version, authorizationBoot, bootStyle])).slice(0, 20);
-const head = `<meta name="xid-web-revision" content="${revision}"><meta name="xid-shell" content="${shell}">` + '<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/authnjs-icon.svg"><link rel="apple-touch-icon" href="/authnjs-192.png"><meta name="theme-color" content="#264eb5">';
+const head = `<meta name="xid-web-revision" content="${revision}"><meta name="xid-shell" content="${shell}">` + '<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/assets/branding/xcenter-id-icon.svg"><link rel="apple-touch-icon" href="/assets/branding/xcenter-id-192.png"><meta name="theme-color" content="#264eb5">';
 const registration = "<script>if('serviceWorker' in navigator&&!navigator.userAgent.includes('XCenterIDDesktop/'))window.addEventListener('load',()=>navigator.serviceWorker.register('/service-worker.js',{updateViaCache:'none'}).catch(()=>{}));</script>";
 if (!original.includes('</head>') || !original.includes('</body>')) throw new Error('Expo HTML template is missing');
 const html = original
@@ -58,7 +58,7 @@ const ASSETS = Object.keys(HASHES);
 const VERSION = ${JSON.stringify({type:'xid-shell',shell,version:release.version,features:release.features.slice(0,3).map(([,title])=>title)})};
 const ACCOUNT_PAGE = /^\\/(?:dashboard|profile|devices|security|apps|permissions|storage|files|friends|items|calendar|contacts|mail|mail-clients|settings|developer|admin|support|signin|signup)(?:\\/|$)/;
 self.addEventListener('push',event=>event.waitUntil(self.registration.showNotification('X-Center ID',{
-  body:'You have an account or tracked item update. Open your dashboard for details.',icon:'/authnjs-192.png'
+  body:'You have an account or tracked item update. Open your dashboard for details.',icon:'/assets/branding/xcenter-id-192.png'
 })));
 self.addEventListener('notificationclick',event=>{
   event.notification.close();

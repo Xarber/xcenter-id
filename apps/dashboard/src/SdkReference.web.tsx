@@ -122,7 +122,7 @@ export default function SdkReference({slug}:{slug?:string}){
   })})).filter(group=>group.entries.length);
   return <div className="xid-doc-shell">
     <header className="xid-doc-header">
-      <a className="xc-brand" href="/"><img src="/authnjs-icon.svg" alt=""/>X-Center <b>ID</b></a>
+      <a className="xc-brand" href="/"><img src="/assets/branding/xcenter-id-icon.svg" alt=""/>X-Center <b>ID</b></a>
       <div><a href="/docs/sdk#guides">{accountMessage('uiDeveloperGuides',"Developer guides")}</a><a href="/developer">{accountMessage('ddNavPortal',"Developer portal")} <ArrowRight size={15} aria-hidden="true"/></a></div>
     </header>
     <div className="xid-doc-grid">

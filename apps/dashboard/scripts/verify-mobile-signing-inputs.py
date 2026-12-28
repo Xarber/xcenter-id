@@ -126,7 +126,7 @@ def read_json(path):
 def verify_build(platform, target, artifact_name):
 
     folder = incoming / (
-        f"authnjs-{platform}-{target}-{revision}"
+        f"xcenter-id-{platform}-{target}-{revision}"
     )
 
     receipt_path = folder / "mobile-runtime-receipt.json"
@@ -213,25 +213,25 @@ def verify_build(platform, target, artifact_name):
 ios, ipa = verify_build(
     "ios",
     "device",
-    f"AuthNJS-v{version}-ios-unsigned.ipa"
+    f"xcenter-id-v{version}-ios-unsigned.ipa"
 )
 
 simulator, _ = verify_build(
     "ios",
     "simulator",
-    f"AuthNJS-v{version}-ios-simulator.app.zip"
+    f"xcenter-id-v{version}-ios-simulator.app.zip"
 )
 
 android, apk = verify_build(
     "android",
     "apk",
-    f"AuthNJS-v{version}-android-universal.apk"
+    f"xcenter-id-v{version}-android-universal.apk"
 )
 
 aab, _ = verify_build(
     "android",
     "aab",
-    f"AuthNJS-v{version}-android.aab"
+    f"xcenter-id-v{version}-android.aab"
 )
 
 # The platform export is shared only after verifying that both targets
@@ -413,7 +413,7 @@ for platform, build in [
 ]:
 
     folder = incoming / (
-        f"authnjs-mobile-export-{platform}-{revision}"
+        f"xcenter-id-mobile-export-{platform}-{revision}"
     )
 
     export = folder / "mobile-export"

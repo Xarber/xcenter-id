@@ -57,7 +57,7 @@ export default function ReleaseNotes({mode,rows,previous,colors,developer,close,
     <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
       <ScrollView key={mode} contentContainerStyle={{padding:20,gap:16}}>
         <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
-          {latest&&<Image source={require('../public/authnjs-512.png')} accessible={false} style={{width:36,height:36,borderRadius:10}}/>}
+          {latest&&<Image source={require('../public/assets/branding/xcenter-id-512.png')} accessible={false} style={{width:36,height:36,borderRadius:10}}/>}
           <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'800',fontSize:23,flex:1}}>{title}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('uiCloseReleaseNotes',"Close release notes")} onPress={close} style={{padding:12}}>
             <Ionicons name="close" size={22} color={colors.accent}/>

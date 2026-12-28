@@ -36,7 +36,7 @@ class NightlyTests(unittest.TestCase):
         self.signer = f"Signer #1 certificate SHA-256 digest: {nightly.ANDROID_SIGNER}\n"
 
     def inspect(self):
-        with zipfile.ZipFile(self.directory / f"AuthNJS-v{self.version}-ios-unsigned.ipa", "w") as archive:
+        with zipfile.ZipFile(self.directory / f"xcenter-id-v{self.version}-ios-unsigned.ipa", "w") as archive:
             archive.writestr("Payload/X-Center ID.app/Info.plist", plistlib.dumps(self.info))
         with patch.object(subprocess, "check_output", side_effect=[self.badging, self.signer]):
             return nightly.inspect(self.directory, "aapt", "apksigner", "Xarber/xcenter-id")
@@ -59,7 +59,7 @@ class NightlyTests(unittest.TestCase):
 
     def test_version_floor_and_stable_monotonicity(self):
         current = self.inspect()
-        assets = [{"name": "AuthNJS-v1.9.13-android-universal.apk"}]
+        assets = [{"name": "xcenter-id-v1.9.13-android-universal.apk"}]
         nightly.check_history(current, [[{"tag_name": "stable-59-59-bbbbbbbbbbbb", "assets": assets}]])
         with self.assertRaisesRegex(ValueError, "advance"):
             nightly.check_history(current, [[{"tag_name": "stable-60-59-bbbbbbbbbbbb", "assets": assets}]])

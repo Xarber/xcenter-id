@@ -69,7 +69,7 @@ export default function ReleaseNotes({rows,previous,close,openFull}:{rows:string
   const coverage=announcementCoverage(previous,rows);
   return <dialog ref={dialog} className="xc-intro xc-release-dialog" aria-labelledby="release-heading" onCancel={event=>{event.preventDefault();close();}}>
     <header className="xc-release-header">
-      <img className="xc-intro-logo" src="/authnjs-icon.svg" alt=""/>
+      <img className="xc-intro-logo" src="/assets/branding/xcenter-id-icon.svg" alt=""/>
       <h2 id="release-heading">{accountMessage('uiWhatSNewIn',"What’s new in")} {currentRelease.version}</h2>
       <button type="button" className="xc-close" aria-label={accountMessage('uiCloseReleaseNotes',"Close release notes")} onClick={close}><X size={20}/></button>
     </header>

@@ -568,7 +568,7 @@
       [
         "security",
         "Compatible authentication callbacks",
-        "Support the new xcenter-id authentication callbacks alongside the existing authnjs-dashboard callbacks."
+        "Support the new xcenter-id authentication callbacks alongside the earlier callbacks."
       ],
       [
         "storage",
@@ -1901,7 +1901,7 @@
     "version": "1.0.0",
     "date": "2025-04-19",
     "revision": "6ef1066",
-    "title": "Original AuthNJS",
+    "title": "Original service",
     "legacy": true,
     "features": [
       [

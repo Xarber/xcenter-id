@@ -50,7 +50,7 @@ def generate(ipa, release):
         raise ValueError("A validated entitlement list is required.")
     if not release["notes"].strip():
         raise ValueError("Release notes are required.")
-    icon = "https://id.xcenter.it/authnjs-512.png"
+    icon = "https://id.xcenter.it/assets/branding/xcenter-id-512.png"
     name = "X-Center ID" + channel_names[release["channel"]]
     screenshots = release.get("screenshots", [])
     if not isinstance(screenshots, list) or len(screenshots) > 10:

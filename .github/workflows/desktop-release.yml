@@ -104,7 +104,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.native_run }}
-          pattern: authnjs-*-${{ inputs.source_revision }}
+          pattern: xcenter-id-*-${{ inputs.source_revision }}
           path: ${{ runner.temp }}/native-inputs
 
       - name: Independently verify native artifacts and exports

@@ -852,7 +852,7 @@ function NativeAccount() {
   </SafeAreaView>;
   if(intro)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
     <ScrollView contentContainerStyle={[styles.content,styles.tour]}>
-      <Image source={require('../public/authnjs-192.png')} accessibilityLabel="X-Center ID" style={styles.tourLogo}/>
+      <Image source={require('../public/assets/branding/xcenter-id-192.png')} accessibilityLabel="X-Center ID" style={styles.tourLogo}/>
       <Animated.View style={{gap:12}} key={introStep} entering={FadeIn.duration(180).easing(Easing.bezier(.23,1,.32,1)).reduceMotion(ReduceMotion.System)}>
         <Ionicons name={(['person-circle-outline','apps-outline','shield-checkmark-outline','code-slash-outline'] as const)[introStep]} size={35} color={colors.accent}/>
         <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{accountMessage('inStep','Step {current} of {total}').replace('{current}',String(introStep+1)).replace('{total}',String(introduction.length))}</Text>
@@ -889,7 +889,7 @@ function NativeAccount() {
             {accountRows(stored)}
             {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
           </View>:<>
-          {!compactEntry&&<Image source={require('../public/authnjs-192.png')} style={styles.signInLogo} accessible={false}/>}
+          {!compactEntry&&<Image source={require('../public/assets/branding/xcenter-id-192.png')} style={styles.signInLogo} accessible={false}/>}
           <AccountEntry transparent={false} onSignIn={()=>{setPendingAction('passkey');void signIn();}} onCreateAccount={()=>{setPendingAction('signup');void signIn(true);}} pending={pending} pendingAction={pendingAction} error={error}
             onUsernamePasskey={username=>{setPendingAction('passkey');void signIn(false,false,false,username);}}
             onEmailRequest={username=>nativeRequest('login/request-code',undefined,{username})}

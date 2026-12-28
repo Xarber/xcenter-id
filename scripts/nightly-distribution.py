@@ -19,8 +19,8 @@ def inspect(candidate_dir, aapt, apksigner, repository, channel="nightly"):
     candidate = json.loads((candidate_dir / "candidate.json").read_text())
     version = candidate["version"]
     revision = candidate["revision"]
-    apk = candidate_dir / f"AuthNJS-v{version}-android-universal.apk"
-    ipa = candidate_dir / f"AuthNJS-v{version}-ios-unsigned.ipa"
+    apk = candidate_dir / f"xcenter-id-v{version}-android-universal.apk"
+    ipa = candidate_dir / f"xcenter-id-v{version}-ios-unsigned.ipa"
 
     badging = subprocess.check_output([aapt, "dump", "badging", str(apk)], text=True)
     package = re.search(

@@ -57,8 +57,8 @@ let finder,cloudFinder,accountSession,tray,settingsWindow,preferencesPath;
 let preferences={runInBackground:true},finderStatus='Connecting account files…',quitting=false;
 const settingsPage=fileURLToPath(new URL('./desktop-settings.html',import.meta.url));
 const settingsURL=pathToFileURL(settingsPage).href;
-const brandPath=process.resourcesPath&&!process.defaultApp?join(process.resourcesPath,'authnjs-512.png'):
-  fileURLToPath(new URL('../dashboard/public/authnjs-512.png',import.meta.url));
+const brandPath=process.resourcesPath&&!process.defaultApp?join(process.resourcesPath,'xcenter-id-512.png'):
+  fileURLToPath(new URL('../dashboard/public/assets/branding/xcenter-id-512.png',import.meta.url));
 
 // Native AirPlay is limited to the main account
 // window and the existing authenticated media grant API.

@@ -118,7 +118,7 @@
         }
       ]
     ],
-    "icon": "./public/authnjs-512.png",
+    "icon": "./public/assets/branding/xcenter-id-512.png",
     "runtimeVersion": {
       "policy": "fingerprint"
     },

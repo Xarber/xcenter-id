@@ -153,7 +153,7 @@ try{
 
     const exportRoot=join(
       root,
-      `authnjs-mobile-export-${platform}-${verified.revision}`,
+      `xcenter-id-mobile-export-${platform}-${verified.revision}`,
       'mobile-export'
     );
 

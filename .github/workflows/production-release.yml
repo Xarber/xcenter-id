@@ -59,7 +59,7 @@ jobs:
           node-version: '24'
       - uses: actions/download-artifact@v4
         with:
-          pattern: authnjs-*-${{ github.sha }}
+          pattern: xcenter-id-*-${{ github.sha }}
           path: ${{ runner.temp }}/native-inputs
       - name: Verify native artifacts and workflow provenance
         env:
@@ -97,7 +97,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          pattern: '{authnjs-ios-*,authnjs-android-*,X-Center-ID-*}'
+          pattern: '{xcenter-id-ios-*,xcenter-id-android-*,X-Center-ID-*}'
           path: ${{ runner.temp }}/release-inputs
       - name: Verify the complete release candidate
         env:

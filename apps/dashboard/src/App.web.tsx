@@ -111,7 +111,7 @@ const titles:Record<string,[string,string]> = {
 
 
 function Logo({href='/dashboard'}:{href?:string}){
-  return <a href={href} className="xc-brand" aria-label="X-Center ID"><img src="/authnjs-icon.svg" alt=""/><span>X-Center <b>ID</b></span></a>;
+  return <a href={href} className="xc-brand" aria-label="X-Center ID"><img src="/assets/branding/xcenter-id-icon.svg" alt=""/><span>X-Center <b>ID</b></span></a>;
 }
 
 function ScreenshotGallery({close}:{close:()=>void}){
@@ -141,7 +141,7 @@ function Intro({close}:{close:()=>void}){
   const page=introduction[step];
   const Icon=[UserRound,Grid2X2,ShieldCheck,Code2][step];
   return <dialog className="xc-intro xc-tour" ref={dialog} aria-labelledby="intro-title" onCancel={event=>{event.preventDefault();close();}}>
-    <img className="xc-intro-logo" src="/authnjs-icon.svg" alt="X-Center ID"/>
+    <img className="xc-intro-logo" src="/assets/branding/xcenter-id-icon.svg" alt="X-Center ID"/>
     <div className="xc-stack xc-tour-step" key={step}><span className="xc-symbol xc-sky"><Icon size={24}/></span>
       <small aria-live="polite">{accountMessage('inStep','Step {current} of {total}').replace('{current}',String(step+1)).replace('{total}',String(introduction.length))}</small><h2 id="intro-title">{page.title}</h2><p>{page.description}</p></div>
     <picture className="xc-tour-screenshot">
@@ -266,7 +266,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
       <div className="xc-auth-visual xc-auth-desktop-art" aria-hidden="true">
         <div className="xc-constellation" aria-hidden="true">
           <div className="xc-orbit xc-orbit-inner"/><div className="xc-orbit xc-orbit-outer"/>
-          <div className="xc-auth-mark"><img src="/authnjs-icon.svg" alt=""/></div>
+          <div className="xc-auth-mark"><img src="/assets/branding/xcenter-id-icon.svg" alt=""/></div>
           <div className="xc-orbit-track">
             <div className="xc-service xc-service-mail"><Mail/></div>
             <div className="xc-service xc-service-files"><FolderOpen/></div>

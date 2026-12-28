@@ -30,7 +30,7 @@
   "build": {
     "appId": "it.xcenter.id.desktop",
     "productName": "X-Center ID",
-    "icon": "../dashboard/public/authnjs-512.png",
+    "icon": "../dashboard/public/assets/branding/xcenter-id-512.png",
     "files": [
       "main.mjs",
       "desktop-summary.mjs",
@@ -92,8 +92,8 @@
           "to": "xid-icon"
         },
         {
-          "from": "../dashboard/public/authnjs-512.png",
-          "to": "authnjs-512.png"
+          "from": "../dashboard/public/assets/branding/xcenter-id-512.png",
+          "to": "xcenter-id-512.png"
         },
         {
           "from": "macos/volume-icon.png",

@@ -223,7 +223,7 @@ function start(env) {
   const registry = openRegistry(databasePath);
   const apps = { has: (client) => client !== consoleClient && client !== developerClient && registry.has(client) };
   createApi({ store, authenticate, apps, consoleClient, developerClient, registry })
-    .listen(Number(env.AUTHNJS_PORT ?? 8787), '127.0.0.1', () => console.log('AuthNJS API listening'));
+    .listen(Number(env.AUTHNJS_PORT ?? 8787), '127.0.0.1', () => console.log('X-Center ID API listening'));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) start(process.env);

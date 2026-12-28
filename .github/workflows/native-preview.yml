@@ -73,9 +73,9 @@ jobs:
             signing=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-)
           fi
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
-            -destination "$destination" -derivedDataPath "$RUNNER_TEMP/authnjs-ios" \
+            -destination "$destination" -derivedDataPath "$RUNNER_TEMP/xcenter-id-ios" \
             XID_BINARY_REVISION="$GITHUB_SHA" "${signing[@]}" build
-          product=$(find "$RUNNER_TEMP/authnjs-ios/Build/Products" -maxdepth 2 -name '*.app' -print -quit)
+          product=$(find "$RUNNER_TEMP/xcenter-id-ios/Build/Products" -maxdepth 2 -name '*.app' -print -quit)
           test -d "$product"
           expected_icon="$(node -p 'require("node:path").basename(require("./app.json").expo.ios.icon, ".icon")')"
           compiled_icon="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$product/Info.plist")"
@@ -104,19 +104,19 @@ jobs:
               --project "$project" \
               --main-target "$scheme"
 
-            ditto -c -k "$RUNNER_TEMP/ipa" "$RUNNER_TEMP/output/AuthNJS-v$version-ios-unsigned.ipa"
+            ditto -c -k "$RUNNER_TEMP/ipa" "$RUNNER_TEMP/output/xcenter-id-v$version-ios-unsigned.ipa"
           else
-            ditto -c -k --keepParent "$product" "$RUNNER_TEMP/output/AuthNJS-v$version-ios-simulator.app.zip"
+            ditto -c -k --keepParent "$product" "$RUNNER_TEMP/output/xcenter-id-v$version-ios-simulator.app.zip"
           fi
           cd "$RUNNER_TEMP/output"
-          shasum -a 256 AuthNJS-* > SHA256SUMS
+          shasum -a 256 xcenter-id-* > SHA256SUMS
       - name: Check packaged simulator Keychain and sharing entitlements
         if: matrix.target == 'simulator'
         run: |
           set -euo pipefail
           version=$(node -p 'require("./package.json").version')
           proof=$(mktemp -d "$RUNNER_TEMP/simulator-proof.XXXXXX")
-          ditto -x -k "$RUNNER_TEMP/output/AuthNJS-v$version-ios-simulator.app.zip" "$proof"
+          ditto -x -k "$RUNNER_TEMP/output/xcenter-id-v$version-ios-simulator.app.zip" "$proof"
           python3 scripts/verify-simulator-keychain.py "$proof"/*.app
       - name: Verify packaged iOS distribution entitlements
         if: matrix.target == 'device'
@@ -128,7 +128,7 @@ jobs:
           project="ios/$scheme.xcodeproj"
           test -d "$project"
           version=$(node -p 'require("./package.json").version')
-          archive="$RUNNER_TEMP/output/AuthNJS-v$version-ios-unsigned.ipa"
+          archive="$RUNNER_TEMP/output/xcenter-id-v$version-ios-unsigned.ipa"
           test -s "$archive"
           proof=$(mktemp -d "$RUNNER_TEMP/ipa-proof.XXXXXX")
           ditto -x -k "$archive" "$proof"
@@ -151,18 +151,18 @@ jobs:
           set -euo pipefail
           version=$(node -p 'require("./package.json").version')
           case "$TARGET" in
-            device) artifact="$RUNNER_TEMP/output/AuthNJS-v$version-ios-unsigned.ipa" ;;
-            simulator) artifact="$RUNNER_TEMP/output/AuthNJS-v$version-ios-simulator.app.zip" ;;
+            device) artifact="$RUNNER_TEMP/output/xcenter-id-v$version-ios-unsigned.ipa" ;;
+            simulator) artifact="$RUNNER_TEMP/output/xcenter-id-v$version-ios-simulator.app.zip" ;;
             *) exit 1 ;;
           esac
           test -s "$artifact"
           echo "Verifying native artifact: $(basename "$artifact")"
           python3 scripts/verify-mobile-artifact.py "$artifact" "$RUNNER_TEMP/ios-runtime.json" "$RUNNER_TEMP/output/mobile-runtime-receipt.json" --bind-compiled
           cd "$RUNNER_TEMP/output"
-          shasum -a 256 AuthNJS-* mobile-runtime-receipt.json > SHA256SUMS
+          shasum -a 256 xcenter-id-* mobile-runtime-receipt.json > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: authnjs-ios-${{ matrix.target }}-${{ github.sha }}
+          name: xcenter-id-ios-${{ matrix.target }}-${{ github.sha }}
           path: ${{ runner.temp }}/output
           if-no-files-found: error
       - name: Verify native OTA export receipt
@@ -172,7 +172,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'device'
         with:
-          name: authnjs-mobile-export-ios-${{ github.sha }}
+          name: xcenter-id-mobile-export-ios-${{ github.sha }}
           path: |
             ${{ runner.temp }}/mobile-export
             ${{ runner.temp }}/mobile-export-receipt.json
@@ -196,7 +196,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.AUTHNJS_ANDROID_KEY_PASSWORD }}
         run: |
           test -n "$KEYSTORE" && test -n "$ALIAS" && test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" ||
-            { echo "::error::AuthNJS Android release signing configuration is missing"; exit 1; }
+            { echo "::error::X-Center ID Android release signing configuration is missing"; exit 1; }
         working-directory: .
       - uses: actions/checkout@v4
         with:
@@ -256,7 +256,7 @@ jobs:
             echo "::error::The configured Android release key certificate does not match this app"
             exit 1
           fi
-          cat > "$RUNNER_TEMP/authnjs-signing.gradle" <<'GRADLE'
+          cat > "$RUNNER_TEMP/xcenter-id-signing.gradle" <<'GRADLE'
           allprojects {
             plugins.withId("com.android.application") {
               androidComponents.finalizeDsl { extension ->
@@ -274,9 +274,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/output"
           cd android
           if [[ "$TARGET" == apk ]]; then
-            ./gradlew -I "$RUNNER_TEMP/authnjs-signing.gradle" :app:assembleRelease \
+            ./gradlew -I "$RUNNER_TEMP/xcenter-id-signing.gradle" :app:assembleRelease \
               -PreactNativeArchitectures=armeabi-v7a,arm64-v8a,x86,x86_64
-            artifact="$RUNNER_TEMP/output/AuthNJS-v$version-android-universal.apk"
+            artifact="$RUNNER_TEMP/output/xcenter-id-v$version-android-universal.apk"
             apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
             "$apksigner" sign --ks "$AUTHNJS_SIGNING_FILE" --ks-key-alias "$ALIAS" \
               --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
@@ -288,9 +288,9 @@ jobs:
               unzip -Z1 "$artifact" | awk -v dir="lib/$arch/" 'index($0, dir) == 1 { found=1 } END {exit !found}'
             done
           else
-            ./gradlew -I "$RUNNER_TEMP/authnjs-signing.gradle" :app:bundleRelease \
+            ./gradlew -I "$RUNNER_TEMP/xcenter-id-signing.gradle" :app:bundleRelease \
               -PreactNativeArchitectures=armeabi-v7a,arm64-v8a,x86,x86_64
-            artifact="$RUNNER_TEMP/output/AuthNJS-v$version-android.aab"
+            artifact="$RUNNER_TEMP/output/xcenter-id-v$version-android.aab"
             cp app/build/outputs/bundle/release/app-release.aab "$artifact"
             jarsigner -verify -strict -keystore "$AUTHNJS_SIGNING_FILE" -storepass:env STORE_PASSWORD "$artifact" "$ALIAS"
             observed=$(sha256_certificate -jarfile "$artifact")
@@ -301,7 +301,7 @@ jobs:
             exit 1
           fi
           cd "$RUNNER_TEMP/output"
-          sha256sum AuthNJS-* > SHA256SUMS
+          sha256sum xcenter-id-* > SHA256SUMS
       - name: Verify compiled OTA runtime
         env:
           TARGET: ${{ matrix.target }}
@@ -309,18 +309,18 @@ jobs:
           set -euo pipefail
           version=$(node -p 'require("./package.json").version')
           case "$TARGET" in
-            apk) artifact="$RUNNER_TEMP/output/AuthNJS-v$version-android-universal.apk" ;;
-            aab) artifact="$RUNNER_TEMP/output/AuthNJS-v$version-android.aab" ;;
+            apk) artifact="$RUNNER_TEMP/output/xcenter-id-v$version-android-universal.apk" ;;
+            aab) artifact="$RUNNER_TEMP/output/xcenter-id-v$version-android.aab" ;;
             *) exit 1 ;;
           esac
           test -s "$artifact"
           echo "Verifying native artifact: $(basename "$artifact")"
           python3 scripts/verify-mobile-artifact.py "$artifact" "$RUNNER_TEMP/android-runtime.json" "$RUNNER_TEMP/output/mobile-runtime-receipt.json" --bind-compiled
           cd "$RUNNER_TEMP/output"
-          sha256sum AuthNJS-* mobile-runtime-receipt.json > SHA256SUMS
+          sha256sum xcenter-id-* mobile-runtime-receipt.json > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: authnjs-android-${{ matrix.target }}-${{ github.sha }}
+          name: xcenter-id-android-${{ matrix.target }}-${{ github.sha }}
           path: ${{ runner.temp }}/output
           if-no-files-found: error
       - name: Verify native OTA export receipt
@@ -330,7 +330,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'apk'
         with:
-          name: authnjs-mobile-export-android-${{ github.sha }}
+          name: xcenter-id-mobile-export-android-${{ github.sha }}
           path: |
             ${{ runner.temp }}/mobile-export
             ${{ runner.temp }}/mobile-export-receipt.json
