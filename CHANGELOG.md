@@ -3,6 +3,20 @@
 This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.16.0 · 2026-12-28
+
+Development
+
+### Catch up on updates
+
+- **Summaries on your device**. On supported devices, local AI reads the full notes for every update you missed.
+- **More room for mail**. See more of each subject and mark or move several messages together.
+- **Faster access to files and items**. Large folders and tracked items with long histories open faster.
+
+### Fixes & Improvements
+
+- Finder can finish writing file details after several uploads. Apps can save private records faster during busy periods.
+
 ## 1.15.2 · 2026-12-27
 
 Development

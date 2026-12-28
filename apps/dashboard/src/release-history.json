@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.16.0",
+    "date": "2026-12-28",
+    "revision": "9a5925d5759ff8f9282c8914e047cd056c145050",
+    "title": "Catch up on updates",
+    "status": "Development",
+    "features": [
+      [
+        "history",
+        "Summaries on your device",
+        "On supported devices, local AI reads the full notes for every update you missed."
+      ],
+      [
+        "mail",
+        "More room for mail",
+        "See more of each subject and mark or move several messages together."
+      ],
+      [
+        "storage",
+        "Faster access to files and items",
+        "Large folders and tracked items with long histories open faster."
+      ]
+    ],
+    "fixes": [
+      "Finder can finish writing file details after several uploads. Apps can save private records faster during busy periods."
+    ]
+  },
+  {
     "version": "1.15.2",
     "date": "2026-12-27",
     "revision": "1e33f1238ae36798701a97cf791fa2a8fab902a6",

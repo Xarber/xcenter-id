@@ -64,8 +64,8 @@ test('the real release archive preserves features, details, fixes and order acro
 });
 
 test('release strings and model input follow the selected language',()=>{
-  const recent=history.filter(row=>['1.13.0','1.14.0','1.15.0','1.15.1','1.15.2'].includes(row.version));
-  assert.equal(recent.length,5);
+  const recent=history.filter(row=>['1.13.0','1.14.0','1.15.0','1.15.1','1.15.2','1.16.0'].includes(row.version));
+  assert.equal(recent.length,6);
   for(const locale of ['it-IT','es','fr-FR','de','pt-BR']){
     const localized=summaryPlan(recent,locale);
     assert.equal(localized.language,locale.split('-')[0]);

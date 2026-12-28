@@ -10059,3 +10059,7 @@ The workflow now leaves Xcode in charge of simulator identity at link time. A ne
 ### AUTHN-375 · 28 December 2026 · Simultaneous reads and writes
 
 36e3a3d avoids summing prior item history during ordinary list and quota reads. 795f1d5 narrows the write path and groups eligible private changes after checking the exact source grant again. On the synthetic 32-writer run, user p95 fell from 259.19 to 64.74 ms. [Scope and limits](reports/traffic-2026-12-28.md). Added both parallel upload isolation and 50,000-reading history to the existing source checks. The default local Python lacks jsonschema. Run the existing pinned validator on the quality runner.
+
+### AUTHN-375 · Testing preview 73 preparation
+
+1.16.0, native build 73, developer history through 9a5925d. Six release-note translations, 251 dashboard tests, type checking, zero untranslated strings in 150 scanned screens, dependency audit and changelog consistency passed on the SSD copy. The offline Expo check reports matching versions. Confirm on the clean quality runner. No mobile or desktop installer has been produced for these changes yet. Independent fixes and local checks are ready. Remaining installed-client, signed-export and simulator verification requires the paired preview. Physical device access, Apple service entitlements, a compatible local model and independent ADP review remain separate dependencies. Keep production ADP unchanged.

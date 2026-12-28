@@ -1,4 +1,99 @@
 {
+  "1.16.0": {
+    "revision": "9a5925d5759ff8f9282c8914e047cd056c145050",
+    "commits": [
+      {
+        "id": "9934995a60ef981d0ed1cb093b4da82179d825f4",
+        "title": "chore(release): prepare 1.15.2 build 72 for testing",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "36ea58981afecb16c10815497d9433aa8c4f89e5",
+        "title": "docs(operations): record build 72 cutover and capacity checkpoint",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "f82edb1524df17a12098ff81bb9c46841d6155f7",
+        "title": "docs(queue): record user checks and reopen skipped-release summary coverage",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "0a274ee85ab870af9c8ecb3f321309fb3b06821d",
+        "title": "docs(queue): require lightweight local AI for skipped-release summaries",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "ce7b9f68718bb6b324d3d2c96c149dd5a1120e82",
+        "title": "fix(finder): release upload capacity before acknowledging writes",
+        "detail": "Changed areas: apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "572b3a85d80c95657fdeedc592aa92859241bc99",
+        "title": "test(offline): exercise reconnect and encrypted saves in isolated WebKit sessions",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md."
+      },
+      {
+        "id": "801993dc4e306d9ce2d60ee78f76e63b07511170",
+        "title": "fix(ios): preserve simulator Keychain identity and bundle launch artwork",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, docs/RELEASES.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "f852ece84cf904e4675ad8e342f6253a0d142ecd",
+        "title": "feat(changelog): generate skipped release summaries with installed local models",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/TASKS_ARCHIVE.md and 1 more."
+      },
+      {
+        "id": "9aac0c6076ebad1d0e8c3a1b1d18967a581c90b8",
+        "title": "docs(offline): record installed Mac cache and account recovery checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "5f1d8c6c5fa3e7f217df5d2ef6487dbf76adf0fc",
+        "title": "docs(license): include the existing AGPL terms at the project root",
+        "detail": "Changed areas: LICENSE, README.md."
+      },
+      {
+        "id": "a7eb635f65237bc89ad5eabb95aeafbd8b9bb917",
+        "title": "feat(storage): seal app record identifiers and backup selections on new and staged stores",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/HOSTED_DATA.md, docs/TASKS_ARCHIVE.md, docs/reports, services/api."
+      },
+      {
+        "id": "49cab299790d7c7e38e51330fd95654bd8bdffc6",
+        "title": "perf(files): commit small uploads together and seal listings while bytes are available",
+        "detail": "Changed areas: docs/TESTING.md, services/api."
+      },
+      {
+        "id": "8ca49c3495c6256d840f35162b7dfd8d48c8f3d6",
+        "title": "perf(mail): share one-turn inventory reads and resolve sender badges by page",
+        "detail": "Changed areas: docs/MAIL.md, services/api."
+      },
+      {
+        "id": "64f44aa47ff046007f61ea6d9ad4182128930124",
+        "title": "perf(records): reuse authenticated pages after fresh grant and membership checks",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "d85ea61e2de739db2e524ffb443ef5d5c0a26aa9",
+        "title": "feat(mail): unify message actions and give narrow inboxes more room",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/MAIL.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "36e3a3de7227d77ad840329e4751c4418b08cbb2",
+        "title": "perf(tracking): read current items and account usage without scanning past readings",
+        "detail": "Changed areas: docs/TRACKED_ITEMS.md, docs/reports, services/api."
+      },
+      {
+        "id": "795f1d51232edfc115f82444bef5a2add83014ff",
+        "title": "perf(records): group small private writes with per-request grant and quota checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/HOSTED_DATA.md, docs/SECURITY.md, docs/reports, services/api."
+      },
+      {
+        "id": "9a5925d5759ff8f9282c8914e047cd056c145050",
+        "title": "ci(quality): exercise concurrent listings and long tracking histories",
+        "detail": "Changed areas: .github/workflows, docs/TASKS_ARCHIVE.md, docs/TESTING.md, uads.json."
+      }
+    ]
+  },
   "1.15.2": {
     "revision": "1e33f1238ae36798701a97cf791fa2a8fab902a6",
     "commits": [
