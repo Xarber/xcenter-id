@@ -48,6 +48,15 @@
       "bundler": "metro"
     },
     "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#101a30",
+          "image": "./assets/launch.png",
+          "imageWidth": 156,
+          "resizeMode": "contain"
+        }
+      ],
       "expo-web-browser",
       "expo-secure-store",
       [

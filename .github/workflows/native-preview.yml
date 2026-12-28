@@ -65,12 +65,16 @@ jobs:
           scheme=$(basename "$workspace" .xcworkspace)
           if [[ "$TARGET" == device ]]; then
             destination='generic/platform=iOS'
+            signing=(CODE_SIGNING_ALLOWED=NO)
           else
             destination='generic/platform=iOS Simulator'
+            # Let Xcode link the simulated entitlements into the executable.
+            # Disabling signing here prevents SecureStore from using Keychain.
+            signing=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-)
           fi
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
             -destination "$destination" -derivedDataPath "$RUNNER_TEMP/authnjs-ios" \
-            XID_BINARY_REVISION="$GITHUB_SHA" CODE_SIGNING_ALLOWED=NO build
+            XID_BINARY_REVISION="$GITHUB_SHA" "${signing[@]}" build
           product=$(find "$RUNNER_TEMP/authnjs-ios/Build/Products" -maxdepth 2 -name '*.app' -print -quit)
           test -d "$product"
           expected_icon="$(node -p 'require("node:path").basename(require("./app.json").expo.ios.icon, ".icon")')"
@@ -106,6 +110,14 @@ jobs:
           fi
           cd "$RUNNER_TEMP/output"
           shasum -a 256 AuthNJS-* > SHA256SUMS
+      - name: Check packaged simulator Keychain and sharing entitlements
+        if: matrix.target == 'simulator'
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          proof=$(mktemp -d "$RUNNER_TEMP/simulator-proof.XXXXXX")
+          ditto -x -k "$RUNNER_TEMP/output/AuthNJS-v$version-ios-simulator.app.zip" "$proof"
+          python3 scripts/verify-simulator-keychain.py "$proof"/*.app
       - name: Verify packaged iOS distribution entitlements
         if: matrix.target == 'device'
         run: |

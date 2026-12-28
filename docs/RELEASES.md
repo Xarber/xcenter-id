@@ -3,7 +3,7 @@
 The preview workflow runs four isolated jobs for the same source commit. Use the workflow dispatch when it is available or the dedicated `native-preview/` branch for an authorized one-off preview build. This branch mechanism keeps full builds off `testing` and does not publish a GitHub Release.
 
 - iOS device builds produce an unsigned IPA that requires signing before installation.
-- iOS simulator builds produce a zipped simulator app.
+- iOS Simulator builds use Xcode's simulator signing defaults with a local ad-hoc identity. The physical-device build keeps its independent unsigned packaging path. Running the simulator build with signing disabled omits the Keychain identity, which can fail even on the first read of an empty account store. After extracting the ZIP, `apps/dashboard/scripts/verify-simulator-keychain.py` checks the linked simulator entitlements for every architecture in the main app and its share extension. Validate startup on an installed simulator separately. Never add iPhone entitlements to a Mac host signature.
 - Android builds require the four `AUTHNJS_ANDROID_*` release signing secrets referenced by the workflow. Each Android job checks configuration before downloading dependencies. Keep the existing signing identity when one has been established.
 - GitHub Actions retains successful job artifacts with SHA-256 checksums. A preview build does not establish release readiness or physical-device verification.
 
