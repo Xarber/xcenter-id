@@ -17,6 +17,7 @@ import {appendTransferChunk, authorizedChunks, mediaHeaders, mediaRange, openFil
 import {openFileDigests} from './file-digests.mjs';
 import {fileRevision,openUserFileIndex} from './user-file-index.mjs';
 import {ensureFileInventory} from './user-file-inventory.mjs';
+import {serviceWriteBatch} from './service-write-batch.mjs';
 import {fileListRepairs,FileListBusy} from './file-list-repairs.mjs';
 import {setImmediate as yieldToIO} from 'node:timers/promises';
 import {openSecureFolders} from './secure-folders.mjs';
@@ -102,11 +103,13 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     clearFolderShares.run(owner,JSON.stringify(subtree.all(owner,folder,owner).map(row=>row.id)))});
   const transfers=openFileTransfers(db,key);
   const lyrics=openLyrics(db,key);
-  const hasDiskRoom=(extra=0)=>{
-    if(database===':memory:')return true;
-    try{const status=diskStats(dirname(database));return status.bavail*status.bsize>=256*1024**2+extra;}
-    catch{return false;}
+  const headroom=()=>{
+    if(database===':memory:')return Infinity;
+    try{const status=diskStats(dirname(database));return status.bavail*status.bsize-256*1024**2;}
+    catch{return -1;}
   };
+  const hasDiskRoom=(extra=0)=>headroom()>=extra;
+  const dashboardUploads=serviceWriteBatch(db);
   const digests=openFileDigests(db,key,'user_files',hasDiskRoom);
   const indexed=ensureFileInventory(db,hasDiskRoom);
   const subtree=db.prepare(`WITH RECURSIVE tree(id,depth) AS (
@@ -161,8 +164,6 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   const pendingTransferForFolder = db.prepare('SELECT 1 FROM file_transfers WHERE owner=? AND folder=? AND committed=0 LIMIT 1');
   const linkFile = db.prepare('INSERT INTO user_file_folders VALUES (?,?)');
   const select = db.prepare('SELECT * FROM user_files WHERE owner=? AND id=?');
-  const currentCopy=db.prepare(`SELECT f.size,l.folder FROM user_files f
-    LEFT JOIN user_file_folders l ON l.file=f.id WHERE f.owner=? AND f.id=?`);
   const count=db.prepare(indexed?
     'SELECT coalesce(sum(charged),0) AS bytes,coalesce(sum(files),0) AS total FROM user_folder_totals WHERE owner=?':
     'SELECT total(max(1,size)) AS bytes,count(*) AS total FROM user_files WHERE owner=?');
@@ -180,7 +181,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const cipher = createDecipheriv('aes-256-gcm',key,envelope.subarray(0,12));
     cipher.setAAD(aad(row.owner,row.id,row.size));
     cipher.setAuthTag(envelope.subarray(12,28));
-    const plain=Buffer.concat([cipher.update(envelope.subarray(28)),cipher.final()]);
+    const body=cipher.update(envelope.subarray(28));
+    // Authenticate before reading even the name. GCM normally has no tail.
+    const tail=cipher.final();
+    const plain=tail.length?Buffer.concat([body,tail]):body;
     const nameLength=plain.readUInt16BE(0);
     return {id:row.id,created:row.created,size:row.size,name:plain.subarray(2,2+nameLength).toString(),
       ...(includeFile?{data:plain.subarray(2+nameLength)}:{})};
@@ -192,8 +196,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const nonce=randomBytes(12);
     const cipher=createCipheriv('aes-256-gcm',key,nonce);
     cipher.setAAD(aad(owner,id,size));
-    const crypt=Buffer.concat([cipher.update(Buffer.concat([length,filename,bytes])),cipher.final()]);
-    return Buffer.concat([nonce,cipher.getAuthTag(),crypt]);
+    const prefix=cipher.update(Buffer.concat([length,filename]));
+    const encrypted=cipher.update(bytes);
+    const tail=cipher.final();
+    return Buffer.concat([nonce,cipher.getAuthTag(),prefix,encrypted,tail]);
   }
   function folderKindOf(owner,id){
     const row=id&&folderById.get(owner,id);
@@ -443,20 +449,26 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     LEFT JOIN user_file_folders l ON l.file=f.id
     WHERE f.owner=? AND f.id=? AND f.size=? AND l.folder IS ?
     AND NOT EXISTS(SELECT 1 FROM user_file_index x WHERE x.file=f.id)`);
-  const prepareListing=fileListRepairs({index:fileIndex,transaction,describe,mayPersist:hasDiskRoom,
+  // Reserve extra headroom for the sealed projections and SQLite pages.
+  // Repairs recheck after each yield, before the next 32 files / 1 MiB.
+  const canIndexBatch=()=>hasDiskRoom(1024*1024);
+  const prepareListing=fileListRepairs({index:fileIndex,transaction,describe,mayPersist:canIndexBatch,
     inline(owner,id,size,folder,transient){
       const row=coldMember.get(owner,id,size,folder);
       if(!row)return true;
       if(transfers.byId.get(owner,id)?.committed)return false;
       const {name,data}=unpack(row,true);
-      const sha256=digests.inline(row,data);
-      if(sha256)indexFile(row,folder,name,sha256,data,transient);
+      indexInline(row,folder,name,data,transient);
       return true;
     }
   });
-  function indexFile(row,folder,name,sha256,first,transient){
+  function indexInline(row,folder,name,data,transient){
+    const sha256=digests.inline(row,data);
+    if(sha256)indexFile(row,folder,name,sha256,data,transient,{reserved:true});
+  }
+  function indexFile(row,folder,name,sha256,first,transient,budget){
     const libraryKind=detectLibraryFile(first,name)?.kind??null;
-    fileIndex.save(row,folder,{name,sha256,libraryKind,revision:fileRevision(row,folder)},transient);
+    fileIndex.save(row,folder,{name,sha256,libraryKind,revision:fileRevision(row,folder)},transient,budget);
   }
   async function describe(owner,id,folder=undefined,transient) {
     const row=select.get(owner,id);
@@ -1479,7 +1491,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       // not read file bytes or repair an index on this background path.
       const parents=new Map();
       const items=ids.map(id=>{
-        const row=currentCopy.get(owner,id);
+        const row=fileIndex.copy(owner,id);
         if(!row)return {id,available:false};
         const {folder,size}=row;
         if(!parents.has(folder)){
@@ -1489,7 +1501,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         }
         const storage=parents.get(folder);
         if(!storage)return {id,available:false};
-        return {id,available:true,storage,folder,size,sha256:digests.peek({owner,id,size})};
+        return {id,available:true,storage,folder,size,sha256:fileIndex.digest(owner,row)??digests.peek({owner,id,size})};
       });
       return json(res,200,{owner,leaseExpiresAt:session.expires,items});
     }
@@ -2284,28 +2296,58 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(req.aborted||res.destroyed||current?.owner!==owner||current.hash!==identity.hash||!secureFoldersEnabled()||guardFolder(folder,false,true))
         return json(res,403,{error:'Folder access changed. Try again.'});
     }
-    db.exec('BEGIN IMMEDIATE');
-    try{
+    // Only ordinary dashboard inserts share a disk commit (up to 8 x
+    // 128 KiB). Each owns its request, quota, session and savepoint.
+    // No browser response is emitted until the outer commit succeeds.
+    const queued=!foldersRoute&&!delegated&&!mount&&!targetKind&&bytes.length<=128*1024&&
+      (folder===null||ordinaryFolder(owner,folder));
+    function createEntry(){
+      if(queued){
+        const current=accounts.current(req);
+        if(req.aborted||res.destroyed||current?.owner!==owner||current.hash!==identity.hash)
+          return [403,{error:'File access was revoked.'}];
+        if(folder&&(!ordinaryFolder(owner,folder)||folderKindOf(owner,folder)))
+          return [409,{error:'Folder changed. Try again.'}];
+      }
+      const available=foldersRoute?0:headroom();
+      if(!(available>=0))return [503,{error:'File storage is temporarily unavailable.'}];
       const breadcrumbs=destination(owner,folder);
-      if(!breadcrumbs||guardFolder(folder)||!delegated&&foldersRoute&&secure.hidden(owner,createName)||mount&&matching(owner,folder,createName,null,mount)){db.exec('ROLLBACK');return json(res,404,{error:'Folder unavailable.'});}
+      if(!breadcrumbs||guardFolder(folder)||!delegated&&foldersRoute&&secure.hidden(owner,createName)||mount&&matching(owner,folder,createName,null,mount))return [404,{error:'Folder unavailable.'}];
       const next=protection?.id??randomUUID();
       if(foldersRoute){
         if(breadcrumbs.length>=8||folderCount.get(owner).total>=100){
-          db.exec('ROLLBACK');return json(res,409,{error:'Folder limit reached.'});
+          return [409,{error:'Folder limit reached.'}];
         }
         folderInsert.run(next,owner,folder,Date.now(),pack(owner,next,createName,bytes,0));
         if(protection)secure.insert(owner,protection);
       } else {
         if(bytes.length>remaining(owner)){
-          db.exec('ROLLBACK');return json(res,409,{error:'Account file storage is full.'});
+          return [409,{error:'Account file storage is full.'}];
         }
-        insert.run(next,owner,Date.now(),bytes.length,pack(owner,next,name,bytes));
+        const row={id:next,owner,created:Date.now(),size:bytes.length,envelope:pack(owner,next,name,bytes)};
+        insert.run(row.id,owner,row.created,row.size,row.envelope);
         if(folder) linkFile.run(next,folder);
         if(adoptedKind)setFolderKind(owner,folder,adoptedKind);
+        // The link trigger invalidates old projections, so publish only after
+        // finalizing membership. Reuse these bytes while they're still hot.
+        // Larger inputs stay on the yielding reader path.
+        if(row.size<=1024*1024&&available>=1024*1024+row.size){
+          // A new file has no pre-existing digest. Store it once inside
+          // the sealed listing. Streaming readers keep their own cache.
+          indexFile(row,folder,name,createHash('sha256').update(bytes).digest('hex'),bytes,undefined,{reserved:true,insert:true});
+        }
       }
-      db.exec('COMMIT');
-      return json(res,201,{id:next,...(adoptedKind?{folderKind:adoptedKind}:{})});
-    } catch(error){db.exec('ROLLBACK');if(error.status)return json(res,error.status,{error:error.message});throw error;}
+      return [201,{id:next,...(adoptedKind?{folderKind:adoptedKind}:{})}];
+    }
+    let outcome;
+    try{
+      if(queued)await dashboardUploads.submit('dashboard',()=>{outcome=createEntry();});
+      else outcome=transaction(createEntry);
+    }catch(error){
+      if(error.status)return json(res,error.status,{error:error.message});
+      throw error;
+    }
+    return json(res,...outcome);
   };
   return Object.assign(handle,{
     isFolderPasskey:id=>secure.hasCredential(id),

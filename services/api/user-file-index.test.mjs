@@ -11,11 +11,11 @@ import {test} from 'node:test';
 import {createAccountFiles} from './account-files.mjs';
 
 const origin='https://files.example.test';
-async function fixture(t,diskStats){
+async function fixture(t,diskStats,accountOverrides={}){
   const dir=mkdtempSync(join(tmpdir(),'xid-files-'));
   const database=join(dir,'files.db'),key=randomBytes(32);
   const external=new DatabaseSync(database);
-  const accounts={current:req=>({owner:req.headers.cookie,hash:'test'})};
+  const accounts={current:req=>({owner:req.headers.cookie,hash:'test'}),...accountOverrides};
   let work,requests=0;
   const open=()=>createAccountFiles({database,key,origin,accounts,diskStats,fileAccess:async()=>{
     if(work&&++requests===2){const mutate=work;work=null;mutate();}
@@ -40,6 +40,52 @@ async function fixture(t,diskStats){
   };
   return {call,put,external,reopen:()=>{handle=open();},mutateAtRecheck:cb=>{work=cb;requests=0;}};
 }
+
+function makeLegacy(external){
+  external.exec('DELETE FROM user_file_index; DELETE FROM file_content_digests;');
+}
+
+test('lease renewals use the authenticated inline summary and never rebuild a missing or invalid digest',async t=>{
+  const expires=Date.now()+60_000;
+  const {call,put,external}=await fixture(t,undefined,{current:req=>({owner:req.headers.cookie,hash:'test',expires})});
+  const first=await put('first.txt','alpha');
+  const second=await put('second.txt','bravo');
+  const lease=async()=> (await (await call('POST','/offline-leases',{owner:'alice',ids:[first,second]})).json()).items;
+  const hash=value=>createHash('sha256').update(value).digest('hex');
+  assert.deepEqual((await lease()).map(row=>row.sha256),[hash('alpha'),hash('bravo')]);
+  external.prepare('UPDATE user_file_index SET summary=(SELECT summary FROM user_file_index WHERE file=?) WHERE file=?').run(second,first);
+  external.prepare('DELETE FROM user_file_index WHERE file=?').run(second);
+  assert.deepEqual((await lease()).map(row=>row.sha256),[null,null]);
+  assert.equal(external.prepare('SELECT count(*) n FROM user_file_index').get().n,1);
+  assert.equal(external.prepare('SELECT count(*) n FROM file_content_digests').get().n,0);
+  assert.equal((await (await call('GET','/'+first+'?metadata=1')).json()).sha256,hash('alpha'));
+});
+
+test('bounded inline uploads commit an encrypted directory entry in the same transaction, including children',async t=>{
+  const {call,put,external}=await fixture(t);
+  const folder=(await (await call('POST','/folders',{name:'Archive'})).json()).id;
+  const root=await put('root.txt');
+  const content=Buffer.alloc(1024*1024,'A');
+  const response=await call('POST','',{folder,name:'nested.txt',content:content.toString('base64')});
+  assert.equal(response.status,201);
+  const nested=(await response.json()).id;
+  const indexed=external.prepare('SELECT summary FROM user_file_index WHERE file=?');
+  assert.ok(indexed.get(root));
+  assert.equal(external.prepare('SELECT count(*) n FROM file_content_digests').get().n,0);
+  const sealed=indexed.get(nested).summary;
+  assert.ok(!Buffer.from(sealed).includes('nested.txt'));
+  const transactions=t.mock.method(DatabaseSync.prototype,'exec');
+  const files=(await (await call('GET','?folder='+folder)).json()).files;
+  assert.deepEqual(files.map(item=>item.id),[nested]);
+  assert.equal(files[0].sha256,createHash('sha256').update(content).digest('hex'));
+  assert.equal(files[0].libraryKind,'notes');
+  assert.equal(transactions.mock.calls.filter(({arguments:[sql]})=>sql==='BEGIN IMMEDIATE').length,0);
+  transactions.mock.restore();
+  const large=await put('large.txt',Buffer.alloc(1024*1024+1,'B'));
+  assert.equal(indexed.get(large),undefined);
+  assert.equal((await (await call()).json()).files.find(item=>item.id===large).size,1024*1024+1);
+  assert.ok(indexed.get(large));
+});
 
 test('encrypted listing index survives restart and refreshes on rename, corruption and deletion',async t=>{
   const {call,put,external,reopen}=await fixture(t);
@@ -102,6 +148,7 @@ test('disk pressure leaves uncached files readable without growing derived index
   const {call,put,external,mutateAtRecheck}=await fixture(t,()=>({bsize:4096,bavail:low?30:1024*1024}));
   const id=await put('cold.txt','bytes');
   const second=await put('other.txt','another');
+  makeLegacy(external);
   low=true;
   const counts=()=>['user_file_index','file_content_digests'].map(table=>
     external.prepare('SELECT count(*) AS n FROM '+table).get().n);
@@ -167,14 +214,21 @@ test('both folder and root listing queries seek their respective membership inde
 });
 
 test('a concurrent cold listing authenticates each small file once and reflects a subsequent rename',async t=>{
-  const {call,put,external}=await fixture(t);
+  let storageChecks=0;
+  const {call,put,external}=await fixture(t,()=>{
+    storageChecks++;
+    return {bsize:4096,bavail:1024*1024};
+  });
   const ids=[];
   for(let n=0;n<65;n++)ids.push(await put('entry-'+n+'.txt','item '+n));
+  makeLegacy(external);
+  storageChecks=0;
   const transactions=t.mock.method(DatabaseSync.prototype,'exec');
   const reads=await Promise.all(Array.from({length:8},(_,n)=>call('GET','',undefined,n%2?'client':'alice').then(r=>r.json())));
   const writes=transactions.mock.calls.filter(({arguments:[sql]})=>sql==='BEGIN IMMEDIATE');
   transactions.mock.restore();
   assert.equal(writes.length,3);
+  assert.equal(storageChecks,3,'one disk budget check per bounded write group');
   for(const [n,result] of reads.entries()){
     assert.equal(result.files.length,ids.length);
     for(const entry of result.files){
@@ -247,4 +301,36 @@ test('warm pages rebind live favorites and roles, and reject swapped summaries o
   assert.deepEqual(await list(),initial.slice(1));
   assert.equal((await (await call()).json()).files[0].id,a.id);
   assert.equal((await call('GET','?folder='+folder,undefined,'bob')).status,404);
+});
+
+
+test('a pending small upload rechecks the exact session before the shared commit',async t=>{
+  const attempts=new WeakMap();
+  const {call,external}=await fixture(t,undefined,{
+    current(req){
+      const count=(attempts.get(req)??0)+1;
+      attempts.set(req,count);
+      const owner=req.headers.cookie;
+      return {owner,hash:owner==='alice'&&count>=3?'replaced':'original'};
+    }
+  });
+  const body={name:'session.txt',content:Buffer.from('same').toString('base64')};
+  const results=await Promise.all(['alice','bob'].map(owner=>call('POST','',body,owner)));
+  assert.deepEqual(results.map(r=>r.status),[403,201]);
+  assert.deepEqual(external.prepare('SELECT owner FROM user_files').all().map(row=>row.owner),['bob']);
+  assert.equal(external.prepare('SELECT COUNT(*) AS n FROM user_file_index').get().n,1);
+});
+
+test('concurrent small uploads enforce remaining storage separately for every owner and every insert',async t=>{
+  const {call,external}=await fixture(t,undefined,{storageCapacity:owner=>owner==='alice'?8:4});
+  const body={name:'file.txt',content:Buffer.from('data').toString('base64')};
+  const replies=await Promise.all(Array.from({length:16},(_,i)=>call('POST','',body,i%2?'alice':'bob')));
+  assert.equal(replies.filter(r=>r.status===201).length,3);
+  assert.equal(replies.filter(r=>r.status===409).length,13);
+  for(const [owner,n] of [['alice',2],['bob',1]]){
+    const files=(await (await call('GET','',undefined,owner)).json()).files;
+    assert.equal(files.length,n);
+    assert.ok(files.every(f=>f.size===4));
+  }
+  assert.equal(external.prepare('PRAGMA quick_check').get().quick_check,'ok');
 });

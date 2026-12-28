@@ -139,8 +139,43 @@ async function upload(n,path,body){
   assert.ok(result.id);
   return result.id;
 }
-for(const [n,u] of users.entries()){
-  for(let i=0;i<dimensions.files;i++)await upload(n,'',{name:u.username+'-file-'+i+'.txt',content});
+const listing=process.argv[6];
+const uploadStart=performance.now();
+const seedFile=(n,i)=>upload(n,'',{name:users[n].username+'-file-'+i+'.txt',content});
+if(listing==='parallel'){
+  // Round-robin accounts so concurrent requests contend for a commit but
+  // never accidentally benchmark only one session.
+  let position=0;
+  dimensions.uploadWorkers=Math.min(16,users.length);
+  await Promise.all(Array.from({length:dimensions.uploadWorkers},async()=>{
+    while(position<dimensions.files*users.length){
+      const offset=position++;
+      await seedFile(offset%users.length,Math.floor(offset/users.length));
+    }
+  }));
+}else{
+  for(const n of users.keys())for(let i=0;i<dimensions.files;i++)await seedFile(n,i);
+}
+let indexedFiles;
+if(listing){
+  dimensions.uploadMs=Math.round(performance.now()-uploadStart);
+  dimensions.listing=listing;
+  const inspection=new DatabaseSync(join(work,'user-files.sqlite'));
+  const count=inspection.prepare('SELECT count(*) n FROM user_file_index');
+  indexedFiles=()=>count.get().n;
+  if(listing==='legacy'){
+    // Only this disposable fixture. Reproduce accounts written before both indexes.
+    inspection.exec('BEGIN IMMEDIATE; DELETE FROM user_file_index; DELETE FROM file_content_digests; COMMIT');
+  }else if(listing==='indexed'){
+    for(let n=0;n<users.length;n++){
+      const response=await fetch(root+'/account/files',{headers:{'x-fixture-key':runKey,'x-fixture-user':String(n)}});
+      assert.equal(response.status,200);
+      assert.equal((await response.json()).files.length,dimensions.files);
+    }
+  }
+  dimensions.initialIndexed=indexedFiles();
+  if(listing==='legacy')assert.equal(dimensions.initialIndexed,0);
+  if(listing==='indexed')assert.equal(dimensions.initialIndexed,dimensions.active*dimensions.files);
 }
 if(process.argv[4]==='large'){
   const {fillLargeAccounts,burstFixture}=await import('./large-account-capacity.mjs');
@@ -163,7 +198,7 @@ process.on('message',request=>{
     const memory=process.memoryUsage();
     const concurrentWrites=finishEdits?.();
     finishEdits=null;
-    process.send({concurrentWrites,cpuMs:round((usage.user+usage.system)/1000),eventLoopBusy:round(elu.utilization),
+    process.send({indexedFiles:indexedFiles?.(),concurrentWrites,cpuMs:round((usage.user+usage.system)/1000),eventLoopBusy:round(elu.utilization),
       loopDelayP99Ms:latency.count?round(latency.percentile(99)/1e6):null,loopDelayMaxMs:latency.count?round(latency.max/1e6):null,
       heapMiB:round(memory.heapUsed/1048576),externalMiB:round(memory.external/1048576),
       rssMiB:round(memory.rss/1048576),peakMiB:round(process.resourceUsage().maxRSS/1024)});

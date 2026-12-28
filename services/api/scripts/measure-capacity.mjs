@@ -12,6 +12,10 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {largeRoutes,checkLargeResponse} from './large-account-capacity.mjs';
 const args=process.argv.slice(2);
 const smoke=args.includes('--smoke');
+const listing=args.find(a=>a.startsWith('--listing='));
+if(listing&&(args.filter(a=>a!=='--smoke').length!==1||!/^--listing=(legacy|indexed|uploaded|parallel)$/.test(listing)))
+  throw Error('Use --listing=legacy, --listing=indexed, --listing=uploaded or --listing=parallel, optionally with --smoke.');
+if(listing)args.splice(args.indexOf(listing),1,'dashboard');
 const check=args.includes('--check');
 const endurance=args.includes('--endurance');
 const soak=args.includes('--soak')||endurance;
@@ -45,7 +49,7 @@ if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['-
 if(check&&(smoke||admin||endurance||only.length))throw Error('Use --check with a complete series, optionally --sessions or --stress.');
 const budgets=JSON.parse(readFileSync(new URL('../../../config/performance-budgets.json',import.meta.url),'utf8')).api.isolatedCapacity;
 if(endurance&&(only.length!==1||['write','mixed'].includes(only[0])))throw Error('Choose a single non-growing workload such as dashboard for --endurance.');
-const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full',sessionMode?'sessions':'basic',large?'large':permissions?'permissions':admin?'admin':directories?'directory':appRecords?'app-records':appWrites?'app-writes':'basic',bursts?'bursts':'steady'],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
+const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full',sessionMode?'sessions':'basic',large?'large':permissions?'permissions':admin?'admin':directories?'directory':appRecords?'app-records':appWrites?'app-writes':'basic',bursts?'bursts':'steady',listing?.slice(10)??''],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
 let work;
 const agent=new Agent({keepAlive:true,maxSockets:160,maxFreeSockets:160,timeout:3000});
 // Independent traffic should never queue behind the benchmark driver's pool.
@@ -92,7 +96,8 @@ try{
   let number=0;
   async function send(name,i){
     const type=workload(name,i);
-    let n=(i+Math.floor(i/dimensions.active)*7)%dimensions.active;
+    // Cover every owner for every route, even with 32 owners and a ten-route mix.
+    let n=listing?Math.floor(i/10)%dimensions.active:(i+Math.floor(i/dimensions.active)*7)%dimensions.active;
     if(large)n=type==='devices'?users.length-1:i%dimensions.large.owners;
     else if(['sharingSources','appShared','userWrite'].includes(type))n=0;
     const user=users[n];
@@ -284,6 +289,15 @@ try{
     }
   }
   for(const name of scenarios){
+    if(listing){
+      for(let pass=0;pass<3;pass++){
+        await run(name,smoke?8:128,dimensions.active*20,true);
+        const result=meta.results.at(-1);
+        result.pass=pass+1;
+        assert.equal(result.indexedFiles,dimensions.files*dimensions.active);
+      }
+      continue;
+    }
     if(large)agent.destroy();
     if(bursts){
       const size=smoke?8:args.includes('--stress')?128:32;

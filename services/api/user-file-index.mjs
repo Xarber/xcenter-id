@@ -55,6 +55,7 @@ export function openUserFileIndex(db,key,mayPersist,indexed=false){
     };
   });
   for(const entry of inventory)entry.members.setReturnArrays(true);
+  const created=db.prepare('INSERT INTO user_file_index(file,summary) VALUES (?,?)');
   const put=db.prepare(`INSERT OR IGNORE INTO user_file_index(file,summary)
     SELECT f.id,? FROM user_files f LEFT JOIN user_file_folders l ON l.file=f.id
     WHERE f.owner=? AND f.id=? AND f.size=? AND f.created=? AND f.envelope=? AND l.folder IS ?`);
@@ -80,6 +81,12 @@ export function openUserFileIndex(db,key,mayPersist,indexed=false){
     return value;
   }
   return {
+    copy:(owner,id)=>single.get(owner,id),
+    digest(owner,row){
+      // Renewal is read-only and never rebuilds projections on a miss.
+      try{return row.summary?open(owner,row.folder,row).sha256:null;}
+      catch{return null;}
+    },
     item(owner,id,transient){
       const row=single.get(owner,id);
       if(!row)return null;
@@ -108,12 +115,16 @@ export function openUserFileIndex(db,key,mayPersist,indexed=false){
     },
     missing:(owner,folder)=>inventory[Number(folder!=null)].missing.all(owner,folder),
     needsWork:(owner,folder)=>!!inventory[Number(folder!=null)].needsWork.get(owner,folder),
-    save(row,folder,fields,transient){
-      if(!mayPersist()){
-        transient.set(row.id,fields);
+    save(row,folder,fields,transient,{reserved=false,insert=false}={}){
+      // A reservation covers just one bounded synchronous transaction.
+      if(!(reserved&&db.isTransaction)&&!mayPersist()){
+        transient?.set(row.id,fields);
         return false;
       }
       const summary=metadata.label(scope,row.owner,binding(row,folder),fields);
+      // The INSERT path belongs only to a newly generated ID with final
+      // membership. Delayed repairs must compare the original source again.
+      if(insert&&db.isTransaction)return created.run(row.id,summary).changes===1;
       return put.run(summary,row.owner,row.id,row.size,row.created,row.envelope,folder).changes===1;
     },
     list(owner,folder,kind,{mount,finderView,delegated,transient,ordinary}){
