@@ -2,8 +2,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {randomBytes} from 'node:crypto';
-import {davResources,stageDavNames} from './dav-resources.mjs';
+import {createHash,randomBytes} from 'node:crypto';
+import {davResources,stageDavNames,stageDavResources} from './dav-resources.mjs';
 
 const key=randomBytes(32);
 function legacy(db){
@@ -19,6 +19,45 @@ function store(t){
   t.after(()=>db.close());
   return db;
 }
+
+test('staged validators stay opaque on disk and consistent across listings, reports and individual reads',t=>{
+  const db=store(t),rows=legacy(db);
+  const body='synthetic ü'.repeat(500);
+  const tag='"'+createHash('sha256').update(body).digest('hex')+'"';
+  const random='"'+randomBytes(32).toString('hex')+'"';
+  const resources=[['a','contacts','one.vcf'],['a','contacts','two.vcf'],['b','contacts','one.vcf'],['a','calendar','one.ics']];
+  for(const path of resources)rows.put.run(...path,rows.encrypt(...path,body),tag,Buffer.byteLength(body),42);
+  const extra=['a','contacts','random.vcf'];
+  rows.put.run(...extra,rows.encrypt(...extra,body),random,Buffer.byteLength(body),44);
+  db.exec('BEGIN');
+  assert.deepEqual(stageDavResources(db,key,{sealTags:true}),{names:5,tags:4});
+  assert.deepEqual(stageDavResources(db,key,{sealTags:true}),{names:0,tags:0});
+  db.exec('COMMIT');
+  const raw=db.prepare('SELECT rowid,tag,modified FROM hosted_dav_objects ORDER BY rowid').all();
+  assert.equal(new Set(raw.map(row=>row.tag)).size,5);
+  assert.equal(raw.at(-1).tag,random);
+  assert.ok(!raw.some(row=>row.tag===tag));
+  const next=davResources(db,key);
+  const expected=[tag,random,tag];
+  for(const path of resources){
+    assert.equal(next.item.get(...path).tag,tag);
+    assert.equal(next.metadata.get(...path).tag,tag);
+  }
+  const list=()=>[...next.list.iterate('a','contacts','')].map(row=>row.tag);
+  assert.deepEqual(list(),expected);
+  assert.deepEqual(list(),expected);
+  assert.deepEqual([...next.objects.iterate('a','contacts')].map(row=>row.tag),expected);
+  assert.deepEqual(next.summaries('a','contacts','').rows.map(row=>row.tag).sort(),[...expected].sort());
+  for(const invalid of [raw[1].tag,raw[2].tag,raw[3].tag,raw[0].tag+'=']){
+    db.exec('BEGIN');
+    db.prepare('UPDATE hosted_dav_objects SET tag=? WHERE rowid=?').run(invalid,raw[0].rowid);
+    assert.throws(list);
+    assert.throws(()=>next.metadata.get(...resources[0]));
+    assert.throws(()=>stageDavResources(db,key,{sealTags:true}));
+    db.exec('ROLLBACK');
+  }
+  next.clear();
+});
 
 test('fresh resource names are opaque, account-scoped, authenticated and usable for direct reads and reports',t=>{
   const db=store(t),rows=davResources(db,key);

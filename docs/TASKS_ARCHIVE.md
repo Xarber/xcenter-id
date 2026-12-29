@@ -10148,3 +10148,5 @@ The paired dashboard and API for AUTHN-382/383 deployed on 28 December at d7e2db
 29 December 2026 · AUTHN-342 / 346 / 354 / 363 / 384 · Links from 1949cc9 exercised both ways with synthetic iOS data. Friends now pages active controls, searches every page, distinguishes missing data from empty lists and offers retry. 280 dashboard tests, type checking, localization, Chrome and simulator checks recorded in [the report](reports/queue-2026-12-29.md#friends-under-partial-load). Physical contacts and external sync remain open.
 
 29 December 2026 · AUTHN-178 / 348 / 384 · Added offline staging of existing imported lyrics lookups, preserving payloads and public metadata. [37 related checks passed](reports/queue-2026-12-29.md#historical-audio-lookups). No production data was changed.
+
+29 December 2026 · AUTHN-178 / 342 / 348 / 384 · Old content-derived calendar and contact ETags can now be protected in an offline staging copy without invalidating pending edits. [Fifty-six tests](reports/queue-2026-12-29.md#legacy-dav-revisions) passed. This follows `1e61817` for older audio matches.

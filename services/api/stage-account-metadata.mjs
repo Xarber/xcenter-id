@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,chmodSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {emailDirectoryKey,stageEmailDirectory} from './email-directory.mjs';
-import {hostedDavKey,stageDavNames} from './dav-resources.mjs';
+import {hostedDavKey,stageDavResources} from './dav-resources.mjs';
 import {accountMetadata,configuredProfileKey,profileEnvelope,readProfileEnvelope} from './account-metadata.mjs';
 import {stageUsernameRequests} from './username-requests.mjs';
 
@@ -15,7 +15,7 @@ function verifyKey(db,key){
     throw Error('An encrypted profile is required to verify the configured key.');
 }
 
-export async function stageMetadata(source,directory,key,{sealDavNames=false,directoryKey,sealUsernameRequests=false}={}){
+export async function stageMetadata(source,directory,key,{sealDavNames=false,sealDavTags=false,directoryKey,sealUsernameRequests=false}={}){
   const m=accountMetadata(key);
   const original=new DatabaseSync(source,{readOnly:true});
   // A failed migration must never appear under the name used by the API.
@@ -76,7 +76,11 @@ export async function stageMetadata(source,directory,key,{sealDavNames=false,dir
       counts.events++;
     }
     if(sealUsernameRequests)counts.usernameRequests=stageUsernameRequests(db,m);
-    if(sealDavNames)counts.davNames=stageDavNames(db,hostedDavKey(key));
+    if(sealDavNames||sealDavTags){
+      const {names,tags}=stageDavResources(db,hostedDavKey(key),{sealTags:sealDavTags});
+      counts.davNames=names;
+      if(sealDavTags)counts.davTags=tags;
+    }
     if(directoryKey)counts.emailAddresses=stageEmailDirectory(db,directoryKey);
     if(db.prepare('PRAGMA foreign_key_check').get())throw Error('Inconsistent account references.');
     db.exec('COMMIT; VACUUM');
@@ -89,12 +93,14 @@ export async function stageMetadata(source,directory,key,{sealDavNames=false,dir
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
   process.umask(0o077);
   const [source,directory,...options]=process.argv.slice(2);
-  if(new Set(options).size!==options.length||options.some(option=>!['--seal-dav-names','--seal-email-addresses','--seal-username-requests'].includes(option)))throw Error('Unsupported staging options.');
+  const allowed=['--seal-dav-names','--seal-dav-tags','--seal-email-addresses','--seal-username-requests'];
+  if(new Set(options).size!==options.length||options.some(option=>!allowed.includes(option)))throw Error('Unsupported staging options.');
   if(!source||!directory)throw Error('Provide an offline database snapshot and a new private directory.');
   const configuration=JSON.parse(readFileSync(process.env.AUTHNJS_OIDC_CONFIG,'utf8'));
   const sealDavNames=options.includes('--seal-dav-names');
+  const sealDavTags=options.includes('--seal-dav-tags');
   const directoryKey=options.includes('--seal-email-addresses')?emailDirectoryKey(JSON.parse(readFileSync(process.env.AUTHNJS_MAIL_CONFIG,'utf8'))):undefined;
   if(options.includes('--seal-email-addresses')&&!directoryKey)throw Error('Missing mail configuration.');
   const sealUsernameRequests=options.includes('--seal-username-requests');
-  console.log(await stageMetadata(source,directory,configuredProfileKey(configuration),{sealDavNames,directoryKey,sealUsernameRequests}));
+  console.log(await stageMetadata(source,directory,configuredProfileKey(configuration),{sealDavNames,sealDavTags,directoryKey,sealUsernameRequests}));
 }

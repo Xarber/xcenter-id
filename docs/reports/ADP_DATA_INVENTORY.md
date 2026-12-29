@@ -228,10 +228,10 @@ The production identity and mail configurations were verified as separate from t
 
 The native browser target is either absent for a device review or an exact account or app approval path. New review tickets store the code or path inside an account-metadata envelope. New browser sessions bind the optional target to the session digest, the browser cookie digest and a separate purpose. The reader accepts valid unexpired legacy values. The one-minute ticket and five-minute review session still require a live account session. On a rollback to code predating these envelopes, restart an in-flight handoff. No long-lived login or device key is changed. Tests cover code and path storage, cross-ticket substitution, one-time use, legacy entries, revocation and callback binding.
 
-## Not yet reviewed
+## Limits of the initial review
 
 - Third-party model-specific claim contents beyond the reviewed authorization adapter and device flow.
-- Server logs and the process `tmp` mount: plaintext could leak there outside SQLite.
+- The first review excluded access logs and temporary files. See [Transient content](#26-december--transient-content) for the later proxy and API checks.
 - The `*.test.mjs` files and the `fixtures/` directory were skipped as instructed.
 
 ## 26 December · Authorization lookups
@@ -267,3 +267,7 @@ Finding 7 is narrower on new and separately staged stores. The proposed and prev
 ## 29 December · Old music matches
 
 Finding 4 now has a [copy-only upgrade](../ADVANCED_DATA_PROTECTION.md#older-audio-lookups-on-a-separate-copy) for historical imported lyrics. The existing per-file keyed lookup preserves recognition inside the same account. Authorized file metadata, audio bytes and lyric content stay unchanged. No production rows were inspected or changed for this task.
+
+## 29 December · Historical DAV validators
+
+The [optional offline upgrade](../ADVANCED_DATA_PROTECTION.md#preserve-older-calendar-and-contact-revisions) covers the other part of finding 4. A legacy content-derived ETag is sealed in the unpublished copy and reappears unchanged on the wire. Random ETags are kept. Checks included a second staging run, swapped entries, conditional edits and the sync journal. No live conversion ran.

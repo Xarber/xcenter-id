@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {accountMetadata,configuredProfileKey,readProfileEnvelope} from './account-metadata.mjs';
 
 test('account metadata keeps old labels readable and binds ciphertext to each record',()=>{
@@ -58,7 +58,8 @@ test('offline metadata staging requires a proven key, preserves input and skips 
   db.exec('CREATE TABLE hosted_dav_objects(owner TEXT,kind TEXT,name TEXT,encrypted BLOB,tag TEXT,size INTEGER,modified INTEGER,PRIMARY KEY(owner,kind,name)) STRICT');
   const dav=davResources(db,hostedDavKey(key));
   const parts=['a','contacts','Private-Name.vcf'];
-  dav.put.run(...parts,dav.encrypt(...parts,'card'),'"tag"',4,1);
+  const tag='"'+createHash('sha256').update('card').digest('hex')+'"';
+  dav.put.run(...parts,dav.encrypt(...parts,'card'),tag,4,1);
   const directory=join(dir,'new');
   await assert.rejects(stageMetadata(database,directory,randomBytes(32)));
   assert.deepEqual(await stageMetadata(database,directory,key),{profiles:1,passkeys:1,devices:1,clients:1,apps:2,events:1});
@@ -75,7 +76,26 @@ test('offline metadata staging requires a proven key, preserves input and skips 
   const copyDb=new DatabaseSync(sealedFile);
   const copy=davResources(copyDb,hostedDavKey(key));
   assert.equal(copy.decrypt(copy.item.get(...parts)),'card');
+  assert.equal(copyDb.prepare('SELECT tag FROM hosted_dav_objects').get().tag,tag);
   copyDb.close();
+  for(const [name,source,names] of [['tags',database,1],['already-sealed',sealedFile,0]]){
+    const output=join(dir,name);
+    const upgraded=await stageMetadata(source,output,key,{sealDavTags:true});
+    assert.equal(upgraded.davTags,1);
+    assert.equal(upgraded.davNames,names);
+    const path=join(output,'accounts.sqlite');
+    assert.equal(readFileSync(path).includes(tag.slice(1,-1)),false);
+    const reader=new DatabaseSync(path,{readOnly:true});
+    try{
+      const next=davResources(reader,hostedDavKey(key));
+      const visible=next.item.get(...parts);
+      assert.equal(visible.tag,tag);
+      assert.equal(next.decrypt(visible),'card');
+      assert.equal(visible.modified,1);
+    }finally{reader.close();}
+    assert.equal((await stageMetadata(path,join(dir,name+'-repeat'),key,{sealDavTags:true})).davTags,0);
+    assert.equal(db.prepare('SELECT tag FROM hosted_dav_objects').get().tag,tag);
+  }
   const result=join(directory,'accounts.sqlite');
   assert.deepEqual(await stageMetadata(result,join(dir,'again'),key),{profiles:0,passkeys:0,devices:0,clients:0,apps:0,events:0});
   const migrated=new DatabaseSync(result,{readOnly:true});

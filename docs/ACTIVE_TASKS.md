@@ -119,3 +119,5 @@ Next run the configured quality workflow for the newer testing head or use an ex
 **AUTHN-342 / 354 / 363 / 384 · Implemented on testing.** [Friend linking](reports/queue-2026-12-29.md#private-friend-links) in `1949cc9` reached 2,000 contacts including retry in Chrome. Both linking directions and offline friend search passed on the iOS simulator. Check the installed device and a separate DAV client.
 
 **AUTHN-178 / 348 / 384 · Implemented on testing.** [Legacy audio lookup upgrade](reports/queue-2026-12-29.md#historical-audio-lookups) passed isolated copy and refusal tests. A real cutover still needs an offline snapshot, a compatible rollback reader and separate validation.
+
+**AUTHN-178 / 342 / 348 / 384 · Implemented on testing.** [Protect historic ETags without changing client revisions](reports/queue-2026-12-29.md#legacy-dav-revisions). 56 checks passed including a pending client edit. Confirm both readers support the format and rehearse a restore before a live migration.
