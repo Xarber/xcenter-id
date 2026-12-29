@@ -155,6 +155,8 @@ Use an isolated portrait iPhone with a blank signed-out session, English softwar
 
 Test both appearances, a shorter viewport, the largest accessibility text size, app relaunch and cancellation from system account setup. The entry scroll view must keep Continue reachable and avoid clipping actions. At large text sizes it drops redundant branding while retaining the account heading. The keyboard’s Go key and Continue use the same guarded submission. Verify code entry is still submitted only on six digits. On Android check system resize separately from the iOS keyboard adjustment.
 
+For each configured dashboard language, pass `--language en`, `it`, `es`, `fr`, `de` or `pt` to the probe. Check the same blank entry at the largest accessibility text size. Keep the system keyboard language set to English so the probe can identify the Passwords strip. With a synthetic issuer, also try Go immediately after editing, automatic code entry when email is the sole method, an incorrect code, switching methods and retrying. Check errors and remaining attempts in the selected language. Avoid recording real usernames or codes.
+
 ### Local change lock during Calendar selection
 
 Run `node scripts/check-dashboard-reconnect.mjs` in the dashboard against loopback Expo. On a browser with Web Locks the scenario opens an offline event while another operation holds its local changes journal. The form must stay locked until the operation finishes, then open the current revision, save, survive a restart and replay once. Run the same command with `--webkit=isolated` and `--webkit=temporary` on macOS. The loopback server times fixture delays for these windowless hosts so background browser timer throttling does not dominate the run. App timers are unchanged.

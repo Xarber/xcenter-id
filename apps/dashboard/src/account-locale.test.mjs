@@ -2,7 +2,28 @@ import assert from 'node:assert/strict';
 import {backupContents,backupFileModes} from './app-backups.ts';
 import { test } from 'node:test';
 import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import { accountMessage,accountLocale,setAccountLanguage,formatAccountMessage,verificationBadge,localizedProblem } from './account-locale.ts';
+
+test('the first-party native account entry uses all six catalogs, including fallback errors',()=>{
+  const entry='../../../packages/expo/index.tsx';
+  const source=readFileSync(new URL(entry,import.meta.url),'utf8');
+  const keys=new Set(Array.from(source.matchAll(/\bt\('([^']+)'/g),match=>match[1]));
+  for(const key of ['shUsername','shContinue','shVerifyCode','shEmailCode','shEmailLocked','shOtherDevice','shPasskeySignIn','naMailFailed']){
+    assert.ok(keys.has(key),key);
+  }
+  for(const key of keys){
+    for(const locale of ['en','it','es','fr','de','pt']){
+      const value=accountMessage(key,'missing',locale);
+      assert.notEqual(value,'missing',key+' '+locale);
+      assert.ok(value.trim(),key+' '+locale);
+    }
+  }
+  const report=execFileSync(process.execPath,['scripts/audit-untranslated.mjs','--json',entry],{
+    cwd:new URL('../',import.meta.url),encoding:'utf8',
+  });
+  assert.deepEqual(JSON.parse(report),[]);
+});
 
 test('system locale resolves once per render burst and updates on clock changes or language selection',t=>{
   let time=100000,locale='it-IT',reads=0;
@@ -274,6 +295,8 @@ test('known problems localize only for display and keep details or names literal
   assert.equal(localizedProblem('Could not complete the request.','fr-CA'),'Impossible de terminer la demande.');
   assert.equal(localizedProblem('Could not complete this action.','es'),'No se pudo completar esta acción.');
   assert.equal(localizedProblem('Passkey request canceled.','pt-PT'),'Pedido de chave de acesso cancelado.');
+  assert.equal(localizedProblem('Incorrect code. 1 attempt remaining for this code.','it-IT'),'Codice errato. Resta 1 tentativo per questo codice.');
+  assert.equal(localizedProblem('Email sign-in is unavailable. Use a passkey.','it'),'Questo metodo di accesso via email non è disponibile. Usa una passkey.');
   assert.equal(localizedProblem(problem.message,'en-US'),problem.message);
   assert.equal(localizedProblem(problem.message,'ja'),problem.message);
   const detail='The file changed during download. {a}.pdf ($&)';

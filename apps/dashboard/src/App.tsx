@@ -32,6 +32,7 @@ import ReleaseNotes from './ReleaseNotes';
 import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,releaseBaselineKey,releaseBaselineSnapshot,savedReleaseBaseline,seenReleaseKey} from './release-info';
 import SignInGroups from './SignInGroups';
 import SignInSky from './SignInSky';
+import {useSignInViewport} from './use-sign-in-viewport';
 import {StatusBar} from 'react-native';
 import Animated, {Easing, FadeIn, ReduceMotion} from 'react-native-reanimated';
 import {introduction} from './introduction';
@@ -320,7 +321,7 @@ function NativeAccount() {
   const [emailLock,setEmailLock]=useState(false);
   const [loading,setLoading]=useState(true);
   const [pending,setPending]=useState(false);
-  const [pendingAction,setPendingAction]=useState<'passkey'|'signup'>('passkey');
+  const [pendingAction,setPendingAction]=useState<'passkey'|'signup'|'qr'>('passkey');
   const [intro,setIntro]=useState(false);
   const [releaseNotes,setReleaseNotes]=useState<string|null>(null);
   const [releaseBaseline,setReleaseBaseline]=useState<string|null>(null);
@@ -790,6 +791,7 @@ function NativeAccount() {
   }
   async function signIn(signUp=false,adding=false,qr=false,username?:string){
     if(pending||storedRef.current.length>=3&&!locked&&!username)return;
+    setPendingAction(qr?'qr':signUp?'signup':'passkey');
     setPending(true);setError('');
     try {
       const value=await nativePasskeySession(signUp,adding,qr,username);
@@ -844,6 +846,7 @@ function NativeAccount() {
   }
   const signedOut=!loading&&!locked&&(!token||!account);
   const compactEntry=windowHeight<600||fontScale>1.3;
+  const signInView=useSignInViewport(signedOut&&!stored.length,reducedMotion);
   if(offline&&!account&&!locked&&!loading)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
     <OfflineMusicHome token={offline.token} owner={offline.owner} expires={offline.expires} tracks={offline.tracks} colors={colors}
       reconnect={()=>void load(offline.token).catch(()=>setError(accountMessage('naStillOffline','Still offline. Reconnect and try again.')))}
@@ -874,7 +877,7 @@ function NativeAccount() {
     owner:PrimaryTab=selectedTab,
     screenActive=true
   )=>{const tab=pageById[screenRoute.page];return <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled"
-    keyboardDismissMode={signedOut?(Platform.OS==='ios'?'interactive':'on-drag'):'none'}>
+    {...signInView.viewport} keyboardDismissMode={signedOut?(Platform.OS==='ios'?'interactive':'on-drag'):'none'}>
         {loading?<ActivityIndicator accessibilityLabel={accountMessage('naOpening','Opening account')}/>:locked&&token?
           <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
             <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage('shLocked','Account locked')}</Text>
@@ -888,17 +891,21 @@ function NativeAccount() {
             <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage('shSelectAccount','Select an account')}</Text>
             {accountRows(stored)}
             {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
-          </View>:<>
-          {!compactEntry&&<Image source={require('../public/assets/branding/xcenter-id-192.png')} style={styles.signInLogo} accessible={false}/>}
-          <AccountEntry transparent={false} onSignIn={()=>{setPendingAction('passkey');void signIn();}} onCreateAccount={()=>{setPendingAction('signup');void signIn(true);}} pending={pending} pendingAction={pendingAction} error={error}
-            onUsernamePasskey={username=>{setPendingAction('passkey');void signIn(false,false,false,username);}}
+          </View>:
+          <AccountEntry transparent={false} appearance={dark?'dark':'light'} compact={compactEntry}
+            message={accountMessage} describeError={localizedProblem} submitButtonRef={signInView.submit}
+            icon={(name,color)=><Ionicons accessible={false} name={({
+              passkey:'finger-print',signup:'person-add-outline',qr:'qr-code-outline',back:'chevron-back',
+              mail:'mail-outline',support:'chatbubble-ellipses-outline',
+            } as const)[name]} size={19} color={color}/>}
+            pending={pending} pendingAction={pendingAction} error={error}
+            onSignIn={()=>void signIn()} onCreateAccount={()=>void signIn(true)} onOtherDevice={()=>void signIn(false,false,true)}
+            onUsernamePasskey={username=>void signIn(false,false,false,username)}
             onEmailRequest={username=>nativeRequest('login/request-code',undefined,{username})}
             onIncomingRequest={username=>nativeRequest('login/incoming',undefined,{username})}
             onIncomingCheck={async(ticket,signal)=>{const result=await nativeRequest('login/incoming/check',undefined,{ticket},'POST',signal);if(result.pending||signal?.aborted)return false;await useSession(result.token);return true;}}
             onUsernameSubmit={async username=>{setEntryBusy(true);try{return await nativeRequest('login/username',undefined,{username});}finally{setEntryBusy(false);}}}
-            onCodeSubmit={async(ticket,code)=>{setEntryBusy(true);try{const session=await nativeRequest('login/code',undefined,{ticket,code});await useSession(session.token);}finally{setEntryBusy(false);}}}>
-          {action(accountMessage('shOtherDevice',"Sign in on another device"),'qr-code-outline',()=>void signIn(false,false,true))}</AccountEntry>
-          </>}
+            onCodeSubmit={async(ticket,code)=>{setEntryBusy(true);try{const session=await nativeRequest('login/code',undefined,{ticket,code});await useSession(session.token);}finally{setEntryBusy(false);}}}/>}
           </View>:
           <>{!screenRoute.detail&&<>
           <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage(tab[0],tab[1])}</Text>
@@ -1007,7 +1014,7 @@ function NativeAccount() {
     style={[styles.screen,{backgroundColor:signedOut?'#101c36':colors.background}]}>
     <StatusBar barStyle={signedOut||dark?'light-content':'dark-content'}/>
     {signedOut&&<SignInSky animate={!reducedMotion&&foreground}/>}
-    {!fullscreenFilePreview&&!(signedOut&&compactEntry)&&<View style={styles.header}>
+    {!fullscreenFilePreview&&(!signedOut||stored.length>0&&!compactEntry)&&<View style={styles.header}>
       {showTabs&&<Pressable accessibilityLabel={accountMessage('shOpenSidebar','Open page sidebar')} accessibilityRole="button"
         accessibilityState={{expanded:sidebarOpen}} onPress={()=>drawer.current?.openDrawer()} style={{padding:10}}>
         <Ionicons name="menu-outline" size={26} color={colors.accent}/>
@@ -1153,9 +1160,8 @@ const styles=StyleSheet.create({
   sidebarContent:{flex:1,paddingHorizontal:14,paddingTop:10},
   tour:{flexGrow:1,justifyContent:'center',gap:24},
   tourLogo:{width:58,height:58,borderRadius:15},
-  signInContent:{flexGrow:1,justifyContent:'center',maxWidth:520},
+  signInContent:{flexGrow:1,justifyContent:'center',maxWidth:520,paddingVertical:12},
   signInGroup:{gap:18},
-  signInLogo:{width:52,height:52,borderRadius:14,alignSelf:'center'},
   header:{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:20,paddingVertical:15},
   brand:{fontSize:22,fontWeight:'800',letterSpacing:-.7},
   preferenceChoices:{flexDirection:'row',flexWrap:'wrap',gap:6},

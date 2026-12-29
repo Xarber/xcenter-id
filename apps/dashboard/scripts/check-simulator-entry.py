@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Measure the signed-out iPhone screen on an explicitly targeted simulator.
 
-Use the English software keyboard, Passwords bar enabled, default text size,
-and a disposable iPhone in portrait. No text is entered or submitted.
+Use the English software keyboard, Passwords bar enabled and a disposable
+iPhone in portrait. Test normal and maximum text. No text is submitted.
 """
 import argparse
 import json
@@ -11,7 +11,17 @@ import subprocess
 import time
 
 
-def check(frames):
+labels = {
+    'en': ('X-Center username', 'Continue'),
+    'it': ('Nome utente X-Center', 'Continua'),
+    'de': ('X-Center-Benutzername', 'Weiter'),
+    'fr': ('Nom d’utilisateur X-Center', 'Continuer'),
+    'pt': ('Nome de usuário do X-Center', 'Continuar'),
+    'es': ('Nombre de usuario de X-Center', 'Continuar'),
+}
+
+
+def check(frames, language='en'):
     def element(kind, label):
         matches = [item["frame"] for item in frames
                    if item["type"] == kind and item["AXLabel"] == label]
@@ -20,8 +30,8 @@ def check(frames):
         return matches[0]
 
     screen = element("Application", "X-Center ID")
-    field = element("TextField", "X-Center username")
-    action = element("Button", "Continue")
+    field = element("TextField", labels[language][0])
+    action = element("Button", labels[language][1])
     keyboard = element("Button", "Passwords")
     for frame in [field, action]:
         if frame["x"] < 0 or frame["x"] + frame["width"] > screen["width"] + 1:
@@ -37,7 +47,9 @@ def check(frames):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("socket", type=Path, help="Local socket of the test Simulator's idb companion")
-    path = parser.parse_args().socket
+    parser.add_argument("--language", choices=labels, default="en", help="Selected dashboard language")
+    args = parser.parse_args()
+    path = args.socket
     if not path.is_socket():
         parser.error("Provide a running, explicitly selected test simulator socket")
 
@@ -48,7 +60,7 @@ def main():
     tree = json.loads(ui("describe-all"))
     if not any(node["type"] == "Application" and node["AXLabel"] == "X-Center ID" for node in tree):
         parser.error("Start X-Center ID on the test simulator first")
-    fields = [node for node in tree if node["type"] == "TextField" and node["AXLabel"] == "X-Center username"]
+    fields = [node for node in tree if node["type"] == "TextField" and node["AXLabel"] == labels[args.language][0]]
     if len(fields) != 1 or fields[0]["AXValue"]:
         parser.error("Start on the blank, signed-out screen")
     field = fields[0]["frame"]
@@ -59,7 +71,8 @@ def main():
         if any(node["AXLabel"] == "Passwords" for node in tree):
             # Allow the keyboard-driven layout to finish before measuring.
             time.sleep(.5)
-            print(f'Continue is clear of the keyboard by {check(json.loads(ui("describe-all"))):.1f} points')
+            gap = check(json.loads(ui("describe-all")), args.language)
+            print(f'{args.language} · Continue is clear of the keyboard by {gap:.1f} points')
             return
         if time.monotonic() > deadline:
             raise RuntimeError("Enable the simulator software keyboard and Passwords bar")

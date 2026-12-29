@@ -26,6 +26,12 @@ if (transaction) await completeSignInWithYourBackend(transaction);
 
 Configure the exact HTTPS app-link callback in the issuer and both native association files. Use a public client reserved for native user sign-in. The helper checks discovery, creates fresh state and nonce, uses PKCE S256, then returns the one-time authorization code and verifier. The app's backend exchanges the code against its configured issuer and validates the ID token issuer, audience, signature, expiry and nonce before issuing its own session. Bind completion to the app's own sign-in transaction. Discard the code, verifier and nonce after use and keep them out of logs. Browser cancellation returns null. Privileged record sharing remains with the approved confidential backend.
 
+## First-party entry screen
+
+The X-Center ID dashboard supplies `message(key, fallback)` and `describeError(text)` to localize the form, including server attempt counts. Optional `icon`, `appearance`, `compact` and `onOtherDevice` props let the host use its own symbols and layout. The direct entry form exposes its current primary button through `submitButtonRef` so the dashboard can keep it above the keyboard at accessibility text sizes. A complete pasted code and a typed six-digit code use the same guarded submission. The keyboard Go action submits the text from the native event.
+
+The username and code callbacks belong to the issuer's dashboard. Integrating apps should use the managed account overview and the registered browser sign-in below. They must never collect an X-Center ID verification code.
+
 ## Registered native app sign-in
 
 Import `RegisteredAppSignIn` from `@authnjs/expo/registered-signin` with the activated native client ID, verified HTTPS callback and an `onAuthorized` handler. The reusable UI includes the transparent X-Center ID mark. It opens the system authentication session with PKCE and returns the code, nonce and verifier to the handler. Exchange the code using the registered public client ID and verify the token issuer, audience, nonce and signature through a maintained OIDC adapter. Keep resulting credentials in secure platform storage. Never place a website client's secret in a mobile bundle.
