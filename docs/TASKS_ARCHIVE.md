@@ -10138,3 +10138,5 @@ The paired dashboard and API for AUTHN-382/383 deployed on 28 December at d7e2db
 29 December 2026 · AUTHN-335 / 346 / 384. `bb65cab` indexes saved-copy listings and `1dfab93` fixes container preferences. Verified simulator paging and cache limits in [the active report](reports/queue-2026-12-29.md). Follow up on offline reminder availability in temporary WebKit storage.
 
 29 December 2026 · AUTHN-343 / 346 / 350 / 354 / 384. `a04b23e` limits thumbnail reads, `70bf7ff` restores reminders during a busy first visit and `eff28f3` groups Settings. Dedicated account notification reads, saved preferences and offline switch feedback passed the [simulator and browser checks](reports/queue-2026-12-29.md). Physical delivery remains unverified.
+
+29 December 2026 · AUTHN-342 / 354 / 363 / 367 / 384. Keyboard and date picker corrections for Calendar, Reminders and Contacts. [Results with four simulator captures](reports/queue-2026-12-29.md#calendar-and-contacts-on-ios). Testing only.

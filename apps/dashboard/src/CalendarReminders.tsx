@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {DirectoryInput} from './DirectoryViewport';
 import {Ionicons} from '@expo/vector-icons';
 import {useMemo,useState} from 'react';
-import {Pressable,Switch,Text,TextInput,View} from 'react-native';
+import {Pressable,Switch,Text,View} from 'react-native';
 import {accountMessage as t,accountLocale} from './account-locale';
 import ListPages from './ListPages';
 import {useListPage} from './list-page';
@@ -114,10 +115,10 @@ export default function CalendarReminders({model,colors,day,query,choose,editing
     </View>;
     return <View style={{gap:12}}>
       {item.titleTruncated?<Text selectable style={{color:ink}}>{item.title}…</Text>:
-        <TextInput accessibilityLabel={name} placeholder={name} autoFocus={!base} placeholderTextColor={muted}
+        <DirectoryInput accessibilityLabel={name} placeholder={name} autoFocus={!base} placeholderTextColor={muted}
           style={input} editable={!saving} maxLength={256} value={item.title} onChangeText={value=>patch({title:value})}/>}
       {item.notesTruncated?<Text selectable style={{color:ink}}>{item.notes}…</Text>:
-        <TextInput accessibilityLabel={notes} placeholder={notes} placeholderTextColor={muted} style={{...input,minHeight:82,textAlignVertical:'top'}}
+        <DirectoryInput accessibilityLabel={notes} placeholder={notes} placeholderTextColor={muted} style={{...input,minHeight:82,textAlignVertical:'top'}}
           editable={!saving} multiline maxLength={2048} value={item.notes??''} onChangeText={value=>patch({notes:value})}/>}
       {item.scheduleLocked?<Text style={{color:muted}}>{dueLabel(item,true)}</Text>:<>
         <View style={{...row,minHeight:44}}><Ionicons name="calendar-outline" color={muted} size={19}/>

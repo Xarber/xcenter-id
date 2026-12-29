@@ -12,6 +12,7 @@ import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
 import TrackedItems from './TrackedItems';
 import AccountNotifications from './AccountNotifications';
 import {notificationPath} from './account-alerts';
+import {DirectoryViewport,useCompactEditor} from './DirectoryViewport';
 import DirectoryPage from './DirectoryPage';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import OfflineMusicHome from './OfflineMusicHome';
@@ -849,6 +850,8 @@ function NativeAccount() {
   }
   const signedOut=!loading&&!locked&&(!token||!account);
   const compactEntry=windowHeight<600||fontScale>1.3;
+  const editingLandscape=useCompactEditor(Platform.OS==='ios'&&!signedOut&&windowHeight<520&&
+    (route.page==='calendar'||route.page==='contacts'));
   const signInView=useSignInViewport(signedOut&&!stored.length,reducedMotion);
   if(offline&&!account&&!locked&&!loading)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
     <OfflineMusicHome token={offline.token} owner={offline.owner} expires={offline.expires} tracks={offline.tracks} colors={colors}
@@ -880,8 +883,14 @@ function NativeAccount() {
     owner:PrimaryTab=selectedTab,
     screenActive=true,
     hasStackTitle=false
-  )=>{const tab=pageById[screenRoute.page];return <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled"
-    {...signInView.viewport} keyboardDismissMode={signedOut?(Platform.OS==='ios'?'interactive':'on-drag'):'none'}>
+  )=>{
+    const tab=pageById[screenRoute.page];
+    const directory=Platform.OS==='ios'&&!signedOut&&(tab[0]==='calendar'||tab[0]==='contacts');
+    const ScreenScroll=directory?DirectoryViewport:ScrollView;
+    return <ScreenScroll {...directory?{active:screenActive,reducedMotion}:{}}
+    contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled"
+    {...signInView.viewport} automaticallyAdjustKeyboardInsets={Platform.OS==='ios'&&!signedOut}
+    keyboardDismissMode={Platform.OS==='ios'?'interactive':signedOut?'on-drag':'none'}>
         {loading?<ActivityIndicator accessibilityLabel={accountMessage('naOpening','Opening account')}/>:locked&&token?
           <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
             <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage('shLocked','Account locked')}</Text>
@@ -1012,7 +1021,7 @@ function NativeAccount() {
             if(next)pushTab(next,client);
           }}/>}
         {error&&!signedOut&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{error}</Text>}</>}
-  </ScrollView>;};
+  </ScreenScroll>;};
   const fullscreenFilePreview=
     showTabs&&selectedTab==='files'&&filePreviewVisible;
 
@@ -1023,7 +1032,7 @@ function NativeAccount() {
     style={[styles.screen,{backgroundColor:signedOut?'#101c36':colors.background}]}>
     <StatusBar barStyle={signedOut||dark?'light-content':'dark-content'}/>
     {signedOut&&<SignInSky animate={!reducedMotion&&foreground}/>}
-    {!fullscreenFilePreview&&(!signedOut||stored.length>0&&!compactEntry)&&<View style={styles.header}>
+    {!fullscreenFilePreview&&!editingLandscape&&(!signedOut||stored.length>0&&!compactEntry)&&<View style={styles.header}>
       {showTabs&&<Pressable accessibilityLabel={accountMessage('shOpenSidebar','Open page sidebar')} accessibilityRole="button"
         accessibilityState={{expanded:sidebarOpen}} onPress={()=>drawer.current?.openDrawer()} style={{padding:10}}>
         <Ionicons name="menu-outline" size={26} color={colors.accent}/>

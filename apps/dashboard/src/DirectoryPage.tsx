@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {DirectoryInput} from './DirectoryViewport';
 import CalendarReminders from './CalendarReminders';
 import CalendarSectionHeading from './CalendarSectionHeading';
 import {useReminders,type DirectorySession} from './use-reminders';
@@ -23,7 +24,7 @@ import {pickPortrait} from './item-photo';
 import CopyButton from './CopyButton';
 import {calendarMonth,localDay} from './calendar-month';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {ActivityIndicator,Linking,Platform,Pressable,Text,TextInput,View} from 'react-native';
+import {ActivityIndicator,Linking,Platform,Pressable,Text,View} from 'react-native';
 import {accountLocale,accountMessage,localizedProblem} from './account-locale';
 
 type Friend={id:string;username:string};
@@ -241,7 +242,7 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
     return <View style={{gap:4}}>
       <Text style={{color:muted}}>{label}</Text>
       <View style={{...row,gap:4}}>
-        <TextInput accessibilityLabel={label} editable={!busy} value={value} maxLength={long?2048:256}
+        <DirectoryInput accessibilityLabel={label} editable={!busy} value={value} maxLength={long?2048:256}
           multiline={long} autoCapitalize={key==='email'?'none':key==='title'||key==='company'?'words':'sentences'}
           autoCorrect={key!=='email'&&key!=='phone'} keyboardType={key==='email'?'email-address':key==='phone'?'phone-pad':'default'}
           onChangeText={value=>setDraft(old=>old&&({...old,[key]:value}))}
