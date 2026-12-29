@@ -78,7 +78,7 @@ function SandboxAppEvents({id}:{id:string}){
   </section>;
 }
 
-export default function DeveloperPortal({back}:{back:()=>void}){
+export default function DeveloperPortal({back,owner}:{back:()=>void;owner?:string}){
   const confirmAction=useConfirmDialog();
   const [apps,setApps]=useState<AppRegistration[]|null>(null);
   const page=useListPage(apps?.length??0);
@@ -123,7 +123,7 @@ export default function DeveloperPortal({back}:{back:()=>void}){
     <div className="xc-portal-toolbar"><h2>{accountMessage('dpRegisteredApps','Registered apps')}</h2>
       <button className="xc-button xc-primary" onClick={()=>edit('create')} disabled={!apps}><Plus size={18}/> {accountMessage('dpRegisterApp','Register an app')}</button></div>
     <a href="/profile/developer">{accountMessage('dpManageProfile','Manage your developer profile')}</a>
-    <SignInGroups developer apps={apps??[]}/><section className="xc-card xc-pad"><ContainerPreferences developer/></section>
+    <SignInGroups developer apps={apps??[]}/><section className="xc-card xc-pad"><ContainerPreferences developer key={owner} owner={owner}/></section>
     {apps?.slice(page.start,page.end).map(item=><button type="button" className="xc-card xc-permission-link xc-portal-app" onClick={()=>edit(item)} key={item.id}>
       <span className="xc-symbol xc-lavender">{item.icon?<img src={'data:image/png;base64,'+item.icon} alt=""/>:<Grid2X2 size={20}/>}</span>
       <span className="xc-permission-name"><strong className="xc-identity-label">{item.name}<TrustBadges compact kind="app" verified={item.verified}/></strong><span>{item.local?accountMessage('dpLocalApp','Unsecure local app'):item.native?accountMessage('dpNativeApp','Native app'):accountMessage('dpWebsite','Website')} · {item.status}</span></span>

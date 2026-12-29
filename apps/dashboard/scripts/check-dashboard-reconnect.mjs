@@ -38,6 +38,7 @@ async function exercise(windowless,version){
   const group={id:folder,name:'Sample group',enabled:true,developer:'Studio',
     apps:[{name:'Compass',iconUrl},{name:'Map',iconUrl:null}]};
   let groupChanges=0;
+  let releasePreferences,preferenceChanges=0,preferenceLoads=0;
   let online=!sessionStorage.getItem('cold'),blocked=0,probes=0;
   Object.defineProperty(navigator,'onLine',{get:()=>online});
   const transport=window.fetch.bind(window);
@@ -112,7 +113,16 @@ async function exercise(windowless,version){
     }
     if(path==='support')return Response.json({requests:[{id:mailId,subject:'My ticket',reply:'Saved answer'}]});
     if(path==='mail/aliases')return Response.json({aliases:[],premium:false});
-    if(path==='file-container-preferences')return Response.json({showAll:true,developerRecords:false});
+    if(path==='file-container-preferences'){
+      if(options.method==='POST'){
+        const change=JSON.parse(options.body);
+        if(change.showAll!==false||++preferenceChanges!==1)throw Error('Incorrect preference change');
+      }else if(++preferenceLoads===1){
+        await new Promise(resolve=>{releasePreferences=resolve;});
+        return Response.json({error:'Retry the test preference'},{status:503});
+      }
+      return Response.json({showAll:preferenceChanges===0,developerRecords:false});
+    }
     if(path==='me'){probes++;return Response.json({account,sessionExpiresAt:expires});}
     if(path==='files'){
       const child=target.searchParams.get('folder')===folder;
@@ -192,8 +202,24 @@ async function exercise(windowless,version){
         if(!online&&get('.xc-main textarea'))throw Error('offline support mutation');
       }
       if(path==='/settings'){
-        const preference=get('.xc-container-setting-copy')?.parentElement.querySelector('input');
-        if(!preference?.checked||preference.disabled===online)throw Error('Incorrect container preference');
+        const row=()=>get('.xc-container-setting-copy')?.parentElement;
+        const preference=()=>row()?.querySelector('input');
+        if(online){
+          await wait('container preference pending',()=>releasePreferences&&row()?.getAttribute('aria-busy')==='true');
+          if(preference())throw Error('An unknown preference must not display an off switch');
+          releasePreferences();
+          const retry=await wait('preference retry',()=>row()?.nextElementSibling?.querySelector('button'));
+          if(preference())throw Error('A failed preference must not enable changes');
+          retry.click();
+          const ready=await wait('live container preference',()=>preference()?.disabled===false&&preference());
+          if(!ready.checked)throw Error('Expected enabled container preference');
+          ready.click();
+          await wait('saved container preference',()=>preferenceChanges===1&&preference()?.disabled===false&&!preference().checked);
+        }else{
+          const saved=await wait('offline container preference',preference);
+          if(saved.checked||!saved.disabled||preferenceChanges!==1||preferenceLoads!==2||blocked)
+            throw Error('Incorrect saved container preference');
+        }
         const groupToggle=()=>get('.xc-signin-groups input[role="switch"]');
         const members=()=>document.querySelectorAll('.xc-sg-icons button');
         const toggle=await wait('saved sign-in group',()=>groupToggle());

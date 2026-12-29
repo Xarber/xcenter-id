@@ -160,3 +160,7 @@ For each configured dashboard language, pass `--language en`, `it`, `es`, `fr`, 
 ### Local change lock during Calendar selection
 
 Run `node scripts/check-dashboard-reconnect.mjs` in the dashboard against loopback Expo. On a browser with Web Locks the scenario opens an offline event while another operation holds its local changes journal. The form must stay locked until the operation finishes, then open the current revision, save, survive a restart and replay once. Run the same command with `--webkit=isolated` and `--webkit=temporary` on macOS. The loopback server times fixture delays for these windowless hosts so background browser timer throttling does not dominate the run. App timers are unchanged.
+
+### Download lookups and container preferences
+
+Run `node apps/dashboard/scripts/measure-download-index.mjs` for the synthetic lookup comparison, then run the dashboard reconnect check against a loopback Expo development server. Test a new profile with the first preferences read held, a failed request, retry, an explicit switch change, closing and reopening offline. Confirm that the checked state follows the saved account and that no switch accepts edits until the live request succeeds. [Results from 29 December](reports/queue-2026-12-29.md#container-preferences--authn-346--384).

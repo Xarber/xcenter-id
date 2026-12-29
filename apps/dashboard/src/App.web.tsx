@@ -1208,11 +1208,11 @@ function AccountWebApp(){
   else if(page==='security')content=<><Security account={account} update={load} addPasskey={()=>passkey('add')}/><AccountActivity key={account.profile?.username}/></>;
   else if(page==='support')content=<SupportPage offline={!!offline}/>;
   else if(page==='admin')content=account.admin?<AdminPage/>:<section className="xc-card xc-pad">{accountMessage('nfAdminRequired',"Administrator access is required.")}</section>;
-  else if(page==='developer')content=<section className="xc-card xc-pad"><DeveloperPortal back={()=>{if(!navigateDashboard(new URL('/apps',location.origin)))window.location.assign('/apps');}}/></section>;
+  else if(page==='developer')content=<section className="xc-card xc-pad"><DeveloperPortal owner={account.id} back={()=>{if(!navigateDashboard(new URL('/apps',location.origin)))window.location.assign('/apps');}}/></section>;
   else if(page==='apps')content=null;
   else if(page==='settings'&&dev&&developerPanel.open)content=<section className="xc-card xc-pad xc-stack">
     <button className="xc-button xc-secondary xc-self-start" type="button" onClick={developerPanel.hide}><ArrowLeft size={16}/> {accountMessage('uiBackToSettings',"Back to Settings")}</button>
-    <h2>{accountMessage('uiDeveloperOptions',"Developer Options")}</h2><ContainerPreferences developer/>
+    <h2>{accountMessage('uiDeveloperOptions',"Developer Options")}</h2><ContainerPreferences developer key={account.id} owner={account.id}/>
     <button className="xc-button xc-secondary xc-self-start" onClick={()=>setRenderScreenshots(true)}>{accountMessage('uiRenderScreenshots',"Render screenshots")}</button>
     <a href="/samples">{accountMessage('uiOpenSampleIntegrations',"Open sample integrations")}</a>
     <button className="xc-button xc-secondary xc-self-start" onClick={()=>setSampleMode(!sampleMode)}>{sampleMode?accountMessage('uiExitSampleDashboard',"Exit sample dashboard"):accountMessage('uiOpenSampleDashboard',"Open sample dashboard")}</button>
@@ -1229,7 +1229,7 @@ function AccountWebApp(){
       </div>
       <a className="xc-button xc-secondary" href="xcenter-id://settings">{accountMessage('shOpenInApp','Open in app')}</a>
     </div>}
-    <ContainerPreferences/><div className="xc-list-row"><span>{accountMessage('shFeedback','Feedback and support')}</span><a className="xc-button xc-secondary" href="/support">{accountMessage('shContactSupport','Contact support')}</a></div>
+    <ContainerPreferences key={account.id} owner={account.id}/><div className="xc-list-row"><span>{accountMessage('shFeedback','Feedback and support')}</span><a className="xc-button xc-secondary" href="/support">{accountMessage('shContactSupport','Contact support')}</a></div>
     <div className="xc-list-row"><div className="xc-row-head"><CircleHelp size={22}/><div><strong>{accountMessage('shIntro','Introduction')}</strong><p>{accountMessage('shIntroHelp','See how your X-Center ID works.')}</p></div></div><button className="xc-button xc-secondary" onClick={()=>setIntro(true)}>{accountMessage('shViewIntro','View introduction')}</button></div>
     <div className="xc-list-row"><strong>{accountMessage('shVersionHistory','Version history')}</strong><a className="xc-button xc-secondary" href="/changelog?from=settings">{accountMessage('shViewChangelog','View changelog')}</a></div>
     <div className="xc-list-row"><div><strong>{accountMessage('diagVersion','App version')}</strong><p>{accountMessage('shWebApp','X-Center ID for web')}</p><WebBuildRevision/></div>
