@@ -62,7 +62,10 @@ async function exercise(language){
     if(path==='file-container-preferences')return Response.json({showAll:true,developerRecords:false});
     if(path==='friends/contact-links'){
       if(failNextLinks){failNextLinks=false;return Response.json({error:'Unavailable'},{status:503});}
-      return Response.json({collection:book,links:Object.entries(state.links).map(([id,uid])=>({id,uid}))});
+      const editor=language==='de'&&target.searchParams.get('view')==='contacts';
+      return Response.json({collection:book,links:Object.entries(state.links).map(([id,value])=>
+        ({id,uid:value,...editor&&{name:state.contacts.find(c=>uid(c.id)===value)?.id}})),
+        ...editor&&{matchByTag:true,friends:[{id:alice,username:'alice'},{id:bob,username:'bob'}]}});
     }
     if(path==='friends')return Response.json({friends:[{id:alice,username:'alice'},{id:bob,username:'bob'}],requests:[]});
     if(['calendar','reminders','contacts'].includes(path)&&method==='GET')return Response.json({items:state[path]});
@@ -84,9 +87,12 @@ async function exercise(language){
       if(!collection&&method==='DELETE'){delete state.links[friend];return Response.json({ok:true});}
       if(method==='GET')return Response.json({contacts:state.contacts.map(c=>({name:c.id,uid:uid(c.id),label:c.title,ambiguous:false})),truncated:false});
       if(method==='PUT'){
-        const other=Object.keys(state.links).find(f=>f!==friend&&state.links[f]===body.uid);
+        const choice=state.contacts.find(row=>row.id===body.name);
+        if(!choice||(!body.uid&&choice.tag!==body.tag))return Response.json({error:'Stale card'},{status:409});
+        const identifier=body.uid??uid(choice.id);
+        const other=Object.keys(state.links).find(f=>f!==friend&&state.links[f]===identifier);
         if(other)return Response.json({error:'This contact is already linked to another friend.',friend:other},{status:409});
-        state.links[friend]=body.uid;
+        state.links[friend]=identifier;
         return Response.json({ok:true});
       }
     }
@@ -342,7 +348,10 @@ async function exercise(language){
   await press('@alice');
   await wait('linked',()=>text().includes(t('Linked to friend @alice','Mit Freund @alice verknüpft')));
   const put=log.find(r=>r.method==='PUT');
-  expect('link sends the contact’s uid to the address book',put?.path===`friends/${alice}/contact-link/${book}`&&put.body.uid==='u-grace.vcf'&&put.body.name==='grace.vcf',JSON.stringify(put));
+  expect('link includes the selected card and applies only if available',put?.path===`friends/${alice}/contact-link/${book}`&&
+    put.body.onlyIfAvailable&&put.body.name==='grace.vcf'&&(de?put.body.tag==='"1"':put.body.uid==='u-grace.vcf'),JSON.stringify(put));
+  if(de)expect('hosted editor avoids loading the contact choices',
+    !log.some(r=>r.method==='GET'&&r.path.endsWith('/contact-link/'+book)));
   fits('linked contact');
   await press(t('Cancel','Abbrechen'));
   await closeCard();

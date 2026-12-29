@@ -371,5 +371,7 @@ export function createHostedDav({database,key,sourceAddress=requestAddress()}){
     try{purge.run(owner);preferences.purge.run(owner);receipts.purge.run(owner);sync.purge(owner);db.exec('COMMIT');projections.forget(owner);portraits.forget(owner);}
     catch(error){db.exec('ROLLBACK');throw error;}
   }
-  return {saveDashboard,portrait:portraits.read,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,dashboardJson:projections.read,removeOwner,close(){portraits.close();projections.close();clear();credentials.close();db.close();}};
+  return {saveDashboard,portrait:portraits.read,handle:(req,res,path)=>handle(req,res,path),transport,dashboard,
+    dashboardJson:projections.read,contactChoices:projections.choices,removeOwner,
+    close(){portraits.close();projections.close();clear();credentials.close();db.close();}};
 }

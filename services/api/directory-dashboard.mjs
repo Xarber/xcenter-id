@@ -4,6 +4,7 @@ import {setImmediate as yieldIO} from 'node:timers/promises';
 import {reminderSummary} from './calendar-reminders.mjs';
 import {calendarSummary} from './calendar-summary.mjs';
 import {contactSummary} from './directory-attributes.mjs';
+import {contactChoice,markDuplicates} from './dav-contact-choice.mjs';
 import {createRenderQueue} from './render-capacity.mjs';
 
 export class DirectoryBusy extends Error {}
@@ -43,17 +44,18 @@ export function directoryDashboard({db,revision,summaries,encrypt,decrypt,now=Da
   }
   function current(owner,kind){
     if(closed)throw new DirectoryBusy();
-    return revision(owner,kind);
+    return revision(owner,kind==='contact-choices'?'contacts':kind);
   }
   async function project(owner,kind,epoch){
+    const choices=kind==='contact-choices';
     let after='',start=performance.now(),index=0;
     const cards=[];
     for(;;){
       // No transaction spans a yield. A concurrent edit advances the
       // collection journal in the same commit, so discard a mixed read.
-      const {rows,next}=summaries(owner,kind,after);
+      const {rows,next}=summaries(owner,choices?'contacts':kind,after);
       for(const row of rows){
-        const card=directoryCard(row,decrypt);
+        const card=choices?contactChoice(row,decrypt):directoryCard(row,decrypt);
         if(card)cards.push(card);
         if(++index%4===0&&performance.now()-start>=1.5){
           await yieldIO();
@@ -64,7 +66,9 @@ export function directoryDashboard({db,revision,summaries,encrypt,decrypt,now=Da
       if(!next)break;
       after=next;
     }
-    return JSON.stringify(cards.sort(orderCards));
+    // Detect duplicates across the entire book before rendering a single
+    // page. This private projection never enters a dashboard response.
+    return JSON.stringify(choices?markDuplicates(cards):cards.sort(orderCards));
   }
   async function build(owner,kind,slot,response){
     const done=await reserve({owner},response);
@@ -89,13 +93,17 @@ export function directoryDashboard({db,revision,summaries,encrypt,decrypt,now=Da
     }finally{done();}
   }
 
+  function result(owner,kind,text,epoch){
+    if(kind!=='contact-choices')return text;
+    return {entries:JSON.parse(text),valid:()=>current(owner,'contacts')===epoch};
+  }
   async function read(owner,kind,response={}){
-    if(!owner||!['contacts','calendar','reminders'].includes(kind))throw Error('Missing directory scope.');
+    if(!owner)throw Error('Missing directory scope.');
     const slot=JSON.stringify([owner,kind]);
     const entry=cache.get(slot);
     if(entry){
       if(entry.until>now()&&current(owner,kind)===entry.epoch&&external.get().data_version===entry.version){
-        return decrypt({owner,kind,name:entry.epoch,encrypted:entry.bytes},secret);
+        return result(owner,kind,decrypt({owner,kind,name:entry.epoch,encrypted:entry.bytes},secret),entry.epoch);
       }
       drop(slot);
     }
@@ -109,12 +117,21 @@ export function directoryDashboard({db,revision,summaries,encrypt,decrypt,now=Da
     try{
       const {text,epoch}=await job.work;
       if(current(owner,kind)!==epoch)throw new DirectoryBusy();
-      return text;
+      return result(owner,kind,text,epoch);
     }finally{
       if(--job.readers===0&&pending.get(slot)===job)pending.delete(slot);
     }
   }
-  return {read,forget(owner){
-    for(const kind of ['contacts','calendar','reminders'])drop(JSON.stringify([owner,kind]));
-  },close(){closed=true;flush();secret.fill(0);}};
+  const kinds=['contacts','calendar','reminders'];
+  return {
+    read(owner,kind,response){
+      if(!kinds.includes(kind))return Promise.reject(Error('Missing directory scope.'));
+      return read(owner,kind,response);
+    },
+    choices:(owner,response)=>read(owner,'contact-choices',response),
+    forget(owner){
+      for(const kind of [...kinds,'contact-choices'])drop(JSON.stringify([owner,kind]));
+    },
+    close(){closed=true;flush();secret.fill(0);}
+  };
 }

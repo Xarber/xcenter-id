@@ -56,9 +56,15 @@ For first-party retry after a lost response, use the same authenticated owner, U
 
 ## Link a friend to a contact
 
-Open a saved entry in **Contacts → Link to friend** or use **Friends → Link to X-Center contact**. Both use the account’s single hosted address book. Duplicate names are listed separately. Duplicate UIDs cannot be selected until corrected. Renaming a contact keeps its link. A device contact link is independent. Either link can be removed without deleting a contact or friend.
+Open a saved entry in **Contacts → Edit → Link to friend** or use **Friends → Link to X-Center contact**. Both use the account’s single hosted address book. Duplicate names are listed separately. Duplicate UIDs cannot be selected until corrected. Renaming a contact keeps its link. A device contact link is independent. Either link can be removed without deleting a contact or friend.
 
 Only the signed-in owner can see these links. They grant no contact access to the friend or to linked apps. The private dashboard uses `GET /account/friends/contact-links` to fetch active relationship identifiers and corresponding card UIDs for the current book. The endpoint excludes stale relationships, disabled books, other owners and previous sources. The response is never saved for offline use. The contact editor also rechecks availability when writing, to avoid replacing a link established on another device.
+
+The friend picker opens on demand. Search ignores accents and uses display names, never internal identifiers. A large list stays in a sheet with pages on the web and a virtual scrolling list on mobile. Close the sheet to discard the choices. From the other direction, the contact editor supports searching friends by username.
+
+- `GET /account/friends/{relationship}/contact-link/{collection}?view=picker` addresses the whole hosted book (up to 2,000 entries). Without the view argument the compatibility limit stays at 500. The server checks identifier uniqueness across the whole book before slicing. Group cards and entries without a usable UID are excluded.
+- `GET /account/friends/contact-links?view=contacts` returns the friend handles and resolves existing links to resource names. No contact rows are read when there are no links. With `matchByTag`, the editor sends the card name, current tag and `onlyIfAvailable: true` to the existing PUT route. Older servers still receive the UID-based form.
+- Changes to the book or relationship during a read invalidate that choice. Concurrent edits or an ambiguous identifier return 409. Capacity limits return 429 with a two-second retry hint. The server keeps an encrypted, account-scoped result for up to 30 seconds, invalidated by revisions or external writes. It excludes photos and notes. No credentials, friend shares or offline rights are created.
 
 ## Hosted directories and app grants
 

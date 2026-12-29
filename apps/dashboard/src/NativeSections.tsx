@@ -1372,7 +1372,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           </View>
           {friend.contactLinkKey&&<FriendContactLink linkKey={friend.contactLinkKey} colors={colors}/>}
           <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:10}}>
-          <DavContactLink friend={friend.id} token={token} colors={colors}/>
+          <DavContactLink friend={friend.id} username={friend.username} token={token} colors={colors}/>
           {button(accountMessage('frRemove','Remove friend'),()=>confirm(accountMessage('nfRemoveFriendTitle','Remove friend?'),accountMessage('nfRemoveFriendBody','Both accounts will lose access to files shared through this friendship.'),
             ()=>run(()=>mutate('friends/'+friend.id,{},'DELETE'),accountMessage('nfFriendRemoved','Friend removed.'))))}</View>
         </View>)}

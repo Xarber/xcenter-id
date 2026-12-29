@@ -23,8 +23,8 @@ function fixture(t,options={}){
       options.onPage?.(calls);
       return page;
     },...options});
-  function put(owner,id,label){
-    const body=['BEGIN:VCARD','VERSION:3.0','UID:'+id,'FN:'+label,'END:VCARD',''].join('\r\n');
+  function put(owner,id,label,uid=id){
+    const body=['BEGIN:VCARD','VERSION:3.0','UID:'+uid,'FN:'+label,'END:VCARD',''].join('\r\n');
     storage.put.run(owner,'contacts',id,storage.encrypt(owner,'contacts',id,body),'"tag"',body.length,42);
     history.record(owner,'contacts',id);
   }
@@ -32,6 +32,31 @@ function fixture(t,options={}){
   return {db,put,output,calls:()=>calls,advance:elapsed=>time+=elapsed,
     list:async(owner='one',kind='contacts')=>JSON.parse(await output.read(owner,kind))};
 }
+
+test('hosted contact choices detect duplicates past 500 without exposing cards or mixing dashboard caches',async t=>{
+  const {put,list,output,calls}=fixture(t);
+  for(let i=0;i<2000;i++){
+    const extra=i===7?'\r\nKIND:group':'';
+    put('one',i+'.vcf','Person '+i+'\r\nNOTE:private'+extra,i===1999?'0.vcf':i+'.vcf');
+  }
+  const [book,second]=await Promise.all([output.choices('one'),output.choices('one')]);
+  assert.equal(book.entries.length,1999);
+  assert.deepEqual(book.entries.filter(row=>row.ambiguous).map(row=>row.name).sort(),['0.vcf','1999.vcf']);
+  const entry=second.entries.find(row=>row.name==='1450.vcf');
+  assert.deepEqual(entry,{name:'1450.vcf',uid:'1450.vcf',label:'Person 1450',tag:'"tag"',ambiguous:false});
+  assert.equal(JSON.stringify(book.entries).includes('private'),false);
+  entry.label='unshared';
+  const pages=calls();
+  assert.notEqual((await output.choices('one')).entries.find(row=>row.name===entry.name).label,entry.label);
+  assert.equal(calls(),pages);
+  assert.ok((await list()).every(entry=>!('uid' in entry)&&!('ambiguous' in entry)));
+  await assert.rejects(output.read('one','contact-choices'),/scope/);
+  assert.deepEqual((await output.choices('two')).entries,[]);
+  assert.ok(book.valid());
+  put('one','1999.vcf','Other');
+  assert.equal(book.valid(),false);
+  assert.equal((await output.choices('one')).entries.filter(row=>row.ambiguous).length,0);
+});
 
 test('directory batches share work and invalidate scoped output on write, time, eviction and forget',async t=>{
   const {db,put,list,advance,calls,output}=fixture(t,{maxEntries:1});

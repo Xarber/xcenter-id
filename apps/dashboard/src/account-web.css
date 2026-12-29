@@ -1653,3 +1653,23 @@ button.xc-now-playing:focus-visible {
   .xc-sg-loading{animation:xc-sg-spin .85s linear infinite}
 }
 @media (hover:hover) and (pointer:fine){.xc-sg-icons button:hover{opacity:.82}.xc-sg-open:hover{color:var(--blue)}}
+
+/* Friend links use a private, bounded list, separate from the friend row. */
+.xc-intro.xc-contact-sheet{width:min(calc(100vw - 24px),480px);max-height:calc(100dvh - 32px);padding:0;text-align:start;overflow:hidden}
+.xc-contact-sheet[open]{display:flex;flex-direction:column}
+.xc-contact-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.xc-contact-sheet .xc-contact-heading h2{margin:0;font-size:1.13rem;letter-spacing:-.02em;color:var(--ink)}
+.xc-contact-heading small{display:block;color:var(--muted);font-weight:500;letter-spacing:0;margin-top:3px}
+.xc-contact-heading .xc-close{position:static;flex:none;width:44px;height:44px}
+.xc-contact-content{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);padding:16px 18px;overflow:auto;overscroll-behavior:contain}
+.xc-contact-sheet .xc-contact-content p{margin:0;color:var(--muted);font-size:.92rem;line-height:1.45;overflow-wrap:anywhere}
+.xc-contact-content .xc-actions{justify-content:space-between}
+.xc-contact-sheet .xc-contact-search{display:flex;align-items:center;gap:8px;padding-inline:12px;border:1px solid var(--line);border-radius:12px;color:var(--muted);background:var(--soft)}
+.xc-contact-sheet .xc-contact-search input{flex:1;min-width:0;padding:0;min-height:44px;border:0;background:transparent;font-size:1rem}
+.xc-contact-search:focus-within{outline:2px solid var(--blue);outline-offset:1px}
+.xc-contact-choice{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;gap:10px;padding:10px 4px;overflow-wrap:anywhere;text-align:start;font:inherit;color:var(--ink);background:none;border:0;border-bottom:1px solid var(--line);cursor:pointer}
+.xc-contact-choice svg{flex:none}
+.xc-contact-choice:disabled{color:var(--muted);cursor:default}
+.xc-contact-choice[aria-pressed=true]{color:var(--blue);font-weight:650}
+.xc-contact-choice:active:not(:disabled){opacity:.7}
+@media (hover:hover) and (pointer:fine){.xc-contact-choice:enabled:hover{background:var(--soft)}}

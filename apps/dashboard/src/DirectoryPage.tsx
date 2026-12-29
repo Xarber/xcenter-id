@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {DirectoryInput} from './DirectoryViewport';
+import {bookPath,contactAssociations,contactSelection,linkPath,type Friend} from './contact-association';
+import ContactFriendChoices from './ContactFriendChoices';
 import CalendarReminders from './CalendarReminders';
 import CalendarSectionHeading from './CalendarSectionHeading';
 import {useReminders,type DirectorySession} from './use-reminders';
@@ -27,7 +29,6 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {ActivityIndicator,Linking,Platform,Pressable,Text,View} from 'react-native';
 import {accountLocale,accountMessage,localizedProblem} from './account-locale';
 
-type Friend={id:string;username:string};
 function ListPortrait({pool,item,ink}:{pool:Portraits;item:Entry;ink:string}){
   const photo=usePortrait(pool,item);
   return <ContactAvatar ink={ink} name={contactName(item)} photo={photo} size={44}/>;
@@ -98,7 +99,7 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
   const baseline=useRef<Entry|undefined>(undefined);
   const [viewing,setViewing]=useState<boolean|'opening'>(false),[stale,setStale]=useState(false);
   const [confirm,ask]=useState(false),[busy,lock]=useState(false);
-  const [links,setLinks]=useState<{book?:string;friends:Friend[];owner?:Friend;taken:Set<string>}>();
+  const [links,setLinks]=useState<Awaited<ReturnType<typeof contactAssociations>>>();
   const linkRequest=useRef(0);
   const [linkError,setLinkError]=useState(false);
   const [choosing,setChoosing]=useState(false),[notice,setNotice]=useState('');
@@ -186,23 +187,12 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
       closeEditor(remove);
     });
   }
-  const linkPath=(friend:string)=>'friends/'+encodeURIComponent(friend)+'/contact-link';
   async function loadLinks(name:string){
     const ticket=++linkRequest.current;
     setLinkError(false);
     try{
-      const [directory,index]=await Promise.all([request('friends'),request('friends/contact-links')]);
-      if(ticket!==linkRequest.current)return;
-      const list:Friend[]=directory.friends??[];
-      const book:string|undefined=index.collection;
-      const linked:{id:string;uid:string}[]=index.links??[];
-      const uid:string|undefined=book&&linked.length&&list.length?
-        (await request(linkPath(list[0].id)+'/'+encodeURIComponent(book)))
-          .contacts.find((c:{name:string})=>c.name===name)?.uid:undefined;
-      if(ticket!==linkRequest.current)return;
-      const relation=linked.find(entry=>uid&&entry.uid===uid)?.id;
-      setLinks({book,friends:list,owner:list.find(entry=>entry.id===relation),
-        taken:new Set(linked.filter(entry=>entry.uid!==uid).map(entry=>entry.id))});
+      const current=await contactAssociations(request,name,()=>ticket===linkRequest.current);
+      if(ticket===linkRequest.current)setLinks(current);
     }catch{
       if(ticket===linkRequest.current){setLinks(undefined);setLinkError(true);}
     }
@@ -212,10 +202,10 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
     void run(async()=>{
       if(!links.book)throw Error(accountMessage('dirNoBook','No address book available.'));
       if(links.taken.has(friend.id))throw Error(accountMessage('dirFriendTaken','@{name} is linked to another contact. Unlink it there first.').replace('{name}',friend.username));
-      const target=linkPath(friend.id)+'/'+encodeURIComponent(links.book);
-      const contact=(await request(target)).contacts.find((c:{name:string})=>c.name===draft.id);
-      if(!contact||contact.ambiguous)throw Error(accountMessage('dirNoUid','This contact has no unique identifier.'));
-      try{await request(target,{name:contact.name,uid:contact.uid,onlyIfAvailable:true},'PUT');}
+      const target=bookPath(friend.id,links.book);
+      const choice=await contactSelection(request,target,draft,links.byTag);
+      if(!choice)throw Error(accountMessage('dirNoUid','This contact has no unique identifier.'));
+      try{await request(target,choice,'PUT');}
       catch(reason:any){
         if(reason?.status===409&&reason?.body?.taken)throw Error(accountMessage('dirFriendTaken','@{name} is linked to another contact. Unlink it there first.').replace('{name}',friend.username));
         const holder=links.friends.find(f=>f.id===reason?.body?.friend);
@@ -334,11 +324,8 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
             <Text style={{flex:1,minWidth:160,color:ink}}>{accountMessage('dirLinkedFriend','Linked to friend @{name}').replace('{name}',links.owner.username)}</Text>
             {button(accountMessage('dirUnlink','Unlink'),()=>unlink(links.owner!))}</View>}
           {!!draft.id&&!offline&&!draft.local&&links&&!links.owner&&!choosing&&<View style={{alignSelf:'flex-start'}}>{button(accountMessage('dirLinkFriend','Link to friend'),()=>setChoosing(true))}</View>}
-          {choosing&&!offline&&!draft.local&&links&&<View style={{gap:8}}>
-            <Text style={{color:muted}}>{links.friends.length?accountMessage('dirPickFriend','Choose the friend this contact belongs to.'):accountMessage('dirNoFriends','No friends yet')}</Text>
-            <View style={{...row,flexWrap:'wrap'}}>{links.friends.map(f=><View key={f.id}>{button('@'+f.username+(links.taken.has(f.id)?' · '+accountMessage('dirTaken','linked elsewhere'):''),()=>link(f))}</View>)}
-              {button(accountMessage('cancel','Cancel'),()=>setChoosing(false))}</View>
-          </View>}</>}
+          {choosing&&!offline&&!draft.local&&links&&<ContactFriendChoices key={draft.id} colors={colors}
+            busy={busy} friends={links.friends} taken={links.taken} pick={link} cancel={()=>setChoosing(false)}/>}</>}
       <DirectoryDetails calendar={calendar} value={draft} colors={colors} busy={busy} onChange={patch=>setDraft(old=>old&&({...old,...patch}))}/>
       {draft.notesTruncated?<View style={{gap:6}}>
         <Text selectable style={{color:ink}}>{draft.notes}…</Text>

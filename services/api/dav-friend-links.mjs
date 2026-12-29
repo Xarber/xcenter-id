@@ -3,6 +3,8 @@ import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypt
 import {DatabaseSync} from 'node:sqlite';
 import {SaxesParser} from 'saxes';
 import {readFileInput} from './file-input.mjs';
+import {cardProperties,markDuplicates} from './dav-contact-choice.mjs';
+import {DirectoryBusy} from './directory-dashboard.mjs';
 import {requestDav} from './dav-accounts.mjs';
 import {davChildName} from './dav-delegated.mjs';
 
@@ -12,20 +14,6 @@ const query='<c:addressbook-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns
   '<c:filter/><c:limit><c:nresults>501</c:nresults></c:limit></c:addressbook-query>';
 const cardNamespace='urn:ietf:params:xml:ns:carddav';
 const sourceKey=account=>createHash('sha256').update(JSON.stringify([account.endpoint,account.username,account.kind])).digest('hex');
-
-function cardProperties(card){
-  const lines=card.replace(/\r?\n[ \t]/g,'').split(/\r?\n/);
-  const property=name=>{
-    const prefix=new RegExp('^'+name+'(?:;[^:]*)?:','i');
-    const matches=lines.filter(line=>prefix.test(line));
-    if(matches.length!==1)return null;
-    const value=matches[0].replace(prefix,'').trim();
-    return value&&value.length<=512&&!/[\x00-\x1f\x7f]/.test(value)?value:null;
-  };
-  // Contact groups (vCard 4 KIND, Apple's X-ADDRESSBOOKSERVER-KIND) cannot be a friend.
-  const group=lines.some(line=>/^(?:KIND|X-ADDRESSBOOKSERVER-KIND)(?:;[^:]*)?:\s*group\s*$/i.test(line));
-  return {uid:group?null:property('UID'),label:property('FN')?.replace(/\\([\\,;])/g,'$1')};
-}
 
 export function parseAddressBook(account,bytes){
   const parser=new SaxesParser({xmlns:true});
@@ -61,10 +49,7 @@ export function parseAddressBook(account,bytes){
     stack.pop();
   });
   parser.write(new TextDecoder('utf-8',{fatal:true}).decode(bytes)).close();
-  const identifiers=new Map();
-  for(const entry of contacts)identifiers.set(entry.uid,(identifiers.get(entry.uid)??0)+1);
-  return {contacts:contacts.slice(0,500).map(entry=>({...entry,ambiguous:identifiers.get(entry.uid)>1})),
-    truncated:contacts.length>500};
+  return {contacts:markDuplicates(contacts).slice(0,500),truncated:contacts.length>500};
 }
 
 export function openDavFriendLinks(database,key){
@@ -116,10 +101,13 @@ export function openDavFriendLinks(database,key){
   };
 }
 
-export function createDavFriendRoutes({accounts,friends,collections,links,transport=requestDav}){
+export function createDavFriendRoutes({accounts,friends,collections,links,transport=requestDav,contactChoices}){
   const active=new Set();
-  return async(req,res,path)=>{
-    const reply=(status,value)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(value));
+  const hosted=account=>collections.hosted&&contactChoices&&account?.owner;
+  return async(req,res,path,view)=>{
+    const reply=(status,value)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store',
+      ...status===429&&{'Retry-After':'2'}}).end(JSON.stringify(value));
+    const busy=()=>reply(429,{error:'Try again when the current address book request finishes.'});
     const owner=accounts.current(req)?.owner;
     if(!owner)return reply(401,{error:'Sign in to X-Center ID.'});
     if(path==='/account/friends/contact-links'){
@@ -129,12 +117,38 @@ export function createDavFriendRoutes({accounts,friends,collections,links,transp
       const book=collections.list(owner).find(entry=>entry.kind==='carddav'&&entry.enabled);
       const account=book&&collections.get(owner,book.id);
       if(!account?.enabled||account.kind!=='carddav')return reply(200,{collection:null,links:[]});
-      const source=sourceKey(account),current=[];
-      for(const {id,owner:friend} of friends.list(owner)){
-        const link=links.read(owner,friend,id);
-        if(link?.collection===book.id&&link.source===source)current.push({id,uid:link.uid});
+      const source=sourceKey(account);
+      const edit=view==='contacts'&&hosted(account)===owner;
+      function index(){
+        const current=[],directory=[];
+        for(const {id,owner:friend} of friends.list(owner)){
+          if(edit){
+            const username=accounts.username(friend);
+            if(username)directory.push({id,username});
+          }
+          const link=links.read(owner,friend,id);
+          if(link?.collection===book.id&&link.source===source)current.push({id,uid:link.uid});
+        }
+        return {collection:book.id,links:current,...edit&&{friends:directory,matchByTag:true}};
       }
-      return reply(200,{collection:book.id,links:current});
+      const initial=index();
+      if(!edit||!initial.links.length)return reply(200,initial);
+      let choices;
+      try{choices=await contactChoices(owner,res);}
+      catch(error){
+        if(error instanceof DirectoryBusy)return busy();
+        return reply(503,{error:'Could not read the address book.'});
+      }
+      if(accounts.current(req)?.owner!==owner||!choices.valid()||
+        JSON.stringify(collections.get(owner,book.id))!==JSON.stringify(account)){
+        return reply(409,{error:'The address book or friendship changed.'});
+      }
+      // Re-read relationships after yielding. Never return the entire
+      // contact list to resolve the one link shown by a contact editor.
+      const result=index(),names=new Map();
+      for(const entry of choices.entries)if(!entry.ambiguous)names.set(entry.uid,entry.name);
+      for(const link of result.links)link.name=names.get(link.uid);
+      return reply(200,result);
     }
     const route=routePattern.exec(path);
     if(!route)return reply(404,{error:'Friend contact unavailable.'});
@@ -159,26 +173,45 @@ export function createDavFriendRoutes({accounts,friends,collections,links,transp
     if(!collection||!['GET','PUT'].includes(req.method))return reply(405,{error:'Method unavailable.'});
     const account=collections.get(owner,collection);
     if(!account?.enabled||account.kind!=='carddav')return reply(404,{error:'Address book unavailable.'});
-    if(active.has(owner)||active.size>=12)return reply(429,{error:'Try again when the current address book request finishes.'});
+    if(active.has(owner)||active.size>=12)return busy();
+    const local=hosted(account)===owner;
     active.add(owner);
     try{
       let selection;
       if(req.method==='PUT'){
         try{selection=await readFileInput(req,4096);}catch{return reply(422,{error:'Choose a contact from this address book.'});}
-        if(typeof selection?.uid!=='string'||selection.uid.length>512||typeof selection.name!=='string'||selection.name.length>160){
+        const byTag=local&&selection?.onlyIfAvailable===true&&typeof selection.tag==='string'&&
+          selection.tag.length>0&&selection.tag.length<=128&&selection.uid===undefined;
+        if(!byTag&&(typeof selection?.uid!=='string'||selection.uid.length>512)||
+          typeof selection.name!=='string'||selection.name.length>160){
           return reply(422,{error:'Choose a contact from this address book.'});
         }
       }
       const stillAllowed=()=>accounts.current(req)?.owner===owner&&friends.linked(owner,friend)===relationship&&
         JSON.stringify(collections.get(owner,collection))===JSON.stringify(account);
-      const result=await transport(account,{
-        method:'REPORT',headers:{Depth:'1','Content-Type':'application/xml; charset=utf-8'},body:query,limit:512*1024,stillAllowed,
-      });
-      if(!stillAllowed())return reply(409,{error:'The address book or friendship changed.'});
-      if(result.status!==207)return reply(502,{error:'The CardDAV server did not return contact choices.'});
-      const data=parseAddressBook(account,result.body);
-      if(req.method==='GET')return reply(200,data);
-      const selected=data.contacts.find(entry=>entry.uid===selection.uid&&entry.name===selection.name&&!entry.ambiguous);
+      let candidates;
+      if(local){
+        const choices=await contactChoices(owner,res);
+        if(!stillAllowed()||!choices.valid())return reply(409,{error:'The address book or friendship changed.'});
+        candidates=choices.entries;
+        if(req.method==='GET'){
+          const limit=view==='picker'?2000:500;
+          const contacts=candidates.slice(0,limit).map(({name,label,uid,ambiguous})=>({name,label,uid,ambiguous}));
+          return reply(200,{contacts,truncated:candidates.length>limit});
+        }
+      }else{
+        const result=await transport(account,{
+          method:'REPORT',headers:{Depth:'1','Content-Type':'application/xml; charset=utf-8'},body:query,limit:512*1024,stillAllowed,
+        });
+        if(!stillAllowed())return reply(409,{error:'The address book or friendship changed.'});
+        if(result.status!==207)return reply(502,{error:'The CardDAV server did not return contact choices.'});
+        const data=parseAddressBook(account,result.body);
+        if(req.method==='GET')return reply(200,data);
+        candidates=data.contacts;
+      }
+      if(!accounts.allowsMutation(req))return reply(403,{error:'Change contact links from your account.'});
+      const selected=candidates.find(entry=>entry.name===selection.name&&!entry.ambiguous&&
+        (selection.uid===undefined?entry.tag===selection.tag:entry.uid===selection.uid));
       if(!selected)return reply(409,{error:'Choose an unambiguous contact from the current address book.'});
       if(selection.onlyIfAvailable){
         const previous=links.read(owner,friend,relationship);
@@ -189,7 +222,10 @@ export function createDavFriendRoutes({accounts,friends,collections,links,transp
       if(other)return reply(409,{error:'This contact is already linked to another friend.',friend:other});
       links.write(owner,friend,relationship,collection,selected.uid,sourceKey(account));
       return reply(200,{ok:true});
-    }catch{return reply(502,{error:'Could not read the address book.'});}
+    }catch(error){
+      if(error instanceof DirectoryBusy)return busy();
+      return reply(local?503:502,{error:'Could not read the address book.'});
+    }
     finally{active.delete(owner);}
   };
 }

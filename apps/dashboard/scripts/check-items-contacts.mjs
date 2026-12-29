@@ -32,7 +32,7 @@ async function exercise(){
       data:{name:'Alice umbrella',icon:'bag',battery:null,location:{latitude:48.85,longitude:2.35},fields:[]}},
   ];
   const history={[bike]:[]};
-  let emptyBook=false,link=null,geo=0,geoMode='allow',online=true,blocked=0;
+  let emptyBook=false,failOnce=false,link=null,geo=0,geoMode='allow',online=true,blocked=0;
   const contacts=[{name:'ada.vcf',uid:'u-ada',label:'Ada Lovelace',ambiguous:false},{name:'grace.vcf',uid:'u-grace',label:'Grace Hopper',ambiguous:false},
     {name:'dup-1.vcf',uid:'u-dup',label:'Duplicate Person',ambiguous:true},{name:'dup-2.vcf',uid:'u-dup',label:'Duplicate Twin',ambiguous:true}];
   Object.defineProperty(navigator,'onLine',{get:()=>online});
@@ -83,7 +83,10 @@ async function exercise(){
         link:link?.friend===friend?{collection:link.collection,uid:link.uid}:null});
       if(!book&&method==='DELETE'){if(link?.friend===friend)link=null;return Response.json({ok:true});}
       if(book!==personal)return Response.json({error:'Address book unavailable.'},{status:404});
-      if(method==='GET')return Response.json({contacts:emptyBook?[]:contacts,truncated:false});
+      if(method==='GET'){
+        if(failOnce){failOnce=false;return Response.json({error:'Unavailable'},{status:503});}
+        return Response.json({contacts:emptyBook?[]:contacts,truncated:false});
+      }
       if(method==='PUT'){
         const chosen=contacts.find(c=>c.uid===body.uid&&c.name===body.name&&!c.ambiguous);
         if(!chosen)return Response.json({error:'Choose an unambiguous contact from the current address book.'},{status:409});
@@ -273,6 +276,23 @@ async function exercise(){
   linkButtons()[1].click();
   await wait('empty book message',()=>text().includes('No contacts available. Sync a contact through Internet Accounts first.'));
   expect('empty address book explains Internet Accounts',true);
+  await press('Close contacts');
+  emptyBook=false;
+  contacts.push(...Array.from({length:1995},(_,i)=>({name:i+'.vcf',label:'Example '+i,uid:String(i)})),
+    {name:'final.vcf',uid:'last',label:'Zoë Example'});
+  failOnce=true;
+  linkButtons()[1].click();
+  await press('Try again');
+  const sheet=await wait('contact sheet with search',()=>main().querySelector('dialog[open]:has(input[type="search"])'));
+  expect('2,000 contacts have bounded rows',sheet.querySelectorAll('.xc-contact-choice').length===25&&
+    sheet.scrollWidth<=sheet.clientWidth+1&&sheet.getBoundingClientRect().bottom<=innerHeight+1);
+  await type('Search','zoe');
+  await press('Zoë Example');
+  await wait('last choice selected',()=>findControl('Zoë Example')?.getAttribute('aria-pressed')==='true');
+  expect('retry and accent-insensitive search reach last contact',link?.uid==='last'&&
+    log.some(r=>r.search==='?view=picker'&&r.path.endsWith('/contact-link/'+personal)));
+  await press('Close contacts');
+  expect('private choices removed after closing',!main().querySelector('.xc-contact-choice'));
   if(errors.length)throw Error(errors.join(' '));
   return steps;
 }

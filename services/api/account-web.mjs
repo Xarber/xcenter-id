@@ -149,7 +149,7 @@ async function davAppPermissions(owner,client,kind){
 const davFriendLinks=configuration?openDavFriendLinks(join(state,'accounts.sqlite'),
   Buffer.from(hkdfSync('sha256',profileKey,'','xcenter.dav-friends.v1',32))):null;
 const davFriendRoutes=davFriendLinks&&davAccounts&&friends&&createDavFriendRoutes({accounts,friends,
-  collections:davAccounts,transport:hostedDav.transport,links:davFriendLinks,
+  collections:davAccounts,transport:hostedDav.transport,links:davFriendLinks,contactChoices:hostedDav.contactChoices,
 });
 const davRoutes=davAccounts&&createDavRoutes({
   accounts,store:davAccounts,appPermissions:davAppPermissions,
@@ -644,7 +644,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     return;
   }
   if(davFriendRoutes&&(path==='/account/friends/contact-links'||/^\/account\/friends\/[0-9a-f-]{36}\/contact-link(?:\/[0-9a-f-]{36})?$/.test(path))){
-    void davFriendRoutes(req,res,path).catch(()=>{
+    void davFriendRoutes(req,res,path,target.searchParams.get('view')).catch(()=>{
       if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});
       res.end();
     });

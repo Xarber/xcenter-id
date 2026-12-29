@@ -115,3 +115,5 @@ Next run the configured quality workflow for the newer testing head or use an ex
 **AUTHN-342 / 354 / 363 / 367 / 384 · Implemented on testing.** [Simulator evidence](reports/queue-2026-12-29.md#calendar-and-contacts-on-ios) covers note entry, rotation, compact date and time pickers, event duration, contact navigation and cancel. Check installed devices, external sync and large address books next.
 
 **AUTHN-178 / 384 · Implemented on testing.** [100,000-profile search](reports/queue-2026-12-29.md#large-administrator-searches) completed with concurrent device reads. Broad matches avoided nearly all profile openings. Display-name latency remains load-dependent.
+
+**AUTHN-342 / 354 / 363 / 384 · Implemented on testing.** [Friend linking](reports/queue-2026-12-29.md#private-friend-links) reached 2,000 contacts including retry and search in Chrome. Check both directions on the simulator when host load permits and retain physical-device and external DAV checks.
