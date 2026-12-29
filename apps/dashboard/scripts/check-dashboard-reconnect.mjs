@@ -10,7 +10,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 
-async function exercise(){
+async function exercise(windowless,version){
   const folder='12345678-1234-4234-8234-123456789012';
   const owner='12345678-1234-4234-8234-123456789019';
   const errors=[];
@@ -41,6 +41,11 @@ async function exercise(){
   let online=!sessionStorage.getItem('cold'),blocked=0,probes=0;
   Object.defineProperty(navigator,'onLine',{get:()=>online});
   const transport=window.fetch.bind(window);
+  // A windowless WKWebView can throttle even 80 ms fixture polls to seconds.
+  // Time the harness waits on the loopback host, leaving app timers alone.
+  const delay=ms=>windowless?transport('/pause/'+ms,{cache:'no-store'}).then(response=>{
+    if(response.status!==204)throw Error('Fixture delay failed');
+  }):new Promise(resolve=>setTimeout(resolve,ms));
   window.fetch=async (url,options)=>{
     const target=new URL(url.url||url,location.origin);
     if(target.pathname+target.search===iconUrl){
@@ -123,7 +128,7 @@ async function exercise(){
     return Response.json({accounts:[],entries:[],sources:[],friends:[],apps:[],events:[],items:[],ok:true,devices:[],requests:[],contacts:[],messages:[],folders:[],grants:[],collections:[],linked:[],sessions:[],outgoing:[],incoming:[],aliases:[],clients:[],total:0});
   };
   localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');
-  localStorage.setItem('authnjs.dashboard.lastRelease','99.0.0');
+  localStorage.setItem('authnjs.dashboard.lastRelease',version);
   const get=selector=>document.querySelector(selector);
   const wait=async(name,fn)=>{
     // On a cold development server the first bundle can take longer than a
@@ -132,7 +137,7 @@ async function exercise(){
       if(errors.length)throw Error(name+' '+errors.join(' '));
       const value=fn();
       if(value)return value;
-      await new Promise(resolve=>setTimeout(resolve,80));
+      await delay(80);
     }
     throw Error(name+' | '+document.body?.innerText.slice(0,400));
   };
@@ -144,7 +149,7 @@ async function exercise(){
       const link=()=>get('.xc-side nav a[href="'+path+'"]');
       link().click();
       await wait(path,()=>link()?.matches('[aria-current="page"]')&&location.pathname===path&&get('.xc-main h1'));
-      await new Promise(resolve=>setTimeout(resolve,200));
+      await delay(200);
       if(errors.length||!get('.xc-main h1'))throw Error(path+' '+errors.join(' '));
       if(path==='/mail'){
         const folderLink=()=>[...document.querySelectorAll('.xc-mail-folders button')].find(item=>item.textContent.includes('Saved items'));
@@ -176,7 +181,7 @@ async function exercise(){
           if(!body.value.includes('Saved letter')||get('.xc-compose-dialog[open] button:not([type="button"])'))throw Error('Offline reply controls');
           Object.getOwnPropertyDescriptor(Object.getPrototypeOf(body),'value').set.call(body,'Unsent text');
           body.dispatchEvent(new Event('input',{bubbles:true}));
-          await new Promise(resolve=>setTimeout(resolve,80));
+          await delay(80);
           (await button('Save draft')).click();
           await wait('saved reply',()=>has('Drafts on this device')&&!get('.xc-compose-dialog[open]'));
           if(blocked)throw Error('attempted to post offline mail');
@@ -212,13 +217,13 @@ async function exercise(){
   const press=async name=>{
     (await wait(name,()=>[...document.querySelectorAll('.xc-main button,.xc-main [role="button"]')].find(el=>
       !el.disabled&&el.getAttribute('aria-disabled')!=='true'&&(el.getAttribute('aria-label')===name||el.textContent.trim()===name||['Dinner','Riley Offline'].includes(name)&&el.textContent.includes(name))))).click();
-    await new Promise(resolve=>setTimeout(resolve,130));
+    await delay(130);
   };
   const write=async(label,text)=>{
     const el=await wait(label,()=>get('.xc-main input[aria-label="'+label+'"]'));
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,text);
     el.dispatchEvent(new Event('input',{bubbles:true}));
-    await new Promise(resolve=>setTimeout(resolve,100));
+    await delay(100);
   };
   const has=text=>get('.xc-main')?.innerText.includes(text);
   const checkbox=title=>get('.xc-main [role="checkbox"][aria-label="'+title+'"]');
@@ -244,7 +249,7 @@ async function exercise(){
     await wait('restored contact',()=>has('Riley Offline')&&has('5550000')&&synced());
     get('.xc-side nav a[href="/mail"]').click();
     await wait('mailbox after sync',()=>has('Saved items'));
-    await new Promise(resolve=>setTimeout(resolve,220));
+    await delay(220);
     if(has('Drafts on this device')||drafts.length!==1)throw Error('Acknowledged draft did not clear');
     (await button('Drafts')).click();
     (await wait('draft in saved mailbox',()=>get('.xc-mail-row .xc-mail-open'))).click();
@@ -278,7 +283,7 @@ async function exercise(){
   online=true;
   window.dispatchEvent(new Event('online'));
   await wait('reconnect',()=>probes>before&&!document.body?.innerText.includes('Offline ·'));
-  await new Promise(resolve=>setTimeout(resolve,450));
+  await delay(450);
   if(!location.href.endsWith('/files?folder='+folder)||get('.xc-photo-heading strong')?.textContent!==files[2].name)throw Error('lost route or selection');
   get('.xc-photo-viewer button[aria-label="Back"]').click();
   await visitSidebar();
@@ -299,8 +304,16 @@ async function exercise(){
   await wait('contact details',()=>!!get('#xc-contact-card'));
   history.back();
   await wait('contacts',()=>!get('#xc-contact-card'));
-  get('.xc-side nav a[href="/calendar"]').click();
-  await press('Dinner');
+  // Open the cached event before its local mutations are known. A concurrent
+  // tab can hold this lock while persisting a draft or replaying an edit.
+  const openDinner=async()=>{
+    get('.xc-side nav a[href="/calendar"]').click();
+    await press('Dinner');
+    if(navigator.locks&&get('.xc-main input[aria-label="Event title"]'))
+      throw Error('Event was editable before its draft journal was available');
+  };
+  if(navigator.locks)await navigator.locks.request('pending-calendar-v1'+owner,openDinner);
+  else await openDinner();
   await write('Event title','Family dinner');
   await press('Save');
   await wait('saved event',()=>has('Family dinner')&&!synced());
@@ -318,9 +331,12 @@ async function exercise(){
   return new Promise(()=>{});
 }
 
+const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
 const result=Promise.withResolvers();
 const server=createServer(async(req,res)=>{
   try{
+    const pause=/^\/pause\/([0-9]{1,3})$/.exec(req.url);
+    if(pause)return setTimeout(()=>res.writeHead(204,{'cache-control':'no-store'}).end(),Number(pause[1]));
     if(req.url==='/result'){
       let message='';
       for await(const part of req)message+=part;
@@ -340,7 +356,7 @@ const server=createServer(async(req,res)=>{
     const upstream=await fetch(page?url.origin:url,{redirect:'error'});
     res.setHeader('content-type',upstream.headers.get('content-type')||'application/octet-stream');
     if(!page)return res.end(Buffer.from(await upstream.arrayBuffer()));
-    const script='<script>const post=body=>fetch("/result",{method:"POST",body});('+exercise+')().then(()=>post("ok"),error=>post(String(error)))</script>';
+    const script='<script>const post=body=>fetch("/result",{method:"POST",body});('+exercise+')('+Boolean(store)+','+JSON.stringify(version)+').then(()=>post("ok"),error=>post(String(error)))</script>';
     res.end((await upstream.text()).replace('</head>',()=>script+'</head>'));
   }catch{res.writeHead(502).end();}
 });

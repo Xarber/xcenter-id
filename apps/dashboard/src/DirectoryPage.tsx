@@ -95,7 +95,7 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
   const split=calendar&&width>=760;
   const [draft,setDraft]=useState<Entry>();
   const baseline=useRef<Entry|undefined>(undefined);
-  const [viewing,setViewing]=useState(false),[stale,setStale]=useState(false);
+  const [viewing,setViewing]=useState<boolean|'opening'>(false),[stale,setStale]=useState(false);
   const [confirm,ask]=useState(false),[busy,lock]=useState(false);
   const [links,setLinks]=useState<{book?:string;friends:Friend[];owner?:Friend;taken:Set<string>}>();
   const linkRequest=useRef(0);
@@ -111,12 +111,30 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
       <Text style={{color:danger?'#df5555':primary?'white':ink,fontWeight:'600'}}>{label}</Text>
     </Pressable>;
   }
-  function edit(entry?:Entry,preview=false){
+  function edit(entry?:Entry,preview:boolean|'opening'=false){
     changes.cancel();
     setViewing(preview);setStale(false);
     baseline.current=entry;setDraft(entry);ask(false);setLinks(undefined);setChoosing(false);setNotice('');setError('');
     setLinkError(false);
   }
+  function openEvent(item:Entry){
+    // Saved events can render before another tab releases the draft journal.
+    // A transient read lock must not become a permanent read-only selection.
+    if(pending){edit(item,'opening');return;}
+    const source=items?.find(entry=>entry.id===item.id);
+    if(!source){
+      edit();
+      setError(accountMessage('dirStaleDraft','This entry changed. Reopen it before saving.'));
+      return;
+    }
+    const read=changes.blocked(source);
+    // A read-only occurrence keeps its own date. A locally changed series
+    // must use the current revision, never the stale occurrence under the tap.
+    edit({...read&&source.local===item.local&&source.tag===item.tag?item:source},read);
+  }
+  useEffect(()=>{
+    if(calendar&&draft&&viewing==='opening'&&!pending)openEvent(draft);
+  },[calendar,draft,viewing,pending,items]);
   useEffect(()=>{
     if(draft?.id&&!draft.local&&!calendar&&!offline&&!viewing&&contact?.kind==='contact-edit'&&contacts.active)void loadLinks(draft.id);
     return ()=>{linkRequest.current++;};
@@ -248,7 +266,7 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
     [contacts.active,calendar,contact,selected,visible]);
   const pool=useContactPortraits(owner,portraits,offline,cached,request);
   const selectedPhoto=usePortrait(pool,selected);
-  const readOnly=viewing||changes.blocked(draft);
+  const readOnly=!!viewing||changes.blocked(draft);
   const partialMessage=accountMessage('dirRepeatPartial','Open your calendar app to see all occurrences of complex events.');
   if(contact&&(contact.kind==='contact'||contact.id&&(!draft||draft.id!==contact.id))){
     if(contact.kind==='contact'&&selected)return <View style={{gap:10}}>
@@ -352,9 +370,7 @@ export default function DirectoryPage({kind,colors,request,cached,offline,naviga
         <Pressable disabled={pending&&!offline} accessibilityRole="button" onPress={()=>{
         if(!calendar){contacts.push({kind:'contact',id:item.id});return;}
         if(calendar&&query.trim()&&eventDay(item))pick(parseDate(eventDay(item)));
-        const source=items?.find(entry=>entry.id===item.id);
-        const read=changes.blocked(source??item);
-        setQuery('');edit({...(!read&&source?source:item)},read);
+        setQuery('');openEvent(item);
       }} style={({pressed})=>({...row,gap:12,backgroundColor:pressed?colors.soft:'transparent',paddingVertical:12,
           borderBottomWidth:i+1<visible.length?1:0,borderColor:line})}>
         {calendar?<View style={{width:4,alignSelf:'stretch',marginVertical:2,backgroundColor:colors.accent,borderRadius:3}}/>:
