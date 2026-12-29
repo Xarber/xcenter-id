@@ -76,7 +76,7 @@ export default function CalendarReminders({model,colors,day,query,choose,editing
     return <View key={item.id} style={{...row,gap:2,borderBottomWidth:1,borderColor:line}}>
       <ReminderCheck checked={checked} disabled={!!locked} label={label(item)} accent={accent} muted={muted}
         onPress={()=>void model.save({...item,completed:!checked},item)}/>
-      <Pressable accessibilityRole="button" accessibilityLabel={label(item)} disabled={saving}
+      <Pressable accessibilityRole="button" accessibilityLabel={label(item)} disabled={disabled}
         onPress={()=>open(item)} style={({pressed})=>({...row,opacity:pressed?0.65:1,flex:1,minWidth:0,minHeight:52,paddingVertical:8})}>
         <View style={{flex:1,minWidth:0,gap:3}}>
           <Text numberOfLines={2} style={{fontSize:16,fontWeight:'600',color:checked?muted:ink,

@@ -107,3 +107,5 @@ Next run the configured quality workflow for the newer testing head or use an ex
 **AUTHN-335 / 346 / 384 · 29 December.** [Simulator evidence](reports/queue-2026-12-29.md#files-and-sharing--authn-335-346-and-384) covers selection, multi-file sharing, saved photo previews, rotation and return to the same album after reconnect. Next, ensure background refresh continues after manually changing local copies. Keep device-only gates open.
 
 **AUTHN-335 / 346 / 384 · Settings and gallery.** `1dfab93` fixes the uncertain container switch. [Preview reuse and rotation](reports/queue-2026-12-29.md#thumbnail-requests-and-deep-selections--authn-335--346--384) passed on the iOS development simulator. A temporary WebKit store missed a reminder after leaving Calendar. Next reproduce with the reminder journal held during the visit.
+
+**AUTHN-346 / 367 · Calendar follow-up.** The missing first reminder reproduced with the journal busy. The corrected [read and edit sequence](reports/queue-2026-12-29.md#first-calendar-visit-and-pending-reminders--authn-346--367) passed on Chrome and two macOS WebKit stores. Verify the shared logic on the iOS simulator next.

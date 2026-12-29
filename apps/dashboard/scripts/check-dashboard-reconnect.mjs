@@ -149,7 +149,7 @@ async function exercise(windowless,version){
       if(value)return value;
       await delay(80);
     }
-    throw Error(name+' | '+document.body?.innerText.slice(0,400));
+    throw Error(name+' | '+(get('.xc-main')?.innerText||document.body?.innerText).slice(0,950));
   };
   const button=text=>wait(text,()=>[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===text&&!el.disabled));
   async function visitSidebar(){
@@ -161,6 +161,12 @@ async function exercise(windowless,version){
       await wait(path,()=>link()?.matches('[aria-current="page"]')&&location.pathname===path&&get('.xc-main h1'));
       await delay(200);
       if(errors.length||!get('.xc-main h1'))throw Error(path+' '+errors.join(' '));
+      if(path==='/calendar'){
+        const reminder=await wait('first reminder while browsing',()=>checkbox(tasks[0].title));
+        if(online&&navigator.locks&&!reminder.disabled)
+          throw Error('A reminder was editable before its draft journal was available');
+        if(!online)await wait('cached reminder ready',()=>checkbox(tasks[0].title)?.disabled===false);
+      }
       if(path==='/mail'){
         const folderLink=()=>[...document.querySelectorAll('.xc-mail-folders button')].find(item=>item.textContent.includes('Saved items'));
         (await wait('saved folder',folderLink)).click();
@@ -312,7 +318,10 @@ async function exercise(windowless,version){
   await delay(450);
   if(!location.href.endsWith('/files?folder='+folder)||get('.xc-photo-heading strong')?.textContent!==files[2].name)throw Error('lost route or selection');
   get('.xc-photo-viewer button[aria-label="Back"]').click();
-  await visitSidebar();
+  // A tab persisting a draft must not prevent the Calendar from loading
+  // reminders for the next offline visit, even after the user moves on.
+  if(navigator.locks)await navigator.locks.request('pending-reminders-v1'+owner,visitSidebar);
+  else await visitSidebar();
   online=false;
   window.dispatchEvent(new Event('offline'));
   await wait('offline again',()=>document.body?.innerText.includes('Offline ·'));
@@ -346,7 +355,7 @@ async function exercise(windowless,version){
   for(const {title} of tasks){
     const toggle=await wait('cached checkbox '+title,()=>{
       const el=checkbox(title);
-      return el&&el.getAttribute('aria-disabled')!=='true'&&el;
+      return el&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&el;
     });
     toggle.click();
     await wait('offline check '+title,()=>checked(title)&&!synced());
