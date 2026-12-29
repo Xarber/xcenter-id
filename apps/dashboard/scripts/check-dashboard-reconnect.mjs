@@ -57,6 +57,12 @@ async function exercise(windowless,version){
     if(target.pathname==='/account/mail/send'){errors.push('Unexpected delivery attempt');throw Error('Delivery disabled');}
     if(!online){blocked++;throw Error('offline');}
     const path=target.pathname.slice(9);
+    if(path==='dav-accounts')return Response.json({entries:[{
+      id:owner,kind:'caldav',component:'VTODO',label:'Reminders',enabled:true
+    }]});
+    if(path==='dav-accounts/'+owner+'/grants')return Response.json({apps:[{
+      client:'sample',name:'Workshop',read:true,canRead:true,write:false,canWrite:false
+    }]});
     if(path==='sign-in-groups'){
       if(options.method==='POST'){
         const change=JSON.parse(options.body);
@@ -208,6 +214,15 @@ async function exercise(windowless,version){
         if(!online&&get('.xc-main textarea'))throw Error('offline support mutation');
       }
       if(path==='/settings'){
+        const disclosure=await wait('collection access row',()=>[...document.querySelectorAll('.xc-main button')].find(el=>el.textContent==='App access'));
+        if(online){
+          disclosure.click();
+          await wait('reminder access',()=>get('.xc-main fieldset legend')?.textContent==='Workshop');
+          const [read,write]=document.querySelectorAll('.xc-main fieldset input');
+          if(!read.checked||write.checked||!write.disabled||disclosure.getAttribute('aria-expanded')!=='true')
+            throw Error('Wrong reminder permissions');
+          disclosure.click();
+        }else if(!disclosure.disabled||get('.xc-main fieldset legend'))throw Error('Live grants visible offline');
         const row=()=>get('.xc-container-setting-copy')?.parentElement;
         const preference=()=>row()?.querySelector('input');
         if(online){

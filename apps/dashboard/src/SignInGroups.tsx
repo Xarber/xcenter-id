@@ -25,7 +25,7 @@ function AppIcon({url,colors}:{url?:string|null;colors:Colors}){
   const [failed,setFailed]=useState<string>();
   const cached=useAppArtwork(url);
   const uri=cached??(url?.startsWith('/public/app-icons/')?accountHost+url:url?.startsWith('data:image/png;base64,')?url:null);
-  if(cached===null||!uri||failed===uri)return <View style={[styles.icon,{backgroundColor:colors.soft}]}><Ionicons name="grid-outline" color={colors.accent} size={22}/></View>;
+  if(cached===null||!uri||failed===uri)return <View style={[styles.icon,{backgroundColor:colors.soft}]}><Ionicons accessible={false} name="grid-outline" color={colors.accent} size={22}/></View>;
   return <Image accessible={false} style={styles.icon} source={{uri}} onError={()=>setFailed(uri)}/>;
 }
 
@@ -54,7 +54,7 @@ export default function SignInGroups({developer,token,apps,colors,owner}:Pick<Gr
   const divider=[styles.section,{borderColor:colors.line}];
   return <View style={{gap:10,paddingVertical:8}}>
     <View style={styles.wrap}>
-      <Ionicons name="link-outline" size={22} color={colors.accent}/>
+      <Ionicons accessible={false} name="link-outline" size={22} color={colors.accent}/>
       <Text style={{...bold,fontSize:18}} accessibilityRole="header">{title}</Text>
       {g.busy&&<ActivityIndicator color={colors.accent}/>}
       {developer&&g.verified&&!draft&&<NativeActionButton label={t('sgNew','New group')} icon="add" colors={colors} onPress={()=>g.start()}/>}
@@ -64,7 +64,7 @@ export default function SignInGroups({developer,token,apps,colors,owner}:Pick<Gr
       const icons=g.icons(group);
       return <View key={group.id} style={divider}>
         {developer?<Pressable style={styles.row} accessibilityRole="button" disabled={g.busy} onPress={()=>g.start(group)}>
-          <Text style={[bold,{flex:1}]}>{group.name}</Text><Ionicons name="chevron-forward" size={18} color={colors.muted}/>
+          <Text style={[bold,{flex:1}]}>{group.name}</Text><Ionicons accessible={false} name="chevron-forward" size={18} color={colors.muted}/>
         </Pressable>:<View style={styles.row}>
           <View style={{flex:1}}><Text style={bold}>{group.name}</Text>{!!group.developer&&<Text style={muted}>{group.developer}</Text>}</View>
           <Switch accessibilityLabel={group.name} value={!!group.enabled} disabled={g.readOnly} onValueChange={value=>void g.change(group.id,value)}/>
@@ -84,7 +84,7 @@ export default function SignInGroups({developer,token,apps,colors,owner}:Pick<Gr
         return <View key={app.id} style={[...divider,styles.row]}>
           <AppIcon url={app.icon?'data:image/png;base64,'+app.icon:null} colors={colors}/>
           <View style={{flex:1}}><Text style={bold}>{app.name}</Text>{!!other&&<Text style={muted}>{t('sgAlready','Already in')} {other.name}</Text>}</View>
-          {other?<Ionicons name="lock-closed-outline" color={colors.muted} size={19}/>:<Switch accessibilityLabel={app.name} value={draft.apps.includes(app.id)} disabled={g.busy} onValueChange={()=>g.toggle(app.id)}/>}
+          {other?<Ionicons accessible={false} name="lock-closed-outline" color={colors.muted} size={19}/>:<Switch accessibilityLabel={app.name} value={draft.apps.includes(app.id)} disabled={g.busy} onValueChange={()=>g.toggle(app.id)}/>}
         </View>;
       })}
       <View style={styles.wrap}>

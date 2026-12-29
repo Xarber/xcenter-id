@@ -26,7 +26,7 @@ type Item={id:string;client:string;revision:number;updated:number;actor:string;f
   alerts?:{mode:string;low:number;until_ms:number;left_count:number;seen:number}};
 type App={client:string;name:string;icon?:string};
 type Listing={events:{kind:string;pending:number}[];pushKey:string;items:Item[];apps:App[];friends:{id:string;name:string}[]};
-type Props={settings?:boolean;compact?:boolean;openItems?:()=>void;offline:boolean;accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string;danger?:string}};
+type Props={settings?:boolean;compact?:boolean;openItems?:()=>void;offline:boolean;accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{panel?:string;ink:string;muted:string;line:string;accent:string;danger?:string}};
 const icons=['cube','bicycle','car','headset','key','bag','phone-portrait','watch','location','speedometer','thermometer','battery-half','information-circle'] as const;
 const glyph=(name:string)=>icons.find(x=>x===name)??'cube';
 
@@ -255,18 +255,18 @@ export default function TrackedItems({settings,compact,openItems,offline,account
   const patch=(changes:Partial<Data>)=>edit&&setEdit({...edit,data:{...edit.data,...changes}});
   const picker=(value:string,set:(v:string)=>void)=><View style={row}>{icons.map(icon=><Pressable accessibilityRole="button" accessibilityLabel={icon} accessibilityState={{selected:value===icon}} key={icon} onPress={()=>set(icon)} style={{width:44,height:44,alignItems:"center",justifyContent:"center",borderRadius:12,borderWidth:1,borderColor:value===icon?c.accent:c.line,backgroundColor:value===icon?tint(c.accent):'transparent'}}>
     <Ionicons name={icon} size={22} color={value===icon?c.accent:c.muted}/></Pressable>)}</View>;
-  if(settings)return <View style={{gap:8}}>
+  if(settings)return list||error?<View style={{gap:8,borderRadius:18,backgroundColor:c.panel}}>
     {error&&<Text accessibilityRole="alert" style={{color:danger}}>{error}</Text>}
     {list&&section(accountMessage('accountAlerts','Account notifications'),<View>
       {([['friends','people-outline',accountMessage('friendRequestsLabel','Friend requests')],['apps','apps-outline',accountMessage('appChanges','Connected app changes')]] as const).map(([kind,icon,label])=>{
         const enabled=list.events.some(e=>e.kind===kind);
         return <View key={kind} style={{...row,minHeight:52,borderTopWidth:1,borderColor:c.line}}>
-          <Ionicons name={icon} color={c.accent} size={20}/><Text style={{flex:1,color:c.ink}}>{label}</Text>
+          <Ionicons accessible={false} name={icon} color={c.accent} size={20}/><Text style={{flex:1,color:c.ink}}>{label}</Text>
           <Switch accessibilityLabel={label} disabled={busy||offline} value={enabled} onValueChange={value=>void configureAlerts(value,{action:'account-alert',kind,enabled:value})}/>
         </View>;
       })}
     </View>)}
-  </View>;
+  </View>:null;
   if(compact)return <Pressable accessibilityRole="button" onPress={openItems}
     style={{flexDirection:'row',gap:12,alignItems:'center',padding:16,borderWidth:1,borderColor:c.line,borderRadius:18}}>
     {tile('location')}

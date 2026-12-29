@@ -36,7 +36,8 @@ import {useSignInViewport} from './use-sign-in-viewport';
 import {StatusBar} from 'react-native';
 import Animated, {Easing, FadeIn, ReduceMotion} from 'react-native-reanimated';
 import {introduction} from './introduction';
-import {languages,parsePreferences,preferencesKey} from './preferences';
+import {parsePreferences,preferencesKey} from './preferences';
+import {DisplayPreferences,SettingsList} from './NativeSettings';
 import {setAccountLanguage,formatAccountMessage,localizedProblem} from './account-locale';
 import NativeSupport from './NativeSupport';
 import { accountMessage } from './account-locale';
@@ -129,7 +130,6 @@ function NativeAccount() {
     return ()=>subscription.remove();
   },[sidebarOpen]);
   const [switching,setSwitching]=useState(false);
-  const [picker,setPicker]=useState<'theme'|'language'|null>(null);
   const [deleteName,setDeleteName]=useState<string|null>(null);
   const [stored,setStored]=useState<StoredAccount[]>([]);
   const storedRef=useRef<StoredAccount[]>([]);
@@ -833,7 +833,8 @@ function NativeAccount() {
   }
   function accountRows(entries:StoredAccount[]){
     return <View style={{gap:8}}>
-      {entries.map(entry=><Pressable key={entry.id} accessibilityRole="button" onPress={()=>void selectAccount(entry.token)}
+      {entries.map(entry=><Pressable key={entry.id} accessibilityRole="button"
+        accessibilityLabel={entry.username?entry.name+', @'+entry.username:entry.name} onPress={()=>void selectAccount(entry.token)}
         style={{minHeight:48,flexDirection:'row',alignItems:'center',gap:10}}>
         {entry.hasPicture?<Image source={{uri:accountHost+'/account/avatar',headers:{Authorization:'Bearer '+entry.token,'X-AuthNJS-Native':'account-manager'}}}
           style={{width:36,height:36,borderRadius:18}}/>:<Ionicons name="person-circle-outline" size={36} color={colors.accent}/>}
@@ -875,7 +876,8 @@ function NativeAccount() {
   const renderBody=(
     screenRoute:DashboardRoute=route,
     owner:PrimaryTab=selectedTab,
-    screenActive=true
+    screenActive=true,
+    hasStackTitle=false
   )=>{const tab=pageById[screenRoute.page];return <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled"
     {...signInView.viewport} keyboardDismissMode={signedOut?(Platform.OS==='ios'?'interactive':'on-drag'):'none'}>
         {loading?<ActivityIndicator accessibilityLabel={accountMessage('naOpening','Opening account')}/>:locked&&token?
@@ -907,35 +909,34 @@ function NativeAccount() {
             onUsernameSubmit={async username=>{setEntryBusy(true);try{return await nativeRequest('login/username',undefined,{username});}finally{setEntryBusy(false);}}}
             onCodeSubmit={async(ticket,code)=>{setEntryBusy(true);try{const session=await nativeRequest('login/code',undefined,{ticket,code});await useSession(session.token);}finally{setEntryBusy(false);}}}/>}
           </View>:
-          <>{!screenRoute.detail&&<>
+          <>{!screenRoute.detail&&!hasStackTitle&&<>
           <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage(tab[0],tab[1])}</Text>
           <Text style={{color:colors.muted}}>{tab[0]==='dashboard'?accountMessage('overviewSummary',copy.dashboard):copy[tab[0]]}</Text></>}
           {refreshing?<Text accessibilityRole="progressbar" style={{color:colors.muted}}>{accountMessage('refreshing','Refreshing…')}</Text>:offline&&<Text accessibilityRole="alert" style={{color:colors.muted}}>{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}</Text>}
-          {tab[0]==='settings'?<View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
-          <Modal visible={screenActive&&!!picker} transparent animationType={reducedMotion?'none':'fade'} onRequestClose={()=>setPicker(null)}>
-            <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
-              <View style={[styles.card,{backgroundColor:colors.panel}]}>
-                <Text accessibilityRole="header" style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>{picker==='theme'?accountMessage('naTheme','Theme'):accountMessage('naLanguage','Language')}</Text>
-                {(picker==='theme'?[['system',accountMessage('naSystemTheme','System theme')],['light',accountMessage('naLight','Light')],['dark',accountMessage('naDark','Dark')]]:languages).map(([id,label])=>
-                  <Pressable key={id} accessibilityRole="radio" accessibilityState={{checked:picker==='theme'?preferences.theme===id:preferences.language===id}}
-                    style={{minHeight:44,justifyContent:'center'}} onPress={()=>{
-                      if(picker==='theme')preference({...preferences,theme:id as typeof preferences.theme});
-                      else preference({...preferences,language:id});
-                      setPicker(null);
-                    }}><Text style={{color:colors.ink}}>{picker!=='theme'&&id==='system'?accountMessage('naSystemLanguage','System language'):label}</Text></Pressable>)}
-                {action(accountMessage('naDone','Done'),'checkmark-outline',()=>setPicker(null))}
-              </View>
+          {tab[0]==='settings'?<View style={{gap:16}}>
+          <DisplayPreferences colors={colors} active={screenActive} disabled={pending}
+            preferences={preferences} change={preference} reducedMotion={reducedMotion}/>
+          {token&&<>
+            <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
+              <SignInGroups owner={account.id} key={'groups-'+generation} token={token} colors={colors}/>
             </View>
-          </Modal>
-          {action(accountMessage('naTheme','Theme')+' · '+(({system:accountMessage('naSystemTheme','System theme'),light:accountMessage('naLight','Light'),dark:accountMessage('naDark','Dark')} as Record<string,string>)[preferences.theme]??preferences.theme),'contrast-outline',()=>setPicker('theme'))}
-          {action(accountMessage('naLanguage','Language')+' · '+(preferences.language==='system'?accountMessage('naSystemLanguage','System language'):languages.find(([id])=>id===preferences.language)?.[1]??accountMessage('naSystemLanguage','System language')),'language-outline',()=>setPicker('language'))}
-          {token&&<><SignInGroups owner={account.id} key={'groups-'+generation} token={token} colors={colors}/><TrackedItems key={`alerts-${generation}`} settings offline={!!offline} accountHost={accountHost} request={(path,data)=>nativeRequest(path,token,data)} colors={colors}/><ContainerPreferences token={token} colors={colors}/><DavSettings key={`dav-${generation}`} token={token} colors={colors}/></>}
-          {action(accountMessage('shInternetAccounts','Internet Accounts'),'mail-open-outline',()=>pushTab(pages.find(page=>page[0]==='mail-clients')!))}
-          {action(accountMessage('shSupport','Support'),'help-circle-outline',()=>pushTab(pages.find(page=>page[0]==='support')!))}
-          {action(accountMessage('shDevDocs',"Developer documentation"),'book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}
-          {action(accountMessage('shViewIntro',"View introduction") ,'information-circle-outline',()=>{setIntroStep(0);setIntro(true);})}
-          {action(accountMessage('shVersionHistory',"Version history"),'book-outline',()=>openRelease('history'))}
-          {action(accountMessage('updateDiagnostics','Update diagnostics'),'information-circle-outline',()=>setOtaDiagnostics(true))}
+            <TrackedItems key={`alerts-${generation}`} settings offline={!!offline} accountHost={accountHost} request={(path,data)=>nativeRequest(path,token,data)} colors={colors}/>
+            <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
+              <ContainerPreferences token={token} colors={colors}/>
+            </View>
+            <DavSettings key={`dav-${generation}-${!!offline}`} token={token} colors={colors} offline={!!offline}/>
+          </>}
+          <SettingsList colors={colors} disabled={pending} options={[
+            {label:accountMessage('shInternetAccounts','Internet Accounts'),icon:'mail-open-outline',press:()=>pushTab(pageById['mail-clients'])},
+            {label:accountMessage('shSupport','Support'),icon:'help-circle-outline',press:()=>pushTab(pageById.support)},
+            {label:accountMessage('shDevDocs','Developer documentation'),icon:'code-slash-outline',indicator:'external',press:()=>void openBrowserAsync(accountHost+'/docs')},
+            {label:accountMessage('shViewIntro','View introduction'),icon:'compass-outline',press:()=>{setIntroStep(0);setIntro(true);}}
+          ]}/>
+          <SettingsList colors={colors} disabled={pending} options={[
+            {label:accountMessage('shVersionHistory','Version history'),icon:'time-outline',press:()=>openRelease('history')},
+            {label:accountMessage('updateDiagnostics','Update diagnostics'),icon:'pulse-outline',press:()=>setOtaDiagnostics(true)},
+            {label:formatAccountMessage('uiVersionNumber',{version:currentRelease.version}),icon:'information-circle-outline',indicator:'none',press:developerPanel.tap}
+          ]}/>
           <Modal visible={screenActive&&otaDiagnostics} presentationStyle="pageSheet" onRequestClose={()=>setOtaDiagnostics(false)}>
             <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
               <ScrollView contentContainerStyle={[styles.content,{gap:16}]}>
@@ -944,11 +945,12 @@ function NativeAccount() {
               </ScrollView>
             </SafeAreaView>
           </Modal>
-          {action(formatAccountMessage('uiVersionNumber',{version:currentRelease.version}),'information-circle-outline',developerPanel.tap)}
           {developerPanel.revealed&&<View onTouchStart={developerPanel.refresh}>
             <View style={{flexDirection:'row',alignItems:'center',gap:12}}><Text style={{color:colors.ink,flex:1}}>{accountMessage('uiDeveloperMode',"Developer Mode")}</Text>
               <Switch accessibilityLabel={accountMessage('uiDeveloperMode',"Developer Mode")} value={developer} onValueChange={toggleDeveloper}/></View>
-            {developer&&action(accountMessage('uiDeveloperOptions',"Developer Options"),'code-slash-outline',()=>{setSampleMode(false);developerPanel.show();})}
+            {developer&&<SettingsList colors={colors} disabled={pending} options={[
+              {label:accountMessage('uiDeveloperOptions','Developer Options'),icon:'code-slash-outline',press:()=>{setSampleMode(false);developerPanel.show();}}
+            ]}/>}
           </View>}
           <Modal visible={screenActive&&developer&&developerPanel.open} presentationStyle="pageSheet" onRequestClose={developerPanel.hide}>
             <SafeAreaView style={{flex:1,backgroundColor:colors.panel}} onTouchStart={developerPanel.refresh}>
@@ -962,7 +964,9 @@ function NativeAccount() {
               </ScrollView>
             </SafeAreaView>
           </Modal>
-          {account.profile&&action(accountMessage('shDeleteAccount',"Delete account"),'trash-outline',()=>setDeleteName(''))}
+          {account.profile&&<SettingsList colors={colors} disabled={pending||!!offline} options={[
+            {label:accountMessage('shDeleteAccount','Delete account'),icon:'trash-outline',danger:true,indicator:'none',press:()=>setDeleteName('')}
+          ]}/>}
           {deleteName!==null&&<View style={{gap:10}}>
             <Text style={{color:colors.ink}}>{accountMessage('naDeleteWarning','Permanently remove your profile, account files, mail, and linked app data. Enter @{name} to confirm.').replace('{name}',account.profile?.username??'')}</Text>
             <TextInput accessibilityLabel={accountMessage('naDeleteLabel','Enter your username to confirm deletion')} value={deleteName} onChangeText={setDeleteName}
@@ -1019,7 +1023,7 @@ function NativeAccount() {
         accessibilityState={{expanded:sidebarOpen}} onPress={()=>drawer.current?.openDrawer()} style={{padding:10}}>
         <Ionicons name="menu-outline" size={26} color={colors.accent}/>
       </Pressable>}
-      <Ionicons name="id-card-outline" color={signedOut?'#a9c6ff':colors.accent} size={28}/>
+      <Ionicons accessible={false} name="id-card-outline" color={signedOut?'#a9c6ff':colors.accent} size={28}/>
       <Text style={[styles.brand,{color:signedOut?'#f5f8ff':colors.ink}]}>X-Center ID</Text>
       {showTabs&&music.state?.status.playing&&
         <MusicIndicator
@@ -1097,7 +1101,7 @@ function NativeAccount() {
         nativeRouteKey(item),nativeEvent.dismissCount,id
       )}
       headerConfig={{hidden:index===0,title:item.detail?.kind==='contact'?accountMessage('dxContact','Contact'):
-        item.detail?.kind==='contact-edit'?accountMessage('dxEditContact','Edit contact'):item.detail?nativeDetailTitles[item.detail.kind]:item.backupClient?accountMessage('uiAppBackups','App backups'):pageById[item.page][1],backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
+        item.detail?.kind==='contact-edit'?accountMessage('dxEditContact','Edit contact'):item.detail?nativeDetailTitles[item.detail.kind]:item.backupClient?accountMessage('uiAppBackups','App backups'):navigationLabel(item.page,pageById[item.page][1]),backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
       contentStyle={{backgroundColor:colors.background}}>
       {(
         selectedTab===id||
@@ -1109,7 +1113,8 @@ function NativeAccount() {
       )&&renderBody(
         item,id,
         selectedTab===id&&
-          index===navigation.stacks[id].length-1
+          index===navigation.stacks[id].length-1,
+        index>0
       )}
       </ScreenStackItem>)}</ScreenStack>}</Tabs.Screen>)}</Tabs.Host>
       :signedOut&&Platform.OS==='ios'
@@ -1127,17 +1132,17 @@ function NativeAccount() {
     renderNavigationView={()=> <SafeAreaView style={styles.sidebar} onAccessibilityEscape={closeSidebar}
       accessibilityViewIsModal={sidebarOpen}>
       <View style={styles.sidebarContent}>
-        <ScrollView>{sidebarPages.filter(id=>id!=='admin'||account.admin).map(id=>pageById[id]).map(page=><Pressable key={page[0]} accessibilityRole="button" accessibilityState={{selected:tab[0]===page[0]}}
+        <ScrollView>{sidebarPages.filter(id=>id!=='admin'||account.admin).map(id=>pageById[id]).map(page=><Pressable key={page[0]} accessibilityRole="button" accessibilityLabel={navigationLabel(page[0],page[1])} accessibilityState={{selected:tab[0]===page[0]}}
           onPress={()=>{setTab(page);closeSidebar();setSampleMode(false);}}
           style={{minHeight:48,flexDirection:'row',gap:12,alignItems:'center',paddingHorizontal:12,borderRadius:10,backgroundColor:tab[0]===page[0]?colors.soft:colors.panel}}>
-          <Ionicons name={page[2]} size={21} color={colors.accent}/><Text style={{color:colors.ink}}>{navigationLabel(page[0],page[1])}</Text>
+          <Ionicons accessible={false} name={page[2]} size={21} color={colors.accent}/><Text style={{color:colors.ink,flex:1,paddingVertical:8}}>{navigationLabel(page[0],page[1])}</Text>
         </Pressable>)}</ScrollView>
         {switching&&<View style={[styles.card,{backgroundColor:colors.soft}]}>{accountRows(stored.filter(entry=>entry.token!==token))}</View>}
         <View style={{flexDirection:'row',alignItems:'center',gap:8,borderTopWidth:1,borderColor:colors.line}}>
           <Pressable accessibilityRole="button" accessibilityState={{expanded:switching}} onPress={()=>setSwitching(!switching)}
             style={{minHeight:48,flex:1,flexDirection:'row',alignItems:'center',gap:8}}>
             {account.profile?.hasPicture?<Image source={{uri:account.profile?.avatar??accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}}
-              style={{width:30,height:30,borderRadius:15}}/>:<Ionicons name="person-circle-outline" size={30} color={colors.accent}/>}
+              style={{width:30,height:30,borderRadius:15}}/>:<Ionicons accessible={false} name="person-circle-outline" size={30} color={colors.accent}/>}
             <Text numberOfLines={1} style={{color:colors.ink,flex:1}}>@{account.profile?.username??accountMessage('uiAccountLabel','Account')}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('shSignOut','Sign out')} onPress={()=>void signOut()} style={{padding:12}}>
