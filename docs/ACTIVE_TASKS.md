@@ -103,3 +103,5 @@ Next run the configured quality workflow for the newer testing head or use an ex
 **29 December progress · [Test report](reports/queue-2026-12-29.md).** `72eb4b2` protects pending username requests on new stores and opt-in staged copies. Shared sign-in preferences now have an account-bound read-only view offline. Investigate saved events opening in read-only mode while loading local changes, then check large text on the SSD simulator. Stop at 50% weekly remaining for this run.
 
 **AUTHN-346 / 354 · 29 December regression.** The offline event race reproduced with a held local changes lock. Fixed and [verified in Chrome and two macOS WebKit stores](reports/queue-2026-12-29.md#opening-an-offline-event--authn-346-354-and-384). Check the same flow on the simulator.
+
+**AUTHN-335 / 346 / 384 · 29 December.** [Simulator evidence](reports/queue-2026-12-29.md#files-and-sharing--authn-335-346-and-384) covers selection, multi-file sharing, saved photo previews, rotation and return to the same album after reconnect. Next, ensure background refresh continues after manually changing local copies. Keep device-only gates open.

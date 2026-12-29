@@ -35,6 +35,9 @@ import {Image as AnimatedMediaImage} from 'expo-image';
 import {isVideo,isGif,durationLabel,isLibraryKind,libraryLabel,libraryLabelInline,type LibraryKind,type MediaEdit} from './media-library';
 import {useFileSelection,selectionPath,type SelectionItem} from './file-selection';
 import NativeActionButton from './NativeActionButton';
+import NativeFileToolbar from './NativeFileToolbar';
+import NativeShareRecipients from './NativeShareRecipients';
+import {fileActions} from './file-toolbar';
 import NativeFileDrop from './NativeFileDrop';
 import {loadPhotoPreview} from './photo-preview';
 import type {NativeDetail} from './native-navigation';
@@ -208,7 +211,6 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [placeSelection,setPlaceSelection]=useState('');
   const [invite,setInvite]=useState('');
   const [friendCode,setFriendCode]=useState('');
-  const [sharing,setSharing]=useState('');
   const [localItem,setLocalItem]=useState<{track:import('./native-offline-music').DeviceOfflineTrack;mime:string}>();
   const closeLocal=useCallback(()=>setLocalItem(undefined),[]);
   useEffect(closeLocal,[closeLocal,token,offline,section,active,fileNavigation?.folder,fileNavigation?.active]);
@@ -232,6 +234,13 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [thumbnailAction,setThumbnailAction]=useState<{item:Entry;action:'rename'|'share'}|null>(null);
   const [thumbnailName,setThumbnailName]=useState('');
   const [bulkAction,setBulkAction]=useState<'move'|'share'|null>(null);
+  useEffect(()=>{
+    if(offline){
+      setBulkAction(null);
+      setThumbnailAction(null);
+      selection.cancel();
+    }
+  },[offline]);
 
   const visibleFolder=useRef(folder);
   visibleFolder.current=folder;
@@ -473,7 +482,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       setPublished(registered.apps);
     }
     if(section==='files'||section==='storage')await refreshFiles();
-    if(section==='friends'||section==='files'){const people=await api('friends');setFriends(people.friends);setFriendRequests(people.requests??[]);}
+    if(section==='friends'){const people=await api('friends');setFriends(people.friends);setFriendRequests(people.requests??[]);}
     if(section==='friends'){
       const [shares,index]=await Promise.all([api('files/shared'),api('friends/records')]);
       setRecordIndex(index);
@@ -875,11 +884,16 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         file=>!!file.sha256&&downloads.available(file));
       const selectable:SelectionItem[]=[...(files?.folders??[]).map(item=>({...item,folder:true})),...photoItems];
       const picked=selectable.filter(item=>selection.selection?.has(item.id));
-      const filesOnly=picked.length>0&&picked.every(item=>!item.folder);
-      const canMutate=picked.length>0&&picked.every(item=>!item.secure);
+      const actions=fileActions(offline,downloadsAllowed,picked,selectable.length);
+      const photoFilter=()=>{
+        const next=!favoritesOnly;
+        setFavoritesOnly(next);
+        if(downloadsAllowed)fileNavigation.viewMemory?.update(folder,{favoritesOnly:next});
+      };
       const mark=(id:string)=><Ionicons accessible={false} name={selection.selection?.has(id)?'checkbox':'square-outline'} size={23} color={colors.accent}/>;
       const choose=(item:SelectionItem)=><Pressable accessibilityRole="checkbox" accessibilityState={{checked:selection.selection?.has(item.id)}} disabled={selection.working} style={[styles.finderName,{minHeight:44,flexDirection:'row',alignItems:'center',gap:8}]} onPress={()=>selection.toggle(item.id)}>{mark(item.id)}<Text style={{color:colors.ink,flex:1}}>{item.name}</Text></Pressable>;
       async function applyBulk(action:'move'|'share'|'download'|'delete',target:string|null=null) {
+        if(!actions[action]||selection.working)return;
         const error=await selection.apply(picked,async item=>{
           const path=selectionPath(item);
           if(action==='download')await shareDownload(path,item.name,token);
@@ -898,6 +912,15 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const icon=(label:string,name:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void)=>
         <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress}
           style={({pressed})=>[styles.fileToolbarButton,{opacity:pressed||busy?0.55:1}]}><Ionicons accessible={false} name={name} size={20} color={colors.accent}/></Pressable>;
+      const sheetHeader=(title:string,locked:boolean,dismiss:()=>void)=>
+        <View style={{flexDirection:'row',alignItems:'center',gap:12,paddingLeft:20,paddingRight:12,paddingTop:12,paddingBottom:8,
+          borderBottomColor:colors.line,borderBottomWidth:StyleSheet.hairlineWidth}}>
+          <Text accessibilityRole="header" style={{flex:1,color:colors.ink,fontSize:21,fontWeight:'700'}}>{title}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('cancel','Cancel')} onPress={dismiss} disabled={locked}
+            style={({pressed})=>[styles.fileToolbarButton,{opacity:pressed||locked?.55:1}]}>
+            <Ionicons accessible={false} name="close-circle" size={28} color={colors.muted}/>
+          </Pressable>
+        </View>;
       const openFolder=(id:string|null,name?:string)=>{
         setFavoritesOnly(false);
         setCreatingFolder(false);
@@ -993,24 +1016,35 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       function itemActions(item:Entry,isFolder:boolean){
         const actions=[
           // `id` is what the code compares; `text` is the translated label.
-          {id:'select',text:accountMessage('fiSelect','Select'),onPress:()=>{setCreatingFolder(false);setRenameEntry(null);setSharing('');selection.select([{...item,folder:isFolder}]);}},
+          {id:'select',text:accountMessage('fiSelect','Select'),onPress:()=>{setCreatingFolder(false);setRenameEntry(null);selection.select([{...item,folder:isFolder}]);}},
           {id:'rename',text:accountMessage('lvRename','Rename'),onPress:()=>{const rename=()=>{if(photoLibrary&&!isFolder){setThumbnailName(item.name);setThumbnailAction({item,action:'rename'});return;}setCreatingFolder(false);setRenameEntry(item);};if(item.secure)openSecureFiles(item.id,false,item.hidden);else rename();}},
           ...(!isFolder&&downloadsAllowed?[{id:'download',text:downloads.available(item)?accountMessage('lvRemoveLocal','Remove local download'):accountMessage('lvKeepDownloaded','Keep downloaded'),onPress:()=>void downloads.toggle(item)}]:[]),
-          ...(!isFolder&&!files?.breadcrumbs.some(ancestor=>ancestor.secure)?[{id:'share',text:accountMessage('lvShare','Share'),onPress:()=>{if(photoLibrary)setThumbnailAction({item,action:'share'});else setSharing(value=>value===item.id?'':item.id);}}]:[]),
+          ...(!isFolder&&downloadsAllowed?[{id:'share',text:accountMessage('lvShare','Share'),onPress:()=>{setThumbnailAction({item,action:'share'});}}]:[]),
           {id:'move',text:accountMessage('lvMove','Move'),onPress:()=>item.secure?openSecureFiles(item.id,false,item.hidden):chooseMove(item,isFolder)},
           {id:'delete',text:accountMessage('naDelete','Delete'),style:'destructive' as const,onPress:()=>{const remove=()=>confirm(isFolder?accountMessage('nfRemoveFolderTitle','Remove folder and contents?'):accountMessage('nfRemoveFileTitle','Remove file?'),isFolder?accountMessage('nfRemoveFolderBody','This permanently removes the folder and everything inside it.'):accountMessage('nfRemoveFileBody','This permanently removes the file.'),()=>run(()=>mutate('files/'+(isFolder?'folders/':'')+item.id+(isFolder?'?recursive=1':''),{},'DELETE'),isFolder?accountMessage('nfFolderRemoved','Folder removed.'):accountMessage('fiFileRemoved','File removed.')));if(item.secure)openSecureFiles(item.id,false,item.hidden);else remove();}},
         ];
         return actions;
       }
       const actionIcons={rename:'pencil-outline',share:'share-social-outline',move:'folder-open-outline',delete:'trash-outline'} as const;
+      // Only descriptors are common to tiles. Resolve callbacks for the actual
+      // item on demand so no cell can accidentally run another file’s command.
+      const menuLabels=new Map<string,{name:string;label:string}[]>();
       function menuProps(item:Entry,isFolder:boolean){
-        if(offline)return {};
-        const actions=itemActions(item,isFolder);
+        if(offline||selection.selection)return {};
+        const group=isFolder?'folder':!downloadsAllowed?'private':downloads.available(item)?'saved':'remote';
+        if(!menuLabels.has(group)){
+          menuLabels.set(group,itemActions(item,isFolder).map(action=>({name:action.id,label:action.text})));
+        }
+        const open=()=>{
+          if(!busy)showDialog(item.name,undefined,[...itemActions(item,isFolder),{text:accountMessage('cancel','Cancel'),style:'cancel'}]);
+        };
         return {
-          onLongPress:()=>{if(!busy&&!selection.selection)showDialog(item.name,undefined,[...actions,{text:accountMessage('cancel','Cancel'),style:'cancel'}]);},
-          onPointerDown:({nativeEvent}:{nativeEvent:{button:number}})=>{if(nativeEvent.button===2&&!busy&&!selection.selection)showDialog(item.name,undefined,[...actions,{text:accountMessage('cancel','Cancel'),style:'cancel'}]);},
-          accessibilityActions:actions.map(action=>({name:action.id,label:action.text})),
-          onAccessibilityAction:({nativeEvent}:{nativeEvent:{actionName:string}})=>{if(!busy)actions.find(action=>action.id===nativeEvent.actionName)?.onPress();},
+          onLongPress:open,
+          onPointerDown:({nativeEvent}:{nativeEvent:{button:number}})=>{if(nativeEvent.button===2)open();},
+          accessibilityActions:menuLabels.get(group),
+          onAccessibilityAction:({nativeEvent}:{nativeEvent:{actionName:string}})=>{
+            if(!busy)itemActions(item,isFolder).find(action=>action.id===nativeEvent.actionName)?.onPress();
+          },
         };
       }
       function createFolder(){
@@ -1112,27 +1146,43 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           </SafeAreaView>
         </Modal>
 <NativeFileDrop enabled={!!files&&fileNavigation.active&&active} color={colors.muted} line={colors.line} maxBytes={Math.max(0,(files?.limit??0)-(files?.used??0))} accept={(uri,name)=>{try{acceptSources([droppedTransfer(uri,name)]);}catch(error){report(error);}}} report={setStatus}>
-        <View style={styles.finderToolbar}><View style={[styles.actions,{flex:1}]}>
-          {button(accountMessage('fiYourFiles','Your files'),()=>openFolder(null))}
-          {files?.breadcrumbs.map(item=><View key={item.id}>{button(item.name,()=>openFolder(item.id,item.name))}</View>)}
-        </View>
-        {readingFiles&&files&&paragraph(accountMessage('refreshing','Refreshing…'))}
-        <View style={styles.fileToolbarGroup}>
-        {folder&&icon(accountMessage('fiFolderSettings','Folder settings'),'settings-outline',folderSettings)}
-        {folder&&anyLibrary&&files&&!files.breadcrumbs.some(item=>item.secure||item.hidden)&&
-          icon(accountMessage('fiDownloadArchive','Download library archive'),'archive-outline',()=>void shareDownload(
-            'files/folders/'+folder+'?libraryArchive=1',(files.breadcrumbs.at(-1)?.name??accountMessage('libLibrary','Library'))+'.library',token
-          ).catch(report))}
-        {icon(photoLibrary?accountMessage('fiAddPhotos','Add photos'):anyLibrary?accountMessage('libAddTo','Add to {library}').replace('{library}',libraryLabelInline(folderKind)):accountMessage('fiUploadFiles','Upload files'),photoLibrary?'images-outline':'cloud-upload-outline',()=>{setStatus('');void (photoLibrary?pickPhotosAsync():pickDocumentsAsync()).then(selected=>{
-          acceptSources(selected);
-        }).catch(report);})}
-        </View>
-        </View>
-        {photoLibrary&&<View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>{paragraph(accountMessage('libPhotos','Photo library')+' · '+(photoItems.length===1?accountMessage('fiPhotosOne','{count} photo'):accountMessage('fiPhotosOther','{count} photos')).replace('{count}',String(photoItems.length)))}{button(favoritesOnly?accountMessage('fiAllPhotos','All photos'):accountMessage('lvFavoritesOnly','Favorites only'),()=>{
-          const next=!favoritesOnly;
-          setFavoritesOnly(next);
-          if(!files?.breadcrumbs.some(item=>item.secure||item.hidden))fileNavigation.viewMemory?.update(folder,{favoritesOnly:next});
-        })}</View>}
+        <NativeFileToolbar colors={colors} offline={offline} actions={actions}
+          busy={busy||selection.working} reading={readingFiles&&!!files}
+          path={files&&files.breadcrumbs.length>1?()=>showDialog(accountMessage('fiPath','Folder path'),undefined,[
+            {text:accountMessage('fiYourFiles','Your files'),onPress:()=>openFolder(null)},
+            ...files.breadcrumbs.slice(0,-1).map(item=>({text:item.name,onPress:()=>openFolder(item.id,item.name)})),
+            {text:accountMessage('cancel','Cancel'),style:'cancel'},
+          ]):undefined}
+          settings={folder?folderSettings:undefined}
+          archive={folder&&anyLibrary&&downloadsAllowed?()=>void shareDownload(
+            'files/folders/'+folder+'?libraryArchive=1',(files?.breadcrumbs.at(-1)?.name??accountMessage('libLibrary','Library'))+'.library',token
+          ).catch(report):undefined}
+          photos={photoLibrary?{count:photoItems.length,favorites:favoritesOnly,filter:photoFilter}:undefined}
+          uploadLabel={photoLibrary?accountMessage('fiAddPhotos','Add photos'):anyLibrary?
+            accountMessage('libAddTo','Add to {library}').replace('{library}',libraryLabelInline(folderKind)):
+            accountMessage('fiUploadFiles','Upload files')}
+          upload={()=>{setStatus('');void (photoLibrary?pickPhotosAsync():pickDocumentsAsync()).then(acceptSources).catch(report);}}
+          cancelDownload={downloads.progress?downloads.cancel:undefined}
+          selection={selection.selection?picked.length:null}
+          select={()=>{setCreatingFolder(false);setRenameEntry(null);selection.select([]);}}
+          selectAll={()=>selection.select(actions.all?[]:selectable)}
+          cancel={selection.cancel}
+          move={()=>{setMoveTarget(folder);void api('files/destinations').then(result=>{
+            setFileDestinations(result.folders);setBulkAction('move');
+          }).catch(report);}}
+          share={()=>setBulkAction('share')}
+          keep={downloadsAllowed?()=>{
+            const selected=photoItems.filter(file=>selection.selection?.has(file.id));
+            selection.cancel();void downloads.keep(selected);
+          }:undefined}
+          download={()=>void applyBulk('download').catch(report)}
+          remove={()=>confirm(accountMessage('nfRemoveSelectedTitle','Remove selected items?'),
+            (picked.length===1?accountMessage('fiRemoveSelectedOne','Permanently remove {count} selected item and any folder contents?'):
+              accountMessage('fiRemoveSelectedOther','Permanently remove {count} selected items and any folder contents?')).replace('{count}',String(picked.length)),
+            ()=>void applyBulk('delete').catch(report))}
+        />
+        {selection.selection&&picked.some(item=>item.folder)&&paragraph(accountMessage('fiFilesOnlyHint','Share and Download are available for files.'))}
+        {selection.selection&&picked.some(item=>item.secure||item.hidden)&&paragraph(accountMessage('fiSecureSelectionHint','Open a secure folder to authorize moving or deleting it.'))}
         {(!offline||offlineViewer)&&specializedLibrary&&folderKind&&<LibraryViewer onOfficeCopy={saveOfficeCopy} downloads={downloadsAllowed?downloads:undefined} kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files"
           request={offline&&offlineViewer?offlineViewer.request:api} offlineMedia={offline?offlineViewer?.media:undefined} offlineEdits={offline&&!!offlineViewer?.queuesEdits} canEdit={!busy&&!offline}
           selection={offline?null:selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
@@ -1143,31 +1193,19 @@ export default function NativeSections({ section,token,account,colors,reload,exp
               files?.breadcrumbs.at(-1)?.id===folder&&
               !files.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)
                 ?folder:undefined,
-            mediaPathPrefix:'/account/files',apiPathPrefix:'files',request:offline&&offlineViewer?offlineViewer.request:api,offlineMedia:offline?offlineViewer?.media:undefined,offlineEdits:offline&&!!offlineViewer?.queuesEdits,canEdit:!busy&&!offline,onDownload:(f:any)=>void shareDownload('files/'+f.id,f.name,token).catch(report),...(offline?{}:{onRename:(f:any,name:string)=>api('files/'+f.id,{name},'PATCH').then(()=>refreshFiles()),onShare:(f:any)=>{setThumbnailAction({item:f,action:'share'});if(!friends.length)void api('friends').then(r=>setFriends(r.friends??[])).catch(report);},onMove:(f:any)=>chooseMove(f,false),onDelete:(f:any)=>confirm(accountMessage('nfRemoveFileTitle','Remove file?'),accountMessage('nfRemoveFileBody','This permanently removes the file.'),()=>run(()=>mutate('files/'+f.id,{},'DELETE'),accountMessage('fiFileRemoved','File removed.')))}),onRefresh:refreshFiles}):undefined}
+            mediaPathPrefix:'/account/files',apiPathPrefix:'files',request:offline&&offlineViewer?offlineViewer.request:api,offlineMedia:offline?offlineViewer?.media:undefined,offlineEdits:offline&&!!offlineViewer?.queuesEdits,canEdit:!busy&&!offline,onDownload:(f:any)=>void shareDownload('files/'+f.id,f.name,token).catch(report),...(offline?{}:{onRename:(f:any,name:string)=>api('files/'+f.id,{name},'PATCH').then(()=>refreshFiles()),onShare:downloadsAllowed?(f:any)=>setThumbnailAction({item:f,action:'share'}):undefined,onMove:(f:any)=>chooseMove(f,false),onDelete:(f:any)=>confirm(accountMessage('nfRemoveFileTitle','Remove file?'),accountMessage('nfRemoveFileBody','This permanently removes the file.'),()=>run(()=>mutate('files/'+f.id,{},'DELETE'),accountMessage('fiFileRemoved','File removed.')))}),onRefresh:refreshFiles}):undefined}
           onDownload={item=>void shareDownload('files/'+item.id,item.name,token).catch(report)}
           onRename={offline?undefined:(item,name)=>api('files/'+item.id,{name},'PATCH').then(()=>refreshFiles())}
-          onShare={offline?undefined:item=>{setThumbnailAction({item,action:'share'});if(!friends.length)void api('friends').then(r=>setFriends(r.friends??[])).catch(report);}}
+          onShare={offline||!downloadsAllowed?undefined:item=>setThumbnailAction({item,action:'share'})}
           onMove={offline?undefined:item=>chooseMove(item,false)}
           onDelete={offline?undefined:item=>confirm(accountMessage('nfRemoveFileTitle','Remove file?'),accountMessage('nfRemoveFileBody','This permanently removes the file.'),()=>run(()=>mutate('files/'+item.id,{},'DELETE'),accountMessage('fiFileRemoved','File removed.')))}
           onCreateNote={offline?undefined:async(name,noteContent)=>{const b64=btoa(unescape(encodeURIComponent(noteContent)));await api('files',{name,folder,content:b64},'POST');await refreshFiles();}}
           onRefresh={refreshFiles} colors={colors}/>}
-        {downloads.progress&&button(accountMessage('fiCancelDownload','Cancel download'),downloads.cancel)}
-        <View style={styles.actions}>{selection.selection?<>{button(selectable.length>0&&picked.length===selectable.length?accountMessage('fiDeselectAll','Deselect All'):accountMessage('fiSelectAll','Select All'),()=>selection.select(picked.length===selectable.length?[]:selectable),selection.working)}{button(accountMessage('cancel','Cancel'),selection.cancel,selection.working)}<Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{(picked.length===1?accountMessage('fiSelectedOne','{count} selected'):accountMessage('fiSelectedOther','{count} selected')).replace('{count}',String(picked.length))}</Text></>:button(accountMessage('fiSelect','Select'),()=>{setCreatingFolder(false);setRenameEntry(null);setSharing('');selection.select([]);},!selectable.length||busy)}</View>
-        {selection.selection&&<View style={styles.actions}>
-          {button(accountMessage('lvMove','Move'),()=>{setMoveTarget(folder);void api('files/destinations').then(result=>{setFileDestinations(result.folders);setBulkAction('move');}).catch(report);},!canMutate||selection.working)}
-          {button(accountMessage('lvShare','Share'),()=>setBulkAction('share'),!filesOnly||!!files?.breadcrumbs.some(item=>item.secure)||selection.working)}
-          {downloadsAllowed&&!offline&&button(accountMessage('lvKeepDownloaded','Keep downloaded'),()=>{
-            const selected=photoItems.filter(file=>selection.selection?.has(file.id));
-            selection.cancel();void downloads.keep(selected);
-          },!filesOnly||selection.working||!!downloads.progress)}
-          {button(accountMessage('lvDownload','Download'),()=>void applyBulk('download').catch(report),!filesOnly||selection.working)}
-          {button(accountMessage('naDelete','Delete'),()=>confirm(accountMessage('nfRemoveSelectedTitle','Remove selected items?'),accountMessage('nfRemoveSelectedBody','This permanently removes the selected items and any folder contents.'),()=>void applyBulk('delete').catch(report)),!canMutate||selection.working)}
-          {picked.some(item=>item.folder)&&paragraph(accountMessage('fiFilesOnlyHint','Share and Download are available for files.'))}
-          {picked.some(item=>item.secure)&&paragraph(accountMessage('fiSecureSelectionHint','Open a secure folder to authorize moving or deleting it.'))}
-        </View>}
-        {bulkAction&&selection.selection&&<Modal visible={active} onRequestClose={()=>{if(!selection.working)setBulkAction(null);}} presentationStyle="pageSheet">
-          <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:12}}>
-            <Text accessibilityRole="header" style={{color:colors.ink,fontSize:21,fontWeight:'700'}}>{bulkAction==='move'?accountMessage('fiMoveSelected','Move selected items'):accountMessage('fiShareSelected','Share selected files')}</Text>
+        {!offline&&bulkAction&&selection.selection&&<Modal visible={active&&fileNavigation.active} onRequestClose={()=>{if(!selection.working)setBulkAction(null);}} presentationStyle="pageSheet">
+          <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
+          {sheetHeader(bulkAction==='move'?accountMessage('fiMoveSelected','Move selected items'):accountMessage('fiShareSelected','Share selected files'),selection.working,()=>setBulkAction(null))}
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
+            contentContainerStyle={{padding:20,gap:12}}>
             {bulkAction==='move'?<>
               <DestinationPicker
                 colors={colors}
@@ -1177,11 +1215,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
                 busy={selection.working}
                 onConfirm={target=>void applyBulk('move',target).catch(report)}
               />
-            </>:friends.length?friends.map(friend=><Pressable key={friend.id} accessibilityRole="button" disabled={selection.working} onPress={()=>void applyBulk('share',friend.id).catch(report)} style={{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:10,paddingHorizontal:12,minHeight:48,borderRadius:10,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel}}>
-              {friend.avatar?<Image source={{uri:accountHost+friend.avatar}} style={{width:32,height:32,borderRadius:16}}/>:<Ionicons name="person-circle-outline" size={32} color={colors.muted}/>}
-              <Text style={{color:colors.ink,fontWeight:'600',flex:1}}>@{friend.username}</Text>
-            </Pressable>):paragraph(accountMessage('nfInviteFriend','Invite a friend from Friends.'))}
-            {button(accountMessage('cancel','Cancel'),()=>setBulkAction(null),selection.working)}
+            </>:<NativeShareRecipients token={token} colors={colors} busy={selection.working}
+              onChoose={id=>void applyBulk('share',id).catch(report)}/>}
           </ScrollView></SafeAreaView>
         </Modal>}
         {!anyLibrary&&<View style={fileLine}><Text accessibilityRole="header" style={[styles.finderName,{color:colors.muted}]}>{accountMessage('fiName','Name')}</Text>
@@ -1226,22 +1261,37 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           {photoItems.map(item=><NativePreviewButton key={item.id} disabled={!downloads.available(item)}
             accessibilityLabel={item.name} accessibilityRole="button" onPress={()=>openLocal(item)}
             style={{width:photoEdge,height:photoEdge,alignItems:'center',justifyContent:'center',overflow:'hidden',
-              borderRadius:5,backgroundColor:colors.panel,opacity:downloads.available(item)?1:0.55}}>
+              borderRadius:5,backgroundColor:colors.soft,opacity:downloads.available(item)?1:0.55}}>
             <NearScreen>{active&&fileNavigation.active&&savedThumbnail(item)}</NearScreen>
-            {item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4}}/>}
+            {item.favorite&&<Ionicons accessible={false} allowFontScaling={false} name="star" size={15} color="white" style={styles.fileFavorite}/>}
             <DownloadMark saved={downloads.available(item)} color="white" overlay/>
           </NativePreviewButton>)}
         </NativePreviewGroup>}
-        {!offline&&photoLibrary&&<NativePreviewGroup {...gridProps}>{photoItems.map(item=><NativePreviewButton key={item.id} accessibilityRole="button" accessibilityLabel={accountMessage('fiViewName','View {name}').replace('{name}',item.name)} accessibilityState={{selected:selection.selection?.has(item.id)}} disabled={selection.working} {...menuProps(item,false)} onPress={()=>selection.selection?selection.toggle(item.id):setSelectedPhoto(item.id)} style={{width:photoEdge,height:photoEdge,backgroundColor:colors.panel,borderRadius:8}}><NearScreen>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} name={item.name} token={token} color={colors.accent}/>}</NearScreen><DownloadMark saved={downloads.available(item)} progress={downloads.progress?.id===item.id?downloads.progress:undefined} color="white" overlay/>{selection.selection&&<View style={{position:'absolute',top:5,right:5,backgroundColor:colors.panel,borderRadius:12}}>{mark(item.id)}</View>}{item.favorite&&<Ionicons name="star" size={17} color="white" style={{position:'absolute',bottom:5,left:5,textShadowColor:'#000',textShadowRadius:4,textShadowOffset:{width:0,height:1}}}/>}</NativePreviewButton>)}</NativePreviewGroup>}
+        {!offline&&photoLibrary&&<NativePreviewGroup {...gridProps}>
+          {photoItems.map(item=><NativePreviewButton key={item.id}
+            accessibilityRole={selection.selection?'checkbox':'button'}
+            accessibilityLabel={selection.selection?item.name:accountMessage('fiViewName','View {name}').replace('{name}',item.name)}
+            accessibilityState={selection.selection?{checked:selection.selection.has(item.id)}:undefined}
+            disabled={selection.working} {...menuProps(item,false)}
+            onPress={()=>selection.selection?selection.toggle(item.id):setSelectedPhoto(item.id)}
+            style={{width:photoEdge,height:photoEdge,backgroundColor:colors.panel,borderRadius:8}}>
+            <NearScreen>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} name={item.name} token={token} color={colors.accent}/>}</NearScreen>
+            <DownloadMark saved={downloads.available(item)} progress={downloads.progress?.id===item.id?downloads.progress:undefined} color="white" overlay/>
+            {selection.selection&&<View style={[styles.photoCheck,{backgroundColor:colors.panel}]}>{mark(item.id)}</View>}
+            {item.favorite&&<Ionicons accessible={false} allowFontScaling={false} name="star" size={15} color="white" style={styles.fileFavorite}/>}
+          </NativePreviewButton>)}
+        </NativePreviewGroup>}
         {photoLibrary&&favoritesOnly&&!photoItems.length&&paragraph(accountMessage('fiNoFavoritePhotos','No favorite photos.'))}
-        {thumbnailAction&&<Modal visible={active} onRequestClose={()=>setThumbnailAction(null)} presentationStyle="pageSheet">
-          <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}><ScrollView contentContainerStyle={{padding:20,gap:12}}>
-            <Text accessibilityRole="header" style={{color:colors.ink,fontSize:21,fontWeight:'700'}}>{thumbnailAction.action==='rename'?accountMessage('fiRenameFile','Rename file'):accountMessage('fiShareFile','Share file')}</Text>
-            {thumbnailAction.action==='rename'?<><TextInput accessibilityLabel={accountMessage('lvFileName','File name')} value={thumbnailName} onChangeText={setThumbnailName} maxLength={160} style={{color:colors.ink,borderColor:colors.line,borderWidth:1,borderRadius:8,padding:12}}/>{button(accountMessage('lvSave','Save'),()=>run(async()=>{await api('files/'+thumbnailAction.item.id,{name:thumbnailName.trim()},'PATCH');setThumbnailAction(null);await refreshFiles();}),busy||!thumbnailName.trim())}</>:friends.length?friends.map(friend=><Pressable key={friend.id} accessibilityRole="button" disabled={busy} onPress={()=>run(async()=>{await api('files/shared',{file:thumbnailAction.item.id,friend:friend.id});setThumbnailAction(null);},accountMessage('fiAccessGranted','Access granted.'))} style={{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:10,paddingHorizontal:12,minHeight:48,borderRadius:10,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel}}>
-              {friend.avatar?<Image source={{uri:accountHost+friend.avatar}} style={{width:32,height:32,borderRadius:16}}/>:<Ionicons name="person-circle-outline" size={32} color={colors.muted}/>}
-              <Text style={{color:colors.ink,fontWeight:'600',flex:1}}>@{friend.username}</Text>
-            </Pressable>):paragraph(accountMessage('fiNoFriends','No friends available.'))}
-            {button(accountMessage('cancel','Cancel'),()=>setThumbnailAction(null))}
+        {!offline&&thumbnailAction&&<Modal visible={active&&fileNavigation.active} onRequestClose={()=>{if(!busy)setThumbnailAction(null);}} presentationStyle="pageSheet">
+          <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
+          {sheetHeader(thumbnailAction.action==='rename'?accountMessage('fiRenameFile','Rename file'):accountMessage('fiShareFile','Share file'),busy,()=>setThumbnailAction(null))}
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
+            contentContainerStyle={{padding:20,gap:12}}>
+            {thumbnailAction.action==='rename'?<><TextInput accessibilityLabel={accountMessage('lvFileName','File name')} value={thumbnailName} onChangeText={setThumbnailName} maxLength={160} style={{color:colors.ink,borderColor:colors.line,borderWidth:1,borderRadius:8,padding:12}}/>{button(accountMessage('lvSave','Save'),()=>run(async()=>{await api('files/'+thumbnailAction.item.id,{name:thumbnailName.trim()},'PATCH');setThumbnailAction(null);await refreshFiles();}),busy||!thumbnailName.trim())}</>:
+              <NativeShareRecipients token={token} colors={colors} busy={busy} onChoose={id=>run(async()=>{
+                await api('files/shared',{file:thumbnailAction.item.id,friend:id});
+                setThumbnailAction(null);
+              },accountMessage('fiAccessGranted','Access granted.'))}/>}
           </ScrollView></SafeAreaView>
         </Modal>}
         {selectedPhoto&&slides.length>0&&fileNavigation.active&&active&&<NativePhotoViewer key={offline?'saved':'online'} downloads={downloadsAllowed?downloads:undefined}
@@ -1253,7 +1303,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             const track=downloads.track(item.id);
             if(track&&downloads.available(item))void exportNativeOfflineFile(track,token,new AbortController().signal).catch(report);
           }}
-          folder={folder} favoritesOnly={favoritesOnly} secure={!!files?.breadcrumbs.some(ancestor=>ancestor.secure)} refresh={refreshFiles}/>}
+          folder={folder} favoritesOnly={favoritesOnly} secure={!!files?.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)} refresh={refreshFiles}/>}
         {(offline&&!offlineViewer||!specializedLibrary)&&<View>{files?.files.filter(()=>!photoLibrary).map(item=><View key={item.id} style={undefined}>
           <View style={fileLine}>
             {offline?savedThumbnail(item):<Ionicons name="document-outline" size={20} color={colors.accent} accessible={false}/>}
@@ -1278,8 +1328,6 @@ export default function NativeSections({ section,token,account,colors,reload,exp
                 action.id==='download'?downloads.available(item)?'cloud-done-outline':'cloud-download-outline':actionIcons[action.id as keyof typeof actionIcons],action.onPress)}</View>)}
             </View>
           </View>
-          {sharing===item.id&&(friends.length?friends.map(friend=><View key={friend.id}>{button(accountMessage('fiShareWith','Share with @{name}').replace('{name}',friend.username),
-            ()=>run(async()=>{await api('files/shared',{file:item.id,friend:friend.id});setSharing('');},accountMessage('fiAccessGranted','Access granted.')))}</View>):paragraph(accountMessage('nfInviteFriend','Invite a friend from Friends.')))}
         </View>)}</View>}
         {!specializedLibrary&&transfers.rows.every(row=>row.folder!==folder)&&files&&!files.files.length&&!files.folders.length&&(folder||!files.appContainers?.some(app=>app.showInFiles))&&paragraph(accountMessage('fiFolderEmpty','This folder is empty.'))}
         </NativeFileDrop>
@@ -1606,13 +1654,13 @@ const styles=StyleSheet.create({
   mailContent:{width:'100%',maxWidth:680,alignSelf:'center'},
   composeHeader:{flexDirection:'row',alignItems:'center',gap:12},
   adminAction:{minHeight:44,flexDirection:'row',alignItems:'center',alignSelf:'flex-start',gap:7,borderWidth:1,borderRadius:10,paddingHorizontal:11,paddingVertical:7},
-  finderToolbar:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
+  photoCheck:{position:'absolute',top:5,right:5,borderRadius:5,overflow:'hidden'},
+  fileFavorite:{position:'absolute',bottom:5,left:5,padding:3,borderRadius:11,backgroundColor:'#101828ad',overflow:'hidden'},
   finderRow:{minHeight:52,flexDirection:'row',alignItems:'center',gap:7,borderTopWidth:1,paddingVertical:3},
   finderName:{flex:1,minWidth:0},
   finderInput:{minHeight:44,borderWidth:1,borderRadius:8,paddingHorizontal:8,fontSize:16},
   finderActions:{maxWidth:96,flexDirection:'row',flexWrap:'wrap',justifyContent:'flex-end',gap:2},
   fileToolbarButton:{width:44,height:44,alignItems:'center',justifyContent:'center'},
-  fileToolbarGroup:{flexDirection:'row',alignItems:'center',gap:4},
   fileAction:{width:44,height:44,borderRadius:11,alignItems:'center',justifyContent:'center'},
   card:{gap:14,padding:16,borderRadius:20},
   sectionStack:{gap:14},
@@ -1767,7 +1815,6 @@ function NativePhotoViewer({offline,thumbnail,downloads,standalone,items,selecte
   const [mediaTime,setMediaTime]=useState(0),[mediaDuration,setMediaDuration]=useState(0);
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[name,setName]=useState('');
   const [destinations,setDestinations]=useState<FolderDestination[]>([]),[target,setTarget]=useState<string|null>(folder);
-  const [people,setPeople]=useState<Friend[]>([]);
   useEffect(()=>{setDetails({});setAction(null);setError('');setMediaTime(0);setMediaDuration(0);},[selected]);
   const saved=offline?downloads?.track(selected):undefined;
   const dismiss=useRef(close);dismiss.current=close;
@@ -1785,9 +1832,9 @@ function NativePhotoViewer({offline,thumbnail,downloads,standalone,items,selecte
     if(dismiss)close();setAction(null);await refresh();
   }catch(e){setError(e instanceof Error?localizedProblem(e.message):accountMessage('nfActionFailed','Could not complete action.'));}finally{setBusy(false);}}
   function fetchDestinations(){setAction('move');setTarget(folder);void nativeRequest('files/destinations',token).then(result=>setDestinations(result.folders)).catch(e=>setError(localizedProblem(e.message)));}
-  function fetchFriends(){setAction('friend');setPeople([]);void nativeRequest('friends',token).then(result=>setPeople(result.friends)).catch(e=>setError(localizedProblem(e.message)));}
+
   return <Modal visible presentationStyle="fullScreen" supportedOrientations={['portrait','landscape']} onRequestClose={()=>action?setAction(null):immersive?setImmersive(false):close()}>
-    <StatusBar hidden={immersive&&action!=='edit'}/>
+    <StatusBar barStyle="light-content" hidden={immersive&&action!=='edit'}/>
     <SafeAreaView edges={action==='edit'?['top','bottom','left','right']:immersive?[]:['top','bottom','left','right']} style={{flex:1,backgroundColor:'#0b1220'}}>
       {action==='edit'?<MediaEditor id={item.id} token={token} duration={mediaDuration} video={isVideo(item.name)} busy={busy} onSave={edit=>void mutate({mediaEdit:edit})} onCancel={()=>setAction(null)} onExportFrame={time=>void mutate({mediaEdit:{kind:'frame',time} satisfies MediaEdit})}/>:<>
       {!immersive&&<View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:14,paddingVertical:landscape?4:8,gap:12}}>
@@ -1830,8 +1877,9 @@ function NativePhotoViewer({offline,thumbnail,downloads,standalone,items,selecte
         {offline?<View style={{width:48}}/>:control(accountMessage('fiDeletePhoto','Delete photo'),'trash-outline',()=>setAction('delete'),undefined,{danger:true})}
       </View></>}
       {action&&<View style={{position:'absolute',top:78,right:14,left:14,maxHeight:'70%',backgroundColor:'#202b3c',borderRadius:16,padding:12,borderWidth:1,borderColor:'#39465d'}}>
-        <ScrollView keyboardShouldPersistTaps="handled">
-        {action==='menu'?<>{downloads&&choice(downloads.available(item)?accountMessage('lvRemoveLocal','Remove local download'):accountMessage('lvKeepDownloaded','Keep downloaded'),'download-outline',()=>{setAction(null);void downloads.toggle(item);})}{(!isVideo(item.name)||mediaDuration>0)&&choice(accountMessage('fiEditMedia','Edit media'),'crop-outline',()=>setAction('edit'))}{isVideo(item.name)&&mediaDuration>0&&choice(accountMessage('fiExportFrame','Export current frame'),'image-outline',()=>void mutate({mediaEdit:{kind:'frame',time:mediaTime} satisfies MediaEdit}))}{!secure&&choice(accountMessage('fiShareWithFriend','Share with friend'),'person-add-outline',fetchFriends)}{choice(accountMessage('lvRename','Rename'),'pencil-outline',()=>{setName(item.name);setAction('rename');})}{choice(accountMessage('lvMove','Move'),'folder-open-outline',fetchDestinations)}{choice(accountMessage('naDelete','Delete'),'trash-outline',()=>setAction('delete'))}</>:
+        {action==='friend'&&choice(accountMessage('cancel','Cancel'),'close-outline',()=>setAction(null))}
+        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+        {action==='menu'?<>{downloads&&choice(downloads.available(item)?accountMessage('lvRemoveLocal','Remove local download'):accountMessage('lvKeepDownloaded','Keep downloaded'),'download-outline',()=>{setAction(null);void downloads.toggle(item);})}{(!isVideo(item.name)||mediaDuration>0)&&choice(accountMessage('fiEditMedia','Edit media'),'crop-outline',()=>setAction('edit'))}{isVideo(item.name)&&mediaDuration>0&&choice(accountMessage('fiExportFrame','Export current frame'),'image-outline',()=>void mutate({mediaEdit:{kind:'frame',time:mediaTime} satisfies MediaEdit}))}{!secure&&choice(accountMessage('fiShareWithFriend','Share with friend'),'person-add-outline',()=>setAction('friend'))}{choice(accountMessage('lvRename','Rename'),'pencil-outline',()=>{setName(item.name);setAction('rename');})}{choice(accountMessage('lvMove','Move'),'folder-open-outline',fetchDestinations)}{choice(accountMessage('naDelete','Delete'),'trash-outline',()=>setAction('delete'))}</>:
         action==='rename'?<><TextInput accessibilityLabel={accountMessage('lvFileName','File name')} value={name} onChangeText={setName} style={{color:'#edf3ff',borderWidth:1,borderColor:'#39465d',padding:10,borderRadius:8}}/>{choice(accountMessage('lvSave','Save'),'checkmark-outline',()=>{if(name.trim())void mutate({name:name.trim()});})}</>:
         action==='move'?<DestinationPicker
           colors={{
@@ -1850,12 +1898,9 @@ function NativePhotoViewer({offline,thumbnail,downloads,standalone,items,selecte
             {folder:destination},'PATCH',true
           )}
         />:
-        action==='friend'?people.length?people.map(person=><Pressable key={person.id} disabled={busy} accessibilityRole="button" onPress={()=>void mutate({friend:person.id},'friend')} style={{flexDirection:'row',alignItems:'center',gap:10,padding:12,minHeight:48,borderBottomWidth:1,borderColor:'#39465d'}}>
-          {person.avatar?<Image source={{uri:accountHost+person.avatar}} style={{width:28,height:28,borderRadius:14}}/>:<Ionicons name="person-circle-outline" size={28} color="#edf3ff"/>}
-          <Text style={{color:'#edf3ff',flex:1}}>@{person.username}</Text>
-        </Pressable>):<Text style={{color:'#edf3ff'}}>{accountMessage('fiNoFriends','No friends available.')}</Text>:
+        action==='friend'?<NativeShareRecipients token={token} busy={busy} onChoose={id=>void mutate({friend:id},'friend')}/>:
         <><Text style={{color:'#edf3ff',padding:12}}>{accountMessage('fiDeletePhotoConfirm','Delete this photo permanently?')}</Text>{choice(accountMessage('naDelete','Delete'),'trash-outline',()=>void mutate({},'DELETE',true))}</>}
-        {choice(accountMessage('cancel','Cancel'),'close-outline',()=>setAction(null))}
+        {action!=='friend'&&choice(accountMessage('cancel','Cancel'),'close-outline',()=>setAction(null))}
         </ScrollView>
       </View>}
       </>}
