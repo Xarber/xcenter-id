@@ -1,7 +1,8 @@
+import {notificationPath,savedNotifications} from './account-alerts.ts';
 import {accountMessage} from './account-locale.ts';
 import {mailQuery} from './offline-mail-index.ts';
 import {isPublicIcon} from './public-artwork.ts';
-const replaceableSections=['calendar','reminders','contacts','file-container-preferences','sign-in-groups'];
+const replaceableSections=['calendar','reminders','contacts','file-container-preferences','sign-in-groups',notificationPath];
 const readableSections=new Set([
   ...replaceableSections,'me','activity','support','tracked-items','devices','connected-apps','apps','data-grants','friends','friends/records',
   'files/shared','profile/visibility','username-change','mail/clients','mail/aliases','dav-accounts'
@@ -42,6 +43,7 @@ export function accountGroupSnapshot(result:unknown){
 }
 
 export function sanitizeDashboardRead(path:string,result:unknown){
+  if(path===notificationPath)return savedNotifications(result);
   if(path==='sign-in-groups')return accountGroupSnapshot(result);
   if(path==='calendar'||path==='reminders'||path==='contacts'){
     const {items}=(result??{}) as {items?:unknown[]};

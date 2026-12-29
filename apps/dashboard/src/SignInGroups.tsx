@@ -67,7 +67,8 @@ export default function SignInGroups({developer,token,apps,colors,owner}:Pick<Gr
           <Text style={[bold,{flex:1}]}>{group.name}</Text><Ionicons accessible={false} name="chevron-forward" size={18} color={colors.muted}/>
         </Pressable>:<View style={styles.row}>
           <View style={{flex:1}}><Text style={bold}>{group.name}</Text>{!!group.developer&&<Text style={muted}>{group.developer}</Text>}</View>
-          <Switch accessibilityLabel={group.name} value={!!group.enabled} disabled={g.readOnly} onValueChange={value=>void g.change(group.id,value)}/>
+          <Switch accessibilityLabel={group.name} value={!!group.enabled} accessibilityState={{disabled:g.readOnly}}
+            disabled={g.readOnly} onValueChange={value=>void g.change(group.id,value)}/>
         </View>}
         {icons.length?<GroupIcons apps={icons} colors={colors}/>:<Text style={muted}>{t('sgNoMembers','No apps yet')}</Text>}
       </View>;

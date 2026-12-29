@@ -34,7 +34,9 @@ try{
   const setup=performance.now()-start;
   const url=new URL('https://sample.invalid/account/tracked-items');
   const results={};
-  for(const name of ['quota','list']){
+  for(const name of ['quota','list','notifications']){
+    const target=new URL(url);
+    if(name==='notifications')target.searchParams.set('view','notifications');
     const durations=[];
     for(let i=0;i<burst;i++){
       const before=performance.now();
@@ -43,9 +45,15 @@ try{
         assert.equal(rows.length,1);
         assert.equal(rows[0].bytes,used);
       }else{
-        const result=await tracking.handle({method:'GET',headers:{}},url,(code,value)=>{assert.equal(code,200);return value;});
-        assert.equal(result.items.length,items.length);
-        for(const row of result.items)assert.equal(row.revision,readings);
+        const result=await tracking.handle({method:'GET',headers:{}},target,(code,value)=>{assert.equal(code,200);return value;});
+        if(name==='list'){
+          assert.equal(result.items.length,items.length);
+          for(const row of result.items)assert.equal(row.revision,readings);
+        }else{
+          assert.deepEqual(result.preferences,{friends:false,apps:false});
+          assert.equal(result.items,undefined);
+        }
+        if(!i)results[name+'Bytes']=Buffer.byteLength(JSON.stringify(result));
       }
       durations.push(performance.now()-before);
     }

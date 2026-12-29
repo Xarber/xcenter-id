@@ -10,6 +10,8 @@ import {flushEdits} from './pending-edits';
 import {offlineEditsSynced} from './offline-edit-events';
 import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
 import TrackedItems from './TrackedItems';
+import AccountNotifications from './AccountNotifications';
+import {notificationPath} from './account-alerts';
 import DirectoryPage from './DirectoryPage';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import OfflineMusicHome from './OfflineMusicHome';
@@ -69,7 +71,7 @@ import {
   dismissActiveTabRoute,
   type NativeDetail,type NativeRoute,type PrimaryTab
 } from './native-navigation';
-import { AccountRequestError, setNativeOfflineSession, accountHost, cleanupNativePasskeys, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
+import { AccountRequestError, setNativeOfflineSession, previewNativeDashboardRead, accountHost, cleanupNativePasskeys, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
 import type {Account} from './web-account';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
@@ -920,7 +922,10 @@ function NativeAccount() {
             <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
               <SignInGroups owner={account.id} key={'groups-'+generation} token={token} colors={colors}/>
             </View>
-            <TrackedItems key={`alerts-${generation}`} settings offline={!!offline} accountHost={accountHost} request={(path,data)=>nativeRequest(path,token,data)} colors={colors}/>
+            {account.id&&<AccountNotifications key={`alerts-${generation}`} offline={!!offline} owner={account.id}
+              accountHost={accountHost} colors={colors}
+              request={(path,data,signal)=>nativeRequest(path,token,data,undefined,signal)}
+              preview={paint=>previewNativeDashboardRead(token,notificationPath,paint)}/>}
             <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
               <ContainerPreferences token={token} colors={colors}/>
             </View>

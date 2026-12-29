@@ -75,3 +75,9 @@ A derived SQLite row per owner, item ID and source app counts readings and their
 The projection supplies candidate IDs only. The reader fetches the latest original row using the owner, item and revision index, checks the current source app against the caller's grants, and authenticates the payload before returning it. No locations or plaintext are copied into the index. Polling seeks the last revision of each subscribed item. The 50-reading history pages and all SDK responses are unchanged.
 
 Run `node services/api/scripts/measure-tracked-history.mjs` to time quota and list requests for eight synthetic items and 50,000 readings. On an isolated, opened database copy, `node services/api/check-app-storage.mjs /path/to/copy/app-data.sqlite` compares the derived rows to original records in both directions. The read-only, pre-migration check accepts a completely absent old projection but rejects a partial one.
+
+### Account switches and saved settings
+
+Opening Settings reads `GET /account/tracked-items?view=notifications` once for the signed-in account. The server returns its owner ID, two explicit booleans in `preferences` (`friends` and `apps`) and the current public push key. A change posts `{owner, action:"account-alert", kind, enabled}` to that same view with the usual dashboard write checks. The response is the updated pair of switches. This route does not mark events as delivered. Normal map visits, notifications and generic app access keep their existing routes.
+
+A previous provider can return the full listing. Only a live response may supply its enabled event kinds. The saved Settings snapshot contains the owner and the two booleans only. Opening Settings never needs to retrieve friends, locations, notification counts or history from a current server. Until a fresh read succeeds, switches stay read-only. Missing values offer a retry when connected.

@@ -10136,3 +10136,5 @@ The paired dashboard and API for AUTHN-382/383 deployed on 28 December at d7e2db
 29 December 2026 · AUTHN-335 / 346 / 384. Refined the native Files toolbar, protected selections and on-demand sharing. Tested a 403-photo album with 200 simulated recipients and two offline photos on an iOS 18.6 simulator. [Evidence](reports/queue-2026-12-29.md#files-and-sharing--authn-335-346-and-384).
 
 29 December 2026 · AUTHN-335 / 346 / 384. `bb65cab` indexes saved-copy listings and `1dfab93` fixes container preferences. Verified simulator paging and cache limits in [the active report](reports/queue-2026-12-29.md). Follow up on offline reminder availability in temporary WebKit storage.
+
+29 December 2026 · AUTHN-343 / 346 / 350 / 354 / 384. `a04b23e` limits thumbnail reads, `70bf7ff` restores reminders during a busy first visit and `eff28f3` groups Settings. Dedicated account notification reads, saved preferences and offline switch feedback passed the [simulator and browser checks](reports/queue-2026-12-29.md). Physical delivery remains unverified.

@@ -63,6 +63,11 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
   const summary=trackingUsage(db);
   const push=itemPush(db,key);
   const q=sql=>db.prepare(sql);
+  function setAccountAlert(owner,kind,enabled){
+    check(['friends','apps'].includes(kind)&&typeof enabled==='boolean');
+    if(enabled)q('INSERT OR IGNORE INTO account_alerts VALUES(?,?,0)').run(owner,kind);
+    else q('DELETE FROM account_alerts WHERE owner=? AND kind=?').run(owner,kind);
+  }
   const secret=hkdfSync('sha256',key,'','xid.tracking.v1',32);
   const aad=r=>Buffer.from(JSON.stringify([r.owner,r.client,r.item,r.revision]));
   function decode(row){
@@ -142,6 +147,20 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
       check(principal?.owner,401,'Sign in again.');
       if(first&&write)check(accounts.allowsMutation(req)&&req.headers['x-authnjs-request']==='account-consent',403);
       const {owner,scopes}=principal,actor=first?dashboard:principal.client;
+      if(first&&write&&['poll-ticket','subscribe'].includes(input.action)&&input.owner!==undefined)
+        check(input.owner===owner,403,'Sign in again.');
+      // Settings needs only the account's two enabled channels. Never open
+      // readings, friend locations, notification receipts or app metadata here.
+      if(url.searchParams.get('view')==='notifications'){
+        check(first,403);
+        if(write){
+          check(input.owner===owner,403,'Sign in again.');
+          check(input.action==='account-alert'&&input.pending===undefined);
+          setAccountAlert(owner,input.kind,input.enabled);
+        }
+        const enabled=new Set(q('SELECT kind FROM account_alerts WHERE owner=?').all(owner).map(row=>row.kind));
+        return answer(200,{owner,preferences:{friends:enabled.has('friends'),apps:enabled.has('apps')},pushKey:push.publicKey});
+      }
       const active=client=>client===dashboard||linked(owner,client);
       const can=(client,edit=false)=>{
         if(first)return true;
@@ -194,9 +213,7 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
           check(Number.isSafeInteger(input.pending));
           q('UPDATE account_alerts SET pending=0 WHERE owner=? AND kind=? AND pending=?').run(owner,input.kind,input.pending);
         }else{
-          check(typeof input.enabled==='boolean');
-          if(input.enabled)q('INSERT OR IGNORE INTO account_alerts VALUES(?,?,0)').run(owner,input.kind);
-          else q('DELETE FROM account_alerts WHERE owner=? AND kind=?').run(owner,input.kind);
+          setAccountAlert(owner,input.kind,input.enabled);
         }
         return answer(200,{ok:true});
       }

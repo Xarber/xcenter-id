@@ -18,7 +18,8 @@ export default function ContainerPreferences({developer=false,token,colors}:Prop
       </View>
       {preference.pending&&<ActivityIndicator color={colors.muted} accessibilityLabel={accountMessage('refreshing','Refreshing…')}/>}
       {preference.value!==undefined&&<Switch accessibilityLabel={preference.title} accessibilityHint={preference.hint}
-        value={preference.value} disabled={preference.disabled} onValueChange={enabled=>void preference.change(enabled)}/>}
+        value={preference.value} accessibilityState={{disabled:preference.disabled}} disabled={preference.disabled}
+        onValueChange={enabled=>void preference.change(enabled)}/>}
     </View>
     {preference.error&&<>
       <Text accessibilityRole="alert" style={{color:colors.ink}}>{preference.error}</Text>

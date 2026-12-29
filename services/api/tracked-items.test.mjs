@@ -48,9 +48,28 @@ test('tracking checks each grant, owner, history, sharing and unlink',async t=>{
   await call('alice',{action:'alerts',id,low:false,mode:'once'});
   assert.deepEqual(await poll(),{pending:false});
   await call('alice',{action:'account-alert',kind:'friends',enabled:true});
+  const view='?view=notifications';
+  const values=await call('alice',undefined,view);
+  assert.deepEqual(Object.keys(values).sort(),['owner','preferences','pushKey']);
+  assert.deepEqual(values.preferences,{friends:true,apps:false});
+  assert.equal(values.owner,'alice');
+  assert.ok(values.pushKey);
+  assert.deepEqual((await call('bob',undefined,view)).preferences,{friends:false,apps:false});
+  await call('a',undefined,view,403);
+  await call('alice',{action:'account-alert',kind:'friends',enabled:false,owner:'bob'},view,403);
+  for(const action of ['subscribe','poll-ticket']){
+    await call('alice',{action,owner:'bob'},'',403);
+  }
+  await call('alice',{action:'account-alert',kind:'friends',enabled:false},view,403);
+  await call('alice',{action:'account-alert',kind:'friends',pending:1,owner:'alice'},view,422);
+  await call('alice',{action:'remove',id,owner:'alice'},view,422);
+  const updatePreference=enabled=>call('alice',{action:'account-alert',kind:'apps',enabled,owner:'alice'},view);
+  assert.deepEqual((await updatePreference(true)).preferences,{friends:true,apps:true});
+  assert.deepEqual((await updatePreference(false)).preferences,{friends:true,apps:false});
   data.notifyAccount('alice','apps');
   assert.deepEqual(await poll(),{pending:false});
   data.notifyAccount('alice','friends');
+  assert.deepEqual(await call('alice',undefined,view),values);
   assert.deepEqual(await poll(),{pending:true});
   await call('a',{...update,revision:3});
   await call('alice',{action:'alerts',id,low:true,mode:'once',lowOnly:true});

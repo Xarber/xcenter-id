@@ -39,6 +39,7 @@ async function exercise(windowless,version){
     apps:[{name:'Compass',iconUrl},{name:'Map',iconUrl:null}]};
   let groupChanges=0;
   let releasePreferences,preferenceChanges=0,preferenceLoads=0;
+  let notificationChanges=0,notificationReads=0;
   let online=!sessionStorage.getItem('cold'),blocked=0,probes=0;
   Object.defineProperty(navigator,'onLine',{get:()=>online});
   const transport=window.fetch.bind(window);
@@ -57,6 +58,14 @@ async function exercise(windowless,version){
     if(target.pathname==='/account/mail/send'){errors.push('Unexpected delivery attempt');throw Error('Delivery disabled');}
     if(!online){blocked++;throw Error('offline');}
     const path=target.pathname.slice(9);
+    if(path==='tracked-items'&&target.search==='?view=notifications'){
+      if(options.method==='POST'){
+        const change=JSON.parse(options.body);
+        if(change.owner!==owner||change.kind!=='friends'||change.enabled!==false||
+          change.action!=='account-alert'||++notificationChanges!==1)throw Error('Incorrect notification preference');
+      }else notificationReads++;
+      return Response.json({owner,preferences:{friends:!notificationChanges,apps:true}});
+    }
     if(path==='dav-accounts')return Response.json({entries:[{
       id:owner,kind:'caldav',component:'VTODO',label:'Reminders',enabled:true
     }]});
@@ -214,6 +223,16 @@ async function exercise(windowless,version){
         if(!online&&get('.xc-main textarea'))throw Error('offline support mutation');
       }
       if(path==='/settings'){
+        const channel=label=>get('input[aria-label="'+label+'"]')||get('[aria-label="'+label+'"] input');
+        const friend=()=>channel('Friend requests');
+        const apps=()=>channel('Connected app changes');
+        const control=await wait('notification settings',()=>friend()?.disabled===!online&&apps()&&friend());
+        if(control.checked!==online||!apps().checked||apps().disabled!==!online||notificationReads!==1)
+          throw Error('Incorrect notification state');
+        if(online){
+          control.click();
+          await wait('saved notification preference',()=>notificationChanges===1&&friend()?.disabled===false&&!friend().checked);
+        }
         const disclosure=await wait('collection access row',()=>[...document.querySelectorAll('.xc-main button')].find(el=>el.textContent==='App access'));
         if(online){
           disclosure.click();

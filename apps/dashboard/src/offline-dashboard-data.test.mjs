@@ -78,3 +78,23 @@ test('permission pages cache display fields for the selected app without tickets
     assert.equal(canCacheDashboardRead(path+'&account=anyone'),false);
   }
 });
+
+import {notificationPath,notificationState} from './account-alerts.ts';
+test('notification settings retain only owner and switches and reject mixed sessions',()=>{
+  const flags={friends:true,apps:false};
+  const data={owner:'owner',preferences:{...flags,extra:'private'},pushKey:'delivery',events:[{kind:'apps',pending:1}],items:[{location:'private'}]};
+  const saved=sanitizeDashboardRead(notificationPath,data);
+  assert.deepEqual(saved,{owner:'owner',preferences:flags});
+  assert.equal(canCacheDashboardRead(notificationPath+'&id=extra'),false);
+  assert.equal(canCacheDashboardRead(notificationPath),true);
+  assert.equal(notificationState(data,'other',true),null);
+  assert.equal(notificationState(saved,'other',false),null);
+  assert.deepEqual(notificationState(saved,'owner',false),{...flags,pushKey:''});
+  assert.deepEqual(notificationState(data,'owner',true),{...flags,pushKey:'delivery'});
+  assert.equal(sanitizeDashboardRead(notificationPath,{owner:'owner',preferences:{friends:true}}),null);
+  assert.equal(sanitizeDashboardRead(notificationPath,{preferences:flags}),null);
+  const old={items:[],events:[{kind:'apps',pending:1}]};
+  assert.deepEqual(notificationState(old,'owner',true),{friends:false,apps:true,pushKey:''});
+  assert.equal(notificationState(old,'owner',false),null);
+  assert.equal(sanitizeDashboardRead(notificationPath,old),null);
+});

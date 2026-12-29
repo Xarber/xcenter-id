@@ -1,6 +1,8 @@
 import SignInGroups from './SignInGroups.web';
 import {identityDomain} from './service-domains.ts';
 import TrackedItems from './TrackedItems';
+import AccountNotifications from './AccountNotifications';
+import {notificationPath} from './account-alerts';
 import {flush} from './pending-uploads';
 import {syncMailboxDrafts} from './pending-mail';
 import {flushReminders} from './pending-reminders';
@@ -80,7 +82,7 @@ import MailPage from './MailPage.web';
 import { AdminPage, ConnectedApps, DevicesPage, FilesPage } from './AccountSections.web';
 import PermissionsPage from './PermissionsPage.web';
 import ProfilePage from './ProfilePage.web';
-import { api, AccountApiError, webOffline, setServiceUnavailable, type Account } from './web-account';
+import { api, AccountApiError, previewDashboardReads, webOffline, setServiceUnavailable, type Account } from './web-account';
 import { sample } from './sample';
 import './account-web.css';
 
@@ -1219,7 +1221,12 @@ function AccountWebApp(){
     {sampleMode&&<div className="xc-sample"><span className="xc-pill">{accountMessage('uiSampleData',"Sample data")}</span><h2>{accountMessage('uiSampleDashboard',"Sample dashboard")}</h2>
       {Object.entries(sample).map(([section,items])=><div key={section}><h3>{section}</h3>{items.map(item=><p key={item.id}>{item.title} · {item.detail}</p>)}</div>)}</div>}
   </section>;
-  else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><SignInGroups owner={account.id} key={'groups-'+account.id}/><TrackedItems settings key={account.id} offline={!!offline} request={api} colors={{ink:'var(--ink)',muted:'var(--muted)',line:'var(--line)',accent:'#4167c4'}}/>{account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings offline={!!offline} key={(account.id??account.profile?.username)+':'+!!offline}/><section className="xc-card xc-pad">
+  else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><SignInGroups owner={account.id} key={'groups-'+account.id}/>
+    {account.id&&<AccountNotifications key={'alerts-'+account.id} owner={account.id} offline={!!offline}
+      request={(path,data,signal)=>api(path,data,undefined,signal)}
+      preview={paint=>previewDashboardReads([notificationPath],([snapshot])=>paint(snapshot),account.id)}
+      colors={{ink:'var(--ink)',muted:'var(--muted)',line:'var(--line)',accent:'var(--accent, #4167c4)'}}/>}
+    {account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings offline={!!offline} key={(account.id??account.profile?.username)+':'+!!offline}/><section className="xc-card xc-pad">
     <div className="xc-list-row xc-first-setting"><span>{accountMessage('shInternetAccounts','Internet Accounts')}</span><a className="xc-button xc-secondary" href="/mail-clients">{accountMessage('shManageInternet','Manage Internet Accounts')}</a></div>
     {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>{accountMessage('shDesktopSettings','Desktop settings')}</strong><p>{accountMessage('shDesktopHelp','Finder access, background operation and launch at login.')}</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">{accountMessage('shOpenDesktop','Open desktop settings')}</a></div>}
     {!isDesktopDashboard&&<div className="xc-list-row">
