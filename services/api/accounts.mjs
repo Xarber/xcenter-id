@@ -12,7 +12,7 @@ import {CredentialWorkBusy} from './internet-credential-work.mjs';
 import { emailDirectory,initializeEmailDirectory,installEmailGuards } from './email-directory.mjs';
 import { openInboundVerification } from './inbound-verification.mjs';
 import { openEmailSignIn } from './email-signin.mjs';
-import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
+import {adminProfileSearch} from './admin-profile-search.mjs';
 import {minuteBudget,requestAddress} from './request-budget.mjs';
 import {deviceCodePattern,deviceCookie,openNativeDeviceHandoff} from './native-device.mjs';
 import { openNativeSession } from './native-session.mjs';
@@ -1359,29 +1359,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     ownerForUsername:username=>usernameOwner.get(username)?.owner,
     username: (owner) => readUsername.get(owner)?.username,
     allowsMutation,
-    async *searchAdminUsers(query,aborted){
-      const scan=q(`SELECT p.owner,p.username,p.given_name AS givenName,p.surname FROM identity_profiles p
-        WHERE p.username>? AND NOT EXISTS (SELECT 1 FROM account_restrictions r WHERE r.owner=p.owner AND r.status='deleted')
-        ORDER BY p.username LIMIT 128`);
-      let cursor='';
-      do{
-        let count=0,bytes=0;
-        const found=[];
-        for(const row of scan.iterate(cursor)){
-          const person=readProfileEnvelope(profileKey,row.owner,row.username,row.givenName)??row;
-          const name=[person.givenName,person.surname].filter(Boolean).join(' ');
-          if(matchAdminQuery(query,row.username,'@'+row.username,name)){
-            found.push({id:row.username,title:name||'@'+row.username,description:'@'+row.username,username:row.username});
-          }
-          cursor=row.username;
-          count++;
-          bytes+=row.givenName.length;
-          if(bytes>=512*1024)break;
-        }
-        yield* found;
-        if(count<128&&bytes<512*1024)return;
-      }while(await nextSearchBatch(aborted));
-    },
+    searchAdminUserPage:adminProfileSearch(db,row=>
+      readProfileEnvelope(profileKey,row.owner,row.username,row.givenName)??row),
     searchAdminUsernameChanges(query,aborted=()=>false){
       return changes.search(query,aborted,now());
     },

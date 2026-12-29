@@ -113,3 +113,5 @@ Next run the configured quality workflow for the newer testing head or use an ex
 **AUTHN-343 / 346 / 350 / 354 / 384 · Settings.** `eff28f3` groups mobile preferences. [Notification settings](reports/queue-2026-12-29.md#account-notifications--authn-346--350--384) changed and reopened offline on Chrome, macOS WebKit and the iOS simulator. Live push delivery remains a separate device check. Next measure administrator directory searches with 100,000 profiles and concurrent dashboard reads.
 
 **AUTHN-342 / 354 / 363 / 367 / 384 · Implemented on testing.** [Simulator evidence](reports/queue-2026-12-29.md#calendar-and-contacts-on-ios) covers note entry, rotation, compact date and time pickers, event duration, contact navigation and cancel. Check installed devices, external sync and large address books next.
+
+**AUTHN-178 / 384 · Implemented on testing.** [100,000-profile search](reports/queue-2026-12-29.md#large-administrator-searches) completed with concurrent device reads. Broad matches avoided nearly all profile openings. Display-name latency remains load-dependent.

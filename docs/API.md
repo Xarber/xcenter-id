@@ -68,6 +68,8 @@ The signed-in browser can start a second login or signup by including `addAccoun
 
 Grouped administrator search keeps the requested page and a fallback last page while counting matches. It yields between directory, app and support batches so unrelated requests can run. A revoked, replaced or expired administrator session discards the results. Counts reflect a live directory that can change between batches. Refresh before acting on changes. Each administrative write still checks access independently.
 
+User search matches usernames, handles and display names. For a username match the service counts the result without reading the encrypted profile into JavaScript. Other rows still need the display name for matching. Only the account ID and username are kept for each candidate on the requested or final page. Before returning a title the server checks that both still identify the same visible profile. It omits a changed row that no longer matches. It never maintains a persistent or shared plain-text search index. The scanner releases SQLite cursors before yielding, with limits on rows, envelope bytes and elapsed processing time. These limits apply to work per batch, not total directory size.
+
 ## Administrator capacity and sign-in choices
 
 See [Storage defaults](STORAGE_DEFAULTS.md) for role and confirmation requirements, cohort behavior and reset operations. The two policy endpoints are first-party administrator APIs. Username sign-in and mail-code settings are described in [Identity](IDENTITY.md#username-sign-in-and-email-codes). Third-party apps use registered OAuth instead of collecting passkeys or email codes.
