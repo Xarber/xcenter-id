@@ -40,10 +40,14 @@ export function summaryPlan(releases:readonly SummaryRelease[],locale=accountLoc
     let notes='';
     let count=0;
     const chunks=changes.flatMap(item=>splitNote(item,1400));
+    // Give detailed feature rows room in the model's short answer. Pair them,
+    // keeping a final three together instead of leaving a single short fix.
+    const detailed=chunks.length>=4&&release.features.length>=2;
     for(const [index,change] of chunks.entries()){
-      // Prefer 3+2 to 4+1. A lone short fix is especially likely to be
+      // Prefer a balanced split. A lone short fix is especially likely to be
       // repeated verbatim. Keep a full-size first chunk out of an empty part.
-      const balance=count===3&&chunks.length-index===2;
+      const remaining=chunks.length-index;
+      const balance=detailed ? count===2&&remaining>=2 : count===3&&remaining===2;
       if(count&&(count===4||balance||notes.length+1+change.length>1400)){
         parts.push({version:release.version,notes});
         count=0;

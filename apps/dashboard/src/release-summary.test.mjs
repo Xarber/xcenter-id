@@ -50,6 +50,18 @@ test('exact boundaries never generate blank prompts and five changes share two g
   assert.deepEqual(partsFor(['a','b','c','d','e','f','g','h','i']),['a\nb\nc\nd','e\nf\ng','h\ni']);
 });
 
+test('detailed updates give the local model paired changes without separating the final fix',()=>{
+  const recent=history.filter(row=>['1.17.0','1.16.0','1.15.2'].includes(row.version));
+  const {parts}=summaryPlan(recent,'en');
+  assert.equal(parts.length,6);
+  assert.deepEqual(parts.map(p=>p.version),recent.flatMap(row=>[row.version,row.version]));
+  assert.ok(parts.every(p=>p.notes.split('\n').length===2));
+  assert.match(parts[2].notes,/more of each subject/);
+  assert.match(parts[4].notes,/reminders above/);
+  const five={...recent[0],fixes:[...recent[0].fixes,'One other fix.']};
+  assert.deepEqual(summaryPlan([five],'en').parts.map(p=>p.notes.split('\n').length),[2,3]);
+});
+
 test('the real release archive preserves features, details, fixes and order across a long gap',()=>{
   const included=history.filter(row=>!row.legacy);
   const {parts}=summaryPlan(included,'en');
