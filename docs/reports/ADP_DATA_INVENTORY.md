@@ -263,3 +263,7 @@ Rehearsed the copy on the 27 December 10:51 UTC appliance backup from `da95531`.
 ## 29 December · Username request details
 
 Finding 7 is narrower on new and separately staged stores. The proposed and previous names in a pending request are [encrypted together](../ADVANCED_DATA_PROTECTION.md#pending-username-changes). Login and retired-handle indexes remain readable. Expiry and confirmation fields participate in authentication. Synthetic staged copies and tamper tests are recorded in the [queue report](queue-2026-12-29.md). The live database has not been converted.
+
+## 29 December · Old music matches
+
+Finding 4 now has a [copy-only upgrade](../ADVANCED_DATA_PROTECTION.md#older-audio-lookups-on-a-separate-copy) for historical imported lyrics. The existing per-file keyed lookup preserves recognition inside the same account. Authorized file metadata, audio bytes and lyric content stay unchanged. No production rows were inspected or changed for this task.

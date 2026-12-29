@@ -10146,3 +10146,5 @@ The paired dashboard and API for AUTHN-382/383 deployed on 28 December at d7e2db
 29 December 2026 · AUTHN-342 / 354 / 363 / 384 · The hosted book checks all choices for duplicate UIDs. The editor can resolve links without fetching a second contact list. The [directory and picker checks](reports/queue-2026-12-29.md#private-friend-links) passed in Chrome and the API suites. The initial isolated simulator retry stopped during launch under load.
 
 29 December 2026 · AUTHN-342 / 346 / 354 / 363 / 384 · Links from 1949cc9 exercised both ways with synthetic iOS data. Friends now pages active controls, searches every page, distinguishes missing data from empty lists and offers retry. 280 dashboard tests, type checking, localization, Chrome and simulator checks recorded in [the report](reports/queue-2026-12-29.md#friends-under-partial-load). Physical contacts and external sync remain open.
+
+29 December 2026 · AUTHN-178 / 348 / 384 · Added offline staging of existing imported lyrics lookups, preserving payloads and public metadata. [37 related checks passed](reports/queue-2026-12-29.md#historical-audio-lookups). No production data was changed.
