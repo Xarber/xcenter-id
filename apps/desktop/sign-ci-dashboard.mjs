@@ -52,7 +52,7 @@ const revision=process.env.GITHUB_SHA;
 assert.match(revision,/^[a-f0-9]{40}$/);
 
 const sequence=ciReleaseSequence(
-  process.env.GITHUB_RUN_NUMBER,
+  production?process.env.GITHUB_RUN_NUMBER:process.env.XID_PREVIEW_ORDER,
   process.env.GITHUB_RUN_ATTEMPT,
   production
 );

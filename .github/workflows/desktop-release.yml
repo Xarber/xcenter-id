@@ -180,6 +180,9 @@ jobs:
     needs: export-dashboard
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testing'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
 
     environment: dashboard-signing
 
@@ -197,8 +200,16 @@ jobs:
           name: X-Center-ID-unsigned-dashboard-${{ github.sha }}
           path: ${{ runner.temp }}/xid-dashboard-export
 
+      - name: Order previews across both dispatch workflows
+        id: preview
+        if: github.ref == 'refs/heads/testing'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/desktop-preview-order.mjs >> "$GITHUB_OUTPUT"
+
       - name: Sign canonical dashboard
         env:
+          XID_PREVIEW_ORDER: ${{ steps.preview.outputs.order }}
           XID_SIGNING_KEY: ${{ secrets.AUTHNJS_DESKTOP_DASHBOARD_SIGNING_KEY }}
         run: |
           set -euo pipefail
