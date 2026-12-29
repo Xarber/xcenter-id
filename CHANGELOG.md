@@ -3,6 +3,20 @@
 This archive covers the original service and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.18.0 · 2026-12-29
+
+Development
+
+### Accounts and files on the go
+
+- **Switch accounts offline**. Open a saved account while its session is valid, even without a connection.
+- **Find a friend’s contact**. Search your whole X-Center address book when linking a friend to a contact.
+- **Browse large albums**. Photos load faster as you scroll and stay in place when you rotate your phone.
+
+### Fixes & Improvements
+
+- Settings are easier to navigate. Calendar notes stay visible above the keyboard. Shared items open faster, and on-device summaries give more space to details from skipped updates.
+
 ## 1.17.0 · 2026-12-28
 
 Development

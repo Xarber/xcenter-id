@@ -1,4 +1,154 @@
 {
+  "1.18.0": {
+    "revision": "6733a858e27d4a5ed196f40eb7ac38f02097be62",
+    "commits": [
+      {
+        "id": "f860933321637ec4ebec149de52a858964a1c0a7",
+        "title": "chore(release): prepare X-Center ID 1.17.0 build 74 for testing",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "0355d9af56648df36ad98f12c44b1f752440f084",
+        "title": "docs(sdk): pin installation examples to the reviewed sign-in group SDK",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/SIGN_IN_GROUPS.md."
+      },
+      {
+        "id": "be403a808adabfa59ef275fff992d2b54c7903bc",
+        "title": "feat(identity): apply eligible group accounts without leaving the app",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "d7e2db7b726446e9834a02a721f949d7461b2f4b",
+        "title": "docs(sdk): distinguish Link app from in-place account sign-in across adapters",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/API.md, docs/INDEX.md, docs/SECURITY.md, docs/SIGN_IN_GROUPS.md and 3 more."
+      },
+      {
+        "id": "169563d46aae751c0ecfff911053a4823ed2f7d3",
+        "title": "docs(release): record verified shared sign-in cutover and resume the queue",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "72eb4b2d749fb8d67d4c95c325585c48dad1400a",
+        "title": "feat(accounts): protect rename requests and bound administrator search work",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/reports, services/api."
+      },
+      {
+        "id": "c02ceba8d12e647ca8160a8e933f4d3adb597fbe",
+        "title": "feat(dashboard): keep shared sign-in settings readable offline",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/OFFLINE_MUSIC.md, docs/SIGN_IN_GROUPS.md, docs/TASKS_ARCHIVE.md and 2 more."
+      },
+      {
+        "id": "b7f83a9df80df831de325d053c598e12425298f9",
+        "title": "fix(calendar): reopen the current offline event when local edits finish loading",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TESTING.md, docs/reports."
+      },
+      {
+        "id": "a14f59e73a332a5639973b520217a5c701915d6c",
+        "title": "fix(mobile): keep localized sign-in controls above the keyboard",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md, docs/reports, packages/expo."
+      },
+      {
+        "id": "a16f4ef292da0058c7c0c934b7c178ed2673263e",
+        "title": "fix(files): simplify mobile selection and load share recipients on demand",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "bb65cab9615ac6312fd74731d97b4b7ceb470409",
+        "title": "perf(files): index saved copies by folder and reconcile refreshes after edits",
+        "detail": "Changed areas: apps/dashboard, docs/APP_CONTAINER_FILES.md, docs/reports."
+      },
+      {
+        "id": "1dfab93ad8e2ea0cd4681b6dbd3fc65c7f2b34a2",
+        "title": "fix(settings): distinguish saved folder preferences from pending reads",
+        "detail": "Changed areas: apps/dashboard, docs/TESTING.md, docs/reports."
+      },
+      {
+        "id": "a04b23eb8a8005d1767d6031b51f1b75ad55c850",
+        "title": "perf(photos): reuse album thumbnails and center deep filmstrip selections",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md, docs/reports."
+      },
+      {
+        "id": "70bf7ff5986b59ab7fc3043355aeb74f8e7e3bcf",
+        "title": "fix(calendar): load reminders without waiting on offline edits",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TESTING.md, docs/reports."
+      },
+      {
+        "id": "eff28f323b48141e8e55969dcb46c4266938d79b",
+        "title": "refactor(settings): group mobile actions and clarify calendar permissions",
+        "detail": "Changed areas: apps/dashboard, docs/DAV.md, docs/reports."
+      },
+      {
+        "id": "d212e5d90b923cb238516fc05946047a103cf4d2",
+        "title": "perf(settings): read account alerts independently of tracked items",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TRACKED_ITEMS.md, docs/reports, services/api."
+      },
+      {
+        "id": "f83f6a9309a0f41592d927b353279dc948a26b30",
+        "title": "fix(calendar): keep notes and native date controls visible while editing",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DAV.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "a1db7058bec82d7caa777a7e80032e6e1074b079",
+        "title": "perf(admin): open matched profiles only for the requested page",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/API.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md, docs/reports, services/api."
+      },
+      {
+        "id": "1949cc94309e978b355b83dd389e29b23de895d9",
+        "title": "perf(contacts): resolve friend links across the whole hosted book",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DAV.md, docs/TASKS_ARCHIVE.md, docs/reports, services/api."
+      },
+      {
+        "id": "5c01edc69be8ff98201034b66ccfbfd80f5fce59",
+        "title": "fix(friends): keep searchable pages usable when shared lists fail",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DAV.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "1e61817ce19db8d0567391c90339b3e1a4677dce",
+        "title": "feat(storage): stage private lookups for older audio matches",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/TASKS_ARCHIVE.md, docs/reports, services/api."
+      },
+      {
+        "id": "ee8a6bf731bfb55bfb5a93c881796e59a0e38f97",
+        "title": "feat(dav): preserve client revisions on protected database copies",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/TASKS_ARCHIVE.md, docs/reports, services/api."
+      },
+      {
+        "id": "661844bfb62322eac3da8bef4067b88caed28c5e",
+        "title": "perf(friends): read the current directory and avatar hints in one snapshot",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/FRIENDS.md, docs/TASKS_ARCHIVE.md, docs/reports, services/api."
+      },
+      {
+        "id": "e70cc91eb4255bc6e78f2ccea4bdad007933ccf0",
+        "title": "fix(offline): reopen eligible saved accounts within their device sessions",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/OFFLINE_MUSIC.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "099822458e7ee1754918d6030e854caba3674456",
+        "title": "fix(desktop): order signed previews across installer and web runs",
+        "detail": "Changed areas: .github/workflows, apps/desktop, docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/TASKS_ARCHIVE.md, docs/reports and 1 more."
+      },
+      {
+        "id": "145b890a263d287eddb5ad0c3d18d81bb69a5e15",
+        "title": "perf(sharing): resolve a selected friend by relationship ID",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/FRIENDS.md, docs/TASKS_ARCHIVE.md, docs/reports, services/api."
+      },
+      {
+        "id": "d68e8ffab4af6a8d91220f2ebe4abee23cc8dbb0",
+        "title": "perf(tracking): index incoming shares and reuse recipient details",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TRACKED_ITEMS.md, docs/reports, services/api."
+      },
+      {
+        "id": "1058feec2eef404babe51e2646a09e0f43041417",
+        "title": "fix(changelog): give detailed skipped releases shorter local prompts",
+        "detail": "Changed areas: apps/dashboard, docs/RELEASES.md."
+      },
+      {
+        "id": "6733a858e27d4a5ed196f40eb7ac38f02097be62",
+        "title": "docs(queue): checkpoint offline and capacity work at the weekly cutoff",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      }
+    ]
+  },
   "1.17.0": {
     "revision": "f57e28979217c755248f13aa921755c4dc2a0321",
     "commits": [

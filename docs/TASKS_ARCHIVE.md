@@ -10162,3 +10162,7 @@ The paired dashboard and API for AUTHN-382/383 deployed on 28 December at d7e2db
 29 December · AUTHN-350 / 353 / 375 / 384. Indexed incoming tracked shares, retained current relationship authorization and measured a 100,000-row background population. [Measurements and checks](reports/queue-2026-12-29.md#incoming-tracked-items).
 
 29 December 2026, 04:10 UTC · AUTHN-348 / 353 / 384 · Paused at 50% weekly remaining per user, reset 4 January 2027 at 23:38:38 UTC. Five-hour meter unavailable. Testing commits through `1058fee` include indexed incoming shares (`d68e8ff`) and smaller local AI prompts. [Results and next action](reports/queue-2026-12-29.md#weekly-checkpoint). Reconcile the local dashboard typecheck first. Production remains separate.
+
+## AUTHN-385 · 29 December 2026 · Pair build 75 with the web and API
+
+User requested the regular builds and production deployment, plus a local unsigned iOS device archive in iCloud Downloads/IPAs, then a stop. Use the connected development SSD for the local build. Refresh the outdated installed Expo component from its tracked source, check the locked install and matching metadata, verify signed web resources, rehearse restore with the candidate and prior API, confirm the served revision and keep one rollback. No platform promotion or new distribution channel.

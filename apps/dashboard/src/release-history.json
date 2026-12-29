@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.18.0",
+    "date": "2026-12-29",
+    "revision": "6733a858e27d4a5ed196f40eb7ac38f02097be62",
+    "title": "Accounts and files on the go",
+    "status": "Development",
+    "features": [
+      [
+        "key",
+        "Switch accounts offline",
+        "Open a saved account while its session is valid, even without a connection."
+      ],
+      [
+        "people",
+        "Find a friend’s contact",
+        "Search your whole X-Center address book when linking a friend to a contact."
+      ],
+      [
+        "storage",
+        "Browse large albums",
+        "Photos load faster as you scroll and stay in place when you rotate your phone."
+      ]
+    ],
+    "fixes": [
+      "Settings are easier to navigate. Calendar notes stay visible above the keyboard. Shared items open faster, and on-device summaries give more space to details from skipped updates."
+    ]
+  },
+  {
     "version": "1.17.0",
     "date": "2026-12-28",
     "revision": "f57e28979217c755248f13aa921755c4dc2a0321",
