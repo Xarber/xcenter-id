@@ -129,3 +129,5 @@ Next run the configured quality workflow for the newer testing head or use an ex
 **AUTHN-340 / 348 / 352 / 384 · Implemented, live parity pending.** [Installed Mac acceptance](reports/queue-2026-12-29.md#installed-mac-updates-and-ordering) reproduced two preview counters colliding in release order. Signed-offline launch, fallback and replay passed locally. Check a fresh canonical signature and repeat the live probe after the next paired release. Current stable desktop feed is 1.15.0, web is 1.17.0, and the two mobile preview runtime requests returned 204. Saved mobile account changes are in `e70cc91`.
 
 **AUTHN-342 / 350 / 363 / 375 / 384 · Implemented on testing.** [Recipient checks and timings](reports/queue-2026-12-29.md#choosing-one-recipient) cover file, record, contact and item operations. Preview ordering correction is in `0998224`.
+
+**AUTHN-350 / 353 / 375 / 384 · Implemented on testing.** [Incoming tracked items](reports/queue-2026-12-29.md#incoming-tracked-items) now use an index and a current sender lookup. Eight focused tests passed, including upgrade without rewriting relationships. Recipient resolution is in `145b890`.

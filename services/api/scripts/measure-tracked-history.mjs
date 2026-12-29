@@ -10,9 +10,11 @@ const owner=randomUUID(),key=randomBytes(32);
 const client='@dashboard';
 const secret=hkdfSync('sha256',key,'','xid.tracking.v1',32);
 const items=Array.from({length:8},()=>randomUUID());
-const readings=6250;
+const unrelated=process.argv.includes('--shared')?100000:0;
+const readings=unrelated?10:6250;
 const burst=32;
-const options={db,key,accounts:{current:()=>({owner}),linkGrants:()=>[]}};
+const options={db,key,accounts:{current:()=>({owner}),linkGrants:()=>[],username:()=>'Sample'},
+  friends:{list:()=>unrelated?[{id:'relationship',owner:'peer'}]:[]}};
 try{
   db.exec('CREATE TABLE tracked_history(owner TEXT,client TEXT,item TEXT,revision INTEGER,payload BLOB,PRIMARY KEY(owner,item,revision)) STRICT; BEGIN');
   const save=db.prepare('INSERT INTO tracked_history VALUES(?,?,?,?,?)');
@@ -32,6 +34,14 @@ try{
   const start=performance.now();
   const tracking=openTracking(options);
   const setup=performance.now()-start;
+  if(unrelated){
+    db.exec('BEGIN');
+    const share=db.prepare('INSERT INTO tracked_shares VALUES(?,?,?,?)');
+    for(let i=0;i<unrelated;i++){
+      share.run('sender'+Math.floor(i/10),'item'+i,'recipient'+Math.floor(i/20),'relation'+i);
+    }
+    db.exec('COMMIT');
+  }
   const url=new URL('https://sample.invalid/account/tracked-items');
   const results={};
   for(const name of ['quota','list','notifications']){
@@ -60,5 +70,5 @@ try{
     durations.sort((a,b)=>a-b);
     results[name]={totalMs:+durations.reduce((a,b)=>a+b).toFixed(2),p95Ms:+durations[Math.ceil(burst*.95)-1].toFixed(2)};
   }
-  console.log(JSON.stringify({readings:readings*items.length,burst,setupMs:+setup.toFixed(2),...results}));
+  console.log(JSON.stringify({readings:readings*items.length,unrelated,burst,setupMs:+setup.toFixed(2),...results}));
 }finally{db.close();}

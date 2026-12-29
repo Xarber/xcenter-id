@@ -58,6 +58,7 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
       PRIMARY KEY(owner,item)) STRICT;
     CREATE TABLE IF NOT EXISTS tracked_targets(owner TEXT,reader TEXT,target TEXT,mode TEXT,PRIMARY KEY(owner,reader,target)) STRICT;
     CREATE TABLE IF NOT EXISTS tracked_shares(owner TEXT,item TEXT,friend TEXT,relation TEXT,PRIMARY KEY(owner,item,friend)) STRICT;
+    CREATE INDEX IF NOT EXISTS tracked_share_recipient ON tracked_shares(friend);
     CREATE TABLE IF NOT EXISTS tracked_alerts(owner TEXT,item TEXT,low INTEGER,mode TEXT,until_ms INTEGER,left_count INTEGER,seen INTEGER,
       PRIMARY KEY(owner,item)) STRICT;
   `);
@@ -80,8 +81,12 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
   // The item photo changes independently of sensor readings. Never copy it
   // into every historical snapshot or include it in delegated API results.
   const photoKey=hkdfSync('sha256',key,'','xid.tracking.photo.v1',32);
+  const photoByItem=q('SELECT payload FROM tracked_photos WHERE owner=? AND item=?');
+  const alertByItem=q('SELECT low,mode,until_ms,left_count,seen FROM tracked_alerts WHERE owner=? AND item=?');
+  const sharesByItem=q('SELECT relation FROM tracked_shares WHERE owner=? AND item=?');
+  const incomingShares=q('SELECT owner,item,relation FROM tracked_shares WHERE friend=?');
   function photo(row){
-    const value=q('SELECT payload FROM tracked_photos WHERE owner=? AND item=?').get(row.owner,row.item);
+    const value=photoByItem.get(row.owner,row.item);
     if(!value)return undefined;
     const buf=Buffer.from(value.payload);
     const decipher=createDecipheriv('aes-256-gcm',photoKey,buf.subarray(0,12));
@@ -184,19 +189,23 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
           const item=decode(current);
           if(first){
             item.photo=photo(current);
-            item.alerts=q('SELECT low,mode,until_ms,left_count,seen FROM tracked_alerts WHERE owner=? AND item=?').get(owner,r.item);
-            item.sharedWith=q('SELECT relation FROM tracked_shares WHERE owner=? AND item=?').all(owner,r.item).map(v=>v.relation);
+            item.alerts=alertByItem.get(owner,r.item);
+            item.sharedWith=sharesByItem.all(owner,r.item).map(v=>v.relation);
           }
           items.push(item);
         }
         if(!first)return answer(200,{items});
-        const people=peers(owner);
-        for(const share of q('SELECT * FROM tracked_shares WHERE friend=?').all(owner)){
-          if(!people.some(p=>p.owner===share.owner&&p.id===share.relation))continue;
+        // Check the current relationship on every request. Re-adding the same
+        // person must never restore shares belonging to a previous friendship.
+        const people=peers(owner).map(p=>({...p,name:accounts.username(p.owner)}));
+        const senders=new Map(people.map(person=>[person.id,person]));
+        for(const share of senders.size?incomingShares.iterate(owner):[]){
+          const sender=senders.get(share.relation);
+          if(!sender||sender.owner!==share.owner)continue;
           const row=latest(share.owner,share.item);
           if(row){
             const {actor,client,...item}=decode(row);
-            items.push({...item,photo:photo(row),from:accounts.username(share.owner)});
+            items.push({...item,photo:photo(row),from:sender.name});
           }
         }
         const clients=[...new Set(accounts.linkGrants(owner).map(r=>r.client))].filter(active);
@@ -206,7 +215,7 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
           return {client,name:profile?.name??client,icon:profile?.iconUrl??undefined};
         }),
           grants:q('SELECT reader,target,mode FROM tracked_targets WHERE owner=?').all(owner),
-          friends:people.map(p=>({id:p.id,name:accounts.username(p.owner)}))});
+          friends:people.map(({id,name})=>({id,name}))});
       }
       if(first&&input.action==='account-alert'){
         check(['friends','apps'].includes(input.kind));

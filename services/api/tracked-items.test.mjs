@@ -3,15 +3,32 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {openApplicationData} from './application-data.mjs';
+import {DatabaseSync} from 'node:sqlite';
+import {openTracking} from './tracked-items.mjs';
+
+test('existing shares gain a recipient index without replacing or duplicating relationships',t=>{
+  const db=new DatabaseSync(':memory:');
+  t.after(()=>db.close());
+  db.exec(`CREATE TABLE tracked_shares(owner TEXT,item TEXT,friend TEXT,relation TEXT,PRIMARY KEY(owner,item,friend)) STRICT;
+    INSERT INTO tracked_shares VALUES('first','tag','second','pair')`);
+  for(let i=0;i<2;i++){
+    openTracking({db,key:Buffer.alloc(32,7)});
+    const query='SELECT owner,item,relation FROM tracked_shares WHERE friend=?';
+    const plan=db.prepare('EXPLAIN QUERY PLAN '+query).all('second');
+    assert.ok(plan.some(step=>step.detail.includes('SEARCH tracked_shares USING INDEX tracked_share_recipient')));
+    assert.equal(db.prepare(query).get('second').relation,'pair');
+    assert.equal(db.prepare(query).all('unrelated').length,0);
+  }
+});
 
 test('tracking checks each grant, owner, history, sharing and unlink',async t=>{
   const scopes=new Set(['tracked_read']);
   const accounts={current:req=>({owner:req.headers.cookie,hash:'session'}),allowsMutation:()=>true,available:()=>true,
     nativeCurrent:()=>({hash:'session'}),sessionActive:(owner,hash)=>owner==='alice'&&hash==='session',username:id=>id,linkGrants:()=>[{client:'a'},{client:'b'}],linkedGrant:()=>true};
-  let trust=true;
+  let trust=true,relation='friend',sender='alice';
   const registry={crossReadAllowed:()=>trust,has:()=>true,brand:client=>({name:client,owner:'dev'}),access:()=>({allowed:true})};
   const data=openApplicationData({path:':memory:',key:Buffer.alloc(32,1),accounts,registry,
-    friends:{list:owner=>[{id:'friend',owner:owner==='alice'?'bob':'alice'}]},
+    friends:{list:owner=>[{id:relation,owner:owner==='alice'?'bob':sender}]},
     trackingAccess:token=>({owner:'alice',client:token[0],scopes:token[0]==='a'?new Set(['tracked_own']):scopes})});
   const server=createServer((req,res)=>data.handle(req,res,new URL(req.url,'http://localhost'))).listen(0,'127.0.0.1');
   await once(server,'listening');t.after(()=>{server.close();data.close();});
@@ -41,6 +58,12 @@ test('tracking checks each grant, owner, history, sharing and unlink',async t=>{
   assert.equal((await call('bob')).items.length,0);
   await call('alice',{action:'share',id,enabled:true,friend:'friend'});
   assert.equal((await call('bob')).items[0].from,'alice');
+  relation='new-friendship';
+  assert.deepEqual((await call('bob')).items,[]);
+  relation='friend';sender='other';
+  assert.deepEqual((await call('bob')).items,[]);
+  sender='alice';
+  assert.deepEqual((await call('bob')).friends,[{id:'friend',name:'alice'}]);
   await call('bob',null,'?id='+id,404);
   await call('a',{action:'save',data:{name:'Bad',location:{latitude:100,longitude:10}}},'',422);
   const {ticket}=await call('alice',{action:'poll-ticket'});
@@ -123,7 +146,6 @@ test('tracking checks each grant, owner, history, sharing and unlink',async t=>{
 });
 
 test('push validates destinations and sessions and sends no item data',async t=>{
-  const {DatabaseSync}=await import('node:sqlite');
   const {itemPush}=await import('./item-push.mjs');
   const db=new DatabaseSync(':memory:');
   t.after(()=>db.close());

@@ -81,3 +81,7 @@ Run `node services/api/scripts/measure-tracked-history.mjs` to time quota and li
 Opening Settings reads `GET /account/tracked-items?view=notifications` once for the signed-in account. The server returns its owner ID, two explicit booleans in `preferences` (`friends` and `apps`) and the current public push key. A change posts `{owner, action:"account-alert", kind, enabled}` to that same view with the usual dashboard write checks. The response is the updated pair of switches. This route does not mark events as delivered. Normal map visits, notifications and generic app access keep their existing routes.
 
 A previous provider can return the full listing. Only a live response may supply its enabled event kinds. The saved Settings snapshot contains the owner and the two booleans only. Opening Settings never needs to retrieve friends, locations, notification counts or history from a current server. Until a fresh read succeeds, switches stay read-only. Missing values offer a retry when connected.
+
+### Incoming shares under load
+
+The dashboard uses an index on the recipient column of `tracked_shares` to fetch incoming candidates. Each request still resolves current friendships and requires both the original relationship ID and its sender before opening a location or photo. The server discards the lookup after the response. A user with no active friends needs no incoming query. Older databases add this index when tracking opens. Plan extra disk space and allow for the initial index build on a large database. No reading or permission is rewritten.
