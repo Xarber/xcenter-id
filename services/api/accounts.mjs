@@ -18,6 +18,7 @@ import {deviceCodePattern,deviceCookie,openNativeDeviceHandoff} from './native-d
 import { openNativeSession } from './native-session.mjs';
 import {signInPreferences} from './sign-in-groups.mjs';
 import {accountMetadata,profileEnvelope,readProfileEnvelope} from './account-metadata.mjs';
+import {createFriendDirectory} from './friend-directory.mjs';
 import { createPasskeyLabelResolver, passkeyLabel } from './passkey-label.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { openEmailVerification } from './email-verification.mjs';
@@ -188,7 +189,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
   const accountFlags=q('SELECT admin,verified FROM account_flags WHERE owner=?');
   const isAdmin = (active) => !!(active && (adminIds.has(active.owner)||accountFlags.get(active.owner)?.admin===1));
   const restriction=q('SELECT status FROM account_restrictions WHERE owner=?');
-  const available=owner=>!!account.get(owner)&&!restriction.get(owner);
+  const activeAccount=q(`SELECT 1 FROM accounts WHERE id=? AND NOT EXISTS
+    (SELECT 1 FROM account_restrictions WHERE owner=accounts.id)`);
+  const available=owner=>!!activeAccount.get(owner);
   const badges=owner=>{
     const flags=accountFlags.get(owner);
     return {verified:flags?.verified===1,admin:adminIds.has(owner)||flags?.admin===1};
@@ -1329,6 +1332,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       }:null;
     },
     profileBadges:owner=>available(owner)?badges(owner):{verified:false,admin:false},
+    friendDirectory:createFriendDirectory(db,{adminIds,profile,available}),
     badgeForAddress(address) {
       const token=directory.lookup(address?.toLowerCase());
       const user=q('SELECT owner FROM verified_emails WHERE address=?').get(token);

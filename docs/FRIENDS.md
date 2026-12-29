@@ -6,6 +6,12 @@ Share an individual file from Files to a specific friend. The friend receives re
 
 The secure boundaries are the authenticated account, active friendship identity, resource ownership and explicit grant. Creation and deletion require the existing account mutation controls. Per-account limits bound friendships and file grants. API tests exercised single use, self-acceptance denial, unauthorized mutation, cross-account access denial, successful download, unfriend, and no access after relink. Browser and device interaction remain to verify.
 
+## Dashboard friend list
+
+The account manager reads friends, pending requests, account restrictions and public profile fields in a single read transaction in `accounts.sqlite`. It rechecks membership, usernames, picture visibility and badges for each request. Removed or restricted people disappear on the next read. Pending requests have no picture or contact link. The native account manager receives a private reference for contact matching.
+
+The service retains up to 2,048 hints about whether a particular encrypted profile revision contains a picture. Each hint expires for use after 30 seconds. A new profile write replaces the revision. No image bytes, contact references, names, sessions or permission decisions go into that cache. The image endpoint still checks current publication settings and reads the actual picture. Third-party apps keep their separate, narrower response.
+
 ## App data
 
 An app can share its own records with users who have linked the same app. Developers can also publish collections for consented cross-app reads. See [hosted app data and permissions](HOSTED_DATA.md) for the supported APIs.

@@ -121,3 +121,5 @@ Next run the configured quality workflow for the newer testing head or use an ex
 **AUTHN-178 / 348 / 384 · Implemented on testing.** [Legacy audio lookup upgrade](reports/queue-2026-12-29.md#historical-audio-lookups) passed isolated copy and refusal tests. A real cutover still needs an offline snapshot, a compatible rollback reader and separate validation.
 
 **AUTHN-178 / 342 / 348 / 384 · Implemented on testing.** [Protect historic ETags without changing client revisions](reports/queue-2026-12-29.md#legacy-dav-revisions). 56 checks passed including a pending client edit. Confirm both readers support the format and rehearse a restore before a live migration.
+
+**AUTHN-342 / 354 / 363 / 384 · Implemented on testing.** [Account friend list](reports/queue-2026-12-29.md#friends-on-larger-accounts) now reads the two lists in a single snapshot. Profile visibility and restrictions are checked on each request. The API suite passed 401 cases with one Linux-only skip. The [source checks](https://github.com/Xarber/xcenter-id/actions/runs/52439964485) on `ee8a6bf` precede this change.

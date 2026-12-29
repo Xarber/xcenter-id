@@ -10150,3 +10150,5 @@ The paired dashboard and API for AUTHN-382/383 deployed on 28 December at d7e2db
 29 December 2026 · AUTHN-178 / 348 / 384 · Added offline staging of existing imported lyrics lookups, preserving payloads and public metadata. [37 related checks passed](reports/queue-2026-12-29.md#historical-audio-lookups). No production data was changed.
 
 29 December 2026 · AUTHN-178 / 342 / 348 / 384 · Old content-derived calendar and contact ETags can now be protected in an offline staging copy without invalidating pending edits. [Fifty-six tests](reports/queue-2026-12-29.md#legacy-dav-revisions) passed. This follows `1e61817` for older audio matches.
+
+29 December · AUTHN-342 / 354 / 363 / 384. Reused the current public photo presence hint for repeated Friends reads. [Synthetic timings and authorization checks](reports/queue-2026-12-29.md#friends-on-larger-accounts) are recorded separately from live verification.
