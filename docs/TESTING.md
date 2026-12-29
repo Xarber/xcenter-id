@@ -164,3 +164,7 @@ Run `node scripts/check-dashboard-reconnect.mjs` in the dashboard against loopba
 ### Download lookups and container preferences
 
 Run `node apps/dashboard/scripts/measure-download-index.mjs` for the synthetic lookup comparison, then run the dashboard reconnect check against a loopback Expo development server. Test a new profile with the first preferences read held, a failed request, retry, an explicit switch change, closing and reopening offline. Confirm that the checked state follows the saved account and that no switch accepts edits until the live request succeeds. [Results from 29 December](reports/queue-2026-12-29.md#container-preferences--authn-346--384).
+
+### Gallery paging and thumbnail reuse
+
+Use a loopback account with a few hundred photos, count preview requests by route only, and compare the same gestures from a fresh album. Scroll down one screen and back. Open the first tile, dismiss it and then open a tile past the midpoint. Rotate to landscape, swipe once, rotate back and toggle controls twice. Check the selected file name, the center of the full photo and the selected tile in the strip. A thumbnail may be reused while it remains in the same authorized list and fits the memory budget. After leaving the active view, refreshing the listing, changing accounts or entering a protected folder, do not reuse the previous list's cache. The unit test in `photo-preview.test.mjs` covers both eviction limits and request priority.

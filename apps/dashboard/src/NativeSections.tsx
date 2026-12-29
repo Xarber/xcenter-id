@@ -39,7 +39,7 @@ import NativeFileToolbar from './NativeFileToolbar';
 import NativeShareRecipients from './NativeShareRecipients';
 import {fileActions} from './file-toolbar';
 import NativeFileDrop from './NativeFileDrop';
-import {loadPhotoPreview} from './photo-preview';
+import {loadPhotoPreview,rememberPhoto,type PhotoCache} from './photo-preview';
 import type {NativeDetail} from './native-navigation';
 import ApplicationStorage from './ApplicationStorage';
 import AdminStorageDefaults from './AdminStorageDefaults';
@@ -76,7 +76,7 @@ import { pickDocumentAsync, pickDocumentsAsync, droppedTransfer, nativePhotoRend
 import { openAuthSessionAsync } from 'expo-web-browser';
 import { ActionSheetIOS, AppState, FlatList, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, Share, ScrollView, StyleSheet, StatusBar, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
+import Animated, { FadeIn, ReduceMotion, useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AccountRequestError, accountHost, nativeRequest, nativeReauthenticate, cleanupNativePasskeys } from './native-account';
 import { formatBytes, storageCategories } from './storage-summary';
@@ -219,6 +219,13 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const downloadsAllowed=section==='files'&&!!account.id&&!!files&&
     (folder===null||files.breadcrumbs.at(-1)?.id===folder)&&
     !files.breadcrumbs.some(item=>item.secure||item.hidden);
+  // A new listing, inactive stack, session change or loss of access drops
+  // the in-memory tile window. Protected folders never enter this cache.
+  const tileCache=useMemo<PhotoViewerCache|undefined>(()=>
+    active&&fileNavigation?.active&&!offline&&downloadsAllowed&&files?.breadcrumbs.at(-1)?.kind==='photos'?
+      Object.assign(new Map<string,CachedPhotoRendition>(),{tiles:true as const}):undefined,
+    [active,fileNavigation?.active,offline,downloadsAllowed,files,account.id,token,folder]);
+  useEffect(()=>()=>tileCache?.clear(),[tileCache]);
   // Offline, the online viewer reads the verified downloads in this folder.
   const viewerFiles=useMemo(()=>{
     const container=files?.breadcrumbs.at(-1)?.kind;
@@ -1275,7 +1282,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             disabled={selection.working} {...menuProps(item,false)}
             onPress={()=>selection.selection?selection.toggle(item.id):setSelectedPhoto(item.id)}
             style={{width:photoEdge,height:photoEdge,backgroundColor:colors.panel,borderRadius:8}}>
-            <NearScreen>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} name={item.name} token={token} color={colors.accent}/>}</NearScreen>
+            <NearScreen>{fileNavigation.active&&active&&<NativePhotoPreview id={item.id} name={item.name} hash={item.sha256} cache={tileCache} token={token} color={colors.accent}/>}</NearScreen>
             <DownloadMark saved={downloads.available(item)} progress={downloads.progress?.id===item.id?downloads.progress:undefined} color="white" overlay/>
             {selection.selection&&<View style={[styles.photoCheck,{backgroundColor:colors.panel}]}>{mark(item.id)}</View>}
             {item.favorite&&<Ionicons accessible={false} allowFontScaling={false} name="star" size={15} color="white" style={styles.fileFavorite}/>}
@@ -1294,7 +1301,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
               },accountMessage('fiAccessGranted','Access granted.'))}/>}
           </ScrollView></SafeAreaView>
         </Modal>}
-        {selectedPhoto&&slides.length>0&&fileNavigation.active&&active&&<NativePhotoViewer key={offline?'saved':'online'} downloads={downloadsAllowed?downloads:undefined}
+        {selectedPhoto&&slides.length>0&&fileNavigation.active&&active&&<NativePhotoViewer key={offline?'saved':'online'} tileCache={tileCache} downloads={downloadsAllowed?downloads:undefined}
           onVideoSessionStart={fileNavigation.onVideoSessionStart}
           allowBackgroundVideo={!files?.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)}
           standalone={!photoLibrary} items={slides} offline={!!offline} thumbnail={savedThumbnail} selected={selectedPhoto} token={token} close={()=>setSelectedPhoto(null)}
@@ -1686,32 +1693,16 @@ const styles=StyleSheet.create({
 });
 
 type CachedPhotoRendition=Awaited<ReturnType<typeof nativePhotoRendition>>;
-type PhotoViewerCache=Map<string,CachedPhotoRendition>;
+type PhotoViewerCache=PhotoCache<CachedPhotoRendition>;
 
-function retainPhotoRendition(cache:PhotoViewerCache,key:string,result:CachedPhotoRendition){
-  // Bound retained base64 data and the number of entries.
-  const limit=16*1024*1024;
-  if(result.preview.length>limit)return;
-  cache.delete(key);
-  cache.set(key,result);
-  let length=0;
-  for(const entry of cache.values())length+=entry.preview.length;
-  while(cache.size>6||length>limit){
-    const oldest=cache.keys().next().value;
-    if(oldest===undefined)break;
-    length-=cache.get(oldest)?.preview.length??0;
-    cache.delete(oldest);
-  }
-}
-
-function NativePhotoPreview({id,name='',token,color,full=false,onDetails,cache,reportDetails=full,viewer=false}:{id:string;name?:string;token:string;color:string;full?:boolean;onDetails?:(details:{shootTime?:string;location?:string})=>void;cache?:PhotoViewerCache;reportDetails?:boolean;viewer?:boolean}){
+function NativePhotoPreview({id,name='',hash,token,color,full=false,onDetails,cache,reportDetails=full,viewer=false}:{id:string;name?:string;hash?:string;token:string;color:string;full?:boolean;onDetails?:(details:{shootTime?:string;location?:string})=>void;cache?:PhotoViewerCache;reportDetails?:boolean;viewer?:boolean}){
   const [preview,setPreview]=useState('');
   const [duration,setDuration]=useState<number|null>(null);
   const [failed,setFailed]=useState(false);
   const [metadata,setMetadata]=useState<{shootTime?:string;location?:string}|null>(null);
   const detailsCallback=useRef(onDetails);
   detailsCallback.current=onDetails;
-  const cacheKey=JSON.stringify([id,name,full]);
+  const cacheKey=JSON.stringify([id,name,hash,full]);
   useEffect(()=>{
     if(reportDetails&&metadata)detailsCallback.current?.(metadata);
   },[reportDetails,metadata]);
@@ -1744,7 +1735,7 @@ function NativePhotoPreview({id,name='',token,color,full=false,onDetails,cache,r
 
     void loadPhotoPreview(controller.signal,()=>nativePhotoRendition(id,token,full,controller.signal),full).then(result=>{
       if(controller.signal.aborted)return;
-      if(cache)retainPhotoRendition(cache,cacheKey,result);
+      if(cache)rememberPhoto(cache,cacheKey,result);
       apply(result);
     }).catch(()=>{
       if(!controller.signal.aborted)setFailed(true);
@@ -1793,8 +1784,10 @@ function storageLabel(id:string,label:string){
   }
 }
 
-function NativePhotoViewer({offline,thumbnail,downloads,standalone,items,selected,token,close,select,download,folder,secure,refresh,favoritesOnly,allowBackgroundVideo=false,onVideoSessionStart}:{offline:boolean;thumbnail:(file:Entry)=>React.ReactNode;downloads?:ReturnType<typeof useNativeFileDownloads>;standalone:boolean;allowBackgroundVideo?:boolean;onVideoSessionStart?:()=>void;favoritesOnly:boolean;items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;folder:string|null;secure:boolean;refresh:()=>Promise<unknown>}){
+function NativePhotoViewer({offline,thumbnail,tileCache,downloads,standalone,items,selected,token,close,select,download,folder,secure,refresh,favoritesOnly,allowBackgroundVideo=false,onVideoSessionStart}:{offline:boolean;thumbnail:(file:Entry)=>React.ReactNode;tileCache?:PhotoViewerCache;downloads?:ReturnType<typeof useNativeFileDownloads>;standalone:boolean;allowBackgroundVideo?:boolean;onVideoSessionStart?:()=>void;favoritesOnly:boolean;items:Entry[];selected:string;token:string;close:()=>void;select:(id:string)=>void;download:(item:Entry)=>void;folder:string|null;secure:boolean;refresh:()=>Promise<unknown>}){
   const {width,height}=useWindowDimensions(),landscape=width>height,list=useRef<FlatList<Entry>>(null);
+  const filmstrip=useRef<FlatList<Entry>>(null);
+  const reduceMotion=useReducedMotion();
   const [viewerWidth,setViewerWidth]=useState(0);
   const [viewerHeight,setViewerHeight]=useState(0);
   const pageWidth=viewerWidth||width;
@@ -1816,6 +1809,19 @@ function NativePhotoViewer({offline,thumbnail,downloads,standalone,items,selecte
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[name,setName]=useState('');
   const [destinations,setDestinations]=useState<FolderDestination[]>([]),[target,setTarget]=useState<string|null>(folder);
   useEffect(()=>{setDetails({});setAction(null);setError('');setMediaTime(0);setMediaDuration(0);},[selected]);
+  // Start close to a deep selection, then keep the selected tile in the
+  // center when paging or returning from immersive mode and landscape.
+  const stride=57;
+  const halfStrip=Math.max(0,Math.floor((width-28-stride)/(2*stride)));
+  const start=Math.max(0,index-halfStrip);
+  const previousSlide=useRef(index);
+  useEffect(()=>{
+    const animate=Math.abs(previousSlide.current-index)===1&&!reduceMotion;
+    previousSlide.current=index;
+    if(landscape||immersive||!item)return;
+    const frame=requestAnimationFrame(()=>filmstrip.current?.scrollToIndex({index,animated:animate,viewPosition:.5}));
+    return ()=>cancelAnimationFrame(frame);
+  },[index,width,landscape,immersive,reduceMotion,item?.id]);
   const saved=offline?downloads?.track(selected):undefined;
   const dismiss=useRef(close);dismiss.current=close;
   useEffect(()=>{
@@ -1824,7 +1830,7 @@ function NativePhotoViewer({offline,thumbnail,downloads,standalone,items,selecte
   if(!item||offline&&!saved)return null;
   const control=(label:string,icon:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void,caption?:string,look:{danger?:boolean;crossed?:boolean}={})=> <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} style={({pressed})=>({minWidth:48,height:48,paddingHorizontal:caption?18:0,borderRadius:16,backgroundColor:pressed?'#334054':'#202b3c',alignItems:'center',justifyContent:'center',flexDirection:'row',gap:7})}><View><Ionicons name={icon} size={23} color={look.danger?'#ff9c9c':'#edf3ff'}/>{look.crossed&&<View style={{position:'absolute',left:1,top:11,width:22,height:2,backgroundColor:'#edf3ff',transform:[{rotate:'-45deg'}]}}/>}</View>{caption&&<Text style={{color:'#edf3ff',fontWeight:'600'}}>{caption}</Text>}</Pressable>;
   const choice=(label:string,icon:React.ComponentProps<typeof Ionicons>['name'],onPress:()=>void)=><Pressable disabled={busy} accessibilityRole="button" onPress={onPress} style={{flexDirection:'row',alignItems:'center',gap:12,padding:12,minHeight:46,borderBottomWidth:1,borderColor:'#39465d'}}><Ionicons name={icon} size={20} color="#edf3ff"/><Text style={{color:'#edf3ff',flex:1}}>{label}</Text></Pressable>;
-  function go(next:number){if(!items[next])return;select(items[next].id);list.current?.scrollToIndex({index:next,animated:true});}
+  function go(next:number){if(!items[next])return;select(items[next].id);list.current?.scrollToIndex({index:next,animated:!reduceMotion});}
   async function mutate(data:object,method='PATCH',dismiss=false){if(busy)return;setBusy(true);setError('');try{
     if(method==='friend')await nativeRequest('files/shared',token,{file:item.id,...data});
     else await nativeRequest('files/'+item.id,token,data,method);
@@ -1858,6 +1864,7 @@ function NativePhotoViewer({offline,thumbnail,downloads,standalone,items,selecte
               onSessionStart={onVideoSessionStart} paused={!!action} immersive={immersive} onToggleChrome={toggleImmersive} onTime={setMediaTime} onDuration={setMediaDuration}/>:<Pressable style={{flex:1}} accessibilityRole="button" accessibilityLabel={immersive?accountMessage('fiShowControls','Show preview controls'):accountMessage('fiHideControls','Hide preview controls')} onPress={toggleImmersive}><NativePhotoPreview
       key={file.id}
       id={file.id}
+      hash={file.sha256}
       name={file.name}
       token={token}
       color="#a5bdff"
@@ -1868,8 +1875,19 @@ function NativePhotoViewer({offline,thumbnail,downloads,standalone,items,selecte
       onDetails={setDetails}
     /></Pressable>)}</View>}/>
       </View>
-      {!immersive&&<>{!landscape&&<FlatList horizontal data={items} keyExtractor={file=>file.id} showsHorizontalScrollIndicator={false} style={{flexGrow:0,height:58,marginVertical:10}} contentContainerStyle={{gap:5,paddingHorizontal:14}}
-        renderItem={({item:file,index:i})=><Pressable accessibilityRole="button" accessibilityLabel={accountMessage('fiViewName','View {name}').replace('{name}',file.name)} accessibilityState={{selected:i===index}} onPress={()=>go(i)} style={{width:52,height:52,borderRadius:7,borderWidth:i===index?2:0,borderColor:'#a5bdff',overflow:'hidden'}}>{offline?thumbnail(file):<NativePhotoPreview id={file.id} name={file.name} token={token} color="#a5bdff"/>}</Pressable>}/>}
+      {!immersive&&<>{!landscape&&<FlatList ref={filmstrip} horizontal data={items} extraData={index}
+        initialScrollIndex={start} initialNumToRender={Math.ceil(width/stride)+1}
+        windowSize={3} maxToRenderPerBatch={6}
+        getItemLayout={(_,i)=>({length:52,offset:14+i*stride,index:i})}
+        keyExtractor={file=>file.id} showsHorizontalScrollIndicator={false}
+        style={{flexGrow:0,height:58,marginVertical:10}} contentContainerStyle={{gap:5,paddingHorizontal:14}}
+        renderItem={({item:file,index:i})=><Pressable accessibilityRole="button"
+          accessibilityLabel={accountMessage('fiViewName','View {name}').replace('{name}',file.name)}
+          accessibilityState={{selected:i===index}} onPress={()=>go(i)}
+          style={{width:52,height:52,borderRadius:7,borderWidth:i===index?2:0,borderColor:'#a5bdff',overflow:'hidden'}}>
+          {offline?thumbnail(file):<NativePhotoPreview id={file.id} name={file.name} hash={file.sha256}
+            cache={tileCache} token={token} color="#a5bdff"/>}
+        </Pressable>}/>}
       <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:18,paddingBottom:landscape?2:6}}>
         {control(accountMessage('fiShareOriginal','Share original'),'share-outline',()=>download(item))}
         {offline&&item.favorite&&<Ionicons name="star" color="white" size={22} accessibilityLabel={accountMessage('lvFavorite','Favorite')}/>}

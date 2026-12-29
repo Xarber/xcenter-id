@@ -10134,3 +10134,5 @@ The paired dashboard and API for AUTHN-382/383 deployed on 28 December at d7e2db
 **29 December · AUTHN-346, 354, 376, 379 and 384.** Shared sign-in display without credential caching in c02ceba, Calendar local change loading order in b7f83a9. Build 74 passed the default keyboard probe and failed at maximum text. The development iOS simulator passed all six languages at standard and maximum sizes. Recheck packaged iOS and Android. [Scope and evidence](reports/queue-2026-12-29.md).
 
 29 December 2026 · AUTHN-335 / 346 / 384. Refined the native Files toolbar, protected selections and on-demand sharing. Tested a 403-photo album with 200 simulated recipients and two offline photos on an iOS 18.6 simulator. [Evidence](reports/queue-2026-12-29.md#files-and-sharing--authn-335-346-and-384).
+
+29 December 2026 · AUTHN-335 / 346 / 384. `bb65cab` indexes saved-copy listings and `1dfab93` fixes container preferences. Verified simulator paging and cache limits in [the active report](reports/queue-2026-12-29.md). Follow up on offline reminder availability in temporary WebKit storage.

@@ -105,3 +105,5 @@ Next run the configured quality workflow for the newer testing head or use an ex
 **AUTHN-346 / 354 · 29 December regression.** The offline event race reproduced with a held local changes lock. Fixed and [verified in Chrome and two macOS WebKit stores](reports/queue-2026-12-29.md#opening-an-offline-event--authn-346-354-and-384). Check the same flow on the simulator.
 
 **AUTHN-335 / 346 / 384 · 29 December.** [Simulator evidence](reports/queue-2026-12-29.md#files-and-sharing--authn-335-346-and-384) covers selection, multi-file sharing, saved photo previews, rotation and return to the same album after reconnect. Next, ensure background refresh continues after manually changing local copies. Keep device-only gates open.
+
+**AUTHN-335 / 346 / 384 · Settings and gallery.** `1dfab93` fixes the uncertain container switch. [Preview reuse and rotation](reports/queue-2026-12-29.md#thumbnail-requests-and-deep-selections--authn-335--346--384) passed on the iOS development simulator. A temporary WebKit store missed a reminder after leaving Calendar. Next reproduce with the reminder journal held during the visit.
