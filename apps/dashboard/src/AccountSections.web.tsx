@@ -283,7 +283,6 @@ export function FilesPage({
   const downloadsAllowed=!summary&&!!offlineOwner&&!!state&&
     !state.breadcrumbs.some(item=>item.secure||item.hidden);
   const downloads=useOfflineLibrary(downloadsAllowed?offlineOwner:undefined,folder,folderKind==='music'?'music':'file');
-  const savedDownloads=new Set(downloads.tracks.filter(item=>item.leaseExpiresAt>Date.now()).map(item=>item.id));
   const localCopy=(file:{id:string;size:number;sha256?:string})=>
     offlineDownloadState(downloads.byId.get(file.id),file)==='downloaded';
   // Offline, the same viewers read verified saved copies instead of the network.
@@ -734,6 +733,8 @@ export function FilesPage({
   }
   function showEntryMenu(entry:{id:string;name:string;folder:boolean;secure?:boolean}){
     if(offline||selection.selection)return;
+    const file=!entry.folder&&state?.files.find(item=>item.id===entry.id);
+    const saved=file&&localCopy(file);
 
     if(busy||selection.selection)return;
     showContext(entry.name,undefined,[
@@ -741,8 +742,8 @@ export function FilesPage({
       {text:accountMessage('lvRename','Rename'),onPress:()=>{if(entry.folder&&entry.secure){const item=state?.folders.find(item=>item.id===entry.id);if(item)manageFolder(item,'name');return;}if(photoLibrary&&!entry.folder){setThumbnailAction({...entry,action:'rename'});return;}setCreating(false);setRenaming(entry);}},
       {text:accountMessage('lvMove','Move'),onPress:()=>chooseMove(entry)},
       ...(!entry.folder&&downloadsAllowed?[{
-        text:savedDownloads.has(entry.id)?accountMessage('lvRemoveLocal','Remove local download'):accountMessage('lvKeepDownloaded','Keep downloaded'),
-        onPress:()=>void (savedDownloads.has(entry.id)?downloads.remove(entry.id):downloads.download([entry.id]))
+        text:saved?accountMessage('lvRemoveLocal','Remove local download'):accountMessage('lvKeepDownloaded','Keep downloaded'),
+        onPress:()=>void (saved?downloads.remove(entry.id):downloads.download([entry.id]))
       }]:[]),
       ...(!entry.folder?[{text:accountMessage('fiDownloadOriginal','Download original'),onPress:()=>{window.location.assign('/account/files/'+entry.id);}}]:[]),
       ...(!entry.folder&&!insideSecure?[{text:accountMessage('lvShare','Share'),onPress:()=>{if(photoLibrary)setThumbnailAction({...entry,action:'share'});else setSharing(entry.id);setFriends([]);void api('friends').then(result=>setFriends(result.friends)).catch(error=>setStatus(notice(error)));}}]:[]),

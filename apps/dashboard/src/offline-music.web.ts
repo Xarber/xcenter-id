@@ -572,7 +572,7 @@ export const offlineMusicSource=(owner:string,folder:string,id:string)=>offlineS
 export const offlineFileSource=(owner:string,folder:string|null,id:string)=>offlineSource(owner,folder,id,'file');
 
 export async function offlineMusicQueue(owner:string,folder:string,kind:'music'|'recordings'='music'){
-  return (await listOfflineTracks(owner)).filter(item=>item.folder===folder&&(kind==='music'?!item.storage:item.storage==='file')&&item.leaseExpiresAt>Date.now());
+  return (await listOfflineTracks(owner,folder)).filter(item=>(kind==='music'?!item.storage:item.storage==='file')&&item.leaseExpiresAt>Date.now());
 }
 
 export function webUploadStore(owner:string){

@@ -238,6 +238,15 @@ export async function nativeOfflineTracks(owner:string,token:string):Promise<Dev
   finally{if(scans.get(scope)===result)scans.delete(scope);}
 }
 
+// Directory views only need their own file IDs. Share an already running
+// full examination, otherwise let readTracks open just the matching manifests.
+export async function nativeFolderTracks(owner:string,token:string,ids:ReadonlySet<string>){
+  if(!ids.size)return [];
+  const pending=scans.get(owner+':'+token);
+  if(pending)return (await pending).filter(track=>ids.has(track.id));
+  return serialize(owner,()=>readTracks(owner,token,ids));
+}
+
 async function applyLeases(owner:string,token:string,decisions:Awaited<ReturnType<typeof checkLeases<DeviceOfflineTrack>>>,
   live:()=>boolean){
   if(!decisions.length||!live())return [];
@@ -314,6 +323,9 @@ function verifyDescriptor(value:any,owner:string,folder:string|null,id:string,st
   return value;
 }
 
+// A batch shares one controller. One orphan sweep per batch is sufficient
+// because publication is serialized and unfinished downloads are cleaned below.
+const swept=new WeakSet<AbortController>();
 export async function downloadNativeTrack(owner:string,token:string,folder:string|null,id:string,wifiOnly:boolean,
   onProgress:(received:number,size:number)=>void,favorite=false,storage:'music'|'file'='music',operation=new AbortController()){
   if(active.has(owner))throw new Error('An offline download is already running.');
@@ -332,11 +344,14 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
       if(!kg)throw Error('Offline storage was cleared.');
       return kg;
     });
-    const tracks=await nativeOfflineTracks(owner,token);
-    const previous=tracks.find(item=>item.id===id);
-    const published=new Set(manifests(root).map(item=>item.name.slice(0,-5)));
-    for(const entry of root.list()){
-      if(entry instanceof File&&orphanDownload(entry.name,published,entry.modificationTime))entry.delete();
+    if(!swept.has(operation)){
+      const entries=root.list();
+      const published=new Set(entries.filter(item=>item instanceof File&&item.name.endsWith('.json'))
+        .map(item=>item.name.slice(0,-5)));
+      for(const entry of entries){
+        if(entry instanceof File&&orphanDownload(entry.name,published,entry.modificationTime))entry.delete();
+      }
+      swept.add(operation);
     }
     signal.throwIfAborted();
     if(await activeOfflineOwner(token)!==owner)throw new Error('Offline storage was cleared.');
@@ -394,6 +409,11 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
       signal.throwIfAborted();
       await saveNativeDashboardRead(owner,token,'preview/thumb-'+id,{checksum,jpeg,expires:latest.leaseExpiresAt}).catch(()=>{});
     }
+    // Only rendered documents require the owner-wide preview budget. For
+    // photos and other raw files, look up the previous descriptor directly.
+    const tracks=rendered?await nativeOfflineTracks(owner,token):
+      await nativeFolderTracks(owner,token,new Set([id]));
+    const previous=tracks.find(item=>item.id===id);
     if(rendered){
       signal.throwIfAborted();
       const previewBytes=new TextEncoder().encode(JSON.stringify(rendered)).byteLength;

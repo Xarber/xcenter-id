@@ -219,14 +219,14 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const downloadsAllowed=section==='files'&&!!account.id&&!!files&&
     (folder===null||files.breadcrumbs.at(-1)?.id===folder)&&
     !files.breadcrumbs.some(item=>item.secure||item.hidden);
-  const downloads=useNativeFileDownloads(account.id??'',token,folder,downloadsAllowed,
-    files?.breadcrumbs.at(-1)?.kind==='music'?'music':'file',report);
   // Offline, the online viewer reads the verified downloads in this folder.
   const viewerFiles=useMemo(()=>{
     const container=files?.breadcrumbs.at(-1)?.kind;
     return new Map((files?.files??[]).map(file=>[file.id,{name:file.name,
       kind:isLibraryKind(file.libraryKind)?file.libraryKind:isLibraryKind(container)?container:undefined}]));
   },[files]);
+  const downloads=useNativeFileDownloads(account.id??'',token,folder,downloadsAllowed,
+    files?.breadcrumbs.at(-1)?.kind==='music'?'music':'file',report,viewerFiles);
   const offlineViewer=useNativeOfflineViewer(token,offline&&downloadsAllowed?account.id:undefined,downloads.track,viewerFiles,
     files?.breadcrumbs.at(-1)?.kind);
 
