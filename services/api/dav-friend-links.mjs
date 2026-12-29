@@ -3,6 +3,7 @@ import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypt
 import {DatabaseSync} from 'node:sqlite';
 import {SaxesParser} from 'saxes';
 import {readFileInput} from './file-input.mjs';
+import {selectedFriend} from './friend-directory.mjs';
 import {cardProperties,markDuplicates} from './dav-contact-choice.mjs';
 import {DirectoryBusy} from './directory-dashboard.mjs';
 import {requestDav} from './dav-accounts.mjs';
@@ -153,7 +154,7 @@ export function createDavFriendRoutes({accounts,friends,collections,links,transp
     const route=routePattern.exec(path);
     if(!route)return reply(404,{error:'Friend contact unavailable.'});
     const [,relationship,collection]=route;
-    const friend=friends.list(owner).find(item=>item.id===relationship)?.owner;
+    const friend=selectedFriend(friends,owner,relationship)?.owner;
     if(!friend)return reply(404,{error:'Friend contact unavailable.'});
     if(req.method!=='GET'&&(!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent')){
       return reply(403,{error:'Change contact links from your account.'});

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import {selectedFriend} from './friend-directory.mjs';
 
 const idPattern = /^[0-9a-f-]{36}$/;
 const dataset = 'saved-place.v1';
@@ -40,7 +41,7 @@ export function openFriendRecords({ database, store, friends, publishers, allowe
     list(owner) { return { incoming:visible(incoming.all(owner)), outgoing:visible(outgoing.all(owner)) }; },
     share(owner, {friend,source,id}) {
       if (typeof id !== 'string' || !idPattern.test(id) || !record(owner,source,id)) return false;
-      const target=friends.list(owner).find(item=>item.id===friend);
+      const target=selectedFriend(friends,owner,friend);
       if (!target || count.get(owner).total >= 500) return false;
       add.run(randomUUID(),owner,target.owner,target.id,source,id);
       return true;

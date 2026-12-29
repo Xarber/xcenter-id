@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {trackingUsage} from './app-container-usage.mjs';
 import {itemPush} from './item-push.mjs';
+import {selectedFriend} from './friend-directory.mjs';
 import {createHash,createCipheriv,createDecipheriv,hkdfSync,randomBytes,randomUUID} from 'node:crypto';
 
 export const trackingPermissions={
@@ -260,7 +261,7 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
         return answer(200,{removed:id});
       }
       if(first&&row&&input.action==='share'){
-        const friend=peers(owner).find(p=>p.id===input.friend);
+        const friend=selectedFriend(friends,owner,input.friend);
         check(friend&&typeof input.enabled==='boolean');
         if(input.enabled)q('INSERT OR REPLACE INTO tracked_shares VALUES(?,?,?,?)').run(owner,id,friend.owner,friend.id);
         else q('DELETE FROM tracked_shares WHERE owner=? AND item=? AND friend=?').run(owner,id,friend.owner);

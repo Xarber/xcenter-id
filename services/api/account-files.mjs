@@ -1,4 +1,5 @@
 import {thumbnailWork} from './thumbnail-work.mjs';
+import {selectedFriend} from './friend-directory.mjs';
 import {reserveRender,busyRender} from './render-capacity.mjs';
 import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
@@ -1571,7 +1572,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       try { input=JSON.parse(Buffer.concat(chunks).toString()); }
       catch { return json(res,422,{error:'Invalid share.'}); }
       if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
-      const friend=friends.list(owner).find(({id})=>id===input?.friend);
+      const friend=selectedFriend(friends,owner,input?.friend);
       if (!friend||typeof input.file!=='string'||!fileId.test(input.file)||!select.get(owner,input.file)||protectedFile(owner,input.file)) {
         return json(res,404,{error:'File or friend unavailable.'});
       }

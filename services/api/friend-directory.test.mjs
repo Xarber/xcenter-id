@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createFriendDirectory,requestLifetime} from './friend-directory.mjs';
+import {createFriendDirectory,requestLifetime,selectedFriend,linkQuery} from './friend-directory.mjs';
 import {friendDirectoryFixture} from './scripts/friend-directory-fixture.mjs';
 
 function fixture(t){
@@ -9,6 +9,44 @@ function fixture(t){
   t.after(data.close);
   return data;
 }
+
+test('one recipient lookup checks a current link from either side without walking the address book',t=>{
+  const {db,friends}=fixture(t);
+  const find=(owner,id)=>selectedFriend(friends,owner,id);
+  const row=friends.list('demo').find(r=>r.id==='link2');
+  assert.deepEqual(find('demo','link2'),row);
+  assert.equal(find('friend2','link2').owner,'demo');
+  assert.equal(find('friend1','link2'),undefined);
+  assert.equal(find('demo','unknown'),undefined);
+  const plan=db.prepare('EXPLAIN QUERY PLAN '+linkQuery).all('demo','link2','demo','demo');
+  assert.ok(plan.some(step=>/SEARCH friendships USING .*INDEX .+ \(id=\?\)/.test(step.detail)));
+  assert.equal(friends.list('demo').length,4);
+  db.exec("INSERT INTO account_restrictions VALUES('friend2','locked')");
+  assert.equal(find('demo','link2'),undefined);
+  assert.equal(find('friend2','link2'),undefined);
+  assert.equal(find('demo','link3').owner,'friend3');
+  db.exec("DELETE FROM account_restrictions WHERE owner='friend2'");
+  assert.equal(find('demo','link2').owner,'friend2');
+  friends.remove('friend2','link2');
+  db.exec("INSERT INTO friendships VALUES ('replacement','demo','friend2',123)");
+  assert.equal(find('demo','link2'),undefined);
+  assert.equal(find('demo','replacement').owner,'friend2');
+  db.exec("INSERT INTO account_restrictions VALUES('friend2','deleted')");
+  assert.equal(find('demo','replacement'),undefined);
+  db.exec("INSERT INTO friendships VALUES ('orphan','demo','absent',123)");
+  assert.equal(find('demo','orphan'),undefined);
+});
+
+test('absent destinations skip the query and adapters must match the requested ID',()=>{
+  const calls=[];
+  const friends={list(...args){calls.push(args);return [{id:'different',owner:'peer'}];}};
+  for(const id of [null,undefined,'',{},['different'],true,1]){
+    assert.equal(selectedFriend(friends,'self',id),undefined);
+  }
+  assert.equal(selectedFriend(undefined,'self','another'),undefined);
+  assert.equal(selectedFriend(friends,'self','another'),undefined);
+  assert.deepEqual(calls,[['self','another']]);
+});
 
 test('both sides see only current relationships and flags, never email, owner or photo bytes',async t=>{
   const {db,get,friends,accounts}=fixture(t);

@@ -10156,3 +10156,5 @@ The paired dashboard and API for AUTHN-382/383 deployed on 28 December at d7e2db
 29 December · AUTHN-317 / 343–346 / 353 / 384. Native offline account switching now checks both session deadlines, uses an embedded photo where available and reports errors inside the drawer. The [simulator report](reports/queue-2026-12-29.md#saved-accounts-offline) records tested account boundaries and what still needs installed-device coverage.
 
 29 December · AUTHN-340 / 348 / 352 / 384. Five Apple Silicon packaged launch cases revealed that two preview workflows ranked newer exports below the installer. Added joint ordering for future signed testing dashboards, with production ordering unchanged. [Evidence, live mismatch and next checks](reports/queue-2026-12-29.md#installed-mac-updates-and-ordering).
+
+29 December · AUTHN-342 / 350 / 363 / 375 / 384. Indexed the selected friend lookup in the four single-recipient paths. [Test results](reports/queue-2026-12-29.md#choosing-one-recipient) include 100-friend timing, locked, unrelated and stale relationships.

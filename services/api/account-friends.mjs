@@ -1,7 +1,7 @@
 import {isUsername} from './identity-profile.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import {linksQuery,requestsQuery,requestLifetime} from './friend-directory.mjs';
+import {linkQuery,linksQuery,requestsQuery,requestLifetime} from './friend-directory.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const attempts=new Map();
@@ -33,6 +33,7 @@ export function openFriends(database,available=()=>true) {
   const removeInvite = db.prepare('DELETE FROM friend_invites WHERE digest=?');
   const link = db.prepare('INSERT INTO friendships VALUES (?,?,?,?) ON CONFLICT(first,second) DO NOTHING');
   const list = db.prepare(linksQuery);
+  const selected = db.prepare(linkQuery);
   const incoming = db.prepare(requestsQuery);
   const count = db.prepare('SELECT count(*) AS count FROM friendships WHERE first=? OR second=?');
   const match = db.prepare('SELECT id FROM friendships WHERE first=? AND second=?');
@@ -99,7 +100,13 @@ export function openFriends(database,available=()=>true) {
         db.exec('COMMIT');return true;
       }catch(error){db.exec('ROLLBACK');throw error;}
     },
-    list: owner => available(owner)?list.all(owner,owner,owner).filter(row=>available(row.owner)).map(({id,owner,created})=>({id,owner,created})):[],
+    list(owner,relationship){
+      if(!available(owner))return [];
+      const links=relationship===undefined
+        ?list.all(owner,owner,owner)
+        :selected.all(owner,relationship,owner,owner);
+      return links.filter(row=>available(row.owner)).map(({id,owner,created})=>({id,owner,created}));
+    },
     linked: (owner, friend) => available(owner)&&available(friend)?match.get(...pair(owner,friend))?.id:undefined,
     remove: (owner,id) => remove.run(id,owner,owner).changes===1,
     close: () => db.close(),

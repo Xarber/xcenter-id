@@ -5,6 +5,15 @@ import {profilePrefix} from './account-metadata.mjs';
 // short SQLite snapshot. The application friends scope has a smaller contract.
 export const linksQuery=`SELECT id,CASE WHEN first=? THEN second ELSE first END AS owner,created
   FROM friendships WHERE first=? OR second=? ORDER BY created DESC`;
+export const linkQuery=`SELECT id,CASE WHEN first=? THEN second ELSE first END AS owner,created
+  FROM friendships WHERE id=? AND (first=? OR second=?)`;
+
+// Keep the relationship ID check even when a caller supplies a list adapter
+// that doesn't narrow its query. Never retry a missing or revoked link.
+export function selectedFriend(friends,owner,relationship){
+  if(!friends||!owner||typeof relationship!=='string'||!relationship)return;
+  return friends.list(owner,relationship).find(row=>row.id===relationship);
+}
 export const requestsQuery=`SELECT id,sender,created FROM friend_requests
   WHERE recipient=? AND created>? ORDER BY created DESC LIMIT 100`;
 export const requestLifetime=7*86400_000;
