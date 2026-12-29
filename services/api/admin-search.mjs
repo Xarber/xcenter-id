@@ -52,7 +52,7 @@ export function createAdminSearch({accounts,registry,mail,volumes}){
         apps:()=>registry.searchAdminApps(query,owner=>accounts.username(owner),aborted),
         developers:()=>registry.searchAdminDevelopers(query,owner=>accounts.username(owner),aborted),
         support:()=>mail?.searchSupport(query,aborted)??[],
-        usernames:()=>accounts.searchAdminUsernameChanges(query),
+        usernames:()=>accounts.searchAdminUsernameChanges(query,aborted),
         storage:()=>volumes().filter(item=>matchAdminQuery(query,item.id,item.label,item.status))
           .map(item=>({id:item.id,title:item.label,description:item.status})),
       };

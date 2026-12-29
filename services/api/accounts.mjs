@@ -1,4 +1,5 @@
 import {primaryAddress,mailboxHost} from './service-domains.mjs';
+import {usernameRequests} from './username-requests.mjs';
 import {
   isNativeCallbackScheme,
   nativeCallbackURL,
@@ -147,9 +148,6 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     CREATE TABLE IF NOT EXISTS account_deletion_jobs(owner TEXT PRIMARY KEY) STRICT;
     CREATE TABLE IF NOT EXISTS account_admin_events(id TEXT PRIMARY KEY, actor TEXT NOT NULL,
       target TEXT NOT NULL, action TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
-    CREATE TABLE IF NOT EXISTS username_change_requests(owner TEXT PRIMARY KEY REFERENCES accounts(id),
-      id TEXT UNIQUE NOT NULL, previous TEXT NOT NULL, proposed TEXT NOT NULL, expires INTEGER NOT NULL,
-      confirmed INTEGER NOT NULL DEFAULT 0) STRICT;
     CREATE TABLE IF NOT EXISTS session_confirmations(hash TEXT PRIMARY KEY REFERENCES account_sessions(hash) ON DELETE CASCADE,
       expires INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS native_confirmations(code TEXT PRIMARY KEY, hash TEXT NOT NULL REFERENCES account_sessions(hash) ON DELETE CASCADE,
@@ -162,6 +160,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     CREATE INDEX IF NOT EXISTS native_confirmations_expiry ON native_confirmations(expires);
     CREATE INDEX IF NOT EXISTS native_confirmations_session ON native_confirmations(hash);
   `);
+  const changes=usernameRequests(db,metadata);
   const mailCredentials=openMailCredentials(database,metadata);
   const inbound=openInboundVerification(database,{enabled:inboundVerification,directoryKey});
   const native = openNativeSession(db);
@@ -627,14 +626,11 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     }
     if(req.method==='GET'&&pathname==='/account/username-change'){
       requireCondition(active,401,'Sign in first.');
-      return {request:q('SELECT id,proposed,confirmed,expires FROM username_change_requests WHERE owner=? AND expires>?')
-        .get(active.owner,now())??null};
+      return {request:changes.pending(active.owner,now())};
     }
     if(req.method==='GET'&&pathname==='/account/admin/username-changes'){
       requireCondition(isAdmin(active),403,'Administrator access is required.');
-      return {requests:q(`SELECT id,previous,proposed,expires FROM username_change_requests
-        WHERE confirmed=1 AND expires>? AND owner NOT IN (SELECT owner FROM account_restrictions)
-        ORDER BY expires LIMIT 100`).all(now())};
+      return {requests:changes.reviews(now())};
     }
     const adminPhoto=/^\/account\/admin\/accounts\/([a-z0-9._-]{3,24})\/avatar$/.exec(pathname)?.[1];
     if(req.method==='GET'&&adminPhoto){
@@ -839,21 +835,20 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       if(admin)requireCondition(isAdmin(active),403,'Administrator access is required.');
       db.exec('BEGIN IMMEDIATE');
       try {
-        const get=q('SELECT * FROM username_change_requests WHERE id=? AND expires>?');
+        const time=now();
         if(!admin&&action==='request'){
           const current=profile(active.owner);
           requireCondition(current,422,'Finish setting up your profile.');
           const candidate=validateUsername(input.username,reservedNames);
           requireCondition(!candidate.error&&candidate.username!==current.username,422,candidate.error??'Choose a different username.');
           ensureAvailable(candidate.username);
-          q(`INSERT INTO username_change_requests VALUES (?,?,?,?,?,0) ON CONFLICT(owner) DO UPDATE SET
-            id=excluded.id,previous=excluded.previous,proposed=excluded.proposed,expires=excluded.expires,confirmed=0`)
-            .run(active.owner,randomUUID(),current.username,candidate.username,now()+86400_000);
+          changes.save({owner:active.owner,id:randomUUID(),previous:current.username,
+            proposed:candidate.username,expires:time+86400_000,confirmed:0},time);
         } else {
-          const request=typeof id==='string'&&get.get(id,now());
+          const request=typeof id==='string'&&changes.find(id,time);
           requireCondition(request&&(admin?request.confirmed&&available(request.owner):request.owner===active.owner),
             404,'This username request is unavailable.');
-          if(!admin&&action==='confirm')q('UPDATE username_change_requests SET confirmed=1 WHERE id=?').run(id);
+          if(!admin&&action==='confirm')changes.save({...request,confirmed:1},time);
           else if ((!admin&&action==='cancel')||(admin&&['approve','reject'].includes(action))){
             if(action==='approve'){
               const current=profile(request.owner);
@@ -1387,11 +1382,8 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
         if(count<128&&bytes<512*1024)return;
       }while(await nextSearchBatch(aborted));
     },
-    searchAdminUsernameChanges(query){
-      return q(`SELECT id,previous,proposed FROM username_change_requests WHERE confirmed=1 AND expires>?
-        AND owner NOT IN (SELECT owner FROM account_restrictions) ORDER BY expires,id`).all(now())
-        .filter(item=>matchAdminQuery(query,item.previous,item.proposed))
-        .map(item=>({id:item.id,title:'@'+item.previous+' → @'+item.proposed,username:item.previous}));
+    searchAdminUsernameChanges(query,aborted=()=>false){
+      return changes.search(query,aborted,now());
     },
     visibility,
     updateVisibility,
